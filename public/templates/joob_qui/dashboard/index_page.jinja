@@ -1,0 +1,201 @@
+{% extends "layout.jinja" %}
+
+{% block body %}
+<!-- Layout wrapper -->
+<div class="row g-6">
+  <!-- Cards with few info -->
+  <div class="col-lg-3 col-sm-6">
+    <div class="card h-100">
+      <div class="card-body d-flex justify-content-between align-items-center">
+        <div class="card-title mb-0">
+          <h5 class="mb-1 me-2">{{stats.total_completed}}</h5>
+          <p class="mb-0">Completed</p>
+        </div>
+        <div class="card-icon">
+          <span class="badge bg-label-primary rounded p-2">
+            <i class="ti ti-cpu ti-26px"></i>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-3 col-sm-6">
+    <div class="card h-100">
+      <div class="card-body d-flex justify-content-between align-items-center">
+        <div class="card-title mb-0">
+          <h5 class="mb-1 me-2">{{stats.total_enqueued}}</h5>
+          <p class="mb-0">Enqueued</p>
+        </div>
+        <div class="card-icon">
+          <span class="badge bg-label-success rounded p-2">
+            <i class="ti ti-server ti-26px"></i>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-3 col-sm-6">
+    <div class="card h-100">
+      <div class="card-body d-flex justify-content-between align-items-center">
+        <div class="card-title mb-0">
+          <h5 class="mb-1 me-2">{{stats.total_processing}}</h5>
+          <p class="mb-0">Processing</p>
+        </div>
+        <div class="card-icon">
+          <span class="badge bg-label-danger rounded p-2">
+            <i class="ti ti-chart-pie-2 ti-26px"></i>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-3 col-sm-6">
+    <div class="card h-100">
+      <div class="card-body d-flex justify-content-between align-items-center">
+        <div class="card-title mb-0">
+          <h5 class="mb-1 me-2">{{stats.total_retried}}</h5>
+          <p class="mb-0">Retried</p>
+        </div>
+        <div class="card-icon">
+          <span class="badge bg-label-warning rounded p-2">
+            <i class="ti ti-alert-octagon ti-26px"></i>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!--/ Cards with few info -->
+
+  <!-- Vehicles overview -->
+  <div class="col-xxl-6">
+    <div class="card h-100">
+      <div class="card-header d-flex align-items-center justify-content-between">
+        <div class="card-title mb-0">
+          <h5 class="m-0 me-2">Progress Overview</h5>
+        </div>
+        <div class="dropdown">
+          <button
+            class="btn btn-text-secondary rounded-pill text-muted border-0 p-2 me-n1"
+            type="button"
+            id="vehiclesOverview"
+            data-bs-toggle="dropdown"
+            aria-haspopup="true"
+            aria-expanded="false">
+            <i class="ti ti-dots-vertical ti-md text-muted"></i>
+          </button>
+          <div class="dropdown-menu dropdown-menu-end" aria-labelledby="vehiclesOverview">
+            <a class="dropdown-item" href="javascript:void(0);">Select All</a>
+            <a class="dropdown-item" href="javascript:void(0);">Refresh</a>
+            <a class="dropdown-item" href="javascript:void(0);">Share</a>
+          </div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="vehicles-overview-progress progress rounded-3 mb-6" style="height: 46px">
+          <div
+            class="progress-bar bg-primary fw-medium text-start bg-lighter text-dark px-4 rounded-0"
+            role="progressbar"
+            style="width: {{stats.percent_pending}}%; {% if stats.percent_pending <= 0 %}min-width: 25%;{% endif %}"
+            aria-valuenow="{{stats.percent_pending}}"
+            aria-valuemin="0"
+            aria-valuemax="100">
+            {{stats.percent_pending}}% Pending
+          </div>
+
+          <div
+            class="progress-bar bg-success fw-medium text-start px-4"
+            role="progressbar"
+            style="width: {{stats.percent_completed}}%;{% if stats.percent_completed <= 0 %}min-width: 25%;{% endif %}"
+            aria-valuenow="{{stats.percent_completed}}"
+            aria-valuemin="0"
+            aria-valuemax="100">
+            {{stats.percent_completed}}% Completed
+          </div>
+
+          <div
+            class="progress-bar bg-warning fw-medium text-start text-bg-info px-2 px-sm-4"
+            role="progressbar"
+            style="width: {{stats.percent_retried}}%; {% if stats.percent_retried <= 0 %}min-width: 25%;{% endif %}"
+            aria-valuenow="{{stats.percent_retried}}"
+            aria-valuemin="0"
+            aria-valuemax="100">
+            {{stats.percent_retried}}% Retried
+          </div>
+
+          <div
+            class="progress-bar bg-danger fw-medium text-start snackbar text-paper px-1 px-sm-3 rounded-0 px-lg-4"
+            role="progressbar"
+            style="width: {{stats.percent_dead}}%;{% if stats.percent_dead <= 0 %}min-width: 25%;{% endif %}"
+            aria-valuenow="{{stats.percent_dead}}"
+            aria-valuemin="0"
+            aria-valuemax="100">
+            {{stats.percent_dead}}% Dead
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table card-table">
+            <tbody class="table-border-bottom-0">
+              <tr>
+                <td class="w-50 ps-0">
+                  <div class="d-flex justify-content-start align-items-center">
+                    <div class="me-2">
+                      <i class="ti ti-car ti-lg text-heading"></i>
+                    </div>
+                    <h6 class="mb-0 fw-normal">Enqueue</h6>
+                  </div>
+                </td>
+                <td class="text-end pe-0">
+                  <span>{{stats.enqueued_per_second}} jobs/sec</span>
+                </td>
+              </tr>
+              <tr>
+                <td class="w-50 ps-0">
+                  <div class="d-flex justify-content-start align-items-center">
+                    <div class="me-2">
+                      <i class="ti ti-activity ti-lg text-heading"></i>
+                    </div>
+                    <h6 class="mb-0 fw-normal">Processing</h6>
+                  </div>
+                </td>
+                <td class="text-end pe-0">
+                  <span>{{stats.jobs_per_second}} jobs/second</span>
+                </td>
+              </tr>
+              <tr>
+                <td class="w-50 ps-0">
+                  <div class="d-flex justify-content-start align-items-center">
+                    <div class="me-2">
+                      <i class="ti ti-bug ti-lg text-heading"></i>
+                    </div>
+                    <h6 class="mb-0 fw-normal">Errors</h6>
+                  </div>
+                </td>
+                <td class="text-end pe-0">
+                  <span>{{stats.errors_per_second}} errors/sec</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!--/ Vehicles overview -->
+
+  <!-- Shipment statistics-->
+  <div class="col-xxl-6 col-lg-7">
+    <div class="card h-100">
+      <div class="card-header d-flex align-items-center justify-content-between">
+        <div class="card-title mb-0">
+          <h5 class="mb-1">Processing </h5>
+        </div>
+      </div>
+      <div class="card-body">
+        <div id="shipmentStatisticsChart"></div>
+      </div>
+    </div>
+  </div>
+  <!--/ Shipment statistics -->
+</div>
+<!--/ Layout wrapper -->
+{% endblock %}

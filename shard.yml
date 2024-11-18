@@ -1,0 +1,21 @@
+name: joobqui
+version: 0.1.0
+
+authors:
+  - eliasjpr <eliasjpr@gmail.com>
+
+targets:
+  joobqui:
+    main: src/joobqui.cr
+
+crystal: ">= 1.14.0"
+
+license: MIT
+
+dependencies:
+  azu:
+    github: azutoolkit/azu
+  hardware:
+    github: crystal-community/hardware
+  joobq:
+    path: ../joobq
