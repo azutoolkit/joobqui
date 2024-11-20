@@ -1,5 +1,5 @@
 {% extends "layout.jinja" %}
-
+{% block title %}Dashboard{% endblock %}
 {% block body %}
 <!-- Layout wrapper -->
 <div class="row g-6">
@@ -269,13 +269,13 @@
         <div class="card h-100">
           <div class="card-header pb-2">
             <h5 class="card-title mb-1">CPU Usage</h5>
-            <p class="card-subtitle"></p>
+            <p class="card-subtitle">{{stats.redis_info.average_cpu_usage}}% Avg. CPU Usage</p>
           </div>
           <div class="card-body">
             <div id="redisCPUUsage" data-series="{{stats.redis_info.cpu_usage}}"></div>
             <div class="mt-3 text-center">
               <small class="text-muted mt-3">
-                {{stats.redis_info.used_cpu_sys }} System CPU
+                Current System CPU
               </small>
             </div>
           </div>
