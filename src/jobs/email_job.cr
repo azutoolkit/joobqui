@@ -13,7 +13,6 @@ struct EmailJob
     # if random > 98
     #   raise "Bad"
     # end
-
-    puts "Sending email..."
+     1 + 4
   end
 end

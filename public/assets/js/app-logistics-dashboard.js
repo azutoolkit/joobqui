@@ -37,10 +37,12 @@
 
   // Shipment statistics Chart
   // --------------------------------------------------------------------
+
   const shipmentEl = document.querySelector('#shipmentStatisticsChart'),
+    seriesData = JSON.parse(shipmentEl.dataset.series),
     shipmentConfig = {
       chart: {
-        height: 320,
+        height: 360,
         width: '100%',
         type: 'line',
         stacked: false,
@@ -98,18 +100,7 @@
         hover: { size: 6 },
         borderRadius: 4
       },
-      series: [
-        {
-          name: 'Enqueued',
-          type: 'column',
-          data: [] // Empty initially, will be populated with updateSeries
-        },
-        {
-          name: 'Completed',
-          type: 'line',
-          data: [] // Empty initially, will be populated with updateSeries
-        },
-      ],
+      series: seriesData,
       xaxis: {
         tickAmount: 5,
         type: 'datetime',
@@ -131,11 +122,11 @@
       },
       yaxis: [
         {
+          min: 0,
           tickAmount: 4,
           title: {
             text: 'Enqueued'
           },
-          min: 0,
           labels: {
             style: {
               colors: labelColor,
@@ -151,15 +142,34 @@
       ],
 
     };
+
+
   if (typeof shipmentEl !== undefined && shipmentEl !== null) {
     const shipment = new ApexCharts(shipmentEl, shipmentConfig);
     shipment.render();
 
-    function updateShipmentSeries() {
-      $.getJSON('/joobq/metrics/series', function (response) {
-        shipment.updateSeries(response, true);
-      });
+    const elements = {
+      errorsPerSecond: 'errors_per_second',
+      jobWaitTime: 'job_wait_time',
+      jobExecutionTime: 'job_execution_time',
+      errorRateTrend: 'error_rate_trend',
+      averageJobsInFlight: 'average_jobs_in_flight',
+      workerUtilization: 'worker_utilization',
+      queueReductionRate: 'queue_reduction_rate',
+      allDeadJobs: 'dead',
+      allRetriedJobs: 'retried',
+      allQueueSize: 'current_size',
+      totalCompletedJobs: 'completed',
     };
+
+    function updateShipmentSeries() {
+      $.getJSON('/joobq/metrics', function (response) {
+        for (const [elementId, responseKey] of Object.entries(elements)) {
+          document.querySelector(`#${elementId}`).innerHTML = response[responseKey];
+        }
+        shipment.updateSeries(response.overtime_series, true);
+      });
+    }
 
     setInterval(updateShipmentSeries, 5000);
   }
