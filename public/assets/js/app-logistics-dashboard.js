@@ -37,12 +37,164 @@
 
   // Shipment statistics Chart
   // --------------------------------------------------------------------
+  const redisCPUUsageEl = document.querySelector('#redisCPUUsage'),
+    redisMemoryUsageEl = document.querySelector('#redisMemoryUsage'),
+    redisMemoryUsageData = redisMemoryUsage.dataset.series,
+    redisMemoryUsageConfig = {
+      chart: {
+        height: 145,
+        sparkline: {
+          enabled: true
+        },
+        parentHeightOffset: 0,
+        type: 'radialBar'
+      },
+      colors: [config.colors.warning],
+      series: [redisMemoryUsageData.replace("%", "")],
+      plotOptions: {
+        radialBar: {
+          offsetY: 0,
+          startAngle: -90,
+          endAngle: 90,
+          hollow: {
+            size: '65%'
+          },
+          track: {
+            strokeWidth: '45%',
+            background: borderColor
+          },
+          dataLabels: {
+            name: {
+              show: false
+            },
+            value: {
+              fontSize: '24px',
+              color: headingColor,
+              fontWeight: 500,
+              offsetY: -5
+            }
+          }
+        }
+      },
+      grid: {
+        show: false,
+        padding: {
+          bottom: 5
+        }
+      },
+      stroke: {
+        lineCap: 'round'
+      },
+      labels: ['Progress'],
+      responsive: [
+        {
+          breakpoint: 1442,
+          options: {
+            chart: {
+              height: 100
+            },
+            plotOptions: {
+              radialBar: {
+                hollow: {
+                  size: '55%'
+                },
+                dataLabels: {
+                  value: {
+                    fontSize: '16px',
+                    offsetY: -1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          breakpoint: 1200,
+          options: {
+            chart: {
+              height: 228
+            },
+            plotOptions: {
+              radialBar: {
+                hollow: {
+                  size: '75%'
+                },
+                track: {
+                  strokeWidth: '50%'
+                },
+                dataLabels: {
+                  value: {
+                    fontSize: '26px'
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          breakpoint: 890,
+          options: {
+            chart: {
+              height: 180
+            },
+            plotOptions: {
+              radialBar: {
+                hollow: {
+                  size: '70%'
+                }
+              }
+            }
+          }
+        },
+        {
+          breakpoint: 426,
+          options: {
+            chart: {
+              height: 142
+            },
+            plotOptions: {
+              radialBar: {
+                hollow: {
+                  size: '70%'
+                },
+                dataLabels: {
+                  value: {
+                    fontSize: '22px'
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          breakpoint: 376,
+          options: {
+            chart: {
+              height: 105
+            },
+            plotOptions: {
+              radialBar: {
+                hollow: {
+                  size: '60%'
+                },
+                dataLabels: {
+                  value: {
+                    fontSize: '18px'
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    };
+
 
   const shipmentEl = document.querySelector('#shipmentStatisticsChart'),
     seriesData = JSON.parse(shipmentEl.dataset.series),
     shipmentConfig = {
       chart: {
-        height: 360,
+        height: 420,
         width: '100%',
         type: 'line',
         stacked: false,
@@ -146,6 +298,17 @@
 
   if (typeof shipmentEl !== undefined && shipmentEl !== null) {
     const shipment = new ApexCharts(shipmentEl, shipmentConfig);
+    const redisMemoryUsageChart = new ApexCharts(redisMemoryUsageEl, redisMemoryUsageConfig);
+
+    redisMemoryUsageChart.render();
+
+    const redisCPUUsageConfig = structuredClone(redisMemoryUsageConfig);
+    redisCPUUsageConfig.series = [redisCPUUsageEl.dataset.series.replace("%", "")];
+    const redisCPUUsageChart = new ApexCharts(redisCPUUsageEl, redisCPUUsageConfig);
+    redisCPUUsageChart.render();
+
+
+
     shipment.render();
 
     const elements = {
@@ -167,6 +330,8 @@
         for (const [elementId, responseKey] of Object.entries(elements)) {
           document.querySelector(`#${elementId}`).innerHTML = response[responseKey];
         }
+        redisMemoryUsageChart.updateSeries([response.redis_info.used_memory_peak_perc.replace("%", "")]);
+        redisCPUUsageChart.updateSeries([response.redis_info.cpu_usage]);
         shipment.updateSeries(response.overtime_series, true);
       });
     }
@@ -279,186 +444,3 @@
     deliveryExceptionsChart.render();
   }
 })();
-
-// DataTable (jquery)
-// --------------------------------------------------------------------
-$(function () {
-  // Variable declaration for table
-  var dt_dashboard_table = $('.dt-route-vehicles');
-
-  // On route vehicles DataTable
-  if (dt_dashboard_table.length) {
-    var dt_dashboard = dt_dashboard_table.DataTable({
-      ajax: assetsPath + 'json/logistics-dashboard.json',
-      columns: [
-        { data: 'id' },
-        { data: 'id' },
-        { data: 'location' },
-        { data: 'start_city' },
-        { data: 'end_city' },
-        { data: 'warnings' },
-        { data: 'progress' }
-      ],
-      columnDefs: [
-        {
-          // For Responsive
-          className: 'control',
-          orderable: false,
-          searchable: false,
-          responsivePriority: 2,
-          targets: 0,
-          render: function (data, type, full, meta) {
-            return '';
-          }
-        },
-        {
-          // For Checkboxes
-          targets: 1,
-          orderable: false,
-          searchable: false,
-          checkboxes: true,
-          responsivePriority: 3,
-          render: function () {
-            return '<input type="checkbox" class="dt-checkboxes form-check-input">';
-          },
-          checkboxes: {
-            selectAllRender: '<input type="checkbox" class="form-check-input">'
-          }
-        },
-        {
-          // Icon and location
-          targets: 2,
-          responsivePriority: 1,
-          render: function (data, type, full, meta) {
-            var $location = full['location'];
-            // Creates full output for row
-            var $row_output =
-              '<div class="d-flex justify-content-start align-items-center user-name">' +
-              '<div class="avatar-wrapper">' +
-              '<div class="avatar me-4">' +
-              '<span class="avatar-initial rounded-circle bg-label-secondary"><i class="ti ti-car ti-28px"></i></span>' +
-              '</div>' +
-              '</div>' +
-              '<div class="d-flex flex-column">' +
-              '<a class="text-heading fw-medium" href="app-logistics-fleet.html">VOL-' +
-              $location +
-              '</a>' +
-              '</div>' +
-              '</div>';
-            return $row_output;
-          }
-        },
-        {
-          // starting route
-          targets: 3,
-          render: function (data, type, full, meta) {
-            var $start_city = full['start_city'],
-              $start_country = full['start_country'];
-            var $row_output = '<div class="text-body">' + $start_city + ', ' + $start_country + '</div >';
-            return $row_output;
-          }
-        },
-        {
-          // ending route
-          targets: 4,
-          render: function (data, type, full, meta) {
-            var $end_city = full['end_city'],
-              $end_country = full['end_country'];
-            var $row_output = '<div class="text-body">' + $end_city + ', ' + $end_country + '</div >';
-            return $row_output;
-          }
-        },
-        {
-          // warnings
-          targets: -2,
-          render: function (data, type, full, meta) {
-            var $status_number = full['warnings'];
-            var $status = {
-              1: { title: 'No Warnings', class: 'bg-label-success' },
-              2: {
-                title: 'Temperature Not Optimal',
-                class: 'bg-label-warning'
-              },
-              3: { title: 'Ecu Not Responding', class: 'bg-label-danger' },
-              4: { title: 'Oil Leakage', class: 'bg-label-info' },
-              5: { title: 'fuel problems', class: 'bg-label-primary' }
-            };
-            if (typeof $status[$status_number] === 'undefined') {
-              return data;
-            }
-            return (
-              '<span class="badge rounded ' +
-              $status[$status_number].class +
-              '">' +
-              $status[$status_number].title +
-              '</span>'
-            );
-          }
-        },
-        {
-          // progress
-          targets: -1,
-          render: function (data, type, full, meta) {
-            var $progress = full['progress'];
-            var $progress_output =
-              '<div class="d-flex align-items-center">' +
-              '<div div class="progress w-100" style="height: 8px;">' +
-              '<div class="progress-bar" role="progressbar" style="width:' +
-              $progress +
-              '%;" aria-valuenow="' +
-              $progress +
-              '" aria-valuemin="0" aria-valuemax="100"></div>' +
-              '</div>' +
-              '<div class="text-body ms-3">' +
-              $progress +
-              '%</div>' +
-              '</div>';
-            return $progress_output;
-          }
-        }
-      ],
-      order: [2, 'asc'],
-      dom: '<"table-responsive"t><"row d-flex align-items-center"<"col-sm-12 col-md-6"i><"col-sm-12 col-md-6"p>>',
-      displayLength: 5,
-      language: {
-        paginate: {
-          next: '<i class="ti ti-chevron-right ti-sm"></i>',
-          previous: '<i class="ti ti-chevron-left ti-sm"></i>'
-        }
-      },
-      responsive: {
-        details: {
-          display: $.fn.dataTable.Responsive.display.modal({
-            header: function (row) {
-              var data = row.data();
-              return 'Details of ' + data['location'];
-            }
-          }),
-          type: 'column',
-          renderer: function (api, rowIdx, columns) {
-            var data = $.map(columns, function (col, i) {
-              return col.title !== '' // ? Do not show row in modal popup if title is blank (for check box)
-                ? '<tr data-dt-row="' +
-                col.rowIndex +
-                '" data-dt-column="' +
-                col.columnIndex +
-                '">' +
-                '<td>' +
-                col.title +
-                ':' +
-                '</td> ' +
-                '<td>' +
-                col.data +
-                '</td>' +
-                '</tr>'
-                : '';
-            }).join('');
-
-            return data ? $('<table class="table"/><tbody />').append(data) : false;
-          }
-        }
-      }
-    });
-    $('.dataTables_info').addClass('pt-0');
-  }
-});
