@@ -17,5 +17,7 @@ dependencies:
     github: azutoolkit/azu
   hardware:
     github: crystal-community/hardware
+  simplog:
+    github: lachlan/crystal-simplog
   joobq:
     path: ../joobq

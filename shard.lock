@@ -44,3 +44,7 @@ shards:
     git: https://github.com/azutoolkit/schema.git
     version: 0.2.7
 
+  simplog:
+    git: https://github.com/lachlan/crystal-simplog.git
+    version: 0.1.4
+

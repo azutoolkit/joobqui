@@ -1,6 +1,6 @@
 <!doctype html>
 
-<html lang="en" class="light-style layout-menu-fixed layout-compact" dir="ltr" data-theme="theme-default"
+<html lang="en" class="layout-compact dark-style layout-menu-fixed" dir="ltr" data-theme="theme-default"
   data-assets-path="/assets/" data-template="horizontal-menu-template-starter" data-style="light">
 
 <head>
@@ -89,7 +89,7 @@
             </a>
           </div>
 
-          <div class="navbar-nav-right d-flex align-items-center" id="navbar-collapse">
+          <div id="navbar-collapse" class="navbar-nav-right d-flex align-items-center" id="navbar-collapse">
             <div class="navbar-nav align-items-center">
               <div class="nav-item dropdown-style-switcher dropdown">
                 <a class="nav-link btn btn-text-secondary btn-icon rounded-pill dropdown-toggle hide-arrow"
@@ -130,45 +130,67 @@
             <div class="container-xxl d-flex h-100">
               <ul class="menu-inner py-1">
                 <!-- Page -->
-                <li class="menu-item active">
-                  <a href="index.html" class="menu-link">
+                <li class="menu-item">
+                  <a href="/" class="menu-link">
                     <i class="menu-icon tf-icons ti ti-smart-home"></i>
-                    <div data-i18n="Page 1">Dashboard</div>
+                    <div data-i18n="Dashbaord">Dashboard</div>
                   </a>
                 </li>
 
                 <li class="menu-item">
-                  <a href="page-2.html" class="menu-link">
+                  <a href="/processing" class="menu-link">
                     <i class="menu-icon tf-icons ti ti-activity"></i>
-                    <div data-i18n="Page 2">Processing</div>
+                    <div data-i18n="Processing">Processing</div>
                   </a>
                 </li>
 
                 <li class="menu-item">
-                  <a href="page-2.html" class="menu-link">
+                  <a href="/queues" class="menu-link">
                     <i class="menu-icon tf-icons ti ti-brand-databricks"></i>
-                    <div data-i18n="Page 2">Queues</div>
+                    <div data-i18n="Queues">Queues</div>
                   </a>
                 </li>
 
                 <li class="menu-item">
-                  <a href="page-2.html" class="menu-link">
+                  <a href="/retries" class="menu-link">
                     <i class="menu-icon tf-icons ti ti-reorder"></i>
-                    <div data-i18n="Page 2">Retries</div>
+                    <div data-i18n="Retries2">Failed</div>
                   </a>
                 </li>
 
                 <li class="menu-item">
-                  <a href="page-2.html" class="menu-link">
+                  <a href="/scheduled" class="menu-link">
                     <i class="menu-icon tf-icons ti ti-calendar-clock"></i>
-                    <div data-i18n="Page 2">Scheduled</div>
+                    <div data-i18n="Scheduled">Scheduled</div>
                   </a>
                 </li>
 
                 <li class="menu-item">
-                  <a href="page-2.html" class="menu-link">
+                  <a href="/delayed" class="menu-link">
+                    <i class="menu-icon tf-icons ti ti-time-duration-45"></i>
+                    <div data-i18n="Delayed">Delayed</div>
+                  </a>
+                </li>
+
+                <li class="menu-item">
+                  <a href="/dead" class="menu-link">
                     <i class="menu-icon tf-icons ti ti-skull"></i>
-                    <div data-i18n="Page 2">Dead</div>
+                    <div data-i18n="Dead">Dead</div>
+                  </a>
+                </li>
+
+                <li class="menu-item">
+                  <a href="/dead" class="menu-link">
+                    <i class="menu-icon tf-icons ti ti-logs"></i>
+                    <div data-i18n="Config">Logs</div>
+                  </a>
+                </li>
+
+
+                <li class="menu-item">
+                  <a href="/dead" class="menu-link">
+                    <i class="menu-icon tf-icons ti ti-settings"></i>
+                    <div data-i18n="Config">Configuration</div>
                   </a>
                 </li>
               </ul>

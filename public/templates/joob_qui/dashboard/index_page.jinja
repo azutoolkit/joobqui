@@ -1,5 +1,8 @@
 {% extends "layout.jinja" %}
+
 {% block title %}Dashboard{% endblock %}
+
+
 {% block body %}
 <!-- Layout wrapper -->
 <div class="row g-6">
@@ -222,7 +225,7 @@
     </div>
   </div>
   <!--/ Performance overview -->
-  <!-- Shipment statistics-->
+  <!-- Processing statistics-->
   <div class="col-xxl-7 col-lg-7">
     <div class="card h-100">
       <div class="card-header d-flex align-items-center justify-content-between">
@@ -236,12 +239,12 @@
       </div>
     </div>
   </div>
-  <!--/ Shipment statistics -->
+  <!--/ Processing statistics -->
 
   <!-- Hardware overview -->
   <div class="col-xxl-2 col-2">
     <div class="row g-6">
-      <!-- Profit last month -->
+      <!-- Used Memory -->
       <div class="col-xl-12 col-md-6 col-12">
         <div class="card h-100">
           <div class="card-header pb-2">
@@ -262,9 +265,9 @@
           </div>
         </div>
       </div>
-      <!--/ Profit last month -->
+      <!--/ Used Memory -->
 
-      <!-- Expenses -->
+      <!-- CPU Usage -->
       <div class="col-xl-12 col-md-6 col-12">
         <div class="card h-100">
           <div class="card-header pb-2">
@@ -281,13 +284,9 @@
           </div>
         </div>
       </div>
-      <!--/ Expenses -->
-
+      <!--/ CPU Usage -->
     </div>
   </div>
-
-
-
 </div>
 <!--/ Layout wrapper -->
 {% endblock %}

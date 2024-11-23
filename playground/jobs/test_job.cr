@@ -9,6 +9,6 @@ struct TestJob
   end
 
   def perform
-    
+    Log.info { "TestJob: #{@x}" }
   end
 end

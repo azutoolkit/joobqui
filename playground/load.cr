@@ -1,9 +1,9 @@
-require "joobq"
-require "../src/config/joobq"
-require "../src/jobs/*"
+require "./config"
+1000000.times do |x|
 
-
-1_000_000.times do
   EmailJob.enqueue
   # FailJob.enqueue
+  # TestJob.enqueue(x: x)
+rescue
+  puts "Failed to enqueue job"
 end
