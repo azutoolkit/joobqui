@@ -11,12 +11,12 @@
     <div class="card h-100">
       <div class="card-body d-flex justify-content-between align-items-center">
         <div class="card-title mb-0">
-          <h5 class="mb-1 me-2" id="totalCompletedJobs">{{stats.completed}}</h5>
-          <p class="mb-0">Total Completed</p>
+          <h5 class="mb-1 me-2" id="allQueueSize">{{stats.current_size}}</h5>
+          <p class="mb-0">Enqueued Jobs</p>
         </div>
         <div class="card-icon">
-          <span class="badge bg-label-success rounded p-2">
-            <i class="ti ti-cpu ti-26px"></i>
+          <span class="badge bg-label-info rounded p-2">
+            <i class="ti ti-brand-databricks ti-26px"></i>
           </span>
         </div>
       </div>
@@ -26,12 +26,12 @@
     <div class="card h-100">
       <div class="card-body d-flex justify-content-between align-items-center">
         <div class="card-title mb-0">
-          <h5 class="mb-1 me-2" id="allQueueSize">{{stats.current_size}}</h5>
-          <p class="mb-0">All Queue Size</p>
+          <h5 class="mb-1 me-2" id="totalCompletedJobs">{{stats.completed}}</h5>
+          <p class="mb-0">Total Completed</p>
         </div>
         <div class="card-icon">
-          <span class="badge bg-label-info rounded p-2">
-            <i class="ti ti-brand-databricks ti-26px"></i>
+          <span class="badge bg-label-success rounded p-2">
+            <i class="ti ti-cpu ti-26px"></i>
           </span>
         </div>
       </div>
@@ -82,7 +82,6 @@
       </div>
     </div>
   </div>
-
   <div class="col-lg-2 col-sm-4">
     <div class="card h-100">
       <div class="card-body d-flex justify-content-between align-items-center">
@@ -99,6 +98,28 @@
     </div>
   </div>
   <!--/ Cards with few info -->
+
+  <!-- Vehicles overview -->
+  <div class="col-xxl-12">
+    <div class="progress rounded-3" style="height: 20px">
+      <div class="progress-bar fw-medium text-start bg-label-success text-dark px-4 rounded-0" role="progressbar"
+        style="width: {{stats.percent_completed}}%" aria-valuenow="{{stats.percent_completed}}" aria-valuemin="0"
+        aria-valuemax="100" title="{{stats.percent_completed}}% completed">
+        {{stats.percent_completed}}% completed
+      </div>
+      <div class="progress-bar fw-medium text-start bg-label-warning  px-4" role="progressbar"
+        style="width: {{stats.percent_retried}}%" aria-valuenow="{{stats.percent_retried}}" aria-valuemin="0"
+        aria-valuemax="100" title="{{stats.percent_retried}}% retried">
+        {{stats.percent_retried}}% retried
+      </div>
+      <div class="progress-bar fw-medium text-start bg-label-danger px-4" role="progressbar"
+        style="width: {{stats.percent_dead}}%" aria-valuenow="{{stats.percent_dead}}" aria-valuemin="0"
+        aria-valuemax="100" title="{{stats.percent_dead}}% dead">
+        {{stats.percent_dead}}% dead
+      </div>
+    </div>
+  </div>
+  <!--/ Vehicles overview -->
 
   <!-- Performance overview -->
   <div class="col-xxl-3">

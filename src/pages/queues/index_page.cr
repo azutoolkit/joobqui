@@ -6,6 +6,7 @@ module JoobQUI
     def render
       view data: {
         queues: JoobQ::QueueMetrics.instance.all_queue_metrics,
+        stats: JoobQ.statistics,
       }
     end
   end

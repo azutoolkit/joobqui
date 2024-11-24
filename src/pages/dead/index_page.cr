@@ -7,14 +7,17 @@ module JoobQUI
     @queue_name : String = "joobq:dead_letter"
 
     def render
-      view data: {dead: dead}
+      view data: {
+        dead: dead,
+        stats: JoobQ.statistics
+      }
     end
 
     private def dead
       JoobQ.store.fetch_due_jobs(
         current_time: 1.hour.from_now,
         delay_set: @queue_name,
-        limit: 10000,
+        limit: 1000,
         remove: @remove,
       ).map do |job|
         JSON.parse(job)

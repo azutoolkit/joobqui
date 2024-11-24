@@ -2,13 +2,72 @@
 {% block title %}Queues{% endblock %}
 {% block body %}
 <!-- Layout wrapper -->
-<!-- Project Cards -->
+
+<!--/ Page Header -->
 <div class="card mb-6">
-  <h5 class="card-header">
-    <i class="menu-icon tf-icons ti ti-skull"></i>
-    Dead
-  </h5>
+  <div class="card-body d-flex align-items-end m-0">
+    <div class="w-100">
+      <div class="row gy-3">
+        <div class="col-md-2 col-3">
+          <h3 class="d-flex align-items-center">
+            <i class="menu-icon tf-icons ti ti-skull"></i>
+            Dead
+          </h3>
+        </div>
+        <div class="col-md-2 col-3">
+          <div class="d-flex align-items-center">
+            <div class="badge rounded bg-label-primary me-4 p-2"><i class="ti ti-bug ti-lg"></i></div>
+            <div class="card-info">
+              <h5 class="mb-0" id="queueReductionRate">{{stats.failed_job_rate}} %</h5>
+              <small>Fail Job Rate</small>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-2 col-3">
+          <div class=" d-flex align-items-center">
+            <div class="badge rounded bg-label-info me-4 p-2"><i class="ti ti-skull ti-lg"></i></div>
+            <div class="card-info">
+              <h5 class="mb-0" id="jobWaitTime">{{stats.dead}}</h5>
+              <small>Total Dead Jobs</small>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-2 col-3">
+          <div class=" d-flex align-items-center">
+            <div class="badge rounded bg-label-danger me-4 p-2"><i class="ti ti-sailboat-off ti-lg"></i></div>
+            <div class="card-info">
+              <h5 class="mb-0" id="jobExecutionTime">{{stats.percent_dead}} %</h5>
+              <small>Percent Dead</small>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-2 col-3">
+          <div class=" d-flex align-items-center">
+            <div class="badge rounded bg-label-success me-4 p-2"><i class="ti ti-device-sd-card ti-lg"></i></div>
+            <div class="card-info">
+              <h5 class="mb-0" id="averageJobsInFlight">{{stats.redis_info.used_memory_human}}</h5>
+              <small>Used Memory</small>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-2 col-3">
+          <div class=" d-flex align-items-center">
+            <div class="badge rounded bg-label-success me-4 p-2"><i class="ti ti-recharging ti-lg"></i></div>
+            <div class="card-info">
+              <h5 class="mb-0" id="workerUtilization">{{stats.worker_utilization}}</h5>
+              <small>Worker Utilization</small>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
+<!--/ Page Header -->
+
+
+<!-- Project Cards -->
+
 <div class="card">
   <div class="card-datatable table-responsive text-nowrap">
     <table class="datatables-basic table" style="width:100%">
