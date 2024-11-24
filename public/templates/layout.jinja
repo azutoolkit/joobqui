@@ -40,6 +40,20 @@
 
   <!-- Page CSS -->
 
+  <link rel="stylesheet" href="/assets/vendor/libs/node-waves/node-waves.css" />
+
+  <link rel="stylesheet" href="/assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.css" />
+  <link rel="stylesheet" href="/assets/vendor/libs/typeahead-js/typeahead.css" />
+  <link rel="stylesheet" href="/assets/vendor/libs/datatables-bs5/datatables.bootstrap5.css" />
+  <link rel="stylesheet" href="/assets/vendor/libs/datatables-responsive-bs5/responsive.bootstrap5.css" />
+  <link rel="stylesheet" href="/assets/vendor/libs/datatables-checkboxes-jquery/datatables.checkboxes.css" />
+  <link rel="stylesheet" href="/assets/vendor/libs/datatables-buttons-bs5/buttons.bootstrap5.css" />
+  <link rel="stylesheet" href="/assets/vendor/libs/flatpickr/flatpickr.css" />
+  <link rel="stylesheet" href="/assets/vendor/libs/datatables-select-bs5/select.bootstrap5.css" />
+  <link rel="stylesheet" href="/assets/vendor/libs/datatables-fixedcolumns-bs5/fixedcolumns.bootstrap5.css" />
+  <link rel="stylesheet" href="/assets/vendor/libs/datatables-fixedheader-bs5/fixedheader.bootstrap5.css" />
+
+
   <!-- Helpers -->
   <script src="/assets/vendor/js/helpers.js"></script>
   <!--! Template customizer & Theme config files MUST be included after core stylesheets and helpers.js in the <head> section -->
@@ -138,13 +152,6 @@
                 </li>
 
                 <li class="menu-item">
-                  <a href="/processing" class="menu-link">
-                    <i class="menu-icon tf-icons ti ti-activity"></i>
-                    <div data-i18n="Processing">Processing</div>
-                  </a>
-                </li>
-
-                <li class="menu-item">
                   <a href="/queues" class="menu-link">
                     <i class="menu-icon tf-icons ti ti-brand-databricks"></i>
                     <div data-i18n="Queues">Queues</div>
@@ -152,14 +159,21 @@
                 </li>
 
                 <li class="menu-item">
-                  <a href="/retries" class="menu-link">
-                    <i class="menu-icon tf-icons ti ti-reorder"></i>
-                    <div data-i18n="Retries2">Failed</div>
+                  <a href="/processing" class="menu-link">
+                    <i class="menu-icon tf-icons ti ti-activity"></i>
+                    <div data-i18n="Processing">Processing</div>
                   </a>
                 </li>
 
                 <li class="menu-item">
-                  <a href="/scheduled" class="menu-link">
+                  <a href="/failed" class="menu-link">
+                    <i class="menu-icon tf-icons ti ti-reorder"></i>
+                    <div data-i18n="Failed">Failed</div>
+                  </a>
+                </li>
+
+                <li class="menu-item">
+                  <a href="/schedules" class="menu-link">
                     <i class="menu-icon tf-icons ti ti-calendar-clock"></i>
                     <div data-i18n="Scheduled">Scheduled</div>
                   </a>
@@ -263,6 +277,7 @@
 
   <!-- Page JS -->
   <script src="/assets/js/app-logistics-dashboard.js"></script>
+  <script src="/assets/js/tables-datatables-basic.js"></script>
 </body>
 
 </html>

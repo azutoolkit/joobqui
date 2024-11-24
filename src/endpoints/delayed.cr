@@ -1,7 +1,7 @@
 module JoobQUI
-  class Retries::Index
+  class Delayed::Index
     include Endpoint(Request, IndexPage)
-    get "/retries"
+    get "/delayed"
 
     def call : IndexPage
       IndexPage.new

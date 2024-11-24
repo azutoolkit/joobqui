@@ -2,129 +2,48 @@
 {% block title %}Queues{% endblock %}
 {% block body %}
 <!-- Layout wrapper -->
-<div class="container-xxl flex-grow-1 container-p-y">
-
-  <div class="card mb-6">
-    <div class="card-header d-flex justify-content-between">
-      <h5 class="card-title mb-0">Ded Letter Queue</h5>
-      <small class="text-muted">Updated 1 month ago</small>
-    </div>
-    <div class="card-body d-flex align-items-end">
-      <div class="w-100">
-        <div class="row gy-3">
-          <div class="col-md-3 col-6">
-            <div class="d-flex align-items-center">
-              <div class="badge rounded bg-label-primary me-4 p-2">
-                <i class="ti ti-chart-pie-2 ti-lg"></i>
-              </div>
-              <div class="card-info">
-                <h5 class="mb-0">230k</h5>
-                <small>Sales</small>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-3 col-6">
-            <div class="d-flex align-items-center">
-              <div class="badge rounded bg-label-info me-4 p-2"><i class="ti ti-users ti-lg"></i></div>
-              <div class="card-info">
-                <h5 class="mb-0">8.549k</h5>
-                <small>Customers</small>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-3 col-6">
-            <div class="d-flex align-items-center">
-              <div class="badge rounded bg-label-danger me-4 p-2">
-                <i class="ti ti-shopping-cart ti-lg"></i>
-              </div>
-              <div class="card-info">
-                <h5 class="mb-0">1.423k</h5>
-                <small>Products</small>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-3 col-6">
-            <div class="d-flex align-items-center">
-              <div class="badge rounded bg-label-success me-4 p-2">
-                <i class="ti ti-currency-dollar ti-lg"></i>
-              </div>
-              <div class="card-info">
-                <h5 class="mb-0">$9745</h5>
-                <small>Revenue</small>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-
-
-  <!-- Project Cards -->
-  <div class="card mb-6">
-    <h5 class="card-header">Dead Jobs</h5>
-    <div class="table-responsive text-nowrap">
-      <table class="table">
-        <caption>List of all the dead letters</caption>
-        <thead>
-          <tr class="text-nowrap">
-            <th>#</th>
-            <th>Table heading</th>
-            <th>Table heading</th>
-            <th>Table heading</th>
-            <th>Table heading</th>
-            <th>Table heading</th>
-            <th>Table heading</th>
-            <th>Table heading</th>
-            <th>Table heading</th>
-            <th>Table heading</th>
-          </tr>
-        </thead>
-        <tbody class="table-border-bottom-0">
-          <tr>
-            <th scope="row">1</th>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-          </tr>
-          <tr>
-            <th scope="row">2</th>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-          </tr>
-          <tr>
-            <th scope="row">3</th>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-            <td>Table cell</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-  <!--/ Project Cards -->
-
-
+<!-- Project Cards -->
+<div class="card mb-6">
+  <h5 class="card-header">
+    <i class="menu-icon tf-icons ti ti-skull"></i>
+    Dead
+  </h5>
 </div>
+<div class="card">
+  <div class="card-datatable table-responsive text-nowrap">
+    <table class="datatables-basic table" style="width:100%">
+      <thead>
+        <tr>
+          <th></th>
+          <th></th>
+          <th>Job ID</th>
+          <th>Status</th>
+          <th>Queue</th>
+          <th>Retries</th>
+          <th>Expires</th>
+          <th>Error</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for job in dead %}
+        <tr>
+          <td></td>
+          <td></td>
+          <td>{{job.jid}}</td>
+          <td>{{job.status}}</td>
+          <td>{{job.queue}}</td>
+          <td>{{job.retries}} left</td>
+          <td>{{ job.expires | unix_to_iso8601(time=job.expires) }}</td>
+          <td>{{job.error}}</td>
+          <td>Table cell</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!--/ Project Cards -->
 <!--/ Layout wrapper -->
 {% endblock %}

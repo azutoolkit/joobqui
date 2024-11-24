@@ -248,8 +248,8 @@
       <div class="col-xl-12 col-md-6 col-12">
         <div class="card h-100">
           <div class="card-header pb-2">
-            <h5 class="card-title mb-1">Used Memory</h5>
-            <p class="card-subtitle"></p>{{stats.redis_info.used_memory_human}}</p>
+            <h5 class="card-title mb-1">Redis Memory</h5>
+            <p class="card-subtitle"></p>{{stats.redis_info.used_memory_human}} used</p>
           </div>
           <div class="card-body">
             <div id="redisMemoryUsage" data-series="{{stats.redis_info.used_memory_peak_perc}}"></div>
@@ -271,7 +271,7 @@
       <div class="col-xl-12 col-md-6 col-12">
         <div class="card h-100">
           <div class="card-header pb-2">
-            <h5 class="card-title mb-1">CPU Usage</h5>
+            <h5 class="card-title mb-1">Redis CPU Usage</h5>
             <p class="card-subtitle">{{stats.redis_info.average_cpu_usage}}% Avg. CPU Usage</p>
           </div>
           <div class="card-body">

@@ -6,5 +6,3 @@ JoobQUI.start [
   JoobQUI::Handler::Logger.new,
   JoobQ::APIHandler.new,
 ]
-
-

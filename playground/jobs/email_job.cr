@@ -10,9 +10,9 @@ struct EmailJob
   def perform
     random = Random.rand(100)
 
-    if random > 98
+    if random > 94
       raise "Bad"
     end
-     1 + 4
+    1 + 4
   end
 end

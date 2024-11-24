@@ -3,12 +3,22 @@ module JoobQUI
     include Response
     include Templates::Renderable
 
-    @queue_name : String = "dead"
+    @remove = false # Do not remove the job from the dead set
+    @queue_name : String = "joobq:dead_letter"
 
     def render
-      view data: {
-        dead: JoobQ.store.list_jobs(queue_name: @queue_name, page_number: 1, page_size: 200)
-      }
+      view data: {dead: dead}
+    end
+
+    private def dead
+      JoobQ.store.fetch_due_jobs(
+        current_time: 1.hour.from_now,
+        delay_set: @queue_name,
+        limit: 10000,
+        remove: @remove,
+      ).map do |job|
+        JSON.parse(job)
+      end
     end
   end
 end

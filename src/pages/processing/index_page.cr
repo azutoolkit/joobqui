@@ -3,20 +3,19 @@ module JoobQUI
     include Response
     include Templates::Renderable
 
-    @queue_name : String = "joobq:processing"
+    @queue_name : String = "joobq:processing:*"
 
     def render
-      processing = JoobQ.store.list_jobs(
-        queue_name: @queue_name,
-        page_number: 1,
-        page_size: 200
-      ).map do |job|
+      view data: {
+        processing: processing,
+        stats: JoobQ.statistics,
+      }
+    end
+
+    private def processing
+      JoobQ.store.processing_list.map do |job|
         JSON.parse(job)
       end
-
-      view data: {
-        processing: processing
-      }
     end
   end
 end
