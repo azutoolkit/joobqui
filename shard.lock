@@ -28,6 +28,10 @@ shards:
     path: ../joobq
     version: 0.4.1
 
+  nox:
+    git: https://github.com/matthewmcgarvey/nox.git
+    version: 0.2.3
+
   pool:
     git: https://github.com/ysbaddaden/pool.git
     version: 0.2.4

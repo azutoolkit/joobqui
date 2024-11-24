@@ -4,7 +4,7 @@ require "colorize"
 require "../src/joobqui.cr"
 require "./jobs/*"
 
-Colorize.enabled = false
+Colorize.enabled = true
 
 JoobQ.configure do
   queue "email", 5, EmailJob
