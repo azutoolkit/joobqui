@@ -19,4 +19,5 @@ module JoobQUI
 end
 
 require "./pages/**"
+require "./requests/**"
 require "./endpoints/**"

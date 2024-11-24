@@ -1,5 +1,4 @@
 require "./config"
-spawn JoobQ.forge
 
 JoobQUI.start [
   JoobQUI::Handler::Rescuer.new,

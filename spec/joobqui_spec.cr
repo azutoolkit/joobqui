@@ -1,6 +1,6 @@
 require "./spec_helper"
 
-describe Joobqui do
+describe JoobQUI do
   # TODO: Write tests
 
   it "works" do

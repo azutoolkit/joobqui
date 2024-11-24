@@ -7,4 +7,13 @@ module JoobQUI
       IndexPage.new
     end
   end
+
+  class Queues::Show
+    include Endpoint(Queues::ShowRequest, ShowPage)
+    get "/queues/:queue_name"
+
+    def call : ShowPage
+      ShowPage.new(show_request.queue_name)
+    end
+  end
 end

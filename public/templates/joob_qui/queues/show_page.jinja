@@ -1,0 +1,100 @@
+{% extends "layout.jinja" %}
+{% block title %}Queues: {{queue_name}}{% endblock %}
+{% block body %}
+<!-- Content -->
+
+<div class="container-xxl flex-grow-1 container-p-y">
+  <div
+    class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-6 row-gap-4">
+    <div class="d-flex flex-column justify-content-center">
+      <div class="mb-1">
+        <span class="h5">Email </span><span class="badge bg-label-success me-1 ms-2">{{info.status}}</span>
+      </div>
+      <p class="mb-0">Started <span id="orderYear">{{info.started_at}}</span></p>
+    </div>
+    <div class="d-flex align-content-center flex-wrap gap-2">
+      <button class="btn btn-label-danger delete-order">Stop</button>
+      <button class="btn btn-label-danger delete-order">Clear</button>
+    </div>
+  </div>
+
+  <!-- Order Details Table -->
+
+  <div class="row">
+    <div class="col-12 col-lg-9">
+      <div class="card mb-6">
+        <div class="card-datatable table-responsive text-nowrap">
+          <table class="datatables-basic table table-bordered">
+            <thead>
+              <tr class="text-nowrap">
+                <th></th>
+                <th></th>
+                <th>Job ID</th>
+                <th>Status</th>
+                <th>Queue</th>
+                <th>Retries</th>
+                <th>Expires</th>
+                <th>Error</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for job in jobs %}
+              <tr>
+                <td></td>
+                <td></td>
+                <td scope="row">{{job.jid}}</td>
+                <td>
+                  <span class="badge bg-success">{{job.status}}</span>
+                </td>
+                <td>{{job.queue}}</td>
+                <td>{{job.retries}} left</td>
+                <td>{{ job.expires | unix_to_iso8601(time=job.expires) }}</td>
+                <td>{{job.error}}</td>
+                <td>Table cell</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-lg-3">
+      <div class="card mb-6">
+        <div class="card-header">
+          <h5 class="card-title m-0">Information</h5>
+        </div>
+        <div class="card-body">
+          <div class="d-flex justify-content-start align-items-center mb-6">
+            <div class="avatar me-3">
+              <img src="../../assets/img/avatars/1.png" alt="Avatar" class="rounded-circle" />
+            </div>
+            <div class="d-flex flex-column">
+              <a href="app-user-view-account.html" class="text-body text-nowrap">
+                <h6 class="mb-0">Shamus Tuttle</h6>
+              </a>
+              <span>Customer ID: #58909</span>
+            </div>
+          </div>
+          <div class="d-flex justify-content-start align-items-center mb-6">
+            <span
+              class="avatar rounded-circle bg-label-success me-3 d-flex align-items-center justify-content-center"><i
+                class="ti ti-shopping-cart ti-lg"></i></span>
+            <h6 class="text-nowrap mb-0">12 Orders</h6>
+          </div>
+          <div class="d-flex justify-content-between">
+            <h6 class="mb-1">Contact info</h6>
+            <h6 class="mb-1">
+              <a href=" javascript:void(0)" data-bs-toggle="modal" data-bs-target="#editUser">Edit</a>
+            </h6>
+          </div>
+          <p class="mb-1">Email: Shamus889@yahoo.com</p>
+          <p class="mb-0">Mobile: +1 (609) 972-22-22</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+<!--/ Content -->
+{% endblock %}
