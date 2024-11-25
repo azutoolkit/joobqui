@@ -20,5 +20,3 @@ dependencies:
   joobq:
     github: azutoolkit/joobq
     branch: master
-  raven:
-    github: Sija/raven.cr
