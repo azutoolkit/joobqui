@@ -178,7 +178,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Error Rate Trend
-                <span>{{info.error_rate_trend}} </span>
+                <span>{{info.error_rate_trend| round(2, 'floor')}} </span>
               </h6>
             </div>
           </div>
@@ -186,7 +186,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Failed Job Rate
-                <span>{{info.failed_job_rate}} </span>
+                <span>{{info.failed_job_rate| round(2, 'floor')}} </span>
               </h6>
             </div>
           </div>
@@ -194,7 +194,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Average Jobs In Flight
-                <span>{{info.average_jobs_in_flight}} </span>
+                <span>{{info.average_jobs_in_flight| round(2, 'floor')}} </span>
               </h6>
             </div>
           </div>

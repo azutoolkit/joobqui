@@ -1,5 +1,9 @@
 version: 2.0
 shards:
+  any_hash:
+    git: https://github.com/sija/any_hash.cr.git
+    version: 0.2.5
+
   azu:
     git: https://github.com/azutoolkit/azu.git
     version: 0.4.12
@@ -28,10 +32,6 @@ shards:
     path: ../joobq
     version: 0.4.1
 
-  nox:
-    git: https://github.com/matthewmcgarvey/nox.git
-    version: 0.2.3
-
   pool:
     git: https://github.com/ysbaddaden/pool.git
     version: 0.2.4
@@ -39,6 +39,10 @@ shards:
   radix:
     git: https://github.com/luislavena/radix.git
     version: 0.4.1
+
+  raven:
+    git: https://github.com/sija/raven.cr.git
+    version: 1.9.4
 
   redis:
     git: https://github.com/stefanwille/crystal-redis.git

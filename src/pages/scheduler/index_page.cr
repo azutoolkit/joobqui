@@ -13,7 +13,7 @@ module JoobQUI
     def render
       view data: {
         recurring_jobs: @recurring_jobs,
-        cron_jobs: @cron_jobs,
+        cron_jobs:      @cron_jobs,
       }
     end
 

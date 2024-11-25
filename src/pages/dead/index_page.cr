@@ -8,8 +8,8 @@ module JoobQUI
 
     def render
       view data: {
-        dead: dead,
-        stats: JoobQ.statistics
+        dead:  dead,
+        stats: JoobQ.statistics,
       }
     end
 

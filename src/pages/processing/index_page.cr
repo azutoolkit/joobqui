@@ -8,7 +8,7 @@ module JoobQUI
     def render
       view data: {
         processing: processing,
-        stats: JoobQ.statistics,
+        stats:      JoobQ.statistics,
       }
     end
 

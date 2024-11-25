@@ -21,3 +21,5 @@ dependencies:
     github: lachlan/crystal-simplog
   joobq:
     path: ../joobq
+  raven:
+    github: Sija/raven.cr
