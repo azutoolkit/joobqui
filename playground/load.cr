@@ -1,4 +1,5 @@
 require "./config"
+
 1000000.times do |x|
   EmailJob.enqueue
   FailJob.enqueue
