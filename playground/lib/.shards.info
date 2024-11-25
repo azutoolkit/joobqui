@@ -1,0 +1,48 @@
+---
+version: 1.0
+shards:
+  radix:
+    git: https://github.com/luislavena/radix.git
+    version: 0.4.1
+  backtracer:
+    git: https://github.com/sija/backtracer.cr.git
+    version: 1.2.2
+  exception_page:
+    git: https://github.com/crystal-loot/exception_page.git
+    version: 0.5.0
+  schema:
+    git: https://github.com/azutoolkit/schema.git
+    version: 0.2.7
+  crinja:
+    git: https://github.com/straight-shoota/crinja.git
+    version: 0.8.1
+  azu:
+    git: https://github.com/azutoolkit/azu.git
+    version: 0.4.12
+  hardware:
+    git: https://github.com/crystal-community/hardware.git
+    version: 0.5.2
+  simplog:
+    git: https://github.com/lachlan/crystal-simplog.git
+    version: 0.1.4
+  pool:
+    git: https://github.com/ysbaddaden/pool.git
+    version: 0.2.4
+  redis:
+    git: https://github.com/stefanwille/crystal-redis.git
+    version: 2.9.1
+  cron_parser:
+    git: https://github.com/kostya/cron_parser.git
+    version: 0.4.0
+  joobq:
+    git: https://github.com/azutoolkit/joobq.git
+    version: 0.4.1+git.commit.5312e8670dcc3c2c40fbe73e892efbbea1d704c3
+  any_hash:
+    git: https://github.com/sija/any_hash.cr.git
+    version: 0.2.5
+  raven:
+    git: https://github.com/sija/raven.cr.git
+    version: 1.9.4
+  joobqui:
+    path: ../../joobqui
+    version: 0.1.0

@@ -24,13 +24,9 @@ shards:
     git: https://github.com/crystal-loot/exception_page.git
     version: 0.5.0
 
-  hardware:
-    git: https://github.com/crystal-community/hardware.git
-    version: 0.5.2
-
   joobq:
-    path: ../joobq
-    version: 0.4.1
+    git: https://github.com/azutoolkit/joobq.git
+    version: 0.4.1+git.commit.5312e8670dcc3c2c40fbe73e892efbbea1d704c3
 
   pool:
     git: https://github.com/ysbaddaden/pool.git
@@ -51,8 +47,4 @@ shards:
   schema:
     git: https://github.com/azutoolkit/schema.git
     version: 0.2.7
-
-  simplog:
-    git: https://github.com/lachlan/crystal-simplog.git
-    version: 0.1.4
 

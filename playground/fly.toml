@@ -1,4 +1,4 @@
-# fly.toml app configuration file generated for joobqui on 2024-11-24T20:30:09-05:00
+# fly.toml app configuration file generated for joobqui-little-voice-8998 on 2024-11-25T11:17:37-05:00
 #
 # See https://fly.io/docs/reference/configuration/ for information about how to use this file.
 #
@@ -6,8 +6,17 @@
 app = 'joobqui'
 primary_region = 'ewr'
 
+[build]
+
+[env]
+  CRYSTAL_WORKERS = '1'
+  LOG_LEVEL = 'info'
+  LOG_SOURCES = 'joobq'
+  PORT = '4000'
+  REDIS_POOL_SIZE = '400'
+
 [http_service]
-  internal_port = 8080
+  internal_port = 4000
   force_https = true
   auto_stop_machines = 'stop'
   auto_start_machines = true

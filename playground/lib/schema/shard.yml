@@ -1,0 +1,9 @@
+name: schema
+version: 0.2.7
+authors:
+  - Elias J. Perez <eliasjpr@gmail.com>
+crystal: '>= 0.35.0'
+license: MIT
+development_dependencies:
+  ameba:
+    github: veelenga/ameba

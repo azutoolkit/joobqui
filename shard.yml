@@ -7,6 +7,8 @@ authors:
 targets:
   joobqui:
     main: src/joobqui.cr
+  web:
+    main: playground/web.cr
 
 crystal: ">= 1.14.0"
 
@@ -15,11 +17,8 @@ license: MIT
 dependencies:
   azu:
     github: azutoolkit/azu
-  hardware:
-    github: crystal-community/hardware
-  simplog:
-    github: lachlan/crystal-simplog
   joobq:
-    path: ../joobq
+    github: azutoolkit/joobq
+    branch: master
   raven:
     github: Sija/raven.cr
