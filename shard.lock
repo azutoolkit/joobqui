@@ -24,6 +24,10 @@ shards:
     path: ../joobq
     version: 0.4.1
 
+  joobq_pro:
+    path: ../joobq_pro
+    version: 0.1.0
+
   pool:
     git: https://github.com/ysbaddaden/pool.git
     version: 0.2.4

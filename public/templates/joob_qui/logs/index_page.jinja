@@ -1,0 +1,46 @@
+{% extends "layout.jinja" %}
+{% block title %}Logs{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.css" />
+<style>
+  #logEntries>div {
+    font - family: monospace;
+    border-bottom: 1px solid #333;
+    padding: 3px;
+  }
+</style>
+{% endblock %}
+
+{% block body %}
+<div class="row g-6">
+  <div class="col-xl-12 col-lg-12 col-md-12">
+    <div class="card">
+      <h4 class="card-header">
+        <i class="menu-icon tf-icons ti ti-logs"></i>
+        Log Viewer
+      </h4>
+      <div class="card-body">
+        <div id="logEntries" class="border rounded p-5 invert-bg-white fs-big h-80"
+          style=" overflow-y: scroll; height: 600px; position: relative">
+          Waiting for logs...
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+
+{% block pagejs %}
+<script>
+  const eventSource = new EventSource('/joobq/logs');
+  const logEntries = document.getElementById('logEntries');
+  new PerfectScrollbar(logEntries)
+  eventSource.onmessage = (event) => {
+    console.log(event)
+    const logDiv = document.createElement("div");
+    logDiv.textContent = event.data;
+    logEntries.appendChild(logDiv);
+  };
+</script>
+{% endblock %}

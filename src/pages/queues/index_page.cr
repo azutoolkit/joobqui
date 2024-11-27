@@ -3,7 +3,7 @@ module JoobQUI
     include Response
     include Templates::Renderable
 
-    @metrics_service : JoobQ::MetricsService = JoobQ::MetricsService.new
+    @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
 
     def render
       view data: {

@@ -1,14 +1,11 @@
 module JoobQUI
-  class Retries::IndexPage
+  class Logs::IndexPage
     include Response
     include Templates::Renderable
 
-    @queue_name : String = "retries"
-
+    # Todo Read the last 100 logs entries from Redis?
     def render
-      view data: {
-        retries: JoobQ.store.list_jobs(queue_name: @queue_name, page_number: 1, page_size: 200),
-      }
+      view
     end
   end
 end

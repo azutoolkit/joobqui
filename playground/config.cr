@@ -4,6 +4,8 @@ require "./jobs/*"
 
 Colorize.enabled = false
 
+# Attach RedisLogBackend to the global logger
+
 JoobQ.configure do |c|
   queue "email", 5, EmailJob
   queue "Fail", 1, FailJob
@@ -17,12 +19,10 @@ JoobQ.configure do |c|
     every(1.hour, EmailJob)
   end
 
-  metrics = JoobQ::Middleware::Metrics.instance
-
   use do |mw|
     mw << JoobQ::Middleware::Throttle.new
     mw << JoobQ::Middleware::Retry.new
     mw << JoobQ::Middleware::Timeout.new
-    mw << metrics
+    mw << JoobQPro::Middleware::Metrics.instance.as(JoobQ::Middleware)
   end
 end

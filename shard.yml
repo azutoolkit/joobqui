@@ -19,3 +19,5 @@ dependencies:
     github: azutoolkit/azu
   joobq:
     path: ../joobq
+  joobq_pro:
+    path: ../joobq_pro

@@ -53,6 +53,7 @@
   <link rel="stylesheet" href="/assets/vendor/libs/datatables-fixedcolumns-bs5/fixedcolumns.bootstrap5.css" />
   <link rel="stylesheet" href="/assets/vendor/libs/datatables-fixedheader-bs5/fixedheader.bootstrap5.css" />
 
+  {% block head %}{% endblock %}
 
   <!-- Helpers -->
   <script src="/assets/vendor/js/helpers.js"></script>
@@ -183,7 +184,7 @@
                 </li>
 
                 <li class="menu-item">
-                  <a href="/dead" class="menu-link">
+                  <a href="/logs" class="menu-link">
                     <i class="menu-icon tf-icons ti ti-logs"></i>
                     <div data-i18n="Config">Logs</div>
                   </a>
@@ -265,8 +266,11 @@
   <script src="/assets/js/main.js"></script>
 
   <!-- Page JS -->
+
+  {% block pagejs %}
   <script src="/assets/js/app-logistics-dashboard.js"></script>
   <script src="/assets/js/tables-datatables-basic.js"></script>
+  {% endblock %}
 </body>
 
 </html>

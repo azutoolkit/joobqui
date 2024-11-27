@@ -4,8 +4,8 @@ module JoobQUI
     include Templates::Renderable
 
     @queue : JoobQ::BaseQueue
-    @queue_details : JoobQ::MetricsService::QueueMetricsData
-    @metrics_service : JoobQ::MetricsService = JoobQ::MetricsService.new
+    @queue_details : JoobQPro::MetricsService::QueueMetricsData
+    @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
 
     def initialize(@queue_name : String, @page : Int32 = 1, @per_page : Int32 = 200)
       @queue = JoobQ[@queue_name]
@@ -14,14 +14,14 @@ module JoobQUI
 
     def render
       view data: {
-        queue_name: @queue_name,
-        started_at: @queue_details["started_at"],
-        status:     @queue_details["status"],
-        job_type:   @queue_details["job_type"],
-        info:       @queue_details,
-        throttle_limit: @queue_details["throttle_limit"],
+        queue_name:       @queue_name,
+        started_at:       @queue_details["started_at"],
+        status:           @queue_details["status"],
+        job_type:         @queue_details["job_type"],
+        info:             @queue_details,
+        throttle_limit:   @queue_details["throttle_limit"],
         threshold_period: @queue_details["throttle_period"],
-        jobs:       jobs,
+        jobs:             jobs,
       }
     end
 
