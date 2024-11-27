@@ -189,7 +189,6 @@
       ]
     };
 
-
   const shipmentEl = document.querySelector('#shipmentStatisticsChart'),
     seriesData = JSON.parse(shipmentEl.dataset.series),
     shipmentConfig = {
@@ -328,7 +327,7 @@
     function updateShipmentSeries() {
       $.getJSON('/joobq/metrics', function (response) {
         for (const [elementId, responseKey] of Object.entries(elements)) {
-          document.querySelector(`#${elementId}`).innerHTML = response[responseKey];
+          document.querySelector(`#${elementId}`).innerHTML = response.stats[responseKey];
         }
         redisMemoryUsageChart.updateSeries([response.redis_info.used_memory_peak_perc.replace("%", "")]);
         redisCPUUsageChart.updateSeries([response.redis_info.cpu_usage]);

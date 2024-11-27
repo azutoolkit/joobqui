@@ -1,5 +1,6 @@
 require "azu"
 require "joobq"
+require "./metrics/**"
 
 module JoobQUI
   include Azu

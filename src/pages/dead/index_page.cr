@@ -5,11 +5,12 @@ module JoobQUI
 
     @remove = false # Do not remove the job from the dead set
     @queue_name : String = "joobq:dead_letter"
+    @metrics_service : JoobQ::MetricsService = JoobQ::MetricsService.new
 
     def render
       view data: {
         dead:  dead,
-        stats: JoobQ.statistics,
+        stats: @metrics_service.global_metrics,
       }
     end
 

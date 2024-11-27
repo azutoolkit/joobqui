@@ -3,9 +3,11 @@ module JoobQUI
     include Response
     include Templates::Renderable
 
+    @metrics_service : JoobQ::MetricsService = JoobQ::MetricsService.new
+
     def render
       view data: {
-        queues: JoobQ::QueueMetrics.instance.all_queue_metrics,
+        queues: @metrics_service.all_queue_metrics,
       }
     end
   end

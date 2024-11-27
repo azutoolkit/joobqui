@@ -48,19 +48,19 @@
           <div class="bg-lighter px-3 py-2 rounded me-auto mb-4">
             <p class="mb-1 text-danger">
               <span class="fw-medium text-danger">
-                {{queue_info.stats.error_rate_trend}}
+                {{queue_info.error_rate_trend}}
                 Error rate trend
               </span>
             </p>
             <p class="mb-1 text-warning">
               <span class="fw-medium">
-                {{queue_info.stats.percent_retried}}%
+                {{queue_info.percent_retried}}%
                 Retrying
               </span>
             </p>
             <p class="mb-1 text-dark">
               <span class="fw-medium">
-                {{queue_info.stats.percent_dead}}%
+                {{queue_info.percent_dead}}%
                 Dead
               </span>
             </p>
@@ -68,34 +68,33 @@
           <div class="text-start mb-4">
             <p class="mb-1">
               <span class="text-heading fw-medium">Workers: </span>
-              <span>{{queue_info.stats.total_workers}}/{{queue_info.stats.running_workers}}</span>
+              <span>{{queue_info.total_workers}}/{{queue_info.running_workers}}</span>
             </p>
             <p class="mb-1">
-              <span class="fw-medium text-heading">{{queue_info.stats.job_wait_time}}</span>
+              <span class="fw-medium text-heading">{{queue_info.job_wait_time}}</span>
               <span>Job Wait Time</span>
             </p>
             <p class="mb-1">
-              <span class="fw-medium text-heading">{{queue_info.stats.job_execution_time}}</span>
+              <span class="fw-medium text-heading">{{queue_info.job_execution_time}}</span>
               <span>Job Execution Time</span>
             </p>
           </div>
         </div>
 
         <div class="d-flex justify-content-between align-items-center mb-2">
-          <small class="text-body">Jobs/Second: {{queue_info.stats.jobs_completed_per_second}} Completed</small>
-          <small class="text-body">{{queue_info.stats.ercent_completed}} % Completed</small>
+          <small class="text-body">Jobs/Second: {{queue_info.jobs_completed_per_second}} Completed</small>
+          <small class="text-body">{{queue_info.ercent_completed}} % Completed</small>
         </div>
         <div class="progress mb-4 rounded" style="height: 20px">
-          <div class="progress-bar bg-success " role="progressbar"
-            style="width: {{queue_info.stats.percent_completed}}%"
-            aria-valuenow="{{queue_info.stats.percent_completed}}" aria-valuemin="0" aria-valuemax="100">Completed</div>
-          <div class="progress-bar bg-primary " role="progressbar" style="width: {{queue_info.stats.percent_busy}}%"
-            aria-valuenow="{{queue_info.stats.percent_busy}}" aria-valuemin="0" aria-valuemax="100">Busy</div>
-          <div class="progress-bar bg-warning " role="progressbar" style="width: {{queue_info.stats.percent_retried}}%"
-            aria-valuenow="{{queue_info.stats.percent_retried}}" aria-valuemin="0" aria-valuemax="100">Retried</div>
-          <div class="progress-bar bg-danger" role="progressbar" style="width: {{queue_info.stats.percent_dead}}%"
-            aria-valuenow="{{queue_info.stats.percent_Dead}}" aria-valuemin="0" aria-valuemax="100">
-            {{queue_info.stats.percent_dead}} %
+          <div class="progress-bar bg-success " role="progressbar" style="width: {{queue_info.percent_completed}}%"
+            aria-valuenow="{{queue_info.percent_completed}}" aria-valuemin="0" aria-valuemax="100">Completed</div>
+          <div class="progress-bar bg-primary " role="progressbar" style="width: {{queue_info.percent_busy}}%"
+            aria-valuenow="{{queue_info.percent_busy}}" aria-valuemin="0" aria-valuemax="100">Busy</div>
+          <div class="progress-bar bg-warning " role="progressbar" style="width: {{queue_info.percent_retried}}%"
+            aria-valuenow="{{queue_info.percent_retried}}" aria-valuemin="0" aria-valuemax="100">Retried</div>
+          <div class="progress-bar bg-danger" role="progressbar" style="width: {{queue_info.percent_dead}}%"
+            aria-valuenow="{{queue_info.percent_Dead}}" aria-valuemin="0" aria-valuemax="100">
+            {{queue_info.percent_dead}} %
             Dead</div>
         </div>
       </div>
