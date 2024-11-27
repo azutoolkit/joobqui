@@ -1,9 +1,0 @@
-name: simplog
-version: 0.1.4
-
-authors:
-  - Lachlan Dowding <lachlan@permafrost.space>
-
-crystal: '>= 1.14.0'
-
-license: MIT

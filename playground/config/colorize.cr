@@ -1,2 +1,0 @@
-
-Colorize.enabled = false

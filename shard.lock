@@ -1,12 +1,8 @@
 version: 2.0
 shards:
-  any_hash:
-    git: https://github.com/sija/any_hash.cr.git
-    version: 0.2.5
-
   azu:
     git: https://github.com/azutoolkit/azu.git
-    version: 0.4.12
+    version: 0.4.13
 
   backtracer:
     git: https://github.com/sija/backtracer.cr.git
@@ -25,8 +21,8 @@ shards:
     version: 0.5.0
 
   joobq:
-    git: https://github.com/azutoolkit/joobq.git
-    version: 0.4.1+git.commit.5312e8670dcc3c2c40fbe73e892efbbea1d704c3
+    path: ../joobq
+    version: 0.4.1
 
   pool:
     git: https://github.com/ysbaddaden/pool.git
@@ -35,10 +31,6 @@ shards:
   radix:
     git: https://github.com/luislavena/radix.git
     version: 0.4.1
-
-  raven:
-    git: https://github.com/sija/raven.cr.git
-    version: 1.9.4
 
   redis:
     git: https://github.com/stefanwille/crystal-redis.git

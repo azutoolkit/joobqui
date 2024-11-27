@@ -8,7 +8,5 @@ struct FailJob
 
   def perform
     raise Exception.new("Testing")
-  rescue ex : Exception
-    Raven.capture(ex)
   end
 end
