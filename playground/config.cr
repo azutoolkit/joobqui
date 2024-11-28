@@ -23,6 +23,6 @@ JoobQ.configure do |c|
     mw << JoobQ::Middleware::Throttle.new
     mw << JoobQ::Middleware::Retry.new
     mw << JoobQ::Middleware::Timeout.new
-    mw << JoobQPro::Middleware::Metrics.instance.as(JoobQ::Middleware)
+    mw << JoobQPro::Middleware::Metrics.instance
   end
 end
