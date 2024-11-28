@@ -8,11 +8,11 @@ struct EmailJob
   end
 
   def perform
-    random = Random.rand(100)
+    # random = Random.rand(100)
 
-    if random > 94
-      raise "Bad"
-    end
+    # if random > 94
+    #   raise "Bad"
+    # end
     1 + 4
   end
 end

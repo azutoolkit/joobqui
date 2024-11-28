@@ -1,7 +1,35 @@
-require "./config"
+require "joobq"
+require "joobq_pro"
+require "colorize"
+require "./jobs/*"
+
+Colorize.enabled = false
+
+# Attach RedisLogBackend to the global logger
+
+JoobQ.configure do |c|
+  queue "email", 5, EmailJob
+  queue "Fail", 1, FailJob
+  queue "Test", 2, TestJob
+
+  # c.rest_api_enabled = ARGV.includes?("--worker")
+
+  scheduler do
+    cron("*/2 * * * * ") { TestJob.perform(x: 1) }
+    cron("*/5 4-5 * * *") { TestJob.perform(x: 1) }
+    every(1.hour, EmailJob)
+  end
+
+  use do |mw|
+    mw << JoobQ::Middleware::Throttle.new
+    mw << JoobQ::Middleware::Retry.new
+    mw << JoobQ::Middleware::Timeout.new
+    mw << JoobQPro::Middleware::Metrics.instance
+  end
+end
 
 1000000.times do |i|
   EmailJob.enqueue
-  TestJob.enqueue(x: i)
-  FailJob.enqueue
+  # TestJob.enqueue(x: i)
+  # FailJob.enqueue
 end

@@ -1,7 +1,7 @@
 require "./config"
 
 if ARGV.includes?("--worker")
-  Log.setup(:info, JoobQPro::LogBackend.new)
+  # Log.setup(:info, JoobQPro::LogBackend.new)
   JoobQ.forge
 else
   JoobQUI.start [
