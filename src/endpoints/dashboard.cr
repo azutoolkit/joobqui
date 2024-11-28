@@ -1,7 +1,7 @@
 module JoobQUI
   class Dashboard::Index
     include Endpoint(Request, IndexPage)
-    get "/"
+    get "/dashboard"
 
     def call : IndexPage
       IndexPage.new

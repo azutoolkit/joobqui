@@ -1,6 +1,6 @@
 require "azu"
 require "joobq"
-# require "joobq_pro"
+require "joobq_pro"
 
 module JoobQUI
   include Azu
