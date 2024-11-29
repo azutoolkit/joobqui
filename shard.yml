@@ -18,6 +18,8 @@ dependencies:
   azu:
     github: azutoolkit/azu
   joobq:
-    path: ../joobq
+    github: azutoolkit/joobq
+    branch: master
   joobq_pro:
-    path: ../joobq_pro
+    github: azutoolkit/joobq-pro
+    branch: master

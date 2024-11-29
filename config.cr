@@ -1,4 +1,5 @@
-require "../src/joobqui"
+require "joobq"
+require "./src/joobqui"
 require "colorize"
 require "./jobs/*"
 
@@ -23,6 +24,6 @@ JoobQ.configure do |c|
     mw << JoobQ::Middleware::Throttle.new
     mw << JoobQ::Middleware::Retry.new
     mw << JoobQ::Middleware::Timeout.new
-    # mw << JoobQPro::Middleware::Metrics.instance
+    mw << JoobQPro::Middleware::Metrics.instance
   end
 end

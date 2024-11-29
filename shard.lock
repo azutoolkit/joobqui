@@ -21,12 +21,12 @@ shards:
     version: 0.5.0
 
   joobq:
-    path: ../joobq
-    version: 0.4.1
+    git: https://github.com/azutoolkit/joobq.git
+    version: 0.4.1+git.commit.b328c036563db084e1a6525882927d5be5d2ffa0
 
   joobq_pro:
-    path: ../joobq_pro
-    version: 0.2.0
+    git: https://github.com/azutoolkit/joobq-pro.git
+    version: 0.2.0+git.commit.a71f7a00a005e3a28fb0c7b8e46d9328d9f62c05
 
   pool:
     git: https://github.com/ysbaddaden/pool.git

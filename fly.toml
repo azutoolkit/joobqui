@@ -1,0 +1,53 @@
+# fly.toml app configuration file generated for joobqui on 2024-11-25T16:49:46-05:00
+#
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
+#
+
+app = 'joobqui'
+primary_region = 'ewr'
+
+[build]
+
+[env]
+  CRYSTAL_WORKERS = '1'
+  LOG_LEVEL = 'info'
+  LOG_SOURCES = 'joobqui'
+  PORT = '8080'
+  REDIS_HOST='fly-joobq-redis.upstash.io'
+  REDIS_PORT='6379'
+
+[processes]
+  web = './joobq'
+  worker = './joobq --worker'
+
+[http_service]
+processes = [ "web" ]
+auto_start_machines = true
+auto_stop_machines = "stop"
+force_https = true
+internal_port = 8080
+min_machines_running = 1
+
+  [http_service.concurrency]
+  hard_limit = 250
+  soft_limit = 200
+  type = "requests"
+
+  [http_service.http_options]
+    idle_timeout = 120
+
+[[checks]]
+  name = "checks"
+  grace_period = "30s"
+  interval = "15s"
+  method = "get"
+  path = "/joobq/health/check"
+  port = 8080
+  timeout = "10s"
+  type = "http"
+  processes = ["web", "worker"]
+
+[[vm]]
+  memory = '1gb'
+  cpu_kind = 'shared'
+  cpus = 1
