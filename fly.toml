@@ -11,14 +11,13 @@ primary_region = 'ewr'
 [env]
   CRYSTAL_WORKERS = '1'
   LOG_LEVEL = 'info'
-  LOG_SOURCES = 'joobqui'
+  LOG_SOURCES = 'joobq.*'
   PORT = '8080'
   REDIS_HOST='fly-joobq-redis.upstash.io'
   REDIS_PORT='6379'
 
 [processes]
-  web = './joobq'
-  worker = './joobq --worker'
+  web = './joobqui'
 
 [http_service]
 processes = [ "web" ]
@@ -45,7 +44,7 @@ min_machines_running = 1
   port = 8080
   timeout = "10s"
   type = "http"
-  processes = ["web", "worker"]
+  processes = ["web"]
 
 [[vm]]
   memory = '1gb'

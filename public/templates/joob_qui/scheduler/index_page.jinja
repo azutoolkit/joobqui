@@ -16,7 +16,7 @@
 </div>
 <div class="row g-6">
   {% for name, schedule in recurring_jobs %}
-  <div class="col-6 col-md-6 col-xl-6 order-2 order-xl-0">
+  <div class="col-xl-4 order-2 order-xl-0">
     <div class="card ">
       <div class="card-header pt-3">
         <div class="d-flex justify-content-between align-items-center">
@@ -32,9 +32,6 @@
       </div>
       <div class="card-body">
         <div class="d-flex align-items-start ">
-          <div class="badge rounded bg-label-primary p-2 me-4 rounded">
-            <i class="ti ti-brand-paypal ti-md"></i>
-          </div>
           <div class="d-flex justify-content-between w-50 gap-2 align-items-center">
             <h4 class="mb-0 me-2">{{schedule.interval}} every</h4>
           </div>
@@ -50,7 +47,7 @@
   </div>
   {% endfor %}
   {% for name, schedule in cron_jobs %}
-  <div class="col-6 col-md-6 col-xl-6 order-2 order-xl-0">
+  <div class="col-xl-4 order-2 order-xl-0">
     <div class="card ">
       <div class="card-header pt-3">
         <div class="d-flex justify-content-between align-items-center">
@@ -63,9 +60,6 @@
       </div>
       <div class="card-body">
         <div class="d-flex align-items-start ">
-          <div class="badge rounded bg-label-primary p-2 me-4 rounded">
-            <i class="ti ti-brand-paypal ti-md"></i>
-          </div>
           <div class="d-flex justify-content-between w-100 gap-2 align-items-center">
             <div class="me-2">
               <h6 class="mb-0">Timezone</h6>

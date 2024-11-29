@@ -1,7 +1,8 @@
 require "azu"
 require "joobq"
 require "joobq_pro"
-
+require "./config/*"
+require "./handlers/*"
 module JoobQUI
   include Azu
   VERSION = "0.1.0"

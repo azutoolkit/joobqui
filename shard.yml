@@ -6,9 +6,7 @@ authors:
 
 targets:
   joobqui:
-    main: src/joobqui.cr
-  web:
-    main: playground/web.cr
+    main: src/app.cr
 
 crystal: ">= 1.14.0"
 

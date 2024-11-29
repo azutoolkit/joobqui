@@ -11,9 +11,7 @@ username=eliasjpr
 password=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
 EOF
 RUN shards install
-RUN crystal build --release --static ./app.cr -o ./joobq --verbose
-
-
+RUN shards build --release --static --verbose
 
 FROM alpine:latest
 RUN apk --no-cache add ca-certificates
@@ -23,6 +21,6 @@ RUN apk add --no-cache tzdata
 # Set the timezone (optional, replace with your desired timezone)
 ENV TZ=America/New_York
 WORKDIR /root/
-COPY --from=builder /opt/app/joobq .
+COPY --from=builder /opt/app/bin .
 COPY --from=builder /opt/app/public ./public
-CMD ["./joobq"]
+CMD ["./joobqui"]
