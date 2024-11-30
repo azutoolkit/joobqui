@@ -96,27 +96,6 @@
   </div>
   <!--/ Cards with few info -->
 
-  <!-- Vehicles overview -->
-  <div class="col-xxl-12">
-    <div class="progress rounded-3" style="height: 20px">
-      <div class="progress-bar fw-medium text-start bg-label-success text-dark px-4 rounded-0" role="progressbar"
-        style="width: {{stats.stats.percent_completed}}%" aria-valuenow="{{stats.stats.percent_completed}}"
-        aria-valuemin="0" aria-valuemax="100" title="{{stats.stats.percent_completed}}% completed">
-        {{stats.stats.percent_completed}}% completed
-      </div>
-      <div class="progress-bar fw-medium text-start bg-label-warning  px-4" role="progressbar"
-        style="width: {{stats.stats.percent_retried}}%" aria-valuenow="{{stats.stats.percent_retried}}"
-        aria-valuemin="0" aria-valuemax="100" title="{{stats.stats.percent_retried}}% retried">
-        {{stats.stats.percent_retried}}% retried
-      </div>
-      <div class="progress-bar fw-medium text-start bg-label-danger px-4" role="progressbar"
-        style="width: {{stats.stats.percent_dead}}%" aria-valuenow="{{stats.stats.percent_dead}}" aria-valuemin="0"
-        aria-valuemax="100" title="{{stats.stats.percent_dead}}% dead">
-        {{stats.stats.percent_dead}}% dead
-      </div>
-    </div>
-  </div>
-  <!--/ Vehicles overview -->
 
   <!-- Performance overview -->
   <div class="col-xxl-3">
@@ -306,6 +285,35 @@
       <!--/ CPU Usage -->
     </div>
   </div>
+
+  <!-- Vehicles overview -->
+  <!--
+  <div class="col-xxl-12">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="progress rounded-3" style="height: 20px">
+          <div class="progress-bar fw-medium text-start bg-label-success text-dark px-4 rounded-0" role="progressbar"
+            style="width: {{stats.stats.percent_completed}}%" aria-valuenow="{{stats.stats.percent_completed}}"
+            aria-valuemin="0" aria-valuemax="100" title="{{stats.stats.percent_completed}}% completed">
+            {{stats.stats.percent_completed}}% completed
+          </div>
+          <div class="progress-bar fw-medium text-start bg-label-warning  px-4" role="progressbar"
+            style="width: {{stats.stats.percent_retried}}%" aria-valuenow="{{stats.stats.percent_retried}}"
+            aria-valuemin="0" aria-valuemax="100" title="{{stats.stats.percent_retried}}% retried">
+            {{stats.stats.percent_retried}}% retried
+          </div>
+          <div class="progress-bar fw-medium text-start bg-label-danger px-4" role="progressbar"
+            style="width: {{stats.stats.percent_dead}}%" aria-valuenow="{{stats.stats.percent_dead}}" aria-valuemin="0"
+            aria-valuemax="100" title="{{stats.stats.percent_dead}}% dead">
+            {{stats.stats.percent_dead}}% dead
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  -->
+  <!--/ Vehicles overview -->
+
 </div>
 <!--/ Layout wrapper -->
 {% endblock %}

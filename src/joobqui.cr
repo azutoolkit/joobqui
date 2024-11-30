@@ -8,7 +8,7 @@ require "./handlers/*"
 module JoobQUI
   include Azu
   VERSION                 = "0.1.0"
-  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts|\/assets.*)$}
+  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts|\/assets.*|\/password.*)$}
 
   def self.session
     ::Session.session

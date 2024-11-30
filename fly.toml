@@ -9,13 +9,13 @@ primary_region = 'ewr'
 [build]
 
 [env]
+  CRYSTAL_ENV = 'production'
   CRYSTAL_WORKERS = '1'
   LOG_LEVEL = 'info'
   LOG_SOURCES = 'joobq.*'
   PORT = '8080'
   REDIS_HOST='fly-joobq-redis.upstash.io'
   REDIS_PORT='6379'
-  SESSION_SECRET="DNXNLPpvPuxryEwlk2o4ljmzQo+GPmVKyS9DxvZV35wcV9zz1UI7ycwpuXomIlK7JXoGWGHyzT4ALcknDPrarA=="
 
 [processes]
   web = './joobqui'
