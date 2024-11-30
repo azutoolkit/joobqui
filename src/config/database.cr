@@ -4,7 +4,7 @@ require "cql"
 JOOBQ_DB = CQL::Schema.define(
   :joobqui_db,
   adapter: CQL::Adapter::Postgres,
-  uri: ENV["JOOBQUI_DB_URL"],
+  uri: ENV["DATABASE_URL"],
 ) do
   table :accounts do
     primary :id, Int64
