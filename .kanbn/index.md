@@ -11,22 +11,28 @@ completedColumns:
 
 - [make-ui-not-depend-on-joob-q-configure-by-registring-settings-on-server-side](tasks/make-ui-not-depend-on-joob-q-configure-by-registring-settings-on-server-side.md)
 - [add-batching](tasks/add-batching.md)
-- [register-authenticate-users](tasks/register-authenticate-users.md)
 - [add-configuration-screen](tasks/add-configuration-screen.md)
 - [dynamically-select-account-database](tasks/dynamically-select-account-database.md)
 - [create-content-for-web-ui-under-advance-features](tasks/create-content-for-web-ui-under-advance-features.md)
-- [add-wildcard-subdomain-to-point-to-fly-io](tasks/add-wildcard-subdomain-to-point-to-fly-io.md)
+- [forgot-password](tasks/forgot-password.md)
+- [reset-password](tasks/reset-password.md)
+- [improve-live-log-screens-to-scale-better](tasks/improve-live-log-screens-to-scale-better.md)
+- [integrate-with-stripe-payments](tasks/integrate-with-stripe-payments.md)
+- [add-pause-all-queues-in-proce](tasks/add-pause-all-queues-in-proce.md)
+- [queues-pause-clear-actions](tasks/queues-pause-clear-actions.md)
+- [dead-retry-selected-retry-all](tasks/dead-retry-selected-retry-all.md)
 
 ## Todo
 
 ## In Progress
 
-- [move-all-special-features-to-pro-license-only](tasks/move-all-special-features-to-pro-license-only.md)
-- [fix-redis-memory-metrics](tasks/fix-redis-memory-metrics.md)
-- [create-landing-page-with-stripe-integration-for-subscriptions](tasks/create-landing-page-with-stripe-integration-for-subscriptions.md)
-- [add-live-logs-screen](tasks/add-live-logs-screen.md)
-
 ## Done
 
+- [add-live-logs-screen](tasks/add-live-logs-screen.md)
+- [create-landing-page](tasks/create-landing-page.md)
+- [fix-redis-memory-metrics](tasks/fix-redis-memory-metrics.md)
+- [register-authenticate-users](tasks/register-authenticate-users.md)
+- [add-wildcard-subdomain-to-point-to-fly-io](tasks/add-wildcard-subdomain-to-point-to-fly-io.md)
+- [move-all-special-features-to-pro-license-only](tasks/move-all-special-features-to-pro-license-only.md)
 - [update-license](tasks/update-license.md)
 - [refactor-metrics-into-module](tasks/refactor-metrics-into-module.md)

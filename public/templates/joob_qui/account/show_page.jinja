@@ -1,0 +1,156 @@
+{% extends "layout.jinja" %}
+{% block title %}Account Settings{% endblock %}
+{% block body %}
+<div class="container-xxl flex-grow-1 container-p-y">
+  <div class="row">
+    <div class="col-md-12">
+      <div class="nav-align-top mb-6">
+        <ul class="nav nav-pills mb-4" role="tablist">
+          <li class="nav-item" role="presentation">
+            <button type="button" class="nav-link waves-effect waves-light active" role="tab" data-bs-toggle="tab"
+              data-bs-target="#navs-pills-top-home" aria-controls="navs-pills-top-home" aria-selected="true">
+              <i class="ti-sm ti ti-users me-1_5"></i>
+              Account
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button type="button" class="nav-link waves-effect waves-light" role="tab" data-bs-toggle="tab"
+              data-bs-target="#navs-pills-top-profile" aria-controls="navs-pills-top-profile" aria-selected="false"
+              tabindex="-1">
+              <i class="ti-sm ti ti-lock me-1_5"></i>
+              Security
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button type="button" class="nav-link waves-effect waves-light" role="tab" data-bs-toggle="tab"
+              data-bs-target="#navs-pills-top-messages" aria-controls="navs-pills-top-messages" aria-selected="false"
+              tabindex="-1">
+              <i class="ti-sm ti ti-bookmark me-1_5"></i> Billing &
+              Plans
+            </button>
+          </li>
+        </ul>
+        <div class="tab-content">
+          <div class="tab-pane fade active show" id="navs-pills-top-home" role="tabpanel">
+            <!-- Current Plan -->
+            <h5 class="card-header">Current Plan</h5>
+            <div class="card-body">
+              <div class="row row-gap-6">
+                <div class="col-md-6 mb-1">
+                  <div class="mb-6">
+                    <h6 class="mb-1">Your Current Plan is Basic</h6>
+                    <p>A simple start for everyone</p>
+                  </div>
+                  <div class="mb-6">
+                    <h6 class="mb-1">Active until Dec 09, 2021</h6>
+                    <p>We will send you a notification upon Subscription expiration</p>
+                  </div>
+                  <div>
+                    <h6 class="mb-1">
+                      <span class="me-1">$199 Per Month</span>
+                      <span class="badge bg-label-primary rounded-pill">Popular</span>
+                    </h6>
+                    <p class="mb-1">Standard plan for small to medium businesses</p>
+                  </div>
+                </div>
+                <div class="col-md-6">
+                  <div class="alert alert-warning mb-6" role="alert">
+                    <h5 class="alert-heading mb-1 d-flex align-items-center">
+                      <span class="alert-icon rounded"><i class="ti ti-alert-triangle ti-md"></i></span>
+                      <span>We need your attention!</span>
+                    </h5>
+                    <span class="ms-11 ps-1">Your plan requires update</span>
+                  </div>
+                  <div class="plan-statistics">
+                    <div class="d-flex justify-content-between">
+                      <h6 class="mb-1">Days</h6>
+                      <h6 class="mb-1">12 of 30 Days</h6>
+                    </div>
+                    <div class="progress rounded mb-1">
+                      <div class="progress-bar w-25 rounded" role="progressbar" aria-valuenow="25" aria-valuemin="0"
+                        aria-valuemax="100"></div>
+                    </div>
+                    <small>18 days remaining until your plan requires update</small>
+                  </div>
+                </div>
+                <div class="col-12 d-flex gap-2 flex-wrap">
+                  <button class="btn btn-primary me-2" data-bs-toggle="modal" data-bs-target="#pricingModal">
+                    Upgrade Plan
+                  </button>
+                  <button class="btn btn-label-danger cancel-subscription">Cancel Subscription</button>
+                </div>
+              </div>
+            </div>
+            <!-- /Current Plan -->
+          </div>
+          <div class="tab-pane fade" id="navs-pills-top-profile" role="tabpanel">
+            <h5 class="card-header">Change Password</h5>
+            <div class="card-body pt-1">
+              <form id="formAccountSettings" method="GET" onsubmit="return false"
+                class="fv-plugins-bootstrap5 fv-plugins-framework" novalidate="novalidate">
+                <div class="row">
+                  <div class="mb-6 col-md-6 form-password-toggle fv-plugins-icon-container">
+                    <label class="form-label" for="currentPassword">Current Password</label>
+                    <div class="input-group input-group-merge has-validation">
+                      <input class="form-control" type="password" name="currentPassword" id="currentPassword"
+                        placeholder="············">
+                      <span class="input-group-text cursor-pointer"><i class="ti ti-eye-off"></i></span>
+                    </div>
+                    <div class="fv-plugins-message-container fv-plugins-message-container--enabled invalid-feedback">
+                    </div>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="mb-6 col-md-6 form-password-toggle fv-plugins-icon-container">
+                    <label class="form-label" for="newPassword">New Password</label>
+                    <div class="input-group input-group-merge has-validation">
+                      <input class="form-control" type="password" id="newPassword" name="newPassword"
+                        placeholder="············">
+                      <span class="input-group-text cursor-pointer"><i class="ti ti-eye-off"></i></span>
+                    </div>
+                    <div class="fv-plugins-message-container fv-plugins-message-container--enabled invalid-feedback">
+                    </div>
+                  </div>
+
+                  <div class="mb-6 col-md-6 form-password-toggle fv-plugins-icon-container">
+                    <label class="form-label" for="confirmPassword">Confirm New Password</label>
+                    <div class="input-group input-group-merge has-validation">
+                      <input class="form-control" type="password" name="confirmPassword" id="confirmPassword"
+                        placeholder="············">
+                      <span class="input-group-text cursor-pointer"><i class="ti ti-eye-off"></i></span>
+                    </div>
+                    <div class="fv-plugins-message-container fv-plugins-message-container--enabled invalid-feedback">
+                    </div>
+                  </div>
+                </div>
+                <h6 class="text-body">Password Requirements:</h6>
+                <ul class="ps-4 mb-0">
+                  <li class="mb-4">Minimum 8 characters long - the more, the better</li>
+                  <li class="mb-4">At least one lowercase character</li>
+                  <li>At least one number, symbol, or whitespace character</li>
+                </ul>
+                <div class="mt-6">
+                  <button type="submit" class="btn btn-primary me-3 waves-effect waves-light">Save changes</button>
+                  <button type="reset" class="btn btn-label-secondary waves-effect">Reset</button>
+                </div>
+                <input type="hidden">
+              </form>
+            </div>
+          </div>
+          <div class="tab-pane fade" id="navs-pills-top-messages" role="tabpanel">
+            <p>
+              Oat cake chupa chups dragée donut toffee. Sweet cotton candy jelly beans macaroon gummies
+              cupcake gummi bears cake chocolate.
+            </p>
+            <p class="mb-0">
+              Cake chocolate bar cotton candy apple pie tootsie roll ice cream apple pie brownie cake. Sweet
+              roll icing sesame snaps caramels danish toffee. Brownie biscuit dessert dessert. Pudding jelly
+              jelly-o tart brownie jelly.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

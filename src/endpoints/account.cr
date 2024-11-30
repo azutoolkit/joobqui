@@ -10,6 +10,15 @@ module JoobQUI
     end
   end
 
+  class Account::Show
+    include Azu::Endpoint(Request, ShowPage)
+    get "/accounts/show"
+
+    def call : ShowPage
+      ShowPage.new
+    end
+  end
+
   class Account::CreateEndpoint
     include Azu::Endpoint(Account::CreateRequest, Azu::Response)
 
