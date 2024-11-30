@@ -8,6 +8,10 @@ shards:
     git: https://github.com/sija/backtracer.cr.git
     version: 1.2.2
 
+  cql:
+    git: https://github.com/azutoolkit/cql.git
+    version: 0.0.155+git.commit.51bc5a448eeb1c7cdafd1abcd2058b9d92d6188c
+
   crinja:
     git: https://github.com/straight-shoota/crinja.git
     version: 0.8.1
@@ -16,17 +20,25 @@ shards:
     git: https://github.com/kostya/cron_parser.git
     version: 0.4.0
 
+  db:
+    git: https://github.com/crystal-lang/crystal-db.git
+    version: 0.13.1
+
   exception_page:
     git: https://github.com/crystal-loot/exception_page.git
     version: 0.5.0
 
   joobq:
     git: https://github.com/azutoolkit/joobq.git
-    version: 0.4.1+git.commit.b328c036563db084e1a6525882927d5be5d2ffa0
+    version: 0.4.1+git.commit.7ed045762fcd75de58f8d085f82009d120f9f4fc
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git
     version: 0.2.0+git.commit.a71f7a00a005e3a28fb0c7b8e46d9328d9f62c05
+
+  pg:
+    git: https://github.com/will/crystal-pg.git
+    version: 0.29.0
 
   pool:
     git: https://github.com/ysbaddaden/pool.git
@@ -43,4 +55,16 @@ shards:
   schema:
     git: https://github.com/azutoolkit/schema.git
     version: 0.2.7
+
+  session:
+    git: https://github.com/azutoolkit/session.git
+    version: 1.0.8
+
+  tallboy:
+    git: https://github.com/epoch/tallboy.git
+    version: 0.9.3
+
+  ulid:
+    git: https://github.com/superpaintman/ulid.git
+    version: 0.1.0
 

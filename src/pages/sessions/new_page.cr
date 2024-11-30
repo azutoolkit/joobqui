@@ -1,5 +1,5 @@
 module JoobQUI
-  class Session::CreatePage
+  class Sessions::NewPage
     include Response
     include Templates::Renderable
 

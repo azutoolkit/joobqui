@@ -1,11 +1,18 @@
 require "azu"
 require "joobq"
 require "joobq_pro"
+require "cql"
 require "./config/*"
 require "./handlers/*"
+
 module JoobQUI
   include Azu
-  VERSION = "0.1.0"
+  VERSION                 = "0.1.0"
+  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts|\/assets.*)$}
+
+  def self.session
+    ::Session.session
+  end
 
   configure do |c|
     c.templates.path = "public/templates"
@@ -17,9 +24,31 @@ module JoobQUI
     time_unix = arguments["time"].raw.as(Int64)
     Time.unix_ms(time_unix).in(Time::Location.load("America/New_York")).to_s
   end
+
+
+  account_gravatar = Crinja.filter({size: 64}) do |time|
+    size = arguments["size"].raw.as(Int32)
+    ::Session.session.current_session.gravatar_url(size)
+  end
+
+  account_username = Crinja.filter({default: "Guest"}) do |time|
+    ::Session.session.current_session.username || arguments["default"].raw.as(String)
+  end
+
+  account_email = Crinja.filter() do |time|
+    ::Session.session.current_session.email
+  end
+
+
+
   crinja.filters["unix_to_iso8601"] = unix_to_iso8601
+  crinja.filters["account_gravatar"] = account_gravatar
+  crinja.filters["account_username"] = account_username
+  crinja.filters["account_email"] = account_email
 end
 
-require "./pages/**"
 require "./requests/**"
+require "./models/**"
+require "./services/**"
+require "./pages/**"
 require "./endpoints/**"

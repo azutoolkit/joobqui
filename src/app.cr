@@ -1,8 +1,14 @@
 require "./joobqui"
 
+JOOBQ_DB.build
+
 JoobQUI.start [
-  JoobQUI::DatasourceLoader.new,
   JoobQUI::Handler::Rescuer.new,
   JoobQUI::Handler::Logger.new,
   JoobQ::APIHandler.new,
+  Session::Authenticate.new(
+    session: JoobQUI.session,
+    signin_path: "/sessions/new",
+    whitelist: JoobQUI::SESSION_WHITELIST_REGEX),
+  Session::SessionHandler.new(JoobQUI.session),
 ]

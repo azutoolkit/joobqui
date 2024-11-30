@@ -15,9 +15,16 @@ license: MIT
 dependencies:
   azu:
     github: azutoolkit/azu
+  cql:
+    github: azutoolkit/cql
+    branch: master
+  session:
+    github: azutoolkit/session
   joobq:
     github: azutoolkit/joobq
     branch: master
   joobq_pro:
     github: azutoolkit/joobq-pro
     branch: master
+  pg:
+    github: will/crystal-pg
