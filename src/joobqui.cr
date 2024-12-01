@@ -1,6 +1,4 @@
 require "azu"
-require "joobq"
-require "joobq_pro"
 require "cql"
 require "./config/*"
 require "./handlers/*"
@@ -8,7 +6,7 @@ require "./handlers/*"
 module JoobQUI
   include Azu
   VERSION                 = "0.1.0"
-  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts|\/assets.*|\/password.*)$}
+  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts|\/assets.*|\/password.*|\/joobq/health/check.*)$}
 
   def self.session
     ::Session.session
@@ -38,8 +36,6 @@ module JoobQUI
   account_email = Crinja.filter() do |time|
     ::Session.session.current_session.email
   end
-
-
 
   crinja.filters["unix_to_iso8601"] = unix_to_iso8601
   crinja.filters["account_gravatar"] = account_gravatar

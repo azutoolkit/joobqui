@@ -5,7 +5,6 @@ require "./jobs/*"
 
 Colorize.enabled = false
 
-# Attach RedisLogBackend to the global logger
 
 JoobQ.configure do |c|
   queue "email", 5, EmailJob
@@ -28,4 +27,8 @@ JoobQ.configure do |c|
   end
 end
 
+# Attach RedisLogBackend to the global logger
+Log.setup do |c|
+  c.bind "*", :info, JoobQPro::LogBackend.new
+end
 JoobQ.forge
