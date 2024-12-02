@@ -34,7 +34,7 @@ shards:
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git
-    version: 0.2.0+git.commit.495465b823d0e1bbfd8dca5369ca6b55f8128716
+    version: 0.2.0+git.commit.bdf117e7f055af76e3b12f67642138a4fd8e027e
 
   pg:
     git: https://github.com/will/crystal-pg.git
@@ -58,7 +58,7 @@ shards:
 
   session:
     git: https://github.com/azutoolkit/session.git
-    version: 1.0.8
+    version: 1.0.14
 
   tallboy:
     git: https://github.com/epoch/tallboy.git

@@ -41,7 +41,10 @@ module JoobQUI
 
     def call : Response
       JoobQUI.session.delete
-      redirect to: "/sessions/new", status: 301
+      context.response.cookies.delete(JoobQUI.session.session_key)
+      context.response.cookies.delete(JoobQUI.session.data_key)
+
+      redirect to: New.path.to_s, status: 301
     end
   end
 end
