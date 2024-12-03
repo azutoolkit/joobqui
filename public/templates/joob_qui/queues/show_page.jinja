@@ -20,28 +20,28 @@
 
   <div class="border rounded p-5 mt-5 mb-6">
     <div class="row gap-4 gap-sm-0">
-      <div class="col-12 col-sm-2">
+      <div class="col-12">
         <div class="d-flex gap-2 align-items-center">
           <div class="badge rounded bg-label-primary p-1"><i class="ti ti-currency-dollar ti-sm"></i></div>
           <h6 class="mb-0 fw-normal">Current Size</h6>
         </div>
         <h4 class="my-2">{{info.current_size }}</h4>
       </div>
-      <div class="col-12 col-sm-2">
+      <div class="col-12">
         <div class="d-flex gap-2 align-items-center">
           <div class="badge rounded bg-label-primary p-1"><i class="ti ti-currency-dollar ti-sm"></i></div>
           <h6 class="mb-0 fw-normal">Reduction Rate</h6>
         </div>
         <h4 class="my-2">{{info.queue_reduction_rate | round(2, 'floor')}}</h4>
       </div>
-      <div class="col-12 col-sm-2">
+      <div class="col-12">
         <div class="d-flex gap-2 align-items-center">
           <div class="badge rounded bg-label-primary p-1"><i class="ti ti-currency-dollar ti-sm"></i></div>
           <h6 class="mb-0 fw-normal">Completed Per Second</h6>
         </div>
         <h4 class="my-2">{{info.jobs_completed_per_second | round(2, 'floor')}} j/s</h4>
       </div>
-      <div class="col-12 col-sm-2">
+      <div class="col-12">
         <div class="d-flex gap-2 align-items-center">
           <div class="badge rounded bg-label-info p-1"><i class="ti ti-check ti-sm"></i></div>
           <h6 class="mb-0 fw-normal">Completed</h6>
@@ -52,7 +52,7 @@
             aria-valuenow="{{info.percent_completed}}" aria-valuemin="0" aria-valuemax="100"></div>
         </div>
       </div>
-      <div class="col-12 col-sm-2">
+      <div class="col-12">
         <div class="d-flex gap-2 align-items-center">
           <div class="badge rounded bg-label-warning p-1"><i class="ti ti-chart-pie-2 ti-sm"></i></div>
           <h6 class="mb-0 fw-normal">Retry</h6>
@@ -63,7 +63,7 @@
             aria-valuenow="{{info.percent_retried}}" aria-valuemin="0" aria-valuemax="100"></div>
         </div>
       </div>
-      <div class="col-12 col-sm-2">
+      <div class="col-12">
         <div class="d-flex gap-2 align-items-center">
           <div class="badge rounded bg-label-danger p-1"><i class="ti ti-skull ti-sm"></i></div>
           <h6 class="mb-0 fw-normal">Dead</h6>
