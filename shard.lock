@@ -2,7 +2,7 @@ version: 2.0
 shards:
   azu:
     git: https://github.com/azutoolkit/azu.git
-    version: 0.4.13
+    version: 0.4.14
 
   backtracer:
     git: https://github.com/sija/backtracer.cr.git
@@ -34,7 +34,7 @@ shards:
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git
-    version: 0.2.0+git.commit.bdf117e7f055af76e3b12f67642138a4fd8e027e
+    version: 0.2.0+git.commit.c4f4d2a03c8d2b2e52ae7387c9bcb1976eac3f4f
 
   pg:
     git: https://github.com/will/crystal-pg.git

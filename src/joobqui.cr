@@ -2,6 +2,7 @@ require "azu"
 require "cql"
 require "./config/*"
 require "./handlers/*"
+require "./channels/*"
 
 module JoobQUI
   include Azu
@@ -15,6 +16,7 @@ module JoobQUI
   configure do |c|
     c.templates.path = "public/templates"
     c.router.get "/*", Handler::Static.new
+    c.router.ws "/joobq/logs", LogChannel
   end
 
   crinja = config.templates.crinja

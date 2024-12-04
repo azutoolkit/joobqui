@@ -3,10 +3,60 @@
 {% block head %}
 <link rel="stylesheet" href="/assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.css" />
 <style>
-  #logEntries>div {
-    font - family: monospace;
-    border-bottom: 1px solid #333;
-    padding: 3px;
+  #log-container {
+    font-family: "Courier New", Courier, monospace;
+    background: #1e2127;
+    border: 1px solid #3b4048;
+  }
+
+  .log-message {
+    color: #d6d6d6;
+    word-wrap: break-word;
+  }
+
+  .log-severity-info {
+    color: #71da7f;
+    font-weight: bold;
+  }
+
+  .log-severity-debug {
+    color: #3c763d;
+    font-weight: bold;
+  }
+
+  .log-severity-error {
+    color: #a94442;
+    font-weight: bold;
+  }
+
+  .log-severity-warning {
+    color: #8a6d3b;
+    font-weight: bold;
+  }
+
+  .log-field {
+    font-weight: bold;
+  }
+
+  .log-exception {
+    color: #ff6f61;
+  }
+
+  .log-source {
+    font-style: italic;
+    color: #c678dd;
+  }
+
+  .log-hostname {
+    color: #56b6c2;
+  }
+
+  .log-process-id {
+    color: #588288;
+  }
+
+  .log-timestamp {
+    color: #7f848e;
   }
 </style>
 {% endblock %}
@@ -20,9 +70,8 @@
         Log Viewer
       </h4>
       <div class="card-body">
-        <div id="logEntries" class="border rounded p-5 invert-bg-white fs-big h-80"
-          style=" overflow-y: scroll; height: 600px; position: relative">
-          Waiting for logs...
+        <div id="log-container" class="border rounded p-2"
+          style="overflow-y: scroll; height: 600px; position: relative">
         </div>
       </div>
     </div>
@@ -30,17 +79,69 @@
 </div>
 {% endblock %}
 
-
 {% block pagejs %}
 <script>
-  const eventSource = new EventSource('/joobq/logs');
-  const logEntries = document.getElementById('logEntries');
-  new PerfectScrollbar(logEntries)
-  eventSource.onmessage = (event) => {
-    console.log(event)
-    const logDiv = document.createElement("div");
-    logDiv.textContent = event.data;
-    logEntries.appendChild(logDiv);
-  };
+  document.addEventListener("DOMContentLoaded", () => {
+    const logContainer = document.getElementById("log-container");
+
+    // Replace with your WebSocket server URL
+    const wsUrl = "ws://localhost:4000/joobq/logs";
+    const socket = new WebSocket(wsUrl);
+
+    socket.onopen = () => {
+      addLogMessage("Connected to the WebSocket server.", "info");
+    };
+
+    socket.onmessage = (event) => {
+      try {
+        const logEntry = JSON.parse(event.data);
+        console.log("Received log message:", logEntry);
+        displayLogMessage(logEntry);
+      } catch (error) {
+        console.error("Error parsing log message:", error);
+      }
+    };
+
+    socket.onerror = (error) => {
+      addLogMessage("WebSocket error occurred.", "error");
+    };
+
+    socket.onclose = () => {
+      addLogMessage("WebSocket connection closed.", "error");
+    };
+
+    function displayLogMessage(logEntry) {
+      const { host, pid, timestamp, severity, message, source, exception } = logEntry;
+
+      const logDiv = document.createElement("div");
+      logDiv.innerHTML = `<span class="log-timestamp">${formatReadableTimestamp(timestamp)}</span>
+      ${host ? `[<span class="log-hostname">${host}</span>]` : ""}
+      ${pid ? `[<span class="log-process-id">${pid}</span>]` : ""}
+      [<span class="log-severity-${severity.toLowerCase()}">${severity.toUpperCase()}</span>]
+      <span class="log-message">${message}</span>
+      ${source ? `${source}` : ""}
+      ${exception ? `${exception}` : ""}
+    `;
+
+      logContainer.appendChild(logDiv);
+
+      // Scroll to the latest log
+      logContainer.scrollTop = logContainer.scrollHeight;
+    }
+
+    function formatReadableTimestamp(timestamp) {
+      return new Date(timestamp).toLocaleString();
+    }
+
+    function addLogMessage(message, severity = "info") {
+      displayLogMessage({
+        timestamp: new Date().toISOString(),
+        severity: severity.toUpperCase(),
+        message,
+        source: null,
+        exception: null,
+      });
+    }
+  });
 </script>
 {% endblock %}
