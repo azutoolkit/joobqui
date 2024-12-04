@@ -16,6 +16,7 @@ primary_region = 'ewr'
   PORT = '8080'
   REDIS_HOST='fly-joobq-redis.upstash.io'
   REDIS_PORT='6379'
+  WEBSOCKET_URL='ws://joobq.io/joobq/logs'
 
 [processes]
   web = './joobqui'

@@ -5,7 +5,7 @@ module JoobQUI
 
     # Todo Read the last 100 logs entries from Redis?
     def render
-      view
+      view data: { websocket_url: ENV.fetch("WEBSOCKET_URL") }
     end
   end
 end

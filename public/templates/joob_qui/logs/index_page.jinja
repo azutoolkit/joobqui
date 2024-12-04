@@ -85,7 +85,7 @@
     const logContainer = document.getElementById("log-container");
 
     // Replace with your WebSocket server URL
-    const wsUrl = "ws://localhost:4000/joobq/logs";
+    const wsUrl = "{{websocket_url}}";
     const socket = new WebSocket(wsUrl);
 
     socket.onopen = () => {
