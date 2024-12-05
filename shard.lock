@@ -10,7 +10,7 @@ shards:
 
   cql:
     git: https://github.com/azutoolkit/cql.git
-    version: 0.0.155+git.commit.51bc5a448eeb1c7cdafd1abcd2058b9d92d6188c
+    version: 0.0.162+git.commit.f3f4459d50403685d61c9fc2299ba04925f76c02
 
   crinja:
     git: https://github.com/straight-shoota/crinja.git

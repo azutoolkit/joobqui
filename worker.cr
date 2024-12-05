@@ -29,6 +29,6 @@ end
 
 # Attach RedisLogBackend to the global logger
 Log.setup do |c|
-  c.bind "*", :info, JoobQPro::Log::Backend.new("ws://localhost:4000/joobq/logs")
+  c.bind "*", :info, JoobQPro::Log::Backend.new("wss://joobq.io/joobq/logs")
 end
 JoobQ.forge
