@@ -1,0 +1,306 @@
+{% extends "layout.jinja" %}
+{% block title %}Error Monitor{% endblock %}
+{% block body %}
+<!-- Layout wrapper -->
+
+<!-- Page Header -->
+<div class="card mb-6">
+  <h4 class="card-header">
+    <i class="menu-icon tf-skull ti ti-alert-triangle"></i>
+    Error Monitor
+  </h4>
+</div>
+
+<!-- Error Statistics Cards -->
+<div class="row mb-4">
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body">
+        <div class="d-flex align-items-center">
+          <div class="avatar avatar-sm me-3">
+            <span class="avatar-initial rounded bg-label-danger">
+              <i class="ti ti-alert-circle"></i>
+            </span>
+          </div>
+          <div>
+            <h6 class="mb-0">Total Errors</h6>
+            <small class="text-muted">{{ total_errors }}</small>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body">
+        <div class="d-flex align-items-center">
+          <div class="avatar avatar-sm me-3">
+            <span class="avatar-initial rounded bg-label-warning">
+              <i class="ti ti-clock"></i>
+            </span>
+          </div>
+          <div>
+            <h6 class="mb-0">Recent Errors</h6>
+            <small class="text-muted">{{ recent_errors_count }}</small>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body">
+        <div class="d-flex align-items-center">
+          <div class="avatar avatar-sm me-3">
+            <span class="avatar-initial rounded bg-label-info">
+              <i class="ti ti-category"></i>
+            </span>
+          </div>
+          <div>
+            <h6 class="mb-0">Error Types</h6>
+            <small class="text-muted">{{ errors_by_type_count }}</small>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body">
+        <div class="d-flex align-items-center">
+          <div class="avatar avatar-sm me-3">
+            <span class="avatar-initial rounded bg-label-primary">
+              <i class="ti ti-list"></i>
+            </span>
+          </div>
+          <div>
+            <h6 class="mb-0">Affected Queues</h6>
+            <small class="text-muted">{{ errors_by_queue_count }}</small>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Error Types Overview -->
+<div class="card mb-4">
+  <div class="card-header">
+    <h5 class="card-title mb-0">
+      <i class="ti ti-category me-2"></i>
+      Error Types Overview
+    </h5>
+  </div>
+  <div class="card-body">
+    <div class="row">
+      {% for error_type in errors_by_type %}
+      <div class="col-md-4 mb-3">
+        <div class="card border">
+          <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center">
+              <h6 class="mb-0">{{ error_type.type }}</h6>
+              <span class="badge bg-danger">{{ error_type.count }}</span>
+            </div>
+            <small class="text-muted">Recent occurrences</small>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Queue Error Overview -->
+<div class="card mb-4">
+  <div class="card-header">
+    <h5 class="card-title mb-0">
+      <i class="ti ti-list me-2"></i>
+      Queue Error Overview
+    </h5>
+  </div>
+  <div class="card-body">
+    <div class="row">
+      {% for queue in errors_by_queue %}
+      <div class="col-md-4 mb-3">
+        <div class="card border">
+          <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center">
+              <h6 class="mb-0">{{ queue.queue }}</h6>
+              <span class="badge bg-warning">{{ queue.count }}</span>
+            </div>
+            <small class="text-muted">Error count</small>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Recent Errors Table -->
+<div class="card">
+  <div class="card-header">
+    <h5 class="card-title mb-0">
+      <i class="ti ti-clock me-2"></i>
+      Recent Errors
+    </h5>
+  </div>
+  <div class="card-datatable table-responsive text-nowrap">
+    <table class="datatables-basic table table-bordered">
+      <thead>
+        <tr class="text-nowrap">
+          <th>Job ID</th>
+          <th>Queue</th>
+          <th>Error Type</th>
+          <th>Error Class</th>
+          <th>Message</th>
+          <th>Severity</th>
+          <th>Retry Count</th>
+          <th>Occurred At</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for error in recent_errors %}
+        <tr>
+          <td scope="row">
+            <code>{{ error.job_id }}</code>
+          </td>
+          <td>
+            <span class="badge bg-label-info">{{ error.queue_name }}</span>
+          </td>
+          <td>
+            <span class="badge bg-label-secondary">{{ error.error_type }}</span>
+          </td>
+          <td>
+            <code>{{ error.error_class }}</code>
+          </td>
+          <td>
+            <div class="text-truncate" style="max-width: 200px;" title="{{ error.error_message }}">
+              {{ error.error_message }}
+            </div>
+          </td>
+          <td>
+            {% if error.severity == "error" %}
+            <span class="badge bg-danger">Error</span>
+            {% elif error.severity == "warn" %}
+            <span class="badge bg-warning">Warning</span>
+            {% else %}
+            <span class="badge bg-info">Info</span>
+            {% endif %}
+          </td>
+          <td>{{ error.retry_count }}</td>
+          <td>{{ error.occurred_at }}</td>
+          <td>
+            <div class="dropdown">
+              <button type="button" class="btn p-0 dropdown-toggle hide-arrow" data-bs-toggle="dropdown">
+                <i class="ti ti-dots-vertical"></i>
+              </button>
+              <div class="dropdown-menu">
+                <a class="dropdown-item" href="javascript:void(0);" onclick="showErrorDetails('{{ error.job_id }}')">
+                  <i class="ti ti-eye me-1"></i> View Details
+                </a>
+                <a class="dropdown-item" href="javascript:void(0);" onclick="showBacktrace('{{ error.job_id }}')">
+                  <i class="ti ti-code me-1"></i> View Backtrace
+                </a>
+              </div>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Error Details Modal -->
+<div class="modal fade" id="errorDetailsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Error Details</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body" id="errorDetailsContent">
+        <!-- Error details will be populated here -->
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Backtrace Modal -->
+<div class="modal fade" id="backtraceModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Error Backtrace</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <pre id="backtraceContent" class="bg-light p-3 rounded"><code></code></pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function showErrorDetails(jobId) {
+    // Find the error data for this job ID
+    const errorData = {{ recent_errors | tojson
+  }};
+  const error = errorData.find(e => e.job_id === jobId);
+
+  if (error) {
+    const content = `
+      <div class="row">
+        <div class="col-md-6">
+          <h6>Job Information</h6>
+          <p><strong>Job ID:</strong> ${error.job_id}</p>
+          <p><strong>Queue:</strong> ${error.queue_name}</p>
+          <p><strong>Job Type:</strong> ${error.job_type}</p>
+          <p><strong>Worker ID:</strong> ${error.worker_id || 'N/A'}</p>
+        </div>
+        <div class="col-md-6">
+          <h6>Error Information</h6>
+          <p><strong>Error Type:</strong> ${error.error_type}</p>
+          <p><strong>Error Class:</strong> ${error.error_class}</p>
+          <p><strong>Severity:</strong> ${error.severity}</p>
+          <p><strong>Retry Count:</strong> ${error.retry_count}</p>
+        </div>
+      </div>
+      <div class="row mt-3">
+        <div class="col-12">
+          <h6>Error Message</h6>
+          <div class="alert alert-danger">
+            ${error.error_message}
+          </div>
+        </div>
+      </div>
+      <div class="row mt-3">
+        <div class="col-12">
+          <h6>System Context</h6>
+          <pre class="bg-light p-2 rounded"><code>${JSON.stringify(error.system_context, null, 2)}</code></pre>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('errorDetailsContent').innerHTML = content;
+    new bootstrap.Modal(document.getElementById('errorDetailsModal')).show();
+  }
+}
+
+  function showBacktrace(jobId) {
+    const errorData = {{ recent_errors | tojson
+  }};
+  const error = errorData.find(e => e.job_id === jobId);
+
+  if (error) {
+    const backtrace = error.backtrace.join('\n');
+    document.getElementById('backtraceContent').textContent = backtrace;
+    new bootstrap.Modal(document.getElementById('backtraceModal')).show();
+  }
+}
+</script>
+
+<!--/ Layout wrapper -->
+{% endblock %}

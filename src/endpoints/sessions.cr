@@ -28,7 +28,7 @@ module JoobQUI
       if SessionsService.new.create(create_request.email, create_request.password)
         redirect to: create_request.redirect_to, status: 301
       else
-        redirect to: "/sessions/new", status: 401
+        redirect to: "/sessions/new", status: 302
       end
     end
   end

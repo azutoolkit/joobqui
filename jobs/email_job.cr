@@ -11,7 +11,7 @@ struct EmailJob
     random = Random.rand(100)
 
     if random > 94
-      # raise "Bad"
+      raise "Bad"
     end
 
     1 + 4
