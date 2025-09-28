@@ -2,15 +2,15 @@ version: 2.0
 shards:
   azu:
     git: https://github.com/azutoolkit/azu.git
-    version: 0.4.14
+    version: 0.5.21
 
   backtracer:
     git: https://github.com/sija/backtracer.cr.git
-    version: 1.2.2
+    version: 1.2.4
 
   cql:
     git: https://github.com/azutoolkit/cql.git
-    version: 0.0.162+git.commit.f3f4459d50403685d61c9fc2299ba04925f76c02
+    version: 0.0.435+git.commit.1832ea6fc990c610f0e9bf99acf4cbd368229bb5
 
   crinja:
     git: https://github.com/straight-shoota/crinja.git
@@ -30,7 +30,7 @@ shards:
 
   joobq:
     git: https://github.com/azutoolkit/joobq.git
-    version: 0.4.1+git.commit.7ed045762fcd75de58f8d085f82009d120f9f4fc
+    version: 0.4.1+git.commit.46b70075d87537b0277fce70dc91adcd397ccd00
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git
@@ -59,10 +59,6 @@ shards:
   session:
     git: https://github.com/azutoolkit/session.git
     version: 1.0.15
-
-  tallboy:
-    git: https://github.com/epoch/tallboy.git
-    version: 0.9.3
 
   ulid:
     git: https://github.com/superpaintman/ulid.git

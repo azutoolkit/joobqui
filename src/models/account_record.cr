@@ -2,7 +2,8 @@ require "cql"
 require "crypto/bcrypt/password"
 
 module JoobQUI
-  struct AccountRecord < CQL::Record(Int64)
+  struct AccountRecord
+    include CQL::Model(Int64)
     db_context schema: JOOBQ_DB, table: :accounts
 
     # Properties

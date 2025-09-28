@@ -11,7 +11,10 @@ module JoobQUI
     end
 
     private def delayed
-      JoobQ.store.fetch_due_jobs(current_time: 1.hour.from_now, delay_set: @queue_name, remove: @remove).map do |job|
+      JoobQ.store.fetch_due_jobs(
+          current_time: 1.hour.from_now,
+          delay_set: @queue_name,
+          remove: @remove).map do |job|
         JSON.parse(job)
       end
     end

@@ -5,13 +5,13 @@ require "./jobs/*"
 
 Colorize.enabled = false
 
-
 JoobQ.configure do |c|
   queue "email", 5, EmailJob
-  queue "Fail", 1, FailJob
-  queue "Test", 2, TestJob
+  queue "Fail", 5, FailJob
+  queue "Test", 5, TestJob
 
-  # c.rest_api_enabled = ARGV.includes?("--worker")
+  c.worker_batch_size = 15
+  c.rest_api_enabled = ARGV.includes?("--worker")
 
   scheduler do
     cron("*/2 * * * * ") { TestJob.perform(x: 1) }
@@ -29,6 +29,7 @@ end
 
 # Attach RedisLogBackend to the global logger
 Log.setup do |c|
-  c.bind "*", :info, JoobQPro::Log::Backend.new("wss://joobq.io/joobq/logs")
+  c.bind "*", :info, JoobQPro::Log::Backend.new("ws://localhost:4000/joobq/logs")
 end
+
 JoobQ.forge

@@ -7,7 +7,7 @@ require "./channels/*"
 module JoobQUI
   include Azu
   VERSION                 = "0.1.0"
-  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts|\/assets.*|\/password.*|\/joobq/health/check.*)$}
+  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts|\assets.*|\/password.*|\/joobq/health/check.*)$}
 
   def self.session
     ::Session.session

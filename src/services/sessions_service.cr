@@ -14,7 +14,7 @@ module JoobQUI
     end
 
     private def account(email) : AccountRecord?
-      account_record = AccountRecord.find_by(email: email)
+      account_record = AccountRecord.find_by!(email: email)
       account_record
     end
 

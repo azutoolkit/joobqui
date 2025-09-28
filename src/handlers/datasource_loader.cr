@@ -17,6 +17,16 @@ module JoobQUI
       },
     }
 
+    # Default Redis configuration from environment variables
+    def self.default_redis_config
+      {
+        "pool_size" => 10,
+        "host"      => ENV["REDIS_HOST"]? || "localhost",
+        "port"      => (ENV["REDIS_PORT"]? || "6379").to_i,
+        "password"  => ENV["REDIS_PASSWORD"]?,
+      }
+    end
+
     def call(context)
       request = context.request
 
@@ -24,15 +34,18 @@ module JoobQUI
 
       if db_name = request.query_params["data_source"]?
         data_source = DATA_SOURCES[db_name]
-
-        JoobQ.config.store = JoobQ::RedisStore.new(
-          host: data_source["host"].not_nil!.to_s,
-          port: data_source["port"].not_nil!.to_i,
-          password: data_source["password"].not_nil!.to_s,
-          pool_size: data_source["pool_size"].not_nil!.to_i,
-        )
-        puts "Store: #{JoobQ.config.store.inspect}"
+      else
+        # Use default configuration from environment variables
+        data_source = self.class.default_redis_config
       end
+
+      JoobQ.config.store = JoobQ::RedisStore.new(
+        host: data_source["host"].not_nil!.to_s,
+        port: data_source["port"].not_nil!.to_i,
+        password: data_source["password"]?.try(&.to_s),
+        pool_size: data_source["pool_size"].not_nil!.to_i,
+      )
+      puts "Store: #{JoobQ.config.store.inspect}"
 
       call_next(context)
     end
