@@ -1,13 +1,12 @@
 require "azu"
 require "cql"
 require "./config/*"
-require "./handlers/*"
 require "./channels/*"
 
 module JoobQUI
   include Azu
   VERSION                 = "0.1.0"
-  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts|\assets.*|\/password.*|\/joobq/health/check.*)$}
+  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts|\assets.*|\/password.*|\/joobq/health/check.*|\/error.*)$}
 
   def self.session
     ::Session.session
@@ -24,7 +23,6 @@ module JoobQUI
     time_unix = arguments["time"].raw.as(Int64)
     Time.unix_ms(time_unix).in(Time::Location.load("America/New_York")).to_s
   end
-
 
   account_gravatar = Crinja.filter({size: 64}) do |time|
     size = arguments["size"].raw.as(Int32)

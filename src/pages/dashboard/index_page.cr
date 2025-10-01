@@ -6,8 +6,9 @@ module JoobQUI
     @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
 
     def render
+      global_metrics = @metrics_service.global_metrics
       view data: {
-        stats: @metrics_service.global_metrics,
+        stats: global_metrics,
       }
     end
   end

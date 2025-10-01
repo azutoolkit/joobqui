@@ -4,167 +4,109 @@ module JoobQUI
     include Templates::Renderable
 
     def render
-      # Add some sample data for testing if no errors exist
-      if recent_errors.empty?
-        add_sample_errors
+      view data: load_error_data
+    end
+
+    private def load_error_data
+      # Always load fresh data from Redis on each page visit
+      Log.info { "Loading fresh error data from Redis and job store" }
+
+      # Force reload error data from Redis to bypass caching
+      JoobQ.error_monitor.force_reload_from_redis
+
+      # Load recent errors for statistics and table
+      recent_errors = JoobQ.error_monitor.get_recent_errors(50)
+
+      # Calculate statistics using fresh data (already reloaded above)
+      total_errors = JoobQ.error_monitor.get_error_stats.values.sum
+      recent_errors_count = recent_errors.size
+
+      # Get unique error types and queues for overview cards
+      error_types = recent_errors.map(&.error_type).uniq
+      queue_names = recent_errors.map(&.queue_name).uniq
+
+      # Initialize job lookup service to get fresh job data from Redis
+      job_service = JobLookupService.new
+
+      # Track job lookup statistics
+      jobs_found = 0
+      jobs_not_found = 0
+      lookup_start_time = Time.monotonic
+
+      # Serialize only the fields used in the template
+      recent_errors_serializable = recent_errors.map do |error|
+        # Always fetch fresh job data from Redis for each error
+        job_data = job_service.get_job_info(error.job_id.to_s)
+
+        # Track lookup results
+        if job_data
+          jobs_found += 1
+        else
+          jobs_not_found += 1
+        end
+
+        {
+          job_id: error.job_id.to_s,
+          queue_name: error.queue_name.to_s,
+          error_type: error.error_type.to_s,
+          error_class: error.error_class.to_s,
+          error_message: error.error_message.to_s,
+          severity: error.severity.to_s,
+          retry_count: error.retry_count.to_i64,
+          occurred_at: error.occurred_at.to_s,
+          backtrace: error.backtrace.map(&.to_s),
+          worker_id: error.worker_id.to_s,
+          job_type: error.job_type.to_s,
+          system_context: error.system_context.transform_values(&.to_s),
+          job_data: job_data ? job_data["raw_data"]?.try(&.as_s) : nil,
+          job_status: job_data ? job_data["status"]?.try(&.as_s) : "unknown",
+          job_queue: job_data ? job_data["queue"]?.try(&.as_s) : error.queue_name.to_s,
+          job_retries: job_data ? job_data["retries"]?.try(&.as_i64) : 0_i64,
+          job_expires: job_data ? job_data["expires"]?.try(&.as_i64) : 0_i64,
+          # Add timestamp when this data was loaded
+          data_loaded_at: Time.local.to_rfc3339
+        }
       end
 
-      view data: {
-        error_stats: error_stats,
+      # Log lookup performance
+      lookup_duration = Time.monotonic - lookup_start_time
+      Log.info {
+        "Redis job lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
+      }
+
+      # Create simplified error type overview (only type and count)
+      errors_by_type = error_types.map do |type|
+        errors = JoobQ.error_monitor.get_errors_by_type(type).first(10)
+        {
+          type: type.to_s,
+          count: errors.size.to_i64
+        }
+      end
+
+      # Create simplified queue overview (only queue and count)
+      errors_by_queue = queue_names.map do |queue|
+        errors = JoobQ.error_monitor.get_errors_by_queue(queue).first(10)
+        {
+          queue: queue.to_s,
+          count: errors.size.to_i64
+        }
+      end
+
+      {
         total_errors: total_errors,
         recent_errors: recent_errors_serializable,
-        recent_errors_count: recent_errors.size,
+        recent_errors_json: recent_errors_serializable.to_json,
+        recent_errors_count: recent_errors_count,
         errors_by_type: errors_by_type,
         errors_by_type_count: errors_by_type.size,
         errors_by_queue: errors_by_queue,
         errors_by_queue_count: errors_by_queue.size,
-        alert_thresholds: alert_thresholds
+        # Add metadata about the data refresh
+        last_refreshed_at: Time.local.to_rfc3339,
+        jobs_found_count: jobs_found,
+        jobs_not_found_count: jobs_not_found,
+        lookup_duration_ms: lookup_duration.total_milliseconds.round(2)
       }
-    end
-
-    private def error_stats
-      JoobQ.error_monitor.get_error_stats
-    end
-
-    private def total_errors
-      error_stats.values.sum
-    end
-
-    private def recent_errors
-      JoobQ.error_monitor.get_recent_errors(50)
-    end
-
-    private def recent_errors_serializable
-      recent_errors.map do |error|
-        {
-          job_id: error.job_id,
-          queue_name: error.queue_name,
-          worker_id: error.worker_id,
-          job_type: error.job_type,
-          error_type: error.error_type,
-          error_message: error.error_message,
-          error_class: error.error_class,
-          backtrace: error.backtrace,
-          occurred_at: error.occurred_at,
-          retry_count: error.retry_count,
-          job_data: error.job_data,
-          system_context: error.system_context,
-          error_cause: error.error_cause,
-          severity: error.severity
-        }
-      end
-    end
-
-    private def errors_by_type
-      error_types = recent_errors.map(&.error_type).uniq
-      error_types.map do |type|
-        errors = JoobQ.error_monitor.get_errors_by_type(type).first(10)
-        {
-          type: type,
-          count: errors.size,
-          errors: errors.map do |error|
-            {
-              job_id: error.job_id,
-              queue_name: error.queue_name,
-              worker_id: error.worker_id,
-              job_type: error.job_type,
-              error_type: error.error_type,
-              error_message: error.error_message,
-              error_class: error.error_class,
-              backtrace: error.backtrace,
-              occurred_at: error.occurred_at,
-              retry_count: error.retry_count,
-              job_data: error.job_data,
-              system_context: error.system_context,
-              error_cause: error.error_cause,
-              severity: error.severity
-            }
-          end
-        }
-      end
-    end
-
-    private def errors_by_queue
-      queue_names = recent_errors.map(&.queue_name).uniq
-      queue_names.map do |queue|
-        errors = JoobQ.error_monitor.get_errors_by_queue(queue).first(10)
-        {
-          queue: queue,
-          count: errors.size,
-          errors: errors.map do |error|
-            {
-              job_id: error.job_id,
-              queue_name: error.queue_name,
-              worker_id: error.worker_id,
-              job_type: error.job_type,
-              error_type: error.error_type,
-              error_message: error.error_message,
-              error_class: error.error_class,
-              backtrace: error.backtrace,
-              occurred_at: error.occurred_at,
-              retry_count: error.retry_count,
-              job_data: error.job_data,
-              system_context: error.system_context,
-              error_cause: error.error_cause,
-              severity: error.severity
-            }
-          end
-        }
-      end
-    end
-
-    private def alert_thresholds
-      JoobQ.error_monitor.alert_thresholds
-    end
-
-    private def add_sample_errors
-      # Create sample error contexts for demonstration
-      error1 = JoobQ::ErrorContext.new(
-        job_id: "job_001",
-        queue_name: "email_queue",
-        job_type: "EmailJob",
-        error_type: "connection_error",
-        error_message: "Failed to connect to SMTP server",
-        error_class: "Socket::ConnectError",
-        backtrace: ["/app/jobs/email_job.cr:15:in 'send_email'", "/app/jobs/email_job.cr:8:in 'perform'"],
-        retry_count: 2,
-        worker_id: "worker_001",
-        error_cause: "Connection timeout",
-        system_context: {"queue_workers" => "5", "queue_running_workers" => "3", "system_time" => Time.local.to_rfc3339}
-      )
-
-      error2 = JoobQ::ErrorContext.new(
-        job_id: "job_002",
-        queue_name: "processing_queue",
-        job_type: "ProcessJob",
-        error_type: "validation_error",
-        error_message: "Invalid input data format",
-        error_class: "ArgumentError",
-        backtrace: ["/app/jobs/process_job.cr:22:in 'validate_data'", "/app/jobs/process_job.cr:10:in 'perform'"],
-        retry_count: 0,
-        worker_id: "worker_002",
-        error_cause: nil,
-        system_context: {"queue_workers" => "3", "queue_running_workers" => "2", "system_time" => Time.local.to_rfc3339}
-      )
-
-      error3 = JoobQ::ErrorContext.new(
-        job_id: "job_003",
-        queue_name: "email_queue",
-        job_type: "EmailJob",
-        error_type: "timeout_error",
-        error_message: "Request timed out after 30 seconds",
-        error_class: "IO::TimeoutError",
-        backtrace: ["/app/jobs/email_job.cr:25:in 'send_email'", "/app/jobs/email_job.cr:8:in 'perform'"],
-        retry_count: 1,
-        worker_id: "worker_001",
-        error_cause: "Network timeout",
-        system_context: {"queue_workers" => "5", "queue_running_workers" => "3", "system_time" => Time.local.to_rfc3339}
-      )
-
-      # Record the errors
-      JoobQ.error_monitor.record_error(error1)
-      JoobQ.error_monitor.record_error(error2)
-      JoobQ.error_monitor.record_error(error3)
     end
   end
 end

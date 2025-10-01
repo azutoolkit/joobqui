@@ -11,10 +11,9 @@ module JoobQUI
     end
 
     private def failed
-      JoobQ.store.fetch_due_jobs(
-        current_time: 1.hour.from_now,
-        delay_set: @queue_name,
-        remove: @remove).map do |job|
+      JoobQ.store.list_sorted_set_jobs(
+        set_name: @queue_name,
+        page_size: 1000).map do |job|
         JSON.parse(job)
       end
     end

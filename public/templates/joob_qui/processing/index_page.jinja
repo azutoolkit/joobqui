@@ -20,7 +20,7 @@
             <div class="d-flex align-items-center">
               <div class="badge rounded bg-label-primary me-4 p-2"><i class="ti ti-deselect ti-lg"></i></div>
               <div class="card-info">
-                <h5 class="mb-0" id="queueReductionRate">{{stats.queue_reduction_rate}}</h5>
+                <h5 class="mb-0" id="queueReductionRate">{{stats.stats.queue_reduction_rate | round(2)}}</h5>
                 <small>Enqueuing Rate</small>
               </div>
             </div>
@@ -29,7 +29,7 @@
             <div class=" d-flex align-items-center">
               <div class="badge rounded bg-label-info me-4 p-2"><i class="ti ti-clock-pause ti-lg"></i></div>
               <div class="card-info">
-                <h5 class="mb-0" id="jobWaitTime">{{stats.job_wait_time}}</h5>
+                <h5 class="mb-0" id="jobWaitTime">{{stats.stats.job_wait_time | round(2)}}</h5>
                 <small>Job Wait Time</small>
               </div>
             </div>
@@ -38,7 +38,7 @@
             <div class=" d-flex align-items-center">
               <div class="badge rounded bg-label-danger me-4 p-2"><i class="ti ti-cpu ti-lg"></i></div>
               <div class="card-info">
-                <h5 class="mb-0" id="jobExecutionTime">{{stats.job_execution_time}}</h5>
+                <h5 class="mb-0" id="jobExecutionTime">{{stats.stats.job_execution_time | round(2)}}</h5>
                 <small>Job Execution Time</small>
               </div>
             </div>
@@ -47,7 +47,7 @@
             <div class=" d-flex align-items-center">
               <div class="badge rounded bg-label-success me-4 p-2"><i class="ti ti-plane-inflight ti-lg"></i></div>
               <div class="card-info">
-                <h5 class="mb-0" id="averageJobsInFlight">{{stats.average_jobs_in_flight}}</h5>
+                <h5 class="mb-0" id="averageJobsInFlight">{{stats.stats.average_jobs_in_flight | round(2)}}</h5>
                 <small>Avg. Jobs In Flight</small>
               </div>
             </div>
@@ -56,7 +56,7 @@
             <div class=" d-flex align-items-center">
               <div class="badge rounded bg-label-success me-4 p-2"><i class="ti ti-recharging ti-lg"></i></div>
               <div class="card-info">
-                <h5 class="mb-0" id="workerUtilization">{{stats.worker_utilization}}</h5>
+                <h5 class="mb-0" id="workerUtilization">{{stats.stats.worker_utilization | round(2)}}</h5>
                 <small>Worker Utilization</small>
               </div>
             </div>

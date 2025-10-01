@@ -10,5 +10,10 @@ struct TestJob
   end
 
   def perform
+    random = Random.rand(100)
+
+    if random > 94
+      raise "Test Job Bad Data: #{@x}"
+    end
   end
 end

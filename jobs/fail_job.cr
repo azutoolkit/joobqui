@@ -7,6 +7,6 @@ struct FailJob
   end
 
   def perform
-    raise Exception.new("Testing")
+    # raise Exception.new("Testing")
   end
 end

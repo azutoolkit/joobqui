@@ -18,7 +18,7 @@
           <div class="d-flex align-items-center">
             <div class="badge rounded bg-label-primary me-4 p-2"><i class="ti ti-bug ti-lg"></i></div>
             <div class="card-info">
-              <h5 class="mb-0" id="queueReductionRate">{{stats.failed_job_rate}} %</h5>
+              <h5 class="mb-0" id="queueReductionRate">{{stats.stats.failed_job_rate | round(2)}} %</h5>
               <small>Fail Job Rate</small>
             </div>
           </div>
@@ -27,7 +27,7 @@
           <div class=" d-flex align-items-center">
             <div class="badge rounded bg-label-info me-4 p-2"><i class="ti ti-skull ti-lg"></i></div>
             <div class="card-info">
-              <h5 class="mb-0" id="jobWaitTime">{{stats.dead}}</h5>
+              <h5 class="mb-0" id="jobWaitTime">{{stats.stats.dead_formatted}}</h5>
               <small>Total Dead Jobs</small>
             </div>
           </div>
@@ -36,7 +36,7 @@
           <div class=" d-flex align-items-center">
             <div class="badge rounded bg-label-danger me-4 p-2"><i class="ti ti-sailboat-off ti-lg"></i></div>
             <div class="card-info">
-              <h5 class="mb-0" id="jobExecutionTime">{{stats.percent_dead}} %</h5>
+              <h5 class="mb-0" id="jobExecutionTime">{{stats.stats.percent_dead | round(2)}} %</h5>
               <small>Percent Dead</small>
             </div>
           </div>
@@ -54,7 +54,7 @@
           <div class=" d-flex align-items-center">
             <div class="badge rounded bg-label-success me-4 p-2"><i class="ti ti-recharging ti-lg"></i></div>
             <div class="card-info">
-              <h5 class="mb-0" id="workerUtilization">{{stats.worker_utilization}}</h5>
+              <h5 class="mb-0" id="workerUtilization">{{stats.stats.worker_utilization | round(2)}}</h5>
               <small>Worker Utilization</small>
             </div>
           </div>

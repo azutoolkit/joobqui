@@ -32,14 +32,14 @@
           <div class="badge rounded bg-label-primary p-1"><i class="ti ti-currency-dollar ti-sm"></i></div>
           <h6 class="mb-0 fw-normal">Reduction Rate</h6>
         </div>
-        <h4 class="my-2">{{info.queue_reduction_rate | round(2, 'floor')}}</h4>
+        <h4 class="my-2">{{info.queue_reduction_rate | round(2)}}</h4>
       </div>
       <div class="col-12">
         <div class="d-flex gap-2 align-items-center">
           <div class="badge rounded bg-label-primary p-1"><i class="ti ti-currency-dollar ti-sm"></i></div>
           <h6 class="mb-0 fw-normal">Completed Per Second</h6>
         </div>
-        <h4 class="my-2">{{info.jobs_completed_per_second | round(2, 'floor')}} j/s</h4>
+        <h4 class="my-2">{{info.jobs_completed_per_second | round(2)}} j/s</h4>
       </div>
       <div class="col-12">
         <div class="d-flex gap-2 align-items-center">
@@ -146,7 +146,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Errors Per Second
-                <span>{{info.errors_per_second | round(2, 'floor')}}</span>
+                <span>{{info.errors_per_second | round(2)}}</span>
               </h6>
             </div>
           </div>
@@ -154,7 +154,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Job Wait Time
-                <span>{{info.job_wait_time | round(2, 'floor') }}</span>
+                <span>{{info.job_wait_time | round(2) }}</span>
               </h6>
             </div>
           </div>
@@ -162,7 +162,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Job Execution Time
-                <span>{{info.job_execution_time | round(2, 'floor')}} </span>
+                <span>{{info.job_execution_time | round(2)}} </span>
               </h6>
             </div>
           </div>
@@ -170,7 +170,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Worker Utilization
-                <span>{{info.worker_utilization | round(2, 'floor')}} </span>
+                <span>{{info.worker_utilization | round(2)}} </span>
               </h6>
             </div>
           </div>
@@ -178,7 +178,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Error Rate Trend
-                <span>{{info.error_rate_trend| round(2, 'floor')}} </span>
+                <span>{{info.error_rate_trend| round(2)}} </span>
               </h6>
             </div>
           </div>
@@ -186,7 +186,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Failed Job Rate
-                <span>{{info.failed_job_rate| round(2, 'floor')}} </span>
+                <span>{{info.failed_job_rate| round(2)}} </span>
               </h6>
             </div>
           </div>
@@ -194,7 +194,7 @@
           <div class="d-flex justify-content-start align-items-center mb-6">
             <div class="d-flex flex-column">
               <h6 class="mb-0">Average Jobs In Flight
-                <span>{{info.average_jobs_in_flight| round(2, 'floor')}} </span>
+                <span>{{info.average_jobs_in_flight| round(2)}} </span>
               </h6>
             </div>
           </div>

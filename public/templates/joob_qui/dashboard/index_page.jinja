@@ -8,7 +8,7 @@
     <div class="card h-100">
       <div class="card-body d-flex justify-content-between align-items-center">
         <div class="card-title mb-0">
-          <h5 class="mb-1 me-2" id="allQueueSize">{{stats.stats.current_size}}</h5>
+          <h5 class="mb-1 me-2" id="allQueueSize">{{stats.stats.current_size_formatted}}</h5>
           <p class="mb-0">Enqueued Jobs</p>
         </div>
         <div class="card-icon">
@@ -23,7 +23,7 @@
     <div class="card h-100">
       <div class="card-body d-flex justify-content-between align-items-center">
         <div class="card-title mb-0">
-          <h5 class="mb-1 me-2" id="totalCompletedJobs">{{stats.stats.completed}}</h5>
+          <h5 class="mb-1 me-2" id="totalCompletedJobs">{{stats.stats.completed_formatted}}</h5>
           <p class="mb-0">Total Completed</p>
         </div>
         <div class="card-icon">
@@ -38,7 +38,7 @@
     <div class="card h-100">
       <div class="card-body d-flex justify-content-between align-items-center">
         <div class="card-title mb-0">
-          <h5 class="mb-1 me-2" id="allRetriedJobs">{{stats.stats.retried}}</h5>
+          <h5 class="mb-1 me-2" id="allRetriedJobs">{{stats.stats.retried_formatted}}</h5>
           <p class="mb-0">All Retried Jobs</p>
         </div>
         <div class="card-icon">
@@ -53,7 +53,7 @@
     <div class="card h-100">
       <div class="card-body d-flex justify-content-between align-items-center">
         <div class="card-title mb-0">
-          <h5 class="mb-1 me-2" id="allDeadJobs">{{stats.stats.dead}}</h5>
+          <h5 class="mb-1 me-2" id="allDeadJobs">{{stats.stats.dead_formatted}}</h5>
           <p class="mb-0">All Dead Jobs</p>
         </div>
         <div class="card-icon">
@@ -68,8 +68,8 @@
     <div class="card h-100">
       <div class="card-body d-flex justify-content-between align-items-center">
         <div class="card-title mb-0">
-          <h5 class="mb-1 me-2" id="queueReductionRate">{{stats.stats.queue_reduction_rate}}</h5>
-          <p class="mb-0">Enqueuing Rate</p>
+          <h5 class="mb-1 me-2" id="queueReductionRate">{{stats.stats.queue_reduction_rate | round(2)}}</h5>
+          <p class="mb-0">Queue Reduction Rate (jobs/sec)</p>
         </div>
         <div class="card-icon">
           <span class="badge bg-label-secondary rounded p-2">
@@ -151,8 +151,8 @@
                     <div class="me-2">
                       <i class="ti ti-clock-pause ti-lg text-heading"></i>
                     </div>
-                    <h6 class="mb-0 fw-normal"><span class="text-bold"
-                        id="jobWaitTime">{{stats.stats.job_wait_time}}</span>
+                    <h6 class="mb-0 fw-normal"><span class="text-bold" id="jobWaitTime">{{stats.stats.job_wait_time |
+                        round(2)}}s</span>
                       Avg. Job Wait Time</h6>
                   </div>
                 </td>
@@ -164,7 +164,8 @@
                     <div class="me-2">
                       <i class="ti ti-activity ti-lg text-heading"></i>
                     </div>
-                    <h6 class="mb-0 fw-normal"><span id="jobExecutionTime">{{stats.stats.job_execution_time}}</span>
+                    <h6 class="mb-0 fw-normal"><span id="jobExecutionTime">{{stats.stats.job_execution_time |
+                        round(2)}}s</span>
                       Avg. Job Execution Time</h6>
                   </div>
                 </td>
@@ -176,7 +177,7 @@
                       <i class="ti ti-bug ti-lg text-heading"></i>
                     </div>
                     <h6 class="mb-0 fw-normal">
-                      <span id="errorsPerSecond">{{stats.stats.errors_per_second}}</span> Errors per second
+                      <span id="errorsPerSecond">{{stats.stats.errors_per_second | round(2)}}</span> Errors/sec
                     </h6>
                   </div>
                 </td>
@@ -188,8 +189,8 @@
                       <i class="ti ti-mood-wrrr ti-lg text-heading"></i>
                     </div>
                     <h6 class="mb-0 fw-normal">
-                      <span id="errorRateTrend">{{stats.stats.error_rate_trend}}</span>% Error Rate
-                      Trend
+                      <span id="failedJobRate">{{stats.stats.failed_job_rate | round(2)}}</span>% Failed Job
+                      Rate
                     </h6>
                   </div>
                 </td>
@@ -200,9 +201,22 @@
                     <div class="me-2">
                       <i class="ti ti-filter-pin ti-lg text-heading"></i>
                     </div>
-                    <h6 class="mb-0 fw-normal"><span
-                        id="averageJobsInFlight">{{stats.stats.average_jobs_in_flight}}</span>
+                    <h6 class="mb-0 fw-normal"><span id="averageJobsInFlight">{{stats.stats.average_jobs_in_flight |
+                        round(2)}}</span>
                       Avg. Jobs In Flight</h6>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td class="w-50 ps-0">
+                  <div class="d-flex justify-content-start align-items-center">
+                    <div class="me-2">
+                      <i class="ti ti-refresh ti-lg text-heading"></i>
+                    </div>
+                    <h6 class="mb-0 fw-normal">
+                      <span id="errorRateTrend">{{stats.stats.error_rate_trend | round(2)}}</span>% Error Rate
+                      Trend
+                    </h6>
                   </div>
                 </td>
               </tr>
@@ -212,7 +226,8 @@
                     <div class="me-2">
                       <i class="ti ti-user-bolt ti-lg text-heading"></i>
                     </div>
-                    <h6 class="mb-0 fw-normal"><span id="workerUtilization">{{stats.stats.worker_utilization}} </span>%
+                    <h6 class="mb-0 fw-normal"><span id="workerUtilization">{{stats.stats.worker_utilization |
+                        round(2)}}</span>%
                       Worker Utilization</h6>
                   </div>
                 </td>
@@ -247,7 +262,7 @@
         <div class="card h-100">
           <div class="card-header pb-2">
             <h5 class="card-title mb-1">Redis Memory</h5>
-            <p class="card-subtitle"></p>{{stats.redis_info.used_memory_human}} used</p>
+            <p class="card-subtitle">{{stats.redis_info.used_memory_human}} used</p>
           </div>
           <div class="card-body">
             <div id="redisMemoryUsage" data-series="{{stats.redis_info.used_memory_peak_perc}}"></div>
