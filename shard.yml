@@ -7,6 +7,8 @@ authors:
 targets:
   joobqui:
     main: src/app.cr
+  joobqui-worker:
+    main: src/worker.cr
 
 crystal: ">= 1.14.0"
 
