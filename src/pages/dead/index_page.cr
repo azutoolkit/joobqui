@@ -15,12 +15,7 @@ module JoobQUI
     end
 
     private def dead
-      JoobQ.store.fetch_due_jobs(
-        current_time: 1.hour.from_now,
-        delay_set: @queue_name,
-        limit: 1000,
-        remove: @remove,
-      ).map do |job|
+      JoobQ.store.list_sorted_set_jobs(@queue_name, 1, 1000).map do |job|
         JSON.parse(job)
       end
     end

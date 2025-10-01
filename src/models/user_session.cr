@@ -7,7 +7,6 @@ module JoobQUI
     property user_id : Int64? = nil
     property email : String = ""
 
-
     def authenticated? : Bool
       !user_id.nil?
     end

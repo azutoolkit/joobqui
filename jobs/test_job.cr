@@ -6,7 +6,7 @@ struct TestJob
   @queue = "Test"
 
   def initialize(@x : Int32)
-    Log.info { "From TestJob: #{@x}"}
+    Log.info { "From TestJob: #{@x}" }
   end
 
   def perform

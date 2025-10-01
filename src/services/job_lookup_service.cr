@@ -48,21 +48,21 @@ module JoobQUI
         begin
           parsed = JSON.parse(job_data)
           return {
-            "jid" => JSON::Any.new(parsed["jid"]?.try(&.as_s) || jid),
-            "queue" => JSON::Any.new(parsed["queue"]?.try(&.as_s) || "unknown"),
-            "status" => JSON::Any.new(parsed["status"]?.try(&.as_s) || "unknown"),
-            "retries" => JSON::Any.new(parsed["retries"]?.try(&.as_i64) || 0_i64),
-            "expires" => JSON::Any.new(parsed["expires"]?.try(&.as_i64) || 0_i64),
-            "error" => parsed["error"]? || JSON::Any.new(nil),
-            "raw_data" => JSON::Any.new(job_data)
+            "jid"      => JSON::Any.new(parsed["jid"]?.try(&.as_s) || jid),
+            "queue"    => JSON::Any.new(parsed["queue"]?.try(&.as_s) || "unknown"),
+            "status"   => JSON::Any.new(parsed["status"]?.try(&.as_s) || "unknown"),
+            "retries"  => JSON::Any.new(parsed["retries"]?.try(&.as_i64) || 0_i64),
+            "expires"  => JSON::Any.new(parsed["expires"]?.try(&.as_i64) || 0_i64),
+            "error"    => parsed["error"]? || JSON::Any.new(nil),
+            "raw_data" => JSON::Any.new(job_data),
           }
         rescue JSON::Error
           return {
-            "jid" => JSON::Any.new(jid),
-            "queue" => JSON::Any.new("unknown"),
-            "status" => JSON::Any.new("corrupted"),
-            "error" => JSON::Any.new("Invalid JSON data"),
-            "raw_data" => JSON::Any.new(job_data)
+            "jid"      => JSON::Any.new(jid),
+            "queue"    => JSON::Any.new("unknown"),
+            "status"   => JSON::Any.new("corrupted"),
+            "error"    => JSON::Any.new("Invalid JSON data"),
+            "raw_data" => JSON::Any.new(job_data),
           }
         end
       end

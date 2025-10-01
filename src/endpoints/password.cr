@@ -12,10 +12,8 @@ module JoobQUI
     include Azu::Endpoint(Request, RecoverPage)
     get "/password/recover"
 
-
     def call : RecoverPage
       RecoverPage.new
     end
   end
-
 end

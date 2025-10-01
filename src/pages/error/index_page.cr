@@ -46,25 +46,25 @@ module JoobQUI
         end
 
         {
-          job_id: error.job_id.to_s,
-          queue_name: error.queue_name.to_s,
-          error_type: error.error_type.to_s,
-          error_class: error.error_class.to_s,
-          error_message: error.error_message.to_s,
-          severity: error.severity.to_s,
-          retry_count: error.retry_count.to_i64,
-          occurred_at: error.occurred_at.to_s,
-          backtrace: error.backtrace.map(&.to_s),
-          worker_id: error.worker_id.to_s,
-          job_type: error.job_type.to_s,
+          job_id:         error.job_id.to_s,
+          queue_name:     error.queue_name.to_s,
+          error_type:     error.error_type.to_s,
+          error_class:    error.error_class.to_s,
+          error_message:  error.error_message.to_s,
+          severity:       error.severity.to_s,
+          retry_count:    error.retry_count.to_i64,
+          occurred_at:    error.occurred_at.to_s,
+          backtrace:      error.backtrace.map(&.to_s),
+          worker_id:      error.worker_id.to_s,
+          job_type:       error.job_type.to_s,
           system_context: error.system_context.transform_values(&.to_s),
-          job_data: job_data ? job_data["raw_data"]?.try(&.as_s) : nil,
-          job_status: job_data ? job_data["status"]?.try(&.as_s) : "unknown",
-          job_queue: job_data ? job_data["queue"]?.try(&.as_s) : error.queue_name.to_s,
-          job_retries: job_data ? job_data["retries"]?.try(&.as_i64) : 0_i64,
-          job_expires: job_data ? job_data["expires"]?.try(&.as_i64) : 0_i64,
+          job_data:       job_data ? job_data["raw_data"]?.try(&.as_s) : nil,
+          job_status:     job_data ? job_data["status"]?.try(&.as_s) : "unknown",
+          job_queue:      job_data ? job_data["queue"]?.try(&.as_s) : error.queue_name.to_s,
+          job_retries:    job_data ? job_data["retries"]?.try(&.as_i64) : 0_i64,
+          job_expires:    job_data ? job_data["expires"]?.try(&.as_i64) : 0_i64,
           # Add timestamp when this data was loaded
-          data_loaded_at: Time.local.to_rfc3339
+          data_loaded_at: Time.local.to_rfc3339,
         }
       end
 
@@ -78,8 +78,8 @@ module JoobQUI
       errors_by_type = error_types.map do |type|
         errors = JoobQ.error_monitor.get_errors_by_type(type).first(10)
         {
-          type: type.to_s,
-          count: errors.size.to_i64
+          type:  type.to_s,
+          count: errors.size.to_i64,
         }
       end
 
@@ -88,24 +88,24 @@ module JoobQUI
         errors = JoobQ.error_monitor.get_errors_by_queue(queue).first(10)
         {
           queue: queue.to_s,
-          count: errors.size.to_i64
+          count: errors.size.to_i64,
         }
       end
 
       {
-        total_errors: total_errors,
-        recent_errors: recent_errors_serializable,
-        recent_errors_json: recent_errors_serializable.to_json,
-        recent_errors_count: recent_errors_count,
-        errors_by_type: errors_by_type,
-        errors_by_type_count: errors_by_type.size,
-        errors_by_queue: errors_by_queue,
+        total_errors:          total_errors,
+        recent_errors:         recent_errors_serializable,
+        recent_errors_json:    recent_errors_serializable.to_json,
+        recent_errors_count:   recent_errors_count,
+        errors_by_type:        errors_by_type,
+        errors_by_type_count:  errors_by_type.size,
+        errors_by_queue:       errors_by_queue,
         errors_by_queue_count: errors_by_queue.size,
         # Add metadata about the data refresh
-        last_refreshed_at: Time.local.to_rfc3339,
-        jobs_found_count: jobs_found,
+        last_refreshed_at:    Time.local.to_rfc3339,
+        jobs_found_count:     jobs_found,
         jobs_not_found_count: jobs_not_found,
-        lookup_duration_ms: lookup_duration.total_milliseconds.round(2)
+        lookup_duration_ms:   lookup_duration.total_milliseconds.round(2),
       }
     end
   end

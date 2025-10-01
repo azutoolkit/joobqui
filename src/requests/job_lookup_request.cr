@@ -6,4 +6,3 @@ module JoobQUI
     validate jid, message: "Job ID is required.", presence: true
   end
 end
-

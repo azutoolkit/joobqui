@@ -16,7 +16,7 @@ struct EmailJob
 
     1 + 4
   rescue ex
-    Log.error {"From EmailJob: #{ex.message}"}
+    Log.error { "From EmailJob: #{ex.message}" }
     raise ex
   end
 end
