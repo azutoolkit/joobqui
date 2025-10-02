@@ -8,11 +8,7 @@ struct EmailJob
   end
 
   def perform
-    # random = Random.rand(100)
-
-    # if random > 94
-    #   raise "Bad"
-    # end
+    Log.info { "From EmailJob JID: #{@jid}" }
 
     1 + 4
   rescue ex
