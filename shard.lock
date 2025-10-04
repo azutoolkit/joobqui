@@ -29,8 +29,8 @@ shards:
     version: 0.5.0
 
   joobq:
-    git: https://github.com/azutoolkit/joobq.git
-    version: 0.4.1+git.commit.16b087a8c368ac5f2ad4f78df4fecd3d56b17b48
+    path: ../joobq
+    version: 0.4.1
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git

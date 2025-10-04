@@ -24,15 +24,15 @@ module JoobQUI
     include Endpoint(Request, JsonResponse)
     post "/processing/:jid/retry"
 
-    @service : ProcessingService
+    @service : JobOperationsService
 
     def initialize
-      @service = ProcessingService.new
+      @service = JobOperationsService.new
     end
 
     def call : JsonResponse
       jid = URI.decode_www_form(params["jid"])
-      result = @service.retry_job(jid)
+      result = @service.retry_job(jid, from_state: "processing")
 
       if result["success"]
         json_data = {
@@ -54,15 +54,15 @@ module JoobQUI
     include Endpoint(Request, JsonResponse)
     delete "/processing/:jid"
 
-    @service : ProcessingService
+    @service : JobOperationsService
 
     def initialize
-      @service = ProcessingService.new
+      @service = JobOperationsService.new
     end
 
     def call : JsonResponse
       jid = URI.decode_www_form(params["jid"])
-      result = @service.delete_job(jid)
+      result = @service.delete_job(jid, from_state: "processing")
 
       if result["success"]
         json_data = {

@@ -4,4 +4,12 @@ require "colorize"
 require "./jobs/*"
 
 Colorize.enabled = false
-FailJob.enqueue
+
+# Attach RedisLogBackend to the global logger
+
+
+1000.times do |i|
+  EmailJob.enqueue
+  TestJob.enqueue(x: i)
+  FailJob.enqueue
+end

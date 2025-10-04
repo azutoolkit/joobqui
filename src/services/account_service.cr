@@ -17,7 +17,7 @@ module JoobQUI
     def update(id : Int64, params : Hash(Symbol, String)) : AccountRecord
       account = find!(id)
 
-      acount.active = false
+      account.active = false
       account.email = params[:email] if params[:email]?
       account.username = params[:username] if params[:username]?
 

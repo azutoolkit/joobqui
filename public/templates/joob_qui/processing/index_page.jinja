@@ -1,256 +1,437 @@
 {% extends "layout.jinja" %}
 {% block title %}Processing{% endblock %}
 {% block body %}
-<div class="col-xl-12 col-md-12">
-  <div class="card mb-6">
-    <div class="card-body d-flex align-items-end m-0">
-      <div class="w-100">
-        <div class="row gy-3">
-          <div class="col-md-2 col-12">
-            <div class="d-flex align-items-center">
-              <div class="card-info">
-                <h4>
-                  <i class="menu-icon tf-icons ti ti-activity"></i>
-                  Processing
-                </h4>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-2 col-6">
-            <div class="d-flex align-items-center">
-              <div class="badge rounded bg-label-primary me-4 p-2"><i class="ti ti-deselect ti-lg"></i></div>
-              <div class="card-info">
-                <h5 class="mb-0" id="queueReductionRate">{{stats.stats.queue_reduction_rate | round(2)}}</h5>
-                <small>Enqueuing Rate</small>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-2 col-6">
-            <div class=" d-flex align-items-center">
-              <div class="badge rounded bg-label-info me-4 p-2"><i class="ti ti-clock-pause ti-lg"></i></div>
-              <div class="card-info">
-                <h5 class="mb-0" id="jobWaitTime">{{stats.stats.job_wait_time | round(2)}}</h5>
-                <small>Job Wait Time</small>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-2 col-6">
-            <div class=" d-flex align-items-center">
-              <div class="badge rounded bg-label-danger me-4 p-2"><i class="ti ti-cpu ti-lg"></i></div>
-              <div class="card-info">
-                <h5 class="mb-0" id="jobExecutionTime">{{stats.stats.job_execution_time | round(2)}}</h5>
-                <small>Job Execution Time</small>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-2 col-6">
-            <div class=" d-flex align-items-center">
-              <div class="badge rounded bg-label-success me-4 p-2"><i class="ti ti-plane-inflight ti-lg"></i></div>
-              <div class="card-info">
-                <h5 class="mb-0" id="averageJobsInFlight">{{stats.stats.average_jobs_in_flight | round(2)}}</h5>
-                <small>Avg. Jobs In Flight</small>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-2 col-6">
-            <div class=" d-flex align-items-center">
-              <div class="badge rounded bg-label-success me-4 p-2"><i class="ti ti-recharging ti-lg"></i></div>
-              <div class="card-info">
-                <h5 class="mb-0" id="workerUtilization">{{stats.stats.worker_utilization | round(2)}}</h5>
-                <small>Worker Utilization</small>
-              </div>
-            </div>
-          </div>
+<!-- Page Header -->
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="mb-0">
+    <i class="ti ti-activity me-2"></i>
+    Processing
+  </h4>
+  <div class="d-flex gap-2 align-items-center">
+    <span class="badge bg-success">{{ processing | length }} Total</span>
+    <div class="btn-group" role="group">
+      <button type="button" class="btn btn-sm btn-outline-primary" onclick="window.location.reload()"
+        title="Refresh data from Redis">
+        <i class="ti ti-refresh me-1"></i>Refresh
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle dropdown-toggle-split"
+        data-bs-toggle="dropdown" aria-expanded="false" title="Auto-refresh options">
+        <span class="visually-hidden">Toggle Dropdown</span>
+      </button>
+      <ul class="dropdown-menu">
+        <li><a class="dropdown-item" href="#" onclick="setAutoRefresh(0)">
+            <i class="ti ti-x me-2"></i>No Auto-refresh
+          </a></li>
+        <li><a class="dropdown-item" href="#" onclick="setAutoRefresh(30)">
+            <i class="ti ti-clock me-2"></i>Every 30 seconds
+          </a></li>
+        <li><a class="dropdown-item" href="#" onclick="setAutoRefresh(60)">
+            <i class="ti ti-clock me-2"></i>Every 1 minute
+          </a></li>
+        <li><a class="dropdown-item" href="#" onclick="setAutoRefresh(300)">
+            <i class="ti ti-clock me-2"></i>Every 5 minutes
+          </a></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- Data Freshness Indicator -->
+<div class="alert alert-info d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <i class="ti ti-info-circle me-2"></i>
+    <strong>Live Data:</strong> Last refreshed at {{ last_refreshed_at }}
+    • Found {{ jobs_found_count }} jobs in Redis
+    • {{ jobs_not_found_count }} jobs not found
+    • Lookup took {{ lookup_duration_ms }}ms
+  </div>
+  <small class="text-muted">Data is <strong>force-reloaded</strong> from Redis on each page visit (bypasses
+    cache)</small>
+</div>
+
+<!-- Statistics Cards -->
+<div class="row mb-4">
+  <div class="col-md-2 col-6">
+    <div class="card">
+      <div class="card-body d-flex align-items-center">
+        <div class="badge rounded bg-label-primary me-3 p-2"><i class="ti ti-deselect ti-lg"></i></div>
+        <div class="card-info">
+          <h5 class="mb-0">{{stats.stats.queue_reduction_rate | round(2)}}</h5>
+          <small>Enqueuing Rate</small>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-2 col-6">
+    <div class="card">
+      <div class="card-body d-flex align-items-center">
+        <div class="badge rounded bg-label-info me-3 p-2"><i class="ti ti-clock-pause ti-lg"></i></div>
+        <div class="card-info">
+          <h5 class="mb-0">{{stats.stats.job_wait_time | round(2)}}</h5>
+          <small>Job Wait Time</small>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-2 col-6">
+    <div class="card">
+      <div class="card-body d-flex align-items-center">
+        <div class="badge rounded bg-label-danger me-3 p-2"><i class="ti ti-cpu ti-lg"></i></div>
+        <div class="card-info">
+          <h5 class="mb-0">{{stats.stats.job_execution_time | round(2)}}</h5>
+          <small>Job Execution Time</small>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-2 col-6">
+    <div class="card">
+      <div class="card-body d-flex align-items-center">
+        <div class="badge rounded bg-label-success me-3 p-2"><i class="ti ti-plane-inflight ti-lg"></i></div>
+        <div class="card-info">
+          <h5 class="mb-0">{{stats.stats.average_jobs_in_flight | round(2)}}</h5>
+          <small>Avg. Jobs In Flight</small>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-2 col-6">
+    <div class="card">
+      <div class="card-body d-flex align-items-center">
+        <div class="badge rounded bg-label-success me-3 p-2"><i class="ti ti-recharging ti-lg"></i></div>
+        <div class="card-info">
+          <h5 class="mb-0">{{stats.stats.worker_utilization | round(2)}}</h5>
+          <small>Worker Utilization</small>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-2 col-6">
+    <div class="card">
+      <div class="card-body d-flex align-items-center">
+        <div class="badge rounded bg-label-warning me-3 p-2"><i class="ti ti-activity ti-lg"></i></div>
+        <div class="card-info">
+          <h5 class="mb-0">{{ processing | length }}</h5>
+          <small>Processing Now</small>
         </div>
       </div>
     </div>
   </div>
 </div>
 
+<!-- Processing Table -->
 <div class="card">
-  <div class="card-datatable table-responsive text-nowrap">
-    <table class="datatables-basic table table-bordered">
-      <thead>
-        <tr class="text-nowrap">
-          <th></th>
-          <th></th>
-          <th>Job ID</th>
-          <th>Status</th>
-          <th>Queue</th>
-          <th>Retries</th>
-          <th>Expires</th>
-          <th>Error</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for job in processing %}
-        <tr>
-          <td></td>
-          <td></td>
-          <td scope="row">{{job.jid}}</td>
-          <td>
-            <span class="badge bg-success">{{job.status}}</span>
-          </td>
-          <td>{{job.queue}}</td>
-          <td>{{job.retries}} left</td>
-          <td>{{ job.expires | unix_to_iso8601(time=job.expires) }}</td>
-          <td>{{job.error}}</td>
-          <td>
-            <div class="btn-group" role="group">
-              <button type="button" class="btn btn-sm btn-primary retry-job-btn" data-jid="{{job.jid}}"
-                title="Retry Job">
-                <i class="ti ti-refresh"></i>
-              </button>
-              <button type="button" class="btn btn-sm btn-danger delete-job-btn" data-jid="{{job.jid}}"
-                title="Delete Job">
-                <i class="ti ti-trash"></i>
-              </button>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <h5 class="card-title mb-0">
+      <i class="ti ti-activity me-2"></i>
+      Processing Jobs
+    </h5>
+    <span class="badge bg-secondary">{{ processing | length }} jobs</span>
+  </div>
+  <div class="card-body p-0">
+    {% if processing %}
+    <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Job ID</th>
+            <th>Queue</th>
+            <th>Status</th>
+            <th>Retries</th>
+            <th>Error</th>
+            <th>Expires</th>
+            <th width="200">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for job in processing %}
+          <tr>
+            <td>
+              <code class="text-truncate d-inline-block" style="max-width: 120px;" title="{{ job.jid }}">
+                {{ job.jid }}
+              </code>
+            </td>
+            <td>
+              <span class="badge bg-label-info">{{ job.queue }}</span>
+            </td>
+            <td>
+              <span class="badge bg-success">{{ job.status | title }}</span>
+            </td>
+            <td>
+              <span class="badge bg-label-primary">{{ job.retries }}</span>
+            </td>
+            <td>
+              <div class="text-truncate" style="max-width: 250px;" title="{{ job.error }}">
+                {{ job.error }}
+              </div>
+            </td>
+            <td>
+              <small class="text-muted">{{ job.expires | unix_to_iso8601(time=job.expires) }}</small>
+            </td>
+            <td>
+              <div class="btn-group" role="group">
+                <button type="button" class="btn btn-sm btn-primary" onclick="showJobDetails('{{ job.jid }}')"
+                  title="View Complete Job Details">
+                  <i class="ti ti-eye me-1"></i>Details
+                </button>
+                <button type="button" class="btn btn-sm btn-success" onclick="retryJob('{{ job.jid }}')"
+                  title="Retry this job">
+                  <i class="ti ti-refresh me-1"></i>Retry
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteJob('{{ job.jid }}')"
+                  title="Delete this job permanently">
+                  <i class="ti ti-trash me-1"></i>Delete
+                </button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="text-center py-5">
+      <i class="ti ti-check-circle text-success fs-1 mb-3"></i>
+      <h5 class="text-muted">No Processing Jobs</h5>
+      <p class="text-muted">All jobs are completed or queued!</p>
+    </div>
+    {% endif %}
   </div>
 </div>
 
-<style>
-  /* Prevent row selection when clicking on action buttons */
-  .datatables-basic tbody tr {
-    user-select: none;
-    -webkit-user-select: none;
-    -moz-user-select: none;
-    -ms-user-select: none;
-  }
-
-  /* Ensure buttons don't inherit row selection behavior */
-  .btn-group .btn {
-    user-select: none;
-    pointer-events: auto;
-  }
-
-  /* Prevent text selection on action column */
-  .btn-group {
-    user-select: none;
-  }
-</style>
+<!-- Job Details Modal -->
+<div class="modal fade" id="jobDetailsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Job Details</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body" id="jobDetailsContent">
+        <!-- Job details will be loaded here -->
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-success" onclick="retryJobFromModal()">
+          <i class="ti ti-refresh me-1"></i>Retry Job
+        </button>
+        <button type="button" class="btn btn-outline-primary" onclick="copyJobDetails()">
+          <i class="ti ti-copy me-1"></i>Copy Details
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <script>
-  document.addEventListener('DOMContentLoaded', function () {
-    // Use event delegation to handle button clicks that work with DataTable
-    $(document).on('click', '.retry-job-btn', function (event) {
-      event.preventDefault();
-      event.stopPropagation();
-      const jid = $(this).data('jid');
-      if (confirm(`Are you sure you want to retry job ${jid}?`)) {
-        retryJob(jid);
-      }
-    });
+  // Auto-refresh functionality
+  let autoRefreshInterval = null;
 
-    $(document).on('click', '.delete-job-btn', function (event) {
-      event.preventDefault();
-      event.stopPropagation();
-      const jid = $(this).data('jid');
-      if (confirm(`Are you sure you want to delete job ${jid}? This action cannot be undone.`)) {
-        deleteJob(jid);
-      }
-    });
-
-    function retryJob(jid) {
-      const $button = $(`.retry-job-btn[data-jid="${jid}"]`);
-      const originalHTML = $button.html();
-
-      // Show loading state
-      $button.html('<i class="ti ti-loader-2 ti-spin"></i>');
-      $button.prop('disabled', true);
-
-      fetch(`/processing/${encodeURIComponent(jid)}/retry`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest'
-        }
-      })
-        .then(response => response.json())
-        .then(data => {
-          if (data.success) {
-            // Show success message
-            showAlert('success', data.message);
-            // Reload the page to reflect changes
-            setTimeout(() => window.location.reload(), 1000);
-          } else {
-            showAlert('danger', data.message);
-          }
-        })
-        .catch(error => {
-          console.error('Error:', error);
-          showAlert('danger', 'An error occurred while retrying the job');
-        })
-        .finally(() => {
-          // Restore button state
-          $button.html(originalHTML);
-          $button.prop('disabled', false);
-        });
+  function setAutoRefresh(seconds) {
+    if (autoRefreshInterval) {
+      clearInterval(autoRefreshInterval);
+      autoRefreshInterval = null;
     }
 
-    function deleteJob(jid) {
-      const $button = $(`.delete-job-btn[data-jid="${jid}"]`);
-      const originalHTML = $button.html();
+    if (seconds > 0) {
+      autoRefreshInterval = setInterval(() => {
+        window.location.reload();
+      }, seconds * 1000);
+    }
+  }
 
-      // Show loading state
-      $button.html('<i class="ti ti-loader-2 ti-spin"></i>');
-      $button.prop('disabled', true);
+  // Job data for modal
+  const processingData = {{ processing_json | safe }};
+  let currentJobId = null;
 
-      fetch(`/processing/${encodeURIComponent(jid)}`, {
-        method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest'
-        }
-      })
-        .then(response => response.json())
-        .then(data => {
-          if (data.success) {
-            // Show success message
-            showAlert('success', data.message);
-            // Reload the page to reflect changes
-            setTimeout(() => window.location.reload(), 1000);
-          } else {
-            showAlert('danger', data.message);
-          }
-        })
-        .catch(error => {
-          console.error('Error:', error);
-          showAlert('danger', 'An error occurred while deleting the job');
-        })
-        .finally(() => {
-          // Restore button state
-          $button.html(originalHTML);
-          $button.prop('disabled', false);
-        });
+  // Global function for showing job details
+  window.showJobDetails = function (jobId) {
+    const job = processingData.find(j => j.jid === jobId);
+
+    if (!job) {
+      console.error(`Job not found: ${jobId}`);
+      return;
     }
 
-    function showAlert(type, message) {
-      // Create alert element
-      const alert = document.createElement('div');
-      alert.className = `alert alert-${type} alert-dismissible fade show position-fixed`;
-      alert.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
-      alert.innerHTML = `
+    currentJobId = jobId;
+    const modalElement = document.getElementById('jobDetailsContent');
+    const modalContainer = document.getElementById('jobDetailsModal');
+
+    if (!modalElement || !modalContainer) {
+      console.error('Modal elements not found');
+      return;
+    }
+
+    // Clear existing content
+    modalElement.innerHTML = '';
+
+    // Create job details HTML
+    const jobDetailsHTML = `
+      <div class="row">
+        <div class="col-md-6">
+          <h6>Basic Information</h6>
+          <table class="table table-sm">
+            <tr><td><strong>Job ID:</strong></td><td><code>${job.jid}</code></td></tr>
+            <tr><td><strong>Queue:</strong></td><td><span class="badge bg-label-info">${job.queue}</span></td></tr>
+            <tr><td><strong>Status:</strong></td><td><span class="badge bg-success">${job.status}</span></td></tr>
+            <tr><td><strong>Retries:</strong></td><td><span class="badge bg-label-primary">${job.retries}</span></td></tr>
+            <tr><td><strong>Created:</strong></td><td>${new Date(job.created_at * 1000).toLocaleString()}</td></tr>
+            <tr><td><strong>Expires:</strong></td><td>${new Date(job.expires * 1000).toLocaleString()}</td></tr>
+          </table>
+        </div>
+        <div class="col-md-6">
+          <h6>Error Information</h6>
+          <div class="alert alert-info">
+            <strong>Error:</strong> ${job.error || 'No error message'}
+          </div>
+          ${job.error_type ? `<p><strong>Error Type:</strong> ${job.error_type}</p>` : ''}
+          ${job.error_class ? `<p><strong>Error Class:</strong> ${job.error_class}</p>` : ''}
+          ${job.error_severity ? `<p><strong>Severity:</strong> <span class="badge bg-info">${job.error_severity}</span></p>` : ''}
+        </div>
+      </div>
+      ${job.job_data ? `
+      <div class="row mt-3">
+        <div class="col-12">
+          <h6>Raw Job Data</h6>
+          <pre class="bg-light p-3 rounded"><code>${JSON.stringify(JSON.parse(job.job_data), null, 2)}</code></pre>
+        </div>
+      </div>
+      ` : ''}
+    `;
+
+    modalElement.innerHTML = jobDetailsHTML;
+
+    // Use Bootstrap Modal API
+    const modal = bootstrap.Modal.getOrCreateInstance(modalContainer);
+    modal.show();
+  };
+
+  // Global function to retry a job
+  window.retryJob = function (jobId) {
+    if (!confirm(`Are you sure you want to retry job ${jobId}? This will move it back to the processing queue.`)) {
+      return;
+    }
+
+    fetch(`/processing/${jobId}/retry`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      }
+    })
+      .then(response => response.json())
+      .then(data => {
+        if (data.success) {
+          // Show success message
+          showNotification('success', data.message);
+          // Refresh the page after a short delay
+          setTimeout(() => {
+            window.location.reload();
+          }, 1500);
+        } else {
+          showNotification('error', data.error || 'Failed to retry job');
+        }
+      })
+      .catch(error => {
+        console.error('Error retrying job:', error);
+        showNotification('error', 'Failed to retry job: ' + error.message);
+      });
+  };
+
+  // Global function to retry job from modal
+  window.retryJobFromModal = function () {
+    if (currentJobId) {
+      // Close modal first
+      const modal = bootstrap.Modal.getInstance(document.getElementById('jobDetailsModal'));
+      if (modal) {
+        modal.hide();
+      }
+      // Then retry the job
+      retryJob(currentJobId);
+    }
+  };
+
+  // Global function to delete a job
+  window.deleteJob = function (jobId) {
+    if (!confirm(`Are you sure you want to permanently delete job ${jobId}? This action cannot be undone.`)) {
+      return;
+    }
+
+    fetch(`/processing/${jobId}`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+      }
+    })
+      .then(response => response.json())
+      .then(data => {
+        if (data.success) {
+          // Show success message
+          showNotification('success', data.message);
+          // Refresh the page after a short delay
+          setTimeout(() => {
+            window.location.reload();
+          }, 1500);
+        } else {
+          showNotification('error', data.error || 'Failed to delete job');
+        }
+      })
+      .catch(error => {
+        console.error('Error deleting job:', error);
+        showNotification('error', 'Failed to delete job: ' + error.message);
+      });
+  };
+
+  // Global function to copy job details
+  window.copyJobDetails = function () {
+    const modalContent = document.getElementById('jobDetailsContent');
+    if (!modalContent) return;
+
+    // Extract text content from the modal
+    const textContent = modalContent.innerText;
+
+    // Copy to clipboard
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(textContent).then(() => {
+        showNotification('success', 'Job details copied to clipboard!');
+      }).catch(() => {
+        showNotification('error', 'Failed to copy to clipboard');
+      });
+    } else {
+      // Fallback for older browsers
+      const textArea = document.createElement('textarea');
+      textArea.value = textContent;
+      document.body.appendChild(textArea);
+      textArea.select();
+      try {
+        document.execCommand('copy');
+        showNotification('success', 'Job details copied to clipboard!');
+      } catch (err) {
+        showNotification('error', 'Failed to copy to clipboard');
+      }
+      document.body.removeChild(textArea);
+    }
+  };
+
+  // Notification function
+  function showNotification(type, message) {
+    // Create alert element
+    const alert = document.createElement('div');
+    alert.className = `alert alert-${type === 'success' ? 'success' : 'danger'} alert-dismissible fade show position-fixed`;
+    alert.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+    alert.innerHTML = `
       ${message}
       <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     `;
 
-      // Add to page
-      document.body.appendChild(alert);
+    // Add to page
+    document.body.appendChild(alert);
 
-      // Auto remove after 5 seconds
-      setTimeout(() => {
-        if (alert.parentNode) {
-          alert.parentNode.removeChild(alert);
-        }
-      }, 5000);
-    }
-  });
+    // Auto remove after 5 seconds
+    setTimeout(() => {
+      if (alert.parentNode) {
+        alert.parentNode.removeChild(alert);
+      }
+    }, 5000);
+  }
 </script>
 {% endblock %}

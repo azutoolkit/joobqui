@@ -6,8 +6,8 @@ JoobQ.configure do |c|
 
   # Redis store is already configured with proper pool settings via ENV vars
   queue "email", 2, EmailJob # Optimized for minimal connection usage
-  queue "Test", 1, FailJob   # Single worker for low-volume failed jobs
-  queue "Fail", 2, TestJob   # Optimized for minimal connection usage
+  queue "Fail", 1, FailJob   # Single worker for low-volume failed jobs
+  queue "Test", 2, TestJob   # Optimized for minimal connection usage
 
   c.worker_batch_size = 5 # Increased batch size to reduce connection frequency
   c.rest_api_enabled = ARGV.includes?("--worker")
@@ -24,8 +24,8 @@ JoobQ.configure do |c|
   )
 
   scheduler do
-    # cron("*/2 * * * * ") { TestJob.perform(x: 0) }
-    # every(1.hour, EmailJob)
+    cron("*/2 * * * * ") { TestJob.perform(x: 0) }
+    every(1.hour, EmailJob)
     every(1.hour, FailJob)
   end
 

@@ -1,7 +1,7 @@
 struct FailJob
   include JoobQ::Job
 
-  @queue = "Test"
+  @queue = "Fail"
   @retries = 1
 
   def initialize

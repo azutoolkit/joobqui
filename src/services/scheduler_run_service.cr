@@ -110,11 +110,11 @@ module JoobQUI
         scheduler.recurring_scheduler.jobs.each do |key, recurring_job|
           if key == name
             return {
-              "name" => key,
-              "type" => "recurring",
+              "name"      => key,
+              "type"      => "recurring",
               "job_class" => recurring_job.job,
-              "args" => recurring_job.args,
-              "interval" => recurring_job.interval.to_s
+              "args"      => recurring_job.args,
+              "interval"  => recurring_job.interval.to_s,
             }
           end
         end
@@ -123,11 +123,11 @@ module JoobQUI
         scheduler.cron_scheduler.jobs.each do |key, cron_job|
           if key == name
             return {
-              "name" => key,
-              "type" => "cron",
-              "pattern" => cron_job.pattern,
+              "name"     => key,
+              "type"     => "cron",
+              "pattern"  => cron_job.pattern,
               "timezone" => cron_job.timezone.to_s,
-              "next_run" => cron_job.next_run
+              "next_run" => cron_job.next_run,
             }
           end
         end
