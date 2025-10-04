@@ -2,7 +2,7 @@ struct TestJob
   include JoobQ::Job
 
   property x : Int32
-  @retries = 3
+  @retries = 0
   @queue = "Test"
 
   def initialize(@x : Int32)

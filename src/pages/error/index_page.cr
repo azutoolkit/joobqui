@@ -17,8 +17,9 @@ module JoobQUI
       # Force reload error data from Redis to bypass caching
       JoobQ.error_monitor.force_reload_from_redis
 
-      # Load recent errors for statistics and table
-      recent_errors = JoobQ.error_monitor.get_recent_errors(50)
+      # Load recent errors for statistics and table with pagination
+      recent_errors = JoobQ.error_monitor.get_recent_errors_paginated(@page, @per_page)
+      total_errors_count = JoobQ.error_monitor.get_recent_errors_count
 
       # Calculate statistics using fresh data (already reloaded above)
       total_errors = JoobQ.error_monitor.get_error_stats.values.sum
@@ -95,9 +96,10 @@ module JoobQUI
         }
       end
 
-      # Create pagination
-      pagination = Pagination.new(@page, @per_page, recent_errors_serializable.size)
-      paginated_errors = pagination.paginate(recent_errors_serializable)
+      # Create pagination with total count
+      pagination = Pagination.new(@page, @per_page, total_errors_count)
+      # Errors are already paginated from Redis
+      paginated_errors = recent_errors_serializable
 
       {
         total_errors:          total_errors,

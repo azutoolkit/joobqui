@@ -30,61 +30,82 @@ module JoobQUI
       handler.try(&.remove_job(jid)) || false
     end
 
-    # Get all jobs from a specific state
-    def find_all_by_state(state : String, limit : Int32 = 1000) : Array(String)
+    # Get jobs from a specific state with pagination support
+    def find_all_by_state(state : String, page : Int32 = 1, per_page : Int32 = 100) : Array(String)
+      offset = (page - 1) * per_page
+
       case state
       when "processing"
-        @redis_store.processing_list
-      when "delayed", "retrying"
-        jobs = @redis_store.list_sorted_set_jobs("joobq:delayed_jobs", 1, limit)
-        return jobs if state == "delayed"
-        # Filter for retrying jobs only
-        jobs.select do |job_json|
-          begin
-            parsed = JSON.parse(job_json)
-            parsed["status"]?.try(&.as_s) == "Retrying"
-          rescue
-            false
-          end
-        end
+        @redis_store.processing_list_paginated(offset, per_page)
+      when "delayed"
+        @redis_store.list_sorted_set_jobs("joobq:delayed_jobs", page, per_page)
+      when "retrying"
+        # Use optimized Redis query for retrying jobs
+        @redis_store.get_retrying_jobs_paginated(page, per_page)
       when "failed"
-        @redis_store.list_sorted_set_jobs("joobq:failed_jobs", 1, limit)
+        @redis_store.list_sorted_set_jobs("joobq:failed_jobs", page, per_page)
       when "dead"
-        @redis_store.list_sorted_set_jobs("joobq:dead_letter", 1, limit)
+        @redis_store.list_sorted_set_jobs("joobq:dead_letter", page, per_page)
       when "queued"
-        jobs = [] of String
-        JoobQ.queues.each do |queue_name, _|
-          queue_jobs = @redis_store.list_jobs(queue_name)
-          jobs.concat(queue_jobs)
-        end
-        jobs
+        # Get jobs from all queues with pagination
+        get_queued_jobs_paginated(page, per_page)
       else
         [] of String
       end
     end
 
-    # Get job count for a specific state
+    # Get queued jobs from all queues with pagination
+    private def get_queued_jobs_paginated(page : Int32, per_page : Int32) : Array(String)
+      jobs = [] of String
+      queue_names = JoobQ.queues.keys
+
+      # Calculate how many jobs to get from each queue
+      jobs_per_queue = (per_page.to_f / queue_names.size).ceil.to_i
+
+      queue_names.each do |queue_name|
+        break if jobs.size >= per_page
+        remaining = per_page - jobs.size
+        queue_jobs = @redis_store.list_jobs(queue_name, page, [remaining, jobs_per_queue].min)
+        jobs.concat(queue_jobs)
+      end
+
+      jobs.first(per_page)
+    end
+
+    # Get job count for a specific state - optimized with Redis operations
     def count_by_state(state : String) : Int32
       case state
       when "processing"
-        @redis_store.redis.llen("joobq:processing").to_i
+        @redis_store.get_processing_jobs_count
       when "delayed"
         @redis_store.redis.zcard("joobq:delayed_jobs").to_i
       when "retrying"
-        find_all_by_state("retrying", 10000).size
+        @redis_store.get_retrying_jobs_count
       when "failed"
         @redis_store.redis.zcard("joobq:failed_jobs").to_i
       when "dead"
         @redis_store.redis.zcard("joobq:dead_letter").to_i
       when "queued"
-        total = 0
-        JoobQ.queues.each do |queue_name, _|
-          total += @redis_store.redis.llen(queue_name).to_i
-        end
-        total
+        get_queued_jobs_count
       else
         0
       end
+    rescue
+      0
+    end
+
+    # Get total count of queued jobs across all queues using pipelining
+    private def get_queued_jobs_count : Int32
+      queue_names = JoobQ.queues.keys
+      return 0 if queue_names.empty?
+
+      results = @redis_store.redis.pipelined do |pipe|
+        queue_names.each do |queue_name|
+          pipe.llen(queue_name)
+        end
+      end
+
+      results.sum { |result| result.as(Int64).to_i }
     rescue
       0
     end
@@ -145,6 +166,65 @@ module JoobQUI
 
     private def get_handler(state : String) : JobStateHandler?
       @handlers.find { |h| h.state_name == state.downcase }
+    end
+
+    # Batch lookup for multiple jobs across states - optimized with pipelining
+    def find_jobs_batch(jids : Array(String)) : Hash(String, {String?, String?})
+      results = {} of String => {String?, String?}
+
+      # Initialize all results as not found
+      jids.each { |jid| results[jid] = {nil, nil} }
+
+      # Use pipelining to check all JIDs across all states efficiently
+      @handlers.each do |handler|
+        handler.find_jobs_batch(jids).each do |jid, job_data|
+          if job_data && results[jid][0].nil? # Only set if not already found
+            results[jid] = {job_data, handler.state_name}
+          end
+        end
+      end
+
+      results
+    end
+
+    # Get job statistics for all states using pipelining
+    def get_all_state_counts : Hash(String, Int32)
+      results = @redis_store.redis.pipelined do |pipe|
+        # Processing jobs count
+        pipe.llen("joobq:processing")
+        # Delayed jobs count
+        pipe.zcard("joobq:delayed_jobs")
+        # Failed jobs count
+        pipe.zcard("joobq:failed_jobs")
+        # Dead jobs count
+        pipe.zcard("joobq:dead_letter")
+        # Queued jobs count (sum of all queues)
+        JoobQ.queues.each do |queue_name, _|
+          pipe.llen(queue_name)
+        end
+      end
+
+      queued_total = JoobQ.queues.keys.map_with_index { |_, i| results[4 + i].as(Int64).to_i }.sum
+      retrying_count = @redis_store.get_retrying_jobs_count
+
+      {
+        "processing" => results[0].as(Int64).to_i,
+        "delayed"    => results[1].as(Int64).to_i,
+        "retrying"   => retrying_count,
+        "failed"     => results[2].as(Int64).to_i,
+        "dead"       => results[3].as(Int64).to_i,
+        "queued"     => queued_total,
+      }
+    rescue ex
+      Log.error &.emit("Error getting state counts", error: ex.message)
+      {
+        "processing" => 0,
+        "delayed"    => 0,
+        "retrying"   => 0,
+        "failed"     => 0,
+        "dead"       => 0,
+        "queued"     => 0,
+      }
     end
   end
 end

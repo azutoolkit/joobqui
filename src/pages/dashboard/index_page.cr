@@ -4,10 +4,26 @@ module JoobQUI
     include Templates::Renderable
 
     @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
+    @job_repository : JobRepository = JobRepository.new
 
     def render
       global_metrics = @metrics_service.global_metrics
       formatted_stats = format_metrics_data(global_metrics["stats"].as(Hash(String, String | Float64 | Int64)))
+
+      # Get actual job counts from Redis
+      job_counts = @job_repository.get_all_state_counts
+
+      # Add the actual counts to formatted_stats
+      formatted_stats["delayed_count"] = job_counts["delayed"].to_i64
+      formatted_stats["retrying_count"] = job_counts["retrying"].to_i64
+      formatted_stats["processing_count"] = job_counts["processing"].to_i64
+      formatted_stats["failed_count"] = job_counts["failed"].to_i64
+
+      # Format the new counts
+      formatted_stats["delayed_count_formatted"] = JoobQUI::NumberFormatter.format_display(job_counts["delayed"].as(Int32).to_i64)
+      formatted_stats["retrying_count_formatted"] = JoobQUI::NumberFormatter.format_display(job_counts["retrying"].as(Int32).to_i64)
+      formatted_stats["processing_count_formatted"] = JoobQUI::NumberFormatter.format_display(job_counts["processing"].as(Int32).to_i64)
+      formatted_stats["failed_count_formatted"] = JoobQUI::NumberFormatter.format_display(job_counts["failed"].as(Int32).to_i64)
 
       view data: {
         stats: {

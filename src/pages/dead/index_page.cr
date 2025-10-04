@@ -16,10 +16,12 @@ module JoobQUI
 
     private def load_dead_jobs_data
       # Load fresh data from Redis
-      Log.info { "Loading dead jobs data from Redis" }
+      Log.info { "Loading dead jobs data from Redis for page #{@page} (#{@per_page} per page)" }
 
-      # Get dead jobs from Redis
-      dead_jobs_raw = JoobQ.store.list_sorted_set_jobs(@queue_name, 1, 1000)
+      # Get dead jobs for the current page only
+      job_repository = JobRepository.new
+      dead_jobs_raw = job_repository.find_all_by_state("dead", @page, @per_page)
+      total_count = job_repository.count_by_state("dead")
 
       # Initialize job lookup service to get additional job data
       job_service = JobLookupService.new
@@ -81,9 +83,10 @@ module JoobQUI
         "Dead jobs lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
       }
 
-      # Create pagination
-      pagination = Pagination.new(@page, @per_page, dead_jobs_serializable.size)
-      paginated_dead = pagination.paginate(dead_jobs_serializable)
+      # Create pagination with total count
+      pagination = Pagination.new(@page, @per_page, total_count)
+      # Jobs are already paginated from Redis
+      paginated_dead = dead_jobs_serializable
 
       {
         dead:       paginated_dead,
@@ -100,36 +103,22 @@ module JoobQUI
 
     private def get_error_info_for_job(jid : String)
       # Try to get error information from the error monitor
-      begin
-        # Get recent errors and find one for this job
-        recent_errors = JoobQ.error_monitor.get_recent_errors(1000)
-        job_error = recent_errors.find { |error| error.job_id.to_s == jid }
+      # Get recent errors and find one for this job
+      recent_errors = JoobQ.error_monitor.get_recent_errors(1000)
+      job_error = recent_errors.find { |error| error.job_id.to_s == jid }
 
-        if job_error
-          {
-            :error_type           => job_error.error_type,
-            :error_class          => job_error.error_class,
-            :error_message        => job_error.error_message,
-            :error_severity       => job_error.severity,
-            :error_occurred_at    => job_error.occurred_at,
-            :error_backtrace      => job_error.backtrace,
-            :error_worker_id      => job_error.worker_id,
-            :error_system_context => job_error.system_context,
-          }
-        else
-          {
-            :error_type           => nil,
-            :error_class          => nil,
-            :error_message        => nil,
-            :error_severity       => nil,
-            :error_occurred_at    => nil,
-            :error_backtrace      => [] of String,
-            :error_worker_id      => nil,
-            :error_system_context => {} of String => String,
-          }
-        end
-      rescue ex
-        Log.warn { "Failed to get error info for job #{jid}: #{ex.message}" }
+      if job_error
+        {
+          :error_type           => job_error.error_type,
+          :error_class          => job_error.error_class,
+          :error_message        => job_error.error_message,
+          :error_severity       => job_error.severity,
+          :error_occurred_at    => job_error.occurred_at,
+          :error_backtrace      => job_error.backtrace,
+          :error_worker_id      => job_error.worker_id,
+          :error_system_context => job_error.system_context,
+        }
+      else
         {
           :error_type           => nil,
           :error_class          => nil,
@@ -141,6 +130,18 @@ module JoobQUI
           :error_system_context => {} of String => String,
         }
       end
+    rescue ex
+      Log.warn { "Failed to get error info for job #{jid}: #{ex.message}" }
+      {
+        :error_type           => nil,
+        :error_class          => nil,
+        :error_message        => nil,
+        :error_severity       => nil,
+        :error_occurred_at    => nil,
+        :error_backtrace      => [] of String,
+        :error_worker_id      => nil,
+        :error_system_context => {} of String => String,
+      }
     end
   end
 end

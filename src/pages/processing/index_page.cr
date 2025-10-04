@@ -15,10 +15,12 @@ module JoobQUI
 
     private def load_processing_data
       # Always load fresh data from Redis on each page visit
-      Log.info { "Loading fresh processing data from Redis" }
+      Log.info { "Loading fresh processing data from Redis for page #{@page} (#{@per_page} per page)" }
 
-      # Get all processing jobs from Redis
-      processing_jobs_raw = JoobQ.store.processing_list
+      # Get processing jobs for the current page only
+      job_repository = JobRepository.new
+      processing_jobs_raw = job_repository.find_all_by_state("processing", @page, @per_page)
+      total_count = job_repository.count_by_state("processing")
 
       # Initialize job lookup service to get additional job data
       job_service = JobLookupService.new
@@ -28,13 +30,25 @@ module JoobQUI
       jobs_not_found = 0
       lookup_start_time = Time.monotonic
 
-      # Process each processing job to get detailed information
-      processing_serializable = processing_jobs_raw.map do |job_json|
+      # Extract all JIDs first for batch operations
+      job_data_list = processing_jobs_raw.map do |job_json|
         job_data = JSON.parse(job_json)
         jid = job_data["jid"]?.try(&.as_s) || "unknown"
+        {job_json, job_data, jid}
+      end
 
-        # Get additional job information from Redis
-        job_info = job_service.get_job_info(jid)
+      jids = job_data_list.map { |_, _, jid| jid }
+
+      # Batch lookup for job information
+      job_info_batch = job_service.get_job_info_batch(jids)
+
+      # Batch lookup for error information
+      error_info_batch = JoobQ.error_monitor.get_errors_for_jobs_batch(jids)
+
+      # Process each processing job with pre-fetched data
+      processing_serializable = job_data_list.map do |job_json, job_data, jid|
+        # Get pre-fetched job information
+        job_info = job_info_batch[jid]?
 
         # Track lookup results
         if job_info
@@ -43,8 +57,8 @@ module JoobQUI
           jobs_not_found += 1
         end
 
-        # Get error information from error monitor if available
-        error_info = get_error_info_for_job(jid)
+        # Get pre-fetched error information
+        error_info = get_error_info_from_batch(error_info_batch[jid]?)
 
         {
           jid:        jid,
@@ -80,9 +94,10 @@ module JoobQUI
         "Processing jobs lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
       }
 
-      # Create pagination
-      pagination = Pagination.new(@page, @per_page, processing_serializable.size)
-      paginated_processing = pagination.paginate(processing_serializable)
+      # Create pagination with total count
+      pagination = Pagination.new(@page, @per_page, total_count)
+      # Jobs are already paginated from Redis
+      paginated_processing = processing_serializable
 
       {
         processing:      paginated_processing,
@@ -97,38 +112,19 @@ module JoobQUI
       }
     end
 
-    private def get_error_info_for_job(jid : String)
-      # Try to get error information from the error monitor
-      begin
-        # Get recent errors and find one for this job
-        recent_errors = JoobQ.error_monitor.get_recent_errors(1000)
-        job_error = recent_errors.find { |error| error.job_id.to_s == jid }
-
-        if job_error
-          {
-            :error_type           => job_error.error_type,
-            :error_class          => job_error.error_class,
-            :error_message        => job_error.error_message,
-            :error_severity       => job_error.severity,
-            :error_occurred_at    => job_error.occurred_at,
-            :error_backtrace      => job_error.backtrace,
-            :error_worker_id      => job_error.worker_id,
-            :error_system_context => job_error.system_context,
-          }
-        else
-          {
-            :error_type           => nil,
-            :error_class          => nil,
-            :error_message        => nil,
-            :error_severity       => nil,
-            :error_occurred_at    => nil,
-            :error_backtrace      => [] of String,
-            :error_worker_id      => nil,
-            :error_system_context => {} of String => String,
-          }
-        end
-      rescue ex
-        Log.warn { "Failed to get error info for job #{jid}: #{ex.message}" }
+    private def get_error_info_from_batch(job_error : JoobQ::ErrorContext?)
+      if job_error
+        {
+          :error_type           => job_error.error_type,
+          :error_class          => job_error.error_class,
+          :error_message        => job_error.error_message,
+          :error_severity       => job_error.severity,
+          :error_occurred_at    => job_error.occurred_at,
+          :error_backtrace      => job_error.backtrace,
+          :error_worker_id      => job_error.worker_id,
+          :error_system_context => job_error.system_context,
+        }
+      else
         {
           :error_type           => nil,
           :error_class          => nil,
@@ -140,6 +136,28 @@ module JoobQUI
           :error_system_context => {} of String => String,
         }
       end
+    end
+
+    private def get_error_info_for_job(jid : String)
+      # Try to get error information from the error monitor
+
+      # Get recent errors and find one for this job
+      recent_errors = JoobQ.error_monitor.get_recent_errors(1000)
+      job_error = recent_errors.find { |error| error.job_id.to_s == jid }
+
+      get_error_info_from_batch(job_error)
+    rescue ex
+      Log.warn { "Failed to get error info for job #{jid}: #{ex.message}" }
+      {
+        :error_type           => nil,
+        :error_class          => nil,
+        :error_message        => nil,
+        :error_severity       => nil,
+        :error_occurred_at    => nil,
+        :error_backtrace      => [] of String,
+        :error_worker_id      => nil,
+        :error_system_context => {} of String => String,
+      }
     end
   end
 end

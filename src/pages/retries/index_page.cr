@@ -14,24 +14,12 @@ module JoobQUI
 
     private def load_retries_data
       # Always load fresh data from Redis on each page visit
-      Log.info { "Loading fresh retries data from Redis" }
+      Log.info { "Loading fresh retries data from Redis for page #{@page} (#{@per_page} per page)" }
 
-      # Get all jobs from the delayed set (where retrying jobs are stored)
-      all_delayed_jobs = JoobQ.store.list_sorted_set_jobs(
-        set_name: "joobq:delayed_jobs",
-        page_size: 1000
-      )
-
-      # Filter for jobs with "Retrying" status
-      retrying_jobs = all_delayed_jobs.select do |job_json|
-        begin
-          parsed = JSON.parse(job_json)
-          status = parsed["status"]?.try(&.as_s)
-          status == "Retrying"
-        rescue
-          false
-        end
-      end
+      # Get retrying jobs for the current page only
+      job_repository = JobRepository.new
+      retrying_jobs = job_repository.find_all_by_state("retrying", @page, @per_page)
+      total_count = job_repository.count_by_state("retrying")
 
       # Initialize job lookup service to get fresh job data from Redis
       job_service = JobLookupService.new
@@ -93,9 +81,10 @@ module JoobQUI
         "Retries lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
       }
 
-      # Create pagination
-      pagination = Pagination.new(@page, @per_page, retries_serializable.size)
-      paginated_retries = pagination.paginate(retries_serializable)
+      # Create pagination with total count
+      pagination = Pagination.new(@page, @per_page, total_count)
+      # Jobs are already paginated from Redis
+      paginated_retries = retries_serializable
 
       {
         retries:      paginated_retries,
@@ -112,36 +101,22 @@ module JoobQUI
 
     private def get_error_info_for_job(jid : String)
       # Try to get error information from the error monitor
-      begin
-        # Get recent errors and find one for this job
-        recent_errors = JoobQ.error_monitor.get_recent_errors(1000)
-        job_error = recent_errors.find { |error| error.job_id.to_s == jid }
+      # Get recent errors and find one for this job
+      recent_errors = JoobQ.error_monitor.get_recent_errors(1000)
+      job_error = recent_errors.find { |error| error.job_id.to_s == jid }
 
-        if job_error
-          {
-            :error_type           => job_error.error_type,
-            :error_class          => job_error.error_class,
-            :error_message        => job_error.error_message,
-            :error_severity       => job_error.severity,
-            :error_occurred_at    => job_error.occurred_at,
-            :error_backtrace      => job_error.backtrace,
-            :error_worker_id      => job_error.worker_id,
-            :error_system_context => job_error.system_context,
-          }
-        else
-          {
-            :error_type           => nil,
-            :error_class          => nil,
-            :error_message        => nil,
-            :error_severity       => nil,
-            :error_occurred_at    => nil,
-            :error_backtrace      => [] of String,
-            :error_worker_id      => nil,
-            :error_system_context => {} of String => String,
-          }
-        end
-      rescue ex
-        Log.warn { "Failed to get error info for job #{jid}: #{ex.message}" }
+      if job_error
+        {
+          :error_type           => job_error.error_type,
+          :error_class          => job_error.error_class,
+          :error_message        => job_error.error_message,
+          :error_severity       => job_error.severity,
+          :error_occurred_at    => job_error.occurred_at,
+          :error_backtrace      => job_error.backtrace,
+          :error_worker_id      => job_error.worker_id,
+          :error_system_context => job_error.system_context,
+        }
+      else
         {
           :error_type           => nil,
           :error_class          => nil,
@@ -153,6 +128,18 @@ module JoobQUI
           :error_system_context => {} of String => String,
         }
       end
+    rescue ex
+      Log.warn { "Failed to get error info for job #{jid}: #{ex.message}" }
+      {
+        :error_type           => nil,
+        :error_class          => nil,
+        :error_message        => nil,
+        :error_severity       => nil,
+        :error_occurred_at    => nil,
+        :error_backtrace      => [] of String,
+        :error_worker_id      => nil,
+        :error_system_context => {} of String => String,
+      }
     end
   end
 end
