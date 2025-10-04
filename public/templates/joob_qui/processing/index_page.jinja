@@ -96,11 +96,161 @@
           <td>{{job.retries}} left</td>
           <td>{{ job.expires | unix_to_iso8601(time=job.expires) }}</td>
           <td>{{job.error}}</td>
-          <td>Table cell</td>
+          <td>
+            <div class="btn-group" role="group">
+              <button type="button" class="btn btn-sm btn-primary retry-job-btn" data-jid="{{job.jid}}"
+                title="Retry Job">
+                <i class="ti ti-refresh"></i>
+              </button>
+              <button type="button" class="btn btn-sm btn-danger delete-job-btn" data-jid="{{job.jid}}"
+                title="Delete Job">
+                <i class="ti ti-trash"></i>
+              </button>
+            </div>
+          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
+
+<style>
+  /* Prevent row selection when clicking on action buttons */
+  .datatables-basic tbody tr {
+    user-select: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+  }
+
+  /* Ensure buttons don't inherit row selection behavior */
+  .btn-group .btn {
+    user-select: none;
+    pointer-events: auto;
+  }
+
+  /* Prevent text selection on action column */
+  .btn-group {
+    user-select: none;
+  }
+</style>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    // Use event delegation to handle button clicks that work with DataTable
+    $(document).on('click', '.retry-job-btn', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      const jid = $(this).data('jid');
+      if (confirm(`Are you sure you want to retry job ${jid}?`)) {
+        retryJob(jid);
+      }
+    });
+
+    $(document).on('click', '.delete-job-btn', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      const jid = $(this).data('jid');
+      if (confirm(`Are you sure you want to delete job ${jid}? This action cannot be undone.`)) {
+        deleteJob(jid);
+      }
+    });
+
+    function retryJob(jid) {
+      const $button = $(`.retry-job-btn[data-jid="${jid}"]`);
+      const originalHTML = $button.html();
+
+      // Show loading state
+      $button.html('<i class="ti ti-loader-2 ti-spin"></i>');
+      $button.prop('disabled', true);
+
+      fetch(`/processing/${encodeURIComponent(jid)}/retry`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        }
+      })
+        .then(response => response.json())
+        .then(data => {
+          if (data.success) {
+            // Show success message
+            showAlert('success', data.message);
+            // Reload the page to reflect changes
+            setTimeout(() => window.location.reload(), 1000);
+          } else {
+            showAlert('danger', data.message);
+          }
+        })
+        .catch(error => {
+          console.error('Error:', error);
+          showAlert('danger', 'An error occurred while retrying the job');
+        })
+        .finally(() => {
+          // Restore button state
+          $button.html(originalHTML);
+          $button.prop('disabled', false);
+        });
+    }
+
+    function deleteJob(jid) {
+      const $button = $(`.delete-job-btn[data-jid="${jid}"]`);
+      const originalHTML = $button.html();
+
+      // Show loading state
+      $button.html('<i class="ti ti-loader-2 ti-spin"></i>');
+      $button.prop('disabled', true);
+
+      fetch(`/processing/${encodeURIComponent(jid)}`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        }
+      })
+        .then(response => response.json())
+        .then(data => {
+          if (data.success) {
+            // Show success message
+            showAlert('success', data.message);
+            // Reload the page to reflect changes
+            setTimeout(() => window.location.reload(), 1000);
+          } else {
+            showAlert('danger', data.message);
+          }
+        })
+        .catch(error => {
+          console.error('Error:', error);
+          showAlert('danger', 'An error occurred while deleting the job');
+        })
+        .finally(() => {
+          // Restore button state
+          $button.html(originalHTML);
+          $button.prop('disabled', false);
+        });
+    }
+
+    function showAlert(type, message) {
+      // Create alert element
+      const alert = document.createElement('div');
+      alert.className = `alert alert-${type} alert-dismissible fade show position-fixed`;
+      alert.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+      alert.innerHTML = `
+      ${message}
+      <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+
+      // Add to page
+      document.body.appendChild(alert);
+
+      // Auto remove after 5 seconds
+      setTimeout(() => {
+        if (alert.parentNode) {
+          alert.parentNode.removeChild(alert);
+        }
+      }, 5000);
+    }
+  });
+</script>
 {% endblock %}

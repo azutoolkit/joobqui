@@ -2,7 +2,7 @@ module JoobQUI
   class Failed::IndexPage
     include Response
     include Templates::Renderable
-
+3
     @remove = false # Do not remove the job from the dead set
     @queue_name : String = "joobq:failed_jobs"
 

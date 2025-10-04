@@ -1,108 +1,834 @@
 {% extends "layout.jinja" %}
-{% block title %}Dead{% endblock %}
+{% block title %}Dead Jobs{% endblock %}
 {% block body %}
-<!-- Layout wrapper -->
+<!-- Page Header -->
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="mb-0">
+    <i class="ti ti-skull me-2"></i>
+    Dead Jobs
+  </h4>
+  <div class="d-flex gap-2 align-items-center">
+    <span class="badge bg-danger">{{ dead | length }} Total</span>
+    <div class="btn-group" role="group">
+      <button type="button" class="btn btn-sm btn-outline-primary" onclick="window.location.reload()"
+        title="Refresh data from Redis">
+        <i class="ti ti-refresh me-1"></i>Refresh
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle dropdown-toggle-split"
+        data-bs-toggle="dropdown" aria-expanded="false" title="Auto-refresh options">
+        <span class="visually-hidden">Toggle Dropdown</span>
+      </button>
+      <ul class="dropdown-menu">
+        <li><a class="dropdown-item" href="#" onclick="setAutoRefresh(0)">
+            <i class="ti ti-x me-2"></i>No Auto-refresh
+          </a></li>
+        <li><a class="dropdown-item" href="#" onclick="setAutoRefresh(30)">
+            <i class="ti ti-clock me-2"></i>Every 30 seconds
+          </a></li>
+        <li><a class="dropdown-item" href="#" onclick="setAutoRefresh(60)">
+            <i class="ti ti-clock me-2"></i>Every 1 minute
+          </a></li>
+        <li><a class="dropdown-item" href="#" onclick="setAutoRefresh(300)">
+            <i class="ti ti-clock me-2"></i>Every 5 minutes
+          </a></li>
+      </ul>
+    </div>
+  </div>
+</div>
 
-<!--/ Page Header -->
-<div class="card mb-6">
-  <div class="card-body d-flex align-items-end m-0">
-    <div class="w-100">
-      <div class="row gy-3">
-        <div class="col-md-2 col-12">
-          <h3 class="d-flex align-items-center">
-            <i class="menu-icon tf-icons ti ti-skull"></i>
-            Dead
-          </h3>
+<!-- Data Freshness Indicator -->
+<div class="alert alert-info d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <i class="ti ti-info-circle me-2"></i>
+    <strong>Live Data:</strong> Last refreshed at {{ last_refreshed_at }}
+    • Found {{ jobs_found_count }} jobs in Redis
+    • {{ jobs_not_found_count }} jobs not found
+    • Lookup took {{ lookup_duration_ms }}ms
+  </div>
+  <small class="text-muted">Data is <strong>force-reloaded</strong> from Redis on each page visit (bypasses
+    cache)</small>
+</div>
+
+<!-- Statistics Cards -->
+<div class="row mb-4">
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body d-flex justify-content-between align-items-center">
+        <div class="card-title mb-0">
+          <h5 class="mb-1 me-2">{{ dead | length }}</h5>
+          <p class="mb-0">Total Dead Jobs</p>
         </div>
-        <div class="col-md-2 col-6">
-          <div class="d-flex align-items-center">
-            <div class="badge rounded bg-label-primary me-4 p-2"><i class="ti ti-bug ti-lg"></i></div>
-            <div class="card-info">
-              <h5 class="mb-0" id="queueReductionRate">{{stats.stats.failed_job_rate | round(2)}} %</h5>
-              <small>Fail Job Rate</small>
+        <div class="card-icon">
+          <span class="badge bg-label-danger rounded p-2">
+            <i class="ti ti-skull ti-26px"></i>
+          </span>
             </div>
           </div>
         </div>
-        <div class="col-md-2 col-6">
-          <div class=" d-flex align-items-center">
-            <div class="badge rounded bg-label-info me-4 p-2"><i class="ti ti-skull ti-lg"></i></div>
-            <div class="card-info">
-              <h5 class="mb-0" id="jobWaitTime">{{stats.stats.dead_formatted}}</h5>
-              <small>Total Dead Jobs</small>
+            </div>
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body d-flex justify-content-between align-items-center">
+        <div class="card-title mb-0">
+          <h5 class="mb-1 me-2">{{stats.stats.failed_job_rate | round(2)}}%</h5>
+          <p class="mb-0">Fail Job Rate</p>
+          </div>
+        <div class="card-icon">
+          <span class="badge bg-label-warning rounded p-2">
+            <i class="ti ti-bug ti-26px"></i>
+          </span>
+        </div>
+            </div>
+          </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body d-flex justify-content-between align-items-center">
+        <div class="card-title mb-0">
+          <h5 class="mb-1 me-2">{{stats.stats.percent_dead | round(2)}}%</h5>
+          <p class="mb-0">Percent Dead</p>
+        </div>
+        <div class="card-icon">
+          <span class="badge bg-label-danger rounded p-2">
+            <i class="ti ti-sailboat-off ti-26px"></i>
+          </span>
             </div>
           </div>
         </div>
-        <div class="col-md-2 col-6">
-          <div class=" d-flex align-items-center">
-            <div class="badge rounded bg-label-danger me-4 p-2"><i class="ti ti-sailboat-off ti-lg"></i></div>
-            <div class="card-info">
-              <h5 class="mb-0" id="jobExecutionTime">{{stats.stats.percent_dead | round(2)}} %</h5>
-              <small>Percent Dead</small>
             </div>
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body d-flex justify-content-between align-items-center">
+        <div class="card-title mb-0">
+          <h5 class="mb-1 me-2">{{stats.redis_info.used_memory_human}}</h5>
+          <p class="mb-0">Used Memory</p>
           </div>
-        </div>
-        <div class="col-md-2 col-6">
-          <div class=" d-flex align-items-center">
-            <div class="badge rounded bg-label-success me-4 p-2"><i class="ti ti-device-sd-card ti-lg"></i></div>
-            <div class="card-info">
-              <h5 class="mb-0" id="averageJobsInFlight">{{stats.redis_info.used_memory_human}}</h5>
-              <small>Used Memory</small>
-            </div>
-          </div>
-        </div>
-        <div class="col-md-2 col-6">
-          <div class=" d-flex align-items-center">
-            <div class="badge rounded bg-label-success me-4 p-2"><i class="ti ti-recharging ti-lg"></i></div>
-            <div class="card-info">
-              <h5 class="mb-0" id="workerUtilization">{{stats.stats.worker_utilization | round(2)}}</h5>
-              <small>Worker Utilization</small>
-            </div>
-          </div>
+        <div class="card-icon">
+          <span class="badge bg-label-success rounded p-2">
+            <i class="ti ti-device-sd-card ti-26px"></i>
+          </span>
         </div>
       </div>
     </div>
   </div>
 </div>
-<!--/ Page Header -->
 
-
-<!-- Project Cards -->
-
+<!-- Dead Jobs Table -->
 <div class="card">
-  <div class="card-datatable table-responsive text-nowrap">
-    <table class="datatables-basic table" style="width:100%">
-      <thead>
-        <tr>
-          <th></th>
-          <th></th>
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <h5 class="card-title mb-0">
+      <i class="ti ti-skull me-2"></i>
+      Dead Jobs
+    </h5>
+    <span class="badge bg-secondary">{{ dead | length }} jobs</span>
+  </div>
+  <div class="card-body p-0">
+    {% if dead %}
+    <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead class="table-light">
+          <tr>
           <th>Job ID</th>
+            <th>Queue</th>
           <th>Status</th>
-          <th>Queue</th>
           <th>Retries</th>
+            <th>Error</th>
           <th>Expires</th>
-          <th>Error</th>
-          <th>Actions</th>
+            <th width="200">Actions</th>
         </tr>
       </thead>
       <tbody>
         {% for job in dead %}
         <tr>
-          <td></td>
-          <td></td>
-          <td>{{job.jid}}</td>
-          <td>{{job.status}}</td>
-          <td>{{job.queue}}</td>
-          <td>{{job.retries}} left</td>
-          <td>{{ job.expires | unix_to_iso8601(time=job.expires) }}</td>
-          <td>{{job.error}}</td>
-          <td>Table cell</td>
+            <td>
+              <code class="text-truncate d-inline-block" style="max-width: 120px;" title="{{ job.jid }}">
+                  {{ job.jid }}
+                </code>
+            </td>
+            <td>
+              <span class="badge bg-label-info">{{ job.queue }}</span>
+            </td>
+            <td>
+              <span class="badge bg-danger">{{ job.status | title }}</span>
+            </td>
+            <td>
+              <span class="badge bg-label-primary">{{ job.retries }}</span>
+            </td>
+            <td>
+              <div class="text-truncate" style="max-width: 250px;" title="{{ job.error }}">
+                {{ job.error }}
+              </div>
+            </td>
+            <td>
+              <small class="text-muted">{{ job.expires | unix_to_iso8601(time=job.expires) }}</small>
+            </td>
+            <td>
+              <div class="btn-group" role="group">
+                <button type="button" class="btn btn-sm btn-primary" onclick="showJobDetails('{{ job.jid }}')"
+                  title="View Complete Job Details">
+                  <i class="ti ti-eye me-1"></i>Details
+                </button>
+                <button type="button" class="btn btn-sm btn-success" onclick="retryJob('{{ job.jid }}')"
+                  title="Retry this job">
+                  <i class="ti ti-refresh me-1"></i>Retry
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteJob('{{ job.jid }}')"
+                  title="Delete this job permanently">
+                  <i class="ti ti-trash me-1"></i>Delete
+                </button>
+              </div>
+            </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
+    </div>
+    {% else %}
+    <div class="text-center py-5">
+      <i class="ti ti-check-circle text-success fs-1 mb-3"></i>
+      <h5 class="text-muted">No Dead Jobs</h5>
+      <p class="text-muted">All jobs are running smoothly!</p>
+    </div>
+    {% endif %}
   </div>
 </div>
 
-<!--/ Project Cards -->
-<!--/ Layout wrapper -->
+<!-- Job Details Modal -->
+<div class="modal fade" id="jobDetailsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header border-danger">
+        <h4 class="modal-title text-danger">
+          <i class="ti ti-skull me-2"></i>
+          Dead Job Details - <span data-field="job_id"></span>
+        </h4>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-0" id="jobDetailsContent">
+        <!-- Job details will be populated here -->
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+          <i class="ti ti-x me-2"></i>Close
+        </button>
+        <button type="button" class="btn btn-success" onclick="retryJobFromModal()">
+          <i class="ti ti-refresh me-2"></i>Retry Job
+        </button>
+        <button type="button" class="btn btn-primary" onclick="copyJobDetails()">
+          <i class="ti ti-copy me-2"></i>Copy Details
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- HTML Templates for Modal Content -->
+<template id="jobDetailsTemplate">
+  <!-- Main Content -->
+  <div class="p-3">
+    <!-- Job & Error Details -->
+    <div class="row g-3 mb-3">
+      <div class="col-md-6">
+        <div class="card h-100">
+          <div class="card-header">
+            <h6 class="mb-0"><i class="ti ti-briefcase me-2"></i>Job Information</h6>
+          </div>
+          <div class="card-body">
+            <div class="row g-2">
+              <div class="col-12">
+                <label class="form-label text-muted mb-1">Job ID</label>
+                <div><code class="fs-6" data-field="jid"></code></div>
+              </div>
+              <div class="col-6">
+                <label class="form-label text-muted mb-1">Queue</label>
+                <div><span class="badge bg-info" data-field="queue"></span></div>
+              </div>
+              <div class="col-6">
+                <label class="form-label text-muted mb-1">Status</label>
+                <div><span class="badge bg-danger" data-field="status"></span></div>
+              </div>
+              <div class="col-6">
+                <label class="form-label text-muted mb-1">Retries</label>
+                <div><span class="badge bg-primary" data-field="retries"></span></div>
+              </div>
+              <div class="col-6">
+                <label class="form-label text-muted mb-1">Expires</label>
+                <div><small class="text-muted" data-field="expires_formatted"></small></div>
+              </div>
+              <div class="col-12">
+                <label class="form-label text-muted mb-1">Created At</label>
+                <div><small class="text-muted" data-field="created_at_formatted"></small></div>
+              </div>
+              <div class="col-12">
+                <label class="form-label text-muted mb-1">Error Message</label>
+                <div class="alert alert-danger border-0 mb-2">
+                  <span data-field="error" class="fw-medium"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="card h-100">
+          <div class="card-header">
+            <h6 class="mb-0"><i class="ti ti-bug me-2"></i>Error Information</h6>
+          </div>
+          <div class="card-body">
+            <div class="row g-2">
+              <div class="col-12">
+                <label class="form-label text-muted mb-1">Error Message</label>
+                <div class="alert alert-danger border-0 mb-2">
+                  <span data-field="error_message" class="fw-medium"></span>
+                </div>
+              </div>
+              <div class="col-12">
+                <label class="form-label text-muted mb-1">Error Class</label>
+                <div><code class="fs-6" data-field="error_class"></code></div>
+              </div>
+              <div class="col-6">
+                <label class="form-label text-muted mb-1">Error Type</label>
+                <div><span class="badge bg-secondary" data-field="error_type"></span></div>
+              </div>
+              <div class="col-6">
+                <label class="form-label text-muted mb-1">Severity</label>
+                <div><span class="badge" data-field="error_severity" data-severity-badge></span></div>
+              </div>
+              <div class="col-6">
+                <label class="form-label text-muted mb-1">Occurred</label>
+                <div><span class="fw-bold" data-field="error_occurred_at"></span></div>
+              </div>
+              <div class="col-6">
+                <label class="form-label text-muted mb-1">Worker ID</label>
+                <div><span data-field="error_worker_id"></span></div>
+              </div>
+              <div class="col-12">
+                <label class="form-label text-muted mb-1">Data Loaded At</label>
+                <div><small class="text-muted" data-field="data_loaded_at"></small></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Current Job Status from Redis -->
+    <div class="card mb-3">
+      <div class="card-header">
+        <h6 class="mb-0"><i class="ti ti-refresh me-2"></i>Current Job Status (Live from Redis)</h6>
+      </div>
+      <div class="card-body">
+        <div class="row g-2">
+          <div class="col-md-3">
+            <label class="form-label text-muted mb-1">Current Status</label>
+            <div><span class="badge bg-danger" data-field="current_status"></span></div>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label text-muted mb-1">Current Queue</label>
+            <div><span class="badge bg-info" data-field="current_queue"></span></div>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label text-muted mb-1">Retries Left</label>
+            <div><span class="badge bg-primary" data-field="current_retries"></span></div>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label text-muted mb-1">Expires At</label>
+            <div><small class="text-muted" data-field="current_expires_formatted"></small></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Job Data -->
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0"><i class="ti ti-database me-2"></i>Job Data (Raw JSON)</h6>
+        <button type="button" class="btn btn-sm btn-outline-primary" onclick="copyJobData()" title="Copy Job Data">
+          <i class="ti ti-copy me-1"></i>Copy
+        </button>
+      </div>
+      <div class="card-body">
+        <pre class="bg-light p-3 rounded mb-0 small"
+          style="max-height: 300px; overflow-y: auto;"><code data-field="job_data" id="jobDataContent"></code></pre>
+      </div>
+    </div>
+
+    <!-- System Context -->
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0"><i class="ti ti-server me-2"></i>System Context</h6>
+        <button type="button" class="btn btn-sm btn-outline-primary" onclick="copySystemContext()"
+          title="Copy System Context">
+          <i class="ti ti-copy me-1"></i>Copy
+        </button>
+      </div>
+      <div class="card-body">
+        <pre class="bg-light p-3 rounded mb-0 small"
+          style="max-height: 300px; overflow-y: auto;"><code data-field="error_system_context" id="systemContextContent"></code></pre>
+      </div>
+    </div>
+
+    <!-- Full Backtrace -->
+    <div class="card">
+      <div class="card-header">
+        <h6 class="mb-0"><i class="ti ti-code me-2"></i>Stack Trace</h6>
+      </div>
+      <div class="card-body">
+        <pre class="bg-dark text-light p-3 rounded mb-0 small"
+          style="max-height: 400px; overflow-y: auto;"><code data-field="error_backtrace"></code></pre>
+      </div>
+    </div>
+  </div>
+</template>
+
+<!-- Hidden JSON data for JavaScript -->
+<script type="application/json" id="deadJobsData">{{ dead_json }}</script>
+
+<script>
+  // Dead jobs data from server
+  let deadJobsData = [];
+  let currentJobId = null;
+
+  // Parse JSON data safely from hidden element
+  const deadJobsDataElement = document.getElementById('deadJobsData');
+  if (deadJobsDataElement) {
+    try {
+      const jsonContent = deadJobsDataElement.textContent;
+      console.log('Raw JSON content length:', jsonContent.length);
+      deadJobsData = JSON.parse(jsonContent);
+    } catch (e) {
+      console.error('Failed to parse dead jobs data:', e);
+      deadJobsData = [];
+    }
+  }
+
+  // Utility functions
+  window.DeadJobModalUtils = {
+    // HTML escape utility
+    escapeHtml: function (text) {
+      if (typeof text !== 'string') return String(text || '');
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    },
+
+    // Get Bootstrap severity class
+    getSeverityClass: function (severity) {
+      const severityMap = {
+        'error': 'bg-danger',
+        'warn': 'bg-warning',
+        'warning': 'bg-warning',
+        'info': 'bg-info'
+      };
+      return severityMap[severity] || 'bg-secondary';
+    },
+
+    // Populate template
+    populateTemplate: function (templateId, data) {
+      const template = document.getElementById(templateId);
+      if (!template) {
+        console.error(`Template not found: ${templateId}`);
+        return null;
+      }
+
+      const clone = template.content.cloneNode(true);
+
+      // Use Bootstrap's data attributes for population
+      Object.keys(data).forEach(key => {
+        const elements = clone.querySelectorAll(`[data-field="${key}"]`);
+        elements.forEach(element => {
+          let value = data[key];
+
+          // Handle special field formatting
+          if (key === 'error_worker_id' && (!value || value.trim() === '')) {
+            value = 'N/A';
+          } else if (key === 'error_message' && (!value || value.trim() === '')) {
+            value = 'No error message available';
+          } else if (key === 'error_class' && (!value || value.trim() === '')) {
+            value = 'Unknown';
+          } else if (key === 'error_type' && (!value || value.trim() === '')) {
+            value = 'unknown_error';
+          } else if (key === 'error_severity' && (!value || value.trim() === '')) {
+            value = 'error';
+          } else if (key === 'error_occurred_at' && (!value || value.trim() === '')) {
+            value = 'Not available';
+          } else if (key === 'job_data') {
+            // Handle job data - could be JSON string or null
+            if (value && typeof value === 'string') {
+              try {
+                const parsed = JSON.parse(value);
+                value = JSON.stringify(parsed, null, 2);
+              } catch (e) {
+                value = value; // Keep as string if not valid JSON
+              }
+            } else {
+              value = 'No job data available (job may have been processed or deleted)';
+            }
+          } else if (key === 'error_system_context') {
+            if (value && typeof value === 'object') {
+              value = JSON.stringify(value, null, 2);
+            } else if (!value || value.trim() === '') {
+              value = 'No system context available';
+            } else {
+              value = JSON.stringify(value, null, 2);
+            }
+          } else if (key === 'error_backtrace') {
+            // Show full backtrace
+            const backtrace = Array.isArray(data.error_backtrace) ? data.error_backtrace : [];
+            value = backtrace.length > 0 ? backtrace.join('\n') : 'No backtrace available';
+          } else if (key === 'expires_formatted') {
+            // Format job expiration timestamp
+            const expires = data.expires;
+            if (expires && expires > 0) {
+              value = new Date(expires * 1000).toLocaleString();
+            } else {
+              value = 'Not set';
+            }
+          } else if (key === 'created_at_formatted') {
+            // Format job creation timestamp
+            const created = data.created_at;
+            if (created && created > 0) {
+              value = new Date(created * 1000).toLocaleString();
+            } else {
+              value = 'Not available';
+            }
+          } else if (key === 'current_expires_formatted') {
+            // Format current job expiration timestamp
+            const expires = data.current_expires;
+            if (expires && expires > 0) {
+              value = new Date(expires * 1000).toLocaleString();
+            } else {
+              value = 'Not set';
+            }
+          }
+
+          element.textContent = this.escapeHtml(String(value));
+        });
+      });
+
+      // Handle severity badges with Bootstrap classes
+      const severityElements = clone.querySelectorAll('[data-severity-badge]');
+      severityElements.forEach(element => {
+        const badgeClass = this.getSeverityClass(data.error_severity);
+        element.classList.add(badgeClass);
+      });
+
+      return clone;
+    }
+  };
+
+  // Global function for showing job details
+  window.showJobDetails = function (jobId) {
+    const job = deadJobsData.find(j => j.jid === jobId);
+
+    if (!job) {
+      console.error(`Job not found: ${jobId}`);
+      return;
+    }
+
+    currentJobId = jobId;
+    const modalElement = document.getElementById('jobDetailsContent');
+    const modalContainer = document.getElementById('jobDetailsModal');
+
+    if (!modalElement || !modalContainer) {
+      console.error('Modal elements not found');
+      return;
+    }
+
+    // Clear existing content
+    modalElement.innerHTML = '';
+
+    // Populate template with job data
+    const content = window.DeadJobModalUtils.populateTemplate('jobDetailsTemplate', job);
+    if (content) {
+      modalElement.appendChild(content);
+
+      // Use Bootstrap Modal API
+      const modal = bootstrap.Modal.getOrCreateInstance(modalContainer);
+      modal.show();
+
+      // Add event listeners
+      modalContainer.addEventListener('shown.bs.modal', function () {
+        console.log('Job details modal shown for job:', jobId);
+      }, { once: true });
+
+    } else {
+      console.error('Failed to load job template');
+    }
+  };
+
+  // Global function to retry a job
+  window.retryJob = function (jobId) {
+    if (!confirm(`Are you sure you want to retry job ${jobId}? This will move it back to the processing queue.`)) {
+      return;
+    }
+
+    fetch(`/dead/${jobId}/retry`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      }
+    })
+      .then(response => response.json())
+      .then(data => {
+        if (data.success) {
+          // Show success message
+          showNotification('success', data.message);
+          // Refresh the page after a short delay
+          setTimeout(() => {
+            window.location.reload();
+          }, 1500);
+        } else {
+          showNotification('error', data.error || 'Failed to retry job');
+        }
+      })
+      .catch(error => {
+        console.error('Error retrying job:', error);
+        showNotification('error', 'Failed to retry job: ' + error.message);
+      });
+  };
+
+  // Global function to retry job from modal
+  window.retryJobFromModal = function () {
+    if (currentJobId) {
+      // Close modal first
+      const modal = bootstrap.Modal.getInstance(document.getElementById('jobDetailsModal'));
+      if (modal) {
+        modal.hide();
+      }
+      // Then retry the job
+      retryJob(currentJobId);
+    }
+  };
+
+  // Global function to delete a job
+  window.deleteJob = function (jobId) {
+    if (!confirm(`Are you sure you want to permanently delete job ${jobId}? This action cannot be undone.`)) {
+      return;
+    }
+
+    fetch(`/dead/${jobId}`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+      }
+    })
+      .then(response => response.json())
+      .then(data => {
+        if (data.success) {
+          // Show success message
+          showNotification('success', data.message);
+          // Refresh the page after a short delay
+          setTimeout(() => {
+            window.location.reload();
+          }, 1500);
+        } else {
+          showNotification('error', data.error || 'Failed to delete job');
+        }
+      })
+      .catch(error => {
+        console.error('Error deleting job:', error);
+        showNotification('error', 'Failed to delete job: ' + error.message);
+      });
+  };
+
+  // Global function to copy job details
+  window.copyJobDetails = function () {
+    const modalContent = document.getElementById('jobDetailsContent');
+    if (!modalContent) return;
+
+    // Extract text content from the modal
+    const textContent = modalContent.innerText;
+
+    // Copy to clipboard
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(textContent).then(() => {
+        console.log('Job details copied to clipboard!');
+      }).catch(() => {
+        console.error('Failed to copy to clipboard');
+      });
+    } else {
+      // Fallback for older browsers
+      const textArea = document.createElement('textarea');
+      textArea.value = textContent;
+      document.body.appendChild(textArea);
+      textArea.select();
+      try {
+        document.execCommand('copy');
+        console.log('Job details copied to clipboard!');
+      } catch (err) {
+        console.error('Failed to copy to clipboard');
+      }
+      document.body.removeChild(textArea);
+    }
+  };
+
+  // Global function to copy job data
+  window.copyJobData = function () {
+    const jobDataContent = document.getElementById('jobDataContent');
+    if (!jobDataContent) return;
+
+    // Extract job data text
+    const jobDataText = jobDataContent.textContent;
+
+    // Copy to clipboard
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(jobDataText).then(() => {
+        console.log('Job data copied to clipboard!');
+        // Show a brief success message
+        const button = event.target.closest('button');
+        if (button) {
+          const originalText = button.innerHTML;
+          button.innerHTML = '<i class="ti ti-check me-1"></i>Copied!';
+          button.classList.add('btn-success');
+          button.classList.remove('btn-outline-primary');
+          setTimeout(() => {
+            button.innerHTML = originalText;
+            button.classList.remove('btn-success');
+            button.classList.add('btn-outline-primary');
+          }, 2000);
+        }
+      }).catch(() => {
+        console.error('Failed to copy job data to clipboard');
+      });
+    } else {
+      // Fallback for older browsers
+      const textArea = document.createElement('textarea');
+      textArea.value = jobDataText;
+      document.body.appendChild(textArea);
+      textArea.select();
+      try {
+        document.execCommand('copy');
+        console.log('Job data copied to clipboard!');
+      } catch (err) {
+        console.error('Failed to copy job data to clipboard');
+      }
+      document.body.removeChild(textArea);
+    }
+  };
+
+  // Global function to copy system context
+  window.copySystemContext = function () {
+    const systemContextContent = document.getElementById('systemContextContent');
+    if (!systemContextContent) return;
+
+    // Extract system context text
+    const systemContextText = systemContextContent.textContent;
+
+    // Copy to clipboard
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(systemContextText).then(() => {
+        console.log('System context copied to clipboard!');
+        // Show a brief success message
+        const button = event.target.closest('button');
+        if (button) {
+          const originalText = button.innerHTML;
+          button.innerHTML = '<i class="ti ti-check me-1"></i>Copied!';
+          button.classList.add('btn-success');
+          button.classList.remove('btn-outline-primary');
+          setTimeout(() => {
+            button.innerHTML = originalText;
+            button.classList.remove('btn-success');
+            button.classList.add('btn-outline-primary');
+          }, 2000);
+        }
+      }).catch(() => {
+        console.error('Failed to copy system context to clipboard');
+      });
+    } else {
+      // Fallback for older browsers
+      const textArea = document.createElement('textarea');
+      textArea.value = systemContextText;
+      document.body.appendChild(textArea);
+      textArea.select();
+      try {
+        document.execCommand('copy');
+        console.log('System context copied to clipboard!');
+      } catch (err) {
+        console.error('Failed to copy system context to clipboard');
+      }
+      document.body.removeChild(textArea);
+    }
+  };
+
+  // Utility function to show notifications
+  function showNotification(type, message) {
+    const alertClass = type === 'success' ? 'alert-success' : 'alert-danger';
+    const icon = type === 'success' ? 'ti-check' : 'ti-alert-triangle';
+
+    const alert = document.createElement('div');
+    alert.className = `alert ${alertClass} alert-dismissible fade show position-fixed`;
+    alert.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+    alert.innerHTML = `
+      <i class="ti ${icon} me-2"></i>
+      ${message}
+      <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    document.body.appendChild(alert);
+
+    // Auto-remove notification after 5 seconds
+    setTimeout(() => {
+      if (alert.parentNode) {
+        alert.parentNode.removeChild(alert);
+      }
+    }, 5000);
+  }
+
+  // Auto-refresh functionality
+  let autoRefreshInterval = null;
+
+  window.setAutoRefresh = function (seconds) {
+    // Clear existing interval
+    if (autoRefreshInterval) {
+      clearInterval(autoRefreshInterval);
+      autoRefreshInterval = null;
+    }
+
+    if (seconds > 0) {
+      console.log(`Setting auto-refresh to ${seconds} seconds`);
+      autoRefreshInterval = setInterval(() => {
+        console.log('Auto-refreshing dead jobs page...');
+        window.location.reload();
+      }, seconds * 1000);
+
+      // Show notification
+      showNotification('success', `Auto-refresh enabled: every ${seconds} seconds`);
+    } else {
+      console.log('Auto-refresh disabled');
+      showNotification('info', 'Auto-refresh disabled');
+    }
+  };
+
+  // Initialize when DOM is ready
+  document.addEventListener('DOMContentLoaded', function () {
+    console.log('Dead jobs page loaded with', deadJobsData.length, 'jobs');
+    console.log('Data loaded fresh from Redis at:', '{{ last_refreshed_at }}');
+
+    // Initialize Bootstrap components
+    const jobModal = document.getElementById('jobDetailsModal');
+
+    // Pre-initialize modals
+    if (jobModal) {
+      bootstrap.Modal.getOrCreateInstance(jobModal);
+      console.log('Job details modal initialized');
+    }
+
+    // Add event listeners for modal events
+    document.addEventListener('show.bs.modal', function (event) {
+      console.log('Modal showing:', event.target.id);
+    });
+
+    document.addEventListener('hidden.bs.modal', function (event) {
+      console.log('Modal hidden:', event.target.id);
+      currentJobId = null; // Reset current job ID when modal is closed
+    });
+
+    // Clean up auto-refresh on page unload
+    window.addEventListener('beforeunload', function () {
+      if (autoRefreshInterval) {
+        clearInterval(autoRefreshInterval);
+      }
+    });
+  });
+</script>
 {% endblock %}

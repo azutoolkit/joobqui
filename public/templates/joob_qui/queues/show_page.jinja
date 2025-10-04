@@ -13,65 +13,74 @@
       <p class="mb-0">Started <span id="orderYear">{{started_at}}</span></p>
     </div>
     <div class="d-flex align-content-center flex-wrap gap-2">
-      <button class="btn btn-label-danger delete-order">Stop</button>
-      <button class="btn btn-label-danger delete-order">Clear</button>
+      <button type="button" class="btn btn-label-danger stop-queue-btn" data-queue="{{queue_name}}" title="Stop Queue">
+        <i class="ti ti-player-stop"></i> Stop
+      </button>
+      <button type="button" class="btn btn-label-warning clear-queue-btn" data-queue="{{queue_name}}"
+        title="Clear All Jobs">
+        <i class="ti ti-trash"></i> Clear
+      </button>
+      <button type="button" class="btn btn-label-success start-queue-btn" data-queue="{{queue_name}}"
+        title="Start Queue" style="display: none;">
+        <i class="ti ti-player-play"></i> Start
+      </button>
     </div>
   </div>
 
-  <div class="border rounded p-5 mt-5 mb-6">
-    <div class="row gap-4 gap-sm-0">
-      <div class="col-12">
-        <div class="d-flex gap-2 align-items-center">
-          <div class="badge rounded bg-label-primary p-1"><i class="ti ti-currency-dollar ti-sm"></i></div>
-          <h6 class="mb-0 fw-normal">Current Size</h6>
-        </div>
-        <h4 class="my-2">{{info.current_size }}</h4>
-      </div>
-      <div class="col-12">
-        <div class="d-flex gap-2 align-items-center">
-          <div class="badge rounded bg-label-primary p-1"><i class="ti ti-currency-dollar ti-sm"></i></div>
-          <h6 class="mb-0 fw-normal">Reduction Rate</h6>
-        </div>
-        <h4 class="my-2">{{info.queue_reduction_rate | round(2)}}</h4>
-      </div>
-      <div class="col-12">
-        <div class="d-flex gap-2 align-items-center">
-          <div class="badge rounded bg-label-primary p-1"><i class="ti ti-currency-dollar ti-sm"></i></div>
-          <h6 class="mb-0 fw-normal">Completed Per Second</h6>
-        </div>
-        <h4 class="my-2">{{info.jobs_completed_per_second | round(2)}} j/s</h4>
-      </div>
-      <div class="col-12">
-        <div class="d-flex gap-2 align-items-center">
-          <div class="badge rounded bg-label-info p-1"><i class="ti ti-check ti-sm"></i></div>
-          <h6 class="mb-0 fw-normal">Completed</h6>
-        </div>
-        <h4 class="my-2">{{info.completed}}</h4>
-        <div class="progress w-75" style="height:4px">
-          <div class="progress-bar bg-info" role="progressbar" style="width: {{info.percent_completed}}%"
-            aria-valuenow="{{info.percent_completed}}" aria-valuemin="0" aria-valuemax="100"></div>
+  <div class="border rounded p-4 mt-5 mb-6">
+    <div class="row g-4">
+      <div class="col-lg-2 col-md-4 col-6">
+        <div class="d-flex flex-column align-items-center text-center">
+          <div class="badge rounded bg-label-primary p-2 mb-2"><i class="ti ti-database ti-sm"></i></div>
+          <h6 class="mb-1 fw-normal">Current Size</h6>
+          <h4 class="my-0">{{info.current_size }}</h4>
         </div>
       </div>
-      <div class="col-12">
-        <div class="d-flex gap-2 align-items-center">
-          <div class="badge rounded bg-label-warning p-1"><i class="ti ti-chart-pie-2 ti-sm"></i></div>
-          <h6 class="mb-0 fw-normal">Retry</h6>
-        </div>
-        <h4 class="my-2">{{info.retried}}</h4>
-        <div class="progress w-75" style="height:4px">
-          <div class="progress-bar bg-warning" role="progressbar" style="width: {{info.percent_retried}}%"
-            aria-valuenow="{{info.percent_retried}}" aria-valuemin="0" aria-valuemax="100"></div>
+      <div class="col-lg-2 col-md-4 col-6">
+        <div class="d-flex flex-column align-items-center text-center">
+          <div class="badge rounded bg-label-success p-2 mb-2"><i class="ti ti-trending-down ti-sm"></i></div>
+          <h6 class="mb-1 fw-normal">Reduction Rate</h6>
+          <h4 class="my-0">{{info.queue_reduction_rate | round(2)}}</h4>
         </div>
       </div>
-      <div class="col-12">
-        <div class="d-flex gap-2 align-items-center">
-          <div class="badge rounded bg-label-danger p-1"><i class="ti ti-skull ti-sm"></i></div>
-          <h6 class="mb-0 fw-normal">Dead</h6>
+      <div class="col-lg-2 col-md-4 col-6">
+        <div class="d-flex flex-column align-items-center text-center">
+          <div class="badge rounded bg-label-info p-2 mb-2"><i class="ti ti-speedometer ti-sm"></i></div>
+          <h6 class="mb-1 fw-normal">Completed/sec</h6>
+          <h4 class="my-0">{{info.jobs_completed_per_second | round(2)}} j/s</h4>
         </div>
-        <h4 class="my-2">{{info.dead}}</h4>
-        <div class="progress w-75" style="height:4px">
-          <div class="progress-bar bg-danger" role="progressbar" style="width: {{info.percent_dead}}%"
-            aria-valuenow="{{info.percent_dead}}" aria-valuemin="0" aria-valuemax="100"></div>
+      </div>
+      <div class="col-lg-2 col-md-4 col-6">
+        <div class="d-flex flex-column align-items-center text-center">
+          <div class="badge rounded bg-label-info p-2 mb-2"><i class="ti ti-check ti-sm"></i></div>
+          <h6 class="mb-1 fw-normal">Completed</h6>
+          <h4 class="my-0">{{info.completed}}</h4>
+          <div class="progress w-100 mt-2" style="height:4px">
+            <div class="progress-bar bg-info" role="progressbar" style="width: {{info.percent_completed}}%"
+              aria-valuenow="{{info.percent_completed}}" aria-valuemin="0" aria-valuemax="100"></div>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-2 col-md-4 col-6">
+        <div class="d-flex flex-column align-items-center text-center">
+          <div class="badge rounded bg-label-warning p-2 mb-2"><i class="ti ti-chart-pie-2 ti-sm"></i></div>
+          <h6 class="mb-1 fw-normal">Retry</h6>
+          <h4 class="my-0">{{info.retried}}</h4>
+          <div class="progress w-100 mt-2" style="height:4px">
+            <div class="progress-bar bg-warning" role="progressbar" style="width: {{info.percent_retried}}%"
+              aria-valuenow="{{info.percent_retried}}" aria-valuemin="0" aria-valuemax="100"></div>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-2 col-md-4 col-6">
+        <div class="d-flex flex-column align-items-center text-center">
+          <div class="badge rounded bg-label-danger p-2 mb-2"><i class="ti ti-skull ti-sm"></i></div>
+          <h6 class="mb-1 fw-normal">Dead</h6>
+          <h4 class="my-0">{{info.dead}}</h4>
+          <div class="progress w-100 mt-2" style="height:4px">
+            <div class="progress-bar bg-danger" role="progressbar" style="width: {{info.percent_dead}}%"
+              aria-valuenow="{{info.percent_dead}}" aria-valuemin="0" aria-valuemax="100"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -108,7 +117,18 @@
                 <td>{{job.retries}} left</td>
                 <td>{{job.expires | unix_to_iso8601(time=job.expires) }}</td>
                 <td>{{job.error}}</td>
-                <td>Table cell</td>
+                <td>
+                  <div class="btn-group" role="group">
+                    <button type="button" class="btn btn-sm btn-primary retry-job-btn" data-queue="{{queue_name}}"
+                      data-jid="{{job.jid}}" title="Retry Job">
+                      <i class="ti ti-refresh"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-danger delete-job-btn" data-queue="{{queue_name}}"
+                      data-jid="{{job.jid}}" title="Delete Job">
+                      <i class="ti ti-trash"></i>
+                    </button>
+                  </div>
+                </td>
               </tr>
               {% endfor %}
             </tbody>
@@ -203,4 +223,307 @@
     </div>
   </div>
   <!--/ Content -->
+
+  <style>
+    /* Prevent row selection when clicking on action buttons */
+    .datatables-basic tbody tr {
+      user-select: none;
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+    }
+
+    /* Ensure buttons don't inherit row selection behavior */
+    .btn-group .btn {
+      user-select: none;
+      pointer-events: auto;
+    }
+
+    /* Prevent text selection on action column */
+    .btn-group {
+      user-select: none;
+    }
+  </style>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const queueName = "{{queue_name}}";
+
+      // Handle queue-level actions
+      document.querySelectorAll('.stop-queue-btn').forEach(button => {
+        button.addEventListener('click', function () {
+          const queue = this.getAttribute('data-queue');
+          if (confirm(`Are you sure you want to stop queue "${queue}"?`)) {
+            stopQueue(queue);
+          }
+        });
+      });
+
+      document.querySelectorAll('.start-queue-btn').forEach(button => {
+        button.addEventListener('click', function () {
+          const queue = this.getAttribute('data-queue');
+          if (confirm(`Are you sure you want to start queue "${queue}"?`)) {
+            startQueue(queue);
+          }
+        });
+      });
+
+      document.querySelectorAll('.clear-queue-btn').forEach(button => {
+        button.addEventListener('click', function () {
+          const queue = this.getAttribute('data-queue');
+          if (confirm(`Are you sure you want to clear ALL jobs from queue "${queue}"? This action cannot be undone.`)) {
+            clearQueue(queue);
+          }
+        });
+      });
+
+      // Handle individual job actions using event delegation
+      $(document).on('click', '.retry-job-btn', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const queue = $(this).data('queue');
+        const jid = $(this).data('jid');
+        if (confirm(`Are you sure you want to retry job ${jid}?`)) {
+          retryJob(queue, jid);
+        }
+      });
+
+      $(document).on('click', '.delete-job-btn', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const queue = $(this).data('queue');
+        const jid = $(this).data('jid');
+        if (confirm(`Are you sure you want to delete job ${jid}? This action cannot be undone.`)) {
+          deleteJob(queue, jid);
+        }
+      });
+
+      function stopQueue(queueName) {
+        const button = document.querySelector(`[data-queue="${queueName}"].stop-queue-btn`);
+        const startButton = document.querySelector(`[data-queue="${queueName}"].start-queue-btn`);
+        const originalHTML = button.innerHTML;
+
+        // Show loading state
+        button.innerHTML = '<i class="ti ti-loader-2 ti-spin"></i> Stopping...';
+        button.disabled = true;
+
+        fetch(`/queues/${encodeURIComponent(queueName)}/stop`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          }
+        })
+          .then(response => response.json())
+          .then(data => {
+            if (data.success) {
+              showAlert('success', data.message);
+              // Hide stop button, show start button
+              button.style.display = 'none';
+              startButton.style.display = 'inline-block';
+              // Reload the page to reflect changes
+              setTimeout(() => window.location.reload(), 1000);
+            } else {
+              showAlert('danger', data.message);
+              // Restore button state
+              button.innerHTML = originalHTML;
+              button.disabled = false;
+            }
+          })
+          .catch(error => {
+            console.error('Error:', error);
+            showAlert('danger', 'An error occurred while stopping the queue');
+            button.innerHTML = originalHTML;
+            button.disabled = false;
+          });
+      }
+
+      function startQueue(queueName) {
+        const button = document.querySelector(`[data-queue="${queueName}"].start-queue-btn`);
+        const stopButton = document.querySelector(`[data-queue="${queueName}"].stop-queue-btn`);
+        const originalHTML = button.innerHTML;
+
+        // Show loading state
+        button.innerHTML = '<i class="ti ti-loader-2 ti-spin"></i> Starting...';
+        button.disabled = true;
+
+        fetch(`/queues/${encodeURIComponent(queueName)}/start`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          }
+        })
+          .then(response => response.json())
+          .then(data => {
+            if (data.success) {
+              showAlert('success', data.message);
+              // Hide start button, show stop button
+              button.style.display = 'none';
+              stopButton.style.display = 'inline-block';
+              // Reload the page to reflect changes
+              setTimeout(() => window.location.reload(), 1000);
+            } else {
+              showAlert('danger', data.message);
+              // Restore button state
+              button.innerHTML = originalHTML;
+              button.disabled = false;
+            }
+          })
+          .catch(error => {
+            console.error('Error:', error);
+            showAlert('danger', 'An error occurred while starting the queue');
+            button.innerHTML = originalHTML;
+            button.disabled = false;
+          });
+      }
+
+      function clearQueue(queueName) {
+        const button = document.querySelector(`[data-queue="${queueName}"].clear-queue-btn`);
+        const originalHTML = button.innerHTML;
+
+        // Show loading state
+        button.innerHTML = '<i class="ti ti-loader-2 ti-spin"></i> Clearing...';
+        button.disabled = true;
+
+        fetch(`/queues/${encodeURIComponent(queueName)}/jobs`, {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          }
+        })
+          .then(response => response.json())
+          .then(data => {
+            if (data.success) {
+              showAlert('success', data.message);
+              // Reload the page to reflect changes
+              setTimeout(() => window.location.reload(), 1000);
+            } else {
+              showAlert('danger', data.message);
+            }
+          })
+          .catch(error => {
+            console.error('Error:', error);
+            showAlert('danger', 'An error occurred while clearing the queue');
+          })
+          .finally(() => {
+            // Restore button state
+            button.innerHTML = originalHTML;
+            button.disabled = false;
+          });
+      }
+
+      function retryJob(queueName, jid) {
+        const $button = $(`.retry-job-btn[data-queue="${queueName}"][data-jid="${jid}"]`);
+        const originalHTML = $button.html();
+
+        // Show loading state
+        $button.html('<i class="ti ti-loader-2 ti-spin"></i>');
+        $button.prop('disabled', true);
+
+        fetch(`/queues/${encodeURIComponent(queueName)}/jobs/${encodeURIComponent(jid)}/retry`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          }
+        })
+          .then(response => response.json())
+          .then(data => {
+            if (data.success) {
+              showAlert('success', data.message);
+              // Reload the page to reflect changes
+              setTimeout(() => window.location.reload(), 1000);
+            } else {
+              showAlert('danger', data.message);
+            }
+          })
+          .catch(error => {
+            console.error('Error:', error);
+            showAlert('danger', 'An error occurred while retrying the job');
+          })
+          .finally(() => {
+            // Restore button state
+            $button.html(originalHTML);
+            $button.prop('disabled', false);
+          });
+      }
+
+      function deleteJob(queueName, jid) {
+        const $button = $(`.delete-job-btn[data-queue="${queueName}"][data-jid="${jid}"]`);
+        const originalHTML = $button.html();
+
+        // Show loading state
+        $button.html('<i class="ti ti-loader-2 ti-spin"></i>');
+        $button.prop('disabled', true);
+
+        fetch(`/queues/${encodeURIComponent(queueName)}/jobs/${encodeURIComponent(jid)}`, {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          }
+        })
+          .then(response => response.json())
+          .then(data => {
+            if (data.success) {
+              showAlert('success', data.message);
+              // Reload the page to reflect changes
+              setTimeout(() => window.location.reload(), 1000);
+            } else {
+              showAlert('danger', data.message);
+            }
+          })
+          .catch(error => {
+            console.error('Error:', error);
+            showAlert('danger', 'An error occurred while deleting the job');
+          })
+          .finally(() => {
+            // Restore button state
+            $button.html(originalHTML);
+            $button.prop('disabled', false);
+          });
+      }
+
+      function showAlert(type, message) {
+        // Create alert element
+        const alert = document.createElement('div');
+        alert.className = `alert alert-${type} alert-dismissible fade show position-fixed`;
+        alert.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+        alert.innerHTML = `
+      ${message}
+      <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+
+        // Add to page
+        document.body.appendChild(alert);
+
+        // Auto remove after 5 seconds
+        setTimeout(() => {
+          if (alert.parentNode) {
+            alert.parentNode.removeChild(alert);
+          }
+        }, 5000);
+      }
+
+      // Update button visibility based on queue status
+      function updateButtonVisibility() {
+        const status = "{{status}}";
+        const stopButton = document.querySelector(`[data-queue="${queueName}"].stop-queue-btn`);
+        const startButton = document.querySelector(`[data-queue="${queueName}"].start-queue-btn`);
+
+        if (status === "Running") {
+          stopButton.style.display = 'inline-block';
+          startButton.style.display = 'none';
+        } else {
+          stopButton.style.display = 'none';
+          startButton.style.display = 'inline-block';
+        }
+      }
+
+      // Initialize button visibility
+      updateButtonVisibility();
+    });
+  </script>
   {% endblock %}

@@ -40,7 +40,7 @@ module JoobQUI
     end
 
     def call : JsonResponse
-      name = params["name"]
+      name = URI.decode_www_form(params["name"])
       result = @service.run_schedule(name)
 
       if result["success"]

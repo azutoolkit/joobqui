@@ -1,12 +1,15 @@
 struct FailJob
   include JoobQ::Job
-  @queue = "Fail"
+
+  @queue = "Test"
   @retries = 1
 
   def initialize
+    Log.info { "From FailJob" }
   end
 
   def perform
-    # raise Exception.new("Testing")
+    Log.info { "From FailJob" }
+    raise Exception.new("Custom Error From FailJob")
   end
 end

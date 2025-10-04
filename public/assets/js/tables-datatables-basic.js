@@ -104,17 +104,8 @@ $(function () {
           orderable: false,
           searchable: false,
           render: function (data, type, full, meta) {
-            return (
-              '<div class="btn-group" role="group" aria-label="">' +
-              '<button type="button" class="btn btn-sm btn-outline-primary waves-effect">' +
-              '<i class="tf-icons ti ti-xs me-2 ti-repeat"></i> Retry' +
-              '</button>' +
-              '<button type="button" class="btn btn-sm btn-outline-danger waves-effect">' +
-              '<i class="tf-icons ti ti-xs me-2 ti-trash"></i> Delete' +
-              '</button>' +
-              '</div>'
-
-            );
+            // Return the original HTML content instead of generating new buttons
+            return data;
           }
         }
       ],
