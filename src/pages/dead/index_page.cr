@@ -7,6 +7,9 @@ module JoobQUI
     @queue_name : String = "joobq:dead_letter"
     @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
 
+    def initialize(@page : Int32 = 1, @per_page : Int32 = 25)
+    end
+
     def render
       view data: load_dead_jobs_data
     end
@@ -78,10 +81,15 @@ module JoobQUI
         "Dead jobs lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
       }
 
+      # Create pagination
+      pagination = Pagination.new(@page, @per_page, dead_jobs_serializable.size)
+      paginated_dead = pagination.paginate(dead_jobs_serializable)
+
       {
-        dead:      dead_jobs_serializable,
-        dead_json: dead_jobs_serializable.to_json,
-        stats:     @metrics_service.global_metrics,
+        dead:       paginated_dead,
+        dead_json:  paginated_dead.to_json,
+        stats:      @metrics_service.global_metrics,
+        pagination: pagination.to_h,
         # Add metadata about the data refresh
         last_refreshed_at:    Time.local.to_rfc3339,
         jobs_found_count:     jobs_found,

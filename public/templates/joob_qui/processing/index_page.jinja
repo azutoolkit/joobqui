@@ -8,7 +8,7 @@
     Processing
   </h4>
   <div class="d-flex gap-2 align-items-center">
-    <span class="badge bg-success">{{ processing | length }} Total</span>
+    <span class="badge bg-success">{{ pagination.total_count }} Total</span>
     <div class="btn-group" role="group">
       <button type="button" class="btn btn-sm btn-outline-primary" onclick="window.location.reload()"
         title="Refresh data from Redis">
@@ -111,7 +111,7 @@
       <div class="card-body d-flex align-items-center">
         <div class="badge rounded bg-label-warning me-3 p-2"><i class="ti ti-activity ti-lg"></i></div>
         <div class="card-info">
-          <h5 class="mb-0">{{ processing | length }}</h5>
+          <h5 class="mb-0">{{ pagination.total_count }}</h5>
           <small>Processing Now</small>
         </div>
       </div>
@@ -126,7 +126,7 @@
       <i class="ti ti-activity me-2"></i>
       Processing Jobs
     </h5>
-    <span class="badge bg-secondary">{{ processing | length }} jobs</span>
+    <span class="badge bg-secondary">{{ pagination.total_count }} jobs</span>
   </div>
   <div class="card-body p-0">
     {% if processing %}
@@ -197,6 +197,9 @@
     </div>
     {% endif %}
   </div>
+  
+  <!-- Pagination -->
+  {% include "joob_qui/shared/pagination.jinja" %}
 </div>
 
 <!-- Job Details Modal -->

@@ -3,6 +3,9 @@ module JoobQUI
     include Response
     include Templates::Renderable
 
+    def initialize(@page : Int32 = 1, @per_page : Int32 = 25)
+    end
+
     def render
       view data: load_error_data
     end
@@ -92,15 +95,20 @@ module JoobQUI
         }
       end
 
+      # Create pagination
+      pagination = Pagination.new(@page, @per_page, recent_errors_serializable.size)
+      paginated_errors = pagination.paginate(recent_errors_serializable)
+
       {
         total_errors:          total_errors,
-        recent_errors:         recent_errors_serializable,
-        recent_errors_json:    recent_errors_serializable.to_json,
+        recent_errors:         paginated_errors,
+        recent_errors_json:    paginated_errors.to_json,
         recent_errors_count:   recent_errors_count,
         errors_by_type:        errors_by_type,
         errors_by_type_count:  errors_by_type.size,
         errors_by_queue:       errors_by_queue,
         errors_by_queue_count: errors_by_queue.size,
+        pagination:            pagination.to_h,
         # Add metadata about the data refresh
         last_refreshed_at:    Time.local.to_rfc3339,
         jobs_found_count:     jobs_found,

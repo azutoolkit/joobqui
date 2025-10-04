@@ -6,6 +6,9 @@ module JoobQUI
     @queue_name : String = "joobq:processing:*"
     @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
 
+    def initialize(@page : Int32 = 1, @per_page : Int32 = 25)
+    end
+
     def render
       view data: load_processing_data
     end
@@ -77,10 +80,15 @@ module JoobQUI
         "Processing jobs lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
       }
 
+      # Create pagination
+      pagination = Pagination.new(@page, @per_page, processing_serializable.size)
+      paginated_processing = pagination.paginate(processing_serializable)
+
       {
-        processing:      processing_serializable,
-        processing_json: processing_serializable.to_json,
+        processing:      paginated_processing,
+        processing_json: paginated_processing.to_json,
         stats:           @metrics_service.global_metrics,
+        pagination:      pagination.to_h,
         # Add metadata about the data refresh
         last_refreshed_at:    Time.local.to_rfc3339,
         jobs_found_count:     jobs_found,

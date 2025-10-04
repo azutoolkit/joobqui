@@ -7,6 +7,9 @@ module JoobQUI
     @queue_name : String = "joobq:delayed_jobs"
     @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
 
+    def initialize(@page : Int32 = 1, @per_page : Int32 = 25)
+    end
+
     def render
       view data: load_delayed_data
     end
@@ -78,10 +81,15 @@ module JoobQUI
         "Delayed jobs lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
       }
 
+      # Create pagination
+      pagination = Pagination.new(@page, @per_page, delayed_serializable.size)
+      paginated_delayed = pagination.paginate(delayed_serializable)
+
       {
-        delayed:      delayed_serializable,
-        delayed_json: delayed_serializable.to_json,
+        delayed:      paginated_delayed,
+        delayed_json: paginated_delayed.to_json,
         stats:        @metrics_service.global_metrics,
+        pagination:   pagination.to_h,
         # Add metadata about the data refresh
         last_refreshed_at:    Time.local.to_rfc3339,
         jobs_found_count:     jobs_found,

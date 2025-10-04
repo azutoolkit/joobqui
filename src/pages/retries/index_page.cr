@@ -5,6 +5,9 @@ module JoobQUI
 
     @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
 
+    def initialize(@page : Int32 = 1, @per_page : Int32 = 25)
+    end
+
     def render
       view data: load_retries_data
     end
@@ -90,10 +93,15 @@ module JoobQUI
         "Retries lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
       }
 
+      # Create pagination
+      pagination = Pagination.new(@page, @per_page, retries_serializable.size)
+      paginated_retries = pagination.paginate(retries_serializable)
+
       {
-        retries:      retries_serializable,
-        retries_json: retries_serializable.to_json,
+        retries:      paginated_retries,
+        retries_json: paginated_retries.to_json,
         stats:        @metrics_service.global_metrics,
+        pagination:   pagination.to_h,
         # Add metadata about the data refresh
         last_refreshed_at:    Time.local.to_rfc3339,
         jobs_found_count:     jobs_found,

@@ -8,7 +8,7 @@
     Retries
   </h4>
   <div class="d-flex gap-2 align-items-center">
-    <span class="badge bg-warning">{{ retries | length }} Total</span>
+    <span class="badge bg-warning">{{ pagination.total_count }} Total</span>
     <div class="btn-group" role="group">
       <button type="button" class="btn btn-sm btn-outline-primary" onclick="window.location.reload()"
         title="Refresh data from Redis">
@@ -55,7 +55,7 @@
     <div class="card">
       <div class="card-body d-flex justify-content-between align-items-center">
         <div class="card-title mb-0">
-          <h5 class="mb-1 me-2">{{ retries | length }}</h5>
+          <h5 class="mb-1 me-2">{{ pagination.total_count }}</h5>
           <p class="mb-0">Total Retries</p>
         </div>
         <div class="card-icon">
@@ -120,7 +120,7 @@
       <i class="ti ti-reorder me-2"></i>
       Retry Jobs
     </h5>
-    <span class="badge bg-secondary">{{ retries | length }} jobs</span>
+    <span class="badge bg-secondary">{{ pagination.total_count }} jobs</span>
   </div>
   <div class="card-body p-0">
     {% if retries %}
@@ -191,6 +191,9 @@
     </div>
     {% endif %}
   </div>
+
+  <!-- Pagination -->
+  {% include "joob_qui/shared/pagination.jinja" %}
 </div>
 
 <!-- Job Details Modal -->
