@@ -5,7 +5,7 @@ module JoobQUI
   class JobOperationsService < BaseService
     def initialize(
       @repository : JobRepository = JobRepository.new,
-      @cache_service : CacheService = CacheService.new
+      @cache_service : CacheService = CacheService.new,
     )
     end
 

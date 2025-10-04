@@ -28,13 +28,13 @@ module JoobQUI
       if result["success"]
         json_data = {
           success: true,
-          message: result["message"]
+          message: result["message"],
         }.to_json
         JsonResponse.new(200, json_data)
       else
         json_data = {
           success: false,
-          error: result["error"]
+          error:   result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end
@@ -58,13 +58,13 @@ module JoobQUI
       if result["success"]
         json_data = {
           success: true,
-          message: result["message"]
+          message: result["message"],
         }.to_json
         JsonResponse.new(200, json_data)
       else
         json_data = {
           success: false,
-          error: result["error"]
+          error:   result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end
@@ -91,7 +91,7 @@ module JoobQUI
       else
         json_data = {
           success: false,
-          error: "Job not found"
+          error:   "Job not found",
         }.to_json
         JsonResponse.new(404, json_data)
       end

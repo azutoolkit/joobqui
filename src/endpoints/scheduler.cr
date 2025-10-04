@@ -10,6 +10,7 @@ module JoobQUI
       @json_data
     end
   end
+
   class Scheduler::Index
     include Endpoint(Request, IndexPage)
     get "/schedules"
@@ -47,13 +48,13 @@ module JoobQUI
         json_data = {
           success: true,
           message: "Schedule '#{name}' executed successfully",
-          job_id: result["job_id"]
+          job_id:  result["job_id"],
         }.to_json
         JsonResponse.new(200, json_data)
       else
         json_data = {
           success: false,
-          message: result["error"]
+          message: result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end

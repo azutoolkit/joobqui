@@ -15,7 +15,7 @@ module JoobQUI
     def render
       if @schedule_data
         view data: {
-          schedule: @schedule_data.not_nil!,
+          schedule:       @schedule_data.not_nil!,
           human_readable: human_readable_description,
         }
       else
@@ -31,14 +31,14 @@ module JoobQUI
           if key == @schedule_name
             job_data = recurring_job.to_h
             return {
-              "name" => key,
-              "type" => "recurring",
-              "schedule" => job_data["interval"],
+              "name"        => key,
+              "type"        => "recurring",
+              "schedule"    => job_data["interval"],
               "description" => "Every #{job_data["interval"]}",
-              "job" => job_data["job"],
-              "args" => job_data["args"],
-              "next_run" => "N/A",
-              "timezone" => "N/A"
+              "job"         => job_data["job"],
+              "args"        => job_data["args"],
+              "next_run"    => "N/A",
+              "timezone"    => "N/A",
             }
           end
         end
@@ -48,14 +48,14 @@ module JoobQUI
             job_data = cron_job.to_h
             human_readable = CronParser.parse_to_human(job_data["pattern"])
             return {
-              "name" => key,
-              "type" => "cron",
-              "schedule" => job_data["pattern"],
+              "name"        => key,
+              "type"        => "cron",
+              "schedule"    => job_data["pattern"],
               "description" => human_readable,
-              "job" => "Block",
-              "args" => "N/A",
-              "next_run" => job_data["next_run"],
-              "timezone" => job_data["timezone"]
+              "job"         => "Block",
+              "args"        => "N/A",
+              "next_run"    => job_data["next_run"],
+              "timezone"    => job_data["timezone"],
             }
           end
         end

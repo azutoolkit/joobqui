@@ -11,8 +11,8 @@ module JoobQUI
 
       view data: {
         stats: {
-          "stats" => formatted_stats,
-          "redis_info" => global_metrics["redis_info"],
+          "stats"           => formatted_stats,
+          "redis_info"      => global_metrics["redis_info"],
           "overtime_series" => global_metrics["overtime_series"],
         },
       }

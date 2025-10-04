@@ -45,30 +45,30 @@ module JoobQUI
         error_info = get_error_info_for_job(jid)
 
         {
-          jid:                    jid,
-          queue:                  job_data["queue"]?.try(&.as_s?) || "unknown",
-          status:                 job_data["status"]?.try(&.as_s?) || "dead",
-          retries:                job_data["retries"]?.try(&.as_i64?) || 0_i64,
-          expires:                job_data["expires"]?.try(&.as_i64?) || 0_i64,
-          error:                  job_data["error"]?.try(&.as_s?) || "No error message",
-          created_at:             job_data["created_at"]?.try(&.as_i64?) || 0_i64,
+          jid:        jid,
+          queue:      job_data["queue"]?.try(&.as_s?) || "unknown",
+          status:     job_data["status"]?.try(&.as_s?) || "dead",
+          retries:    job_data["retries"]?.try(&.as_i64?) || 0_i64,
+          expires:    job_data["expires"]?.try(&.as_i64?) || 0_i64,
+          error:      job_data["error"]?.try(&.as_s?) || "No error message",
+          created_at: job_data["created_at"]?.try(&.as_i64?) || 0_i64,
           # Additional job information from Redis lookup
-          job_data:               job_info ? job_info["raw_data"]?.try(&.as_s?) : nil,
-          current_status:         job_info ? job_info["status"]?.try(&.as_s?) : "dead",
-          current_queue:          job_info ? job_info["queue"]?.try(&.as_s?) : job_data["queue"]?.try(&.as_s?) || "unknown",
-          current_retries:        job_info ? job_info["retries"]?.try(&.as_i64?) : 0_i64,
-          current_expires:        job_info ? job_info["expires"]?.try(&.as_i64?) : 0_i64,
+          job_data:        job_info ? job_info["raw_data"]?.try(&.as_s?) : nil,
+          current_status:  job_info ? job_info["status"]?.try(&.as_s?) : "dead",
+          current_queue:   job_info ? job_info["queue"]?.try(&.as_s?) : job_data["queue"]?.try(&.as_s?) || "unknown",
+          current_retries: job_info ? job_info["retries"]?.try(&.as_i64?) : 0_i64,
+          current_expires: job_info ? job_info["expires"]?.try(&.as_i64?) : 0_i64,
           # Error information from error monitor
-          error_type:             error_info[:error_type],
-          error_class:            error_info[:error_class],
-          error_message:          error_info[:error_message],
-          error_severity:         error_info[:error_severity],
-          error_occurred_at:      error_info[:error_occurred_at],
-          error_backtrace:        error_info[:error_backtrace],
-          error_worker_id:        error_info[:error_worker_id],
-          error_system_context:   error_info[:error_system_context],
+          error_type:           error_info[:error_type],
+          error_class:          error_info[:error_class],
+          error_message:        error_info[:error_message],
+          error_severity:       error_info[:error_severity],
+          error_occurred_at:    error_info[:error_occurred_at],
+          error_backtrace:      error_info[:error_backtrace],
+          error_worker_id:      error_info[:error_worker_id],
+          error_system_context: error_info[:error_system_context],
           # Timestamp when this data was loaded
-          data_loaded_at:         Time.local.to_rfc3339,
+          data_loaded_at: Time.local.to_rfc3339,
         }
       end
 
@@ -79,14 +79,14 @@ module JoobQUI
       }
 
       {
-        dead:                    dead_jobs_serializable,
-        dead_json:               dead_jobs_serializable.to_json,
-        stats:                   @metrics_service.global_metrics,
+        dead:      dead_jobs_serializable,
+        dead_json: dead_jobs_serializable.to_json,
+        stats:     @metrics_service.global_metrics,
         # Add metadata about the data refresh
-        last_refreshed_at:       Time.local.to_rfc3339,
-        jobs_found_count:        jobs_found,
-        jobs_not_found_count:    jobs_not_found,
-        lookup_duration_ms:      lookup_duration.total_milliseconds.round(2),
+        last_refreshed_at:    Time.local.to_rfc3339,
+        jobs_found_count:     jobs_found,
+        jobs_not_found_count: jobs_not_found,
+        lookup_duration_ms:   lookup_duration.total_milliseconds.round(2),
       }
     end
 
@@ -99,37 +99,37 @@ module JoobQUI
 
         if job_error
           {
-            :error_type       => job_error.error_type,
-            :error_class      => job_error.error_class,
-            :error_message    => job_error.error_message,
-            :error_severity   => job_error.severity,
-            :error_occurred_at => job_error.occurred_at,
-            :error_backtrace  => job_error.backtrace,
-            :error_worker_id  => job_error.worker_id,
+            :error_type           => job_error.error_type,
+            :error_class          => job_error.error_class,
+            :error_message        => job_error.error_message,
+            :error_severity       => job_error.severity,
+            :error_occurred_at    => job_error.occurred_at,
+            :error_backtrace      => job_error.backtrace,
+            :error_worker_id      => job_error.worker_id,
             :error_system_context => job_error.system_context,
           }
         else
           {
-            :error_type       => nil,
-            :error_class      => nil,
-            :error_message    => nil,
-            :error_severity   => nil,
-            :error_occurred_at => nil,
-            :error_backtrace  => [] of String,
-            :error_worker_id  => nil,
+            :error_type           => nil,
+            :error_class          => nil,
+            :error_message        => nil,
+            :error_severity       => nil,
+            :error_occurred_at    => nil,
+            :error_backtrace      => [] of String,
+            :error_worker_id      => nil,
             :error_system_context => {} of String => String,
           }
         end
       rescue ex
         Log.warn { "Failed to get error info for job #{jid}: #{ex.message}" }
         {
-          :error_type       => nil,
-          :error_class      => nil,
-          :error_message    => nil,
-          :error_severity   => nil,
-          :error_occurred_at => nil,
-          :error_backtrace  => [] of String,
-          :error_worker_id  => nil,
+          :error_type           => nil,
+          :error_class          => nil,
+          :error_message        => nil,
+          :error_severity       => nil,
+          :error_occurred_at    => nil,
+          :error_backtrace      => [] of String,
+          :error_worker_id      => nil,
           :error_system_context => {} of String => String,
         }
       end

@@ -2,7 +2,7 @@ require "joobq"
 require "../../jobs/*"
 
 JoobQ.configure do |c|
-  c.retries = 1  # Default retries for all jobs
+  c.retries = 1 # Default retries for all jobs
 
   # Redis store is already configured with proper pool settings via ENV vars
   queue "email", 2, EmailJob # Optimized for minimal connection usage

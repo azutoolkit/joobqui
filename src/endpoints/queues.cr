@@ -46,13 +46,13 @@ module JoobQUI
       if result["success"]
         json_data = {
           success: true,
-          message: result["message"]
+          message: result["message"],
         }.to_json
         JsonResponse.new(200, json_data)
       else
         json_data = {
           success: false,
-          message: result["error"]
+          message: result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end
@@ -76,13 +76,13 @@ module JoobQUI
       if result["success"]
         json_data = {
           success: true,
-          message: result["message"]
+          message: result["message"],
         }.to_json
         JsonResponse.new(200, json_data)
       else
         json_data = {
           success: false,
-          message: result["error"]
+          message: result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end
@@ -106,13 +106,13 @@ module JoobQUI
       if result["success"]
         json_data = {
           success: true,
-          message: result["message"]
+          message: result["message"],
         }.to_json
         JsonResponse.new(200, json_data)
       else
         json_data = {
           success: false,
-          message: result["error"]
+          message: result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end
@@ -137,13 +137,13 @@ module JoobQUI
       if result["success"]
         json_data = {
           success: true,
-          message: result["message"]
+          message: result["message"],
         }.to_json
         JsonResponse.new(200, json_data)
       else
         json_data = {
           success: false,
-          message: result["error"]
+          message: result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end
@@ -168,13 +168,13 @@ module JoobQUI
       if result["success"]
         json_data = {
           success: true,
-          message: result["message"]
+          message: result["message"],
         }.to_json
         JsonResponse.new(200, json_data)
       else
         json_data = {
           success: false,
-          message: result["error"]
+          message: result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end

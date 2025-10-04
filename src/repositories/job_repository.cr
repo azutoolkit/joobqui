@@ -27,7 +27,7 @@ module JoobQUI
     # Remove job from a specific state
     def remove_from_state(jid : String, state : String) : Bool
       handler = get_handler(state)
-      handler?.try(&.remove_job(jid)) || false
+      handler.try(&.remove_job(jid)) || false
     end
 
     # Get all jobs from a specific state
@@ -148,4 +148,3 @@ module JoobQUI
     end
   end
 end
-

@@ -34,7 +34,7 @@ module JoobQUI
     # Extract queue name from job data safely
     protected def extract_queue_name(job_data : String) : String?
       parsed = safe_json_parse(job_data)
-      parsed?["queue"]?.try(&.as_s)
+      parsed.try { |p| p["queue"]?.try(&.as_s) }
     end
 
     # Find queue instance by name
