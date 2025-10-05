@@ -21,7 +21,7 @@ JoobQ.configure do |c|
       "info"  => 20, # Alert after 20 info messages
     },
     time_window: 10.minutes, # 10-minute error tracking window
-    max_recent_errors: 25   # Keep more recent errors for analysis
+    max_recent_errors: 25    # Keep more recent errors for analysis
   )
 
   scheduler do

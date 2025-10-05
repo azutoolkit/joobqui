@@ -33,15 +33,15 @@ module JoobQUI
       stats_data["current_size"] = actual_current_size
       stats_data["completed"] = actual_completed
 
-      # Create a fresh overtime series for this request to avoid stale data
-      fresh_overtime_series = JoobQPro::OvertimeSeries.new
-      fresh_overtime_series.update(
+      # Use the singleton overtime series instance to maintain accumulated data
+      overtime_series = JoobQPro::OvertimeSeries.instance
+      overtime_series.update(
         actual_current_size,
         stats_data["jobs_completed_per_second"].to_f64
       )
 
-      # Replace the cached overtime series with fresh data
-      global_metrics["overtime_series"] = fresh_overtime_series.overtime_series
+      # Use the accumulated overtime series data
+      global_metrics["overtime_series"] = overtime_series.overtime_series
 
       formatted_stats = format_metrics_data(global_metrics["stats"].as(Hash(String, String | Float64 | Int64)))
 
