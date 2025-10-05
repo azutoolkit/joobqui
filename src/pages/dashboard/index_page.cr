@@ -51,10 +51,6 @@ module JoobQUI
 
       # Log current state for debugging
       current_state = overtime_series.current_state
-      ::Log.debug &.emit("OvertimeSeries state before update",
-        queue_size_points: current_state["queue_size_points"],
-        completed_points: current_state["completed_points"],
-        max_data_points: current_state["max_data_points"])
 
       overtime_series.update(
         actual_current_size,
@@ -63,11 +59,6 @@ module JoobQUI
 
       # Log state after update
       updated_state = overtime_series.current_state
-      ::Log.debug &.emit("OvertimeSeries state after update",
-        queue_size_points: updated_state["queue_size_points"],
-        completed_points: updated_state["completed_points"],
-        max_data_points: updated_state["max_data_points"])
-
       # Use the accumulated overtime series data
       global_metrics["overtime_series"] = overtime_series.overtime_series
 
