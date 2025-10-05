@@ -49,15 +49,24 @@ module JoobQUI
       # Use the singleton overtime series instance to maintain accumulated data
       overtime_series = JoobQPro::OvertimeSeries.instance
 
-      # Only log initialization info occasionally to avoid spam
-      if overtime_series.data_point_count == 0
-        ::Log.info &.emit("Overtime series initialized", max_data_points: overtime_series.max_data_points)
-      end
+      # Log current state for debugging
+      current_state = overtime_series.current_state
+      ::Log.debug &.emit("OvertimeSeries state before update",
+        queue_size_points: current_state["queue_size_points"],
+        completed_points: current_state["completed_points"],
+        max_data_points: current_state["max_data_points"])
 
       overtime_series.update(
         actual_current_size,
         stats_data["jobs_completed_per_second"].to_f64
       )
+
+      # Log state after update
+      updated_state = overtime_series.current_state
+      ::Log.debug &.emit("OvertimeSeries state after update",
+        queue_size_points: updated_state["queue_size_points"],
+        completed_points: updated_state["completed_points"],
+        max_data_points: updated_state["max_data_points"])
 
       # Use the accumulated overtime series data
       global_metrics["overtime_series"] = overtime_series.overtime_series

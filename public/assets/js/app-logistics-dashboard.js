@@ -317,7 +317,6 @@
       errorRateTrend: 'error_rate_trend',
       averageJobsInFlight: 'average_jobs_in_flight',
       workerUtilization: 'worker_utilization',
-      failedJobRate: 'failed_job_rate',
       queueReductionRate: 'queue_reduction_rate',
       allDeadJobs: 'dead',
       allRetriedJobs: 'retried',
@@ -328,14 +327,7 @@
     function updateShipmentSeries() {
       $.getJSON('/joobq/metrics', function (response) {
         for (const [elementId, responseKey] of Object.entries(elements)) {
-          const value = response.stats[responseKey];
-          // Format numeric values to 2 decimal places
-          let formattedValue = value;
-          if (typeof value === 'number' || (!isNaN(parseFloat(value)) && value !== null && value !== undefined)) {
-            const numValue = parseFloat(value);
-            formattedValue = numValue.toFixed(2);
-          }
-          document.querySelector(`#${elementId}`).innerHTML = formattedValue;
+          document.querySelector(`#${elementId}`).innerHTML = response.stats[responseKey];
         }
         redisMemoryUsageChart.updateSeries([response.redis_info.used_memory_peak_perc.replace("%", "")]);
         redisCPUUsageChart.updateSeries([response.redis_info.cpu_usage]);
@@ -343,7 +335,7 @@
       });
     }
 
-    setInterval(updateShipmentSeries, 2000);
+    setInterval(updateShipmentSeries, 5000);
   }
 
   // Reasons for delivery exceptions Chart

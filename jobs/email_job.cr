@@ -8,6 +8,7 @@ struct EmailJob
   end
 
   def perform
+
     1 + 4
   rescue ex
     raise ex
