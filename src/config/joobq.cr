@@ -1,10 +1,10 @@
 require "joobq"
+require "joobq_pro"
 require "../../jobs/*"
 
 JoobQ.configure do |c|
   c.retries = 1 # Default retries for all jobs
 
-  # Redis store is already configured with proper pool settings via ENV vars
   queue "email", 2, EmailJob # Optimized for minimal connection usage
   queue "Fail", 1, FailJob   # Single worker for low-volume failed jobs
   queue "Test", 2, TestJob   # Optimized for minimal connection usage
@@ -20,7 +20,7 @@ JoobQ.configure do |c|
       "info"  => 20, # Alert after 20 info messages
     },
     time_window: 10.minutes, # 10-minute error tracking window
-    max_recent_errors: 200   # Keep more recent errors for analysis
+    max_recent_errors: 25   # Keep more recent errors for analysis
   )
 
   scheduler do

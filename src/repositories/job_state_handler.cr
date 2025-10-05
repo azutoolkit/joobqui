@@ -11,6 +11,9 @@ module JoobQUI
     # Template Method Pattern: Remove job from the specific state location
     abstract def remove_job(jid : String) : Bool
 
+    # Template Method Pattern: Find multiple jobs by JIDs
+    abstract def find_jobs_batch(jids : Array(String)) : Hash(String, String?)
+
     # Get the Redis key(s) for this job state
     abstract def redis_keys : Array(String)
 
@@ -66,6 +69,44 @@ module JoobQUI
     rescue
       false
     end
+
+    # Common method to batch search in Redis list
+    protected def search_list_batch(list_key : String, jids : Array(String)) : Hash(String, String?)
+      results = {} of String => String?
+      jids.each { |jid| results[jid] = nil }
+
+      jobs = @redis_store.redis.lrange(list_key, 0, -1)
+      jobs.each do |job_data|
+        jids.each do |jid|
+          if contains_jid?(job_data.to_s, jid) && results[jid].nil?
+            results[jid] = job_data.to_s
+          end
+        end
+      end
+
+      results
+    rescue
+      results
+    end
+
+    # Common method to batch search in Redis sorted set
+    protected def search_sorted_set_batch(set_key : String, jids : Array(String)) : Hash(String, String?)
+      results = {} of String => String?
+      jids.each { |jid| results[jid] = nil }
+
+      jobs = @redis_store.redis.zrange(set_key, 0, -1)
+      jobs.each do |job_data|
+        jids.each do |jid|
+          if contains_jid?(job_data.to_s, jid) && results[jid].nil?
+            results[jid] = job_data.to_s
+          end
+        end
+      end
+
+      results
+    rescue
+      results
+    end
   end
 
   # Handler for jobs in Processing state
@@ -73,6 +114,22 @@ module JoobQUI
     def find_job(jid : String) : String?
       processing_jobs = @redis_store.processing_list
       processing_jobs.find { |job_data| contains_jid?(job_data, jid) }
+    end
+
+    def find_jobs_batch(jids : Array(String)) : Hash(String, String?)
+      results = {} of String => String?
+      jids.each { |jid| results[jid] = nil }
+
+      processing_jobs = @redis_store.processing_list
+      processing_jobs.each do |job_data|
+        jids.each do |jid|
+          if contains_jid?(job_data, jid) && results[jid].nil?
+            results[jid] = job_data
+          end
+        end
+      end
+
+      results
     end
 
     def remove_job(jid : String) : Bool
@@ -102,6 +159,10 @@ module JoobQUI
   class DelayedStateHandler < JobStateHandler
     def find_job(jid : String) : String?
       search_sorted_set("joobq:delayed_jobs", jid)
+    end
+
+    def find_jobs_batch(jids : Array(String)) : Hash(String, String?)
+      search_sorted_set_batch("joobq:delayed_jobs", jids)
     end
 
     def remove_job(jid : String) : Bool
@@ -135,6 +196,25 @@ module JoobQUI
       nil
     end
 
+    def find_jobs_batch(jids : Array(String)) : Hash(String, String?)
+      results = super # Get all delayed jobs
+
+      # Filter to only include jobs with "Retrying" status
+      filtered_results = {} of String => String?
+      results.each do |jid, job_data|
+        if job_data
+          begin
+            parsed = JSON.parse(job_data)
+            status = parsed["status"]?.try(&.as_s)
+            filtered_results[jid] = job_data if status == "Retrying"
+          rescue
+          end
+        end
+      end
+
+      filtered_results
+    end
+
     def state_name : String
       "retrying"
     end
@@ -144,6 +224,10 @@ module JoobQUI
   class FailedStateHandler < JobStateHandler
     def find_job(jid : String) : String?
       search_sorted_set("joobq:failed_jobs", jid)
+    end
+
+    def find_jobs_batch(jids : Array(String)) : Hash(String, String?)
+      search_sorted_set_batch("joobq:failed_jobs", jids)
     end
 
     def remove_job(jid : String) : Bool
@@ -165,6 +249,10 @@ module JoobQUI
   class DeadStateHandler < JobStateHandler
     def find_job(jid : String) : String?
       search_sorted_set("joobq:dead_letter", jid)
+    end
+
+    def find_jobs_batch(jids : Array(String)) : Hash(String, String?)
+      search_sorted_set_batch("joobq:dead_letter", jids)
     end
 
     def remove_job(jid : String) : Bool
@@ -191,6 +279,22 @@ module JoobQUI
         end
       end
       nil
+    end
+
+    def find_jobs_batch(jids : Array(String)) : Hash(String, String?)
+      results = {} of String => String?
+      jids.each { |jid| results[jid] = nil }
+
+      JoobQ.queues.each do |queue_name, _|
+        queue_results = search_list_batch(queue_name, jids)
+        queue_results.each do |jid, job_data|
+          if job_data && results[jid].nil?
+            results[jid] = job_data
+          end
+        end
+      end
+
+      results
     end
 
     def remove_job(jid : String) : Bool
