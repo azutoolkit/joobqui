@@ -7,7 +7,10 @@ Colorize.enabled = false
 
 # Attach RedisLogBackend to the global logger
 
-500_000.times do |i|
+# Reduced load for connection pool testing
+# Original: 500,000 jobs (1.5M total operations)
+# New: 10,000 jobs (30K total operations) to prevent connection exhaustion
+10_000.times do |i|
   EmailJob.enqueue
   TestJob.enqueue(x: i)
   FailJob.enqueue

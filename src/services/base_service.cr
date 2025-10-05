@@ -64,9 +64,14 @@ module JoobQUI
       }
     end
 
-    # Get Redis store instance
+    # Get Redis store instance with optimized connection handling
     protected def redis_store : JoobQ::RedisStore
       JoobQ.store.as(JoobQ::RedisStore)
+    end
+
+    # Execute Redis operation with connection pool optimization
+    protected def with_redis_connection(operation_name : String, &block)
+      RedisConnectionService.with_optimized_connection(operation_name, &block)
     end
 
     # Template Method: Execute operation with standardized error handling

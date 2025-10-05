@@ -10,7 +10,7 @@ JoobQ.configure do |c|
   queue "test", 2, TestJob   # Optimized for minimal connection usage
 
   # Optimized batch size for high availability
-  c.worker_batch_size = ENV.fetch("WORKER_BATCH_SIZE", "100").to_i # Increased for better throughput
+  c.worker_batch_size = ENV.fetch("WORKER_BATCH_SIZE", "50").to_i # Reduced to prevent connection exhaustion
   c.rest_api_enabled = ARGV.includes?("--worker")
 
   # Configure error monitoring

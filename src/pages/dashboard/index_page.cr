@@ -2,9 +2,15 @@ module JoobQUI
   class Dashboard::IndexPage
     include Response
     include Templates::Renderable
+    # Include BaseService methods for Redis connection optimization
 
     @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
     @job_repository : JobRepository = JobRepository.new
+
+    # Execute Redis operation with connection pool optimization
+    private def with_redis_connection(operation_name : String, &block)
+      RedisConnectionService.with_optimized_connection(operation_name, &block)
+    end
 
     def render
       # Get fresh global metrics to avoid cached overtime series data
@@ -17,16 +23,23 @@ module JoobQUI
       actual_current_size = 0_i64
       actual_completed = 0_i64
 
-      # Sum up actual queue sizes from all queues
+      # Sum up actual queue sizes from all queues with optimized connections
       JoobQ.queues.each do |queue_name, queue|
-        actual_current_size += queue.size
+        queue_size = with_redis_connection("queue_size_#{queue_name}") do
+          queue.size
+        end
+        actual_current_size += queue_size.as(Int64) if queue_size.is_a?(Int64)
       end
 
-      # Get completed count from Redis stats
-      redis = JoobQ::RedisStore.instance.redis
-      completed_stats = redis.hgetall("joobq:stats:completed")
-      completed_stats.each do |queue_name, count|
-        actual_completed += count.to_i64
+      # Get completed count from Redis stats with optimized connections
+      completed_stats = with_redis_connection("completed_stats") do
+        redis = JoobQ::RedisStore.instance.redis
+        redis.hgetall("joobq:stats:completed")
+      end
+      if completed_stats.is_a?(Hash(String, String))
+        completed_stats.each do |queue_name, count|
+          actual_completed += count.to_i64
+        end
       end
 
       # Update the metrics with actual current values
@@ -35,6 +48,12 @@ module JoobQUI
 
       # Use the singleton overtime series instance to maintain accumulated data
       overtime_series = JoobQPro::OvertimeSeries.instance
+
+      # Only log initialization info occasionally to avoid spam
+      if overtime_series.data_point_count == 0
+        ::Log.info &.emit("Overtime series initialized", max_data_points: overtime_series.max_data_points)
+      end
+
       overtime_series.update(
         actual_current_size,
         stats_data["jobs_completed_per_second"].to_f64

@@ -16,6 +16,11 @@ primary_region = 'ewr'
   PORT = '8080'
   REDIS_HOST='fly-joobq-redis.upstash.io'
   REDIS_PORT='6379'
+  REDIS_POOL_SIZE='500'
+  REDIS_POOL_TIMEOUT='2.0'
+  REDIS_CHECKOUT_TIMEOUT='1.0'
+  REDIS_MAX_RETRIES='3'
+  WORKER_BATCH_SIZE='50'
   WEBSOCKET_URL='wss://joobq.io/joobq/logs'
 
 [processes]

@@ -59,6 +59,24 @@ module JoobQUI
     end
   end
 
+  class Health::RedisPool
+    include Azu::Endpoint(Request, Azu::Response)
+    get "/health/redis/pool"
+
+    def call : Azu::Response
+      begin
+        pool_health = RedisConnectionService.health_check
+        HealthJsonResponse.new(pool_health)
+      rescue ex
+        HealthJsonResponse.new({
+          "status" => "unhealthy",
+          "error" => ex.message,
+          "timestamp" => Time.local.to_rfc3339,
+        })
+      end
+    end
+  end
+
   class Health::RedisDetailed
     include Azu::Endpoint(Request, Azu::Response)
     include HealthHelpers
@@ -71,9 +89,17 @@ module JoobQUI
         # Comprehensive health check
         start_time = Time.monotonic
 
-        # Multiple operations to test different aspects
-        ping_time = measure_operation_time { redis_store.redis.ping }
-        queue_size_time = measure_operation_time { redis_store.queue_size("email") }
+        # Multiple operations to test different aspects with optimized connections
+        ping_time = measure_operation_time do
+          RedisConnectionService.with_optimized_connection("health_ping") do
+            redis_store.redis.ping
+          end
+        end
+        queue_size_time = measure_operation_time do
+          RedisConnectionService.with_optimized_connection("health_queue_size") do
+            redis_store.queue_size("email")
+          end
+        end
 
         total_time = (Time.monotonic - start_time).total_milliseconds
 
