@@ -9,6 +9,6 @@ Colorize.enabled = false
 
 500_000.times do |i|
   EmailJob.enqueue
-  # TestJob.enqueue(x: i)
+  TestJob.enqueue(x: i)
   FailJob.enqueue
 end

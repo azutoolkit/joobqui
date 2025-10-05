@@ -2,7 +2,7 @@ struct EmailJob
   include JoobQ::Job
 
   @queue = "email"
-  @retries = 3
+  @retries = 0
 
   def initialize
   end

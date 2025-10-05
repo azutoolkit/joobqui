@@ -3,13 +3,14 @@ require "joobq_pro"
 require "../../jobs/*"
 
 JoobQ.configure do |c|
-  c.retries = 1 # Default retries for all jobs
+  c.retries = 0 # Default retries for all jobs
 
   queue "email", 2, EmailJob # Optimized for minimal connection usage
-  queue "Fail", 1, FailJob   # Single worker for low-volume failed jobs
-  queue "Test", 2, TestJob   # Optimized for minimal connection usage
+  queue "fail", 1, FailJob   # Single worker for low-volume failed jobs
+  queue "test", 2, TestJob   # Optimized for minimal connection usage
 
-  c.worker_batch_size = 5 # Increased batch size to reduce connection frequency
+  # Optimized batch size for high availability
+  c.worker_batch_size = ENV.fetch("WORKER_BATCH_SIZE", "100").to_i # Increased for better throughput
   c.rest_api_enabled = ARGV.includes?("--worker")
 
   # Configure error monitoring

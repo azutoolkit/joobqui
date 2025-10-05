@@ -5,7 +5,7 @@ require "./config/joobq"
 
 # Colorize.enabled = false
 
-# # Attach RedisLogBackend to the global logger
+# Attach RedisLogBackend to the global logger
 # Log.setup do |c|
 #   c.bind "*", :info, JoobQPro::Log::Backend.new("ws://localhost:4000/joobq/logs")
 # end

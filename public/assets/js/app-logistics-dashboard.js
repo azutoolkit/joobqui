@@ -343,7 +343,7 @@
       });
     }
 
-    setInterval(updateShipmentSeries, 5000);
+    setInterval(updateShipmentSeries, 2000);
   }
 
   // Reasons for delivery exceptions Chart

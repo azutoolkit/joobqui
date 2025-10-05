@@ -7,7 +7,42 @@ module JoobQUI
     @job_repository : JobRepository = JobRepository.new
 
     def render
+      # Get fresh global metrics to avoid cached overtime series data
       global_metrics = @metrics_service.global_metrics
+
+      # Force refresh of current_size and completed metrics from actual queue data
+      stats_data = global_metrics["stats"].as(Hash(String, String | Float64 | Int64))
+
+      # Get actual current queue sizes and completed counts from Redis
+      actual_current_size = 0_i64
+      actual_completed = 0_i64
+
+      # Sum up actual queue sizes from all queues
+      JoobQ.queues.each do |queue_name, queue|
+        actual_current_size += queue.size
+      end
+
+      # Get completed count from Redis stats
+      redis = JoobQ::RedisStore.instance.redis
+      completed_stats = redis.hgetall("joobq:stats:completed")
+      completed_stats.each do |queue_name, count|
+        actual_completed += count.to_i64
+      end
+
+      # Update the metrics with actual current values
+      stats_data["current_size"] = actual_current_size
+      stats_data["completed"] = actual_completed
+
+      # Create a fresh overtime series for this request to avoid stale data
+      fresh_overtime_series = JoobQPro::OvertimeSeries.new
+      fresh_overtime_series.update(
+        actual_current_size,
+        stats_data["jobs_completed_per_second"].to_f64
+      )
+
+      # Replace the cached overtime series with fresh data
+      global_metrics["overtime_series"] = fresh_overtime_series.overtime_series
+
       formatted_stats = format_metrics_data(global_metrics["stats"].as(Hash(String, String | Float64 | Int64)))
 
       # Get actual job counts from Redis

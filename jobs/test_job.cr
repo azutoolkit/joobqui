@@ -2,8 +2,8 @@ struct TestJob
   include JoobQ::Job
 
   property x : Int32
-  @retries = 1
-  @queue = "Test"
+  @retries = 0
+  @queue = "test"
 
   def initialize(@x : Int32)
     Log.info { "From TestJob: #{@x}" }

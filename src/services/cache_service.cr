@@ -2,7 +2,7 @@ module JoobQUI
   # Cache service for job data caching
   # Provides in-memory caching to reduce Redis load
   class CacheService
-    TTL = 60 # Default TTL in seconds
+    TTL = 2 # Default TTL in seconds
 
     @redis_store : JoobQ::RedisStore
 
