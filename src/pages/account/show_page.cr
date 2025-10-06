@@ -16,9 +16,14 @@ module JoobQUI
       begin
         # Check if user is authenticated and can access this account
         current_session = JoobQUI.session.current_session
+        JoobQUI.log.info { "Account show page - current session authenticated: #{current_session.authenticated?}" }
+        JoobQUI.log.info { "Account show page - current session user_id: #{current_session.user_id}" }
+        JoobQUI.log.info { "Account show page - requested account_id: #{@account_id}" }
+
         unless current_session.authenticated?
+          JoobQUI.log.info { "Account show page - user not authenticated" }
           return {
-            account: nil,
+            account_found: false,
             error: "Authentication required"
           }
         end
@@ -26,26 +31,32 @@ module JoobQUI
         # For now, users can only view their own account
         # In the future, this could be extended for admin users
         unless current_session.user_id == @account_id
+          JoobQUI.log.info { "Account show page - access denied, user_id mismatch" }
           return {
-            account: nil,
+            account_found: false,
             error: "Access denied - you can only view your own account"
           }
         end
 
         account = @account_service.find!(@account_id)
+        JoobQUI.log.info { "Account show page - account found: #{account.username} (#{account.email})" }
         {
-          account: account,
+          account_found: true,
           account_id: account.id,
           username: account.username,
           email: account.email,
           created_at: account.created_at,
           updated_at: account.updated_at,
+          created_at_formatted: account.created_at.to_s("%B %d, %Y"),
+          updated_at_formatted: account.updated_at.to_s("%B %d, %Y"),
+          member_since: account.created_at.to_s("%B %Y"),
           active: account.active,
           gravatar_url: generate_gravatar_url(account.email)
         }
       rescue e : Exception
+        JoobQUI.log.error { "Account show page - exception: #{e.message}" }
         {
-          account: nil,
+          account_found: false,
           error: "Account not found or access denied"
         }
       end
