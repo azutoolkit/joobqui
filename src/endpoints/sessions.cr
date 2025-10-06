@@ -4,7 +4,8 @@ module JoobQUI
     get "/sessions/new"
 
     def call : NewPage
-      NewPage.new
+      redirect_to = context.request.query_params["redirect_to"]? || "/dashboard"
+      NewPage.new(redirect_to)
     end
   end
 
@@ -13,10 +14,16 @@ module JoobQUI
 
     getter email : String
     getter password : String
-    getter redirect_to : String = "/dashboard"
+    getter redirect_to : String
 
-    validate email, message: "Param grant_type must be present.", presence: true
-    validate password, message: "Param password must be present.", presence: true
+    def initialize
+      @email = ""
+      @password = ""
+      @redirect_to = "/dashboard"
+    end
+
+    validate email, message: "Email is required.", presence: true
+    validate password, message: "Password is required.", presence: true
   end
 
   class Sessions::Create
@@ -44,7 +51,7 @@ module JoobQUI
       context.response.cookies.delete(JoobQUI.session.session_key)
       context.response.cookies.delete(JoobQUI.session.data_key)
 
-      NewPage.new
+      redirect to: "/sessions/new", status: 302
     end
   end
 end

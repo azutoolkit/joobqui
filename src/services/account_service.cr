@@ -35,7 +35,7 @@ module JoobQUI
       true
     end
 
-    def find!(id : Int64) : Account
+    def find!(id : Int64) : AccountRecord
       AccountRecord.find!(id)
     end
 

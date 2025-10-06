@@ -6,9 +6,9 @@ module JoobQUI
     getter password : String
     getter username : String
 
-    validate email, message: "Param grant_type must be present.", presence: true
-    validate password, presence: false
-    validate username, presence: false
+    validate email, message: "Email is required.", presence: true
+    validate password, message: "Password is required.", presence: true
+    validate username, message: "Username is required.", presence: true
 
     def to_h
       {

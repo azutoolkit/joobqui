@@ -80,6 +80,7 @@
             <p class="mb-6">Please sign-in to your account and start the adventure</p>
 
             <form id="formAuthentication" class="mb-4" action="{{0 | sessions_create_path}}" method="post">
+              <input type="hidden" name="redirect_to" value="{{ redirect_to }}" />
               <div class="mb-6">
                 <label for="email" class="form-label">Email</label>
                 <input type="text" class="form-control" id="email" name="email" placeholder="Enter your email"

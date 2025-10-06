@@ -12,10 +12,11 @@ module JoobQUI
 
   class Account::Show
     include Azu::Endpoint(Request, ShowPage)
-    get "/accounts/show"
+    get "/accounts/:id"
 
     def call : ShowPage
-      ShowPage.new
+      account_id = params["id"].to_i64
+      ShowPage.new(account_id)
     end
   end
 
@@ -26,9 +27,9 @@ module JoobQUI
 
     def call : Azu::Response
       account = AccountService.new.create(create_request)
-      redirect to: "/accounts/#{account.id}", status: 201
+      redirect to: "/sessions/new", status: 302
     rescue e : AccountService::Error
-      redirect to: "/accounts/new", status: 400
+      redirect to: "/accounts/new", status: 302
     end
   end
 end
