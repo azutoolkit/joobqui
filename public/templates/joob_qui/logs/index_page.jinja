@@ -123,7 +123,7 @@
           </div>
           <div>
             <button id="load-more-btn" class="btn btn-outline-primary" style="display: none;">
-              <i class="ti ti-arrow-down"></i> Load More
+              <i class="ti ti-arrow-up"></i> Load Older Logs
             </button>
           </div>
         </div>
@@ -194,7 +194,10 @@
         autoRefreshBtn.classList.add("btn-outline-success");
       } else {
         autoRefreshInterval = setInterval(() => {
-          loadLogs(true); // Silent refresh
+          // Only refresh if we're at the top (showing newest logs)
+          if (logContainer.scrollTop <= 10) {
+            loadLogs(true); // Silent refresh
+          }
           loadStats();
         }, 5000);
         autoRefreshBtn.textContent = "Stop Auto-refresh";
@@ -212,25 +215,25 @@
     loadMoreBtn.addEventListener("click", () => {
       if (!isLoading && currentPage < totalPages) {
         currentPage++;
-        loadLogs(false, true); // Append mode
+        loadLogs(false, true); // Prepend mode for older logs
       }
     });
 
-    // Infinite scroll
+    // Infinite scroll - detect scroll to top for loading older logs
     logContainer.addEventListener("scroll", () => {
-      if (logContainer.scrollTop + logContainer.clientHeight >= logContainer.scrollHeight - 100) {
+      if (logContainer.scrollTop <= 100) {
         if (!isLoading && currentPage < totalPages) {
           currentPage++;
-          loadLogs(false, true); // Append mode
+          loadLogs(false, true); // Prepend mode for older logs
         }
       }
     });
 
-    async function loadLogs(showLoading = true, append = false) {
+    async function loadLogs(showLoading = true, prepend = false) {
       if (isLoading) return;
       isLoading = true;
 
-      if (showLoading && !append) {
+      if (showLoading && !prepend) {
         loadingIndicator.style.display = "block";
         logContainer.innerHTML = "";
         logContainer.appendChild(loadingIndicator);
@@ -248,15 +251,34 @@
         const response = await fetch(`/api/logs?${params}`);
         const data = await response.json();
 
-        if (!append) {
+        if (!prepend) {
           logContainer.innerHTML = "";
         }
 
         if (data.logs && data.logs.length > 0) {
-          data.logs.forEach(logEntry => {
-            displayLogMessage(logEntry);
-          });
-        } else if (!append) {
+          if (prepend) {
+            // Store current scroll position
+            const oldScrollHeight = logContainer.scrollHeight;
+            const oldScrollTop = logContainer.scrollTop;
+
+            // Prepend older logs to the top (don't reverse - backend already sends in correct order)
+            const fragment = document.createDocumentFragment();
+            data.logs.forEach(logEntry => {
+              const logDiv = createLogMessageElement(logEntry);
+              fragment.appendChild(logDiv);
+            });
+            logContainer.insertBefore(fragment, logContainer.firstChild);
+
+            // Restore scroll position to maintain user's view
+            const newScrollHeight = logContainer.scrollHeight;
+            logContainer.scrollTop = oldScrollTop + (newScrollHeight - oldScrollHeight);
+          } else {
+            // Display newest logs normally (most recent first)
+            data.logs.forEach(logEntry => {
+              displayLogMessage(logEntry);
+            });
+          }
+        } else if (!prepend) {
           logContainer.innerHTML = '<div class="text-center p-4 text-muted">No logs found</div>';
         }
 
@@ -268,7 +290,7 @@
 
       } catch (error) {
         console.error("Error loading logs:", error);
-        if (!append) {
+        if (!prepend) {
           logContainer.innerHTML = '<div class="text-center p-4 text-danger">Error loading logs</div>';
         }
       } finally {
@@ -308,7 +330,7 @@
       }
     }
 
-    function displayLogMessage(logEntry) {
+    function createLogMessageElement(logEntry) {
       const { host, pid, timestamp, severity, message, source, exception } = logEntry;
 
       const logDiv = document.createElement("div");
@@ -323,6 +345,11 @@
         ${exception ? `<span class="log-exception">${escapeHtml(exception)}</span>` : ""}
       `;
 
+      return logDiv;
+    }
+
+    function displayLogMessage(logEntry) {
+      const logDiv = createLogMessageElement(logEntry);
       logContainer.appendChild(logDiv);
     }
 
@@ -355,7 +382,7 @@
     function updateLoadMoreButton() {
       if (currentPage < totalPages) {
         loadMoreBtn.style.display = "block";
-        loadMoreBtn.textContent = `Load More (${totalPages - currentPage} pages remaining)`;
+        loadMoreBtn.innerHTML = `<i class="ti ti-arrow-up"></i> Load Older Logs (${totalPages - currentPage} pages remaining)`;
       } else {
         loadMoreBtn.style.display = "none";
       }

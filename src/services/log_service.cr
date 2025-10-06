@@ -40,13 +40,14 @@ module JoobQUI
       puts "Failed to write log entry: #{ex.message}"
     end
 
-    # Read logs with pagination
+    # Read logs with pagination (newest first, reverse chronological order)
     def read_logs(page : Int32 = 1, search_query : String? = nil)
       return {
         "logs" => JSON::Any.new([] of JSON::Any),
         "total_pages" => JSON::Any.new(0),
         "current_page" => JSON::Any.new(page),
-        "total_lines" => JSON::Any.new(0)
+        "total_lines" => JSON::Any.new(0),
+        "has_more" => JSON::Any.new(false)
       } unless File.exists?(LOG_FILE_PATH)
 
       lines = File.read_lines(LOG_FILE_PATH)
@@ -56,16 +57,19 @@ module JoobQUI
         lines = lines.select { |line| line.downcase.includes?(search_query.downcase) }
       end
 
+      # Reverse the lines so newest logs are first
+      lines = lines.reverse
+
       # Calculate pagination
       total_pages = (lines.size.to_f / MAX_LINES_PER_PAGE).ceil.to_i
       start_index = (page - 1) * MAX_LINES_PER_PAGE
       end_index = start_index + MAX_LINES_PER_PAGE - 1
 
-      # Get the page of logs
+      # Get the page of logs (already in reverse chronological order)
       page_lines = lines[start_index..end_index]? || [] of String
 
-      # Parse JSON lines and reverse for newest first
-      logs = page_lines.reverse.map do |line|
+      # Parse JSON lines
+      logs = page_lines.map do |line|
         begin
           JSON.parse(line)
         rescue
