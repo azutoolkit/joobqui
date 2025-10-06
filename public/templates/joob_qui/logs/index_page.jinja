@@ -5,58 +5,95 @@
 <style>
   #log-container {
     font-family: "Courier New", Courier, monospace;
-    background: #1e2127;
-    border: 1px solid #3b4048;
+    background: #0d1117;
+    border: 2px solid #30363d;
+    border-radius: 8px;
   }
 
   .log-message {
-    color: #d6d6d6;
+    color: #f0f6fc;
     word-wrap: break-word;
+    padding: 8px 12px;
+    margin: 2px 0;
+    border-radius: 4px;
+    border-left: 4px solid transparent;
+    background: rgba(255, 255, 255, 0.02);
+    transition: all 0.2s ease;
+  }
+
+  .log-message:hover {
+    background: rgba(255, 255, 255, 0.05);
+    border-left-color: #58a6ff;
   }
 
   .log-severity-info {
-    color: #71da7f;
+    color: #3fb950;
     font-weight: bold;
+    text-shadow: 0 0 8px rgba(63, 185, 80, 0.3);
   }
 
   .log-severity-debug {
-    color: #3c763d;
+    color: #7c3aed;
     font-weight: bold;
+    text-shadow: 0 0 8px rgba(124, 58, 237, 0.3);
   }
 
   .log-severity-error {
-    color: #a94442;
+    color: #f85149;
     font-weight: bold;
+    text-shadow: 0 0 8px rgba(248, 81, 73, 0.4);
   }
 
   .log-severity-warning {
-    color: #8a6d3b;
+    color: #d29922;
     font-weight: bold;
+    text-shadow: 0 0 8px rgba(210, 153, 34, 0.3);
   }
 
   .log-field {
     font-weight: bold;
+    color: #e6edf3;
   }
 
   .log-exception {
-    color: #ff6f61;
+    color: #ff7b72;
+    background: rgba(248, 81, 73, 0.1);
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-family: "Courier New", Courier, monospace;
   }
 
   .log-source {
     font-style: italic;
-    color: #c678dd;
+    color: #a5a5a5;
+    background: rgba(139, 148, 158, 0.1);
+    padding: 2px 6px;
+    border-radius: 3px;
   }
 
   .log-hostname {
-    color: #56b6c2;
+    color: #79c0ff;
+    font-weight: 600;
+    background: rgba(121, 192, 255, 0.1);
+    padding: 2px 6px;
+    border-radius: 3px;
   }
 
   .log-process-id {
-    color: #588288;
+    color: #f0883e;
+    font-weight: 600;
+    background: rgba(240, 136, 62, 0.1);
+    padding: 2px 6px;
+    border-radius: 3px;
   }
 
   .log-timestamp {
-    color: #7f848e;
+    color: #ffffff;
+    font-weight: bold;
+    background: rgba(255, 255, 255, 0.1);
+    padding: 2px 8px;
+    border-radius: 3px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   }
 </style>
 {% endblock %}
