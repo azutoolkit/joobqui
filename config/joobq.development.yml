@@ -1,0 +1,51 @@
+joobq:
+  settings:
+    default_queue: "default"
+    retries: 1
+    timeout: "5 seconds"
+    timezone: "America/New_York"
+    worker_batch_size: 5
+
+  queues:
+    email:
+      job_class: "EmailJob"
+      workers: 2
+      throttle:
+        limit: 10
+        period: "1 minute"
+
+    fail:
+      job_class: "FailJob"
+      workers: 1
+      throttle:
+        limit: 5
+        period: "1 minute"
+
+    test:
+      job_class: "TestJob"
+      workers: 3
+      throttle:
+        limit: 20
+        period: "1 minute"
+
+  middlewares:
+    - type: "throttle"
+    - type: "retry"
+    - type: "timeout"
+
+  error_monitoring:
+    alert_thresholds:
+      error: 5
+      warn: 10
+    time_window: "2 minutes"
+    max_recent_errors: 50
+
+  features:
+    rest_api: false
+    stats: true
+
+  redis:
+    host: "localhost"
+    port: 6379
+    pool_size: 10
+    pool_timeout: 1.0
