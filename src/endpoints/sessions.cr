@@ -16,12 +16,6 @@ module JoobQUI
     getter password : String
     getter redirect_to : String
 
-    def initialize
-      @email = ""
-      @password = ""
-      @redirect_to = "/dashboard"
-    end
-
     validate email, message: "Email is required.", presence: true
     validate password, message: "Password is required.", presence: true
   end
@@ -33,7 +27,8 @@ module JoobQUI
 
     def call : Response
       if SessionsService.new.create(create_request.email, create_request.password)
-        redirect to: create_request.redirect_to, status: 301
+        redirect_to = create_request.redirect_to.presence || "/dashboard"
+        redirect to: redirect_to, status: 302
       else
         redirect to: "/sessions/new", status: 302
       end
