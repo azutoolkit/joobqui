@@ -20,6 +20,21 @@ module JoobQUI
     end
   end
 
+  class Account::Current
+    include Azu::Endpoint(Request, Response)
+    get "/account"
+
+    def call : Response
+      current_session = JoobQUI.session.current_session
+      unless current_session.authenticated?
+        redirect to: "/sessions/new", status: 302
+      else
+        account_id = current_session.user_id.not_nil!
+        redirect to: "/accounts/#{account_id}", status: 302
+      end
+    end
+  end
+
   class Account::CreateEndpoint
     include Azu::Endpoint(Account::CreateRequest, Azu::Response)
 
