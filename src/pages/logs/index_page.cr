@@ -3,9 +3,14 @@ module JoobQUI
     include Response
     include Templates::Renderable
 
-    # Todo Read the last 100 logs entries from Redis?
     def render
-      view data: {websocket_url: ENV.fetch("WEBSOCKET_URL")}
+      # Get initial log stats
+      log_service = LogService.instance
+      stats = log_service.log_stats
+
+      view data: {
+        initial_stats: stats
+      }
     end
   end
 end

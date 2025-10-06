@@ -65,13 +65,67 @@
 <div class="row g-6">
   <div class="col-xl-12 col-lg-12 col-md-12">
     <div class="card">
-      <h4 class="card-header">
-        <i class="menu-icon tf-icons ti ti-logs"></i>
-        Log Viewer
+      <h4 class="card-header d-flex justify-content-between align-items-center">
+        <div>
+          <i class="menu-icon tf-icons ti ti-logs"></i>
+          Log Viewer
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <button id="clear-logs-btn" class="btn btn-sm btn-outline-danger">
+            <i class="ti ti-trash"></i> Clear Logs
+          </button>
+          <div class="text-muted small" id="log-stats">
+            <span id="log-count">0</span> lines, <span id="log-size">0</span> bytes
+          </div>
+        </div>
       </h4>
       <div class="card-body">
+        <!-- Search and Controls -->
+        <div class="row mb-3">
+          <div class="col-md-6">
+            <div class="input-group">
+              <input type="text" id="search-input" class="form-control" placeholder="Search logs...">
+              <button id="search-btn" class="btn btn-outline-primary">
+                <i class="ti ti-search"></i> Search
+              </button>
+              <button id="clear-search-btn" class="btn btn-outline-secondary">
+                <i class="ti ti-x"></i> Clear
+              </button>
+            </div>
+          </div>
+          <div class="col-md-6 text-end">
+            <div class="btn-group" role="group">
+              <button id="refresh-btn" class="btn btn-outline-primary">
+                <i class="ti ti-refresh"></i> Refresh
+              </button>
+              <button id="auto-refresh-btn" class="btn btn-outline-success">
+                <i class="ti ti-clock"></i> Auto-refresh
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Log Container -->
         <div id="log-container" class="border rounded p-2"
           style="overflow-y: scroll; height: 600px; position: relative">
+          <div id="loading-indicator" class="text-center p-4">
+            <div class="spinner-border text-primary" role="status">
+              <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-2">Loading logs...</p>
+          </div>
+        </div>
+
+        <!-- Pagination -->
+        <div class="d-flex justify-content-between align-items-center mt-3">
+          <div>
+            <span id="pagination-info" class="text-muted small"></span>
+          </div>
+          <div>
+            <button id="load-more-btn" class="btn btn-outline-primary" style="display: none;">
+              <i class="ti ti-arrow-down"></i> Load More
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -83,64 +137,247 @@
 <script>
   document.addEventListener("DOMContentLoaded", () => {
     const logContainer = document.getElementById("log-container");
+    const searchInput = document.getElementById("search-input");
+    const searchBtn = document.getElementById("search-btn");
+    const clearSearchBtn = document.getElementById("clear-search-btn");
+    const refreshBtn = document.getElementById("refresh-btn");
+    const autoRefreshBtn = document.getElementById("auto-refresh-btn");
+    const clearLogsBtn = document.getElementById("clear-logs-btn");
+    const loadMoreBtn = document.getElementById("load-more-btn");
+    const loadingIndicator = document.getElementById("loading-indicator");
+    const paginationInfo = document.getElementById("pagination-info");
+    const logCount = document.getElementById("log-count");
+    const logSize = document.getElementById("log-size");
 
-    // Replace with your WebSocket server URL
-    const wsUrl = "{{websocket_url}}";
-    const socket = new WebSocket(wsUrl);
+    let currentPage = 1;
+    let currentSearch = "";
+    let totalPages = 0;
+    let totalLines = 0;
+    let autoRefreshInterval = null;
+    let isLoading = false;
 
-    socket.onopen = () => {
-      addLogMessage("Connected to the WebSocket server.", "info");
-    };
+    // Initialize
+    loadLogs();
+    loadStats();
 
-    socket.onmessage = (event) => {
-      try {
-        const logEntry = JSON.parse(event.data);
-        console.log("Received log message:", logEntry);
-        displayLogMessage(logEntry);
-      } catch (error) {
-        console.error("Error parsing log message:", error);
+    // Event listeners
+    searchBtn.addEventListener("click", () => {
+      currentSearch = searchInput.value.trim();
+      currentPage = 1;
+      loadLogs();
+    });
+
+    clearSearchBtn.addEventListener("click", () => {
+      searchInput.value = "";
+      currentSearch = "";
+      currentPage = 1;
+      loadLogs();
+    });
+
+    searchInput.addEventListener("keypress", (e) => {
+      if (e.key === "Enter") {
+        searchBtn.click();
       }
-    };
+    });
 
-    socket.onerror = (error) => {
-      addLogMessage("WebSocket error occurred.", "error");
-    };
+    refreshBtn.addEventListener("click", () => {
+      loadLogs();
+      loadStats();
+    });
 
-    socket.onclose = () => {
-      addLogMessage("WebSocket connection closed.", "error");
-    };
+    autoRefreshBtn.addEventListener("click", () => {
+      if (autoRefreshInterval) {
+        clearInterval(autoRefreshInterval);
+        autoRefreshInterval = null;
+        autoRefreshBtn.textContent = "Auto-refresh";
+        autoRefreshBtn.classList.remove("btn-success");
+        autoRefreshBtn.classList.add("btn-outline-success");
+      } else {
+        autoRefreshInterval = setInterval(() => {
+          loadLogs(true); // Silent refresh
+          loadStats();
+        }, 5000);
+        autoRefreshBtn.textContent = "Stop Auto-refresh";
+        autoRefreshBtn.classList.remove("btn-outline-success");
+        autoRefreshBtn.classList.add("btn-success");
+      }
+    });
+
+    clearLogsBtn.addEventListener("click", () => {
+      if (confirm("Are you sure you want to clear all logs? This action cannot be undone.")) {
+        clearLogs();
+      }
+    });
+
+    loadMoreBtn.addEventListener("click", () => {
+      if (!isLoading && currentPage < totalPages) {
+        currentPage++;
+        loadLogs(false, true); // Append mode
+      }
+    });
+
+    // Infinite scroll
+    logContainer.addEventListener("scroll", () => {
+      if (logContainer.scrollTop + logContainer.clientHeight >= logContainer.scrollHeight - 100) {
+        if (!isLoading && currentPage < totalPages) {
+          currentPage++;
+          loadLogs(false, true); // Append mode
+        }
+      }
+    });
+
+    async function loadLogs(showLoading = true, append = false) {
+      if (isLoading) return;
+      isLoading = true;
+
+      if (showLoading && !append) {
+        loadingIndicator.style.display = "block";
+        logContainer.innerHTML = "";
+        logContainer.appendChild(loadingIndicator);
+      }
+
+      try {
+        const params = new URLSearchParams({
+          page: currentPage.toString()
+        });
+
+        if (currentSearch) {
+          params.append("search", currentSearch);
+        }
+
+        const response = await fetch(`/api/logs?${params}`);
+        const data = await response.json();
+
+        if (!append) {
+          logContainer.innerHTML = "";
+        }
+
+        if (data.logs && data.logs.length > 0) {
+          data.logs.forEach(logEntry => {
+            displayLogMessage(logEntry);
+          });
+        } else if (!append) {
+          logContainer.innerHTML = '<div class="text-center p-4 text-muted">No logs found</div>';
+        }
+
+        totalPages = data.total_pages || 0;
+        totalLines = data.total_lines || 0;
+
+        updatePaginationInfo();
+        updateLoadMoreButton();
+
+      } catch (error) {
+        console.error("Error loading logs:", error);
+        if (!append) {
+          logContainer.innerHTML = '<div class="text-center p-4 text-danger">Error loading logs</div>';
+        }
+      } finally {
+        isLoading = false;
+        loadingIndicator.style.display = "none";
+      }
+    }
+
+    async function loadStats() {
+      try {
+        const response = await fetch("/api/logs/stats");
+        const stats = await response.json();
+
+        logCount.textContent = stats.lines || 0;
+        logSize.textContent = formatBytes(stats.size || 0);
+      } catch (error) {
+        console.error("Error loading stats:", error);
+      }
+    }
+
+    async function clearLogs() {
+      try {
+        const response = await fetch("/api/logs", { method: "DELETE" });
+        const result = await response.json();
+
+        if (response.ok) {
+          currentPage = 1;
+          loadLogs();
+          loadStats();
+          showNotification("Logs cleared successfully", "success");
+        } else {
+          showNotification("Error clearing logs", "error");
+        }
+      } catch (error) {
+        console.error("Error clearing logs:", error);
+        showNotification("Error clearing logs", "error");
+      }
+    }
 
     function displayLogMessage(logEntry) {
       const { host, pid, timestamp, severity, message, source, exception } = logEntry;
 
       const logDiv = document.createElement("div");
-      logDiv.innerHTML = `<span class="log-timestamp">${formatReadableTimestamp(timestamp)}</span>
-      ${host ? `[<span class="log-hostname">${host}</span>]` : ""}
-      ${pid ? `[<span class="log-process-id">${pid}</span>]` : ""}
-      [<span class="log-severity-${severity.toLowerCase()}">${severity.toUpperCase()}</span>]
-      <span class="log-message">${message}</span>
-      ${source ? `${source}` : ""}
-      ${exception ? `${exception}` : ""}
-    `;
+      logDiv.className = "log-message mb-1";
+      logDiv.innerHTML = `
+        <span class="log-timestamp">${formatReadableTimestamp(timestamp)}</span>
+        ${host ? `[<span class="log-hostname">${host}</span>]` : ""}
+        ${pid ? `[<span class="log-process-id">${pid}</span>]` : ""}
+        [<span class="log-severity-${severity.toLowerCase()}">${severity.toUpperCase()}</span>]
+        <span class="log-message">${escapeHtml(message)}</span>
+        ${source ? `<span class="log-source">${escapeHtml(source)}</span>` : ""}
+        ${exception ? `<span class="log-exception">${escapeHtml(exception)}</span>` : ""}
+      `;
 
       logContainer.appendChild(logDiv);
-
-      // Scroll to the latest log
-      logContainer.scrollTop = logContainer.scrollHeight;
     }
 
     function formatReadableTimestamp(timestamp) {
       return new Date(timestamp).toLocaleString();
     }
 
-    function addLogMessage(message, severity = "info") {
-      displayLogMessage({
-        timestamp: new Date().toISOString(),
-        severity: severity.toUpperCase(),
-        message,
-        source: null,
-        exception: null,
-      });
+    function formatBytes(bytes) {
+      if (bytes === 0) return "0 Bytes";
+      const k = 1024;
+      const sizes = ["Bytes", "KB", "MB", "GB"];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function updatePaginationInfo() {
+      if (currentSearch) {
+        paginationInfo.textContent = `Page ${currentPage} of ${totalPages} (${totalLines} matching lines)`;
+      } else {
+        paginationInfo.textContent = `Page ${currentPage} of ${totalPages} (${totalLines} total lines)`;
+      }
+    }
+
+    function updateLoadMoreButton() {
+      if (currentPage < totalPages) {
+        loadMoreBtn.style.display = "block";
+        loadMoreBtn.textContent = `Load More (${totalPages - currentPage} pages remaining)`;
+      } else {
+        loadMoreBtn.style.display = "none";
+      }
+    }
+
+    function showNotification(message, type = "info") {
+      // Simple notification - you can enhance this with a proper notification system
+      const notification = document.createElement("div");
+      notification.className = `alert alert-${type === "error" ? "danger" : type} alert-dismissible fade show position-fixed`;
+      notification.style.cssText = "top: 20px; right: 20px; z-index: 9999; min-width: 300px;";
+      notification.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      `;
+
+      document.body.appendChild(notification);
+
+      setTimeout(() => {
+        if (notification.parentNode) {
+          notification.parentNode.removeChild(notification);
+        }
+      }, 5000);
     }
   });
 </script>
