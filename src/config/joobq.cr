@@ -1,28 +1,19 @@
 require "joobq"
 require "joobq_pro"
-require "colorize"
 require "../../jobs/*"
 require "../../src/services/log_service"
 require "../../src/utils/file_log_backend"
 
-# Colorize.enabled = false
+# Register job types with QueueFactory before loading YAML config
+JoobQ::QueueFactory.register_job_type(EmailJob)
+JoobQ::QueueFactory.register_job_type(FailJob)
+JoobQ::QueueFactory.register_job_type(TestJob)
 
-
-JoobQ.configure do |_|
-  use do |mw|
-    mw << JoobQPro::Middleware::Metrics.instance
-  end
-end
+# Reset configuration and load from YAML file
+JoobQ.initialize_config_with(:file, "config/joobq.production.yml")
+JoobQ.config.middlewares << JoobQPro::Middleware::Metrics.instance
 
 if ARGV.includes?("--worker")
-  # Initialize log service and file backend
-  log_service = JoobQUI::LogService.instance
-  file_backend = JoobQUI::FileLogBackend.new(log_service)
-
-  # Attach FileLogBackend to the global logger
-  Log.setup do |c|
-    c.bind "*", :info, file_backend
-  end
-
   JoobQ.config.rest_api_enabled = false
+  JoobQ.forge
 end

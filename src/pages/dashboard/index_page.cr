@@ -13,55 +13,10 @@ module JoobQUI
     end
 
     def render
-      # Get fresh global metrics to avoid cached overtime series data
+      # Get fresh global metrics with all aggregated data
       global_metrics = @metrics_service.global_metrics
 
-      # Force refresh of current_size and completed metrics from actual queue data
-      stats_data = global_metrics["stats"].as(Hash(String, String | Float64 | Int64))
-
-      # Get actual current queue sizes and completed counts from Redis
-      actual_current_size = 0_i64
-      actual_completed = 0_i64
-
-      # Sum up actual queue sizes from all queues with optimized connections
-      JoobQ.queues.each do |queue_name, queue|
-        queue_size = with_redis_connection("queue_size_#{queue_name}") do
-          queue.size
-        end
-        actual_current_size += queue_size.as(Int64) if queue_size.is_a?(Int64)
-      end
-
-      # Get completed count from Redis stats with optimized connections
-      completed_stats = with_redis_connection("completed_stats") do
-        redis = JoobQ::RedisStore.instance.redis
-        redis.hgetall("joobq:stats:completed")
-      end
-      if completed_stats.is_a?(Hash(String, String))
-        completed_stats.each do |queue_name, count|
-          actual_completed += count.to_i64
-        end
-      end
-
-      # Update the metrics with actual current values
-      stats_data["current_size"] = actual_current_size
-      stats_data["completed"] = actual_completed
-
-      # Use the singleton overtime series instance to maintain accumulated data
-      overtime_series = JoobQPro::OvertimeSeries.instance
-
-      # Log current state for debugging
-      current_state = overtime_series.current_state
-
-      overtime_series.update(
-        actual_current_size,
-        stats_data["jobs_completed_per_second"].to_f64
-      )
-
-      # Log state after update
-      updated_state = overtime_series.current_state
-      # Use the accumulated overtime series data
-      global_metrics["overtime_series"] = overtime_series.overtime_series
-
+      # Format the metrics data for display
       formatted_stats = format_metrics_data(global_metrics["stats"].as(Hash(String, String | Float64 | Int64)))
 
       # Get actual job counts from Redis

@@ -25,12 +25,13 @@ module JoobQUI
     get "/account"
 
     def call : Response
-      current_session = JoobQUI.session.current_session
-      unless current_session.authenticated?
-        redirect to: "/sessions/new", status: 302
-      else
+      current_session = JoobQUI.session.current_session.data
+
+      if current_session.authenticated?
         account_id = current_session.user_id.not_nil!
         redirect to: "/accounts/#{account_id}", status: 302
+      else
+        redirect to: "/sessions/new", status: 302
       end
     end
   end
