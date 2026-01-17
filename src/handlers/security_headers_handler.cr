@@ -6,6 +6,12 @@ module JoobQUI
       include HTTP::Handler
 
       def call(context : HTTP::Server::Context)
+        # Set default Content-Type for HTML pages (API endpoints will override)
+        path = context.request.path
+        unless path.starts_with?("/api/") || path.starts_with?("/joobq/")
+          context.response.content_type = "text/html; charset=utf-8"
+        end
+
         # Prevent clickjacking attacks
         context.response.headers["X-Frame-Options"] = "SAMEORIGIN"
 
