@@ -8,7 +8,7 @@ module JoobQUI
     # Returns the JID if valid, nil if invalid
     def self.validate_jid(jid : String?) : String?
       return nil if jid.nil? || jid.empty?
-      return nil unless jid.match?(JID_PATTERN)
+      return nil unless jid =~ JID_PATTERN
       jid
     end
 
@@ -25,7 +25,7 @@ module JoobQUI
 
     def self.validate_queue_name(name : String?) : String?
       return nil if name.nil? || name.empty?
-      return nil unless name.match?(QUEUE_NAME_PATTERN)
+      return nil unless name =~ QUEUE_NAME_PATTERN
       name
     end
 

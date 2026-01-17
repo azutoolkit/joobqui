@@ -3,34 +3,26 @@ require "../../jobs/*"
 module JoobQUI
   # Service for executing scheduled jobs immediately
   class Scheduler::RunService
-    # Result type for find_schedule helper
-    alias ScheduleResult = {type: String, recurring: JoobQ::RecurringJob?, cron: JoobQ::CronJob?}
-
     def initialize
     end
 
     # Execute a schedule by name
     # Returns a hash with success status and either job_id or error message
     def run_schedule(name : String) : Hash(String, String | Bool)
-      result = find_schedule(name)
-      return {"success" => false, "error" => "Schedule '#{name}' not found"} unless result
+      # Search for the schedule in both recurring and cron jobs
+      JoobQ.config.schedulers.each do |scheduler|
+        # Check recurring jobs first
+        if recurring_job = scheduler.recurring_scheduler.jobs[name]?
+          return execute_recurring_job(recurring_job)
+        end
 
-      case result[:type]
-      when "recurring"
-        if recurring_job = result[:recurring]
-          execute_recurring_job(recurring_job)
-        else
-          {"success" => false, "error" => "Invalid recurring job"}
+        # Check cron jobs
+        if cron_job = scheduler.cron_scheduler.jobs[name]?
+          return execute_cron_job(cron_job)
         end
-      when "cron"
-        if cron_job = result[:cron]
-          execute_cron_job(cron_job)
-        else
-          {"success" => false, "error" => "Invalid cron job"}
-        end
-      else
-        {"success" => false, "error" => "Unknown schedule type"}
       end
+
+      {"success" => false, "error" => "Schedule '#{name}' not found"}
     end
 
     private def execute_recurring_job(recurring_job) : Hash(String, String | Bool)
@@ -109,13 +101,10 @@ module JoobQUI
 
     # Get schedule information by name
     def get_schedule_info(name : String) : Hash(String, String)?
-      result = find_schedule(name)
-      return nil unless result
-
-      case result[:type]
-      when "recurring"
-        if recurring_job = result[:recurring]
-          {
+      JoobQ.config.schedulers.each do |scheduler|
+        # Check recurring jobs first
+        if recurring_job = scheduler.recurring_scheduler.jobs[name]?
+          return {
             "name"      => name,
             "type"      => "recurring",
             "job_class" => recurring_job.job,
@@ -123,31 +112,16 @@ module JoobQUI
             "interval"  => recurring_job.interval.to_s,
           }
         end
-      when "cron"
-        if cron_job = result[:cron]
-          {
+
+        # Check cron jobs
+        if cron_job = scheduler.cron_scheduler.jobs[name]?
+          return {
             "name"     => name,
             "type"     => "cron",
             "pattern"  => cron_job.pattern,
             "timezone" => cron_job.timezone.to_s,
             "next_run" => cron_job.next_run,
           }
-        end
-      end
-    end
-
-    # Shared helper to find a schedule by name
-    # Returns schedule type and the job object, or nil if not found
-    private def find_schedule(name : String) : ScheduleResult?
-      JoobQ.config.schedulers.each do |scheduler|
-        # Check recurring jobs
-        if recurring_job = scheduler.recurring_scheduler.jobs[name]?
-          return {type: "recurring", recurring: recurring_job, cron: nil}
-        end
-
-        # Check cron jobs
-        if cron_job = scheduler.cron_scheduler.jobs[name]?
-          return {type: "cron", recurring: nil, cron: cron_job}
         end
       end
       nil

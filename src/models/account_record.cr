@@ -37,19 +37,19 @@ module JoobQUI
         errors << "Password must be at least #{MIN_PASSWORD_LENGTH} characters"
       end
 
-      unless password.match?(/[A-Z]/)
+      unless password =~ /[A-Z]/
         errors << "Password must contain at least one uppercase letter"
       end
 
-      unless password.match?(/[a-z]/)
+      unless password =~ /[a-z]/
         errors << "Password must contain at least one lowercase letter"
       end
 
-      unless password.match?(/\d/)
+      unless password =~ /\d/
         errors << "Password must contain at least one number"
       end
 
-      unless password.match?(/[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/)
+      unless password =~ /[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/
         errors << "Password must contain at least one special character"
       end
 
@@ -85,7 +85,7 @@ module JoobQUI
     end
 
     private def valid_username?(username : String) : Bool
-      username.match?(/\A[a-zA-Z0-9_]+\z/)
+      !!(username =~ /\A[a-zA-Z0-9_]+\z/)
     end
   end
 end

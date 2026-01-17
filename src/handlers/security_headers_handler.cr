@@ -1,5 +1,5 @@
 module JoobQUI
-  module Handler
+  module Handlers
     # HTTP Security Headers Handler
     # Adds essential security headers to all HTTP responses
     class SecurityHeaders

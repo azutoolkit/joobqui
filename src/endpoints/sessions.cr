@@ -6,7 +6,7 @@ module JoobQUI
 
   # Validates redirect URL to prevent open redirect attacks
   # Only allows relative paths starting with / that are in the whitelist
-  private def self.safe_redirect_url(url : String?) : String
+  def self.safe_redirect_url(url : String?) : String
     return "/dashboard" if url.nil? || url.empty?
     return "/dashboard" unless url.starts_with?("/")
     return "/dashboard" if url.starts_with?("//")

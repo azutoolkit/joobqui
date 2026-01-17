@@ -5,7 +5,7 @@ JOOBQ_DB.build
 JoobQUI.start [
   JoobQUI::Handler::Rescuer.new,
   JoobQUI::Handler::Logger.new,
-  JoobQUI::Handler::SecurityHeaders.new,
+  JoobQUI::Handlers::SecurityHeaders.new,
   Session::AuthenticationHandler.new(
     session: JoobQUI.session,
     signin_path: "/sessions/new",

@@ -28,7 +28,7 @@ module JoobQUI
     # Extract JID from job data safely
     protected def extract_jid(job_data : String) : String?
       parsed = safe_json_parse(job_data)
-      parsed?["jid"]?.try(&.as_s)
+      parsed.try { |p| p["jid"]?.try(&.as_s) }
     end
 
     # Extract queue name from job data safely
