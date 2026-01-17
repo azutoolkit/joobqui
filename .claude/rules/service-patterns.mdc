@@ -1,0 +1,198 @@
+---
+description: Rules for creating services in JoobQUI
+globs: ["src/services/**/*.cr"]
+alwaysApply: false
+---
+
+# Service Layer Patterns
+
+## Base Service Pattern
+
+All services that need common functionality should inherit from `BaseService`:
+
+```crystal
+module JoobQUI
+  class MyService < BaseService
+    def my_operation(param : String) : Hash(String, String | Bool)
+      execute_operation("my_operation") do
+        # Business logic here
+        success_response("Operation completed successfully")
+      end
+    end
+  end
+end
+```
+
+## Available BaseService Methods
+
+### Response Helpers
+
+```crystal
+# Returns {"success" => true, "message" => message}
+success_response(message : String)
+
+# Returns {"success" => false, "error" => error}
+failure_response(error : String)
+
+# Logs error and returns failure response
+handle_service_error(operation : String, ex : Exception)
+```
+
+### Redis Operations
+
+```crystal
+# Get JoobQ::RedisStore instance
+redis_store
+
+# Execute with optimized connection from pool
+with_redis_connection(operation_name) { |conn| ... }
+```
+
+### JSON Parsing
+
+```crystal
+# Safe JSON parse, returns nil on error
+safe_json_parse(json_string : String) : JSON::Any?
+
+# Extract JID from job JSON
+extract_jid(job_data : String) : String?
+
+# Extract queue name from job JSON
+extract_queue_name(job_data : String) : String?
+```
+
+### Queue Operations
+
+```crystal
+# Find JoobQ queue by name
+find_queue(queue_name : String)
+
+# Returns failure response if queue not found, nil otherwise
+validate_queue(queue_name : String) : Hash(String, String | Bool)?
+```
+
+### Pagination
+
+```crystal
+# Build pagination metadata hash
+build_pagination_response(current_page, page_size, total_items)
+
+# Get start/end indices for pagination
+calculate_pagination_bounds(page, page_size, total) : {Int32, Int32}
+
+# Validate and normalize page/size params
+normalize_pagination_params(page, page_size, max_page_size = 200) : {Int32, Int32}
+```
+
+### Job Info Building
+
+```crystal
+# Build standardized job info hash
+build_job_info(jid : String, job_data : String, status : String = "unknown")
+```
+
+## Service Implementation Example
+
+```crystal
+module JoobQUI
+  class QueueService < BaseService
+    def get_queue_jobs(queue_name : String, page : Int32, size : Int32) : Hash(String, JSON::Any)
+      # Validate queue exists
+      if error = validate_queue(queue_name)
+        return error.transform_values { |v| JSON::Any.new(v) }
+      end
+
+      # Normalize pagination
+      page, size = normalize_pagination_params(page, size)
+
+      execute_operation("get_queue_jobs") do
+        queue = find_queue(queue_name).not_nil!
+        jobs = fetch_jobs(queue, page, size)
+        total = queue.size
+
+        {
+          "success"    => JSON::Any.new(true),
+          "jobs"       => JSON::Any.new(jobs),
+          "pagination" => JSON::Any.new(build_pagination_response(page, size, total)),
+        }
+      end
+    end
+
+    private def fetch_jobs(queue, page, size) : Array(JSON::Any)
+      # Implementation
+    end
+  end
+end
+```
+
+## Service Without BaseService
+
+For simpler services that don't need Redis or pagination:
+
+```crystal
+module JoobQUI
+  class AccountService
+    class Error < Exception; end
+
+    def create(params) : AccountRecord
+      account = AccountRecord.new(
+        email: params[:email],
+        password: params[:password],
+        username: params[:username]
+      )
+      validate_and_save(account)
+    end
+
+    def authenticate(email : String, password : String) : AccountRecord?
+      account = AccountRecord.find_by!(email: email)
+      return nil unless account.authenticate(password)
+      account
+    rescue
+      nil
+    end
+
+    private def validate_and_save(account : AccountRecord) : AccountRecord
+      errors = account.validate
+      raise Error.new(errors.join(", ")) unless errors.empty?
+      account.save
+      account.reload!
+      account
+    end
+  end
+end
+```
+
+## Service Conventions
+
+1. **One service per domain concept** (QueueService, AccountService, SessionsService)
+2. **Services return operation results**, not raise exceptions for expected failures
+3. **Use dependency injection** via initialize for testability
+4. **Keep services focused** - delegate to repositories for data access
+5. **Use `execute_operation` wrapper** for standardized error handling
+6. **Log operations** with meaningful context
+
+## Using Services in Endpoints
+
+```crystal
+class Queues::Stop
+  include Endpoint(Request, JsonResponse)
+  post "/queues/:name/stop"
+
+  @service : QueueService
+
+  def initialize
+    @service = QueueService.new
+  end
+
+  def call : JsonResponse
+    queue_name = URI.decode_www_form(params["name"])
+    result = @service.stop_queue(queue_name)
+
+    if result["success"]
+      JsonResponse.new(200, result.to_json)
+    else
+      JsonResponse.new(400, result.to_json)
+    end
+  end
+end
+```

@@ -1,0 +1,112 @@
+---
+description: Rules for creating Crinja templates
+globs: ["public/templates/**/*.jinja"]
+alwaysApply: false
+---
+
+# Crinja Template Conventions
+
+## Template Location
+
+Templates are stored in `public/templates/` with paths matching page class names:
+
+| Page Class | Template Path |
+|------------|---------------|
+| `Dashboard::IndexPage` | `public/templates/joob_qui/dashboard/index_page.jinja` |
+| `Queues::ShowPage` | `public/templates/joob_qui/queues/show_page.jinja` |
+| `Account::NewPage` | `public/templates/joob_qui/account/new_page.jinja` |
+
+## Base Template Structure
+
+```jinja
+{% extends "layout.jinja" %}
+
+{% block title %}Page Title{% endblock %}
+
+{% block head %}
+<!-- Optional: Additional CSS -->
+{% endblock %}
+
+{% block body %}
+<div class="container-xxl flex-grow-1 container-p-y">
+  <h4 class="py-3 mb-4">{{ page_title }}</h4>
+  <!-- Content -->
+</div>
+{% endblock %}
+
+{% block pagejs %}
+<!-- Optional: Page-specific JavaScript -->
+{% endblock %}
+```
+
+## Variable Access
+
+```jinja
+<!-- Simple variables -->
+<h1>{{ title }}</h1>
+
+<!-- Nested data -->
+<p>{{ stats.completed }}</p>
+
+<!-- Loops -->
+{% for job in jobs %}
+<tr><td>{{ job.jid }}</td></tr>
+{% endfor %}
+
+<!-- Conditionals -->
+{% if account_found %}
+  <p>Welcome, {{ username }}</p>
+{% else %}
+  <p>{{ error }}</p>
+{% endif %}
+```
+
+## Custom Crinja Filters
+
+```jinja
+{{ timestamp | unix_to_iso8601 }}     <!-- Unix ms to date -->
+{{ 0 | account_gravatar }}            <!-- Gravatar URL -->
+{{ 0 | account_username }}            <!-- Current username -->
+{{ 0 | account_email }}               <!-- Current email -->
+```
+
+## Common Patterns
+
+### Card Component
+```jinja
+<div class="card h-100">
+  <div class="card-body">
+    <h5>{{ value }}</h5>
+    <p>{{ label }}</p>
+  </div>
+</div>
+```
+
+### Data Table
+```jinja
+<table class="datatables-basic table table-bordered">
+  <thead><tr><th>ID</th><th>Status</th></tr></thead>
+  <tbody>
+    {% for item in items %}
+    <tr><td>{{ item.id }}</td><td>{{ item.status }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+```
+
+### Pagination
+```jinja
+{% if pagination.total_pages > 1 %}
+<nav>
+  <ul class="pagination">
+    {% if pagination.has_previous_page %}
+    <li><a href="?page={{ pagination.previous_page }}">Previous</a></li>
+    {% endif %}
+    <li class="active">{{ pagination.current_page }} / {{ pagination.total_pages }}</li>
+    {% if pagination.has_next_page %}
+    <li><a href="?page={{ pagination.next_page }}">Next</a></li>
+    {% endif %}
+  </ul>
+</nav>
+{% endif %}
+```

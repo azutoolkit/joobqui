@@ -34,7 +34,7 @@ shards:
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git
-    version: 0.2.0+git.commit.ecc7a25512f7123147821fa752e87efc4d0d4721
+    version: 0.2.0+git.commit.fc8bec7c6a0e96d457c07d132179d14ea64a43b3
 
   pg:
     git: https://github.com/will/crystal-pg.git

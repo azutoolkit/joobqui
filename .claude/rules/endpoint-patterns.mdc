@@ -1,0 +1,194 @@
+---
+description: Rules for creating Azu framework endpoints in JoobQUI
+globs: ["src/endpoints/**/*.cr"]
+alwaysApply: false
+---
+
+# Endpoint Creation Patterns
+
+## Basic Endpoint Structure
+
+All endpoints in JoobQUI follow this pattern:
+
+```crystal
+module JoobQUI
+  class Resource::Action
+    include Endpoint(RequestType, ResponseType)  # or Azu::Endpoint
+    http_method "/route/path"  # get, post, delete, put, patch
+
+    def call : ResponseType
+      # Implementation
+    end
+  end
+end
+```
+
+## Endpoint Types
+
+### 1. Page Rendering Endpoint
+
+For endpoints that render HTML pages:
+
+```crystal
+class Dashboard::Index
+  include Endpoint(Request, IndexPage)
+  get "/dashboard"
+
+  def call : IndexPage
+    IndexPage.new
+  end
+end
+```
+
+### 2. JSON API Endpoint
+
+For endpoints returning JSON:
+
+```crystal
+class JsonResponse
+  include Azu::Response
+
+  def initialize(@status : Int32, @json_data : String)
+  end
+
+  def render
+    @json_data
+  end
+end
+
+class Queues::Stop
+  include Endpoint(Request, JsonResponse)
+  post "/queues/:queue_name/stop"
+
+  @service : QueueService
+
+  def initialize
+    @service = QueueService.new
+  end
+
+  def call : JsonResponse
+    queue_name = URI.decode_www_form(params["queue_name"])
+    result = @service.stop_queue(queue_name)
+    JsonResponse.new(200, result.to_json)
+  end
+end
+```
+
+### 3. Redirect Endpoint
+
+For endpoints that redirect:
+
+```crystal
+class Sessions::Destroy
+  include Azu::Endpoint(Request, Response)
+  delete "/sessions"
+
+  def call : Response
+    JoobQUI.session.delete
+    redirect to: "/sessions/new", status: 302
+  end
+end
+```
+
+### 4. Endpoint with Custom Request Validation
+
+```crystal
+class Sessions::Create
+  include Azu::Endpoint(CreateRequest, Response)
+  post "/sessions"
+
+  def call : Response
+    if SessionsService.new.create(create_request.email, create_request.password)
+      redirect to: create_request.redirect_to, status: 302
+    else
+      redirect to: "/sessions/new", status: 302
+    end
+  end
+end
+```
+
+## Accessing Parameters
+
+- **URL params:** `params["param_name"]` (returns String)
+- **Query params:** `context.request.query_params["key"]?`
+- **Validated request:** Use the auto-generated method (e.g., `create_request`, `show_request`)
+
+The request method name is derived from the request class name:
+- `CreateRequest` -> `create_request`
+- `ShowRequest` -> `show_request`
+- `Account::CreateRequest` -> `create_request`
+
+## URL Parameter Decoding
+
+Always decode URL parameters that may contain special characters:
+
+```crystal
+queue_name = URI.decode_www_form(params["queue_name"])
+```
+
+## Error Handling Pattern
+
+```crystal
+def call : Response
+  begin
+    # operation
+  rescue e : ServiceError
+    redirect to: "/error", status: 302
+  rescue e
+    Log.error { "Unexpected error: #{e.message}" }
+    redirect to: "/error", status: 500
+  end
+end
+```
+
+## Page with Data
+
+When rendering a page with dynamic data:
+
+```crystal
+class Queues::Show
+  include Endpoint(ShowRequest, ShowPage)
+  get "/queues/:name"
+
+  def call : ShowPage
+    queue_name = URI.decode_www_form(params["name"])
+    page = show_request.page
+    size = show_request.size
+
+    ShowPage.new(queue_name, page, size)
+  end
+end
+```
+
+## Multiple Routes Same Resource
+
+Group related endpoints in one file:
+
+```crystal
+# src/endpoints/queues.cr
+module JoobQUI
+  class Queues::Index
+    include Endpoint(Request, IndexPage)
+    get "/queues"
+    def call : IndexPage
+      IndexPage.new
+    end
+  end
+
+  class Queues::Show
+    include Endpoint(ShowRequest, ShowPage)
+    get "/queues/:name"
+    def call : ShowPage
+      ShowPage.new(params["name"])
+    end
+  end
+
+  class Queues::Stop
+    include Endpoint(Request, JsonResponse)
+    post "/queues/:name/stop"
+    def call : JsonResponse
+      # ...
+    end
+  end
+end
+```

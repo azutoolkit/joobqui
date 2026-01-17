@@ -1,0 +1,207 @@
+---
+description: Rules for creating request validation objects
+globs: ["src/requests/**/*.cr"]
+alwaysApply: false
+---
+
+# Request Validation Patterns
+
+## Basic Request Structure
+
+```crystal
+module JoobQUI
+  class Resource::ActionRequest
+    include Azu::Request
+
+    getter field_name : String
+    getter optional_field : String?
+
+    validate field_name, message: "Field is required.", presence: true
+  end
+end
+```
+
+## Validation Types
+
+### Presence Validation
+
+```crystal
+validate email, message: "Email is required.", presence: true
+```
+
+### Multiple Field Validations
+
+```crystal
+class Account::CreateRequest
+  include Azu::Request
+
+  getter email : String
+  getter password : String
+  getter username : String
+
+  validate email, message: "Email is required.", presence: true
+  validate password, message: "Password is required.", presence: true
+  validate username, message: "Username is required.", presence: true
+end
+```
+
+## Request Naming Convention
+
+The request class name determines the accessor method in endpoints:
+
+| Request Class | Accessor Method |
+|---------------|-----------------|
+| `CreateRequest` | `create_request` |
+| `ShowRequest` | `show_request` |
+| `UpdateRequest` | `update_request` |
+| `Account::CreateRequest` | `create_request` |
+| `Sessions::LoginRequest` | `login_request` |
+
+## Optional Fields with Defaults
+
+```crystal
+class Queues::ShowRequest
+  include Azu::Request
+
+  getter page : Int32 = 1
+  getter size : Int32 = 25
+  getter filter : String?
+end
+```
+
+## Adding Helper Methods
+
+```crystal
+class Account::CreateRequest
+  include Azu::Request
+
+  getter email : String
+  getter password : String
+  getter username : String
+
+  validate email, message: "Email is required.", presence: true
+  validate password, message: "Password is required.", presence: true
+  validate username, message: "Username is required.", presence: true
+
+  def to_h
+    {
+      email:    email,
+      password: password,
+      username: username,
+    }
+  end
+
+  def normalized_email
+    email.downcase.strip
+  end
+end
+```
+
+## Request with Redirect
+
+```crystal
+class Sessions::CreateRequest
+  include Azu::Request
+
+  getter email : String
+  getter password : String
+  getter redirect_to : String = "/dashboard"
+
+  validate email, message: "Email is required.", presence: true
+  validate password, message: "Password is required.", presence: true
+end
+```
+
+## File Organization
+
+### Simple Requests
+
+Single-resource requests go directly in `src/requests/`:
+
+```
+src/requests/
+├── job_lookup_request.cr
+├── queue_show_request.cr
+└── pagination_request.cr
+```
+
+### Namespaced Requests
+
+Resource-scoped requests use subdirectories:
+
+```
+src/requests/
+└── account/
+    ├── create_request.cr
+    ├── update_request.cr
+    └── login_request.cr
+```
+
+## Using Requests in Endpoints
+
+```crystal
+class Account::Create
+  include Azu::Endpoint(CreateRequest, Response)
+  post "/accounts"
+
+  def call : Response
+    # Access validated request via create_request
+    account = AccountService.new.create(create_request.to_h)
+    redirect to: "/account", status: 302
+  rescue e : AccountService::Error
+    redirect to: "/accounts/new", status: 302
+  end
+end
+```
+
+## Generic Request Type
+
+For endpoints without custom validation, use the built-in `Request`:
+
+```crystal
+class Dashboard::Index
+  include Endpoint(Request, IndexPage)
+  get "/dashboard"
+
+  def call : IndexPage
+    IndexPage.new
+  end
+end
+```
+
+## Request with Array/Complex Types
+
+```crystal
+class Jobs::BulkActionRequest
+  include Azu::Request
+
+  getter jids : Array(String)
+  getter action : String
+
+  validate action, message: "Action is required.", presence: true
+
+  def valid_action?
+    ["retry", "delete", "requeue"].includes?(action)
+  end
+end
+```
+
+## Accessing Raw Request Data
+
+Within an endpoint, you can access the raw HTTP context:
+
+```crystal
+def call : Response
+  # Access query parameters not in request object
+  sort = context.request.query_params["sort"]?
+
+  # Access headers
+  auth = context.request.headers["Authorization"]?
+
+  # Access body
+  body = context.request.body.try(&.gets_to_end)
+
+  # Use validated request
+  page = show_request.page
+end
+```
