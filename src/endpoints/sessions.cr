@@ -1,10 +1,35 @@
 module JoobQUI
+  # Allowed redirect paths to prevent open redirect attacks
+  ALLOWED_REDIRECT_PATHS = ["/dashboard", "/account", "/queues", "/processing",
+                            "/delayed", "/retries", "/dead", "/scheduler",
+                            "/logs", "/job_lookup"]
+
+  # Validates redirect URL to prevent open redirect attacks
+  # Only allows relative paths starting with / that are in the whitelist
+  private def self.safe_redirect_url(url : String?) : String
+    return "/dashboard" if url.nil? || url.empty?
+    return "/dashboard" unless url.starts_with?("/")
+    return "/dashboard" if url.starts_with?("//")
+    return "/dashboard" if url.includes?("://")
+
+    # Extract path without query string
+    path = url.split("?").first
+
+    # Check if path starts with any allowed path
+    if ALLOWED_REDIRECT_PATHS.any? { |allowed| path.starts_with?(allowed) }
+      url
+    else
+      "/dashboard"
+    end
+  end
+
   class Sessions::New
     include Azu::Endpoint(Request, NewPage)
     get "/sessions/new"
 
     def call : NewPage
-      redirect_to = context.request.query_params["redirect_to"]? || "/dashboard"
+      raw_redirect = context.request.query_params["redirect_to"]?
+      redirect_to = JoobQUI.safe_redirect_url(raw_redirect)
       NewPage.new(redirect_to)
     end
   end
@@ -27,7 +52,8 @@ module JoobQUI
 
     def call : Response
       if SessionsService.new.create(create_request.email, create_request.password)
-        redirect_to = create_request.redirect_to.presence || "/dashboard"
+        # Validate redirect URL to prevent open redirect attacks
+        redirect_to = JoobQUI.safe_redirect_url(create_request.redirect_to.presence)
         redirect to: redirect_to, status: 302
       else
         redirect to: "/sessions/new", status: 302
@@ -38,7 +64,8 @@ module JoobQUI
   class Sessions::Destroy
     include Azu::Endpoint(Request, Response)
 
-    get "/sessions/destroy"
+    # SECURITY: Removed GET route to prevent CSRF attacks via image tags
+    # Logout should only be triggered via DELETE with proper CSRF protection
     delete "/sessions"
 
     def call : Response

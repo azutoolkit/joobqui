@@ -5,6 +5,10 @@ module JoobQUI
     class Error < Exception; end
 
     def create(account_create : Account::CreateRequest) : AccountRecord
+      # Validate password strength before creating account
+      password_errors = AccountRecord.validate_password(account_create.password)
+      raise Error.new(password_errors.join(", ")) unless password_errors.empty?
+
       account = AccountRecord.new(
         email: account_create.email,
         username: account_create.username,
@@ -17,9 +21,14 @@ module JoobQUI
     def update(id : Int64, params : Hash(Symbol, String)) : AccountRecord
       account = find!(id)
 
-      account.active = false
+      # Update only provided fields, preserving existing values
       account.email = params[:email] if params[:email]?
       account.username = params[:username] if params[:username]?
+
+      # Only update active status if explicitly provided
+      if params[:active]?
+        account.active = params[:active] == "true"
+      end
 
       if params[:password]?
         account.password_hash = Crypto::Bcrypt::Password.create(params[:password]).to_s

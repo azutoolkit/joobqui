@@ -6,6 +6,10 @@ module JoobQUI
     include CQL::Model(Int64)
     db_context schema: JOOBQ_DB, table: :accounts
 
+    # Password requirements
+    MIN_PASSWORD_LENGTH = 8
+    MAX_EMAIL_LENGTH    = 254
+
     # Properties
     property id : Int64?
     property email : String
@@ -19,12 +23,48 @@ module JoobQUI
       @password_hash = Crypto::Bcrypt::Password.create(password).to_s
     end
 
+    # Validates password strength before creating account
+    # Call this before initializing AccountRecord
+    def self.validate_password(password : String) : Array(String)
+      errors = [] of String
+
+      if password.nil? || password.empty?
+        errors << "Password is required"
+        return errors
+      end
+
+      if password.size < MIN_PASSWORD_LENGTH
+        errors << "Password must be at least #{MIN_PASSWORD_LENGTH} characters"
+      end
+
+      unless password.match?(/[A-Z]/)
+        errors << "Password must contain at least one uppercase letter"
+      end
+
+      unless password.match?(/[a-z]/)
+        errors << "Password must contain at least one lowercase letter"
+      end
+
+      unless password.match?(/\d/)
+        errors << "Password must contain at least one number"
+      end
+
+      unless password.match?(/[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/)
+        errors << "Password must contain at least one special character"
+      end
+
+      errors
+    end
+
     # Validations
     def validate
       errors = [] of String
       errors << "Email is required" if email.blank?
+      errors << "Email is too long (maximum #{MAX_EMAIL_LENGTH} characters)" if email.size > MAX_EMAIL_LENGTH
       errors << "Invalid email format" unless valid_email?(email)
       errors << "Username is required" if username.blank?
+      errors << "Username must be 3-30 characters" unless username.size.in?(3..30)
+      errors << "Username can only contain letters, numbers, and underscores" unless valid_username?(username)
       errors
     end
 
@@ -34,11 +74,18 @@ module JoobQUI
     end
 
     private def valid_email?(email : String) : Bool
-      if email =~ /\A[\w+\-.]+@[a-z\d\-]+(\.[a-z\d\-]+)*\.[a-z]+\z/i
+      return false if email.size > MAX_EMAIL_LENGTH
+
+      # RFC 5322 simplified pattern
+      if email =~ /\A[a-zA-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\z/
         true
       else
         false
       end
+    end
+
+    private def valid_username?(username : String) : Bool
+      username.match?(/\A[a-zA-Z0-9_]+\z/)
     end
   end
 end

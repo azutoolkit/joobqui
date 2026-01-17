@@ -3,19 +3,20 @@ module JoobQUI
   # Provides centralized Redis connection pool configuration and monitoring
   class RedisConnectionService
     # Optimized Redis connection pool settings
-    OPTIMAL_POOL_SIZE = ENV.fetch("REDIS_POOL_SIZE", "500").to_i
-    OPTIMAL_POOL_TIMEOUT = ENV.fetch("REDIS_POOL_TIMEOUT", "2.0").to_f64
+    OPTIMAL_POOL_SIZE       = ENV.fetch("REDIS_POOL_SIZE", "500").to_i
+    OPTIMAL_POOL_TIMEOUT    = ENV.fetch("REDIS_POOL_TIMEOUT", "2.0").to_f64
     OPTIMAL_CHECKOUT_TIMEOUT = ENV.fetch("REDIS_CHECKOUT_TIMEOUT", "1.0").to_f64
-    OPTIMAL_MAX_RETRIES = ENV.fetch("REDIS_MAX_RETRIES", "3").to_i
+    OPTIMAL_MAX_RETRIES     = ENV.fetch("REDIS_MAX_RETRIES", "3").to_i
 
-    # Connection monitoring
-    @@connection_stats = {
-      "total_requests" => 0_i64,
-      "failed_requests" => 0_i64,
-      "pool_exhaustions" => 0_i64,
-      "avg_response_time" => 0.0_f64,
-      "last_error" => nil.as(String?)
-    } of String => Int64 | Float64 | String | Nil
+    # Thread-safe counters using Atomic operations
+    @@total_requests   = Atomic(Int64).new(0_i64)
+    @@failed_requests  = Atomic(Int64).new(0_i64)
+    @@pool_exhaustions = Atomic(Int64).new(0_i64)
+
+    # Mutex-protected state for non-atomic operations
+    @@stats_mutex = Mutex.new
+    @@avg_response_time : Float64 = 0.0
+    @@last_error : String? = nil
 
     # Get optimized Redis store configuration
     def self.optimized_redis_store : JoobQ::RedisStore
@@ -32,7 +33,7 @@ module JoobQUI
     # Execute Redis operation with connection pool optimization
     def self.with_optimized_connection(operation_name : String, &block)
       start_time = Time.monotonic
-      @@connection_stats["total_requests"] = (@@connection_stats["total_requests"].as(Int64) + 1)
+      @@total_requests.add(1)  # Atomic increment
 
       begin
         # Use connection with timeout and retry logic
@@ -44,23 +45,23 @@ module JoobQUI
 
         result
       rescue ex : Redis::PoolTimeoutError
-        @@connection_stats["pool_exhaustions"] = (@@connection_stats["pool_exhaustions"].as(Int64) + 1)
-        @@connection_stats["failed_requests"] = (@@connection_stats["failed_requests"].as(Int64) + 1)
-        @@connection_stats["last_error"] = ex.message
+        @@pool_exhaustions.add(1)  # Atomic increment
+        @@failed_requests.add(1)   # Atomic increment
+        set_last_error(ex.message)
 
         Log.error &.emit("Redis connection pool exhausted",
           operation: operation_name,
           pool_size: OPTIMAL_POOL_SIZE,
           pool_timeout: OPTIMAL_POOL_TIMEOUT,
-          total_requests: @@connection_stats["total_requests"],
-          pool_exhaustions: @@connection_stats["pool_exhaustions"]
+          total_requests: @@total_requests.get,
+          pool_exhaustions: @@pool_exhaustions.get
         )
 
         # Return fallback response instead of crashing
         handle_pool_exhaustion_fallback(operation_name, ex)
       rescue ex
-        @@connection_stats["failed_requests"] = (@@connection_stats["failed_requests"].as(Int64) + 1)
-        @@connection_stats["last_error"] = ex.message
+        @@failed_requests.add(1)  # Atomic increment
+        set_last_error(ex.message)
 
         Log.error &.emit("Redis operation failed",
           operation: operation_name,
@@ -71,19 +72,23 @@ module JoobQUI
       end
     end
 
-    # Get connection pool statistics
+    # Get connection pool statistics (thread-safe)
     def self.connection_stats : Hash(String, JSON::Any)
+      avg_time, last_err = @@stats_mutex.synchronize do
+        {@@avg_response_time, @@last_error}
+      end
+
       {
-        "pool_size" => JSON::Any.new(OPTIMAL_POOL_SIZE),
-        "pool_timeout" => JSON::Any.new(OPTIMAL_POOL_TIMEOUT),
-        "checkout_timeout" => JSON::Any.new(OPTIMAL_CHECKOUT_TIMEOUT),
-        "max_retries" => JSON::Any.new(OPTIMAL_MAX_RETRIES),
-        "total_requests" => JSON::Any.new(@@connection_stats["total_requests"].as(Int64)),
-        "failed_requests" => JSON::Any.new(@@connection_stats["failed_requests"].as(Int64)),
-        "pool_exhaustions" => JSON::Any.new(@@connection_stats["pool_exhaustions"].as(Int64)),
-        "success_rate" => JSON::Any.new(calculate_success_rate),
-        "avg_response_time_ms" => JSON::Any.new(@@connection_stats["avg_response_time"].as(Float64)),
-        "last_error" => JSON::Any.new(@@connection_stats["last_error"])
+        "pool_size"           => JSON::Any.new(OPTIMAL_POOL_SIZE),
+        "pool_timeout"        => JSON::Any.new(OPTIMAL_POOL_TIMEOUT),
+        "checkout_timeout"    => JSON::Any.new(OPTIMAL_CHECKOUT_TIMEOUT),
+        "max_retries"         => JSON::Any.new(OPTIMAL_MAX_RETRIES),
+        "total_requests"      => JSON::Any.new(@@total_requests.get),
+        "failed_requests"     => JSON::Any.new(@@failed_requests.get),
+        "pool_exhaustions"    => JSON::Any.new(@@pool_exhaustions.get),
+        "success_rate"        => JSON::Any.new(calculate_success_rate),
+        "avg_response_time_ms" => JSON::Any.new(avg_time),
+        "last_error"          => JSON::Any.new(last_err),
       }
     end
 
@@ -158,17 +163,26 @@ module JoobQUI
       end
     end
 
+    # Thread-safe update of average response time
     private def self.update_avg_response_time(new_time : Float64)
-      current_avg = @@connection_stats["avg_response_time"].as(Float64)
-
-      # Exponential moving average
-      alpha = 0.1
-      @@connection_stats["avg_response_time"] = (alpha * new_time) + ((1 - alpha) * current_avg)
+      @@stats_mutex.synchronize do
+        # Exponential moving average
+        alpha = 0.1
+        @@avg_response_time = (alpha * new_time) + ((1 - alpha) * @@avg_response_time)
+      end
     end
 
+    # Thread-safe setter for last error
+    private def self.set_last_error(message : String?)
+      @@stats_mutex.synchronize do
+        @@last_error = message
+      end
+    end
+
+    # Calculate success rate using atomic counters
     private def self.calculate_success_rate : Float64
-      total = @@connection_stats["total_requests"].as(Int64)
-      failed = @@connection_stats["failed_requests"].as(Int64)
+      total = @@total_requests.get
+      failed = @@failed_requests.get
 
       return 100.0 if total == 0
       return 0.0 if total == failed
