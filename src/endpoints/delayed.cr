@@ -33,7 +33,13 @@ module JoobQUI
     end
 
     def call : JsonResponse
-      jid = URI.decode_www_form(params["jid"])
+      raw_jid = URI.decode_www_form(params["jid"])
+      jid = Validation.validate_jid(raw_jid)
+
+      if jid.nil?
+        return JsonResponse.new(400, {success: false, error: "Invalid job ID format"}.to_json)
+      end
+
       result = @service.retry_job(jid, from_state: "delayed")
 
       if result["success"]
@@ -63,7 +69,13 @@ module JoobQUI
     end
 
     def call : JsonResponse
-      jid = URI.decode_www_form(params["jid"])
+      raw_jid = URI.decode_www_form(params["jid"])
+      jid = Validation.validate_jid(raw_jid)
+
+      if jid.nil?
+        return JsonResponse.new(400, {success: false, error: "Invalid job ID format"}.to_json)
+      end
+
       result = @service.delete_job(jid, from_state: "delayed")
 
       if result["success"]

@@ -131,7 +131,13 @@ module JoobQUI
 
     def call : JsonResponse
       queue_name = URI.decode_www_form(params["queue_name"])
-      jid = URI.decode_www_form(params["jid"])
+      raw_jid = URI.decode_www_form(params["jid"])
+      jid = Validation.validate_jid(raw_jid)
+
+      if jid.nil?
+        return JsonResponse.new(400, {success: false, error: "Invalid job ID format"}.to_json)
+      end
+
       result = @service.retry_job(queue_name, jid)
 
       if result["success"]
@@ -143,7 +149,7 @@ module JoobQUI
       else
         json_data = {
           success: false,
-          message: result["error"],
+          error:   result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end
@@ -162,7 +168,13 @@ module JoobQUI
 
     def call : JsonResponse
       queue_name = URI.decode_www_form(params["queue_name"])
-      jid = URI.decode_www_form(params["jid"])
+      raw_jid = URI.decode_www_form(params["jid"])
+      jid = Validation.validate_jid(raw_jid)
+
+      if jid.nil?
+        return JsonResponse.new(400, {success: false, error: "Invalid job ID format"}.to_json)
+      end
+
       result = @service.delete_job(queue_name, jid)
 
       if result["success"]
@@ -174,7 +186,7 @@ module JoobQUI
       else
         json_data = {
           success: false,
-          message: result["error"],
+          error:   result["error"],
         }.to_json
         JsonResponse.new(400, json_data)
       end

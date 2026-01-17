@@ -11,12 +11,17 @@ module JoobQUI
   end
 
   class Account::Show
-    include Azu::Endpoint(Request, ShowPage)
+    include Azu::Endpoint(Request, Response)
     get "/accounts/:id"
 
-    def call : ShowPage
-      account_id = params["id"].to_i64
-      ShowPage.new(account_id)
+    def call : Response
+      account_id = params["id"].to_i64?
+
+      if account_id.nil? || account_id <= 0
+        redirect to: "/dashboard", status: 302
+      else
+        ShowPage.new(account_id)
+      end
     end
   end
 

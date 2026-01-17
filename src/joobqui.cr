@@ -43,6 +43,7 @@ module JoobQUI
   crinja.filters["account_email"] = account_email
 end
 
+require "./handlers/**"
 require "./utils/**"
 require "./requests/**"
 require "./models/**"

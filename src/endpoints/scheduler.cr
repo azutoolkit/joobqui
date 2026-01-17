@@ -25,7 +25,7 @@ module JoobQUI
     get "/schedules/:name"
 
     def call : ShowPage
-      name = params["name"]
+      name = URI.decode_www_form(params["name"])
       ShowPage.new(name)
     end
   end

@@ -71,16 +71,25 @@ module JoobQUI
     end
 
     # Common method to batch search in Redis list
+    # Optimized: O(n) instead of O(n*m) by pre-indexing JIDs in a Set
     protected def search_list_batch(list_key : String, jids : Array(String)) : Hash(String, String?)
       results = {} of String => String?
       jids.each { |jid| results[jid] = nil }
 
+      # Pre-index JIDs for O(1) lookup
+      jid_set = jids.to_set
+      found_count = 0
+      target_count = jids.size
+
       jobs = @redis_store.redis.lrange(list_key, 0, -1)
       jobs.each do |job_data|
-        jids.each do |jid|
-          if contains_jid?(job_data.to_s, jid) && results[jid].nil?
-            results[jid] = job_data.to_s
-          end
+        break if found_count >= target_count  # Early exit when all found
+
+        job_str = job_data.to_s
+        extracted_jid = extract_jid(job_str)
+        if extracted_jid && jid_set.includes?(extracted_jid) && results[extracted_jid].nil?
+          results[extracted_jid] = job_str
+          found_count += 1
         end
       end
 
@@ -90,16 +99,25 @@ module JoobQUI
     end
 
     # Common method to batch search in Redis sorted set
+    # Optimized: O(n) instead of O(n*m) by pre-indexing JIDs in a Set
     protected def search_sorted_set_batch(set_key : String, jids : Array(String)) : Hash(String, String?)
       results = {} of String => String?
       jids.each { |jid| results[jid] = nil }
 
+      # Pre-index JIDs for O(1) lookup
+      jid_set = jids.to_set
+      found_count = 0
+      target_count = jids.size
+
       jobs = @redis_store.redis.zrange(set_key, 0, -1)
       jobs.each do |job_data|
-        jids.each do |jid|
-          if contains_jid?(job_data.to_s, jid) && results[jid].nil?
-            results[jid] = job_data.to_s
-          end
+        break if found_count >= target_count  # Early exit when all found
+
+        job_str = job_data.to_s
+        extracted_jid = extract_jid(job_str)
+        if extracted_jid && jid_set.includes?(extracted_jid) && results[extracted_jid].nil?
+          results[extracted_jid] = job_str
+          found_count += 1
         end
       end
 
@@ -116,16 +134,24 @@ module JoobQUI
       processing_jobs.find { |job_data| contains_jid?(job_data, jid) }
     end
 
+    # Optimized: O(n) instead of O(n*m) by pre-indexing JIDs in a Set
     def find_jobs_batch(jids : Array(String)) : Hash(String, String?)
       results = {} of String => String?
       jids.each { |jid| results[jid] = nil }
 
+      # Pre-index JIDs for O(1) lookup
+      jid_set = jids.to_set
+      found_count = 0
+      target_count = jids.size
+
       processing_jobs = @redis_store.processing_list
       processing_jobs.each do |job_data|
-        jids.each do |jid|
-          if contains_jid?(job_data, jid) && results[jid].nil?
-            results[jid] = job_data
-          end
+        break if found_count >= target_count  # Early exit when all found
+
+        extracted_jid = extract_jid(job_data)
+        if extracted_jid && jid_set.includes?(extracted_jid) && results[extracted_jid].nil?
+          results[extracted_jid] = job_data
+          found_count += 1
         end
       end
 

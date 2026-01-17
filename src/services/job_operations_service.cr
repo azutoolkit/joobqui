@@ -3,6 +3,9 @@ module JoobQUI
   # Consolidates ProcessingService, DelayedService, RetriesService, and DeadJobService
   # Uses Strategy Pattern via JobRepository and dependency injection
   class JobOperationsService < BaseService
+    # Maximum number of jobs that can be processed in a single batch operation
+    MAX_BATCH_SIZE = 1000
+
     def initialize(
       @repository : JobRepository = JobRepository.new,
       @cache_service : CacheService = CacheService.new,
@@ -155,6 +158,14 @@ module JoobQUI
 
     # Batch retry multiple jobs
     def retry_jobs_batch(jids : Array(String)) : Hash(String, JSON::Any)
+      # Enforce batch size limit to prevent resource exhaustion
+      if jids.size > MAX_BATCH_SIZE
+        return {
+          "error"   => JSON::Any.new("Batch size exceeds maximum of #{MAX_BATCH_SIZE} jobs"),
+          "success" => JSON::Any.new(false),
+        }
+      end
+
       results = [] of Hash(String, String | Bool)
 
       jids.each do |jid|
@@ -172,6 +183,14 @@ module JoobQUI
 
     # Batch delete multiple jobs
     def delete_jobs_batch(jids : Array(String)) : Hash(String, JSON::Any)
+      # Enforce batch size limit to prevent resource exhaustion
+      if jids.size > MAX_BATCH_SIZE
+        return {
+          "error"   => JSON::Any.new("Batch size exceeds maximum of #{MAX_BATCH_SIZE} jobs"),
+          "success" => JSON::Any.new(false),
+        }
+      end
+
       results = [] of Hash(String, String | Bool)
 
       jids.each do |jid|
