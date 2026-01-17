@@ -25,12 +25,9 @@ module JoobQUI
       find_job(jid) != nil
     end
 
-    # Common method to extract JID from job data
+    # Common method to extract JID from job data (delegates to shared Validation module)
     protected def extract_jid(job_data : String) : String?
-      parsed = JSON.parse(job_data)
-      parsed["jid"]?.try(&.as_s)
-    rescue JSON::Error
-      nil
+      Validation.extract_jid_from_json(job_data)
     end
 
     # Common method to check if job data contains JID

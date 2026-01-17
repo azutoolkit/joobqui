@@ -25,16 +25,14 @@ module JoobQUI
       nil
     end
 
-    # Extract JID from job data safely
+    # Extract JID from job data safely (delegates to shared Validation module)
     protected def extract_jid(job_data : String) : String?
-      parsed = safe_json_parse(job_data)
-      parsed.try { |p| p["jid"]?.try(&.as_s) }
+      Validation.extract_jid_from_json(job_data)
     end
 
-    # Extract queue name from job data safely
+    # Extract queue name from job data safely (delegates to shared Validation module)
     protected def extract_queue_name(job_data : String) : String?
-      parsed = safe_json_parse(job_data)
-      parsed.try { |p| p["queue"]?.try(&.as_s) }
+      Validation.extract_queue_from_json(job_data)
     end
 
     # Find queue instance by name

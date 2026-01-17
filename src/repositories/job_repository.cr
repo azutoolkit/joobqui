@@ -137,20 +137,14 @@ module JoobQUI
       end
     end
 
-    # Extract JID from job data
+    # Extract JID from job data (delegates to shared Validation module)
     def extract_jid(job_data : String) : String?
-      parsed = JSON.parse(job_data)
-      parsed["jid"]?.try(&.as_s)
-    rescue JSON::Error
-      nil
+      Validation.extract_jid_from_json(job_data)
     end
 
-    # Extract queue name from job data
+    # Extract queue name from job data (delegates to shared Validation module)
     def extract_queue_name(job_data : String) : String?
-      parsed = JSON.parse(job_data)
-      parsed["queue"]?.try(&.as_s)
-    rescue JSON::Error
-      nil
+      Validation.extract_queue_from_json(job_data)
     end
 
     private def init_handlers : Array(JobStateHandler)

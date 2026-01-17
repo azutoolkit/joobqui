@@ -1,16 +1,4 @@
 module JoobQUI
-  # Custom response class for JSON API responses
-  class JsonResponse
-    include Azu::Response
-
-    def initialize(@status : Int32, @json_data : String)
-    end
-
-    def render
-      @json_data
-    end
-  end
-
   class Processing::Index
     include Endpoint(Request, IndexPage)
     get "/processing"

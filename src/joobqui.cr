@@ -8,6 +8,9 @@ module JoobQUI
   VERSION                 = "0.1.0"
   SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts\/new|\/accounts\/[0-9]+|\/account|\/assets.*|\/password.*|\/joobq\/health\/check.*|\/error.*)$}
 
+  # Configurable timezone via environment variable (default: UTC)
+  DISPLAY_TIMEZONE = Time::Location.load(ENV["JOOBQUI_TIMEZONE"]? || "UTC")
+
   def self.session
     ::Session.session
   end
@@ -22,7 +25,7 @@ module JoobQUI
   unix_to_iso8601 = Crinja.filter({time: nil}) do |time|
     # Safe type coercion with fallback to current time
     time_unix = arguments["time"].raw.as?(Int64) || Time.utc.to_unix_ms
-    Time.unix_ms(time_unix).in(Time::Location.load("America/New_York")).to_s
+    Time.unix_ms(time_unix).in(DISPLAY_TIMEZONE).to_s
   end
 
   account_gravatar = Crinja.filter({size: 64}) do |time|
@@ -50,6 +53,7 @@ end
 require "./handlers/**"
 require "./utils/**"
 require "./requests/**"
+require "./responses/**"
 require "./models/**"
 require "./repositories/**"
 require "./services/**"

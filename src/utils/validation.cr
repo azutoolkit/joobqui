@@ -49,6 +49,24 @@ module JoobQUI
       id
     end
 
+    # Extracts JID from JSON job data string
+    # Returns nil if JSON is invalid or JID is missing
+    def self.extract_jid_from_json(job_data : String) : String?
+      parsed = JSON.parse(job_data)
+      parsed["jid"]?.try(&.as_s)
+    rescue JSON::Error
+      nil
+    end
+
+    # Extracts queue name from JSON job data string
+    # Returns nil if JSON is invalid or queue is missing
+    def self.extract_queue_from_json(job_data : String) : String?
+      parsed = JSON.parse(job_data)
+      parsed["queue"]?.try(&.as_s)
+    rescue JSON::Error
+      nil
+    end
+
     class InvalidJIDError < Exception; end
   end
 end
