@@ -20,17 +20,21 @@ module JoobQUI
 
   crinja = config.templates.crinja
   unix_to_iso8601 = Crinja.filter({time: nil}) do |time|
-    time_unix = arguments["time"].raw.as(Int64)
+    # Safe type coercion with fallback to current time
+    time_unix = arguments["time"].raw.as?(Int64) || Time.utc.to_unix_ms
     Time.unix_ms(time_unix).in(Time::Location.load("America/New_York")).to_s
   end
 
   account_gravatar = Crinja.filter({size: 64}) do |time|
-    size = arguments["size"].raw.as(Int32)
+    # Safe type coercion with fallback to default size
+    size = arguments["size"].raw.as?(Int32) || 64
     ::Session.session.current_session.gravatar_url(size)
   end
 
   account_username = Crinja.filter({default: "Guest"}) do |time|
-    ::Session.session.current_session.username || arguments["default"].raw.as(String)
+    # Safe type coercion with fallback to "Guest"
+    default_name = arguments["default"].raw.as?(String) || "Guest"
+    ::Session.session.current_session.username || default_name
   end
 
   account_email = Crinja.filter() do |time|
