@@ -43,11 +43,11 @@ module JoobQUI
     # Read logs with pagination (newest first, reverse chronological order)
     def read_logs(page : Int32 = 1, search_query : String? = nil)
       return {
-        "logs" => JSON::Any.new([] of JSON::Any),
-        "total_pages" => JSON::Any.new(0),
+        "logs"         => JSON::Any.new([] of JSON::Any),
+        "total_pages"  => JSON::Any.new(0),
         "current_page" => JSON::Any.new(page),
-        "total_lines" => JSON::Any.new(0),
-        "has_more" => JSON::Any.new(false)
+        "total_lines"  => JSON::Any.new(0),
+        "has_more"     => JSON::Any.new(false),
       } unless File.exists?(LOG_FILE_PATH)
 
       lines = File.read_lines(LOG_FILE_PATH)
@@ -96,9 +96,9 @@ module JoobQUI
     # Get log file statistics
     def log_stats
       return {
-        "size" => JSON::Any.new(0),
-        "lines" => JSON::Any.new(0),
-        "last_modified" => JSON::Any.new(nil)
+        "size"          => JSON::Any.new(0),
+        "lines"         => JSON::Any.new(0),
+        "last_modified" => JSON::Any.new(nil),
       } unless File.exists?(LOG_FILE_PATH)
 
       stat = File.info(LOG_FILE_PATH)

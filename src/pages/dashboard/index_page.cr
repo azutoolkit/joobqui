@@ -6,10 +6,92 @@ module JoobQUI
 
     @metrics_service : JoobQPro::MetricsService = JoobQPro::MetricsService.new
     @job_repository : JobRepository = JobRepository.new
+    @percentile_tracker : JoobQPro::Percentiles::PercentileTracker = JoobQPro::Percentiles::PercentileTracker.instance
+    @alert_manager : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance
 
     # Execute Redis operation with connection pool optimization
     private def with_redis_connection(operation_name : String, &block)
       RedisConnectionService.with_optimized_connection(operation_name, &block)
+    end
+
+    # Get current user's subscription status
+    private def get_subscription_info
+      session = JoobQUI.session.current_session
+      return default_subscription_info unless session.authenticated?
+
+      user_id = session.user_id
+      return default_subscription_info unless user_id
+
+      subscription = SubscriptionRecord.find_by_account(user_id)
+      return default_subscription_info unless subscription
+
+      result = {} of String => String | Bool | Int32
+      result["has_subscription"] = true
+      result["plan"] = subscription.plan
+      result["status"] = subscription.status
+      result["is_pro"] = subscription.pro?
+      result["is_beta"] = subscription.beta?
+      result["days_remaining"] = subscription.period_days_remaining || 0
+      result
+    rescue
+      default_subscription_info
+    end
+
+    private def default_subscription_info
+      result = {} of String => String | Bool | Int32
+      result["has_subscription"] = false
+      result["plan"] = "free"
+      result["is_pro"] = false
+      result["is_beta"] = false
+      result["days_remaining"] = 0
+      result
+    end
+
+    # Get per-queue percentile analytics
+    private def get_queue_percentiles : Array(Hash(String, String | Float64))
+      queue_data = @percentile_tracker.all_queue_percentiles
+      results = [] of Hash(String, String | Float64)
+
+      queue_data.each do |queue_name, percentiles|
+        wait_time = percentiles.wait_time
+        exec_time = percentiles.execution_time
+        next unless wait_time && exec_time
+
+        entry = {} of String => String | Float64
+        entry["name"] = queue_name
+        entry["wait_p50"] = wait_time.p50
+        entry["wait_p95"] = wait_time.p95
+        entry["wait_p99"] = wait_time.p99
+        entry["exec_p50"] = exec_time.p50
+        entry["exec_p95"] = exec_time.p95
+        entry["exec_p99"] = exec_time.p99
+        entry["wait_p99_fmt"] = JoobQUI::NumberFormatter.format_duration(wait_time.p99)
+        entry["exec_p99_fmt"] = JoobQUI::NumberFormatter.format_duration(exec_time.p99)
+        entry["sample_count"] = wait_time.count.to_s
+        results << entry
+      end
+
+      results.sort_by! { |entry| -(entry["exec_p99"].as(Float64)) }
+      results
+    rescue
+      [] of Hash(String, String | Float64)
+    end
+
+    # Get historical percentile snapshots for trend display
+    private def get_historical_percentiles(count : Int32 = 12) : Array(Hash(String, String | Float64 | Int64))
+      snapshots = @percentile_tracker.historical_snapshots(count)
+      snapshots.map do |snapshot|
+        {
+          "timestamp"     => snapshot.timestamp.to_unix,
+          "timestamp_fmt" => snapshot.timestamp.to_s("%H:%M"),
+          "wait_p99"      => snapshot.global_wait_time.p99,
+          "exec_p99"      => snapshot.global_execution_time.p99,
+          "wait_p99_fmt"  => JoobQUI::NumberFormatter.format_duration(snapshot.global_wait_time.p99),
+          "exec_p99_fmt"  => JoobQUI::NumberFormatter.format_duration(snapshot.global_execution_time.p99),
+        }
+      end
+    rescue
+      [] of Hash(String, String | Float64 | Int64)
     end
 
     def render
@@ -34,12 +116,30 @@ module JoobQUI
       formatted_stats["processing_count_formatted"] = JoobQUI::NumberFormatter.format_display(job_counts["processing"].as(Int32).to_i64)
       formatted_stats["failed_count_formatted"] = JoobQUI::NumberFormatter.format_display(job_counts["failed"].as(Int32).to_i64)
 
+      # Get global percentiles
+      global_percentiles = @percentile_tracker.global_percentiles
+
+      # Get alert summary and active alerts (convert to hashes for Crinja)
+      alert_summary = format_alert_summary(@alert_manager.summary)
+      active_alerts = @alert_manager.active_alerts.map { |alert| format_alert(alert) }
+
       view data: {
         stats: {
           "stats"           => formatted_stats,
           "redis_info"      => global_metrics["redis_info"],
           "overtime_series" => global_metrics["overtime_series"],
         },
+        percentiles: {
+          "wait_time"      => format_percentiles(global_percentiles.wait_time),
+          "execution_time" => format_percentiles(global_percentiles.execution_time),
+        },
+        alerts: {
+          "summary" => alert_summary,
+          "active"  => active_alerts,
+        },
+        subscription:           get_subscription_info,
+        queue_percentiles:      get_queue_percentiles,
+        historical_percentiles: get_historical_percentiles,
       }
     end
 
@@ -75,6 +175,42 @@ module JoobQUI
       formatted["average_jobs_in_flight_formatted"] = JoobQUI::NumberFormatter.format_display(stats["average_jobs_in_flight"].as(Float64))
 
       formatted
+    end
+
+    private def format_percentiles(stats : JoobQPro::Percentiles::PercentileStats) : Hash(String, String)
+      {
+        "p50"   => JoobQUI::NumberFormatter.format_duration(stats.p50),
+        "p95"   => JoobQUI::NumberFormatter.format_duration(stats.p95),
+        "p99"   => JoobQUI::NumberFormatter.format_duration(stats.p99),
+        "mean"  => JoobQUI::NumberFormatter.format_duration(stats.mean),
+        "count" => stats.count.to_s,
+      }
+    end
+
+    private def format_alert_summary(summary : JoobQPro::Alerting::AlertSummary) : Hash(String, Int32)
+      {
+        "total_rules"     => summary.total_rules,
+        "enabled_rules"   => summary.enabled_rules,
+        "active_alerts"   => summary.active_alerts,
+        "pending_alerts"  => summary.pending_alerts,
+        "critical_alerts" => summary.critical_alerts,
+        "error_alerts"    => summary.error_alerts,
+        "warning_alerts"  => summary.warning_alerts,
+        "info_alerts"     => summary.info_alerts,
+      }
+    end
+
+    private def format_alert(alert : JoobQPro::Alerting::Alert) : Hash(String, String | Float64)
+      {
+        "id"            => alert.id,
+        "rule_name"     => alert.rule_name,
+        "severity"      => alert.severity.to_s.downcase,
+        "metric"        => alert.metric,
+        "current_value" => alert.current_value,
+        "threshold"     => alert.threshold,
+        "message"       => alert.message,
+        "triggered_at"  => alert.triggered_at.to_s,
+      }
     end
   end
 end

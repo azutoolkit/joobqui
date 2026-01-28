@@ -3,6 +3,22 @@
 {% block body %}
 <!-- Layout wrapper -->
 <div class="row g-6">
+  <!-- Active Alerts Banner -->
+  {% if alerts.summary.active_alerts > 0 %}
+  <div class="col-12">
+    <div class="alert alert-warning d-flex align-items-center mb-0" role="alert">
+      <i class="ti ti-alert-triangle ti-lg me-2"></i>
+      <div>
+        <strong>{{alerts.summary.active_alerts}} Active Alert(s):</strong>
+        {% if alerts.summary.critical_alerts > 0 %}<span class="badge bg-danger ms-1">{{alerts.summary.critical_alerts}} critical</span>{% endif %}
+        {% if alerts.summary.error_alerts > 0 %}<span class="badge bg-warning ms-1">{{alerts.summary.error_alerts}} errors</span>{% endif %}
+        {% if alerts.summary.warning_alerts > 0 %}<span class="badge bg-info ms-1">{{alerts.summary.warning_alerts}} warnings</span>{% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  <!-- / Active Alerts Banner -->
+
   <!-- Cards with few info -->
   <div class="col-lg-2 col-sm-4">
     <div class="card h-100">
@@ -97,7 +113,7 @@
   <!--/ Cards with few info -->
 
   <!-- Performance overview -->
-  <div class="col-xxl-3">
+  <div class="col-xxl-2">
     <div class="card h-100">
       <div class="card-header d-flex align-items-center justify-content-between">
         <div class="card-title mb-0">
@@ -238,8 +254,9 @@
     </div>
   </div>
   <!--/ Performance overview -->
+
   <!-- Processing statistics-->
-  <div class="col-xxl-7 col-lg-12">
+  <div class="col-xxl-8 col-lg-12">
     <div class="card h-100">
       <div class="card-header d-flex align-items-center justify-content-between">
         <div class="card-title mb-0">
@@ -307,8 +324,161 @@
         </div>
       </div>
       <!--/ CPU Usage -->
+
+      <!-- Latency Percentiles -->
+      <div class="col-xl-12 col-md-6 col-12">
+        <div class="card h-100">
+          <div class="card-header">
+            <h5 class="card-title mb-0">Latency Percentiles</h5>
+            <small class="text-muted">Wait / Execution</small>
+          </div>
+          <div class="card-body">
+            <table class="table card-table table-sm">
+              <tbody class="table-border-bottom-0">
+                <tr>
+                  <td class="ps-0">
+                    <span class="badge bg-label-success">p50</span>
+                  </td>
+                  <td class="text-end">{{percentiles.wait_time.p50}}</td>
+                  <td class="text-end">{{percentiles.execution_time.p50}}</td>
+                </tr>
+                <tr>
+                  <td class="ps-0">
+                    <span class="badge bg-label-warning">p95</span>
+                  </td>
+                  <td class="text-end">{{percentiles.wait_time.p95}}</td>
+                  <td class="text-end">{{percentiles.execution_time.p95}}</td>
+                </tr>
+                <tr>
+                  <td class="ps-0">
+                    <span class="badge bg-label-danger">p99</span>
+                  </td>
+                  <td class="text-end">{{percentiles.wait_time.p99}}</td>
+                  <td class="text-end">{{percentiles.execution_time.p99}}</td>
+                </tr>
+                <tr>
+                  <td class="ps-0">
+                    <span class="badge bg-label-secondary">mean</span>
+                  </td>
+                  <td class="text-end">{{percentiles.wait_time.mean}}</td>
+                  <td class="text-end">{{percentiles.execution_time.mean}}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <!--/ Latency Percentiles -->
     </div>
   </div>
+
+  <!-- Queue Health (Pro Feature) -->
+  {% if queue_percentiles | length > 0 %}
+  <div class="col-xxl-6 col-12">
+    <div class="card h-100">
+      <div class="card-header d-flex align-items-center justify-content-between">
+        <div class="card-title mb-0">
+          <h5 class="mb-0">Queue Health</h5>
+          <small class="text-muted">Per-queue latency percentiles (sorted by p99)</small>
+        </div>
+        <span class="badge bg-primary">Pro</span>
+      </div>
+      <div class="card-body">
+        <div class="table-responsive">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Queue</th>
+                <th class="text-end">Wait p99</th>
+                <th class="text-end">Exec p99</th>
+                <th class="text-end">Samples</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for queue in queue_percentiles[:5] %}
+              <tr>
+                <td>
+                  <a href="/queues/{{queue.name | urlencode}}">{{queue.name}}</a>
+                </td>
+                <td class="text-end">
+                  <span class="{% if queue.wait_p99 > 5000 %}text-danger{% elif queue.wait_p99 > 1000 %}text-warning{% else %}text-success{% endif %}">
+                    {{queue.wait_p99_fmt}}
+                  </span>
+                </td>
+                <td class="text-end">
+                  <span class="{% if queue.exec_p99 > 10000 %}text-danger{% elif queue.exec_p99 > 5000 %}text-warning{% else %}text-success{% endif %}">
+                    {{queue.exec_p99_fmt}}
+                  </span>
+                </td>
+                <td class="text-end text-muted">{{queue.sample_count}}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if queue_percentiles | length > 5 %}
+        <div class="text-center mt-2">
+          <a href="/queues" class="btn btn-sm btn-outline-primary">View all {{queue_percentiles | length}} queues</a>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  <!--/ Queue Health -->
+
+  <!-- Historical Percentile Trend (Pro Feature) -->
+  {% if historical_percentiles | length > 0 %}
+  <div class="col-xxl-6 col-12">
+    <div class="card h-100">
+      <div class="card-header d-flex align-items-center justify-content-between">
+        <div class="card-title mb-0">
+          <h5 class="mb-0">Latency Trend</h5>
+          <small class="text-muted">p99 latency over last hour</small>
+        </div>
+        <span class="badge bg-primary">Pro</span>
+      </div>
+      <div class="card-body">
+        <div id="latencyTrendChart" data-series="{{historical_percentiles | tojson}}" style="height: 200px;"></div>
+        <div class="row text-center mt-3">
+          <div class="col-6">
+            <small class="text-muted d-block">Current Wait p99</small>
+            <span class="fw-bold">{{percentiles.wait_time.p99}}</span>
+          </div>
+          <div class="col-6">
+            <small class="text-muted d-block">Current Exec p99</small>
+            <span class="fw-bold">{{percentiles.execution_time.p99}}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  <!--/ Historical Percentile Trend -->
+
+  <!-- Subscription Banner -->
+  {% if subscription.is_beta %}
+  <div class="col-12">
+    <div class="alert alert-info d-flex align-items-center mb-0" role="alert">
+      <i class="ti ti-star ti-lg me-2"></i>
+      <div>
+        <strong>Beta Tester</strong> - Thank you for being an early adopter! Your feedback helps us improve.
+        <a href="/feedback" class="alert-link ms-2">Share Feedback</a>
+      </div>
+    </div>
+  </div>
+  {% elif not subscription.is_pro %}
+  <div class="col-12">
+    <div class="alert alert-secondary d-flex align-items-center justify-content-between mb-0" role="alert">
+      <div>
+        <i class="ti ti-rocket ti-lg me-2"></i>
+        <strong>Upgrade to Pro</strong> - Get advanced analytics, custom alerts, and data export features.
+      </div>
+      <a href="/pricing" class="btn btn-sm btn-primary">View Plans</a>
+    </div>
+  </div>
+  {% endif %}
+  <!--/ Subscription Banner -->
 
   <!-- Vehicles overview -->
   <!--

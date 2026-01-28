@@ -6,7 +6,7 @@ require "./channels/*"
 module JoobQUI
   include Azu
   VERSION                 = "0.1.0"
-  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts\/new|\/accounts\/[0-9]+|\/account|\/assets.*|\/password.*|\/joobq\/health\/check.*|\/error.*)$}
+  SESSION_WHITELIST_REGEX = %r{^(\/|\/signin.*|\/sessions.*|\/accounts.*|\/accounts\/new|\/accounts\/[0-9]+|\/account|\/assets.*|\/password.*|\/joobq\/health\/check.*|\/error.*|\/pricing.*|\/terms|\/privacy|\/eula|\/webhooks\/stripe)$}
 
   # Configurable timezone via environment variable (default: UTC)
   DISPLAY_TIMEZONE = Time::Location.load(ENV["JOOBQUI_TIMEZONE"]? || "UTC")

@@ -6,6 +6,7 @@ JoobQUI.start [
   JoobQUI::Handler::Rescuer.new,
   JoobQUI::Handler::Logger.new,
   JoobQUI::Handlers::SecurityHeaders.new,
+  JoobQUI::Handlers::StripeWebhook.new,
   Session::AuthenticationHandler.new(
     session: JoobQUI.session,
     signin_path: "/sessions/new",

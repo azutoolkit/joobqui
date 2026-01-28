@@ -1,0 +1,203 @@
+{% extends "login_layout.jinja" %}
+
+{% block title %}Pricing - JoobQ Pro{% endblock %}
+
+{% block body %}
+<div class="position-relative py-5">
+  <!-- Header -->
+  <div class="text-center mb-5">
+    <a href="/" class="app-brand-link mb-4 d-inline-block">
+      <span class="app-brand-logo demo">
+        <img src="/assets/img/logo.svg" alt="JoobQ" style="height: 40px;">
+      </span>
+      <span class="app-brand-text demo menu-text fw-bold ms-2 h3">JoobQ</span>
+    </a>
+    <h1 class="display-5 fw-bold mb-3">Simple, transparent pricing</h1>
+    <p class="lead text-muted mb-4">Choose the plan that fits your needs. All plans include a 14-day free trial.</p>
+
+    <!-- Billing Toggle -->
+    <div class="d-flex justify-content-center align-items-center gap-3 mb-4">
+      <span class="fw-medium" id="monthly-label">Monthly</span>
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" id="billing-toggle" style="width: 3em; height: 1.5em;">
+      </div>
+      <span class="fw-medium" id="yearly-label">
+        Yearly <span class="badge bg-success ms-1">Save 17%</span>
+      </span>
+    </div>
+  </div>
+
+  <!-- Pricing Cards -->
+  <div class="row justify-content-center g-4 px-4">
+    {% for plan in plans %}
+    <div class="col-12 col-md-6 col-lg-4" style="max-width: 380px;">
+      <div class="card h-100 {% if plan.popular %}border-primary shadow-lg{% else %}border{% endif %}">
+        {% if plan.popular %}
+        <div class="card-header bg-primary text-white text-center py-2">
+          <span class="fw-bold">Most Popular</span>
+        </div>
+        {% endif %}
+        <div class="card-body p-4">
+          <h3 class="card-title fw-bold mb-1">{{ plan.name }}</h3>
+          <p class="text-muted small mb-3">{{ plan.description }}</p>
+
+          <div class="mb-4">
+            <span class="display-4 fw-bold price-monthly" data-price="{{ plan.price.monthly }}">${{ plan.price.monthly }}</span>
+            <span class="display-4 fw-bold price-yearly d-none" data-price="{{ plan.price.yearly }}">${{ plan.price.yearly }}</span>
+            <span class="text-muted">/month</span>
+          </div>
+
+          <ul class="list-unstyled mb-4">
+            {% for feature in plan.features %}
+            <li class="mb-2">
+              <i class="ti ti-check text-success me-2"></i>
+              {{ feature }}
+            </li>
+            {% endfor %}
+          </ul>
+
+          {% if plan.id == 'free' %}
+            <a href="/accounts/new" class="btn btn-outline-primary w-100">{{ plan.cta }}</a>
+          {% elif plan.id == 'enterprise' %}
+            <a href="mailto:sales@joobq.io?subject=Enterprise%20Inquiry" class="btn btn-outline-primary w-100">{{ plan.cta }}</a>
+          {% else %}
+            {% if is_authenticated %}
+              <button type="button" class="btn btn-primary w-100 checkout-btn"
+                      data-plan="{{ plan.id }}"
+                      data-billing="monthly">
+                {{ plan.cta }}
+              </button>
+            {% else %}
+              <a href="/sessions/new?redirect_to=/pricing" class="btn btn-primary w-100">
+                Sign in to subscribe
+              </a>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- FAQ Section -->
+  <div class="row justify-content-center mt-5 pt-5">
+    <div class="col-12 col-lg-8">
+      <h2 class="text-center fw-bold mb-4">Frequently Asked Questions</h2>
+      <div class="accordion" id="faqAccordion">
+        <div class="accordion-item">
+          <h2 class="accordion-header">
+            <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#faq1">
+              Can I cancel anytime?
+            </button>
+          </h2>
+          <div id="faq1" class="accordion-collapse collapse show" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+              Yes, you can cancel your subscription at any time. Your access will continue until the end of your current billing period.
+            </div>
+          </div>
+        </div>
+        <div class="accordion-item">
+          <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq2">
+              What payment methods do you accept?
+            </button>
+          </h2>
+          <div id="faq2" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+              We accept all major credit cards (Visa, MasterCard, American Express) through Stripe. Enterprise customers can also pay via invoice.
+            </div>
+          </div>
+        </div>
+        <div class="accordion-item">
+          <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq3">
+              Is there a free trial?
+            </button>
+          </h2>
+          <div id="faq3" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+              Yes! All paid plans include a 14-day free trial. No credit card required to start your trial.
+            </div>
+          </div>
+        </div>
+        <div class="accordion-item">
+          <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq4">
+              Can I change plans later?
+            </button>
+          </h2>
+          <div id="faq4" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+              Absolutely. You can upgrade or downgrade your plan at any time. Changes take effect immediately, with prorated billing.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer Links -->
+  <div class="text-center mt-5 pt-4">
+    <a href="/terms" class="text-muted me-3">Terms of Service</a>
+    <a href="/privacy" class="text-muted me-3">Privacy Policy</a>
+    <a href="/eula" class="text-muted">EULA</a>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const billingToggle = document.getElementById('billing-toggle');
+  const monthlyPrices = document.querySelectorAll('.price-monthly');
+  const yearlyPrices = document.querySelectorAll('.price-yearly');
+  const checkoutBtns = document.querySelectorAll('.checkout-btn');
+
+  // Handle billing toggle
+  billingToggle.addEventListener('change', function() {
+    const isYearly = this.checked;
+
+    monthlyPrices.forEach(el => el.classList.toggle('d-none', isYearly));
+    yearlyPrices.forEach(el => el.classList.toggle('d-none', !isYearly));
+
+    checkoutBtns.forEach(btn => {
+      btn.dataset.billing = isYearly ? 'yearly' : 'monthly';
+    });
+  });
+
+  // Handle checkout
+  checkoutBtns.forEach(btn => {
+    btn.addEventListener('click', async function() {
+      const plan = this.dataset.plan;
+      const billing = this.dataset.billing;
+
+      this.disabled = true;
+      this.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Loading...';
+
+      try {
+        const response = await fetch('/pricing/checkout', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: `plan=${plan}&billing_cycle=${billing}`
+        });
+
+        const data = await response.json();
+
+        if (data.url) {
+          window.location.href = data.url;
+        } else {
+          alert(data.error || 'Unable to start checkout');
+          this.disabled = false;
+          this.innerHTML = 'Start Free Trial';
+        }
+      } catch (error) {
+        console.error('Checkout error:', error);
+        alert('Unable to start checkout. Please try again.');
+        this.disabled = false;
+        this.innerHTML = 'Start Free Trial';
+      }
+    });
+  });
+});
+</script>
+{% endblock %}

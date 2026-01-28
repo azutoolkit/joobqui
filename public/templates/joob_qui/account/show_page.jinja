@@ -203,18 +203,110 @@
             <h5 class="card-header">Billing & Plans</h5>
             <div class="card-body">
               <div class="row">
-                <div class="col-md-6">
+                <!-- Current Plan Card -->
+                <div class="col-md-6 mb-4">
                   <div class="card h-100">
-                    <div class="card-body text-center">
-                      <div class="mb-3">
-                        <i class="ti ti-crown ti-4x text-primary"></i>
+                    <div class="card-body">
+                      <div class="d-flex align-items-center mb-4">
+                        <div class="avatar avatar-md me-3">
+                          {% if is_pro %}
+                          <span class="avatar-initial rounded-circle bg-label-primary">
+                            <i class="ti ti-crown"></i>
+                          </span>
+                          {% elif is_beta %}
+                          <span class="avatar-initial rounded-circle bg-label-info">
+                            <i class="ti ti-flask"></i>
+                          </span>
+                          {% else %}
+                          <span class="avatar-initial rounded-circle bg-label-secondary">
+                            <i class="ti ti-user"></i>
+                          </span>
+                          {% endif %}
+                        </div>
+                        <div>
+                          <h5 class="mb-0">{{ plan_label }}</h5>
+                          <small class="text-muted">Current Plan</small>
+                        </div>
                       </div>
-                      <h6 class="card-title">Current Plan</h6>
-                      <h4 class="text-primary mb-3">Free Plan</h4>
-                      <p class="text-muted mb-4">
-                        Perfect for getting started with JoobQ. Includes basic queue management and monitoring.
-                      </p>
-                      <ul class="list-unstyled text-start">
+
+                      <!-- Status Badge -->
+                      <div class="mb-4">
+                        {% if subscription_status == "active" %}
+                        <span class="badge bg-label-success rounded-pill">
+                          <i class="ti ti-check me-1"></i>{{ status_label }}
+                        </span>
+                        {% elif subscription_status == "trialing" %}
+                        <span class="badge bg-label-info rounded-pill">
+                          <i class="ti ti-clock me-1"></i>{{ status_label }}
+                        </span>
+                        {% elif subscription_status == "past_due" %}
+                        <span class="badge bg-label-warning rounded-pill">
+                          <i class="ti ti-alert-triangle me-1"></i>{{ status_label }}
+                        </span>
+                        {% elif subscription_status == "canceled" %}
+                        <span class="badge bg-label-danger rounded-pill">
+                          <i class="ti ti-x me-1"></i>{{ status_label }}
+                        </span>
+                        {% else %}
+                        <span class="badge bg-label-secondary rounded-pill">
+                          {{ status_label }}
+                        </span>
+                        {% endif %}
+
+                        {% if is_beta %}
+                        <span class="badge bg-label-info rounded-pill ms-2">
+                          <i class="ti ti-flask me-1"></i>Beta Tester
+                        </span>
+                        {% endif %}
+                      </div>
+
+                      <!-- Trial/Period Info -->
+                      {% if trial_days_remaining %}
+                      <div class="alert alert-info mb-4" role="alert">
+                        <div class="d-flex">
+                          <i class="ti ti-clock me-2"></i>
+                          <div>
+                            <strong>Trial Period</strong>
+                            <p class="mb-0">{{ trial_days_remaining }} days remaining in your trial</p>
+                          </div>
+                        </div>
+                      </div>
+                      {% endif %}
+
+                      {% if period_end_formatted %}
+                      <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted">Billing Period Ends:</span>
+                        <span class="fw-medium">{{ period_end_formatted }}</span>
+                      </div>
+                      {% endif %}
+
+                      <!-- Plan Features -->
+                      <h6 class="mt-4 mb-3">Plan Features</h6>
+                      {% if is_pro %}
+                      <ul class="list-unstyled">
+                        <li class="mb-2">
+                          <i class="ti ti-check text-success me-2"></i>
+                          Unlimited queues
+                        </li>
+                        <li class="mb-2">
+                          <i class="ti ti-check text-success me-2"></i>
+                          Advanced monitoring & analytics
+                        </li>
+                        <li class="mb-2">
+                          <i class="ti ti-check text-success me-2"></i>
+                          Priority support
+                        </li>
+                        <li class="mb-2">
+                          <i class="ti ti-check text-success me-2"></i>
+                          Team collaboration features
+                        </li>
+                        <li class="mb-2">
+                          <i class="ti ti-check text-success me-2"></i>
+                          Historical metrics & reporting
+                        </li>
+                      </ul>
+                      {% else %}
+                      <ul class="list-unstyled">
                         <li class="mb-2">
                           <i class="ti ti-check text-success me-2"></i>
                           Up to 5 queues
@@ -228,16 +320,30 @@
                           Community support
                         </li>
                       </ul>
+                      {% endif %}
+
+                      <!-- Action Buttons -->
+                      <div class="mt-4">
+                        {% if has_stripe_customer %}
+                        <a href="/pricing/portal" class="btn btn-outline-primary">
+                          <i class="ti ti-settings me-2"></i>
+                          Manage Billing
+                        </a>
+                        {% endif %}
+                      </div>
                     </div>
                   </div>
                 </div>
-                <div class="col-md-6">
+
+                <!-- Upgrade/Actions Card -->
+                <div class="col-md-6 mb-4">
+                  {% if not is_pro %}
                   <div class="card h-100 border-primary">
                     <div class="card-body text-center">
                       <div class="mb-3">
                         <i class="ti ti-rocket ti-4x text-primary"></i>
                       </div>
-                      <h6 class="card-title">Upgrade to Pro</h6>
+                      <h5 class="card-title">Upgrade to Pro</h5>
                       <h4 class="text-primary mb-3">$19/month</h4>
                       <p class="text-muted mb-4">
                         Unlock advanced features for production workloads and team collaboration.
@@ -260,14 +366,75 @@
                           Team collaboration features
                         </li>
                       </ul>
-                      <a href="https://billing.joobq.io/p/login/9AQ9Dp9ftdq21RCfYY" class="btn btn-primary">
+                      <a href="/pricing" class="btn btn-primary">
                         <i class="ti ti-arrow-right me-2"></i>
-                        Upgrade Now
+                        View Plans & Upgrade
                       </a>
                     </div>
                   </div>
+                  {% else %}
+                  <div class="card h-100">
+                    <div class="card-body">
+                      <div class="text-center mb-4">
+                        <div class="mb-3">
+                          <i class="ti ti-crown ti-4x text-primary"></i>
+                        </div>
+                        <h5 class="card-title">You're on Pro!</h5>
+                        <p class="text-muted">
+                          Thank you for being a Pro subscriber. You have access to all premium features.
+                        </p>
+                      </div>
+
+                      <h6 class="mb-3">Quick Links</h6>
+                      <div class="d-grid gap-2">
+                        <a href="/dashboard" class="btn btn-outline-primary">
+                          <i class="ti ti-dashboard me-2"></i>
+                          Go to Dashboard
+                        </a>
+                        <a href="/pricing" class="btn btn-outline-secondary">
+                          <i class="ti ti-list me-2"></i>
+                          View All Plans
+                        </a>
+                        {% if has_stripe_customer %}
+                        <a href="/pricing/portal" class="btn btn-outline-secondary">
+                          <i class="ti ti-file-invoice me-2"></i>
+                          View Invoices
+                        </a>
+                        {% endif %}
+                      </div>
+                    </div>
+                  </div>
+                  {% endif %}
                 </div>
               </div>
+
+              <!-- Past Due Warning -->
+              {% if subscription_status == "past_due" %}
+              <div class="alert alert-warning" role="alert">
+                <h6 class="alert-heading d-flex align-items-center">
+                  <i class="ti ti-alert-triangle me-2"></i>
+                  Payment Past Due
+                </h6>
+                <p class="mb-0">
+                  Your subscription payment is past due. Please update your payment method to continue using Pro features.
+                  <a href="/pricing/portal" class="alert-link">Update Payment Method</a>
+                </p>
+              </div>
+              {% endif %}
+
+              <!-- Canceled Info -->
+              {% if subscription_status == "canceled" %}
+              <div class="alert alert-info" role="alert">
+                <h6 class="alert-heading d-flex align-items-center">
+                  <i class="ti ti-info-circle me-2"></i>
+                  Subscription Canceled
+                </h6>
+                <p class="mb-0">
+                  Your subscription has been canceled. You can resubscribe at any time from the
+                  <a href="/pricing" class="alert-link">pricing page</a>.
+                </p>
+              </div>
+              {% endif %}
             </div>
           </div>
         </div>

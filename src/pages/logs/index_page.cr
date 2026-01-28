@@ -9,7 +9,7 @@ module JoobQUI
       stats = log_service.log_stats
 
       view data: {
-        initial_stats: stats
+        initial_stats: stats,
       }
     end
   end

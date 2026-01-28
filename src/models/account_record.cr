@@ -7,7 +7,7 @@ module JoobQUI
     db_context schema: JOOBQ_DB, table: :accounts
 
     # Password requirements
-    MIN_PASSWORD_LENGTH = 8
+    MIN_PASSWORD_LENGTH =   8
     MAX_EMAIL_LENGTH    = 254
 
     # Properties

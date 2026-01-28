@@ -1,0 +1,142 @@
+{% extends "layout.jinja" %}
+
+{% block title %}Feedback{% endblock %}
+
+{% block body %}
+<div class="row g-6">
+  <!-- Page Header -->
+  <div class="col-12">
+    <h4 class="mb-0">Share Your Feedback</h4>
+    <p class="text-muted">Help us improve JoobQ by sharing your thoughts, reporting bugs, or requesting features.</p>
+  </div>
+
+  <!-- Success/Error Messages -->
+  {% if request.query_params.success %}
+  <div class="col-12">
+    <div class="alert alert-success alert-dismissible" role="alert">
+      <i class="ti ti-check me-2"></i>
+      Thank you for your feedback! We appreciate you taking the time to help us improve.
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if request.query_params.error %}
+  <div class="col-12">
+    <div class="alert alert-danger alert-dismissible" role="alert">
+      <i class="ti ti-alert-circle me-2"></i>
+      There was an error submitting your feedback. Please try again.
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Feedback Form -->
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">
+        <h5 class="card-title mb-0">Submit Feedback</h5>
+      </div>
+      <div class="card-body">
+        <form action="/feedback" method="post">
+          <div class="mb-4">
+            <label class="form-label" for="category">Category</label>
+            <select class="form-select" id="category" name="category" required>
+              <option value="">Select a category...</option>
+              {% for cat in categories %}
+              <option value="{{cat.id}}">{{cat.label}}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="mb-4">
+            <label class="form-label" for="message">Your Feedback</label>
+            <textarea class="form-control" id="message" name="message" rows="6"
+                      placeholder="Please describe your feedback, bug report, or feature request in detail..."
+                      required minlength="10" maxlength="5000"></textarea>
+            <div class="form-text">
+              Minimum 10 characters. Be as detailed as possible to help us understand your feedback.
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center">
+            <a href="/dashboard" class="btn btn-outline-secondary">Cancel</a>
+            <button type="submit" class="btn btn-primary">
+              <i class="ti ti-send me-2"></i>Submit Feedback
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="col-lg-4">
+    <!-- Tips Card -->
+    <div class="card mb-4">
+      <div class="card-header">
+        <h5 class="card-title mb-0">Tips for Great Feedback</h5>
+      </div>
+      <div class="card-body">
+        <ul class="list-unstyled mb-0">
+          <li class="mb-3">
+            <i class="ti ti-bug text-danger me-2"></i>
+            <strong>Bug Reports:</strong> Include steps to reproduce, expected vs actual behavior
+          </li>
+          <li class="mb-3">
+            <i class="ti ti-bulb text-warning me-2"></i>
+            <strong>Feature Requests:</strong> Describe the problem you're trying to solve
+          </li>
+          <li class="mb-3">
+            <i class="ti ti-help text-info me-2"></i>
+            <strong>Questions:</strong> Be specific about what you're trying to accomplish
+          </li>
+          <li>
+            <i class="ti ti-message text-success me-2"></i>
+            <strong>General:</strong> Any other thoughts or suggestions are welcome!
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Previous Feedback -->
+    {% if feedback_list | length > 0 %}
+    <div class="card">
+      <div class="card-header">
+        <h5 class="card-title mb-0">Your Previous Feedback</h5>
+      </div>
+      <div class="card-body p-0">
+        <ul class="list-group list-group-flush">
+          {% for feedback in feedback_list[:5] %}
+          <li class="list-group-item">
+            <div class="d-flex justify-content-between align-items-start">
+              <div>
+                <span class="badge
+                  {% if feedback.category == 'bug' %}bg-danger
+                  {% elif feedback.category == 'feature' %}bg-warning
+                  {% elif feedback.category == 'question' %}bg-info
+                  {% else %}bg-secondary{% endif %}
+                  mb-1">
+                  {{feedback.category}}
+                </span>
+                <p class="mb-1 small text-truncate" style="max-width: 200px;">
+                  {{feedback.message}}
+                </p>
+                <small class="text-muted">{{feedback.created_at}}</small>
+              </div>
+              <span class="badge
+                {% if feedback.status == 'new' %}bg-label-primary
+                {% elif feedback.status == 'reviewed' %}bg-label-warning
+                {% else %}bg-label-success{% endif %}">
+                {{feedback.status}}
+              </span>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

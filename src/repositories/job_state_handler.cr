@@ -80,7 +80,7 @@ module JoobQUI
 
       jobs = @redis_store.redis.lrange(list_key, 0, -1)
       jobs.each do |job_data|
-        break if found_count >= target_count  # Early exit when all found
+        break if found_count >= target_count # Early exit when all found
 
         job_str = job_data.to_s
         extracted_jid = extract_jid(job_str)
@@ -108,7 +108,7 @@ module JoobQUI
 
       jobs = @redis_store.redis.zrange(set_key, 0, -1)
       jobs.each do |job_data|
-        break if found_count >= target_count  # Early exit when all found
+        break if found_count >= target_count # Early exit when all found
 
         job_str = job_data.to_s
         extracted_jid = extract_jid(job_str)
@@ -143,7 +143,7 @@ module JoobQUI
 
       processing_jobs = @redis_store.processing_list
       processing_jobs.each do |job_data|
-        break if found_count >= target_count  # Early exit when all found
+        break if found_count >= target_count # Early exit when all found
 
         extracted_jid = extract_jid(job_data)
         if extracted_jid && jid_set.includes?(extracted_jid) && results[extracted_jid].nil?

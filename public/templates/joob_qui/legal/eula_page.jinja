@@ -1,0 +1,163 @@
+{% extends "login_layout.jinja" %}
+
+{% block title %}End User License Agreement - JoobQ{% endblock %}
+
+{% block body %}
+<div class="py-5">
+  <!-- Header -->
+  <div class="text-center mb-4">
+    <a href="/" class="app-brand-link mb-3 d-inline-block">
+      <span class="app-brand-logo demo">
+        <img src="/assets/img/logo.svg" alt="JoobQ" style="height: 32px;">
+      </span>
+      <span class="app-brand-text demo menu-text fw-bold ms-2 h4">JoobQ</span>
+    </a>
+  </div>
+
+  <div class="card mx-auto" style="max-width: 800px;">
+    <div class="card-body p-5">
+      <h1 class="mb-2">End User License Agreement</h1>
+      <p class="text-muted mb-4">Last updated: {{ last_updated }}</p>
+
+      <div class="legal-content">
+        <p class="lead">This End User License Agreement ("Agreement") is a legal agreement between you ("User") and JoobQ ("Company") for the use of JoobQ Pro software and services ("Software").</p>
+
+        <h2>1. License Grant</h2>
+        <p>Subject to the terms of this Agreement and payment of applicable fees, the Company grants you a limited, non-exclusive, non-transferable license to:</p>
+        <ul>
+          <li>Access and use the Software through our hosted service</li>
+          <li>Connect your job queue infrastructure to the Software for monitoring</li>
+          <li>Use the features included in your subscription plan</li>
+        </ul>
+
+        <h2>2. License Restrictions</h2>
+        <p>You may not:</p>
+        <ul>
+          <li>Copy, modify, or distribute the Software</li>
+          <li>Reverse engineer, decompile, or disassemble the Software</li>
+          <li>Rent, lease, or lend the Software to third parties</li>
+          <li>Remove or alter any proprietary notices or labels</li>
+          <li>Use the Software to develop competing products</li>
+          <li>Use the Software for illegal purposes</li>
+          <li>Exceed the usage limits of your subscription plan</li>
+          <li>Share login credentials with unauthorized users</li>
+        </ul>
+
+        <h2>3. Subscription Terms</h2>
+        <h3>3.1 Plan Types</h3>
+        <p>The Software is available under the following plans:</p>
+        <ul>
+          <li><strong>Free:</strong> Limited features, personal use</li>
+          <li><strong>Team:</strong> Full features, commercial use, priority support</li>
+          <li><strong>Enterprise:</strong> All features plus custom SLA and dedicated support</li>
+        </ul>
+
+        <h3>3.2 Payment</h3>
+        <p>Paid subscriptions are billed in advance on a monthly or annual basis. All fees are non-refundable except as required by law.</p>
+
+        <h3>3.3 Upgrades and Downgrades</h3>
+        <p>You may upgrade your plan at any time, with immediate effect. Downgrades take effect at the start of the next billing period.</p>
+
+        <h2>4. Support Services</h2>
+        <p>Support is provided according to your subscription plan:</p>
+        <ul>
+          <li><strong>Free:</strong> Community support via forums</li>
+          <li><strong>Team:</strong> Email support with 24-hour response time</li>
+          <li><strong>Enterprise:</strong> Dedicated support with custom SLA</li>
+        </ul>
+
+        <h2>5. Ownership</h2>
+        <p>The Software is licensed, not sold. The Company retains all right, title, and interest in and to the Software, including all intellectual property rights. This Agreement does not grant you any rights to trademarks or service marks.</p>
+
+        <h2>6. Data Ownership</h2>
+        <p>You retain all rights to your data. The Company does not claim ownership of any data you input into the Software. See our <a href="/privacy">Privacy Policy</a> for data handling practices.</p>
+
+        <h2>7. Warranty Disclaimer</h2>
+        <p>THE SOFTWARE IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.</p>
+
+        <h2>8. Limitation of Liability</h2>
+        <p>TO THE MAXIMUM EXTENT PERMITTED BY LAW, IN NO EVENT SHALL THE COMPANY BE LIABLE FOR ANY SPECIAL, INCIDENTAL, INDIRECT, OR CONSEQUENTIAL DAMAGES WHATSOEVER, INCLUDING BUT NOT LIMITED TO:</p>
+        <ul>
+          <li>Loss of profits, revenue, or data</li>
+          <li>Business interruption</li>
+          <li>Procurement of substitute goods or services</li>
+        </ul>
+        <p>THE COMPANY'S TOTAL LIABILITY SHALL NOT EXCEED THE FEES PAID BY YOU IN THE TWELVE (12) MONTHS PRECEDING THE CLAIM.</p>
+
+        <h2>9. Indemnification</h2>
+        <p>You agree to indemnify and hold harmless the Company from any claims, damages, losses, or expenses arising out of your use of the Software or violation of this Agreement.</p>
+
+        <h2>10. Termination</h2>
+        <h3>10.1 By You</h3>
+        <p>You may terminate this Agreement at any time by canceling your subscription and discontinuing use of the Software.</p>
+
+        <h3>10.2 By Company</h3>
+        <p>The Company may terminate this Agreement immediately if you breach any terms. Upon termination, your access to the Software will be revoked.</p>
+
+        <h3>10.3 Effect of Termination</h3>
+        <p>Upon termination, you must cease all use of the Software. The Company may delete your data according to the data retention policy.</p>
+
+        <h2>11. Export Compliance</h2>
+        <p>You agree to comply with all applicable export laws and regulations. You represent that you are not located in a country subject to U.S. trade sanctions.</p>
+
+        <h2>12. Governing Law</h2>
+        <p>This Agreement shall be governed by the laws of the jurisdiction in which the Company is incorporated, without regard to conflict of law principles.</p>
+
+        <h2>13. Dispute Resolution</h2>
+        <p>Any disputes arising under this Agreement shall be resolved through binding arbitration, except where prohibited by law.</p>
+
+        <h2>14. Modifications</h2>
+        <p>The Company reserves the right to modify this Agreement at any time. Material changes will be communicated via email or through the Software. Continued use after changes constitutes acceptance.</p>
+
+        <h2>15. Severability</h2>
+        <p>If any provision of this Agreement is held invalid, the remaining provisions shall continue in full force and effect.</p>
+
+        <h2>16. Entire Agreement</h2>
+        <p>This Agreement, together with the <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>, constitutes the entire agreement between you and the Company regarding the Software.</p>
+
+        <h2>17. Contact</h2>
+        <p>For questions about this Agreement, contact us at:</p>
+        <p><a href="mailto:legal@joobq.io">legal@joobq.io</a></p>
+      </div>
+
+      <hr class="my-4">
+
+      <div class="text-center">
+        <a href="/" class="btn btn-outline-primary me-2">Back to Home</a>
+        <a href="/terms" class="btn btn-outline-secondary me-2">Terms of Service</a>
+        <a href="/privacy" class="btn btn-outline-secondary">Privacy Policy</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+.legal-content h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+.legal-content h2:first-child {
+  margin-top: 0;
+}
+.legal-content h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-top: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+.legal-content p {
+  margin-bottom: 1rem;
+  line-height: 1.7;
+}
+.legal-content ul {
+  margin-bottom: 1rem;
+  padding-left: 1.5rem;
+}
+.legal-content li {
+  margin-bottom: 0.5rem;
+  line-height: 1.6;
+}
+</style>
+{% endblock %}

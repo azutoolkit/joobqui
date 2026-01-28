@@ -33,7 +33,7 @@ shards:
     version: 0.4.1
 
   joobq_pro:
-    git: https://github.com/azutoolkit/joobq-pro.git
+    path: ../joobq_pro
     version: 0.2.0+git.commit.fc8bec7c6a0e96d457c07d132179d14ea64a43b3
 
   pg:

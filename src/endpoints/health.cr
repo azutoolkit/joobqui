@@ -19,7 +19,6 @@ module JoobQUI
 
   # Shared helper methods for health endpoints
   module HealthHelpers
-
     def measure_operation_time(&block)
       start_time = Time.monotonic
       yield
@@ -69,8 +68,8 @@ module JoobQUI
         HealthJsonResponse.new(pool_health)
       rescue ex
         HealthJsonResponse.new({
-          "status" => "unhealthy",
-          "error" => ex.message,
+          "status"    => "unhealthy",
+          "error"     => ex.message,
           "timestamp" => Time.local.to_rfc3339,
         })
       end
@@ -127,5 +126,4 @@ module JoobQUI
       end
     end
   end
-
 end

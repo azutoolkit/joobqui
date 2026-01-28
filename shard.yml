@@ -23,7 +23,6 @@ dependencies:
   joobq:
     path: ../joobq
   joobq_pro:
-    github: azutoolkit/joobq-pro
-    branch: master
+    path: ../joobq_pro
   pg:
     github: will/crystal-pg

@@ -3,14 +3,14 @@ module JoobQUI
   # Provides centralized Redis connection pool configuration and monitoring
   class RedisConnectionService
     # Optimized Redis connection pool settings
-    OPTIMAL_POOL_SIZE       = ENV.fetch("REDIS_POOL_SIZE", "500").to_i
-    OPTIMAL_POOL_TIMEOUT    = ENV.fetch("REDIS_POOL_TIMEOUT", "2.0").to_f64
+    OPTIMAL_POOL_SIZE        = ENV.fetch("REDIS_POOL_SIZE", "500").to_i
+    OPTIMAL_POOL_TIMEOUT     = ENV.fetch("REDIS_POOL_TIMEOUT", "2.0").to_f64
     OPTIMAL_CHECKOUT_TIMEOUT = ENV.fetch("REDIS_CHECKOUT_TIMEOUT", "1.0").to_f64
-    OPTIMAL_MAX_RETRIES     = ENV.fetch("REDIS_MAX_RETRIES", "3").to_i
+    OPTIMAL_MAX_RETRIES      = ENV.fetch("REDIS_MAX_RETRIES", "3").to_i
 
     # Thread-safe counters using Atomic operations
-    @@total_requests   = Atomic(Int64).new(0_i64)
-    @@failed_requests  = Atomic(Int64).new(0_i64)
+    @@total_requests = Atomic(Int64).new(0_i64)
+    @@failed_requests = Atomic(Int64).new(0_i64)
     @@pool_exhaustions = Atomic(Int64).new(0_i64)
 
     # Mutex-protected state for non-atomic operations
@@ -33,7 +33,7 @@ module JoobQUI
     # Execute Redis operation with connection pool optimization
     def self.with_optimized_connection(operation_name : String, &block)
       start_time = Time.monotonic
-      @@total_requests.add(1)  # Atomic increment
+      @@total_requests.add(1) # Atomic increment
 
       begin
         # Use connection with timeout and retry logic
@@ -45,8 +45,8 @@ module JoobQUI
 
         result
       rescue ex : Redis::PoolTimeoutError
-        @@pool_exhaustions.add(1)  # Atomic increment
-        @@failed_requests.add(1)   # Atomic increment
+        @@pool_exhaustions.add(1) # Atomic increment
+        @@failed_requests.add(1)  # Atomic increment
         set_last_error(ex.message)
 
         Log.error &.emit("Redis connection pool exhausted",
@@ -60,7 +60,7 @@ module JoobQUI
         # Return fallback response instead of crashing
         handle_pool_exhaustion_fallback(operation_name, ex)
       rescue ex
-        @@failed_requests.add(1)  # Atomic increment
+        @@failed_requests.add(1) # Atomic increment
         set_last_error(ex.message)
 
         Log.error &.emit("Redis operation failed",
@@ -79,16 +79,16 @@ module JoobQUI
       end
 
       {
-        "pool_size"           => JSON::Any.new(OPTIMAL_POOL_SIZE),
-        "pool_timeout"        => JSON::Any.new(OPTIMAL_POOL_TIMEOUT),
-        "checkout_timeout"    => JSON::Any.new(OPTIMAL_CHECKOUT_TIMEOUT),
-        "max_retries"         => JSON::Any.new(OPTIMAL_MAX_RETRIES),
-        "total_requests"      => JSON::Any.new(@@total_requests.get),
-        "failed_requests"     => JSON::Any.new(@@failed_requests.get),
-        "pool_exhaustions"    => JSON::Any.new(@@pool_exhaustions.get),
-        "success_rate"        => JSON::Any.new(calculate_success_rate),
+        "pool_size"            => JSON::Any.new(OPTIMAL_POOL_SIZE),
+        "pool_timeout"         => JSON::Any.new(OPTIMAL_POOL_TIMEOUT),
+        "checkout_timeout"     => JSON::Any.new(OPTIMAL_CHECKOUT_TIMEOUT),
+        "max_retries"          => JSON::Any.new(OPTIMAL_MAX_RETRIES),
+        "total_requests"       => JSON::Any.new(@@total_requests.get),
+        "failed_requests"      => JSON::Any.new(@@failed_requests.get),
+        "pool_exhaustions"     => JSON::Any.new(@@pool_exhaustions.get),
+        "success_rate"         => JSON::Any.new(calculate_success_rate),
         "avg_response_time_ms" => JSON::Any.new(avg_time),
-        "last_error"          => JSON::Any.new(last_err),
+        "last_error"           => JSON::Any.new(last_err),
       }
     end
 
@@ -103,17 +103,17 @@ module JoobQUI
         response_time = (Time.monotonic - start_time).total_milliseconds
 
         {
-          "status" => JSON::Any.new("healthy"),
+          "status"           => JSON::Any.new("healthy"),
           "response_time_ms" => JSON::Any.new(response_time.round(2)),
           "connection_stats" => JSON::Any.new(connection_stats),
-          "pool_health" => JSON::Any.new("optimal")
+          "pool_health"      => JSON::Any.new("optimal"),
         }
       rescue ex
         {
-          "status" => JSON::Any.new("unhealthy"),
-          "error" => JSON::Any.new(ex.message || "Unknown error"),
+          "status"           => JSON::Any.new("unhealthy"),
+          "error"            => JSON::Any.new(ex.message || "Unknown error"),
           "connection_stats" => JSON::Any.new(connection_stats),
-          "pool_health" => JSON::Any.new("degraded")
+          "pool_health"      => JSON::Any.new("degraded"),
         }
       end
     end
