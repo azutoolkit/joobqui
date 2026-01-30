@@ -1,0 +1,385 @@
+{% extends "layout.jinja" %}
+
+{% block title %}Alert Rules{% endblock %}
+
+{% block body %}
+<div class="row g-6">
+  <!-- Page Header -->
+  <div class="col-12 d-flex justify-content-between align-items-center">
+    <div>
+      <h4 class="mb-0">Alert Rules</h4>
+      <p class="text-muted mb-0">Configure threshold-based alerts for your job queues.</p>
+    </div>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createRuleModal">
+      <i class="ti ti-plus me-1"></i>New Rule
+    </button>
+  </div>
+
+  <!-- Success/Error Messages -->
+  {% if flash_success %}
+  <div class="col-12">
+    <div class="alert alert-success alert-dismissible" role="alert">
+      <i class="ti ti-check me-2"></i>Alert rule created successfully.
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+  </div>
+  {% endif %}
+  {% if flash_error %}
+  <div class="col-12">
+    <div class="alert alert-danger alert-dismissible" role="alert">
+      <i class="ti ti-alert-circle me-2"></i>Failed to create alert rule. Please check your input and try again.
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Summary Cards -->
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body text-center">
+        <div class="text-muted mb-1">Total Rules</div>
+        <h3 class="mb-0">{{ summary.total_rules }}</h3>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body text-center">
+        <div class="text-muted mb-1">Enabled</div>
+        <h3 class="mb-0 text-success">{{ summary.enabled_rules }}</h3>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body text-center">
+        <div class="text-muted mb-1">Active Alerts</div>
+        <h3 class="mb-0 text-danger">{{ summary.active_alerts }}</h3>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card">
+      <div class="card-body text-center">
+        <div class="text-muted mb-1">Critical</div>
+        <h3 class="mb-0 text-warning">{{ summary.critical_alerts }}</h3>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Alerts -->
+  {% if active | length > 0 %}
+  <div class="col-12">
+    <div class="card border-danger">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="card-title mb-0 text-danger">
+          <i class="ti ti-alert-triangle me-2"></i>Active Alerts ({{ active | length }})
+        </h5>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Rule</th>
+              <th>Metric</th>
+              <th>Value</th>
+              <th>Threshold</th>
+              <th>Queue</th>
+              <th>Triggered</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for alert in active %}
+            <tr>
+              <td>
+                <span class="badge
+                  {% if alert.severity == 'critical' %}bg-danger
+                  {% elif alert.severity == 'error' %}bg-warning
+                  {% elif alert.severity == 'warning' %}bg-label-warning
+                  {% else %}bg-label-info{% endif %}">
+                  {{ alert.severity }}
+                </span>
+              </td>
+              <td>{{ alert.rule_name }}</td>
+              <td><code>{{ alert.metric }}</code></td>
+              <td><strong>{{ alert.current_value | round(2) }}</strong></td>
+              <td>{{ alert.threshold }}</td>
+              <td>{{ alert.queue }}</td>
+              <td><small>{{ alert.triggered_at }}</small></td>
+              <td>
+                {% if alert.status != 'acknowledged' %}
+                <button class="btn btn-sm btn-outline-primary" onclick="acknowledgeAlert('{{ alert.id }}')">
+                  Acknowledge
+                </button>
+                {% else %}
+                <span class="badge bg-label-success">Acknowledged</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Alert Rules Table -->
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header">
+        <h5 class="card-title mb-0">Alert Rules</h5>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Name</th>
+              <th>Condition</th>
+              <th>Severity</th>
+              <th>Queue</th>
+              <th>Duration</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rule in rules %}
+            <tr>
+              <td>
+                <div class="form-check form-switch">
+                  <input class="form-check-input" type="checkbox"
+                         {% if rule.enabled %}checked{% endif %}
+                         onchange="toggleRule('{{ rule.id }}', this.checked)">
+                </div>
+              </td>
+              <td>
+                <strong>{{ rule.name }}</strong>
+                {% if rule.description %}
+                <br><small class="text-muted">{{ rule.description }}</small>
+                {% endif %}
+              </td>
+              <td><code>{{ rule.condition }}</code></td>
+              <td>
+                <span class="badge
+                  {% if rule.severity == 'critical' %}bg-danger
+                  {% elif rule.severity == 'error' %}bg-warning
+                  {% elif rule.severity == 'warning' %}bg-label-warning
+                  {% else %}bg-label-info{% endif %}">
+                  {{ rule.severity }}
+                </span>
+              </td>
+              <td>{{ rule.queue }}</td>
+              <td>{{ rule.duration }}s</td>
+              <td>
+                <button class="btn btn-sm btn-outline-danger" onclick="deleteRule('{{ rule.id }}', '{{ rule.name }}')">
+                  <i class="ti ti-trash"></i>
+                </button>
+              </td>
+            </tr>
+            {% endfor %}
+            {% if rules | length == 0 %}
+            <tr>
+              <td colspan="7" class="text-center text-muted py-4">
+                No alert rules configured. Click "New Rule" to create one.
+              </td>
+            </tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alert History -->
+  {% if history | length > 0 %}
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header">
+        <h5 class="card-title mb-0">Recent Alert History</h5>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Rule</th>
+              <th>Status</th>
+              <th>Message</th>
+              <th>Triggered</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for alert in history %}
+            <tr>
+              <td>
+                <span class="badge
+                  {% if alert.severity == 'critical' %}bg-danger
+                  {% elif alert.severity == 'error' %}bg-warning
+                  {% elif alert.severity == 'warning' %}bg-label-warning
+                  {% else %}bg-label-info{% endif %}">
+                  {{ alert.severity }}
+                </span>
+              </td>
+              <td>{{ alert.rule_name }}</td>
+              <td>
+                <span class="badge
+                  {% if alert.status == 'firing' %}bg-danger
+                  {% elif alert.status == 'acknowledged' %}bg-success
+                  {% elif alert.status == 'resolved' %}bg-label-success
+                  {% else %}bg-label-secondary{% endif %}">
+                  {{ alert.status }}
+                </span>
+              </td>
+              <td><small>{{ alert.message }}</small></td>
+              <td><small>{{ alert.triggered_at }}</small></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Create Rule Modal -->
+<div class="modal fade" id="createRuleModal" tabindex="-1" aria-labelledby="createRuleModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <form action="/alerts" method="post">
+        <div class="modal-header">
+          <h5 class="modal-title" id="createRuleModalLabel">Create Alert Rule</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-12">
+              <label class="form-label" for="name">Rule Name</label>
+              <input type="text" class="form-control" id="name" name="name"
+                     placeholder="e.g., High Error Rate" required>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label" for="description">Description (optional)</label>
+              <input type="text" class="form-control" id="description" name="description"
+                     placeholder="What does this rule monitor?">
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label" for="metric">Metric</label>
+              <select class="form-select" id="metric" name="metric" required>
+                <option value="">Select metric...</option>
+                {% for m in metrics %}
+                <option value="{{ m.id }}">{{ m.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label" for="operator">Operator</label>
+              <select class="form-select" id="operator" name="operator" required>
+                {% for op in operators %}
+                <option value="{{ op.id }}">{{ op.label }} ({{ op.description }})</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label" for="threshold">Threshold</label>
+              <input type="number" class="form-control" id="threshold" name="threshold"
+                     step="0.01" placeholder="e.g., 5.0" required>
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label" for="severity">Severity</label>
+              <select class="form-select" id="severity" name="severity" required>
+                {% for s in severities %}
+                <option value="{{ s.id }}">{{ s.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label" for="duration">Duration (seconds)</label>
+              <input type="number" class="form-control" id="duration" name="duration"
+                     value="0" min="0" step="1"
+                     placeholder="0 = immediate">
+              <div class="form-text">How long the condition must persist before firing.</div>
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label" for="queue">Queue (optional)</label>
+              <select class="form-select" id="queue" name="queue">
+                <option value="">All queues (global)</option>
+                {% for q in queues %}
+                <option value="{{ q.id }}">{{ q.label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">
+            <i class="ti ti-plus me-1"></i>Create Rule
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block pagejs %}
+<script>
+function toggleRule(ruleId, enabled) {
+  fetch(`/alerts/${ruleId}/toggle`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: `enabled=${enabled}`
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (!data.success) {
+      alert('Failed to toggle rule: ' + (data.error || 'Unknown error'));
+      location.reload();
+    }
+  })
+  .catch(() => {
+    alert('Failed to toggle rule');
+    location.reload();
+  });
+}
+
+function deleteRule(ruleId, ruleName) {
+  if (!confirm(`Delete alert rule "${ruleName}"?`)) return;
+
+  fetch(`/alerts/${ruleId}`, {method: 'DELETE'})
+  .then(r => r.json())
+  .then(data => {
+    if (data.success) {
+      location.reload();
+    } else {
+      alert('Failed to delete rule: ' + (data.error || 'Unknown error'));
+    }
+  })
+  .catch(() => alert('Failed to delete rule'));
+}
+
+function acknowledgeAlert(alertId) {
+  fetch(`/alerts/${alertId}/acknowledge`, {method: 'POST'})
+  .then(r => r.json())
+  .then(data => {
+    if (data.success) {
+      location.reload();
+    } else {
+      alert('Failed to acknowledge alert: ' + (data.error || 'Unknown error'));
+    }
+  })
+  .catch(() => alert('Failed to acknowledge alert'));
+}
+</script>
+{% endblock %}

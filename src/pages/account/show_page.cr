@@ -45,27 +45,27 @@ module JoobQUI
         subscription_info = load_subscription_data(@account_id)
 
         {
-          account_found:         true,
-          account_id:            account.id,
-          username:              account.username,
-          email:                 account.email,
-          created_at:            account.created_at,
-          updated_at:            account.updated_at,
-          created_at_formatted:  account.created_at.to_s("%B %d, %Y"),
-          updated_at_formatted:  account.updated_at.to_s("%B %d, %Y"),
-          member_since:          account.created_at.to_s("%B %Y"),
-          active:                account.active,
-          gravatar_url:          generate_gravatar_url(account.email),
-          has_subscription:      subscription_info[:has_subscription],
-          plan:                  subscription_info[:plan],
-          plan_label:            subscription_info[:plan_label],
-          subscription_status:   subscription_info[:status],
-          status_label:          subscription_info[:status_label],
-          is_pro:                subscription_info[:is_pro],
-          is_beta:               subscription_info[:is_beta],
-          trial_days_remaining:  subscription_info[:trial_days_remaining],
-          period_end_formatted:  subscription_info[:period_end_formatted],
-          has_stripe_customer:   subscription_info[:has_stripe_customer],
+          account_found:        true,
+          account_id:           account.id,
+          username:             account.username,
+          email:                account.email,
+          created_at:           account.created_at,
+          updated_at:           account.updated_at,
+          created_at_formatted: account.created_at.to_s("%B %d, %Y"),
+          updated_at_formatted: account.updated_at.to_s("%B %d, %Y"),
+          member_since:         account.created_at.to_s("%B %Y"),
+          active:               account.active,
+          gravatar_url:         generate_gravatar_url(account.email),
+          has_subscription:     subscription_info[:has_subscription],
+          plan:                 subscription_info[:plan],
+          plan_label:           subscription_info[:plan_label],
+          subscription_status:  subscription_info[:status],
+          status_label:         subscription_info[:status_label],
+          is_pro:               subscription_info[:is_pro],
+          is_beta:              subscription_info[:is_beta],
+          trial_days_remaining: subscription_info[:trial_days_remaining],
+          period_end_formatted: subscription_info[:period_end_formatted],
+          has_stripe_customer:  subscription_info[:has_stripe_customer],
         }
       rescue e : Exception
         JoobQUI.log.error { "Account show page - exception: #{e.message}" }
@@ -81,29 +81,29 @@ module JoobQUI
 
       if subscription
         {
-          has_subscription:      true,
-          plan:                  subscription.plan,
-          plan_label:            plan_display_label(subscription.plan),
-          status:                subscription.status,
-          status_label:          status_display_label(subscription.status),
-          is_pro:                subscription.pro?,
-          is_beta:               subscription.beta?,
-          trial_days_remaining:  subscription.trial_days_remaining,
-          period_end_formatted:  subscription.current_period_end.try(&.to_s("%B %d, %Y")),
-          has_stripe_customer:   !subscription.stripe_customer_id.empty?,
+          has_subscription:     true,
+          plan:                 subscription.plan,
+          plan_label:           plan_display_label(subscription.plan),
+          status:               subscription.status,
+          status_label:         status_display_label(subscription.status),
+          is_pro:               subscription.pro?,
+          is_beta:              subscription.beta?,
+          trial_days_remaining: subscription.trial_days_remaining,
+          period_end_formatted: subscription.current_period_end.try(&.to_s("%B %d, %Y")),
+          has_stripe_customer:  !subscription.stripe_customer_id.empty?,
         }
       else
         {
-          has_subscription:      false,
-          plan:                  "free",
-          plan_label:            "Free Plan",
-          status:                "none",
-          status_label:          "No Subscription",
-          is_pro:                false,
-          is_beta:               false,
-          trial_days_remaining:  nil,
-          period_end_formatted:  nil,
-          has_stripe_customer:   false,
+          has_subscription:     false,
+          plan:                 "free",
+          plan_label:           "Free Plan",
+          status:               "none",
+          status_label:         "No Subscription",
+          is_pro:               false,
+          is_beta:              false,
+          trial_days_remaining: nil,
+          period_end_formatted: nil,
+          has_stripe_customer:  false,
         }
       end
     end
@@ -113,7 +113,7 @@ module JoobQUI
       when "free"       then "Free Plan"
       when "team"       then "Team Plan"
       when "enterprise" then "Enterprise Plan"
-      else "Unknown Plan"
+      else                   "Unknown Plan"
       end
     end
 
@@ -124,7 +124,7 @@ module JoobQUI
       when "past_due" then "Past Due"
       when "canceled" then "Canceled"
       when "unpaid"   then "Unpaid"
-      else "Unknown"
+      else                 "Unknown"
       end
     end
 

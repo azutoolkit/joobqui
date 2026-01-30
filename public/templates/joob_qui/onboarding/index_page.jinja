@@ -120,11 +120,17 @@
           <a href="/queues" class="btn btn-outline-primary">
             <i class="ti ti-list me-2"></i>View Queues
           </a>
+          <a href="/alerts" class="btn btn-outline-primary">
+            <i class="ti ti-bell me-2"></i>Alert Rules
+          </a>
           <a href="/scheduler" class="btn btn-outline-primary">
             <i class="ti ti-calendar me-2"></i>Scheduler
           </a>
           <a href="/logs" class="btn btn-outline-primary">
             <i class="ti ti-file-text me-2"></i>Logs
+          </a>
+          <a href="/feedback" class="btn btn-outline-primary">
+            <i class="ti ti-message me-2"></i>Feedback
           </a>
         </div>
       </div>
@@ -160,37 +166,43 @@
       <div class="card-body">
         <div class="row g-4">
           <div class="col-md-4">
-            <div class="d-flex align-items-start">
-              <div class="avatar avatar-sm bg-label-primary rounded me-3">
-                <i class="ti ti-chart-line"></i>
+            <a href="/dashboard" class="text-decoration-none text-body">
+              <div class="d-flex align-items-start">
+                <div class="avatar avatar-sm bg-label-primary rounded me-3">
+                  <i class="ti ti-chart-line"></i>
+                </div>
+                <div>
+                  <h6 class="mb-1">Advanced Analytics</h6>
+                  <p class="text-muted small mb-0">Real-time percentile tracking and queue health monitoring</p>
+                </div>
               </div>
-              <div>
-                <h6 class="mb-1">Advanced Analytics</h6>
-                <p class="text-muted small mb-0">Real-time percentile tracking and queue health monitoring</p>
-              </div>
-            </div>
+            </a>
           </div>
           <div class="col-md-4">
-            <div class="d-flex align-items-start">
-              <div class="avatar avatar-sm bg-label-warning rounded me-3">
-                <i class="ti ti-bell"></i>
+            <a href="/alerts" class="text-decoration-none text-body">
+              <div class="d-flex align-items-start">
+                <div class="avatar avatar-sm bg-label-warning rounded me-3">
+                  <i class="ti ti-bell"></i>
+                </div>
+                <div>
+                  <h6 class="mb-1">Custom Alerts</h6>
+                  <p class="text-muted small mb-0">Configure threshold-based alert rules for your queues</p>
+                </div>
               </div>
-              <div>
-                <h6 class="mb-1">Custom Alerts</h6>
-                <p class="text-muted small mb-0">Set up custom alert rules for your queues</p>
-              </div>
-            </div>
+            </a>
           </div>
           <div class="col-md-4">
-            <div class="d-flex align-items-start">
-              <div class="avatar avatar-sm bg-label-success rounded me-3">
-                <i class="ti ti-download"></i>
+            <a href="/export/queues?format=csv" class="text-decoration-none text-body">
+              <div class="d-flex align-items-start">
+                <div class="avatar avatar-sm bg-label-success rounded me-3">
+                  <i class="ti ti-download"></i>
+                </div>
+                <div>
+                  <h6 class="mb-1">Data Export</h6>
+                  <p class="text-muted small mb-0">Export your metrics in CSV or JSON format</p>
+                </div>
               </div>
-              <div>
-                <h6 class="mb-1">Data Export</h6>
-                <p class="text-muted small mb-0">Export your metrics in CSV or PDF format</p>
-              </div>
-            </div>
+            </a>
           </div>
         </div>
       </div>
