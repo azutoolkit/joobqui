@@ -21,35 +21,28 @@ module JoobQUI
     c.router.ws "/joobq/logs", LogChannel
   end
 
-  crinja = config.templates.crinja
-  unix_to_iso8601 = Crinja.filter({time: nil}) do |time|
-    # Safe type coercion with fallback to current time
+  Azu::Helpers.filter({time: nil}, :unix_to_iso8601) do
     time_unix = arguments["time"].raw.as?(Int64) || Time.utc.to_unix_ms
     Time.unix_ms(time_unix).in(DISPLAY_TIMEZONE).to_s
   end
 
-  account_gravatar = Crinja.filter({size: 64}) do |time|
-    # Safe type coercion with fallback to default size
+  Azu::Helpers.filter({size: 64}, :account_gravatar) do
     size = arguments["size"].raw.as?(Int32) || 64
     ::Session.session.current_session.gravatar_url(size)
   end
 
-  account_username = Crinja.filter({default: "Guest"}) do |time|
-    # Safe type coercion with fallback to "Guest"
+  Azu::Helpers.filter({default: "Guest"}, :account_username) do
     default_name = arguments["default"].raw.as?(String) || "Guest"
     ::Session.session.current_session.username || default_name
   end
 
-  account_email = Crinja.filter() do |time|
+  Azu::Helpers.filter :account_email do
     ::Session.session.current_session.email
   end
-
-  crinja.filters["unix_to_iso8601"] = unix_to_iso8601
-  crinja.filters["account_gravatar"] = account_gravatar
-  crinja.filters["account_username"] = account_username
-  crinja.filters["account_email"] = account_email
 end
 
+
+require "./config/sessions"
 require "./handlers/**"
 require "./utils/**"
 require "./requests/**"

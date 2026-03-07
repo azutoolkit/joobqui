@@ -2,7 +2,7 @@ version: 2.0
 shards:
   azu:
     git: https://github.com/azutoolkit/azu.git
-    version: 0.5.21
+    version: 0.5.33+git.commit.08e165573975cb0a416ca823102d31dfd0cac9b5
 
   backtracer:
     git: https://github.com/sija/backtracer.cr.git
@@ -10,11 +10,11 @@ shards:
 
   cql:
     git: https://github.com/azutoolkit/cql.git
-    version: 0.0.435+git.commit.1832ea6fc990c610f0e9bf99acf4cbd368229bb5
+    version: 0.0.504+git.commit.6e06d7d5d477ac33291ca23fcc81af2ab1881d49
 
   crinja:
     git: https://github.com/straight-shoota/crinja.git
-    version: 0.8.1
+    version: 0.9.0
 
   cron_parser:
     git: https://github.com/kostya/cron_parser.git
@@ -30,11 +30,11 @@ shards:
 
   joobq:
     path: ../joobq
-    version: 0.4.1
+    version: 0.4.2
 
   joobq_pro:
     path: ../joobq_pro
-    version: 0.2.0+git.commit.fc8bec7c6a0e96d457c07d132179d14ea64a43b3
+    version: 0.2.0
 
   pg:
     git: https://github.com/will/crystal-pg.git
@@ -58,7 +58,7 @@ shards:
 
   session:
     git: https://github.com/azutoolkit/session.git
-    version: 1.0.15
+    version: 1.0.28+git.commit.dc8ddced277dddc2fe97eb7f60b4228597ccdaec
 
   ulid:
     git: https://github.com/superpaintman/ulid.git

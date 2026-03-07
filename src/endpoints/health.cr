@@ -20,9 +20,9 @@ module JoobQUI
   # Shared helper methods for health endpoints
   module HealthHelpers
     def measure_operation_time(&block)
-      start_time = Time.monotonic
+      start_time = Time.instant
       yield
-      (Time.monotonic - start_time).total_milliseconds
+      (Time.instant - start_time).total_milliseconds
     end
   end
 
@@ -86,7 +86,7 @@ module JoobQUI
         redis_store = JoobQ.store.as(JoobQ::RedisStore)
 
         # Comprehensive health check
-        start_time = Time.monotonic
+        start_time = Time.instant
 
         # Multiple operations to test different aspects with optimized connections
         ping_time = measure_operation_time do
@@ -100,7 +100,7 @@ module JoobQUI
           end
         end
 
-        total_time = (Time.monotonic - start_time).total_milliseconds
+        total_time = (Time.instant - start_time).total_milliseconds
 
         health_check = redis_store.health_check
 

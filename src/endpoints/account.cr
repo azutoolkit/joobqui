@@ -30,7 +30,7 @@ module JoobQUI
     get "/account"
 
     def call : Response
-      current_session = JoobQUI.session.current_session.data
+      current_session = JoobQUI.session.current_session
 
       if current_session.authenticated?
         account_id = current_session.user_id.not_nil!

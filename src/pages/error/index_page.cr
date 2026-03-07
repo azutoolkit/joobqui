@@ -35,7 +35,7 @@ module JoobQUI
       # Track job lookup statistics
       jobs_found = 0
       jobs_not_found = 0
-      lookup_start_time = Time.monotonic
+      lookup_start_time = Time.instant
 
       # Serialize only the fields used in the template
       recent_errors_serializable = recent_errors.map do |error|
@@ -73,7 +73,7 @@ module JoobQUI
       end
 
       # Log lookup performance
-      lookup_duration = Time.monotonic - lookup_start_time
+      lookup_duration = Time.instant - lookup_start_time
       Log.info {
         "Redis job lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
       }

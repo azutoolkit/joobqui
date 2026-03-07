@@ -1,6 +1,5 @@
 module JoobQUI
-  struct UserSession
-    include Session::SessionData
+  class UserSession < Session::Base
     DEFAULT_SIZE = 64
 
     property username : String? = ""

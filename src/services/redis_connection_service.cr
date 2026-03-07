@@ -32,7 +32,7 @@ module JoobQUI
 
     # Execute Redis operation with connection pool optimization
     def self.with_optimized_connection(operation_name : String, &block)
-      start_time = Time.monotonic
+      start_time = Time.instant
       @@total_requests.add(1) # Atomic increment
 
       begin
@@ -40,7 +40,7 @@ module JoobQUI
         result = with_connection_retry(operation_name, &block)
 
         # Update success metrics
-        response_time = (Time.monotonic - start_time).total_milliseconds
+        response_time = (Time.instant - start_time).total_milliseconds
         update_avg_response_time(response_time)
 
         result
@@ -98,9 +98,9 @@ module JoobQUI
         redis_store = JoobQ.store.as(JoobQ::RedisStore)
 
         # Test basic connectivity
-        start_time = Time.monotonic
+        start_time = Time.instant
         redis_store.redis.ping
-        response_time = (Time.monotonic - start_time).total_milliseconds
+        response_time = (Time.instant - start_time).total_milliseconds
 
         {
           "status"           => JSON::Any.new("healthy"),

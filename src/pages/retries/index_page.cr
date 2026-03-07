@@ -27,7 +27,7 @@ module JoobQUI
       # Track job lookup statistics
       jobs_found = 0
       jobs_not_found = 0
-      lookup_start_time = Time.monotonic
+      lookup_start_time = Time.instant
 
       # Process each retry job to get detailed information
       retries_serializable = retrying_jobs.map do |job_json|
@@ -76,7 +76,7 @@ module JoobQUI
       end
 
       # Log lookup performance
-      lookup_duration = Time.monotonic - lookup_start_time
+      lookup_duration = Time.instant - lookup_start_time
       Log.info {
         "Retries lookup completed: #{jobs_found} found, #{jobs_not_found} not found, took #{lookup_duration.total_milliseconds.round(2)}ms"
       }

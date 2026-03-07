@@ -15,11 +15,13 @@ license: MIT
 dependencies:
   azu:
     github: azutoolkit/azu
+    branch: master
   cql:
     github: azutoolkit/cql
     branch: master
   session:
     github: azutoolkit/session
+    branch: master
   joobq:
     path: ../joobq
   joobq_pro:
