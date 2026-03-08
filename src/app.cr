@@ -7,10 +7,10 @@ JoobQUI.start [
   JoobQUI::Handler::Logger.new,
   JoobQUI::Handlers::SecurityHeaders.new,
   JoobQUI::Handlers::StripeWebhook.new,
-  Session::AuthenticationHandler.new(
+  JoobQUI::Handlers::Authentication.new(
     session: JoobQUI.session,
     signin_path: "/sessions/new",
     whitelist: JoobQUI::SESSION_WHITELIST_REGEX),
-  Session::SessionHandler.new(JoobQUI.session),
+  JoobQUI::Handlers::SessionManager.new(JoobQUI.session),
   JoobQ::APIHandler.new,
 ]
