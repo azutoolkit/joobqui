@@ -58,7 +58,7 @@ shards:
 
   session:
     git: https://github.com/azutoolkit/session.git
-    version: 1.0.28+git.commit.dc8ddced277dddc2fe97eb7f60b4228597ccdaec
+    version: 1.0.31+git.commit.c3331caaa370b5e25596af303d15cda1aa17a54b
 
   ulid:
     git: https://github.com/superpaintman/ulid.git

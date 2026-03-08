@@ -94,21 +94,21 @@ module JoobQUI
     end
 
     # Get log file statistics
-    def log_stats
+    def log_stats : Hash(String, String | Int32 | Int64 | Nil)
       return {
-        "size"          => JSON::Any.new(0),
-        "lines"         => JSON::Any.new(0),
-        "last_modified" => JSON::Any.new(nil),
-      } unless File.exists?(LOG_FILE_PATH)
+        "size"          => 0_i64,
+        "lines"         => 0,
+        "last_modified" => nil,
+      } of String => String | Int32 | Int64 | Nil unless File.exists?(LOG_FILE_PATH)
 
       stat = File.info(LOG_FILE_PATH)
       lines = File.read_lines(LOG_FILE_PATH).size
 
       {
-        "size"          => JSON::Any.new(stat.size),
-        "lines"         => JSON::Any.new(lines),
-        "last_modified" => JSON::Any.new(stat.modification_time.to_s("%Y-%m-%d %H:%M:%S")),
-      }
+        "size"          => stat.size,
+        "lines"         => lines,
+        "last_modified" => stat.modification_time.to_s("%Y-%m-%d %H:%M:%S"),
+      } of String => String | Int32 | Int64 | Nil
     end
 
     # Clear the log file
