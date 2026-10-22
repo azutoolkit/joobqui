@@ -9,7 +9,8 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${port}`,
-    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM ?? '/opt/pw-browsers/chromium' },
+    // Playwright's own Chromium (`pnpm exec playwright install chromium`) unless PLAYWRIGHT_CHROMIUM points at another.
+    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined },
     screenshot: 'only-on-failure',
   },
   // Serves the production build unless a server is already running.

@@ -40,7 +40,7 @@ pnpm build        # node-server build;  pnpm generate for static output
 pnpm test:e2e     # Playwright against the built app (mock mode): all pages, flows, mobile, axe
 ```
 
-Playwright uses the preinstalled Chromium (`PLAYWRIGHT_CHROMIUM` to override the path).
+Playwright uses its own Chromium (`pnpm exec playwright install chromium` once); set `PLAYWRIGHT_CHROMIUM` to use another one.
 
 ## Limits
 

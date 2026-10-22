@@ -1,0 +1,142 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  specs:
+    name: specs (CRYSTAL_WORKERS=${{ matrix.workers }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Crystal's default execution context is parallel: races only show with more than one thread.
+        workers: [1, 4]
+    container:
+      image: crystallang/crystal:1.22.0
+    services:
+      redis:
+        image: redis
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      JOOBQ_ENV: test
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      DATABASE_URL: postgres://postgres@postgres:5432/joobqui_ci
+      SESSION_SECRET: ci-only-session-secret-0123456789abcdef0123456789abcdef
+      STRIPE_SECRET_KEY: sk_test_dummy
+      STRIPE_WEBHOOK_SECRET: whsec_dummy
+      STRIPE_PUBLISHABLE_KEY: pk_test_dummy
+      CRYSTAL_WORKERS: ${{ matrix.workers }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: apt-get update -qq && apt-get install -y -qq libxml2-dev
+      - name: Install dependencies
+        run: shards install --ignore-crystal-version
+      - name: Format
+        run: crystal tool format --check src spec
+      - name: Specs
+        run: crystal spec
+
+  console:
+    name: console (types, unit tests, build, browser)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Type check
+        run: pnpm typecheck
+      - name: Unit tests
+        run: pnpm test
+      - name: Build
+        run: pnpm build
+      - name: Browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: "Browser tests (mock mode: every page, flows, mobile, accessibility)"
+        run: pnpm test:e2e
+      - name: "Browser tests (live driver against a stub of the API contract)"
+        run: |
+          NUXT_PUBLIC_MOCK_MODE=false PORT=3101 node .output/server/index.mjs &
+          for _ in $(seq 1 30); do curl -sf http://localhost:3101 >/dev/null && break; sleep 1; done
+          E2E_LIVE=1 E2E_BASE_URL=http://localhost:3101 pnpm exec playwright test e2e/live-contract.spec.ts
+
+  stack:
+    name: real stack (joobqui + Redis + Postgres + worker + browser)
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: 1.22.0
+      - name: System libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-dev redis-tools postgresql-client
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Browser
+        run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - name: script/e2e
+        run: script/e2e
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/joobqui_e2e
+          E2E_REDIS_PORT: 6379
+          E2E_FLUSH: 1
+
+  image:
+    name: docker image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t joobqui .

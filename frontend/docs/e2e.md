@@ -17,7 +17,7 @@ script/e2e -g "terminate"     # extra arguments go to `playwright test`
 | `crystal` 1.22+, `shards`, `node` 20+, `pnpm` | build joobqui, the demo worker and the console |
 | `redis-server` (or a Redis already on `E2E_REDIS_PORT`) | queues, workflow histories, the event stream |
 | a reachable Postgres (`DATABASE_URL`) | the app's accounts; the database is created if it does not exist |
-| a Chromium for Playwright (`PLAYWRIGHT_CHROMIUM=/path/to/chromium` if not the default) | the browser |
+| a Chromium for Playwright (`pnpm exec playwright install chromium`, or `PLAYWRIGHT_CHROMIUM=/path/to/chromium`) | the browser |
 
 Postgres is not started for you. One line with Docker:
 `docker run -d -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16`.
