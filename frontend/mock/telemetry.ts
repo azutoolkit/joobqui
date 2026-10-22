@@ -1,14 +1,5 @@
-import type { Kpis, RangeKey, SeriesPoint, TelemetrySummary } from '~/types/telemetry'
+import { WINDOWS, type Kpis, type RangeKey, type SeriesPoint, type TelemetrySummary } from '~/types/telemetry'
 import { Prng } from '~/utils/prng'
-
-/** Points per window and spacing between them. */
-export const WINDOWS: Record<RangeKey, { points: number; stepMs: number }> = {
-  '1m': { points: 60, stepMs: 1000 },
-  '15m': { points: 90, stepMs: 10_000 },
-  '1h': { points: 120, stepMs: 30_000 },
-  '24h': { points: 144, stepMs: 600_000 },
-  '7d': { points: 168, stepMs: 3_600_000 },
-}
 
 const DAY = 86_400_000
 

@@ -10,7 +10,7 @@ const now = useClock()
 const inspected = ref<DlqEntry | null>(null)
 
 onMounted(() => Promise.all([store.load(), store.loadDlq(true)]))
-watch(() => store.dlqStale, (stale) => stale && void store.loadDlq(true))
+watchThrottled(() => store.dlqStale, (stale) => stale && store.bulk === null && void store.loadDlq(true), { throttle: 2000, trailing: true })
 
 const ids = computed(() => [...store.selected])
 const allSelected = computed(() => store.dlq.length > 0 && store.selected.size === store.dlq.length)

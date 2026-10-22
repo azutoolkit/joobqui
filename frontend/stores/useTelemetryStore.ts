@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { getApi } from '~/services/api/registry'
-import { WINDOWS } from '~/mock/telemetry'
-import type { Kpis, MetricsTick, RangeKey, SeriesPoint, TelemetrySummary } from '~/types/telemetry'
+import { WINDOWS, type Kpis, type MetricsTick, type RangeKey, type SeriesPoint, type TelemetrySummary } from '~/types/telemetry'
+import { createLatest } from '~/utils/latest'
 
 const EMPTY_KPIS: Kpis = { active_workflows: 0, throughput_per_sec: 0, failed_workflows: 0, dlq_count: 0, worker_nodes: 0, p99_ms: null }
 
@@ -16,19 +16,23 @@ export const useTelemetryStore = defineStore('telemetry', () => {
 
   const loaded = computed(() => summary.value !== null)
 
+  const begin = createLatest()
+
   async function load(next: RangeKey = range.value): Promise<void> {
     range.value = next
     loading.value = true
+    const current = begin()
     try {
       const result = await getApi().telemetry.summary(next)
+      if (!current()) return
       summary.value = result
       previous.value ??= result.kpis
       kpis.value = result.kpis
       error.value = null
     } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Could not load telemetry'
+      if (current()) error.value = e instanceof Error ? e.message : 'Could not load telemetry'
     } finally {
-      loading.value = false
+      if (current()) loading.value = false
     }
   }
 

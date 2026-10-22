@@ -4,6 +4,7 @@ import { getApi } from '~/services/api/registry'
 import type { RealtimeEvent } from '~/types/events'
 import type { HistoryEvent, HistoryEventType, StartWorkflowRequest, StepView, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import { deriveStateAt } from '~/utils/derive-state'
+import { createLatest } from '~/utils/latest'
 
 export interface WorkflowFilters {
   status: '' | WorkflowStatus
@@ -11,6 +12,7 @@ export interface WorkflowFilters {
   search: string
 }
 
+const HISTORY_PAGE = 200
 const isOptimistic = (e: HistoryEvent) => e.data?.optimistic === true
 
 export const useWorkflowStore = defineStore('workflows', () => {
@@ -23,24 +25,28 @@ export const useWorkflowStore = defineStore('workflows', () => {
   const listStale = ref(false)
   const error = ref<string | null>(null)
 
+  const beginList = createLatest()
+  const beginOpen = createLatest()
+
   async function loadList(reset = true): Promise<void> {
-    if (reset) cursor.value = null
     listLoading.value = true
+    const fresh = beginList()
     try {
       const f = filters.value
       const page = await getApi().workflows.list({
         status: f.status || undefined, name: f.name || undefined, search: f.search || undefined,
         cursor: reset ? undefined : (cursor.value ?? undefined), limit: 50,
       })
+      if (!fresh()) return
       items.value = reset ? page.items : [...items.value, ...page.items]
       cursor.value = page.next_cursor
       listLoaded.value = true
       listStale.value = false
       error.value = null
     } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Could not load workflows'
+      if (fresh()) error.value = e instanceof Error ? e.message : 'Could not load workflows'
     } finally {
-      listLoading.value = false
+      if (fresh()) listLoading.value = false
     }
   }
 
@@ -80,19 +86,32 @@ export const useWorkflowStore = defineStore('workflows', () => {
       scrubSeq.value = null
       selectedStepId.value = null
     }
+    const fresh = beginOpen()
     try {
-      const [detail, history] = await Promise.all([getApi().workflows.get(id), getApi().workflows.history(id)])
+      const [detail, history] = await Promise.all([getApi().workflows.get(id), fullHistory(id)])
+      if (!fresh()) return
       current.value = detail
       events.value = history
       detailError.value = null
     } catch (e) {
-      detailError.value = e instanceof Error ? e.message : 'Could not load the workflow'
+      if (fresh()) detailError.value = e instanceof Error ? e.message : 'Could not load the workflow'
     } finally {
-      detailLoading.value = false
+      if (fresh()) detailLoading.value = false
+    }
+  }
+
+  /** Reads the whole history, one page at a time. */
+  async function fullHistory(id: string): Promise<HistoryEvent[]> {
+    const all: HistoryEvent[] = []
+    for (;;) {
+      const page = await getApi().workflows.history(id, all[all.length - 1]?.seq ?? 0, HISTORY_PAGE)
+      all.push(...page)
+      if (page.length < HISTORY_PAGE) return all
     }
   }
 
   function close(): void {
+    beginOpen() // invalidates any request still in flight
     current.value = null
     events.value = []
     scrubSeq.value = null
@@ -140,7 +159,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
       const { id, status, seq } = event.data
       const known = items.value.some((w) => w.id === id)
       if (known) items.value = items.value.map((w) => (w.id === id ? { ...w, status, seq, closed_at: status === 'running' ? null : (w.closed_at ?? event.ts) } : w))
-      else listStale.value = true
+      else if (!filters.value.status || filters.value.status === status) listStale.value = true
     } else if (event.type === 'history.appended' && current.value?.id === event.data.workflow_id) {
       appendHistory(event.data.event)
     }

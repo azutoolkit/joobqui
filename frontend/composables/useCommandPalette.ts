@@ -14,8 +14,11 @@ export interface Command {
 export function useCommandPalette() {
   const ui = useUiStore()
   const queues = useQueueStore()
-  const workflows = useWorkflowStore()
   const router = useRouter()
+  const setAll = async (paused: boolean) => {
+    const failed = await queues.setAllPaused(paused)
+    if (failed.length) throw new Error(`Could not change: ${failed.join(', ')}`)
+  }
   const go = (to: string) => () => void router.push(to)
 
   const commands: Command[] = [
@@ -25,13 +28,10 @@ export function useCommandPalette() {
     { id: 'go-dlq', label: 'Dead letter queue', icon: AlertTriangle, group: 'Navigate', run: go('/dlq') },
     { id: 'go-workers', label: 'Workers', icon: Cpu, group: 'Navigate', run: go('/workers') },
     { id: 'go-settings', label: 'Settings', icon: Settings, group: 'Navigate', run: go('/settings') },
-    { id: 'pause-all', label: 'Pause all queues', hint: 'stops new jobs being picked up', icon: Activity, group: 'Actions', run: () => void queues.setAllPaused(true) },
-    { id: 'resume-all', label: 'Resume all queues', icon: Activity, group: 'Actions', run: () => void queues.setAllPaused(false) },
-    { id: 'test-workflow', label: 'Trigger test workflow', icon: GitBranch, group: 'Actions', run: async () => void router.push(`/workflows/${encodeURIComponent((await getApiSafe().triggerTestWorkflow()).id)}`) },
+    { id: 'pause-all', label: 'Pause all queues', hint: 'stops new jobs being picked up', icon: Activity, group: 'Actions', run: () => setAll(true) },
+    { id: 'resume-all', label: 'Resume all queues', icon: Activity, group: 'Actions', run: () => setAll(false) },
+    { id: 'test-workflow', label: 'Trigger test workflow', icon: GitBranch, group: 'Actions', run: async () => void router.push(`/workflows/${encodeURIComponent((await useJoobqApi().triggerTestWorkflow()).id)}`) },
   ]
-  const getApiSafe = () => useJoobqApi()
-
-  void workflows // keep the store warm so a started workflow shows up in the list
 
   return { open: computed({ get: () => ui.commandOpen, set: (v) => (ui.commandOpen = v) }), commands }
 }

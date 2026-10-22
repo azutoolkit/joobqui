@@ -19,7 +19,12 @@ export default defineNuxtPlugin({
         workers: useWorkerStore(),
         workflows: useWorkflowStore(),
       })
-      const clock = setInterval(() => useWorkerStore().tickClock(), 1000)
+      let ticks = 0
+      const clock = setInterval(() => {
+        useWorkerStore().tickClock()
+        // Counters are folded from events and drift a little; resync them now and then.
+        if (++ticks % 15 === 0 && useQueueStore().loaded) void useQueueStore().load()
+      }, 1000)
       const stop = () => {
         clearInterval(clock)
         disconnect()

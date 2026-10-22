@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMockDriver } from '~/services/api/mockDriver'
-import { setApi } from '~/services/api/registry'
+import { getApi, setApi } from '~/services/api/registry'
 import { useQueueStore } from '~/stores/useQueueStore'
 import { useTelemetryStore } from '~/stores/useTelemetryStore'
 import { useWorkerStore } from '~/stores/useWorkerStore'
@@ -250,5 +250,42 @@ describe('EventBuffer', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('review regressions', () => {
+  it('reports exactly the queues whose pause failed', async () => {
+    install()
+    const store = useQueueStore()
+    await store.load()
+    const [a, b, c] = store.queues.map((q) => q.name)
+    const api = getApi()
+    const pause = api.queues.pause.bind(api.queues)
+    api.queues.pause = async (name: string) => (name === b ? Promise.reject(new Error('nope')) : pause(name))
+    const failed = await store.setAllPaused(true)
+    expect(failed).toEqual([b])
+    expect(store.byName(b!)?.paused).toBe(false)
+    expect(store.byName(a!)?.paused).toBe(true)
+    expect(store.byName(c!)?.paused).toBe(true)
+  })
+
+  it('folds job events into queue counters', async () => {
+    install()
+    const store = useQueueStore()
+    await store.load()
+    const q = store.queues[0]!
+    store.applyEvent(env('job.enqueued', { jid: 'j', queue: q.name }))
+    expect(store.byName(q.name)?.size).toBe(q.size + 1)
+    store.applyEvent(env('job.started', { jid: 'j', queue: q.name }))
+    expect(store.byName(q.name)?.processing).toBe(q.processing + 1)
+  })
+
+  it('ignores a response that arrives after a newer request', async () => {
+    const { createLatest } = await import('~/utils/latest')
+    const begin = createLatest()
+    const first = begin()
+    const second = begin()
+    expect(first()).toBe(false)
+    expect(second()).toBe(true)
   })
 })

@@ -13,7 +13,7 @@ const live = computed(() => props.modelValue === null || props.modelValue >= pro
     <div class="flex-1">
       <Slider :model-value="value" :min="0" :max="Math.max(props.max, 1)" :step="1" label="Event position" :disabled="max < 1" @update:model-value="(v) => emit('update:modelValue', v && v[0]! >= max ? null : (v?.[0] ?? null))" />
     </div>
-    <span class="w-28 text-right font-mono text-xs tabular-nums text-muted-foreground" aria-live="polite">{{ live ? 'live' : `event ${modelValue} / ${max}` }}</span>
+    <span class="w-28 text-right font-mono text-xs tabular-nums text-muted-foreground" >{{ live ? 'live' : `event ${modelValue} / ${max}` }}</span>
     <Button size="sm" :variant="live ? 'secondary' : 'default'" :disabled="live" @click="emit('update:modelValue', null)"><Radio /> Live</Button>
   </div>
 </template>

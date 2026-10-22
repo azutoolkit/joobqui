@@ -44,8 +44,12 @@ async function action(name: string, run: () => Promise<unknown>, message: string
     busy.value = null
   }
 }
-const drain = () => action('drain', async () => { await queues.setAllPaused(true) }, 'All queues paused: workers finish what they hold, then idle.')
-const resume = () => action('resume', async () => { await queues.setAllPaused(false) }, 'All queues resumed.')
+async function setAll(paused: boolean) {
+  const failed = await queues.setAllPaused(paused)
+  if (failed.length) throw new Error(`Could not change: ${failed.join(', ')}`)
+}
+const drain = () => action('drain', () => setAll(true), 'All queues paused: workers finish what they hold, then idle.')
+const resume = () => action('resume', () => setAll(false), 'All queues resumed.')
 const trigger = () => action('test', async () => router.push(`/workflows/${encodeURIComponent((await api().triggerTestWorkflow()).id)}`), 'Test workflow started.')
 </script>
 

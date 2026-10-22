@@ -9,7 +9,7 @@ export const useUiStore = defineStore('ui', () => {
   const connection = ref<ConnectionStatus>('closed')
   const lastEventAt = ref<number | null>(null)
   const capabilities = ref<Capabilities | null>(null)
-  const mode = ref<'mock' | 'live'>('mock')
+  const mode = ref<'mock' | 'live'>(useRuntimeConfig().public.mockMode ? 'mock' : 'live')
 
   function noteEvent(ts: number) {
     lastEventAt.value = ts

@@ -14,7 +14,9 @@ async function submit() {
   busy.value = true
   error.value = null
   try {
-    await useJoobqApi().session.login(user.value, password.value)
+    const api = useJoobqApi()
+    await api.session.login(user.value, password.value)
+    useUiStore().capabilities = await api.capabilities()
     toast.success('Signed in')
     await router.replace('/')
   } catch (e) {

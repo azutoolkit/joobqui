@@ -5,8 +5,8 @@ import { MockTransport } from '~/mock/transport'
 import { toApiError } from '~/services/api/http'
 import { ApiError } from '~/types/api'
 import { isRealtimeEvent, type RealtimeEvent } from '~/types/events'
-import { summary, WINDOWS } from '~/mock/telemetry'
-import { RANGES } from '~/types/telemetry'
+import { summary } from '~/mock/telemetry'
+import { RANGES, WINDOWS } from '~/types/telemetry'
 
 const NOW = 1_800_000_000_000
 const world = () => new MockWorld(42, NOW)

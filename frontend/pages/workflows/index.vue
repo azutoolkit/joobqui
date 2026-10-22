@@ -17,7 +17,8 @@ const reload = () => void store.loadList(true)
 
 onMounted(reload)
 watchDebounced(search, (v) => { store.filters.search = v; reload() }, { debounce: 300 })
-watch(() => store.listStale, (stale) => stale && reload())
+// Burst-safe: reload at most every 2 s, and keep the user's place ("load more") out of it by only refreshing the first page.
+watchThrottled(() => store.listStale, (stale) => stale && reload(), { throttle: 2000, trailing: true })
 
 const duration = (w: { started_at: number; closed_at: number | null }) => formatDuration((w.closed_at ?? now.value) - w.started_at)
 const open = (id: string) => router.push(`/workflows/${encodeURIComponent(id)}`)

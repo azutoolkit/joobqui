@@ -5,7 +5,7 @@ import { formatDateTime, shortId } from '~/utils/format'
 
 const route = useRoute()
 const store = useWorkflowStore()
-const id = computed(() => decodeURIComponent(String(route.params.id)))
+const id = computed(() => String(route.params.id)) // vue-router has already decoded it
 useHead(() => ({ title: `${shortId(id.value, 12)} · Workflows · JoobQ Console` }))
 
 onMounted(() => store.open(id.value))

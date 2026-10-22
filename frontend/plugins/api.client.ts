@@ -1,21 +1,21 @@
 import { createHttp, type Http } from '~/services/api/http'
 import { ApiError } from '~/types/api'
 import { createLiveDriver } from '~/services/api/liveDriver'
-import { createMockDriver } from '~/services/api/mockDriver'
 import { setApi } from '~/services/api/registry'
 import { WsTransport } from '~/services/api/wsTransport'
 
 /** Picks the backend once at startup: built-in synthetic data, or the real /api/v1. */
-export default defineNuxtPlugin(() => {
+export default defineNuxtPlugin(async () => {
   const router = useRouter()
   const { mockMode, apiBase } = useRuntimeConfig().public
   const base = String(apiBase ?? '')
 
   if (mockMode) {
-    setApi(createMockDriver())
+    // Imported on demand so live builds do not ship the simulator.
+    setApi((await import('~/services/api/mockDriver')).createMockDriver())
     return
   }
-  const socketUrl = () => `${location.origin.replace(/^http/, 'ws')}${base}/api/v1/stream`
+  const socketUrl = () => `${new URL(base || '/', location.origin).origin.replace(/^http/, 'ws')}${new URL(base || '/', location.origin).pathname.replace(/\/$/, '')}/api/v1/stream`
   const http = createHttp(base)
   // Any 401 means the session ended: go to the sign-in page, then let the caller see the error.
   const guarded: Http = async (method, path, options) => {

@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { createLatest } from '~/utils/latest'
 import { computed, ref } from 'vue'
 import { getApi } from '~/services/api/registry'
 import type { PurgeTarget } from '~/services/api/contract'
@@ -59,7 +60,8 @@ export const useQueueStore = defineStore('queues', () => {
     return withOptimistic({
       apply: () => patch(name, { paused }),
       commit: () => (paused ? getApi().queues.pause(name) : getApi().queues.resume(name)),
-      rollback: () => patch(name, { paused: before }),
+      // A newer command or realtime event may have moved on; only undo our own change.
+      rollback: () => byName(name)?.paused === paused && patch(name, { paused: before }),
     })
   }
 
@@ -68,7 +70,7 @@ export const useQueueStore = defineStore('queues', () => {
     return withOptimistic({
       apply: () => patch(name, { concurrency }),
       commit: () => getApi().queues.setConcurrency(name, concurrency),
-      rollback: () => patch(name, { concurrency: before }),
+      rollback: () => byName(name)?.concurrency === concurrency && patch(name, { concurrency: before }),
     })
   }
 
@@ -77,40 +79,43 @@ export const useQueueStore = defineStore('queues', () => {
     return withOptimistic({
       apply: () => patch(name, { size: 0 }),
       commit: () => getApi().queues.clear(name),
-      rollback: () => patch(name, { size: before }),
+      rollback: () => byName(name)?.size === 0 && patch(name, { size: before }),
     })
   }
 
   /** Pauses (or resumes) every queue; returns the names whose command failed. */
   async function setAllPaused(paused: boolean): Promise<string[]> {
-    const results = await Promise.allSettled(queues.value.filter((q) => q.paused !== paused).map((q) => setPaused(q.name, paused).then(() => q.name)))
-    return results.flatMap((r, i) => (r.status === 'rejected' ? [queues.value.filter((q) => q.paused !== paused)[i]?.name ?? ''] : []))
+    if (!loaded.value) await load()
+    const targets = queues.value.filter((q) => q.paused !== paused).map((q) => q.name)
+    const results = await Promise.allSettled(targets.map((name) => setPaused(name, paused)))
+    return targets.filter((_, i) => results[i]!.status === 'rejected')
   }
 
   // ---- dead-letter queue ------------------------------------------------------------------------------
 
+  const beginDlq = createLatest()
+
   async function loadDlq(reset = true): Promise<void> {
-    if (reset) {
-      dlqCursor.value = null
-      dlq.value = []
-    }
     dlqLoading.value = true
+    const current = beginDlq()
     try {
-      const page = await getApi().dlq.list({ queue: dlqQueue.value ?? undefined, cursor: dlqCursor.value ?? undefined, limit: 50 })
+      const page = await getApi().dlq.list({ queue: dlqQueue.value ?? undefined, cursor: reset ? undefined : (dlqCursor.value ?? undefined), limit: 50 })
+      if (!current()) return
       dlq.value = reset ? page.items : [...dlq.value, ...page.items]
       dlqCursor.value = page.next_cursor
       dlqLoaded.value = true
       dlqStale.value = false
       error.value = null
     } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Could not load the dead-letter queue'
+      if (current()) error.value = e instanceof Error ? e.message : 'Could not load the dead-letter queue'
     } finally {
-      dlqLoading.value = false
+      if (current()) dlqLoading.value = false
     }
   }
 
   function setDlqQueue(name: string | null): Promise<void> {
     dlqQueue.value = name
+    dlq.value = [] // another queue's rows must not linger
     selected.value = new Set()
     return loadDlq(true)
   }
@@ -173,6 +178,17 @@ export const useQueueStore = defineStore('queues', () => {
 
   // ---- realtime ----------------------------------------------------------------------------------------------
 
+  /** Folds one job event into a queue's counters; `load()` resynchronises any drift. */
+  function bump(name: string, delta: Partial<Pick<QueueInfo, 'size' | 'processing' | 'dead'>>): void {
+    const q = byName(name)
+    if (!q) return
+    patch(name, {
+      size: Math.max(0, q.size + (delta.size ?? 0)),
+      processing: Math.max(0, q.processing + (delta.processing ?? 0)),
+      dead: Math.max(0, q.dead + (delta.dead ?? 0)),
+    })
+  }
+
   function applyEvent(event: RealtimeEvent): void {
     switch (event.type) {
       case 'queue.paused':
@@ -181,8 +197,18 @@ export const useQueueStore = defineStore('queues', () => {
         return patch(event.data.queue, { paused: false })
       case 'queue.resized':
         return patch(event.data.queue, { concurrency: event.data.concurrency })
+      case 'job.enqueued':
+        return bump(event.data.queue, { size: 1 })
+      case 'job.started':
+        return bump(event.data.queue, { size: -1, processing: 1 })
+      case 'job.completed':
+      case 'job.retrying':
+        return bump(event.data.queue, { processing: -1 })
+      case 'job.failed':
+        return bump(event.data.queue, { processing: -1 })
       case 'job.dead':
-        dlqStale.value = true
+        bump(event.data.queue, { processing: -1, dead: 1 })
+        if (bulk.value === null) dlqStale.value = true
         return
       default:
     }

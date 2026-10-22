@@ -31,3 +31,12 @@ export interface MetricsTick {
   /** Latest latency percentiles (ms); null when the server does not track them. */
   latency: { p50: number | null; p95: number | null; p99: number | null }
 }
+
+/** Chart resolution per range: how many points, and the spacing between them. */
+export const WINDOWS: Record<RangeKey, { points: number; stepMs: number }> = {
+  '1m': { points: 60, stepMs: 1000 },
+  '15m': { points: 90, stepMs: 10_000 },
+  '1h': { points: 120, stepMs: 30_000 },
+  '24h': { points: 144, stepMs: 600_000 },
+  '7d': { points: 168, stepMs: 3_600_000 },
+}

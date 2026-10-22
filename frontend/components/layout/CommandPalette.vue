@@ -47,7 +47,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <DialogDescription class="sr-only">Search pages and actions, then press Enter.</DialogDescription>
       <div class="flex items-center gap-2 border-b px-4">
         <Search class="size-4 text-muted-foreground" aria-hidden="true" />
-        <input v-model="query" role="combobox" aria-expanded="true" aria-controls="palette-list" :aria-activedescendant="`cmd-${index}`" class="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" placeholder="Type a command…" autofocus @keydown="onKey" />
+        <input v-model="query" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="palette-list" :aria-activedescendant="results.length ? `cmd-${index}` : undefined" class="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" placeholder="Type a command…" autofocus @keydown="onKey" />
       </div>
       <ul id="palette-list" role="listbox" class="max-h-80 overflow-auto p-2">
         <li v-if="results.length === 0" class="px-3 py-6 text-center text-sm text-muted-foreground">No matching command</li>
