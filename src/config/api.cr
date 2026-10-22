@@ -34,14 +34,14 @@ module JoobQUI
     return unless current.valid? && current.authenticated?
 
     name = current.email.presence || current.username.presence || return
-    id, expires = current.session_id, current.expires_at
-    Api::Principal.new(name, cookie: true, alive: -> { Time.local < expires && !signed_out?(id) })
+    id, user, since, expires = current.session_id, current.user_id, current.signed_in_at, current.expires_at
+    Api::Principal.new(name, cookie: true, alive: -> { Time.local < expires && !signed_out?(id, user, since) })
   end
 
   # Whether the session was signed out. When Redis cannot say, assume not: a blip must not sign everyone out
   # (the next check will ask again).
-  private def self.signed_out?(id : String) : Bool
-    SessionRevocations.revoked?(id)
+  private def self.signed_out?(id : String, user : Int64?, since : Int64) : Bool
+    SessionRevocations.revoked?(id, user, since)
   rescue ex : Redis::Error
     false
   end

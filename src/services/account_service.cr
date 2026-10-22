@@ -34,7 +34,10 @@ module JoobQUI
         account.password_hash = Crypto::Bcrypt::Password.create(params[:password]).to_s
       end
 
-      validate_and_save(account)
+      validate_and_save(account).tap do |saved|
+        # Whoever knew the old password, or held a session opened with it, is signed out everywhere.
+        SessionRevocations.revoke_all(id) if params[:password]?
+      end
     end
 
     def delete(id : Int64) : Bool
