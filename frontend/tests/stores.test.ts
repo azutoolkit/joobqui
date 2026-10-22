@@ -289,3 +289,27 @@ describe('review regressions', () => {
     expect(second()).toBe(true)
   })
 })
+
+describe('realtime router', () => {
+  it('keeps applying a batch after one event fails', async () => {
+    vi.useFakeTimers()
+    const { connectRealtime } = await import('~/services/realtime')
+    const handlers: ((e: RealtimeEvent) => void)[] = []
+    const api = { stream: () => ({ status: 'open', start() {}, stop() {}, onEvent: (h: (e: RealtimeEvent) => void) => (handlers.push(h), () => {}), onStatus: () => () => {} }) } as never
+    const applied: string[] = []
+    const stores = {
+      ui: { noteEvent() {}, connection: 'closed' },
+      telemetry: { applyTick: () => { throw new Error('bad tick') } },
+      workers: { heartbeat: (w: { id: string }) => applied.push(w.id), left() {} },
+      queues: { applyEvent() {}, loaded: false }, workflows: { applyEvent() {} },
+    } as never
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    connectRealtime(api, stores, 10)
+    handlers[0]!(env('metrics.tick', { ts: 1, kpis: {} as never, latency: { p50: 1, p95: 1, p99: 1 } }))
+    handlers[0]!(env('worker.heartbeat', { id: 'w-ok' } as never))
+    vi.advanceTimersByTime(20)
+    expect(applied).toEqual(['w-ok'])
+    quiet.mockRestore()
+    vi.useRealTimers()
+  })
+})

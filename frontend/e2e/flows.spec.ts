@@ -93,3 +93,25 @@ for (const route of ['/', '/workflows', '/queues', '/dlq', '/workers', '/setting
     expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`)).toEqual([])
   })
 }
+
+test('mobile dlq with rows selected: bulk bar wraps and the confirm dialog fits', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const page = await ctx.newPage()
+  await page.goto('/dlq')
+  await page.getByRole('checkbox', { name: /^Select (?!all)/ }).first().click()
+  await page.getByRole('button', { name: 'Purge', exact: true }).click()
+  const box = await page.getByRole('alertdialog').boundingBox()
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await ctx.close()
+})
+
+test('graph chrome follows the theme (minimap is not white)', async ({ page }) => {
+  await page.goto('/workflows')
+  await page.locator('tbody tr').filter({ has: page.locator('a') }).first().click()
+  const minimap = page.locator('.vue-flow__minimap')
+  await expect(minimap).toBeVisible()
+  const bg = await minimap.evaluate((el) => getComputedStyle(el).backgroundColor)
+  expect(bg).not.toBe('rgb(255, 255, 255)')
+})

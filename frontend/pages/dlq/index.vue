@@ -47,7 +47,7 @@ const purgeOpen = ref(false)
     <Progress :model-value="(store.bulk.done / Math.max(store.bulk.total, 1)) * 100" aria-label="Bulk operation progress" />
   </div>
 
-  <div v-if="store.selected.size > 0" class="flex items-center gap-2 rounded-xl border bg-accent/40 px-4 py-2" role="region" aria-label="Bulk actions">
+  <div v-if="store.selected.size > 0" class="flex flex-wrap items-center gap-2 rounded-xl border bg-accent/40 px-4 py-2" role="region" aria-label="Bulk actions">
     <span class="text-sm font-medium">{{ store.selected.size }} selected</span>
     <Button size="sm" :disabled="store.bulk !== null" @click="run('re-driven', () => store.redrive(ids))"><RotateCcw /> Re-drive</Button>
     <AlertDialog>

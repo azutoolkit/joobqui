@@ -123,10 +123,11 @@
   }
 }
 
-/* Vue Flow ships light-only chrome; map it onto the theme tokens. */
-.vue-flow__minimap { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); }
-.vue-flow__minimap-mask { fill: color-mix(in oklch, var(--background) 70%, transparent); }
-.vue-flow__minimap-node { fill: var(--muted-foreground); stroke: none; }
-.vue-flow__controls-button { background: var(--card); color: var(--foreground); border-color: var(--border); }
-.vue-flow__controls-button:hover { background: var(--accent); }
-.vue-flow__controls-button svg { fill: currentColor; }
+/* Vue Flow ships light-only chrome; map it onto the theme tokens. The `.vue-flow` prefix
+   outranks the library's own selectors regardless of stylesheet order. */
+.vue-flow .vue-flow__minimap { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.vue-flow .vue-flow__minimap-mask { fill: color-mix(in oklch, var(--background) 70%, transparent); }
+.vue-flow .vue-flow__minimap-node { fill: var(--muted-foreground); stroke: none; }
+.vue-flow .vue-flow__controls-button { background: var(--card); color: var(--foreground); border-bottom-color: var(--border); }
+.vue-flow .vue-flow__controls-button:hover { background: var(--accent); }
+.vue-flow .vue-flow__controls-button svg { fill: currentColor; }

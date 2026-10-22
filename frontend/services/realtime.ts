@@ -40,7 +40,14 @@ export function connectRealtime(api: JoobqApi, stores: RealtimeStores, batchMs =
   }
 
   const buffer = new EventBuffer<RealtimeEvent>((batch) => {
-    for (const event of batch) route(event)
+    // One bad event must not cost the rest of its batch.
+    for (const event of batch) {
+      try {
+        route(event)
+      } catch (error) {
+        console.error('[realtime] could not apply', event.type, error)
+      }
+    }
     stores.ui.noteEvent(batch[batch.length - 1]!.ts)
   }, batchMs)
 
