@@ -180,6 +180,17 @@ test.describe('real stack', () => {
     redis('DEL', 'wf_activities_dead')
   })
 
+  test('the classic dashboard is reachable once signed in, and sends strangers to its sign-in page', async ({ page, browser }) => {
+    const stranger = await (await browser.newContext()).newPage()
+    await stranger.goto(`${BASE}/dashboard`)
+    await expect(stranger).toHaveURL(/\/sessions\/new/)
+
+    await signIn(page)
+    const response = await page.goto(`${BASE}/dashboard`)
+    expect(response?.status()).toBe(200)
+    await expect(page).toHaveURL(/\/dashboard$/) // not bounced back to sign-in
+  })
+
   test('a page left open is sent to sign-in when its session is signed out somewhere else', async ({ page, context, request }) => {
     await signIn(page)
     await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
