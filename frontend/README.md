@@ -14,7 +14,7 @@ pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend need
 
 | Variable | Meaning |
 |---|---|
-| `NUXT_PUBLIC_MOCK_MODE=true` (default) | In-browser synthetic backend with realtime events |
+| `NUXT_PUBLIC_MOCK_MODE=true` (default) | In-browser synthetic backend with realtime events; 3 % of commands fail on purpose to show rollbacks (`NUXT_PUBLIC_MOCK_FAILURE_RATE=0` turns that off) |
 | `NUXT_PUBLIC_MOCK_MODE=false` | Talks to joobqui's `/api/v1` (+ WebSocket `/api/v1/stream`) |
 | `NUXT_JOOBQ_UPSTREAM` | Where Nitro proxies `/api/v1` in dev / node-server builds |
 | `NUXT_APP_BASE_URL=/ui/` | Base path when joobqui serves the static build |
@@ -40,7 +40,7 @@ pnpm build        # node-server build;  pnpm generate for static output
 pnpm test:e2e     # Playwright against the built app (mock mode): all pages, flows, mobile, axe
 ```
 
-Playwright uses the preinstalled Chromium (`PLAYWRIGHT_CHROMIUM` to override the path).
+Playwright uses its own Chromium (`pnpm exec playwright install chromium` once); set `PLAYWRIGHT_CHROMIUM` to use another one.
 
 ## Limits
 

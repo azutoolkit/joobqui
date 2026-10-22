@@ -24,6 +24,8 @@ export default defineNuxtConfig({
     public: {
       // true = built-in synthetic data, no backend needed (NUXT_PUBLIC_MOCK_MODE)
       mockMode: true,
+      // Share of mock commands that fail on purpose, to show optimistic updates rolling back (NUXT_PUBLIC_MOCK_FAILURE_RATE)
+      mockFailureRate: 0.03,
       // '' = same origin as the console (served by joobqui, or proxied by Nitro)
       apiBase: '',
     },

@@ -17,7 +17,7 @@ script/e2e -g "terminate"     # extra arguments go to `playwright test`
 | `crystal` 1.22+, `shards`, `node` 20+, `pnpm` | build joobqui, the demo worker and the console |
 | `redis-server` (or a Redis already on `E2E_REDIS_PORT`) | queues, workflow histories, the event stream |
 | a reachable Postgres (`DATABASE_URL`) | the app's accounts; the database is created if it does not exist |
-| a Chromium for Playwright (`PLAYWRIGHT_CHROMIUM=/path/to/chromium` if not the default) | the browser |
+| a Chromium for Playwright (`pnpm exec playwright install chromium`, or `PLAYWRIGHT_CHROMIUM=/path/to/chromium`) | the browser |
 
 Postgres is not started for you. One line with Docker:
 `docker run -d -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16`.
@@ -70,6 +70,14 @@ cd frontend
 E2E_STACK=1 E2E_BASE_URL=http://localhost:4000 E2E_USER=... E2E_PASSWORD=... E2E_TOKEN=... E2E_REDIS_PORT=6390 \
   pnpm exec playwright test e2e/live-stack.spec.ts --workers=1 --headed
 ```
+
+## In CI
+
+`.github/workflows/ci.yml` runs this as the "real stack" job, next to the Crystal specs, the console checks and a
+Docker build. Three of its jobs need to read the private `azutoolkit/joobq-pro` repository, so the repository needs a
+secret **`JOOBQ_PRO_TOKEN`** (a fine-grained token with *Contents: read* on that repository). Without it those jobs are
+**skipped** (not failed) and the run carries a warning saying so, so a green run without the secret has not run the
+Crystal specs, the real stack or the image build. Pull requests from forks and Dependabot do not receive secrets.
 
 ## Gotchas
 

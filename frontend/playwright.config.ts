@@ -9,11 +9,13 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${port}`,
-    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM ?? '/opt/pw-browsers/chromium' },
+    // Playwright's own Chromium (`pnpm exec playwright install chromium`) unless PLAYWRIGHT_CHROMIUM points at another.
+    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined },
     screenshot: 'only-on-failure',
   },
-  // Serves the production build unless a server is already running.
+  // Serves the production build unless a server is already running. The mock backend's simulated failures are off:
+  // they are random, and a browser test that sends a command would fail one run in thirty.
   webServer: process.env.E2E_BASE_URL
     ? undefined
-    : { command: `PORT=${port} node .output/server/index.mjs`, url: `http://localhost:${port}`, reuseExistingServer: true, timeout: 30_000 },
+    : { command: `NUXT_PUBLIC_MOCK_FAILURE_RATE=0 PORT=${port} node .output/server/index.mjs`, url: `http://localhost:${port}`, reuseExistingServer: true, timeout: 30_000 },
 })

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # The console (Nuxt) is generated as static files and served by joobqui under /ui/.
 FROM node:22-alpine AS console
 WORKDIR /console
@@ -12,8 +13,17 @@ WORKDIR /opt/app
 COPY . /opt/app
 RUN apk update
 RUN apk add --no-cache openssh-client git
-RUN shards install
-RUN shards build --release --static --verbose
+# azutoolkit/joobq-pro is private: pass a token that can read it as a build secret, which is never stored in
+# the image (`docker build --secret id=github_token,env=GITHUB_TOKEN .`, `fly deploy --build-secret github_token=...`).
+RUN --mount=type=secret,id=github_token \
+    set -e; \
+    if [ -s /run/secrets/github_token ]; then \
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="https://github.com/" \
+        GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/github_token)@github.com/.insteadOf"; \
+    fi; \
+    shards install --ignore-crystal-version
+# Only the server: the demo worker is not part of the image.
+RUN shards build joobqui --release --static --ignore-crystal-version --verbose
 
 FROM alpine:latest
 RUN apk --no-cache add ca-certificates

@@ -178,9 +178,13 @@ crystal build src/app.cr --release -o bin/joobqui
 
 ### Docker Deployment
 
+`azutoolkit/joobq-pro` is a private repository, so building needs a token that can read it. It is passed as a
+BuildKit secret and is never stored in the image:
+
 ```bash
 # Build Docker image
-docker build -t joobqui .
+export GITHUB_TOKEN=...   # read access to azutoolkit/joobq-pro
+docker build --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
 
 # Run container
 docker run -p 3000:3000 \
@@ -197,8 +201,8 @@ JoobQUI includes a `fly.toml` configuration for easy deployment:
 # Login to Fly.io
 fly auth login
 
-# Deploy
-fly deploy
+# Deploy (the build needs read access to the private joobq-pro repository)
+fly deploy --build-secret github_token="$GITHUB_TOKEN"
 ```
 
 ---

@@ -46,6 +46,7 @@ test('dead letters: bulk re-drive removes the selected rows', async ({ page }) =
 test('command palette opens with the keyboard and navigates', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Open command palette').waitFor()
+  await page.waitForLoadState('networkidle') // the page is rendered on the server; the shortcut is registered once it hydrates
   await page.keyboard.press('Control+k')
   const box = page.getByRole('combobox')
   await expect(box).toBeVisible()
