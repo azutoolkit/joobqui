@@ -1,0 +1,114 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test } from '@playwright/test'
+
+test('workflow detail: graph, step panel, history drawer and time travel', async ({ page }) => {
+  await page.goto('/workflows')
+  await page.locator('tbody tr').filter({ has: page.locator('a') }).first().click()
+  await expect(page).toHaveURL(/\/workflows\/.+/)
+
+  const graph = page.getByRole('group', { name: 'Workflow graph' })
+  const nodes = graph.locator('[data-testid^="step-"]')
+  await expect(nodes.first()).toBeVisible()
+  expect(await nodes.count()).toBeGreaterThan(2)
+
+  await nodes.first().click()
+  const drawer = page.getByRole('dialog')
+  await expect(drawer.getByText(/attempt \d+\/\d+/)).toBeVisible()
+  await drawer.getByRole('button', { name: /Step Started/ }).first().click() // time travel from the step's own events
+  await page.keyboard.press('Escape')
+  await expect(page.getByText(/Viewing the past/)).toBeVisible()
+  await page.getByRole('button', { name: 'Live', exact: true }).click()
+  await expect(page.getByText(/Viewing the past/)).toBeHidden()
+  await page.screenshot({ path: 'shots/workflow-detail.png', fullPage: true })
+})
+
+test('queues: pausing is optimistic', async ({ page }) => {
+  await page.goto('/queues')
+  const card = page.getByTestId('queue-default')
+  await card.getByRole('button', { name: 'Pause' }).click()
+  await expect(card.getByText('Paused', { exact: true })).toBeVisible() // before any server round trip completes
+  await expect(page.getByText('default paused').first()).toBeVisible()
+})
+
+test('dead letters: bulk re-drive removes the selected rows', async ({ page }) => {
+  await page.goto('/dlq')
+  const rows = page.getByRole('row')
+  await expect(page.getByRole('checkbox', { name: /^Select (?!all)/ }).first()).toBeVisible()
+  const before = await rows.count()
+  await page.getByRole('checkbox', { name: /^Select (?!all)/ }).nth(0).click()
+  await page.getByRole('checkbox', { name: /^Select (?!all)/ }).nth(1).click()
+  await expect(page.getByText('2 selected')).toBeVisible()
+  await page.getByRole('button', { name: 'Re-drive' }).click()
+  await expect(page.getByText(/2 re-driven/)).toBeVisible()
+  expect(await rows.count()).toBe(before - 2)
+})
+
+test('command palette opens with the keyboard and navigates', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Open command palette').waitFor()
+  await page.keyboard.press('Control+k')
+  const box = page.getByRole('combobox')
+  await expect(box).toBeVisible()
+  await box.fill('work')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/workflows$/)
+})
+
+test('theme choice persists across reloads', async ({ page }) => {
+  await page.goto('/settings')
+  await page.getByRole('switch', { name: 'Dark theme' }).click()
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+  await page.reload()
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+})
+
+test('numbers stream in without a reload', async ({ page }) => {
+  await page.goto('/')
+  const value = page.getByTestId('kpi-value').nth(1)
+  await expect(value).toBeVisible()
+  const first = await value.textContent()
+  await expect.poll(async () => value.textContent(), { timeout: 15_000 }).not.toBe(first)
+})
+
+for (const route of ['/', '/workflows', '/queues', '/dlq', '/workers', '/settings']) {
+  test(`mobile ${route}: no horizontal scroll`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    const page = await ctx.newPage()
+    await page.goto(route)
+    await page.waitForTimeout(800)
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
+    await page.screenshot({ path: `shots/mobile${route === '/' ? '-index' : route.replace('/', '-')}.png`, fullPage: true })
+    await ctx.close()
+  })
+
+  test(`a11y ${route}: no serious violations`, async ({ page }) => {
+    await page.goto(route)
+    await page.waitForTimeout(800)
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    const bad = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`)).toEqual([])
+  })
+}
+
+test('mobile dlq with rows selected: bulk bar wraps and the confirm dialog fits', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const page = await ctx.newPage()
+  await page.goto('/dlq')
+  await page.getByRole('checkbox', { name: /^Select (?!all)/ }).first().click()
+  await page.getByRole('button', { name: 'Purge', exact: true }).click()
+  const box = await page.getByRole('alertdialog').boundingBox()
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await ctx.close()
+})
+
+test('graph chrome follows the theme (minimap is not white)', async ({ page }) => {
+  await page.goto('/workflows')
+  await page.locator('tbody tr').filter({ has: page.locator('a') }).first().click()
+  const minimap = page.locator('.vue-flow__minimap')
+  await expect(minimap).toBeVisible()
+  const bg = await minimap.evaluate((el) => getComputedStyle(el).backgroundColor)
+  expect(bg).not.toBe('rgb(255, 255, 255)')
+})

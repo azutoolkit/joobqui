@@ -23,8 +23,10 @@ dependencies:
     github: azutoolkit/session
     branch: master
   joobq:
-    path: ../joobq
+    github: azutoolkit/joobq
+    branch: master
   joobq_pro:
-    path: ../joobq_pro
+    github: azutoolkit/joobq-pro
+    branch: master
   pg:
     github: will/crystal-pg

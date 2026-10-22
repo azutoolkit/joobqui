@@ -1,0 +1,10 @@
+<script setup lang="ts">
+import type { HTMLAttributes } from 'vue'
+import { cn } from '~/utils/cn'
+
+const props = defineProps<{ class?: HTMLAttributes['class'] }>()
+</script>
+
+<template>
+  <div :class="cn('glass text-card-foreground flex flex-col gap-4 rounded-xl py-5 shadow-sm', props.class)"><slot /></div>
+</template>

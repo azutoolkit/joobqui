@@ -1,0 +1,62 @@
+export interface ApiErrorBody {
+  error: { code: string; message: string; details?: unknown; request_id?: string }
+}
+
+/** Raised by every driver; `code` is stable, `message` is for people. */
+export class ApiError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly status = 0,
+    public readonly details?: unknown,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+
+  get unauthenticated(): boolean {
+    return this.code === 'unauthenticated' || this.status === 401
+  }
+}
+
+export interface Page<T> {
+  items: T[]
+  next_cursor: string | null
+}
+
+/** What the server supports; the UI shows an explanation instead of a broken page for `false`. */
+export interface Capabilities {
+  api_version: number
+  versions: Record<string, string>
+  features: {
+    workflows: boolean
+    signals: boolean
+    queries: boolean
+    time_travel: boolean
+    queue_pause: boolean
+    queue_concurrency: boolean
+    dlq_bulk: boolean
+    worker_registry: boolean
+    latency_percentiles: boolean
+    realtime_stream: boolean
+  }
+  limits: { max_page: number; max_payload_bytes: number }
+}
+
+export interface SessionInfo {
+  user: string
+  expires_at: number | null
+}
+
+export const ALL_FEATURES_ON: Capabilities['features'] = {
+  workflows: true,
+  signals: true,
+  queries: true,
+  time_travel: true,
+  queue_pause: true,
+  queue_concurrency: true,
+  dlq_bulk: true,
+  worker_registry: true,
+  latency_percentiles: true,
+  realtime_stream: true,
+}
