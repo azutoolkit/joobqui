@@ -132,9 +132,11 @@ describe('deriveStateAt', () => {
     expect(mid.steps.map((x) => x.status)).toEqual(['completed', 'failed', 'pending'])
     expect(mid.steps_done).toBe(1)
 
+    expect(deriveStateAt(base(), history, 10).compensating).toBe(true) // while it is undoing steps
+
     const end = deriveStateAt(base(), history, 999)
     expect(end.status).toBe('failed')
-    expect(end.compensating).toBe(true)
+    expect(end.compensating).toBe(false) // done: the run is closed
     expect(end.steps.find((x) => x.id === 'a')?.compensated).toBe(true)
     expect(end.failure?.type).toBe('Boom')
     expect(end.compensations.map((x) => x.id)).toEqual(['compensate:a'])

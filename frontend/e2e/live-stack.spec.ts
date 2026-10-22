@@ -1,0 +1,192 @@
+/**
+ * End to end against the REAL stack: joobqui (serving the built console under /ui/), Redis, Postgres,
+ * and a workflow worker. No stubs. Run with `script/e2e` (see frontend/docs/e2e.md), or by hand:
+ *
+ *   E2E_STACK=1 E2E_BASE_URL=http://localhost:4000 E2E_USER=e2e@example.com E2E_PASSWORD=... \
+ *   E2E_TOKEN=e2e-token E2E_REDIS_PORT=6390 pnpm exec playwright test e2e/live-stack.spec.ts --workers=1
+ */
+import { execFileSync } from 'node:child_process'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+
+test.skip(!process.env.E2E_STACK, 'needs the real stack (set E2E_STACK=1, see header)')
+test.describe.configure({ mode: 'serial' })
+
+const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:4000'
+const USER = process.env.E2E_USER ?? 'e2e@example.com'
+const PASSWORD = process.env.E2E_PASSWORD ?? ''
+const TOKEN = process.env.E2E_TOKEN ?? 'e2e-token'
+const REDIS_PORT = process.env.E2E_REDIS_PORT ?? '6379'
+const ui = (path: string) => `/ui${path}`
+
+const headers = { Authorization: `Bearer ${TOKEN}`, 'X-Requested-With': 'joobqui' }
+const api = async <T = any>(request: APIRequestContext, path: string): Promise<T> => (await request.get(`${BASE}/api/v1${path}`, { headers })).json()
+const redis = (...args: string[]) => execFileSync('redis-cli', ['-p', REDIS_PORT, ...args]).toString()
+
+async function signIn(page: Page, user = USER, password = PASSWORD) {
+  await page.goto(ui('/login'))
+  await page.getByLabel('Username').fill(user)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+}
+
+async function startFromConsole(page: Page, name: string, input: unknown): Promise<string> {
+  await page.goto(ui('/workflows'))
+  await page.getByRole('button', { name: 'Start workflow' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Name').fill(name)
+  await dialog.getByLabel('Input (JSON)').fill(JSON.stringify(input))
+  await dialog.getByRole('button', { name: 'Start' }).click()
+  await expect(page).toHaveURL(/\/ui\/workflows\/.+/)
+  return decodeURIComponent(new URL(page.url()).pathname.split('/').pop()!)
+}
+
+const stepStatus = (page: Page, id: string) => page.getByTestId(`step-${id}`)
+
+test.describe('real stack', () => {
+  test('signing in: wrong password is refused, the right one lands on a live overview', async ({ page, context }) => {
+    await signIn(page, USER, 'definitely-wrong')
+    await expect(page.getByRole('alert')).toContainText(/invalid credentials/i)
+    await expect(page).toHaveURL(/\/ui\/login/)
+
+    await signIn(page)
+    await expect(page).toHaveURL(/\/ui\/?$/)
+    await expect(page.getByText(/Mock mode/)).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible() // a real WebSocket is open
+    const cookies = await context.cookies()
+    expect(cookies.some((c) => c.httpOnly)).toBe(true) // the session cookie is not readable by scripts
+  })
+
+  test('an unauthenticated visit to a console page is sent to the sign-in page', async ({ browser }) => {
+    const page = await (await browser.newContext()).newPage()
+    await page.goto(ui('/queues'))
+    await expect(page).toHaveURL(/\/ui\/login/)
+  })
+
+  test('the overview shows real numbers, including the worker node that is running', async ({ page, request }) => {
+    await signIn(page)
+    await expect(page.getByTestId('kpi-value').first()).toBeVisible()
+    await expect(page.getByLabel(/Worker nodes/i).or(page.getByText('Worker nodes'))).toBeVisible()
+    const workers = (await api(request, '/workers')).items
+    expect(workers.length).toBeGreaterThan(0)
+
+    await page.goto(ui('/workers'))
+    await expect(page.getByText(workers[0].host)).toBeVisible()
+  })
+
+  test('telemetry: jobs the workers process show up in the throughput series', async ({ request }) => {
+    await request.post(`${BASE}/api/v1/workflows`, { headers, data: { name: 'smoke-test', input: {} } })
+
+    await expect
+      .poll(async () => (await api(request, '/telemetry/summary?window=1m')).throughput.some((point: { v: number }) => point.v > 0), { timeout: 30_000 })
+      .toBe(true)
+  })
+
+  test('smoke-test: start it from the console and watch the engine finish it live', async ({ page, request }) => {
+    await signIn(page)
+    const id = await startFromConsole(page, 'smoke-test', { source: 'e2e' })
+
+    await expect(page.getByRole('main').getByText('Completed', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    for (const step of ['hello', 'settle', 'done']) await expect(stepStatus(page, step)).toHaveAttribute('data-status', 'completed')
+
+    // What the console derived from the live event stream must equal what the server says.
+    const detail = await api(request, `/workflows/${id}`)
+    expect(detail.status).toBe('completed')
+    expect(detail.steps.map((s: any) => s.status)).toEqual(['completed', 'completed', 'completed'])
+    const history = (await api(request, `/workflows/${id}/history`)).items
+    await page.getByRole('tab', { name: /History/ }).click()
+    await expect(page.getByRole('tab', { name: /History/ })).toContainText(String(history.length))
+
+    await page.getByRole('tab', { name: 'Timeline' }).click()
+    await expect(page.locator('[data-testid^="bar-hello-"]').first()).toBeVisible()
+  })
+
+  test('order-fulfilment: retry after a payment failure, approval by signal, completion', async ({ page, request }) => {
+    await signIn(page)
+    const id = await startFromConsole(page, 'order-fulfilment', { order: 'A-1', amount: 120, fault: 'charge' })
+
+    await expect(stepStatus(page, 'manager_approval')).toHaveAttribute('data-status', 'waiting', { timeout: 30_000 })
+    const detail = await api(request, `/workflows/${id}`)
+    const charge = detail.steps.find((s: any) => s.id === 'charge_card')
+    expect(charge.status).toBe('completed')
+    expect(charge.attempt).toBe(2) // the first attempt failed, the retry succeeded
+
+    await page.keyboard.press('s') // hotkey opens the signal dialog
+    await page.getByLabel('Signal name').fill('approve')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+
+    await expect(page.getByRole('main').getByText('Completed', { exact: true }).first()).toBeVisible({ timeout: 45_000 })
+    await expect(stepStatus(page, 'notify_customer')).toHaveAttribute('data-status', 'completed')
+  })
+
+  test('order-fulfilment: a failure undoes earlier steps, and the run can be re-driven', async ({ page, request }) => {
+    await signIn(page)
+    const id = await startFromConsole(page, 'order-fulfilment', { order: 'B-2', amount: 50, fault: 'pack' })
+    await expect(stepStatus(page, 'manager_approval')).toHaveAttribute('data-status', 'waiting', { timeout: 30_000 })
+    await request.post(`${BASE}/api/v1/workflows/${id}/signal`, { headers, data: { name: 'approve' } })
+
+    // The failed step shows first; the run is only `failed` once its compensations have finished.
+    await expect.poll(async () => (await api(request, `/workflows/${id}`)).status, { timeout: 60_000 }).toBe('failed')
+    await expect(page.getByRole('main').getByText('Failed', { exact: true }).first()).toBeVisible()
+    const detail = await api(request, `/workflows/${id}`)
+    const undone = detail.compensations.map((c: any) => c.status)
+    expect(undone.length).toBeGreaterThanOrEqual(2) // refund and release
+    expect(undone.every((s: string) => s === 'completed')).toBe(true)
+
+    await page.getByRole('button', { name: 'Re-drive' }).click()
+    await expect(page).toHaveURL(new RegExp(`${id}-redrive$`)) // one re-drive per run, with a predictable id
+    await expect(page.getByTestId('workflow-meta')).toBeVisible()
+  })
+
+  test('terminate stops a run that is waiting for a signal', async ({ page, request }) => {
+    await signIn(page)
+    const id = await startFromConsole(page, 'order-fulfilment', { order: 'C-3' })
+    await expect(stepStatus(page, 'manager_approval')).toHaveAttribute('data-status', 'waiting', { timeout: 30_000 })
+
+    await page.getByRole('button', { name: 'Terminate' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Terminate' }).click()
+
+    await expect(page.getByRole('main').getByText('Terminated', { exact: true }).first()).toBeVisible()
+    expect((await api(request, `/workflows/${id}`)).status).toBe('terminated')
+  })
+
+  test('queues: pausing from the console is stored for the workers, and resuming clears it', async ({ page, request }) => {
+    await signIn(page)
+    await page.goto(ui('/queues'))
+    const card = page.getByTestId('queue-wf_activities')
+    await expect(card).toBeVisible()
+
+    await card.getByRole('button', { name: 'Pause' }).click()
+    await expect(card.getByText('Paused', { exact: true })).toBeVisible()
+    await expect.poll(async () => redis('EXISTS', 'joobq:queue:wf_activities:paused')).toContain('1')
+
+    await card.getByRole('button', { name: 'Resume' }).click()
+    await expect.poll(async () => redis('EXISTS', 'joobq:queue:wf_activities:paused')).toContain('0')
+  })
+
+  test('dead letters: bulk re-drive puts the jobs back on their queue exactly once', async ({ page, request }) => {
+    const jids = ['dead-1', 'dead-2', 'dead-3']
+    for (const jid of jids) {
+      redis('ZADD', 'joobq:dead_letter', String(Date.now()), JSON.stringify({ jid, queue: 'wf_activities_dead', error: { message: 'boom' }, max_retries: 3, status: 'dead', retries: 0 }))
+    }
+    await signIn(page)
+    await page.goto(ui('/dlq'))
+    for (const jid of jids) await page.getByRole('checkbox', { name: `Select ${jid}` }).click()
+    await page.getByRole('button', { name: 'Re-drive' }).click()
+    await expect(page.getByText(/3 re-driven/)).toBeVisible()
+
+    expect(Number(redis('LLEN', 'wf_activities_dead').trim())).toBe(3)
+    const left = (await api(request, '/dlq')).items.filter((e: any) => jids.includes(e.jid))
+    expect(left).toHaveLength(0)
+    redis('DEL', 'wf_activities_dead')
+  })
+
+  test('signing out ends the session; a stale session sends the user back to sign in', async ({ page, context }) => {
+    await signIn(page)
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page).toHaveURL(/\/ui\/login/)
+
+    await page.goto(ui('/queues'))
+    await expect(page).toHaveURL(/\/ui\/login/)
+    await context.clearCookies()
+  })
+})

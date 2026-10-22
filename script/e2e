@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# End to end against the real stack: Redis, Postgres, the built joobqui (serving the built console under
+# /ui/), a workflow worker, and Playwright driving a browser. See frontend/docs/e2e.md.
+#
+#   script/e2e                      # all of frontend/e2e/live-stack.spec.ts
+#   script/e2e -g "terminate"       # extra arguments go to `playwright test`
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+: "${E2E_REDIS_PORT:=6390}" "${E2E_PORT:=4000}" "${E2E_USER:=e2e@example.com}" "${E2E_PASSWORD:=Passw0rd!e2e}" "${E2E_TOKEN:=e2e-token}"
+: "${DATABASE_URL:=postgres://postgres@localhost:5432/joobqui_e2e}"
+
+logs=$(mktemp -d)
+pids=()
+log() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+die() { echo "error: $*" >&2; exit 1; }
+cleanup() {
+  status=$?
+  for pid in "${pids[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done
+  if [ "$status" -ne 0 ]; then for f in "$logs"/*.log; do echo "--- $f"; tail -n 15 "$f"; done; fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+for tool in crystal shards pnpm psql redis-cli; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
+command -v redis-server >/dev/null || redis-cli -p "$E2E_REDIS_PORT" ping >/dev/null 2>&1 || die "no Redis on port $E2E_REDIS_PORT and redis-server is not installed"
+
+wait_for() { # <description> <command...>
+  local what=$1; shift
+  for _ in $(seq 1 60); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
+  die "timed out waiting for $what"
+}
+
+log "Redis on :$E2E_REDIS_PORT"
+if ! redis-cli -p "$E2E_REDIS_PORT" ping >/dev/null 2>&1; then
+  redis-server --port "$E2E_REDIS_PORT" --save "" --appendonly no >"$logs/redis.log" 2>&1 &
+  pids+=($!)
+  wait_for redis redis-cli -p "$E2E_REDIS_PORT" ping
+fi
+# The run starts from an empty Redis; never empty someone else's.
+if [ "$(redis-cli -p "$E2E_REDIS_PORT" dbsize)" != "0" ]; then
+  [ "${E2E_FLUSH:-}" = "1" ] || die "Redis :$E2E_REDIS_PORT is not empty; use another E2E_REDIS_PORT, or E2E_FLUSH=1 to empty it"
+  redis-cli -p "$E2E_REDIS_PORT" flushall >/dev/null
+fi
+
+log "Postgres ($DATABASE_URL)"
+if ! psql "$DATABASE_URL" -c 'select 1' >/dev/null 2>&1; then
+  psql "${DATABASE_URL%/*}/postgres" -c "create database \"${DATABASE_URL##*/}\"" >/dev/null || die "cannot reach or create the database"
+fi
+
+log "Building joobqui, the demo worker and the console"
+shards install --ignore-crystal-version >/dev/null
+shards build --ignore-crystal-version
+(cd frontend && pnpm install --frozen-lockfile >/dev/null && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate >/dev/null)
+
+export DATABASE_URL JOOBQ_ENV=test PORT="$E2E_PORT" CRYSTAL_ENV=development
+export SESSION_SECRET="${SESSION_SECRET:-$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
+export REDIS_HOST="${REDIS_HOST:-localhost}" REDIS_PORT="$E2E_REDIS_PORT"
+export JOOBQUI_API_TOKENS="$(printf '%s' "$E2E_TOKEN" | sha256sum | cut -d' ' -f1)"
+export JOOBQUI_UI_DIR="$PWD/frontend/.output/public"
+export STRIPE_SECRET_KEY=sk_test_dummy STRIPE_WEBHOOK_SECRET=whsec_dummy STRIPE_PUBLISHABLE_KEY=pk_test_dummy
+
+log "Starting joobqui on :$E2E_PORT and a workflow worker"
+./bin/joobqui >"$logs/joobqui.log" 2>&1 &
+pids+=($!)
+./bin/joobqui-demo-worker >"$logs/worker.log" 2>&1 &
+pids+=($!)
+wait_for joobqui curl -sf "http://localhost:$E2E_PORT/api/v1/capabilities"
+
+log "Seeding the console account ($E2E_USER)"
+hash=$(PW="$E2E_PASSWORD" crystal eval 'require "crypto/bcrypt/password"; puts Crypto::Bcrypt::Password.create(ENV["PW"]).to_s')
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v email="$E2E_USER" -v hash="$hash" <<'SQL'
+insert into accounts (email, username, password_hash, active) values (:'email', 'e2e', :'hash', true)
+on conflict (email) do update set password_hash = excluded.password_hash, active = true;
+SQL
+wait_for "the worker to register" bash -c "curl -sf -H 'Authorization: Bearer $E2E_TOKEN' http://localhost:$E2E_PORT/api/v1/workers | grep -q wf_activities"
+
+log "Playwright"
+cd frontend
+E2E_STACK=1 E2E_BASE_URL="http://localhost:$E2E_PORT" E2E_USER="$E2E_USER" E2E_PASSWORD="$E2E_PASSWORD" \
+  E2E_TOKEN="$E2E_TOKEN" E2E_REDIS_PORT="$E2E_REDIS_PORT" \
+  pnpm exec playwright test e2e/live-stack.spec.ts --workers=1 "$@"

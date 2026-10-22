@@ -167,7 +167,8 @@ export const useWorkflowStore = defineStore('workflows', () => {
     if (event.type === 'workflow.updated') {
       const { id, status, seq } = event.data
       const known = items.value.some((w) => w.id === id)
-      if (known) items.value = items.value.map((w) => (w.id === id ? { ...w, status, seq, closed_at: status === 'running' ? null : (w.closed_at ?? event.ts) } : w))
+      // Events can arrive out of order; a status older than the one already shown is ignored.
+      if (known) items.value = items.value.map((w) => (w.id === id && seq >= w.seq ? { ...w, status, seq, closed_at: status === 'running' ? null : (w.closed_at ?? event.ts) } : w))
       else if (!filters.value.status || filters.value.status === status) listStale.value = true
     } else if (event.type === 'history.appended' && current.value?.id === event.data.workflow_id) {
       appendHistory(event.data.event)

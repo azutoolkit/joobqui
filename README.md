@@ -275,6 +275,28 @@ JoobQUI is built with:
 
 ---
 
+## 🧭 Operator console and API
+
+JoobQUI also serves a Nuxt console (`frontend/`) for queues, dead letters, workers and durable
+[joobq-pro workflows](https://github.com/azutoolkit/joobq-pro): a live workflow graph, event history with time
+travel, and operator actions. It talks to a JSON + WebSocket API at `/api/v1`, defined in
+[`frontend/docs/api-contract.md`](frontend/docs/api-contract.md).
+
+```bash
+# Build the console and serve it from the app under /ui/
+(cd frontend && pnpm install && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
+JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui
+
+# Scripts can use bearer tokens; the server stores only their SHA-256 hashes
+echo -n "$TOKEN" | sha256sum        # put the hash in JOOBQUI_API_TOKENS (comma-separated)
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/queues
+```
+
+Browsers sign in with the same accounts as the rest of the app. A workflow worker (`bin/joobqui-demo-worker`
+shows one) runs the engine and publishes live events; without one the console still shows queues and dead letters.
+`script/e2e` runs the whole stack under a real browser ([`frontend/docs/e2e.md`](frontend/docs/e2e.md)); `frontend/README.md` covers
+the console's own development and mock mode.
+
 ## 🛠️ Development
 
 ### Project Structure
