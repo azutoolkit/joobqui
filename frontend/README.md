@@ -8,7 +8,7 @@ reka-ui primitives (shadcn-style), Vue Flow, Chart.js.
 pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend needed
 ```
 
-![Overview](docs/screenshots/index.png)
+![Overview](docs/screenshots/desktop/01-overview.png)
 
 ## Modes
 

@@ -313,3 +313,16 @@ describe('realtime router', () => {
     vi.useRealTimers()
   })
 })
+
+describe('dead-letter operations and queue counters', () => {
+  it('refreshes per-queue dead counts after a bulk re-drive, so the badge does not lag', async () => {
+    install()
+    const store = useQueueStore()
+    await store.load()
+    await store.loadDlq(true)
+    const before = store.totals.dead
+    const jids = store.dlq.filter((e) => e.redrivable).slice(0, 3).map((e) => e.jid)
+    await store.redrive(jids)
+    await vi.waitFor(() => expect(store.totals.dead).toBe(before - 3))
+  })
+})

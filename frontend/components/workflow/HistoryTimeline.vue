@@ -25,10 +25,12 @@ const hasPayload = (e: HistoryEvent) => !!e.data && Object.keys(e.data).filter((
           </button>
           <Badge v-if="e.step_id" variant="muted" class="font-mono">{{ e.step_id }}<template v-if="e.attempt"> · {{ e.attempt }}</template></Badge>
           <Badge v-if="e.data?.optimistic" variant="warning">pending</Badge>
-          <time class="ml-auto font-mono text-xs text-muted-foreground" :datetime="new Date(e.ts).toISOString()">{{ formatTime(e.ts) }}</time>
-          <button v-if="hasPayload(e)" type="button" class="text-xs text-muted-foreground underline-offset-2 hover:underline" :aria-expanded="expanded.has(e.seq)" @click="toggle(e.seq)">
-            {{ expanded.has(e.seq) ? 'hide' : 'payload' }}
-          </button>
+          <span class="ml-auto flex items-center gap-2">
+            <time class="font-mono text-xs text-muted-foreground" :datetime="new Date(e.ts).toISOString()">{{ formatTime(e.ts) }}</time>
+            <button v-if="hasPayload(e)" type="button" class="text-xs text-muted-foreground underline-offset-2 hover:underline" :aria-expanded="expanded.has(e.seq)" :aria-label="`${expanded.has(e.seq) ? 'Hide' : 'Show'} payload of event ${e.seq}`" @click="toggle(e.seq)">
+              {{ expanded.has(e.seq) ? 'hide' : 'payload' }}
+            </button>
+          </span>
         </div>
         <JsonViewer v-if="expanded.has(e.seq)" class="mt-2" :value="e.data" max-height="16rem" />
       </div>

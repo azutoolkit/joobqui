@@ -22,7 +22,7 @@ const k = computed(() => telemetry.kpis)
 const base = computed(() => telemetry.previous)
 const tail = (points: { v: number }[] | undefined) => (points ?? []).slice(-30).map((p) => p.v)
 const summary = computed(() => telemetry.summary)
-const loading = computed(() => !telemetry.loaded && telemetry.loading)
+const loading = computed(() => !telemetry.loaded) // also true before the first request starts
 
 const throughput = computed(() => [{ label: 'Jobs / s', points: summary.value?.throughput ?? [], color: '--active', fill: true }])
 const latency = computed(() => [
@@ -73,12 +73,13 @@ const trigger = () => action('test', async () => router.push(`/workflows/${encod
   <section class="grid gap-4 lg:grid-cols-5">
     <Card class="lg:col-span-3">
       <CardHeader><CardTitle>Throughput</CardTitle><CardDescription>Completed jobs per second</CardDescription></CardHeader>
-      <CardContent><TimeSeriesChart :series="throughput" /></CardContent>
+      <CardContent><Skeleton v-if="!telemetry.loaded" class="h-60" /><TimeSeriesChart v-else :series="throughput" /></CardContent>
     </Card>
     <Card class="lg:col-span-2">
       <CardHeader><CardTitle>Latency</CardTitle><CardDescription>Time from start to finish</CardDescription></CardHeader>
       <CardContent>
-        <TimeSeriesChart v-if="hasLatency" :series="latency" unit="ms" />
+        <Skeleton v-if="!telemetry.loaded" class="h-60" />
+        <TimeSeriesChart v-else-if="hasLatency" :series="latency" unit="ms" />
         <p v-else class="py-16 text-center text-sm text-muted-foreground">The server does not report latency percentiles.</p>
       </CardContent>
     </Card>
@@ -86,7 +87,7 @@ const trigger = () => action('test', async () => router.push(`/workflows/${encod
 
   <section class="grid gap-4 lg:grid-cols-5">
     <Card class="lg:col-span-3">
-      <CardHeader><CardTitle>Queues</CardTitle><CardDescription>{{ queues.totals.size }} waiting · {{ queues.totals.processing }} running</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Queues</CardTitle><CardDescription>{{ queues.loaded ? `${queues.totals.size} waiting · ${queues.totals.processing} running` : 'Loading…' }}</CardDescription></CardHeader>
       <CardContent class="space-y-3">
         <div v-for="q in queues.queues" :key="q.name" class="space-y-1">
           <div class="flex items-center justify-between text-sm">

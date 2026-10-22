@@ -32,7 +32,19 @@ const toggle = (seq: number) => {
       <span class="ml-auto text-xs text-muted-foreground">{{ visible.length }} of {{ events.length }} events</span>
     </div>
 
-    <Card class="py-0">
+    <!-- Narrow screens: one stacked card per event instead of a squeezed table. -->
+    <ol class="space-y-2 sm:hidden" aria-label="Events">
+      <li v-for="e in visible" :key="`m-${e.seq}-${e.data?.optimistic ? 'p' : 'r'}`" class="rounded-lg border p-3" :class="activeSeq === e.seq && 'bg-accent'">
+        <div class="flex items-start justify-between gap-2">
+          <button type="button" class="text-left text-sm font-medium underline-offset-2 hover:underline" @click="emit('select', e.seq)"><span class="mr-1.5 font-mono text-xs text-muted-foreground tabular-nums">#{{ e.seq }}</span>{{ titleCase(e.type) }}</button>
+          <Button v-if="e.data && Object.keys(e.data).length" variant="ghost" size="sm" :aria-expanded="open.has(e.seq)" :aria-label="`${open.has(e.seq) ? 'Hide' : 'Show'} payload of event ${e.seq}`" @click="toggle(e.seq)">{{ open.has(e.seq) ? 'Hide' : 'Payload' }}</Button>
+        </div>
+        <p class="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-xs text-muted-foreground"><span v-if="e.step_id">{{ e.step_id }}<template v-if="e.attempt"> · {{ e.attempt }}</template></span><time :datetime="new Date(e.ts).toISOString()">{{ formatDateTime(e.ts) }}</time></p>
+        <JsonViewer v-if="open.has(e.seq)" class="mt-2" :value="e.data" max-height="14rem" />
+      </li>
+    </ol>
+
+    <Card class="hidden py-0 sm:block">
       <Table>
         <TableHeader><TableRow class="hover:bg-transparent"><TableHead class="w-16">#</TableHead><TableHead>Event</TableHead><TableHead>Step</TableHead><TableHead class="hidden sm:table-cell">Time</TableHead><TableHead class="w-24" /></TableRow></TableHeader>
         <TableBody>
@@ -53,5 +65,6 @@ const toggle = (seq: number) => {
       </Table>
       <EmptyState v-if="visible.length === 0" class="m-4" title="No matching events" />
     </Card>
+    <EmptyState v-if="visible.length === 0" class="sm:hidden" title="No matching events" />
   </div>
 </template>

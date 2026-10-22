@@ -161,6 +161,7 @@ export const useQueueStore = defineStore('queues', () => {
     if (failure) dlq.value.push(...[...removed.values()])
     dlq.value.sort((a, b) => b.failed_at - a.failed_at)
     bulk.value = null
+    void load() // per-queue dead counts (and the sidebar badge) changed
     if (failure) throw failure
     return total
   }
@@ -172,7 +173,7 @@ export const useQueueStore = defineStore('queues', () => {
   async function purgeAll(queue: string | null): Promise<BulkOutcome> {
     const target: PurgeTarget = { queue, all: true }
     const outcome = await getApi().dlq.purge(target)
-    await loadDlq(true)
+    await Promise.all([loadDlq(true), load()])
     return outcome
   }
 
