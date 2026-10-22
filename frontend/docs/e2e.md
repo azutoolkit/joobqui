@@ -75,8 +75,9 @@ E2E_STACK=1 E2E_BASE_URL=http://localhost:4000 E2E_USER=... E2E_PASSWORD=... E2E
 
 `.github/workflows/ci.yml` runs this as the "real stack" job, next to the Crystal specs, the console checks and a
 Docker build. Three of its jobs need to read the private `azutoolkit/joobq-pro` repository, so the repository needs a
-secret **`JOOBQ_PRO_TOKEN`** (a fine-grained token with *Contents: read* on that repository). Without it those jobs fail
-at once with a message saying so. Pull requests from forks do not receive secrets.
+secret **`JOOBQ_PRO_TOKEN`** (a fine-grained token with *Contents: read* on that repository). Without it those jobs are
+**skipped** (not failed) and the run carries a warning saying so, so a green run without the secret has not run the
+Crystal specs, the real stack or the image build. Pull requests from forks and Dependabot do not receive secrets.
 
 ## Gotchas
 
