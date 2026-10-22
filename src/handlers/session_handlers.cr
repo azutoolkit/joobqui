@@ -24,11 +24,29 @@ module JoobQUI
 
       def call(context : HTTP::Server::Context)
         load_session(context)
+        return unavailable(context) unless sign_out_revoked
         before = @session.current_session.to_json
         call_next(context)
         save_session(context) if save?(context, before)
       ensure
         @session.release
+      end
+
+      # A cookie from a session that was signed out is still a valid signed cookie: treat it as no session.
+      # False when that could not be checked.
+      private def sign_out_revoked : Bool
+        current = @session.current_session
+        @session.create if current.authenticated? && SessionRevocations.revoked?(current.session_id)
+        true
+      rescue ex : Redis::Error
+        Log.error(exception: ex) { "Could not check whether the session was signed out" }
+        false
+      end
+
+      # Not knowing is not the same as signed out: answer 503 and leave the user's cookies alone, so the next
+      # request, once Redis is back, finds the session intact.
+      private def unavailable(context : HTTP::Server::Context) : Nil
+        context.response.respond_with_status(:service_unavailable, "Could not verify the session, try again.")
       end
 
       # The client needs cookies when it has none for this session, the session changed, or a flash

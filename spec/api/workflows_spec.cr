@@ -126,6 +126,22 @@ describe "workflows API" do
   end
 
   describe "listing" do
+    it "does not end the list early when a run's history is gone" do
+      ids = (1..5).map { |i| start({n: i}, "run-#{i}")["id"].as_s }
+      newest = ApiSpec.get("/api/v1/workflows?limit=5")["items"].as_a.first["id"].as_s
+      ApiSpec.store.redis.del(JoobQPro::Workflows::Store.new(ApiSpec.store.redis).key("hist", newest)) # expired or lost
+
+      first = ApiSpec.get("/api/v1/workflows?limit=2")
+      first["next_cursor"].raw.should_not be_nil # three more runs are still indexed
+      second = ApiSpec.get("/api/v1/workflows?limit=2&cursor=#{first["next_cursor"].as_s}")
+
+      seen = (first["items"].as_a + second["items"].as_a).map { |r| r["id"].as_s }
+      seen.should_not contain(newest)
+      (seen - ids).should be_empty
+      seen.size.should be >= 3
+      second["next_cursor"].raw.should_not be_nil
+    end
+
     it "filters by status, name and text, and pages with a cursor" do
       ids = 3.times.map { |i| start(id: "run-#{i}")["id"].as_s }.to_a
       ApiSpec.post("/api/v1/workflows/#{ids[0]}/terminate")
@@ -178,10 +194,13 @@ describe "workflows API" do
       ApiSpec.get("/api/v1/workflows/#{id}")["cancel_requested"].as_bool.should be_true
     end
 
-    it "refuses to retry a step that has not failed" do
+    it "refuses to retry a step that has not failed, and says 404 for a step that does not exist" do
       id = start["id"].as_s
 
       ApiSpec.post("/api/v1/workflows/#{id}/steps/hello/retry").status.should eq(409)
+      missing = ApiSpec.post("/api/v1/workflows/#{id}/steps/nope/retry")
+      missing.status.should eq(404)
+      missing["error"]["code"].as_s.should eq("not_found")
     end
 
     it "re-drives only runs that ended without completing, with the same input" do

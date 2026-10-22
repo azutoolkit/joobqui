@@ -22,8 +22,8 @@ module ApiSpec
   class Fake < JoobQUI::Api::Credentials
     getter signed_out = false
 
-    def sign_in(user : String, password : String) : Bool
-      user == "ada" && password == "lovelace"
+    def sign_in(user : String, password : String) : String?
+      "ada@example.com" if user.downcase.strip == "ada" && password == "lovelace"
     end
 
     def sign_out(context : HTTP::Server::Context) : Nil
@@ -43,7 +43,7 @@ module ApiSpec
   class_getter server : JoobQUI::Api::Server do
     authenticator = JoobQUI::Api::Authenticators.new([
       JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash(TOKEN)]),
-      JoobQUI::Api::SessionCookie.new(-> { browser.user }),
+      JoobQUI::Api::SessionCookie.new(-> { browser.user.try { |name| JoobQUI::Api::Principal.new(name, cookie: true) } }),
     ] of JoobQUI::Api::Authenticator)
     catalog = JoobQUI::Api::StaticQueues.new({"default" => 4, "mailers" => 2})
     JoobQUI::Api::Server.new(authenticator, {"joobqui" => "spec"}, credentials, catalog, store)

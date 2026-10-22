@@ -26,5 +26,7 @@ export default defineNuxtPlugin(async () => {
       throw e
     }
   }
-  setApi(createLiveDriver(guarded, () => new WsTransport(socketUrl)))
+  const signIn = () => void (router.currentRoute.value.path !== '/login' && router.replace('/login'))
+  const checkSession = () => void guarded('GET', '/session').catch(() => {}) // a 401 sends the user to /login
+  setApi(createLiveDriver(guarded, () => new WsTransport(socketUrl, signIn, checkSession)))
 })

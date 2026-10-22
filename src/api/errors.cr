@@ -57,6 +57,12 @@ module JoobQUI::Api
     end
   end
 
+  class UpgradeRequired < Error
+    def initialize
+      super(426, "upgrade_required", "This endpoint is a WebSocket: connect with a WebSocket client.")
+    end
+  end
+
   class TooManyRequests < Error
     getter retry_after : Int32
 

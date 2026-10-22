@@ -16,7 +16,7 @@ module JoobQUI::Api
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 
-    def initialize(@router : Router, @authenticator : Authenticator, @stream : HTTP::Handler? = nil)
+    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil)
     end
 
     def call(context : HTTP::Server::Context) : Nil
@@ -33,19 +33,27 @@ module JoobQUI::Api
       method = context.request.method
       return stream(context) if path == "/stream" && method == "GET"
 
-      action, params = @router.match(method, path)
       principal = @authenticator.authenticate(context)
-      raise Unauthenticated.new unless principal || PUBLIC.includes?("#{method} #{path}")
+      raise Unauthenticated.new unless principal || public?(method, path) # before routing: a stranger cannot probe which routes exist
 
+      action, params = @router.match(method, path)
       guard_csrf(context, principal)
       request = Request.new(context, params)
       principal.try { |p| request.principal = p }
       action.call(request).write_to(context)
     rescue ex : Error
       write_error(context, ex, request_id)
+    rescue ex : Redis::Error
+      Log.error(exception: ex) { "Redis failed in #{context.request.method} #{context.request.path}" }
+      write_error(context, Unavailable.new("The data store is not answering; try again."), request_id)
     rescue ex
       Log.error(exception: ex) { "Unhandled error in #{context.request.method} #{context.request.path}" }
       write_error(context, Error.new(500, "internal_error", "Something went wrong."), request_id)
+    end
+
+    # `/capabilities/` and `//capabilities` route like `/capabilities`, so they are as public as it is.
+    private def public?(method : String, path : String) : Bool
+      PUBLIC.includes?("#{method} /#{path.split('/', remove_empty: true).join('/')}")
     end
 
     # The live feed: same authentication, then hand the connection to the WebSocket handler.
@@ -53,8 +61,8 @@ module JoobQUI::Api
       principal = @authenticator.authenticate(context) || raise Unauthenticated.new
       guard_origin(context) if principal.cookie
 
-      handler = @stream || raise NotFound.new("The live stream is not enabled")
-      handler.call(context)
+      upgrader = @stream || raise NotFound.new("The live stream is not enabled")
+      upgrader.call(context, principal)
     end
 
     # Cookie sessions are sent by browsers on cross-site requests; a custom header is not, so requiring

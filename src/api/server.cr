@@ -18,7 +18,8 @@ module JoobQUI::Api
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
-                   workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil)
+                   workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil,
+                   ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -41,7 +42,7 @@ module JoobQUI::Api
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
-      @handler = Handler.new(router, authenticator, Stream.websocket(@hub))
+      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams))
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).
@@ -63,10 +64,11 @@ module JoobQUI::Api
     end
 
     # A dedicated (non-pooled) connection for blocking reads. It must reach the same database as
-    # `RedisStore`, which connects to database 0 with these same settings.
+    # `RedisStore`, which connects to database 0 with these same settings. The command timeout outlasts
+    # the reader's `XREAD BLOCK`, so a half-open connection fails and is replaced instead of hanging.
     def self.connect(store : JoobQ::RedisStore) : Redis
       Redis.new(host: ENV.fetch("REDIS_HOST", "localhost"), port: ENV.fetch("REDIS_PORT", "6379").to_i,
-        password: ENV["REDIS_PASS"]?.presence)
+        password: ENV["REDIS_PASS"]?.presence, connect_timeout: 5.seconds, command_timeout: Stream::Hub::BLOCK_MS.milliseconds + 8.seconds)
     end
 
     private def sample_forever : Nil

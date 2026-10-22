@@ -4,8 +4,11 @@ require "../workflows/smoke_test"
 module JoobQUI
   # Signing in through the existing account system, so API sessions are ordinary app sessions.
   class AccountCredentials < Api::Credentials
-    def sign_in(user : String, password : String) : Bool
-      SessionsService.new.create(user, password)
+    def sign_in(user : String, password : String) : String?
+      return unless SessionsService.new.create(user, password)
+
+      current = JoobQUI.session.current_session
+      current.email.presence || current.username.presence
     end
 
     def sign_out(context : HTTP::Server::Context) : Nil
@@ -20,13 +23,37 @@ module JoobQUI
   def self.api_authenticator : Api::Authenticator
     Api::Authenticators.new([
       Api::BearerTokens.parse(ENV["JOOBQUI_API_TOKENS"]?),
-      Api::SessionCookie.new(-> { session.current_session.valid? && session.current_session.authenticated? ? (session.current_session.email.presence || session.current_session.username) : nil }),
+      Api::SessionCookie.new(-> { signed_in_principal }),
     ] of Api::Authenticator)
+  end
+
+  # Who the session in front of this request is, or nil: signed out, expired, or not an account. The principal
+  # remembers the session id and expiry, so a socket that outlives the request can ask later whether it still holds.
+  def self.signed_in_principal : Api::Principal?
+    current = session.current_session
+    return unless current.valid? && current.authenticated?
+
+    name = current.email.presence || current.username.presence || return
+    id, expires = current.session_id, current.expires_at
+    Api::Principal.new(name, cookie: true, alive: -> { Time.local < expires && !signed_out?(id) })
+  end
+
+  # Whether the session was signed out. When Redis cannot say, assume not: a blip must not sign everyone out
+  # (the next check will ask again).
+  private def self.signed_out?(id : String) : Bool
+    SessionRevocations.revoked?(id)
+  rescue ex : Redis::Error
+    false
+  end
+
+  # How often the live stream checks that a connection's session still holds (`JOOBQUI_STREAM_PING_SECONDS`).
+  private def self.stream_ping : Time::Span
+    ENV["JOOBQUI_STREAM_PING_SECONDS"]?.try(&.to_i?).try { |seconds| seconds.clamp(1, 3600).seconds } || Api::Stream::Upgrader::PING_EVERY
   end
 
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server : Api::Server
     Api::Server.new(api_authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
-      AccountCredentials.new).register(Workflows.smoke_test)
+      AccountCredentials.new, ping_every: stream_ping).register(Workflows.smoke_test)
   end
 end

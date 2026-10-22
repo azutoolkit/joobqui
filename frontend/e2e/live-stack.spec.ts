@@ -180,10 +180,40 @@ test.describe('real stack', () => {
     redis('DEL', 'wf_activities_dead')
   })
 
-  test('signing out ends the session; a stale session sends the user back to sign in', async ({ page, context }) => {
+  test('the classic dashboard is reachable once signed in, and sends strangers to its sign-in page', async ({ page, browser }) => {
+    const stranger = await (await browser.newContext()).newPage()
+    await stranger.goto(`${BASE}/dashboard`)
+    await expect(stranger).toHaveURL(/\/sessions\/new/)
+
     await signIn(page)
+    const response = await page.goto(`${BASE}/dashboard`)
+    expect(response?.status()).toBe(200)
+    await expect(page).toHaveURL(/\/dashboard$/) // not bounced back to sign-in
+  })
+
+  test('a page left open is sent to sign-in when its session is signed out somewhere else', async ({ page, context, request }) => {
+    await signIn(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
+    const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join('; ')
+
+    const out = await request.delete(`${BASE}/api/v1/session`, { headers: { Cookie: cookie, 'X-Requested-With': 'joobqui' } })
+    expect(out.status()).toBe(204)
+
+    // the server ends the page's live connection at its next check, and the console goes to sign-in
+    await expect(page).toHaveURL(/\/ui\/login/, { timeout: 15_000 })
+  })
+
+  test('signing out ends the session for good: a copied cookie stops working, and so does a stale page', async ({ page, context, request }) => {
+    await signIn(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
+    const copied = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join('; ')
+    const asCopied = () => request.get(`${BASE}/api/v1/queues`, { headers: { Cookie: copied } })
+    expect((await asCopied()).status()).toBe(200) // the copy works while the session does
+
     await page.getByRole('button', { name: 'Sign out' }).click()
     await expect(page).toHaveURL(/\/ui\/login/)
+
+    expect((await asCopied()).status()).toBe(401) // signing out is not just the browser forgetting its cookie
 
     await page.goto(ui('/queues'))
     await expect(page).toHaveURL(/\/ui\/login/)

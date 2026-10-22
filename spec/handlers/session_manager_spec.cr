@@ -70,5 +70,7 @@ describe "the API's session authenticator" do
 
     session.expires_at = 1.minute.ago
     authenticator.authenticate(context).should be_nil
+  ensure
+    JoobQUI.session.release # the spec's fiber is not a request: do not leave its session behind
   end
 end
