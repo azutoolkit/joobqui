@@ -14,9 +14,12 @@ const now = useClock()
 const STATUSES: WorkflowStatus[] = ['running', 'completed', 'failed', 'terminated', 'cancelled', 'timed_out']
 const route = useRoute()
 const search = ref(store.filters.search)
-const fromQuery = String(route.query.status ?? '')
-if (STATUSES.includes(fromQuery as WorkflowStatus)) store.filters.status = fromQuery as WorkflowStatus
+const statusFromUrl = () => (STATUSES.includes(String(route.query.status) as WorkflowStatus) ? (String(route.query.status) as WorkflowStatus) : '')
+store.filters.status = statusFromUrl()
 const reload = () => void store.loadList(true)
+// The URL is the source of truth for the status filter: the palette navigates to it, and the chips write to it.
+watch(() => route.query.status, () => { if (statusFromUrl() !== store.filters.status) { store.filters.status = statusFromUrl(); reload() } })
+const setStatus = (status: '' | WorkflowStatus) => router.replace({ query: { ...route.query, status: status || undefined } })
 
 onMounted(reload)
 watchDebounced(search, (v) => { store.filters.search = v; reload() }, { debounce: 300 })
@@ -59,7 +62,7 @@ async function startWorkflow() {
   <UnsupportedState v-if="!supports('workflows')" feature="the workflow engine" />
   <template v-else>
     <div class="flex flex-wrap gap-2" role="group" aria-label="Status summary of the loaded workflows">
-      <button v-for="s in (['running', 'completed', 'failed'] as const)" :key="s" type="button" class="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" :class="store.filters.status === s && 'bg-accent'" :aria-pressed="store.filters.status === s" @click="store.filters.status = store.filters.status === s ? '' : s; reload()">
+      <button v-for="s in (['running', 'completed', 'failed'] as const)" :key="s" type="button" class="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" :class="store.filters.status === s && 'bg-accent'" :aria-pressed="store.filters.status === s" @click="setStatus(store.filters.status === s ? '' : s)">
         <StatusBadge :status="s" /><span class="font-mono tabular-nums">{{ store.counts[s] ?? 0 }}</span>
       </button>
       <span class="self-center text-xs text-muted-foreground">of {{ store.items.length }} loaded</span>
@@ -69,7 +72,7 @@ async function startWorkflow() {
         <Search class="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
         <Input v-model="search" class="w-64 pl-8" placeholder="Search by id or name" aria-label="Search workflows by id or name" />
       </div>
-      <Select :model-value="store.filters.status || 'all'" @update:model-value="(v) => { store.filters.status = v === 'all' ? '' : (v as WorkflowStatus); reload() }">
+      <Select :model-value="store.filters.status || 'all'" @update:model-value="(v) => setStatus(v === 'all' ? '' : (v as WorkflowStatus))">
         <SelectTrigger class="w-40" aria-label="Filter by status"><SelectValue /></SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All statuses</SelectItem>

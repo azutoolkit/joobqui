@@ -78,7 +78,8 @@ export const useWorkflowStore = defineStore('workflows', () => {
   })
   const isOpen = computed(() => view.value !== null && (view.value.status === 'running' || view.value.status === 'pending'))
 
-  async function open(id: string, silent = false): Promise<void> {
+  /** Loads a workflow; resolves false when it failed or a newer request superseded it. */
+  async function open(id: string, silent = false): Promise<boolean> {
     if (!silent) {
       detailLoading.value = true
       current.value = null
@@ -89,12 +90,15 @@ export const useWorkflowStore = defineStore('workflows', () => {
     const fresh = beginOpen()
     try {
       const [detail, history] = await Promise.all([getApi().workflows.get(id), fullHistory(id)])
-      if (!fresh()) return
+      if (!fresh()) return false
       current.value = detail
       events.value = history
       detailError.value = null
+      return true
     } catch (e) {
-      if (fresh()) detailError.value = e instanceof Error ? e.message : 'Could not load the workflow'
+      // A failed background refresh keeps the view that is already on screen.
+      if (fresh() && !silent) detailError.value = e instanceof Error ? e.message : 'Could not load the workflow'
+      return false
     } finally {
       if (fresh()) detailLoading.value = false
     }

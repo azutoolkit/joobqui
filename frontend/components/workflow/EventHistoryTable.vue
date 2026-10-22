@@ -45,9 +45,9 @@ const toggle = (seq: number) => {
               </TableCell>
               <TableCell class="font-mono text-xs">{{ e.step_id ?? '—' }}<span v-if="e.attempt" class="text-muted-foreground"> · {{ e.attempt }}</span></TableCell>
               <TableCell class="hidden font-mono text-xs text-muted-foreground sm:table-cell">{{ formatDateTime(e.ts) }}</TableCell>
-              <TableCell class="text-right"><Button v-if="e.data && Object.keys(e.data).length" variant="ghost" size="sm" :aria-expanded="open.has(e.seq)" @click="toggle(e.seq)">{{ open.has(e.seq) ? 'Hide' : 'Payload' }}</Button></TableCell>
+              <TableCell class="text-right"><Button v-if="e.data && Object.keys(e.data).length" variant="ghost" size="sm" :aria-expanded="open.has(e.seq)" :aria-controls="`payload-${e.seq}`" :aria-label="`${open.has(e.seq) ? 'Hide' : 'Show'} payload of event ${e.seq}`" @click="toggle(e.seq)">{{ open.has(e.seq) ? 'Hide' : 'Payload' }}</Button></TableCell>
             </TableRow>
-            <TableRow v-if="open.has(e.seq)" class="hover:bg-transparent"><TableCell colspan="5"><JsonViewer :value="e.data" max-height="14rem" /></TableCell></TableRow>
+            <TableRow v-if="open.has(e.seq)" :id="`payload-${e.seq}`" class="hover:bg-transparent"><TableCell colspan="5"><JsonViewer :value="e.data" max-height="14rem" /></TableCell></TableRow>
           </template>
         </TableBody>
       </Table>

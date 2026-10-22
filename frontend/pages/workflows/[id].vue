@@ -14,7 +14,11 @@ useHead(() => ({ title: `${shortId(id.value, 12)} · Workflows · JoobQ Console`
 
 onMounted(() => store.open(id.value))
 onBeforeUnmount(() => store.close())
-watch(id, (next) => store.open(next))
+watch(id, (next) => {
+  drawer.value = false // belonged to the previous workflow
+  visited.value = new Set([tab.value])
+  void store.open(next)
+})
 
 const view = computed(() => store.view)
 const stepIsOpen = computed(() => store.isOpen)
@@ -23,10 +27,16 @@ const stepBusy = ref(false)
 // ---- tabs (kept in the URL so a view can be shared) ---------------------------------------------------
 const TABS = ['graph', 'timeline', 'history', 'payloads'] as const
 const tab = ref<(typeof TABS)[number]>(TABS.find((t) => t === route.query.tab) ?? 'graph')
+// Graph and timeline stay mounted once visited, so their zoom, pan and scroll survive a tab switch.
+const visited = ref(new Set<string>([tab.value]))
+watch(tab, (t) => (visited.value = new Set(visited.value).add(t)))
 watch(tab, (t) => router.replace({ query: { ...route.query, tab: t === 'graph' ? undefined : t } }))
 
 // ---- timeline follows the scrubber, so the past can be inspected too -----------------------------------
-const timeline = computed(() => buildTimeline(store.live ? store.events : store.events.filter((e) => e.seq <= (store.scrubSeq ?? 0)), now.value))
+const included = computed(() => (store.live ? store.events : store.events.filter((e) => e.seq <= (store.scrubSeq ?? 0))))
+/** "Now" for durations: the wall clock when live, the last included event when looking at the past. */
+const asOf = computed(() => (store.live ? now.value : (included.value[included.value.length - 1]?.ts ?? view.value?.started_at ?? now.value)))
+const timeline = computed(() => buildTimeline(included.value, asOf.value))
 
 // ---- step drawer -----------------------------------------------------------------------------------------
 const drawer = ref(false)
@@ -50,14 +60,21 @@ async function retry(stepId: string) {
 
 // ---- keyboard: R refresh, S signal, Shift+R retry the selected failed step, Esc closes the drawer ----
 const actions = ref<{ openSignal: () => unknown } | null>(null)
+const refresh = async () => ((await store.open(id.value, true)) ? toast.success('Refreshed') : toast.error('Could not refresh'))
 useEventListener('keydown', (e: KeyboardEvent) => {
   const target = e.target as HTMLElement | null
   const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-  if (typing || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('[role=dialog],[role=alertdialog]')) return
+  // The step drawer is a dialog too, but Shift+R is meant to work from it, on a step the user can see.
+  const blockedByDialog = !!document.querySelector('[role=alertdialog]') || (!!document.querySelector('[role=dialog]') && !drawer.value)
+  if (e.repeat || typing || blockedByDialog || e.metaKey || e.ctrlKey || e.altKey) return
   const key = e.key.toLowerCase()
-  if (key === 's' && !e.shiftKey) actions.value?.openSignal()
-  else if (key === 'r' && !e.shiftKey) void store.open(id.value, true).then(() => toast.success('Refreshed'))
-  else if (key === 'r' && e.shiftKey && store.selectedStep?.status === 'failed' && stepIsOpen.value && store.live) void retry(store.selectedStep.id)
+  if (key === 'r' && e.shiftKey) {
+    const step = store.selectedStep
+    if (!drawer.value || step?.status !== 'failed' || !stepIsOpen.value || !store.live) return
+    void retry(step.id)
+  } else if (key === 's' && !e.shiftKey && !drawer.value) {
+    if (!actions.value?.openSignal()) return
+  } else if (key === 'r' && !drawer.value) void refresh()
   else return
   e.preventDefault()
 })
@@ -83,7 +100,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <div class="min-w-0"><dt class="text-muted-foreground">Execution ID</dt><dd class="truncate font-mono" :title="view.id">{{ view.id }}</dd></div>
       <div class="min-w-0"><dt class="text-muted-foreground">Definition</dt><dd class="truncate font-mono" :title="view.def_hash">{{ view.def_hash.slice(0, 12) }}</dd></div>
       <div><dt class="text-muted-foreground">Started</dt><dd>{{ formatDateTime(view.started_at) }}</dd></div>
-      <div><dt class="text-muted-foreground">Duration</dt><dd class="tabular-nums">{{ formatDuration((view.closed_at ?? now) - view.started_at) }}</dd></div>
+      <div><dt class="text-muted-foreground">Duration</dt><dd class="tabular-nums">{{ formatDuration((view.closed_at ?? asOf) - view.started_at) }}</dd></div>
     </dl>
 
     <div v-if="view.failure" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm" role="alert">
@@ -105,14 +122,14 @@ useEventListener('keydown', (e: KeyboardEvent) => {
         <TabsTrigger value="history">History <Badge variant="muted" class="ml-1.5">{{ store.events.length }}</Badge></TabsTrigger>
         <TabsTrigger value="payloads">Payloads</TabsTrigger>
       </TabsList>
-      <TabsContent value="graph" class="mt-4">
-        <GraphViewer :steps="view.steps" :compensations="view.compensations" :selected-id="store.selectedStepId" @select="selectStep" />
+      <TabsContent value="graph" class="mt-4 data-[state=inactive]:hidden" force-mount>
+        <GraphViewer v-if="visited.has('graph')" :steps="view.steps" :compensations="view.compensations" :selected-id="store.selectedStepId" @select="selectStep" />
       </TabsContent>
-      <TabsContent value="timeline" class="mt-4">
-        <TimelineViewer :timeline="timeline" :selected-id="store.selectedStepId" @select="selectStep" />
+      <TabsContent value="timeline" class="mt-4 data-[state=inactive]:hidden" force-mount>
+        <TimelineViewer v-if="visited.has('timeline')" :timeline="timeline" :selected-id="store.selectedStepId" @select="selectStep" />
       </TabsContent>
       <TabsContent value="history" class="mt-4">
-        <EventHistoryTable :events="store.events" :active-seq="store.live ? null : store.scrubSeq" :step-filter="store.selectedStepId" @select="(seq: number) => (store.scrubSeq = seq)" @update:step-filter="(v: string | null) => (store.selectedStepId = v)" />
+        <EventHistoryTable :key="id" :events="store.events" :active-seq="store.live ? null : store.scrubSeq" :step-filter="store.selectedStepId" @select="(seq: number) => (store.scrubSeq = seq)" @update:step-filter="(v: string | null) => (store.selectedStepId = v)" />
       </TabsContent>
       <TabsContent value="payloads" class="mt-4">
         <PayloadInspector :workflow="view" :step="store.selectedStep" />

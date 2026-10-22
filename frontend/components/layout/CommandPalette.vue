@@ -2,21 +2,36 @@
 import { Search } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { Command } from '~/composables/useCommandPalette'
+import { createLatest } from '~/utils/latest'
 
 const { open, commands, findWorkflows } = useCommandPalette()
-const found = ref<Command[]>([])
+const found = ref<{ query: string; items: Command[] }>({ query: '', items: [] })
+const beginSearch = createLatest()
 const query = ref('')
 const index = ref(0)
 
+const searching = ref(false)
 const results = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return q ? [...commands.filter((c) => c.label.toLowerCase().includes(q)), ...found.value] : commands
+  // Server results only count while they answer what is typed right now.
+  const remote = found.value.query === q ? found.value.items : []
+  return q ? [...commands.filter((c) => c.label.toLowerCase().includes(q)), ...remote] : commands
 })
+watch(query, () => (searching.value = query.value.trim().length >= 2)) // synchronous: stale answers are ignored at once
 watchDebounced(query, async (text) => {
-  const q = text.trim()
-  found.value = q.length >= 2 ? await findWorkflows(q).catch(() => []) : []
+  const q = text.trim().toLowerCase()
+  const current = beginSearch()
+  if (q.length < 2) return void (searching.value = false)
+  const items = await findWorkflows(q).catch(() => [] as Command[])
+  if (!current()) return
+  found.value = { query: q, items }
+  searching.value = false
 }, { debounce: 200 })
 watch([query, open], () => (index.value = 0))
+watch(index, async () => {
+  await nextTick()
+  document.getElementById(`cmd-${index.value}`)?.scrollIntoView({ block: 'nearest' })
+})
 
 async function run(i: number) {
   const command = results.value[i]
@@ -53,10 +68,10 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <DialogDescription class="sr-only">Search pages and actions, then press Enter.</DialogDescription>
       <div class="flex items-center gap-2 border-b px-4">
         <Search class="size-4 text-muted-foreground" aria-hidden="true" />
-        <input v-model="query" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="palette-list" :aria-activedescendant="results.length ? `cmd-${index}` : undefined" class="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" placeholder="Type a command…" autofocus @keydown="onKey" />
+        <input v-model="query" role="combobox" :aria-expanded="results.length > 0" aria-autocomplete="list" aria-controls="palette-list" :aria-activedescendant="results.length ? `cmd-${index}` : undefined" class="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" placeholder="Type a command…" autofocus @keydown="onKey" />
       </div>
+      <p v-if="results.length === 0" class="px-3 py-6 text-center text-sm text-muted-foreground" role="status">{{ searching ? 'Searching…' : 'No matching command' }}</p>
       <ul id="palette-list" role="listbox" class="max-h-80 overflow-auto p-2">
-        <li v-if="results.length === 0" class="px-3 py-6 text-center text-sm text-muted-foreground">No matching command</li>
         <li
           v-for="(c, i) in results"
           :id="`cmd-${i}`"

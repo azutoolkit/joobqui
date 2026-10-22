@@ -16,7 +16,7 @@ describe('buildTimeline', () => {
     ], 1000)
     const row = t.rows[0]!
     expect(row.segments.map((s) => [s.kind, s.attempt, s.outcome])).toEqual([
-      ['queued', 1, 'completed'], ['running', 1, 'failed'], ['queued', 2, 'completed'], ['running', 2, 'completed'],
+      ['queued', 1, 'completed'], ['running', 1, 'failed'], ['backoff', 2, 'completed'], ['queued', 2, 'completed'], ['running', 2, 'completed'],
     ])
     expect(row.end).toBe(160)
     expect(t.end).toBe(160) // closed workflow: the axis stops at the last event, not at "now"
@@ -45,6 +45,40 @@ describe('buildTimeline', () => {
 
   it('is empty-safe', () => {
     expect(buildTimeline([], 42)).toEqual({ rows: [], start: 42, end: 43 })
+  })
+})
+
+describe('buildTimeline: workflow endings and retries', () => {
+  it('closes everything still open when the workflow ends, so a closed run has a fixed axis', () => {
+    seq = 0
+    const t = buildTimeline([
+      ev('step_scheduled', 0, 'a'), ev('step_started', 5, 'a'),
+      ev('step_scheduled', 0, 'b'), ev('step_started', 6, 'b'),
+      ev('step_failed', 50, 'a'), ev('workflow_failed', 60, null),
+    ], 10_000)
+    const b = t.rows.find((r) => r.stepId === 'b')!
+    expect(b.segments[1]).toMatchObject({ kind: 'running', end: 60, outcome: 'aborted' })
+    expect(t.end).toBe(60) // not 10_000: nothing is "in progress" any more
+  })
+
+  it('terminate and cancel close open signal waits too; skipped steps stop', () => {
+    seq = 0
+    const t = buildTimeline([ev('step_scheduled', 0, 'approve', 1, { kind: 'signal' }), ev('workflow_terminated', 30, null)], 999)
+    expect(t.rows[0]!.segments[0]).toMatchObject({ kind: 'waiting', end: 30, outcome: 'aborted' })
+  })
+
+  it('draws the retry backoff between attempts, and drops zero-length ones', () => {
+    seq = 0
+    const t = buildTimeline([
+      ev('step_scheduled', 0, 'a'), ev('step_started', 5, 'a'), ev('step_failed', 10, 'a'),
+      ev('step_retrying', 10, 'a', 1, { next_attempt: 2 }), ev('step_scheduled', 110, 'a', 2),
+      ev('step_started', 112, 'a', 2), ev('step_completed', 140, 'a', 2),
+      ev('step_retrying', 140, 'b', 1, { next_attempt: 2 }), ev('step_scheduled', 140, 'b', 2),
+    ], 999)
+    const a = t.rows.find((r) => r.stepId === 'a')!
+    expect(a.segments.map((s) => s.kind)).toEqual(['queued', 'running', 'backoff', 'queued', 'running'])
+    expect(a.segments[2]).toMatchObject({ start: 10, end: 110, attempt: 2 })
+    expect(t.rows.find((r) => r.stepId === 'b')!.segments.some((s) => s.kind === 'backoff')).toBe(false)
   })
 })
 

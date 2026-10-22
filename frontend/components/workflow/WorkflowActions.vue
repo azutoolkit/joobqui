@@ -38,7 +38,8 @@ function sendSignal() {
   }
   void run('Signal sent', () => store.signal(props.workflow.id, signalName.value.trim(), payload), close)
 }
-const redrivable = computed(() => !props.open && props.workflow.status !== 'completed')
+// Judged on the real, live status: scrubbing into the past must not offer to re-drive a running workflow.
+const redrivable = computed(() => store.live && !store.isOpen && props.workflow.status !== 'completed')
 const redrive = () => run('Re-driven', async () => {
   const next = await store.redrive(props.workflow.id)
   await router.push(`/workflows/${encodeURIComponent(next.id)}`)

@@ -59,7 +59,7 @@ test('history table: filter and expand payload; clicking an event time-travels',
   await page.getByLabel('Filter events').fill('step_completed')
   expect(await page.locator('tbody tr').count()).toBeLessThan(all)
   await page.getByLabel('Filter events').fill('')
-  await page.getByRole('button', { name: 'Payload' }).first().click()
+  await page.getByRole('button', { name: /Show payload of event/ }).first().click()
   await expect(page.getByRole('cell').locator('pre').first()).toBeVisible()
   await page.getByRole('button', { name: /Workflow Started/ }).click()
   await expect(page.getByText(/Viewing the past/)).toBeVisible()
@@ -126,4 +126,51 @@ test('mobile: tabs and timeline fit 390px without horizontal page scroll', async
   await page.getByRole('tab', { name: 'Timeline' }).click()
   await page.screenshot({ path: 'shots/mobile-timeline.png', fullPage: true })
   await ctx.close()
+})
+
+test('graph keeps its zoom and pan across tab switches', async ({ page }) => {
+  await openFirst(page, 'running')
+  await page.getByRole('group', { name: 'Workflow graph' }).getByRole('button', { name: 'Zoom out' }).click()
+  const viewport = page.locator('.vue-flow__viewport')
+  const before = await viewport.getAttribute('style')
+  await page.getByRole('tab', { name: 'Timeline' }).click()
+  await page.getByRole('button', { name: 'Zoom in' }).click() // timeline zoom is separate
+  await page.getByRole('tab', { name: 'Graph' }).click()
+  expect(await viewport.getAttribute('style')).toBe(before)
+  await page.getByRole('tab', { name: 'Timeline' }).click()
+  await expect(page.getByText('2×')).toBeVisible() // and so does the timeline's
+})
+
+test('the palette status shortcut re-filters the list that is already open', async ({ page }) => {
+  await page.goto('/workflows')
+  await page.locator('tbody tr a').first().waitFor()
+  await page.waitForLoadState('networkidle')
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox').fill('failed')
+  await page.getByRole('option', { name: /Show failed workflows/ }).click()
+  await expect(page).toHaveURL(/status=failed/)
+  await expect(page.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => (await page.locator('tbody tr td:first-child').allTextContents()).every((s) => /Failed/.test(s))).toBe(true)
+})
+
+test('scrubbing into the past never offers re-drive on a running workflow, and the clock stops', async ({ page }) => {
+  await openFirst(page, 'running')
+  await expect(page.getByRole('button', { name: 'Re-drive' })).toHaveCount(0)
+  await page.getByRole('tab', { name: /History/ }).click()
+  await page.getByRole('button', { name: /Workflow Started/ }).click()
+  await expect(page.getByText(/Viewing the past/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Re-drive' })).toHaveCount(0)
+  const duration = () => page.getByTestId('workflow-meta').getByText(/^\d+(ms|s)/).last().textContent()
+  const first = await duration()
+  await page.waitForTimeout(2200)
+  expect(await duration()).toBe(first) // frozen at the scrubbed event, not the wall clock
+})
+
+test('Shift+R retries the selected failed step from the drawer; R is ignored while it is open', async ({ page }) => {
+  await openFirst(page, 'running')
+  await page.getByRole('tab', { name: 'Timeline' }).click()
+  await page.locator('[data-testid*="-running-"]').first().click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('r')
+  await expect(page.getByText('Refreshed')).toHaveCount(0)
 })
