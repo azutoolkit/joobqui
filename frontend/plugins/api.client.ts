@@ -7,12 +7,12 @@ import { WsTransport } from '~/services/api/wsTransport'
 /** Picks the backend once at startup: built-in synthetic data, or the real /api/v1. */
 export default defineNuxtPlugin(async () => {
   const router = useRouter()
-  const { mockMode, apiBase } = useRuntimeConfig().public
+  const { mockMode, mockFailureRate, apiBase } = useRuntimeConfig().public
   const base = String(apiBase ?? '')
 
   if (mockMode) {
     // Imported on demand so live builds do not ship the simulator.
-    setApi((await import('~/services/api/mockDriver')).createMockDriver())
+    setApi((await import('~/services/api/mockDriver')).createMockDriver({ failureRate: Number(mockFailureRate) }))
     return
   }
   const socketUrl = () => `${new URL(base || '/', location.origin).origin.replace(/^http/, 'ws')}${new URL(base || '/', location.origin).pathname.replace(/\/$/, '')}/api/v1/stream`
