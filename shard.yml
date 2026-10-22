@@ -25,6 +25,6 @@ dependencies:
   joobq:
     path: ../joobq
   joobq_pro:
-    path: ../joobq_pro
+    path: ../joobq-pro
   pg:
     github: will/crystal-pg

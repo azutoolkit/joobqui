@@ -1,0 +1,33 @@
+export const RANGES = ['1m', '15m', '1h', '24h', '7d'] as const
+export type RangeKey = (typeof RANGES)[number]
+
+export interface SeriesPoint {
+  t: number
+  v: number
+}
+
+export interface Kpis {
+  active_workflows: number
+  throughput_per_sec: number
+  failed_workflows: number
+  dlq_count: number
+  worker_nodes: number
+  /** null when the server does not track latency percentiles. */
+  p99_ms: number | null
+}
+
+export interface TelemetrySummary {
+  window: RangeKey
+  kpis: Kpis
+  throughput: SeriesPoint[]
+  /** Percentile series in milliseconds; empty when unsupported. */
+  latency: { p50: SeriesPoint[]; p95: SeriesPoint[]; p99: SeriesPoint[] }
+}
+
+/** Pushed every few seconds so charts and KPIs advance without polling. */
+export interface MetricsTick {
+  ts: number
+  kpis: Kpis
+  /** Latest latency percentiles (ms); null when the server does not track them. */
+  latency: { p50: number | null; p95: number | null; p99: number | null }
+}

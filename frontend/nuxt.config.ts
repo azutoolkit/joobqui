@@ -1,0 +1,36 @@
+import tailwindcss from '@tailwindcss/vite'
+
+export default defineNuxtConfig({
+  compatibilityDate: '2025-07-15',
+  ssr: true,
+  devtools: { enabled: false },
+  modules: ['@pinia/nuxt', '@vueuse/nuxt', '@nuxtjs/color-mode', 'shadcn-nuxt'],
+  css: ['~/assets/css/main.css'],
+  components: [{ path: '~/components', pathPrefix: false, ignore: ['ui/**'] }],
+  vite: { plugins: [tailwindcss()] },
+  colorMode: { preference: 'dark', fallback: 'dark', classSuffix: '' },
+  shadcn: { prefix: '', componentDir: './components/ui' },
+  app: {
+    baseURL: process.env.NUXT_APP_BASE_URL || '/',
+    head: {
+      htmlAttrs: { lang: 'en' },
+      title: 'JoobQ Console',
+      meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
+    },
+  },
+  runtimeConfig: {
+    // Server only: where /api/v1 is proxied to in live mode.
+    joobqUpstream: 'http://localhost:8080',
+    public: {
+      // true = built-in synthetic data, no backend needed (NUXT_PUBLIC_MOCK_MODE)
+      mockMode: true,
+      // '' = same origin as the console (served by joobqui, or proxied by Nitro)
+      apiBase: '',
+    },
+  },
+  typescript: {
+    strict: true,
+    tsConfig: { compilerOptions: { noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: false } },
+  },
+  nitro: { compressPublicAssets: true },
+})

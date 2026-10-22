@@ -1,0 +1,31 @@
+import { getApi } from '~/services/api/registry'
+import { connectRealtime } from '~/services/realtime'
+
+/** Connects the live feed once the app is up, and keeps worker "last seen" ages ticking. */
+export default defineNuxtPlugin({
+  name: 'realtime',
+  setup(nuxtApp) {
+    // Start after hydration: connection state differs from the server-rendered markup.
+    nuxtApp.hook('app:mounted', () => {
+      const api = getApi()
+      const ui = useUiStore()
+      ui.mode = api.mode
+      void api.capabilities().then((c) => (ui.capabilities = c)).catch(() => {})
+
+      const disconnect = connectRealtime(api, {
+        ui,
+        telemetry: useTelemetryStore(),
+        queues: useQueueStore(),
+        workers: useWorkerStore(),
+        workflows: useWorkflowStore(),
+      })
+      const clock = setInterval(() => useWorkerStore().tickClock(), 1000)
+      const stop = () => {
+        clearInterval(clock)
+        disconnect()
+      }
+      window.addEventListener('pagehide', stop)
+      if (import.meta.hot) import.meta.hot.dispose(stop)
+    })
+  },
+})

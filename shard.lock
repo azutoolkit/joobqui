@@ -33,7 +33,7 @@ shards:
     version: 0.4.2
 
   joobq_pro:
-    path: ../joobq_pro
+    path: ../joobq-pro
     version: 0.2.0
 
   pg:

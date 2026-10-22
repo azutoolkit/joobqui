@@ -1,0 +1,78 @@
+import { ALL_FEATURES_ON, ApiError, type Capabilities } from '~/types/api'
+import type { RangeKey } from '~/types/telemetry'
+import { MockTransport } from '~/mock/transport'
+import { summary } from '~/mock/telemetry'
+import { MockWorld } from '~/mock/world'
+import type { JoobqApi } from './contract'
+
+export interface MockOptions {
+  seed?: number
+  /** Simulated round-trip time range in ms. */
+  latencyMs?: [number, number]
+  /** Probability that a command (not a read) fails, to exercise rollback paths. */
+  failureRate?: number
+  now?: () => number
+}
+
+const CAPABILITIES: Capabilities = {
+  api_version: 1,
+  versions: { joobq: '0.4.2', joobq_pro: '0.2.0', joobqui: 'mock' },
+  features: ALL_FEATURES_ON,
+  limits: { max_page: 200, max_payload_bytes: 262_144 },
+}
+
+/** A complete in-browser backend: the console runs against it with no server at all. */
+export function createMockDriver(options: MockOptions = {}): JoobqApi & { world: MockWorld } {
+  const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, now = Date.now } = options
+  const world = new MockWorld(seed, now())
+  const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
+
+  async function read<T>(fn: () => T): Promise<T> {
+    await jitter()
+    return fn()
+  }
+
+  async function command<T>(fn: () => T): Promise<T> {
+    await jitter()
+    if (Math.random() < failureRate) throw new ApiError('unavailable', 'Simulated failure (mock mode): the request did not go through.', 503)
+    return fn()
+  }
+
+  return {
+    mode: 'mock',
+    world,
+    capabilities: () => read(() => CAPABILITIES),
+    session: {
+      current: () => read(() => ({ user: 'demo', expires_at: null })),
+      login: (user) => read(() => ({ user, expires_at: null })),
+      logout: () => read(() => undefined),
+    },
+    workflows: {
+      list: (query) => read(() => world.listWorkflows(query)),
+      get: (id) => read(() => world.getWorkflow(id)),
+      history: (id, afterSeq, limit) => read(() => world.history(id, afterSeq, limit)),
+      start: (request) => command(() => world.startWorkflow(request, now())),
+      signal: (id, name, payload) => command(() => world.signal(id, name, payload, now())),
+      query: (id, name) => read(() => (name === 'steps' ? Object.fromEntries(world.getWorkflow(id).steps.map((s) => [s.id, s.status])) : { workflow: world.getWorkflow(id).status })),
+      terminate: (id, reason) => command(() => world.terminate(id, reason, now())),
+      cancel: (id, reason) => command(() => world.cancel(id, reason, now())),
+      retryStep: (id, stepId) => command(() => world.retryStep(id, stepId, now())),
+    },
+    queues: {
+      list: () => read(() => world.listQueues()),
+      pause: (name) => command(() => world.setPaused(name, true, now())),
+      resume: (name) => command(() => world.setPaused(name, false, now())),
+      clear: (name) => command(() => world.clearQueue(name)),
+      setConcurrency: (name, concurrency) => command(() => world.setConcurrency(name, concurrency, now())),
+    },
+    dlq: {
+      list: (query) => read(() => world.listDlq(query)),
+      redrive: (jids) => command(() => world.redrive(jids, now())),
+      purge: (target) => command(() => world.purge(target)),
+    },
+    workers: { list: () => read(() => world.listWorkers()) },
+    telemetry: { summary: (window: RangeKey) => read(() => summary(window, now(), world.kpis(now()))) },
+    stream: () => new MockTransport(world),
+    triggerTestWorkflow: () => command(() => world.startWorkflow({ name: 'user-onboarding', input: { source: 'quick-action' } }, now())),
+  }
+}
