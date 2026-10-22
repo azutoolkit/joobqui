@@ -35,12 +35,25 @@ module JoobQUI
 
     name = current.email.presence || current.username.presence || return
     id, expires = current.session_id, current.expires_at
-    Api::Principal.new(name, cookie: true, alive: -> { Time.local < expires && !SessionRevocations.revoked?(id) })
+    Api::Principal.new(name, cookie: true, alive: -> { Time.local < expires && !signed_out?(id) })
+  end
+
+  # Whether the session was signed out. When Redis cannot say, assume not: a blip must not sign everyone out
+  # (the next check will ask again).
+  private def self.signed_out?(id : String) : Bool
+    SessionRevocations.revoked?(id)
+  rescue ex : Redis::Error
+    false
+  end
+
+  # How often the live stream checks that a connection's session still holds (`JOOBQUI_STREAM_PING_SECONDS`).
+  private def self.stream_ping : Time::Span
+    ENV["JOOBQUI_STREAM_PING_SECONDS"]?.try(&.to_i?).try { |seconds| seconds.clamp(1, 3600).seconds } || Api::Stream::Upgrader::PING_EVERY
   end
 
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server : Api::Server
     Api::Server.new(api_authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
-      AccountCredentials.new).register(Workflows.smoke_test)
+      AccountCredentials.new, ping_every: stream_ping).register(Workflows.smoke_test)
   end
 end

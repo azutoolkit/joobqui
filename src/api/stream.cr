@@ -34,9 +34,8 @@ module JoobQUI::Api::Stream
     end
   end
 
-  # One entry of the stream as a wire envelope `{v, id, ts, type, data}`; or, with `pong`, the reply to a
-  # protocol-level ping (every write to a socket goes through its queue, so frames never interleave).
-  record Entry, id : String, message : String, pong : String? = nil
+  # One entry of the stream as a wire envelope `{v, id, ts, type, data}`.
+  record Entry, id : String, message : String
 
   module Wire
     def self.entry(id : String, fields : Hash(String, String)) : String
@@ -125,7 +124,7 @@ module JoobQUI::Api::Stream
     REPLAY   = 1_000
 
     getter last_id : String = "0-0"
-    RESYNC_EVERY = 8 # idle reads (2 s each) between checks that the stream is still the one being read
+    RESYNC_AFTER = 30.seconds # how often the reader checks that the stream is still the one it is reading
 
     def initialize(@connect : -> Redis, @redis : Redis::PooledClient)
       @clients = [] of Client
@@ -188,18 +187,21 @@ module JoobQUI::Api::Stream
       info = stream_info
       return @last_id != "0-0" if info.nil? # the key is gone
 
-      last = EntryId.parse?(@last_id) || return false # nothing read yet
+      return false if @last_id == "0-0" # nothing read yet, so nothing can have been lost from what was read
+      last = EntryId.parse?(@last_id) || return false
       newest = info["last-generated-id"]?.try { |id| EntryId.parse?(id) } || return false
       return true if newest < last # recreated: its ids restarted below where the reader is
 
       newest > last && Wire.entries(@redis.command(["XRANGE", STREAM, @last_id, @last_id])).empty?
     end
 
+    # The stream's metadata, or nil when the key does not exist. Any other failure (Redis unreachable, a
+    # timeout) is not "the stream is gone": it propagates, and the reader retries.
     private def stream_info : Hash(String, String)?
       flat = @redis.command(["XINFO", "STREAM", STREAM]).as?(Array) || return
       flat.each_slice(2).to_h { |(key, value)| {key.to_s, value.to_s} }
-    rescue Redis::Error
-      nil # no such key
+    rescue ex : Redis::Error
+      raise ex unless ex.message.to_s.matches?(/no such key/i)
     end
 
     private def read_forever : Nil
@@ -220,15 +222,14 @@ module JoobQUI::Api::Stream
     end
 
     private def read(connection : Redis) : Nil
-      idle = 0
+      checked = Time.instant
       loop do
-        raw = connection.command(["XREAD", "BLOCK", BLOCK_MS.to_s, "COUNT", "200", "STREAMS", STREAM, @last_id])
-        streams = raw.as?(Array)
-        unless streams
-          resync if (idle += 1) % RESYNC_EVERY == 0
-          next
+        if Time.instant - checked > RESYNC_AFTER
+          resync
+          checked = Time.instant
         end
-        idle = 0
+        raw = connection.command(["XREAD", "BLOCK", BLOCK_MS.to_s, "COUNT", "200", "STREAMS", STREAM, @last_id])
+        streams = raw.as?(Array) || next
         streams.each do |stream|
           Wire.entries(stream.as?(Array).try(&.[1]?)).each do |entry|
             deliver(entry)
@@ -245,11 +246,15 @@ module JoobQUI::Api::Stream
   end
 
   # Opens a socket for a caller that has been authenticated and pumps events to it until it closes. One
-  # fiber writes each socket (events, pongs and pings all go through its queue), so frames never interleave.
-  # It also notices a dead peer (nothing heard for three ping intervals) or a caller whose session ended.
+  # fiber writes each socket (events, text pongs and pings go through its queue; the standard library
+  # answers protocol pings itself), so our frames never interleave. Every `ping_every` it also asks whether
+  # the caller's session still holds and whether the peer is still there (nothing heard for three intervals
+  # drops it). A socket we close is really closed (`sync_close`), and a write that cannot complete in
+  # `WRITE_TIMEOUT` ends the connection instead of blocking the writer.
   class Upgrader
-    PING_EVERY  = 25.seconds
-    MAX_CLIENTS = 1_000
+    PING_EVERY    = 25.seconds
+    WRITE_TIMEOUT = 15.seconds
+    MAX_CLIENTS   = 1_000
 
     def initialize(@hub : Hub, @ping_every : Time::Span = PING_EVERY, @max_clients : Int32 = MAX_CLIENTS)
     end
@@ -259,10 +264,28 @@ module JoobQUI::Api::Stream
     end
 
     def call(context : HTTP::Server::Context, principal : Principal) : Nil
-      raise UpgradeRequired.new unless upgrade?(context.request)
+      request = context.request
+      raise UpgradeRequired.new unless upgrade?(request)
+      raise Error.new(400, "bad_request", "Not a valid WebSocket handshake.") unless request.version == "HTTP/1.1" && request.headers.has_key?("Host")
+
+      key = request.headers["Sec-WebSocket-Key"]? || raise Error.new(400, "bad_request", "Sec-WebSocket-Key is missing.")
+      unless request.headers["Sec-WebSocket-Version"]? == HTTP::WebSocket::Protocol::VERSION
+        context.response.headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION
+        raise UpgradeRequired.new
+      end
       raise Unavailable.new("Too many live connections; try again shortly.") if full?
 
-      HTTP::WebSocketHandler.new { |socket, _| serve(socket, context, principal) }.call(context)
+      response = context.response
+      response.status = :switching_protocols
+      response.headers["Upgrade"] = "websocket"
+      response.headers["Connection"] = "Upgrade"
+      response.headers["Sec-WebSocket-Accept"] = HTTP::WebSocket::Protocol.key_challenge(key)
+      response.upgrade do |io|
+        io.write_timeout = WRITE_TIMEOUT if io.responds_to?(:write_timeout=)
+        socket = HTTP::WebSocket.new(io, sync_close: true)
+        serve(socket, context, principal)
+        socket.run
+      end
     end
 
     private def upgrade?(request : HTTP::Request) : Bool
@@ -283,8 +306,8 @@ module JoobQUI::Api::Stream
       end
 
       socket.on_message { |text| client.heard; client.offer(Entry.new("", "pong")) if text == "ping" }
-      socket.on_ping { |payload| client.heard; client.offer(Entry.new("", "", pong: payload)) }
       socket.on_pong { |_| client.heard }
+      socket.on_ping { |_| client.heard } # the standard library replies
       spawn(name: "api-stream-writer") { pump(client, socket, principal) }
     end
 
@@ -295,36 +318,41 @@ module JoobQUI::Api::Stream
       client.floor = entries.last?.try { |e| EntryId.parse?(e.id) } || EntryId.parse?(since)
     end
 
+    # Waits for the next event, but never past the next check: the check is due every `ping_every` however
+    # busy the stream is (a timer restarted by each event would never fire while events flow).
     private def pump(client : Client, socket : HTTP::WebSocket, principal : Principal) : Nil
+      next_check = Time.instant + @ping_every
+      ended = false
       loop do
         select
         when entry = client.queue.receive?
           break unless entry
 
           write(client, socket, entry)
-        when timeout(@ping_every)
-          break unless principal.alive?
-
-          if client.silent_for > @ping_every * 3
-            Hub::Log.info { "Dropping a live connection that went quiet" }
-            break
-          end
-          socket.ping
+        when timeout({next_check - Time.instant, 0.seconds}.max)
         end
+        next if Time.instant < next_check
+
+        next_check = Time.instant + @ping_every
+        unless principal.alive?
+          ended = true
+          break
+        end
+        if client.silent_for > @ping_every * 3
+          Hub::Log.info { "Dropping a live connection that went quiet" }
+          break
+        end
+        socket.ping
       end
-      socket.close(HTTP::WebSocket::CloseCode::PolicyViolation, "session ended") unless principal.alive?
+      socket.close(HTTP::WebSocket::CloseCode::PolicyViolation, "session ended") if ended
     rescue IO::Error
-      # the browser went away
+      # the browser went away, or stopped reading
     ensure
       @hub.remove(client)
       socket.close rescue nil
     end
 
     private def write(client : Client, socket : HTTP::WebSocket, entry : Entry) : Nil
-      if payload = entry.pong
-        socket.pong(payload)
-        return
-      end
       return if client.stale?(entry)
 
       missed = client.take_missed

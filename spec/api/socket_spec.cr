@@ -206,6 +206,60 @@ describe "the live stream over a socket" do
     end
   end
 
+  it "still checks the session while events flow all the time" do
+    server = build(browser, ping_every: 150.milliseconds)
+    serve(server) do |port|
+      socket = open_socket(port, {} of String => String)
+      closed = Channel(HTTP::WebSocket::CloseCode).new(1)
+      socket.on_close { |code, _| closed.send(code) }
+      messages = listen(socket)
+      within { server.hub.size == 1 }.should be_true
+      sleep 100.milliseconds
+      flowing = true
+      spawn do
+        while flowing # an event well inside every ping interval: a timer restarted by events would never fire
+          add("job.started")
+          sleep 30.milliseconds
+        end
+      end
+
+      browser.signed_in = false
+
+      select
+      when code = closed.receive
+        code.should eq(HTTP::WebSocket::CloseCode::PolicyViolation)
+      when timeout(3.seconds)
+        fail "the session ended but the socket stayed open because events kept arriving"
+      end
+      flowing = false
+      messages.close
+    end
+  end
+
+  it "drops a peer that stops answering, and really closes the connection" do
+    server = build(browser, ping_every: 80.milliseconds)
+    serve(server) do |port|
+      tcp = TCPSocket.new("127.0.0.1", port)
+      tcp << "GET /api/v1/stream HTTP/1.1\r\nHost: 127.0.0.1:#{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" \
+             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer #{ApiSpec::TOKEN}\r\n\r\n"
+      tcp.flush
+      tcp.gets.to_s.should contain("101") # upgraded; from here on this peer never answers a ping
+      within { server.hub.size == 1 }.should be_true
+
+      within(3) { server.hub.size == 0 }.should be_true # silent for three intervals: dropped
+
+      tcp.read_timeout = 2.seconds
+      drained = false
+      begin
+        drained = tcp.read(Bytes.new(4096)) >= 0 && (loop { break true if tcp.read(Bytes.new(4096)) == 0 })
+      rescue IO::Error
+        drained = true
+      end
+      drained.should be_true # the server closed its end: the connection did not linger
+      tcp.close
+    end
+  end
+
   it "keeps a healthy socket open across many ping intervals" do
     server = build(browser, ping_every: 50.milliseconds)
     serve(server) do |port|

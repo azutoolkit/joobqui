@@ -55,7 +55,8 @@ the overview with the real worker, and then, from the console, against the real 
 - terminating a run that waits for a signal;
 - pausing and resuming a queue from the console, checked in Redis (`joobq:queue:<name>:paused`);
 - bulk re-drive of dead-lettered jobs puts each back on its queue exactly once;
-- signing out ends the session.
+- a page left open is sent to sign-in when its session is signed out elsewhere (the server closes its live connection);
+- signing out ends the session, and a copied cookie stops working.
 
 ## Running it by hand
 

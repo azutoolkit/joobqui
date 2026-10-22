@@ -11,7 +11,7 @@ Session.configure do |c|
   c.on_started = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session started - #{sid}" } }
   c.on_deleted = ->(sid : String, data : Session::Base) {
     JoobQUI.log.info { "Session Revoke - #{sid}" }
-    JoobQUI::SessionRevocations.revoke(sid, data.expires_at)
+    JoobQUI::SessionRevocations.revoke(sid, data.expires_at) if data.authenticated? # a blank session has nothing to revoke
   }
   c.on_loaded = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session loaded - #{sid}" } }
   c.on_client = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session client - #{sid}" } }

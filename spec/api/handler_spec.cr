@@ -136,6 +136,27 @@ describe JoobQUI::Api::Handler do
       big.status.should eq(413)
     end
 
+    it "answers 503, not 500, when Redis does not answer" do
+      router = JoobQUI::Api::Router.new
+      router.get("/down") { |_| raise Redis::ConnectionError.new("connection refused to redis://secret-host:6379") }
+      handler = JoobQUI::Api::Handler.new(router, JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
+      request = HTTP::Request.new("GET", "/api/v1/down", HTTP::Headers{"Authorization" => "Bearer t"})
+      io = IO::Memory.new
+      response = HTTP::Server::Response.new(io)
+      handler.call(HTTP::Server::Context.new(request, response))
+      response.close
+
+      io.to_s.should contain("503")
+      io.to_s.should contain("unavailable")
+      io.to_s.should_not contain("secret-host")
+    end
+
+    it "treats /capabilities/ and //capabilities like /capabilities: public" do
+      ["/api/v1/capabilities/", "/api/v1//capabilities"].each do |path|
+        ApiSpec.get(path, headers: {} of String => String).status.should eq(200)
+      end
+    end
+
     it "never leaks internals on an unexpected error" do
       router = JoobQUI::Api::Router.new
       router.get("/boom") { |_| raise "database password is hunter2" }

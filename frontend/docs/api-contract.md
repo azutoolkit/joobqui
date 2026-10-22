@@ -34,7 +34,12 @@ failed attempts for one user from one client, further attempts get `429 rate_lim
 the oldest failure is five minutes old. Browser sessions are the app's signed cookies: they stop working an hour
 after sign-in, and signing out (here or in the HTML app) revokes the session on the server, so a cookie someone copied
 stops working too. `POST /session` answers with the name the account signs in as, the same one `GET /session` reports.
-Callers who are not signed in get `401` for every path, existing or not, before any routing happens.
+Callers who are not signed in get `401` for every path, existing or not, before any routing happens. Revocations
+live in Redis (`joobqui:revoked:<session id>`, kept until the session would have expired anyway). If Redis cannot be asked,
+a request that carries a session is answered `503` and the session is left as it is (it is not signed out by an outage); a
+sign-out that cannot be recorded is an error, not a success. Revocation is per session: changing a password does not end
+other sessions yet, and a Redis that evicts keys under memory pressure can forget a revocation (use a `noeviction` or
+`volatile-*` policy for it).
 
 **Errors** are `{error:{code,message,details,request_id}}` and `X-Request-Id` is echoed on every response.
 `401 unauthenticated` · `403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `404 not_found` (including a step that is not in the workflow) · `405 method_not_allowed`
@@ -66,9 +71,11 @@ two operators racing see each id succeed once and `missing` for the other.
 
 **Live stream** (`GET /stream`, WebSocket, same authentication; a handshake without it is `401`; with a cookie session the
 `Origin` must be the console's own, otherwise `403 origin`; bearer tokens have no such restriction). Authentication is checked
-when the socket opens and again with every server ping (every 25 s): when the session has expired or was signed out, the
+when the socket opens and again with every server ping (every 25 s): (`JOOBQUI_STREAM_PING_SECONDS` changes it): when the session has expired or was signed out, the
 server closes the socket with code `1008`, and the console stops reconnecting and goes to sign-in. A peer silent for
-three ping intervals is dropped. The number of open sockets is capped (`503` beyond it). Every frame is
+three ping intervals is dropped. The number of open sockets is capped (`503` beyond it); a socket the server closes is closed for real, and a write that cannot
+complete in 15 s drops the connection. A reconnect the server refuses looks like any failed connection to a browser, so after a few
+failed attempts the console asks `GET /session` and goes to sign-in on a `401`. Every frame is
 `{v:1,id,ts,type,data}`; `id` is the Redis stream id. Reconnect with `?since=<last id>` and the server replays
 everything after it first. If the history needed was trimmed, the stream was deleted or recreated, or the client fell behind its bounded queue, it sends
 `stream.gap` (`data.missed` counts dropped frames, `0` means "could not replay"): refetch what you show. `metrics.tick`

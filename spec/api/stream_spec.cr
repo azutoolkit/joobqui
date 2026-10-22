@@ -165,6 +165,38 @@ describe JoobQUI::Api::Stream::Hub do
       hub.resync.should be_true
     end
 
+    it "does not mistake a stream it has not read yet for a changed one" do
+      hub = new_hub.call # nothing read: last id is 0-0
+      add("job.started")
+
+      hub.resync.should be_false
+      hub.last_id.should eq("0-0")
+    end
+
+    it "notices a stream deleted and refilled with newer ids, because the entry it had read is gone" do
+      add("job.started")
+      hub = new_hub.call
+      hub.start
+      ApiSpec.store.redis.del(JoobQ::RedisEventSink::STREAM)
+      sleep 5.milliseconds # ids are milliseconds: an entry added in the same one would get the id that was deleted
+      add("job.completed")
+
+      hub.resync.should be_true
+    end
+
+    it "does not take a Redis error for a deleted stream" do
+      add("job.started")
+      hub = new_hub.call
+      hub.start
+      client = JoobQUI::Api::Stream::Client.new
+      hub.add(client)
+      unreachable = JoobQUI::Api::Stream::Hub.new(-> : Redis { raise "no reader" }, Redis::PooledClient.new(host: "127.0.0.1", port: 1, pool_timeout: 0.5))
+      unreachable.start rescue nil
+
+      expect_raises(Redis::Error) { unreachable.resync } # an outage is not a gap
+      hub.last_id.should_not eq("0-0")                   # and nothing was reset
+    end
+
     it "stays quiet when only entries it had already read were trimmed" do
       add("job.started")
       add("job.completed")

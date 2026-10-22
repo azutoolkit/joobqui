@@ -180,6 +180,18 @@ test.describe('real stack', () => {
     redis('DEL', 'wf_activities_dead')
   })
 
+  test('a page left open is sent to sign-in when its session is signed out somewhere else', async ({ page, context, request }) => {
+    await signIn(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
+    const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join('; ')
+
+    const out = await request.delete(`${BASE}/api/v1/session`, { headers: { Cookie: cookie, 'X-Requested-With': 'joobqui' } })
+    expect(out.status()).toBe(204)
+
+    // the server ends the page's live connection at its next check, and the console goes to sign-in
+    await expect(page).toHaveURL(/\/ui\/login/, { timeout: 15_000 })
+  })
+
   test('signing out ends the session for good: a copied cookie stops working, and so does a stale page', async ({ page, context, request }) => {
     await signIn(page)
     await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()

@@ -62,9 +62,16 @@ describe JoobQUI::SessionRevocations do
     browser = jar(serve(browser) { |_| JoobQUI.session.current_session.user_id = 7_i64 })
     serve(browser) { |_| JoobQUI.session.delete }
 
-    reply = serve(browser) { }
+    now_signed_in = true
+    new_id = ""
+    reply = serve(browser) do |_|
+      now_signed_in = JoobQUI.session.current_session.authenticated?
+      new_id = JoobQUI.session.current_session.session_id
+    end
 
+    now_signed_in.should be_false
     reply.response.cookies.size.should eq(2) # the browser is handed a new, signed-out session
+    reply.response.cookies[JoobQUI.session.session_key].value.should eq(new_id)
   end
 
   it "leaves other sessions alone" do
@@ -78,6 +85,68 @@ describe JoobQUI::SessionRevocations do
     signed_in?(other).should be_true
   end
 
+  it "leaves a signed-in user's cookies alone when it cannot ask whether the session was signed out" do
+    browser = jar(serve { })
+    browser = jar(serve(browser) { |_| JoobQUI.session.current_session.user_id = 7_i64 })
+    real = JoobQUI::SessionRevocations.source
+    JoobQUI::SessionRevocations.source = -> : Redis::PooledClient { raise Redis::ConnectionError.new("down") }
+
+    begin
+      reached = false
+      outage = serve(browser) { |_| reached = true }
+
+      outage.response.status_code.should eq(503)
+      reached.should be_false                   # nothing downstream sees a session it could not vouch for
+      outage.response.cookies.size.should eq(0) # and the browser keeps the session it has
+    ensure
+      JoobQUI::SessionRevocations.source = real
+    end
+
+    signed_in?(browser).should be_true # back to normal once Redis answers
+  end
+
+  it "does not sign out a socket because Redis blinked" do
+    session = JoobQUI.session.create
+    session.user_id = 7_i64
+    session.email = "ada@example.com"
+    principal = JoobQUI.signed_in_principal.not_nil!
+    real = JoobQUI::SessionRevocations.source
+    JoobQUI::SessionRevocations.source = -> : Redis::PooledClient { raise Redis::ConnectionError.new("down") }
+
+    begin
+      principal.alive?.should be_true
+    ensure
+      JoobQUI::SessionRevocations.source = real
+      JoobQUI.session.release # the spec's fiber is not a request: do not leave its session behind
+    end
+  end
+
+  it "does not report a sign-out it could not record" do
+    browser = jar(serve { })
+    browser = jar(serve(browser) { |_| JoobQUI.session.current_session.user_id = 7_i64 })
+    real = JoobQUI::SessionRevocations.source
+
+    begin
+      expect_raises(Redis::Error) do
+        serve(browser) do |_|
+          # Redis fails between the request's own check and the sign-out that has to record itself
+          JoobQUI::SessionRevocations.source = -> : Redis::PooledClient { raise Redis::ConnectionError.new("down") }
+          JoobQUI.session.delete
+        end
+      end
+    ensure
+      JoobQUI::SessionRevocations.source = real
+    end
+  end
+
+  it "records nothing when a signed-out visitor signs out" do
+    anonymous = jar(serve { })
+
+    serve(anonymous) { |_| JoobQUI.session.delete }
+
+    ApiSpec.store.redis.keys("#{JoobQUI::SessionRevocations::PREFIX}*").should be_empty
+  end
+
   it "tells a long-lived connection that its session ended" do
     session = JoobQUI.session.create
     session.user_id = 7_i64
@@ -88,5 +157,7 @@ describe JoobQUI::SessionRevocations do
     JoobQUI::SessionRevocations.revoke(session.session_id, session.expires_at)
 
     principal.alive?.should be_false
+  ensure
+    JoobQUI.session.release
   end
 end
