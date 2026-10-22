@@ -184,3 +184,17 @@ describe('toApiError', () => {
     expect(toApiError({ status: 500, message: 'boom' }).code).toBe('http_error')
   })
 })
+
+describe('workflow re-drive', () => {
+  it('starts a new run with the same name and input, only for unsuccessful runs', () => {
+    const w = world()
+    const failed = w.listWorkflows({ status: 'failed' }).items[0]!
+    const detail = w.getWorkflow(failed.id)
+    const next = w.redriveWorkflow(failed.id, NOW + 500)
+    expect(next.id).not.toBe(failed.id)
+    expect(next.name).toBe(failed.name)
+    expect(w.getWorkflow(next.id).input).toEqual(detail.input)
+    const done = w.listWorkflows({ status: 'completed' }).items[0]!
+    expect(() => w.redriveWorkflow(done.id, NOW + 500)).toThrow(/only failed/)
+  })
+})

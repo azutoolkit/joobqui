@@ -57,6 +57,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       terminate: (id, reason) => command(() => world.terminate(id, reason, now())),
       cancel: (id, reason) => command(() => world.cancel(id, reason, now())),
       retryStep: (id, stepId) => command(() => world.retryStep(id, stepId, now())),
+      redrive: (id) => command(() => world.redriveWorkflow(id, now())),
     },
     queues: {
       list: () => read(() => world.listQueues()),

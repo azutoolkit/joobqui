@@ -9,18 +9,20 @@ import { titleCase } from '~/utils/format'
 const props = defineProps<{ data: { step: StepView; selected: boolean } }>()
 
 const ICONS: Record<string, Component> = { activity: Activity, signal: Radio, timer: Clock, child_workflow: GitBranch, compensation: Undo2 }
+// Emerald = done, amber = in flight or waiting, rose = failed or undone, slate = not started.
 const TONE: Record<StepDisplayStatus, string> = {
   pending: 'border-border text-muted-foreground',
-  scheduled: 'border-active/50',
-  running: 'border-active shadow-[0_0_0_3px_color-mix(in_oklch,var(--active)_25%,transparent)]',
-  waiting: 'border-warning/70',
+  scheduled: 'border-warning/50',
+  running: 'border-warning shadow-[0_0_0_3px_color-mix(in_oklch,var(--warning)_22%,transparent)]',
+  waiting: 'border-warning border-dashed',
   retry_wait: 'border-warning',
   completed: 'border-success/60',
   failed: 'border-danger',
   skipped: 'border-border border-dashed text-muted-foreground',
-  compensated: 'border-compensated',
+  compensated: 'border-danger border-dashed',
   timed_out: 'border-danger border-dashed',
 }
+const TONE_BADGE: Partial<Record<StepDisplayStatus, 'warning' | 'danger'>> = { running: 'warning', scheduled: 'warning', compensated: 'danger' }
 const display = computed<StepDisplayStatus>(() => {
   const s = props.data.step
   if (s.compensated) return 'compensated'
@@ -42,7 +44,7 @@ const display = computed<StepDisplayStatus>(() => {
       <span class="truncate font-medium">{{ data.step.id }}</span>
     </div>
     <div class="mt-1.5 flex items-center justify-between gap-2">
-      <StatusBadge :status="display" />
+      <StatusBadge :status="display" :tone="TONE_BADGE[display]" />
       <span v-if="data.step.attempt > 1" class="text-xs text-muted-foreground tabular-nums">attempt {{ data.step.attempt }}</span>
     </div>
     <p v-if="data.step.activity" class="mt-1 truncate font-mono text-[11px] text-muted-foreground">{{ data.step.activity }}</p>

@@ -19,6 +19,23 @@ const layout = shallowRef(layoutDag(props.steps))
 watch(() => topologyKey(props.steps), () => (layout.value = layoutDag(props.steps)))
 const positions = computed(() => new Map(layout.value.nodes.map((n) => [n.id, n])))
 
+// Vue Flow's zoom buttons are icon-only and unlabeled; name them for assistive technology.
+const CONTROL_LABELS: Record<string, string> = { zoomin: 'Zoom in', zoomout: 'Zoom out', fitview: 'Fit graph to view', interactive: 'Lock or unlock the graph' }
+const root = ref<HTMLElement | null>(null)
+function labelControls() {
+  for (const [name, label] of Object.entries(CONTROL_LABELS)) {
+    root.value?.querySelector<HTMLElement>(`.vue-flow__controls-${name}`)?.setAttribute('aria-label', label)
+  }
+}
+
+// The controls render after mount (the graph is client-only), so label them whenever the DOM changes.
+let observer: MutationObserver | undefined
+onMounted(() => {
+  labelControls()
+  if (root.value) (observer = new MutationObserver(labelControls)).observe(root.value, { childList: true, subtree: true })
+})
+onBeforeUnmount(() => observer?.disconnect())
+
 const reduced = usePreferredReducedMotion()
 const nodes = computed<Node[]>(() => {
   const lowest = Math.max(0, ...[...positions.value.values()].map((p) => p.y)) + 140
@@ -36,7 +53,7 @@ const edges = computed<Edge[]>(() =>
 </script>
 
 <template>
-  <div class="h-[28rem] overflow-hidden rounded-xl border bg-card/40" role="group" aria-label="Workflow graph">
+  <div ref="root" class="h-[32rem] overflow-hidden rounded-xl border bg-card/40" role="group" aria-label="Workflow graph" data-testid="graph">
     <ClientOnly>
       <VueFlow :nodes="nodes" :edges="edges" :nodes-connectable="false" :min-zoom="0.3" :max-zoom="1.5" fit-view-on-init @node-click="({ node }) => emit('select', node.id)">
         <template #node-step="nodeProps"><StepNode v-bind="nodeProps" /></template>

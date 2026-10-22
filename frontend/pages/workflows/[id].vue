@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { ArrowLeft, ScrollText } from 'lucide-vue-next'
+import { ArrowLeft, Radio } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
-import { formatDateTime, shortId } from '~/utils/format'
+import { buildTimeline } from '~/utils/timeline'
+import { formatDateTime, formatDuration, shortId } from '~/utils/format'
 
 const route = useRoute()
+const router = useRouter()
 const store = useWorkflowStore()
+const stream = useWorkflowStream()
+const now = useClock()
 const id = computed(() => String(route.params.id)) // vue-router has already decoded it
 useHead(() => ({ title: `${shortId(id.value, 12)} · Workflows · JoobQ Console` }))
 
@@ -13,9 +17,24 @@ onBeforeUnmount(() => store.close())
 watch(id, (next) => store.open(next))
 
 const view = computed(() => store.view)
-const historyOpen = ref(false)
-const stepBusy = ref(false)
 const stepIsOpen = computed(() => store.isOpen)
+const stepBusy = ref(false)
+
+// ---- tabs (kept in the URL so a view can be shared) ---------------------------------------------------
+const TABS = ['graph', 'timeline', 'history', 'payloads'] as const
+const tab = ref<(typeof TABS)[number]>(TABS.find((t) => t === route.query.tab) ?? 'graph')
+watch(tab, (t) => router.replace({ query: { ...route.query, tab: t === 'graph' ? undefined : t } }))
+
+// ---- timeline follows the scrubber, so the past can be inspected too -----------------------------------
+const timeline = computed(() => buildTimeline(store.live ? store.events : store.events.filter((e) => e.seq <= (store.scrubSeq ?? 0)), now.value))
+
+// ---- step drawer -----------------------------------------------------------------------------------------
+const drawer = ref(false)
+function selectStep(stepId: string) {
+  store.selectedStepId = stepId
+  drawer.value = true
+}
+const stepEvents = computed(() => store.events.filter((e) => e.step_id === store.selectedStepId))
 
 async function retry(stepId: string) {
   stepBusy.value = true
@@ -28,6 +47,20 @@ async function retry(stepId: string) {
     stepBusy.value = false
   }
 }
+
+// ---- keyboard: R refresh, S signal, Shift+R retry the selected failed step, Esc closes the drawer ----
+const actions = ref<{ openSignal: () => unknown } | null>(null)
+useEventListener('keydown', (e: KeyboardEvent) => {
+  const target = e.target as HTMLElement | null
+  const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('[role=dialog],[role=alertdialog]')) return
+  const key = e.key.toLowerCase()
+  if (key === 's' && !e.shiftKey) actions.value?.openSignal()
+  else if (key === 'r' && !e.shiftKey) void store.open(id.value, true).then(() => toast.success('Refreshed'))
+  else if (key === 'r' && e.shiftKey && store.selectedStep?.status === 'failed' && stepIsOpen.value && store.live) void retry(store.selectedStep.id)
+  else return
+  e.preventDefault()
+})
 </script>
 
 <template>
@@ -40,40 +73,52 @@ async function retry(stepId: string) {
   <div v-else-if="!view" class="space-y-4"><Skeleton class="h-10 w-72" /><Skeleton class="h-[28rem]" /></div>
 
   <template v-else>
-    <PageHeader :title="view.name" :description="`${view.id} · started ${formatDateTime(view.started_at)}`">
+    <PageHeader :title="view.name">
       <StatusBadge :status="view.status" />
       <Badge v-if="view.cancel_requested && stepIsOpen" variant="warning">cancelling</Badge>
       <Badge v-if="view.compensating" variant="compensated">compensating</Badge>
-      <Button variant="outline" size="sm" @click="historyOpen = true"><ScrollText /> History ({{ store.events.length }})</Button>
+      <Badge v-if="stepIsOpen" :variant="stream.following.value ? 'success' : 'muted'" :title="stream.following.value ? 'Receiving live updates' : 'Not following live updates'"><Radio />{{ stream.following.value ? 'Following' : 'Paused' }}</Badge>
     </PageHeader>
+    <dl class="-mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4" data-testid="workflow-meta">
+      <div class="min-w-0"><dt class="text-muted-foreground">Execution ID</dt><dd class="truncate font-mono" :title="view.id">{{ view.id }}</dd></div>
+      <div class="min-w-0"><dt class="text-muted-foreground">Definition</dt><dd class="truncate font-mono" :title="view.def_hash">{{ view.def_hash.slice(0, 12) }}</dd></div>
+      <div><dt class="text-muted-foreground">Started</dt><dd>{{ formatDateTime(view.started_at) }}</dd></div>
+      <div><dt class="text-muted-foreground">Duration</dt><dd class="tabular-nums">{{ formatDuration((view.closed_at ?? now) - view.started_at) }}</dd></div>
+    </dl>
 
     <div v-if="view.failure" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm" role="alert">
       <span class="font-medium text-danger">{{ view.failure.type }}</span>: {{ view.failure.message }}
     </div>
 
-    <WorkflowActions :workflow="view" :open="stepIsOpen && store.live" />
-    <WorkflowGraph :steps="view.steps" :compensations="view.compensations" :selected-id="store.selectedStepId" @select="(sid: string) => (store.selectedStepId = sid)" />
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <WorkflowActions ref="actions" :workflow="view" :open="stepIsOpen && store.live" />
+      <p class="hidden text-xs text-muted-foreground lg:block"><kbd class="rounded border px-1">R</kbd> refresh · <kbd class="rounded border px-1">S</kbd> signal · <kbd class="rounded border px-1">⇧R</kbd> retry step · <kbd class="rounded border px-1">Esc</kbd> close</p>
+    </div>
+
     <TimeScrubber v-model="store.scrubSeq" :max="store.maxSeq" />
     <p v-if="!store.live" class="text-sm text-warning" role="status">Viewing the past: the workflow as it was after event {{ store.scrubSeq }}. Actions are disabled until you return to live.</p>
 
-    <section class="grid gap-4 lg:grid-cols-2">
-      <StepPanel v-if="store.selectedStep" :step="store.selectedStep" :can-retry="stepIsOpen && store.live" :busy="stepBusy" @retry="retry(store.selectedStep!.id)" />
-      <EmptyState v-else title="Select a step" description="Click a node in the graph to see its input, output and errors." />
-      <Card v-if="view.output != null"><CardHeader><CardTitle>Result</CardTitle></CardHeader><CardContent><JsonViewer :value="view.output" /></CardContent></Card>
-      <Card v-else><CardHeader><CardTitle>Input</CardTitle></CardHeader><CardContent><JsonViewer :value="view.input" /></CardContent></Card>
-    </section>
+    <Tabs v-model="tab">
+      <TabsList aria-label="Workflow views">
+        <TabsTrigger value="graph">Graph</TabsTrigger>
+        <TabsTrigger value="timeline">Timeline</TabsTrigger>
+        <TabsTrigger value="history">History <Badge variant="muted" class="ml-1.5">{{ store.events.length }}</Badge></TabsTrigger>
+        <TabsTrigger value="payloads">Payloads</TabsTrigger>
+      </TabsList>
+      <TabsContent value="graph" class="mt-4">
+        <GraphViewer :steps="view.steps" :compensations="view.compensations" :selected-id="store.selectedStepId" @select="selectStep" />
+      </TabsContent>
+      <TabsContent value="timeline" class="mt-4">
+        <TimelineViewer :timeline="timeline" :selected-id="store.selectedStepId" @select="selectStep" />
+      </TabsContent>
+      <TabsContent value="history" class="mt-4">
+        <EventHistoryTable :events="store.events" :active-seq="store.live ? null : store.scrubSeq" :step-filter="store.selectedStepId" @select="(seq: number) => (store.scrubSeq = seq)" @update:step-filter="(v: string | null) => (store.selectedStepId = v)" />
+      </TabsContent>
+      <TabsContent value="payloads" class="mt-4">
+        <PayloadInspector :workflow="view" :step="store.selectedStep" />
+      </TabsContent>
+    </Tabs>
 
-    <Sheet v-model:open="historyOpen">
-      <SheetContent class="overflow-hidden p-0">
-        <SheetHeader class="border-b p-4 pr-12"><SheetTitle>Event history</SheetTitle><SheetDescription>Click an event to see the workflow as of that moment.</SheetDescription></SheetHeader>
-        <ScrollArea class="flex-1 px-6 pb-6">
-          <div class="flex items-center justify-between py-3 text-xs text-muted-foreground">
-            <span>{{ store.selectedStepId ? `Filtered to ${store.selectedStepId}` : 'All events' }}</span>
-            <Button v-if="store.selectedStepId" variant="ghost" size="sm" @click="store.selectedStepId = null">Clear filter</Button>
-          </div>
-          <HistoryTimeline :events="store.events" :active-seq="store.live ? null : store.scrubSeq" :step-filter="store.selectedStepId" @select="(seq: number) => (store.scrubSeq = seq)" />
-        </ScrollArea>
-      </SheetContent>
-    </Sheet>
+    <StepDrawer v-model:open="drawer" :step="store.selectedStep" :events="stepEvents" :can-retry="stepIsOpen && store.live" :busy="stepBusy" :active-seq="store.live ? null : store.scrubSeq" @retry="retry(store.selectedStep!.id)" @select="(seq: number) => (store.scrubSeq = seq)" />
   </template>
 </template>

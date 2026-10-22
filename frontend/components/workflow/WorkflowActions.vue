@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Ban, Radio, Search, Square } from 'lucide-vue-next'
+import { Ban, Radio, RotateCcw, Search, Square } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { WorkflowDetail } from '~/types/workflow'
 
 const props = defineProps<{ workflow: WorkflowDetail; open: boolean }>()
+const router = useRouter()
 const store = useWorkflowStore()
 const { supports } = useCapabilities()
 
@@ -37,6 +38,12 @@ function sendSignal() {
   }
   void run('Signal sent', () => store.signal(props.workflow.id, signalName.value.trim(), payload), close)
 }
+const redrivable = computed(() => !props.open && props.workflow.status !== 'completed')
+const redrive = () => run('Re-driven', async () => {
+  const next = await store.redrive(props.workflow.id)
+  await router.push(`/workflows/${encodeURIComponent(next.id)}`)
+})
+defineExpose({ openSignal: () => props.open && supports('signals') && (dialog.value = 'signal') })
 const runQuery = () => run('Query ran', async () => (queryResult.value = await store.query(props.workflow.id, queryName.value)))
 </script>
 
@@ -46,6 +53,7 @@ const runQuery = () => run('Query ran', async () => (queryResult.value = await s
     <Button v-if="supports('queries')" variant="outline" size="sm" @click="queryResult = undefined; dialog = 'query'"><Search /> Query</Button>
     <Button variant="outline" size="sm" :disabled="!open || workflow.cancel_requested" @click="dialog = 'cancel'"><Ban /> Cancel</Button>
     <Button variant="destructive" size="sm" :disabled="!open" @click="dialog = 'terminate'"><Square /> Terminate</Button>
+    <Button v-if="redrivable" size="sm" :disabled="busy" @click="redrive"><RotateCcw /> Re-drive</Button>
   </div>
 
   <Dialog :open="dialog === 'signal'" @update:open="(v) => !v && close()">

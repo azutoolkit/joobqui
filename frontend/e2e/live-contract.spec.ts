@@ -52,6 +52,7 @@ async function install(page: Page): Promise<Stub> {
     if (path === '/workflows' && req.method() === 'GET') return json(route, { items: [wf], next_cursor: null })
     if (path === '/workflows/wf%2F1') return json(route, detail)
     if (path === '/workflows/wf%2F1/history') return json(route, { items: history })
+    if (path === '/workflows/wf%2F1/redrive') return json(route, { ...wf, id: 'wf/2' })
     if (path.startsWith('/workflows/wf%2F1/')) return route.fulfill({ status: 204 })
     return json(route, { error: { code: 'not_found', message: path } }, 404)
   })
@@ -63,7 +64,10 @@ const calls = (stub: Stub, method: string, path: string) => stub.seen.filter((s)
 
 test('reads: every list call hits the contract path and sends the CSRF header', async ({ page }) => {
   const stub = await install(page)
-  for (const route of ['/queues', '/workers', '/dlq', '/workflows', '/']) await page.goto(route)
+  for (const route of ['/queues', '/workers', '/dlq', '/workflows', '/']) {
+    await page.goto(route)
+    await page.waitForLoadState('networkidle')
+  }
   await expect(page.getByText('Mock mode')).toHaveCount(0)
   for (const path of ['/capabilities', '/queues', '/workers', '/dlq', '/workflows', '/telemetry/summary']) expect(calls(stub, 'GET', path).length, path).toBeGreaterThan(0)
   expect(calls(stub, 'GET', '/telemetry/summary')[0]!.search).toContain('window=15m')
@@ -127,10 +131,11 @@ test('workflow: retry step, signal and cancel payloads; ids with a slash are enc
   await page.locator('[data-testid="step-charge"]').click()
   await page.getByRole('button', { name: 'Retry step' }).click()
   await expect.poll(() => calls(stub, 'POST', '/workflows/wf%2F1/steps/charge/retry').length).toBe(1)
+  await page.keyboard.press('Escape') // close the step drawer
 
   await page.getByRole('button', { name: 'Signal' }).click()
   await page.getByLabel('Signal name').fill('approve')
-  await page.getByLabel(/Payload/).fill('{"ok":true}')
+  await page.getByLabel('Payload (JSON, optional)').fill('{"ok":true}')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect.poll(() => calls(stub, 'POST', '/workflows/wf%2F1/signal').at(-1)?.body).toEqual({ name: 'approve', payload: { ok: true } })
 })
@@ -172,4 +177,23 @@ test('an expired session sends the user to /login', async ({ page }) => {
   stub.unauthenticated = true
   await page.goto('/queues')
   await expect(page).toHaveURL(/\/login$/)
+})
+
+test('live updates change node status without resetting zoom or pan; re-drive posts to the contract', async ({ page }) => {
+  const stub = await install(page)
+  await page.goto('/workflows/wf%2F1')
+  const node = page.getByTestId('step-charge')
+  await expect(node).toHaveAttribute('data-status', /failed|timed_out/)
+
+  await page.getByRole('group', { name: 'Workflow graph' }).getByRole('button', { name: /zoom out/i }).click()
+  const viewport = page.locator('.vue-flow__viewport')
+  const before = await viewport.getAttribute('style')
+
+  send(stub, 'history.appended', { workflow_id: 'wf/1', event: { seq: 4, ts: Date.now(), type: 'step_completed', step_id: 'charge', attempt: 1, data: { output: 'ok' } } }, 'h4')
+  await expect(node).toHaveAttribute('data-status', 'completed')
+  expect(await viewport.getAttribute('style')).toBe(before) // same zoom and pan
+
+  send(stub, 'history.appended', { workflow_id: 'wf/1', event: { seq: 5, ts: Date.now(), type: 'workflow_failed', step_id: null, attempt: null, data: { error: { type: 'x', message: 'y', retryable: false } } } }, 'h5')
+  await page.getByRole('button', { name: 'Re-drive' }).click()
+  await expect.poll(() => calls(stub, 'POST', '/workflows/wf%2F1/redrive').length).toBe(1)
 })

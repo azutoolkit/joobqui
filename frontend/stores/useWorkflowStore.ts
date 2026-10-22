@@ -144,6 +144,11 @@ export const useWorkflowStore = defineStore('workflows', () => {
     const step = current.value?.steps.find((s) => s.id === stepId)
     return withProvisional('step_retrying', stepId, { next_attempt: (step?.attempt ?? 0) + 1 }, () => getApi().workflows.retryStep(id, stepId))
   }
+  const redrive = async (id: string) => {
+    const next = await getApi().workflows.redrive(id)
+    listStale.value = true
+    return next
+  }
   const signal = (id: string, name: string, payload?: unknown) => getApi().workflows.signal(id, name, payload)
   const query = (id: string, name: string) => getApi().workflows.query(id, name)
   const start = async (request: StartWorkflowRequest) => {
@@ -180,6 +185,6 @@ export const useWorkflowStore = defineStore('workflows', () => {
   return {
     items, cursor, filters, listLoading, listLoaded, listStale, error, counts, loadList,
     current, events, detailLoading, detailError, selectedStepId, scrubSeq, maxSeq, live, view, selectedStep, isOpen,
-    open, close, terminate, cancel, retryStep, signal, query, start, applyEvent,
+    open, close, terminate, cancel, retryStep, redrive, signal, query, start, applyEvent,
   }
 })

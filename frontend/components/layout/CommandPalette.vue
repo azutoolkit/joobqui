@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { Search } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
+import type { Command } from '~/composables/useCommandPalette'
 
-const { open, commands } = useCommandPalette()
+const { open, commands, findWorkflows } = useCommandPalette()
+const found = ref<Command[]>([])
 const query = ref('')
 const index = ref(0)
 
 const results = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return q ? commands.filter((c) => c.label.toLowerCase().includes(q)) : commands
+  return q ? [...commands.filter((c) => c.label.toLowerCase().includes(q)), ...found.value] : commands
 })
+watchDebounced(query, async (text) => {
+  const q = text.trim()
+  found.value = q.length >= 2 ? await findWorkflows(q).catch(() => []) : []
+}, { debounce: 200 })
 watch([query, open], () => (index.value = 0))
 
 async function run(i: number) {

@@ -8,7 +8,7 @@ import type { WorkerNode } from '~/types/worker'
 export interface WorkflowListQuery {
   status?: WorkflowStatus
   name?: string
-  /** Matches the workflow id. */
+  /** Case-insensitive substring of the workflow id or name. */
   search?: string
   cursor?: string
   limit?: number
@@ -32,6 +32,8 @@ export interface WorkflowsApi {
   terminate(id: string, reason?: string): Promise<void>
   cancel(id: string, reason?: string): Promise<void>
   retryStep(id: string, stepId: string): Promise<void>
+  /** Starts a new run with the same name and input as an unsuccessful one; returns the new run. */
+  redrive(id: string): Promise<WorkflowSummary>
 }
 
 export interface QueuesApi {

@@ -88,7 +88,7 @@ export class MockWorld {
   listWorkflows(query: WorkflowListQuery = {}): Page<WorkflowSummary> {
     const all = [...this.workflows.values()]
       .map((sim) => this.summary(sim))
-      .filter((w) => (!query.status || w.status === query.status) && (!query.name || w.name === query.name) && (!query.search || w.id.includes(query.search)))
+      .filter((w) => (!query.status || w.status === query.status) && (!query.name || w.name === query.name) && (!query.search || `${w.id} ${w.name}`.toLowerCase().includes(query.search.toLowerCase())))
       .sort((a, b) => b.started_at - a.started_at)
     return this.paginate(all, query.cursor, query.limit ?? 50)
   }
@@ -166,6 +166,15 @@ export class MockWorld {
     if (!step || step.status !== 'failed') throw new ApiError('conflict', `step "${stepId}" is not failed`, 409)
     sim.due.set(stepId, now)
     this.publish(sim, this.engine.external(sim, now, 'step_retrying', stepId, { next_attempt: step.attempt + 1, timer_id: `retry:${stepId}:${step.attempt + 1}`, delay_ms: 0 }), now)
+  }
+
+  /** Starts a new run with the same name and input as a workflow that ended without completing. */
+  redriveWorkflow(id: string, now: number): WorkflowSummary {
+    const detail = this.getWorkflow(id)
+    if (detail.status === 'running' || detail.status === 'pending' || detail.status === 'completed') {
+      throw new ApiError('conflict', `workflow is ${detail.status}; only failed, terminated, cancelled or timed-out runs can be re-driven`, 409)
+    }
+    return this.startWorkflow({ name: detail.name, input: detail.input }, now)
   }
 
   // ---- queue and DLQ commands ---------------------------------------------------------------------------

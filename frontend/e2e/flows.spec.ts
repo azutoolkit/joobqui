@@ -12,14 +12,11 @@ test('workflow detail: graph, step panel, history drawer and time travel', async
   expect(await nodes.count()).toBeGreaterThan(2)
 
   await nodes.first().click()
-  await expect(page.getByText(/attempt \d+\/\d+/)).toBeVisible()
-
-  await page.getByRole('button', { name: /History \(/ }).click()
-  const history = page.getByRole('list', { name: 'Event history' })
-  await expect(history).toBeVisible()
-  await history.getByRole('button', { name: /Step Started/ }).click() // the list is filtered to the selected step
-  await expect(page.getByText(/Viewing the past/)).toBeVisible()
+  const drawer = page.getByRole('dialog')
+  await expect(drawer.getByText(/attempt \d+\/\d+/)).toBeVisible()
+  await drawer.getByRole('button', { name: /Step Started/ }).first().click() // time travel from the step's own events
   await page.keyboard.press('Escape')
+  await expect(page.getByText(/Viewing the past/)).toBeVisible()
   await page.getByRole('button', { name: 'Live', exact: true }).click()
   await expect(page.getByText(/Viewing the past/)).toBeHidden()
   await page.screenshot({ path: 'shots/workflow-detail.png', fullPage: true })

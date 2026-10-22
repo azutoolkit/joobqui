@@ -5,7 +5,7 @@ import { titleCase } from '~/utils/format'
 
 type Variant = 'success' | 'warning' | 'danger' | 'active' | 'compensated' | 'muted'
 
-const props = defineProps<{ status: string }>()
+const props = defineProps<{ status: string; /** Overrides the colour, e.g. the graph shows running steps in amber. */ tone?: Variant }>()
 
 // Colour never carries the meaning alone: every status also has an icon and a word.
 interface View { variant: Variant; icon: Component; spin?: boolean }
@@ -29,7 +29,7 @@ const view = computed<View>(() => MAP[props.status] ?? { variant: 'muted', icon:
 </script>
 
 <template>
-  <Badge :variant="view.variant">
+  <Badge :variant="tone ?? view.variant">
     <component :is="view.icon" :class="{ 'animate-spin motion-reduce:animate-none': view.spin }" aria-hidden="true" />
     {{ titleCase(status) }}
   </Badge>

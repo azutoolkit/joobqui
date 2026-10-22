@@ -12,7 +12,10 @@ const router = useRouter()
 const now = useClock()
 
 const STATUSES: WorkflowStatus[] = ['running', 'completed', 'failed', 'terminated', 'cancelled', 'timed_out']
+const route = useRoute()
 const search = ref(store.filters.search)
+const fromQuery = String(route.query.status ?? '')
+if (STATUSES.includes(fromQuery as WorkflowStatus)) store.filters.status = fromQuery as WorkflowStatus
 const reload = () => void store.loadList(true)
 
 onMounted(reload)
@@ -55,10 +58,16 @@ async function startWorkflow() {
 
   <UnsupportedState v-if="!supports('workflows')" feature="the workflow engine" />
   <template v-else>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Status summary of the loaded workflows">
+      <button v-for="s in (['running', 'completed', 'failed'] as const)" :key="s" type="button" class="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" :class="store.filters.status === s && 'bg-accent'" :aria-pressed="store.filters.status === s" @click="store.filters.status = store.filters.status === s ? '' : s; reload()">
+        <StatusBadge :status="s" /><span class="font-mono tabular-nums">{{ store.counts[s] ?? 0 }}</span>
+      </button>
+      <span class="self-center text-xs text-muted-foreground">of {{ store.items.length }} loaded</span>
+    </div>
     <div class="flex flex-wrap items-center gap-2">
       <div class="relative">
         <Search class="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
-        <Input v-model="search" class="w-64 pl-8" placeholder="Search by id" aria-label="Search workflows by id" />
+        <Input v-model="search" class="w-64 pl-8" placeholder="Search by id or name" aria-label="Search workflows by id or name" />
       </div>
       <Select :model-value="store.filters.status || 'all'" @update:model-value="(v) => { store.filters.status = v === 'all' ? '' : (v as WorkflowStatus); reload() }">
         <SelectTrigger class="w-40" aria-label="Filter by status"><SelectValue /></SelectTrigger>

@@ -32,6 +32,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       terminate: (id, reason) => post(`/workflows/${enc(id)}/terminate`, { reason }),
       cancel: (id, reason) => post(`/workflows/${enc(id)}/cancel`, { reason }),
       retryStep: (id, stepId) => post(`/workflows/${enc(id)}/steps/${enc(stepId)}/retry`),
+      redrive: (id) => post<WorkflowSummary>(`/workflows/${enc(id)}/redrive`),
     },
     queues: {
       list: () => http<{ items: QueueInfo[] }>('GET', v1('/queues')).then((r) => r.items),
