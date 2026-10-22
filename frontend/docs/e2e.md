@@ -71,6 +71,13 @@ E2E_STACK=1 E2E_BASE_URL=http://localhost:4000 E2E_USER=... E2E_PASSWORD=... E2E
   pnpm exec playwright test e2e/live-stack.spec.ts --workers=1 --headed
 ```
 
+## In CI
+
+`.github/workflows/ci.yml` runs this as the "real stack" job, next to the Crystal specs, the console checks and a
+Docker build. Three of its jobs need to read the private `azutoolkit/joobq-pro` repository, so the repository needs a
+secret **`JOOBQ_PRO_TOKEN`** (a fine-grained token with *Contents: read* on that repository). Without it those jobs fail
+at once with a message saying so. Pull requests from forks do not receive secrets.
+
 ## Gotchas
 
 - **Do not run `crystal spec` against the Redis the stack uses.** The demo worker consumes `wf_activities`, so the

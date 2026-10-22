@@ -48,6 +48,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: System libraries
         run: apt-get update -qq && apt-get install -y -qq libxml2-dev
+      - name: Access to the private joobq-pro repository
+        env:
+          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error title=Missing secret JOOBQ_PRO_TOKEN::azutoolkit/joobq-pro is private. Add a repository secret JOOBQ_PRO_TOKEN: a token that can read it (fine-grained, Contents: read)."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
       - name: Install dependencies
         run: shards install --ignore-crystal-version
       - name: Format
@@ -127,6 +136,15 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Browser
         run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - name: Access to the private joobq-pro repository
+        env:
+          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error title=Missing secret JOOBQ_PRO_TOKEN::azutoolkit/joobq-pro is private. Add a repository secret JOOBQ_PRO_TOKEN: a token that can read it (fine-grained, Contents: read)."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
       - name: script/e2e
         run: script/e2e
         env:
@@ -139,4 +157,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t joobqui .
+      # The token reaches the build as a BuildKit secret: it is never written into an image layer.
+      - name: Build
+        env:
+          JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+        run: |
+          if [ -z "$JOOBQ_PRO_TOKEN" ]; then
+            echo "::error title=Missing secret JOOBQ_PRO_TOKEN::azutoolkit/joobq-pro is private. Add a repository secret JOOBQ_PRO_TOKEN: a token that can read it (fine-grained, Contents: read)."
+            exit 1
+          fi
+          docker build --secret id=github_token,env=JOOBQ_PRO_TOKEN -t joobqui .
