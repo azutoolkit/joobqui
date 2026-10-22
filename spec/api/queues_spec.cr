@@ -73,6 +73,36 @@ describe "queues API" do
   end
 end
 
+# A worker process as the registry would have stored it.
+private def register_worker(id : String, started_at : Int64, queues : Array(String)) : Nil
+  now = Time.utc.to_unix_ms
+  info = JoobQ::WorkerInfo.new(id, "host", 1_i64, "spec", started_at, "running", queues, 4, 0, 1_i64, 0.0, now)
+  ApiSpec.store.redis.set(JoobQ::WorkerRegistry::PREFIX + id, info.to_json, ex: 30)
+  ApiSpec.store.redis.zadd(JoobQ::WorkerRegistry::INDEX, now, id)
+end
+
+describe "queue concurrency overrides" do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    ApiSpec.reset
+  end
+
+  it "shows an operator's override while a worker would still follow it" do
+    register_worker("old", Time.utc.to_unix_ms - 60_000, ["default"])
+    ApiSpec.call("PUT", "/api/v1/queues/default/concurrency", %({"concurrency":12})).status.should eq(204)
+
+    ApiSpec.get("/api/v1/queues")["items"][0]["concurrency"].as_i.should eq(12)
+  end
+
+  it "stops showing one that every worker started after: a redeploy since then superseded it" do
+    ApiSpec.call("PUT", "/api/v1/queues/default/concurrency", %({"concurrency":12})).status.should eq(204)
+    set_at = ApiSpec.store.desired_concurrency("default").not_nil![:set_at]
+    register_worker("redeployed", set_at + 5_000, ["default"])
+
+    ApiSpec.get("/api/v1/queues")["items"][0]["concurrency"].as_i.should eq(4) # what the queue is configured with
+  end
+end
+
 describe "queue discovery" do
   before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?

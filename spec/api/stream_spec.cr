@@ -125,3 +125,77 @@ describe JoobQUI::Api::Stream do
     end
   end
 end
+
+describe JoobQUI::Api::Stream::Hub do
+  # A hub whose reader never gets a connection, so what it has "read" is exactly what `start` recorded.
+  new_hub = -> { JoobQUI::Api::Stream::Hub.new(-> : Redis { raise "no reader in this spec" }, ApiSpec.store.redis) }
+
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    ApiSpec.reset
+  end
+
+  describe "noticing that the stream it reads has changed" do
+    it "tells clients to refetch when the stream was deleted" do
+      add("job.started")
+      hub = new_hub.call
+      hub.start
+      client = JoobQUI::Api::Stream::Client.new
+      hub.add(client)
+
+      ApiSpec.store.redis.del(JoobQ::RedisEventSink::STREAM)
+
+      hub.resync.should be_true
+      JSON.parse(client.queue.receive.message).tap do |message|
+        message["type"].as_s.should eq("stream.gap")
+        message["data"]["missed"].as_i.should eq(0)
+      end
+      hub.last_id.should eq("0-0")
+      hub.resync.should be_false # one notice, not one per check
+    end
+
+    it "tells clients to refetch when entries it had not read were trimmed away" do
+      add("job.started")
+      hub = new_hub.call
+      hub.start # has read up to here
+      add("job.completed")
+      add("job.completed")
+      ApiSpec.store.redis.command(["XTRIM", JoobQ::RedisEventSink::STREAM, "MAXLEN", "1"])
+
+      hub.resync.should be_true
+    end
+
+    it "stays quiet when only entries it had already read were trimmed" do
+      add("job.started")
+      add("job.completed")
+      hub = new_hub.call
+      hub.start
+      ApiSpec.store.redis.command(["XTRIM", JoobQ::RedisEventSink::STREAM, "MAXLEN", "1"])
+
+      hub.resync.should be_false
+    end
+
+    it "notices a stream that was recreated with ids below where it is reading" do
+      add("job.started")
+      hub = new_hub.call
+      hub.start
+      ApiSpec.store.redis.del(JoobQ::RedisEventSink::STREAM)
+      ApiSpec.store.redis.command(["XADD", JoobQ::RedisEventSink::STREAM, "1-1", "ts", "1", "type", "job.started", "data", "{}"])
+
+      hub.resync.should be_true
+      hub.last_id.should eq("1-1")
+    end
+  end
+end
+
+describe JoobQUI::Api::Stream::Client do
+  it "knows how long its peer has been silent, and that any frame resets it" do
+    client = JoobQUI::Api::Stream::Client.new
+    sleep 30.milliseconds
+    client.silent_for.should be >= 20.milliseconds
+
+    client.heard
+
+    client.silent_for.should be < 20.milliseconds
+  end
+end

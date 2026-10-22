@@ -23,10 +23,17 @@ module JoobQUI::Api::Resources
     private def view(name : String, workers : Array(JoobQ::WorkerInfo)) : Views::Queue
       config = @catalog.config(name)
       serving = workers.select(&.queues.includes?(name))
-      concurrency = @store.desired_concurrency(name).try(&.[:count]) || config.try(&.workers) || serving.sum(&.concurrency)
+      concurrency = override(name, serving) || config.try(&.workers) || serving.sum(&.concurrency)
       Views::Queue.new(name, @store.queue_size(name), @store.processing_queue_size(name), @dead.count(name),
         serving.sum(&.concurrency), serving.sum(&.fibers_active), concurrency, @store.paused?(name),
         config.try(&.throttle), @throughput.rate(name))
+    end
+
+    # What an operator asked for, as long as some worker would still follow it: a worker applies a request only
+    # if it was made after the worker started, so one older than every worker (a redeploy since) is history.
+    private def override(name : String, serving : Array(JoobQ::WorkerInfo)) : Int32?
+      desired = @store.desired_concurrency(name) || return
+      desired[:count] if serving.empty? || serving.any? { |worker| desired[:set_at] > worker.started_at }
     end
 
     private def set_paused(name : String, paused : Bool) : Response

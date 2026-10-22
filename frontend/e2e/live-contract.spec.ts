@@ -172,6 +172,18 @@ test('realtime: reconnects with ?since=<last event id> and refetches on stream.g
   await expect.poll(() => calls(stub, 'GET', '/queues').length).toBeGreaterThan(before)
 })
 
+test('realtime: a socket closed because the session ended is not retried, and the user is sent to /login', async ({ page }) => {
+  const stub = await install(page)
+  await page.goto('/queues')
+  await expect.poll(() => stub.sockets.length).toBe(1)
+
+  await stub.sockets[0]!.close({ code: 1008, reason: 'session ended' })
+
+  await expect(page).toHaveURL(/\/login$/)
+  await page.waitForTimeout(2_000)
+  expect(stub.sockets).toHaveLength(1) // no reconnect attempt
+})
+
 test('an expired session sends the user to /login', async ({ page }) => {
   const stub = await install(page)
   stub.unauthenticated = true

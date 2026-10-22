@@ -4,7 +4,12 @@ require "http"
 
 module JoobQUI::Api
   # Who is calling, and how they proved it. Cookie sessions need the CSRF header; bearer tokens do not.
-  record Principal, name : String, cookie : Bool
+  # `alive` lets a long-lived connection ask later whether the proof still holds (session expired or signed out).
+  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil do
+    def alive? : Bool
+      alive.try(&.call) != false
+    end
+  end
 
   abstract class Authenticator
     abstract def authenticate(context : HTTP::Server::Context) : Principal?
@@ -37,13 +42,13 @@ module JoobQUI::Api
     end
   end
 
-  # The signed-in browser session; `lookup` returns the user's name, or nil when signed out.
+  # The signed-in browser session; `lookup` returns who it is, or nil when signed out.
   class SessionCookie < Authenticator
-    def initialize(@lookup : -> String?)
+    def initialize(@lookup : -> Principal?)
     end
 
     def authenticate(context : HTTP::Server::Context) : Principal?
-      @lookup.call.try { |name| Principal.new(name, cookie: true) }
+      @lookup.call
     end
   end
 
@@ -60,14 +65,15 @@ module JoobQUI::Api
 
   # Signing in and out with a user name and password (the app's account system).
   abstract class Credentials
-    abstract def sign_in(user : String, password : String) : Bool
+    # The name the account signs in as (what `GET /session` reports), or nil when refused.
+    abstract def sign_in(user : String, password : String) : String?
     abstract def sign_out(context : HTTP::Server::Context) : Nil
   end
 
   # No password login: only bearer tokens (or an existing session) work.
   class NoCredentials < Credentials
-    def sign_in(user : String, password : String) : Bool
-      false
+    def sign_in(user : String, password : String) : String?
+      nil
     end
 
     def sign_out(context : HTTP::Server::Context) : Nil

@@ -17,6 +17,16 @@ describe JoobQUI::Api::Handler do
       reply.headers["X-Request-Id"].should eq(reply["error"]["request_id"].as_s)
     end
 
+    it "tells a stranger nothing about which routes exist: 401 before 404 or 405" do
+      ["/api/v1/nothing-here", "/api/v1/queues/default/pause", "/api/v1/workflows/x/steps"].each do |path|
+        ApiSpec.get(path, headers: {} of String => String).status.should eq(401)
+      end
+      ApiSpec.call("DELETE", "/api/v1/queues", headers: {} of String => String).status.should eq(401)
+
+      ApiSpec.get("/api/v1/nothing-here").status.should eq(404) # signed in, it is a 404 and a 405
+      ApiSpec.call("DELETE", "/api/v1/queues").status.should eq(405)
+    end
+
     it "rejects a wrong token and accepts the right one" do
       ApiSpec.get("/api/v1/queues", headers: {"Authorization" => "Bearer nope"}).status.should eq(401)
       ApiSpec.get("/api/v1/queues").status.should eq(200)
@@ -91,7 +101,7 @@ describe JoobQUI::Api::Handler do
 
       ok = ApiSpec.post("/api/v1/session", {user: "ada", password: "lovelace"}, headers: {} of String => String)
       ok.status.should eq(200)
-      ok["user"].as_s.should eq("ada")
+      ok["user"].as_s.should eq("ada@example.com") # who the account is, as GET /session reports it
 
       ApiSpec.call("DELETE", "/api/v1/session").status.should eq(204)
       ApiSpec.credentials.signed_out.should be_true

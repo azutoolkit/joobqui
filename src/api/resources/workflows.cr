@@ -28,14 +28,20 @@ module JoobQUI::Api::Resources
       limit = req.int("limit", 50)
       filter = Filter.new(req.text("name"), req.text("search"))
 
-      page = Cursor.page(offset, limit, ->(from : Int32, count : Int32) { runs(status, filter, from, count) })
+      page = filter.none? ? indexed(status, offset, limit) : Cursor.page(offset, limit, ->(from : Int32, count : Int32) { scanned(status, filter, from, count) })
       Response.ok(page)
     end
 
-    # Without a text filter this pages the status index directly; with one it scans the newest runs.
-    private def runs(status : WorkflowStatus?, filter : Filter, offset : Int32, count : Int32) : Array(Views::WorkflowSummary)
-      return @store.ids(status, offset, count).compact_map { |id| load(id) }.map { |s| @presenter.summary(s) } if filter.none?
+    # Without a text filter: pages the status index directly. Whether there is more is decided by the index, not
+    # by how many runs could be loaded (a run whose history expired is skipped, and must not end the list).
+    private def indexed(status : WorkflowStatus?, offset : Int32, limit : Int32) : Views::Page(Views::WorkflowSummary)
+      ids = @store.ids(status, offset, limit + 1)
+      rows = ids.first(limit).compact_map { |id| load(id) }.map { |s| @presenter.summary(s) }
+      Views::Page(Views::WorkflowSummary).new(rows, ids.size > limit ? Cursor.encode(offset + limit) : nil)
+    end
 
+    # With a name or text filter: scans the newest runs.
+    private def scanned(status : WorkflowStatus?, filter : Filter, offset : Int32, count : Int32) : Array(Views::WorkflowSummary)
       matches = @store.ids(status, 0, SCAN_LIMIT).compact_map { |id| load(id) }.select { |s| filter.match?(s) }
       matches[offset, count]?.try(&.map { |s| @presenter.summary(s) }) || [] of Views::WorkflowSummary
     end
@@ -93,9 +99,12 @@ module JoobQUI::Api::Resources
     end
 
     private def retry_step(req : Request) : Response
-      id = req.params["id"]
-      describe(id)
-      @client.retry_step(id, req.params["step"]) ? Response.no_content : raise Conflict.new("Only a failed activity of a running workflow can be retried")
+      id, step = req.params["id"], req.params["step"]
+      state = describe(id)
+      known = @presenter.definition(state).try(&.steps.any? { |s| s.id == step }) || state.steps.has_key?(step)
+      raise NotFound.new("Workflow #{id.inspect} has no step #{step.inspect}") unless known
+
+      @client.retry_step(id, step) ? Response.no_content : raise Conflict.new("Only a failed activity of a running workflow can be retried")
     end
 
     private def redrive(req : Request) : Response

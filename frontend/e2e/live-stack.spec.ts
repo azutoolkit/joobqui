@@ -180,10 +180,17 @@ test.describe('real stack', () => {
     redis('DEL', 'wf_activities_dead')
   })
 
-  test('signing out ends the session; a stale session sends the user back to sign in', async ({ page, context }) => {
+  test('signing out ends the session for good: a copied cookie stops working, and so does a stale page', async ({ page, context, request }) => {
     await signIn(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
+    const copied = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join('; ')
+    const asCopied = () => request.get(`${BASE}/api/v1/queues`, { headers: { Cookie: copied } })
+    expect((await asCopied()).status()).toBe(200) // the copy works while the session does
+
     await page.getByRole('button', { name: 'Sign out' }).click()
     await expect(page).toHaveURL(/\/ui\/login/)
+
+    expect((await asCopied()).status()).toBe(401) // signing out is not just the browser forgetting its cookie
 
     await page.goto(ui('/queues'))
     await expect(page).toHaveURL(/\/ui\/login/)

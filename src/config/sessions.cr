@@ -9,7 +9,10 @@ Session.configure do |c|
   c.session_key = "joobqui.session"
   c.store = Session::CookieStore(JoobQUI::UserSession).new
   c.on_started = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session started - #{sid}" } }
-  c.on_deleted = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session Revoke - #{sid}" } }
+  c.on_deleted = ->(sid : String, data : Session::Base) {
+    JoobQUI.log.info { "Session Revoke - #{sid}" }
+    JoobQUI::SessionRevocations.revoke(sid, data.expires_at)
+  }
   c.on_loaded = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session loaded - #{sid}" } }
   c.on_client = ->(sid : String, _data : Session::Base) { JoobQUI.log.info { "Session client - #{sid}" } }
 end

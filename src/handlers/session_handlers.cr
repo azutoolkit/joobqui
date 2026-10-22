@@ -24,11 +24,18 @@ module JoobQUI
 
       def call(context : HTTP::Server::Context)
         load_session(context)
+        sign_out_revoked
         before = @session.current_session.to_json
         call_next(context)
         save_session(context) if save?(context, before)
       ensure
         @session.release
+      end
+
+      # A cookie from a session that was signed out is still a valid signed cookie: treat it as no session.
+      private def sign_out_revoked : Nil
+        current = @session.current_session
+        @session.create if current.authenticated? && SessionRevocations.revoked?(current.session_id)
       end
 
       # The client needs cookies when it has none for this session, the session changed, or a flash

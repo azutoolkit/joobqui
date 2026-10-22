@@ -26,5 +26,6 @@ export default defineNuxtPlugin(async () => {
       throw e
     }
   }
-  setApi(createLiveDriver(guarded, () => new WsTransport(socketUrl)))
+  const signIn = () => void (router.currentRoute.value.path !== '/login' && router.replace('/login'))
+  setApi(createLiveDriver(guarded, () => new WsTransport(socketUrl, signIn)))
 })
