@@ -22,3 +22,56 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | `GET /stream` (WebSocket, `?since=<id>`) | envelope `{v:1,id,ts,type,data}`; types in `types/events.ts` |
 
 Types for every payload live in `types/`; the mock driver is the executable reference.
+
+## Server semantics
+
+**Authentication.** Two ways in: `Authorization: Bearer <token>` (the server keeps only SHA-256 hashes, in
+`JOOBQUI_API_TOKENS`, compared in constant time), or the console's signed-in session cookie. Only
+`GET /capabilities` and `POST /session` are public. A cookie (or a login) must send `X-Requested-With: joobqui` on every
+state-changing request (a cross-site form cannot set it); bearer tokens are exempt. Sign in with `POST /session`
+`{user, password}`; the same accounts as the HTML app. `401` always means "sign in", never a redirect. After five
+failed attempts for one user from one client, further attempts get `429 rate_limited` with `Retry-After` (seconds) until
+the oldest failure is five minutes old. Browser sessions are the app's stateless signed cookies: they stop working an hour
+after sign-in, and signing out removes the browser's copy, but a cookie someone has already copied cannot be revoked
+server-side before it expires.
+
+**Errors** are `{error:{code,message,details,request_id}}` and `X-Request-Id` is echoed on every response.
+`401 unauthenticated` · `403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `404 not_found` · `405 method_not_allowed`
+(`Allow` lists the methods) · `409 conflict` (a command that no longer applies: the run already finished, the step is
+not failed, the run cannot be re-driven; starting an id that belongs to another workflow) · `429 rate_limited` (sign-in) · `413 payload_too_large` (bodies are capped; see
+`limits.max_payload_bytes`) · `422 invalid_request` (the message names the field) · `500 internal_error` for anything
+unexpected (logged with the request id; no internals in the response).
+
+**Pagination.** `cursor` is opaque; send back `next_cursor` unchanged. `limit` is clamped to `limits.max_page`.
+A malformed cursor is a `422`, not an empty page.
+
+**Workflows.** `GET /workflows/:id/history?after_seq=N&limit=M` pages by position (the console reads all pages
+to fold a run's state at any point; time travel is done client-side). `search` is a case-insensitive substring of
+the run id or workflow name; with `name` or `search` the server examines the newest 1,000 runs (of the chosen status).
+Commands (`signal`, `terminate`, `cancel`, step `retry`) answer `204`, or `409` when they no longer apply, never a silent
+success. `POST /workflows` starts a definition registered with the API server by `name` (`404` if unknown) and answers `201`
+with the new run (`200` with the existing run when the same `id` is sent again, so a retried request is safe); the workers that
+execute it can be anywhere. `POST /workflows/:id/redrive` starts at most one new run per original, with id `<id>-redrive`: asking
+again answers `200` with that run rather than starting another.
+
+**Queues and dead letters.** Pause and concurrency are stored in Redis (`joobq:queue:<name>:paused`,
+`joobq:queue:<name>:config`), so they hold for every worker process and survive restarts; workers apply a new
+concurrency at their next heartbeat (≤ 10 s); `concurrency` must be a whole number from 1 up to the server's maximum (`422`
+otherwise). A queue is listed if it is configured, has counters, or a live worker
+serves it. Bulk dead-letter calls are idempotent per job: a job is `succeeded` only by the call that removed it, so
+two operators racing see each id succeed once and `missing` for the other.
+
+**Live stream** (`GET /stream`, WebSocket, same authentication; a handshake without it is `401`; with a cookie session the
+`Origin` must be the console's own, otherwise `403 origin`; bearer tokens have no such restriction). Authentication is checked
+when the socket opens; reconnecting re-checks it. Every frame is
+`{v:1,id,ts,type,data}`; `id` is the Redis stream id. Reconnect with `?since=<last id>` and the server replays
+everything after it first. If the history needed was trimmed, or the client fell behind its bounded queue, it sends
+`stream.gap` (`data.missed` counts dropped frames, `0` means "could not replay"): refetch what you show. `metrics.tick`
+(every 5 s) carries KPIs and is not stored. The client may send `ping` (answered `pong`) to keep proxies from closing an idle socket.
+
+**Telemetry.** Throughput and queue depth come from counters sampled every 5 s in memory (so they restart with
+the process and a fresh server shows a short history). Latency percentiles are not measured yet:
+`features.latency_percentiles` is `false` and the console hides the chart instead of showing zeros.
+
+**Capabilities** gate the UI: a missing feature shows an empty state naming what it needs, never a broken page.
+

@@ -14,9 +14,32 @@ module JoobQUI
       end
     end
 
+    # Writes the session cookies only when they need to change. A response used to carry the session
+    # state its request began with, so one that finished after a sign-in (or sign-out) put the old
+    # state back in the browser: the console's own WebSocket retries and asset requests did exactly that.
     class SessionManager < Session::SessionHandler(JoobQUI::UserSession)
       def initialize(session : Session::CookieStore(JoobQUI::UserSession))
         super(session)
+      end
+
+      def call(context : HTTP::Server::Context)
+        load_session(context)
+        before = @session.current_session.to_json
+        call_next(context)
+        save_session(context) if save?(context, before)
+      ensure
+        @session.release
+      end
+
+      # The client needs cookies when it has none for this session, the session changed, or a flash
+      # message was consumed (the stored copy would show it again).
+      private def save?(context : HTTP::Server::Context, before : String) : Bool
+        current = @session.current_session
+        cookies = context.request.cookies
+        cookies[@session.session_key]?.try(&.value) != current.session_id ||
+          !cookies[@session.data_key]? ||
+          !current.flash.now.empty? ||
+          current.to_json != before
       end
     end
   end

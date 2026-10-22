@@ -1,0 +1,81 @@
+require "json"
+
+# Wire shapes. They mirror `frontend/types/*.ts`; null fields are emitted (not omitted), as the contract says.
+module JoobQUI::Api::Views
+  record Throttle, limit : Int32, period_ms : Int64 do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record Queue, name : String, size : Int64, processing : Int64, dead : Int64, workers_total : Int32,
+    workers_running : Int32, concurrency : Int32, paused : Bool, throttle : Throttle?, throughput : Float64 do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record DeadLetter, jid : String, queue : String, failed_at : Int64, error : String?, job : JSON::Any,
+    redrivable : Bool do
+    include JSON::Serializable
+
+    def self.from(entry : JoobQ::DeadLetterQueue::Entry) : DeadLetter
+      new(entry.jid, entry.queue, entry.failed_at, entry.error, entry.job, entry.redrivable?)
+    end
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record Page(T), items : Array(T), next_cursor : String? do
+    include JSON::Serializable
+  end
+
+  record Items(T), items : Array(T) do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record Session, user : String, expires_at : Int64? do
+    include JSON::Serializable
+  end
+
+  record Series, t : Int64, v : Float64 do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record Kpis, active_workflows : Int64, throughput_per_sec : Float64, failed_workflows : Int64,
+    dlq_count : Int64, worker_nodes : Int32, p99_ms : Int64? do
+    include JSON::Serializable
+  end
+
+  record Latency, p50 : Array(Series), p95 : Array(Series), p99 : Array(Series) do
+    include JSON::Serializable
+  end
+
+  record Telemetry, window : String, kpis : Kpis, throughput : Array(Series), latency : Latency do
+    include JSON::Serializable
+  end
+
+  record StepError, type : String, message : String, retryable : Bool do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record Step, id : String, kind : String, status : String, depends_on : Array(String), attempt : Int32,
+    activity : String?, signal : String?, child_id : String?, input : JSON::Any, output : JSON::Any,
+    error : StepError?, started_at : Int64?, closed_at : Int64?, compensated : Bool, max_attempts : Int32 do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record WorkflowSummary, id : String, name : String, status : String, started_at : Int64, closed_at : Int64?,
+    def_hash : String, seq : Int64, parent_id : String?, steps_total : Int32, steps_done : Int32 do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record WorkflowDetail, id : String, name : String, status : String, started_at : Int64, closed_at : Int64?,
+    def_hash : String, seq : Int64, parent_id : String?, steps_total : Int32, steps_done : Int32,
+    input : JSON::Any, output : JSON::Any, failure : StepError?, cancel_requested : Bool, compensating : Bool,
+    compensation_incomplete : Bool, steps : Array(Step), compensations : Array(Step), queries : Array(String) do
+    include JSON::Serializable
+  end
+end

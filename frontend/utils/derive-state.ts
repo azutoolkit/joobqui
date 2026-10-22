@@ -154,6 +154,7 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
     }
   }
 
+  state.compensating &&= state.closed_at === null // a closed run is no longer undoing anything
   state.steps = [...steps.values()]
   state.compensations = [...compensations.values()]
   state.steps_done = state.steps.filter((s) => s.status === 'completed' || s.status === 'skipped').length

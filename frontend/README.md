@@ -44,4 +44,5 @@ Playwright uses the preinstalled Chromium (`PLAYWRIGHT_CHROMIUM` to override the
 
 ## Limits
 
-The live driver is unit tested against recorded shapes, not yet against a running joobqui in CI.
+The live driver is unit tested against recorded shapes, and `script/e2e` (see `docs/e2e.md`) drives the built
+console against a real joobqui, Redis, Postgres and workflow worker. That run is manual for now; there is no CI for it yet.

@@ -1,0 +1,83 @@
+# End-to-end tests against the real stack
+
+`frontend/e2e/live-stack.spec.ts` drives the built console in a real browser against a real joobqui, Redis,
+Postgres and workflow worker. Nothing is stubbed, so it catches what mocks cannot: session cookies,
+the WebSocket handshake, wire formats, and the engine's real event stream. (The mock-mode suites in
+`frontend/e2e/` need none of this.)
+
+```bash
+script/e2e                    # everything
+script/e2e -g "terminate"     # extra arguments go to `playwright test`
+```
+
+## What it needs
+
+| Needs | Why |
+|---|---|
+| `crystal` 1.22+, `shards`, `node` 20+, `pnpm` | build joobqui, the demo worker and the console |
+| `redis-server` (or a Redis already on `E2E_REDIS_PORT`) | queues, workflow histories, the event stream |
+| a reachable Postgres (`DATABASE_URL`) | the app's accounts; the database is created if it does not exist |
+| a Chromium for Playwright (`PLAYWRIGHT_CHROMIUM=/path/to/chromium` if not the default) | the browser |
+
+Postgres is not started for you. One line with Docker:
+`docker run -d -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16`.
+
+## What the script does
+
+1. Starts Redis on `E2E_REDIS_PORT` (default 6390) unless one answers there. It refuses to run against a Redis that
+   is not empty (set `E2E_FLUSH=1` to empty it): the run needs a clean slate, and must never empty a real one.
+2. Builds `bin/joobqui` and `bin/joobqui-demo-worker`, and generates the console with
+   `NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false` (live driver, served same-origin under `/ui/`).
+3. Starts both, waits for `/api/v1/capabilities`, then seeds one account (`E2E_USER` / `E2E_PASSWORD`) with a
+   bcrypt hash computed at run time.
+4. Waits until the worker has registered its `wf_activities` queue, then runs Playwright, one worker at a time
+   (the tests share one Redis and one engine, so they run in order).
+5. Stops what it started and, on failure, prints the tail of each log.
+
+| Variable | Default |
+|---|---|
+| `E2E_REDIS_PORT` | `6390` |
+| `E2E_PORT` | `4000` |
+| `DATABASE_URL` | `postgres://postgres@localhost:5432/joobqui_e2e` |
+| `E2E_USER` / `E2E_PASSWORD` | `e2e@example.com` / `Passw0rd!e2e` |
+| `E2E_TOKEN` | `e2e-token` (the bearer token the tests use for direct API calls) |
+| `E2E_FLUSH` | unset |
+
+## What is covered
+
+Sign-in (wrong and right password, httpOnly session cookie, live WebSocket), the redirect for signed-out visitors,
+the overview with the real worker, and then, from the console, against the real engine:
+
+- the throughput series fills from the jobs the workers really process (the sampler reads JoobQ's counters);
+- a `smoke-test` run started from the "Start workflow" dialog finishes, and the console agrees with `GET /api/v1/workflows/:id`;
+- `order-fulfilment`: a payment failure is retried, a signal approves, the run completes;
+- a failing run undoes its earlier steps (compensations in reverse order) and can be re-driven (one re-drive per run, id `<id>-redrive`);
+- terminating a run that waits for a signal;
+- pausing and resuming a queue from the console, checked in Redis (`joobq:queue:<name>:paused`);
+- bulk re-drive of dead-lettered jobs puts each back on its queue exactly once;
+- signing out ends the session.
+
+## Running it by hand
+
+`script/e2e` is a thin wrapper; to debug, start the pieces yourself with the same environment
+(`DATABASE_URL`, `SESSION_SECRET`, `REDIS_HOST`, `REDIS_PORT`, `JOOBQ_ENV=test`, `JOOBQUI_API_TOKENS` =
+`sha256` of the token, `JOOBQUI_UI_DIR` = `frontend/.output/public`, dummy `STRIPE_*`), run `bin/joobqui` and
+`bin/joobqui-demo-worker`, and then:
+
+```bash
+cd frontend
+E2E_STACK=1 E2E_BASE_URL=http://localhost:4000 E2E_USER=... E2E_PASSWORD=... E2E_TOKEN=... E2E_REDIS_PORT=6390 \
+  pnpm exec playwright test e2e/live-stack.spec.ts --workers=1 --headed
+```
+
+## Gotchas
+
+- **Do not run `crystal spec` against the Redis the stack uses.** The demo worker consumes `wf_activities`, so the
+  engine specs in joobq-pro would see their jobs taken and fail. Give the specs another `REDIS_PORT`, or stop the stack.
+- The session cookie is `Secure`; Chromium accepts that on `http://localhost`, other browsers or hosts need TLS.
+- A run is a few minutes the first time (Crystal compile, `nuxt generate`) and about 40 s after that.
+
+## Not covered
+
+Redis Cluster, more than one orchestrator process, load, a Redis restart mid-run, and anything that needs a
+production license key.

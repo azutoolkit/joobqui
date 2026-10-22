@@ -191,6 +191,9 @@ describe('workflow store', () => {
     store.applyEvent(env('workflow.updated', { id: w.id, status: 'failed', seq: 999 }))
     expect(store.items[0]).toMatchObject({ status: 'failed', seq: 999 })
 
+    store.applyEvent(env('workflow.updated', { id: w.id, status: 'running', seq: 998 })) // late, older
+    expect(store.items[0]).toMatchObject({ status: 'failed', seq: 999 })
+
     store.applyEvent(env('workflow.updated', { id: 'brand-new', status: 'running', seq: 1 }))
     expect(store.listStale).toBe(true)
   })
