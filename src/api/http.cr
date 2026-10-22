@@ -1,0 +1,150 @@
+require "http"
+require "json"
+require "uri"
+
+module JoobQUI::Api
+  MAX_BODY_BYTES = 262_144
+  MAX_PAGE       =     200
+
+  # What an action returns: a status and (optionally) a JSON body.
+  struct Response
+    getter status : Int32
+    getter body : String?
+
+    def initialize(@status : Int32, @body : String? = nil)
+    end
+
+    def self.ok(data) : Response
+      new(200, data.to_json)
+    end
+
+    def self.created(data) : Response
+      new(201, data.to_json)
+    end
+
+    def self.no_content : Response
+      new(204)
+    end
+
+    def write_to(context : HTTP::Server::Context) : Nil
+      context.response.status_code = status
+      body.try do |json|
+        context.response.content_type = "application/json"
+        context.response.print(json)
+      end
+    end
+  end
+
+  # One incoming call: path parameters (already decoded), query string and JSON body.
+  class Request
+    getter context : HTTP::Server::Context
+    getter params : Hash(String, String)
+    property! principal : Principal
+
+    @body : JSON::Any?
+
+    def initialize(@context : HTTP::Server::Context, @params : Hash(String, String))
+    end
+
+    def query : URI::Params
+      context.request.query_params
+    end
+
+    # Who is calling, for rate limiting. Behind a reverse proxy this is the proxy.
+    def client : String
+      context.request.remote_address.try(&.as?(Socket::IPAddress)).try(&.address) || "unknown"
+    end
+
+    # A positive integer query parameter, clamped to `1..max`.
+    def int(name : String, default : Int32, max : Int32 = MAX_PAGE) : Int32
+      raw = query[name]?
+      return default unless raw && !raw.empty?
+
+      value = raw.to_i? || raise Invalid.new("#{name} must be a number")
+      value.clamp(1, max)
+    end
+
+    def text(name : String) : String?
+      query[name]?.try { |v| v.empty? ? nil : v }
+    end
+
+    # The JSON object in the body; an empty body is an empty object.
+    def object : Hash(String, JSON::Any)
+      parsed = body
+      return {} of String => JSON::Any if parsed.raw.nil?
+
+      parsed.as_h? || raise Invalid.new("Request body must be a JSON object")
+    end
+
+    def string(name : String) : String
+      object[name]?.try(&.as_s?).presence || raise Invalid.new("#{name} is required")
+    end
+
+    def optional_string(name : String) : String?
+      object[name]?.try(&.as_s?).presence
+    end
+
+    private def body : JSON::Any
+      @body ||= parse_body
+    end
+
+    private def parse_body : JSON::Any
+      io = context.request.body
+      return JSON::Any.new(nil) unless io
+
+      text = String.build { |s| IO.copy(IO::Sized.new(io, MAX_BODY_BYTES + 1), s) }
+      raise PayloadTooLarge.new(MAX_BODY_BYTES) if text.bytesize > MAX_BODY_BYTES
+
+      text.blank? ? JSON::Any.new(nil) : JSON.parse(text)
+    rescue JSON::ParseException
+      raise Invalid.new("Request body is not valid JSON")
+    end
+  end
+
+  alias Action = Request -> Response
+
+  # Maps `METHOD /path/:param` to actions. Segments are matched before decoding,
+  # so an id containing an encoded slash (`wf%2F1`) stays one segment.
+  class Router
+    private record Route, method : String, segments : Array(String), action : Action
+
+    def initialize
+      @routes = [] of Route
+    end
+
+    {% for verb in %w[get post put delete] %}
+      def {{ verb.id }}(path : String, &action : Action) : Nil
+        @routes << Route.new({{ verb.upcase }}, path.split('/', remove_empty: true), action)
+      end
+    {% end %}
+
+    def match(method : String, raw_path : String) : {Action, Hash(String, String)}
+      parts = raw_path.split('/', remove_empty: true)
+      allowed = [] of String
+
+      @routes.each do |route|
+        params = extract(route.segments, parts) || next
+        return {route.action, params} if route.method == method
+
+        allowed << route.method
+      end
+      raise MethodNotAllowed.new(allowed.uniq) unless allowed.empty?
+
+      raise NotFound.new("No such endpoint: #{method} #{raw_path}")
+    end
+
+    private def extract(pattern : Array(String), parts : Array(String)) : Hash(String, String)?
+      return unless pattern.size == parts.size
+
+      params = {} of String => String
+      pattern.zip(parts) do |expected, actual|
+        if expected.starts_with?(':')
+          params[expected[1..]] = URI.decode(actual)
+        elsif expected != actual
+          return
+        end
+      end
+      params
+    end
+  end
+end

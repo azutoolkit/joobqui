@@ -1,0 +1,87 @@
+module JoobQUI::Api
+  FEATURES = {
+    "workflows" => true, "signals" => true, "queries" => true, "time_travel" => true, "queue_pause" => true,
+    "queue_concurrency" => true, "dlq_bulk" => true, "worker_registry" => true,
+    "latency_percentiles" => false, "realtime_stream" => true,
+  }
+
+  # Wires the API together: resources on a router, the handler in front of them, the live stream and
+  # the sampler behind them. `handler` goes into the HTTP stack; `start` launches the background fibers.
+  class Server
+    SAMPLE_EVERY = 5.seconds
+
+    getter handler : Handler
+    getter hub : Stream::Hub
+    getter sampler : Telemetry::Sampler
+    getter client : JoobQPro::Workflows::Client
+
+    def initialize(authenticator : Authenticator, versions : Hash(String, String),
+                   credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
+                   store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
+                   workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil)
+      @store = store
+      redis = store.redis
+      workflows ||= JoobQPro::Workflows::Store.new(redis)
+      connect ||= -> { Server.connect(store) }
+      dead = JoobQ::DeadLetterQueue.new(redis)
+      workers = -> { JoobQ::WorkerRegistry.all(redis) }
+      catalog = ObservedQueues.new(catalog, redis, workers)
+      @sampler = Telemetry::Sampler.new(-> { Server.processed(redis) })
+      @client = JoobQPro::Workflows::Client.new(workflows)
+      definitions = JoobQPro::Workflows::DefinitionCache.new(workflows)
+      @telemetry = Resources::Telemetry.new(@sampler, workflows, dead, workers)
+
+      router = Router.new
+      Resources::Capabilities.new(FEATURES, versions).routes(router)
+      Resources::Session.new(credentials).routes(router)
+      Resources::Queues.new(@store, catalog, dead, workers, @sampler).routes(router)
+      Resources::DeadLetters.new(dead, catalog).routes(router)
+      Resources::Workers.new(workers).routes(router)
+      @telemetry.routes(router)
+      Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
+
+      @hub = Stream::Hub.new(connect, redis)
+      @handler = Handler.new(router, authenticator, Stream.websocket(@hub))
+    end
+
+    # Makes a workflow startable from the API (workers run it, wherever they are).
+    def register(definition : JoobQPro::Workflows::Definition) : self
+      @client.register(definition)
+      self
+    end
+
+    def start : self
+      JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
+      @hub.start
+      spawn(name: "api-sampler") { sample_forever }
+      self
+    end
+
+    # Cumulative jobs processed per queue, as JoobQ's workers count them.
+    def self.processed(redis : Redis::PooledClient) : Hash(String, Int64)
+      redis.hgetall("joobq:stats:processed").transform_values { |count| count.to_i64? || 0_i64 }
+    end
+
+    # A dedicated (non-pooled) connection for blocking reads. It must reach the same database as
+    # `RedisStore`, which connects to database 0 with these same settings.
+    def self.connect(store : JoobQ::RedisStore) : Redis
+      Redis.new(host: ENV.fetch("REDIS_HOST", "localhost"), port: ENV.fetch("REDIS_PORT", "6379").to_i,
+        password: ENV["REDIS_PASS"]?.presence)
+    end
+
+    private def sample_forever : Nil
+      loop do
+        @sampler.tick
+        @hub.broadcast("metrics.tick", tick_payload)
+        sleep SAMPLE_EVERY
+      rescue ex
+        Handler::Log.warn(exception: ex) { "Sampling failed" }
+        sleep SAMPLE_EVERY
+      end
+    end
+
+    private def tick_payload : String
+      {ts: Time.utc.to_unix_ms, kpis: @telemetry.kpis, latency: {p50: nil, p95: nil, p99: nil}}.to_json
+    end
+  end
+end
