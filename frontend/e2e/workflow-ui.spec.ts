@@ -30,6 +30,7 @@ test('detail: header shows ids and duration; four tabs switch and persist in the
   await expect(page.getByRole('table')).toBeVisible()
   await page.getByRole('tab', { name: 'Payloads' }).click()
   await expect(page.getByTestId('payload-input')).toBeVisible()
+  await expect(page).toHaveURL(/tab=payloads/) // the router writes it asynchronously; reloading earlier loses the tab
 
   await page.reload()
   await expect(page.getByRole('tab', { name: 'Payloads' })).toHaveAttribute('aria-selected', 'true')
