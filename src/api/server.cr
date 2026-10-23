@@ -55,6 +55,7 @@ module JoobQUI::Api
       schedule_state = JoobQUI::Schedules::State.new(redis)
       Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
+      Resources::WorkflowBulk.new(@client, workflows).routes(router)
 
       Resources::AuditTrail.new(@audit).routes(router)
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }

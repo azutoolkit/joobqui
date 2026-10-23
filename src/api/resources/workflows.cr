@@ -148,7 +148,7 @@ module JoobQUI::Api::Resources
     end
 
     # Name (exact) and text (substring of id or name) filters.
-    private struct Filter
+    struct Filter
       def initialize(@name : String?, @search : String?)
       end
 
