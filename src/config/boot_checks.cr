@@ -1,0 +1,31 @@
+module JoobQUI
+  # What a production deployment must have set, checked once at startup (`src/app.cr`). Returns `{refusals, warnings}`:
+  # the server does not start with a refusal, and says every warning loudly. Outside production nothing is refused.
+  def self.boot_problems(env : Hash(String, String) = ENV.to_h, verification : Bool = AccountRecovery.verification_required?(env["JOOBQUI_REQUIRE_EMAIL_VERIFICATION"]?)) : {Array(String), Array(String)}
+    refusals = [] of String
+    warnings = [] of String
+    return {refusals, warnings} unless env["CRYSTAL_ENV"]?.try(&.strip.downcase) == "production"
+
+    if env["JOOBQUI_CLIENT_IP_HEADER"]?.try(&.strip.presence).nil?
+      warnings << "JOOBQUI_CLIENT_IP_HEADER is not set. Behind a reverse proxy every visitor then counts as one client for rate limiting (sign-in, sign-up, password reset): one attacker can lock everyone out, or the limits protect nothing. Set it to the header your proxy sets (Fly-Client-IP, X-Real-IP...), or ignore this if clients connect directly."
+    end
+
+    mail_ready = !env["SMTP_HOST"]?.try(&.strip.presence).nil? && !env["JOOBQUI_PUBLIC_URL"]?.try(&.strip.presence).nil?
+    if verification && !mail_ready
+      refusals << "JOOBQUI_REQUIRE_EMAIL_VERIFICATION is on, but SMTP_HOST and JOOBQUI_PUBLIC_URL are not both set, so no confirmation email can be sent and nobody could ever sign up. Configure both, or turn verification off."
+    elsif !mail_ready
+      warnings << "SMTP_HOST or JOOBQUI_PUBLIC_URL is not set: password reset emails cannot be sent (requests are accepted and logged as not sent)."
+    end
+
+    {refusals, warnings}
+  end
+
+  def self.boot_checks! : Nil
+    refusals, warnings = boot_problems
+    warnings.each { |text| STDERR.puts "WARNING: #{text}" }
+    return if refusals.empty?
+
+    refusals.each { |text| STDERR.puts "ERROR: #{text}" }
+    exit 1
+  end
+end

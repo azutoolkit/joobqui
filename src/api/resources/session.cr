@@ -1,14 +1,15 @@
 module JoobQUI::Api::Resources
   # Who am I, sign in, sign out.
   class Session
-    def initialize(@credentials : Credentials, @throttle : LoginThrottle = LoginThrottle.new)
+    def initialize(@credentials : Credentials, @throttle : LoginThrottle = LoginThrottle.shared("sign-in", 5, 5.minutes))
     end
 
     # Every role may ask who it is, sign in and sign out.
     def routes(router : Router) : Nil
-      router.get("/session") { |req| Response.ok(Views::Session.new(req.principal.name, nil, req.principal.role.wire)) }
-      router.post("/session", role: Role::Viewer) { |req| sign_in(req) }
-      router.delete("/session", role: Role::Viewer) { |req| sign_out(req) }
+      router.get("/session", summary: "Who the caller is and their role", returns: OpenApi.of(Views::Session)) { |req| Response.ok(Views::Session.new(req.principal.name, nil, req.principal.role.wire)) }
+      router.post("/session", role: Role::Viewer, summary: "Sign in with a username or email and a password", returns: OpenApi.of(Views::Session),
+        body: OpenApi.object({"user" => {type: "string"}, "password" => {type: "string"}}, required: ["user", "password"]), errors: [429]) { |req| sign_in(req) }
+      router.delete("/session", role: Role::Viewer, summary: "Sign out", status: 204) { |req| sign_out(req) }
     end
 
     private def sign_out(req : Request) : Response

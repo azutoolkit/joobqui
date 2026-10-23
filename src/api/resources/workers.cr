@@ -5,7 +5,7 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/workers") { |_| Response.ok(Views::Items(JoobQ::WorkerInfo).new(@workers.call)) }
+      router.get("/workers", summary: "List the registered worker processes", returns: OpenApi.of(Views::Items(JoobQ::WorkerInfo))) { |_| Response.ok(Views::Items(JoobQ::WorkerInfo).new(@workers.call)) }
     end
   end
 end

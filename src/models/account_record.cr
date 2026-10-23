@@ -17,6 +17,8 @@ module JoobQUI
     property password_hash : String
     property username : String
     property active : Bool = true
+    # Whether the address was confirmed; an account made with `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is inactive until it is.
+    property email_verified : Bool = true
     property role : String = "viewer"
     property created_at : Time = Time.utc
     property updated_at : Time = Time.utc

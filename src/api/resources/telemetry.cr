@@ -8,7 +8,8 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/telemetry/summary") { |req| Response.ok(summary(req.text("window") || "15m", req.text("queue"))) }
+      router.get("/telemetry/summary", summary: "Headline numbers, throughput and latency percentiles", returns: OpenApi.of(Views::Telemetry),
+        query: {"window" => "How far back, e.g. 15m", "queue" => "Latency of one queue"}) { |req| Response.ok(summary(req.text("window") || "15m", req.text("queue"))) }
     end
 
     # Also pushed to the live stream so the console moves without polling.

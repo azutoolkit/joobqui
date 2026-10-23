@@ -7,8 +7,10 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/users", role: Role::Admin) { |req| list(req) }
-      router.put("/users/:id", role: Role::Admin) { |req| update(req) }
+      router.get("/users", role: Role::Admin, summary: "List the accounts", returns: OpenApi.of(Views::Page(Member)),
+        query: {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
+      router.put("/users/:id", role: Role::Admin, summary: "Change an account's role or switch it on or off (one per call)", returns: OpenApi.of(Member), errors: [409],
+        body: OpenApi.object({"role" => {type: "string", enum: %w[viewer operator admin]}, "active" => {type: "boolean"}})) { |req| update(req) }
     end
 
     private def list(req : Request) : Response

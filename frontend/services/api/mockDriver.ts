@@ -1,5 +1,6 @@
 import { ALL_FEATURES_ON, ApiError, type Capabilities, type Role } from '~/types/api'
 import type { RangeKey } from '~/types/telemetry'
+import { MockAlerts } from '~/mock/alerts'
 import { createMockAdmin } from '~/mock/admin'
 import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
@@ -31,6 +32,7 @@ const CAPABILITIES: Capabilities = {
 export function createMockDriver(options: MockOptions = {}): JoobqApi & { world: MockWorld } {
   const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now } = options
   const world = new MockWorld(seed, now())
+  const alerts = new MockAlerts(now())
   const jobs = new MockJobs(world, seed)
   const schedules = new MockSchedules(now)
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
@@ -56,7 +58,13 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       logout: () => read(() => undefined),
     },
     accounts: {
-      create: () => read(() => undefined),
+      create: (email) => read(() => ({ user: email.trim().toLowerCase(), verification_required: false })),
+    },
+    recovery: {
+      requestReset: () => read(() => undefined),
+      resetPassword: () => read(() => undefined),
+      verifyEmail: () => read(() => undefined),
+      resendVerification: () => read(() => undefined),
     },
     workflows: {
       list: (query) => read(() => world.listWorkflows(query)),
@@ -89,6 +97,22 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       delete: (target, jids) => command(() => jobs.delete(target, jids)),
     },
     workers: { list: () => read(() => world.listWorkers()) },
+    alerts: {
+      overview: () => read(() => alerts.overview(now())),
+      options: () => read(() => alerts.options()),
+      rules: () => read(() => alerts.listRules()),
+      createRule: (rule) => command(() => alerts.createRule(rule, now())),
+      setRuleEnabled: (id, enabled) => command(() => alerts.setRuleEnabled(id, enabled)),
+      deleteRule: (id) => command(() => alerts.deleteRule(id)),
+      acknowledge: (alertId) => command(() => alerts.acknowledge(alertId, 'demo', now())),
+    },
+    notificationChannels: {
+      list: () => read(() => alerts.listChannels()),
+      create: (input) => command(() => alerts.createChannel(input)),
+      update: (id, input) => command(() => alerts.updateChannel(id, input)),
+      remove: (id) => command(() => alerts.removeChannel(id)),
+      test: (id) => command(() => alerts.testChannel(id)),
+    },
     admin: createMockAdmin(now, jitter),
     schedules: {
       list: () => read(() => schedules.list()),
