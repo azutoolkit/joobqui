@@ -29,6 +29,7 @@ watchThrottled(() => store.listStale, (stale) => stale && reload(), { throttle: 
 const duration = (w: { started_at: number; closed_at: number | null }) => formatDuration((w.closed_at ?? now.value) - w.started_at)
 const open = (id: string) => router.push(`/workflows/${encodeURIComponent(id)}`)
 
+const { canOperate, operatorTitle } = useRole()
 const startOpen = ref(false)
 const startName = ref('')
 const startInput = ref('{}')
@@ -47,7 +48,7 @@ async function startWorkflow() {
     toast.success(`Started ${w.name}`)
     await open(w.id)
   } catch (e) {
-    toast.error('Could not start the workflow', { description: e instanceof Error ? e.message : undefined })
+    toastFailure('Could not start the workflow', e)
   } finally {
     starting.value = false
   }
@@ -56,7 +57,7 @@ async function startWorkflow() {
 
 <template>
   <PageHeader title="Workflows" description="Durable runs with their full history.">
-    <Button v-if="supports('workflows')" @click="startOpen = true"><Plus /> Start workflow</Button>
+    <Button v-if="supports('workflows')" :disabled="!canOperate" :title="operatorTitle" @click="startOpen = true"><Plus /> Start workflow</Button>
   </PageHeader>
 
   <UnsupportedState v-if="!supports('workflows')" feature="the workflow engine" />

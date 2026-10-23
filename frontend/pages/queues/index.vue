@@ -12,7 +12,7 @@ async function act(label: string, run: () => Promise<unknown>) {
     await run()
     toast.success(label)
   } catch (e) {
-    toast.error(`${label} failed, change reverted`, { description: e instanceof Error ? e.message : undefined })
+    toastFailure(`${label} failed, change reverted`, e)
   }
 }
 </script>

@@ -16,8 +16,16 @@ pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend need
 |---|---|
 | `NUXT_PUBLIC_MOCK_MODE=true` (default) | In-browser synthetic backend with realtime events; 3 % of commands fail on purpose to show rollbacks (`NUXT_PUBLIC_MOCK_FAILURE_RATE=0` turns that off) |
 | `NUXT_PUBLIC_MOCK_MODE=false` | Talks to joobqui's `/api/v1` (+ WebSocket `/api/v1/stream`) |
+| `NUXT_PUBLIC_MOCK_ROLE=admin` | Role of the mock user (`viewer`, `operator`, `admin`); `?role=viewer` on the URL overrides it |
 | `NUXT_JOOBQ_UPSTREAM` | Where Nitro proxies `/api/v1` in dev / node-server builds (default `http://localhost:8080`; joobqui itself listens on `PORT`, 4000 unless set) |
 | `NUXT_APP_BASE_URL=/ui/` | Base path when joobqui serves the static build |
+
+## Roles
+
+The session carries a role: `viewer` reads, `operator` also changes queues, dead letters and workflows, `admin` also manages users.
+The signed-in role shows as a badge in the header (`useRole()` gives `role`, `canOperate`, `isAdmin`). Controls that change state are
+disabled for viewers with the title "Needs the operator role", including the matching ⌘K commands; the server still enforces it
+(`403 forbidden_role` becomes the toast "You need the operator role for that").
 
 ## Served by joobqui
 

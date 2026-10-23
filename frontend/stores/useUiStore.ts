@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { ConnectionStatus } from '~/types/events'
-import type { Capabilities } from '~/types/api'
+import type { Capabilities, Role } from '~/types/api'
 
 export const useUiStore = defineStore('ui', () => {
   const sidebarCollapsed = ref(false)
@@ -9,6 +9,8 @@ export const useUiStore = defineStore('ui', () => {
   const connection = ref<ConnectionStatus>('closed')
   const lastEventAt = ref<number | null>(null)
   const capabilities = ref<Capabilities | null>(null)
+  /** The signed-in caller's role; null until the session has been read. */
+  const role = ref<Role | null>(null)
   const mode = ref<'mock' | 'live'>(useRuntimeConfig().public.mockMode ? 'mock' : 'live')
 
   function noteEvent(ts: number) {
@@ -17,5 +19,5 @@ export const useUiStore = defineStore('ui', () => {
 
   const supports = (feature: keyof Capabilities['features']) => capabilities.value?.features[feature] ?? true
 
-  return { sidebarCollapsed, commandOpen, connection, lastEventAt, capabilities, mode, noteEvent, supports }
+  return { sidebarCollapsed, commandOpen, connection, lastEventAt, capabilities, role, mode, noteEvent, supports }
 })

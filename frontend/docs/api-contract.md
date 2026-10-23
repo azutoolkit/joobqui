@@ -7,7 +7,7 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | Method & path | Purpose |
 |---|---|
 | `GET /capabilities` | `api_version`, `versions`, `features{…}`, `sign_up` (`"open"`, `"invite"` or `"closed"`: who may create an account), `limits` |
-| `GET/POST/DELETE /session` | current user / login `{user,password}` / logout |
+| `GET/POST/DELETE /session` | current session `{user, expires_at, role}` / login `{user,password}` (answers the same shape; the console then calls `GET /session` so the role it shows is the one the server enforces) / logout. `role` is `"viewer"` (read only), `"operator"` (also changes queues, dead letters and workflows) or `"admin"` (also manages users, a later feature) |
 | `POST /accounts` `{email,username,password,invite?}` | create an account (`201 {user}`, the email it signs in as; `422` when refused, with the reasons in `message`); it signs in afterwards through `POST /session`. Governed by `JOOBQUI_SIGNUP`: `closed` (the default) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code (`403 invite_required` without a valid one; a code is kept when the sign-up it was used for is refused); `open` lets anyone in |
 | `GET /workflows` `?status&name&search&cursor&limit` | list; `name` is exact, `search` is a case-insensitive substring of id or name |
 | `POST /workflows` `{name,input?,id?}` | start |
@@ -50,7 +50,7 @@ Where sign-up is not closed, every attempt counts against the client, whatever t
 New accounts are active; they sign in afterwards through `POST /session`.
 
 **Errors** are `{error:{code,message,details,request_id}}` and `X-Request-Id` is echoed on every response.
-`401 unauthenticated` · `403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `404 not_found` (including a step that is not in the workflow) · `405 method_not_allowed`
+`401 unauthenticated` · `403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `403 forbidden_role` (a viewer attempted any state-changing call; the console disables those controls and, if one is still refused, toasts "You need the operator role for that") · `404 not_found` (including a step that is not in the workflow) · `405 method_not_allowed`
 (`Allow` lists the methods) · `409 conflict` (a command that no longer applies: the run already finished, the step is
 not failed, the run cannot be re-driven; starting an id that belongs to another workflow) · `426 upgrade_required` (`/stream` without a WebSocket) · `429 rate_limited` (sign-in, sign-up) · `503 unavailable` (too many live connections) · `413 payload_too_large` (bodies are capped; see
 `limits.max_payload_bytes`) · `422 invalid_request` (the message names the field) · `500 internal_error` for anything

@@ -18,7 +18,11 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
     capabilities: () => http<Capabilities>('GET', v1('/capabilities')),
     session: {
       current: () => http<SessionInfo>('GET', v1('/session')),
-      login: (user, password) => post<SessionInfo>('/session', { user, password }),
+      // The role is read from the session itself, so it is the one the server will enforce.
+      login: async (user, password) => {
+        await post('/session', { user, password })
+        return http<SessionInfo>('GET', v1('/session'))
+      },
       logout: () => http<void>('DELETE', v1('/session')),
     },
     accounts: {

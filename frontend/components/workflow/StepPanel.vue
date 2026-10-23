@@ -5,6 +5,7 @@ import { formatDateTime } from '~/utils/format'
 
 const props = defineProps<{ step: StepView; canRetry: boolean; busy?: boolean }>()
 const emit = defineEmits<{ retry: [] }>()
+const { canOperate, operatorTitle } = useRole()
 const retryable = computed(() => props.canRetry && props.step.status === 'failed' && props.step.kind === 'activity')
 </script>
 
@@ -17,7 +18,7 @@ const retryable = computed(() => props.canRetry && props.step.status === 'failed
       </div>
       <div class="flex items-center gap-2">
         <StatusBadge :status="step.compensated ? 'compensated' : step.status" />
-        <Button v-if="retryable" size="sm" variant="outline" :disabled="busy" @click="emit('retry')"><RotateCcw /> Retry step</Button>
+        <Button v-if="retryable" size="sm" variant="outline" :disabled="busy || !canOperate" :title="operatorTitle" @click="emit('retry')"><RotateCcw /> Retry step</Button>
       </div>
     </CardHeader>
     <CardContent class="space-y-3 text-sm">

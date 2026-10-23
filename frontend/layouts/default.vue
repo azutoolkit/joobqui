@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ChevronsLeft, ChevronsRight, FlaskConical, LogOut, Menu, Moon, Search, Sun } from 'lucide-vue-next'
-import { toast } from 'vue-sonner'
 
 const ui = useUiStore()
+const { role } = useRole()
 const colorMode = useColorMode()
 const mobileNav = ref(false)
 const router = useRouter()
@@ -10,7 +10,7 @@ async function signOut() {
   try {
     await useJoobqApi().session.logout()
   } catch (e) {
-    return void toast.error('Could not sign out', { description: e instanceof Error ? e.message : undefined })
+    return void toastFailure('Could not sign out', e)
   }
   await router.replace('/login')
 }
@@ -58,6 +58,7 @@ const toggleTheme = () => (colorMode.preference = colorMode.value === 'dark' ? '
 
         <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <ConnectionPill />
+          <Badge v-if="role" :variant="role === 'viewer' ? 'muted' : role === 'admin' ? 'active' : 'secondary'" data-testid="role-badge" :title="`Signed in as ${role}`">{{ role }}</Badge>
           <Button v-if="ui.mode === 'live'" variant="ghost" size="icon" aria-label="Sign out" title="Sign out" @click="signOut"><LogOut /></Button>
           <Button variant="ghost" size="icon" aria-label="Toggle theme" @click="toggleTheme">
             <ClientOnly><Sun v-if="colorMode.value === 'dark'" /><Moon v-else /><template #fallback><Moon /></template></ClientOnly>
