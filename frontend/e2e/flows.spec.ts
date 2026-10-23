@@ -57,6 +57,8 @@ test('command palette opens with the keyboard and navigates', async ({ page }) =
 
 test('theme choice persists across reloads', async ({ page }) => {
   await page.goto('/settings')
+  // A click before hydration reaches the server-rendered switch, which does nothing.
+  await page.waitForFunction(() => (window as unknown as { useNuxtApp?: () => { isHydrating: boolean } }).useNuxtApp?.().isHydrating === false)
   await page.getByRole('switch', { name: 'Dark theme' }).click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
   await page.reload()

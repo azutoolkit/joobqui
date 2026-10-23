@@ -7,11 +7,14 @@ import { isPublicPath } from '~/utils/publicPaths'
 import { WsTransport } from '~/services/api/wsTransport'
 
 /** Picks the backend once at startup: built-in synthetic data, or the real /api/v1. */
-export default defineNuxtPlugin(async () => {
+export default defineNuxtPlugin(async (nuxtApp) => {
   const router = useRouter()
   const { mockMode, mockFailureRate, mockRole, apiBase } = useRuntimeConfig().public
   const ui = useUiStore()
   const base = String(apiBase ?? '')
+  // The server renders without a role, so the first client render must too: a role set before hydration leaves the markup the
+  // server wrote (disabled buttons, no admin links) as it is. It is set once the layout and page have hydrated (the layout loads asynchronously, so `app:mounted` is too early), which patches the page.
+  const setRole = (role: Role | null) => nuxtApp.hooks.hookOnce('app:suspense:resolve', () => void (ui.role = role))
 
   if (mockMode) {
     // Imported on demand so live builds do not ship the simulator.
@@ -21,7 +24,7 @@ export default defineNuxtPlugin(async () => {
     const without = (params.get('without') ?? '').split(',').filter(Boolean)
     const driver = (await import('~/services/api/mockDriver')).createMockDriver({ failureRate: Number(mockFailureRate), role, without, scheduler: params.get('scheduler') === 'down' ? 'down' : 'alive' })
     setApi(driver)
-    ui.role = (await driver.session.current()).role
+    setRole((await driver.session.current()).role)
     return
   }
   const socketUrl = () => `${new URL(base || '/', location.origin).origin.replace(/^http/, 'ws')}${new URL(base || '/', location.origin).pathname.replace(/\/$/, '')}/api/v1/stream`
@@ -47,7 +50,7 @@ export default defineNuxtPlugin(async () => {
   // A reload keeps the cookie but not the role: read it back (a 401 sends the user to /login, which is fine).
   if (!isPublicPath(router.currentRoute.value.path)) {
     const session = await driver.session.current().catch(() => null)
-    ui.role = session?.role ?? null
+    setRole(session?.role ?? null)
     ui.mfaEnrolling = session?.mfa_enrolling ?? false
   }
 })

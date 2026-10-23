@@ -1,6 +1,6 @@
 import { ApiError } from '~/types/api'
 import type { WorkflowListQuery, WorkflowPage } from '~/services/api/contract'
-import type { AttributeValue, AttributeValues, HistoryEvent, StepView, WorkflowDetail, WorkflowSummary, WorkflowUpdate } from '~/types/workflow'
+import type { AttributeValue, AttributeValues, StartWorkflowRequest, HistoryEvent, StepView, WorkflowDetail, WorkflowSummary, WorkflowUpdate } from '~/types/workflow'
 import {
   DEFAULT_ATTRIBUTE_LIMITS, type AttributeCatalog, type AttributeDef, type AttributeType, type MigrateRequest, type MigrateResult, type ReplayResult, type RunChain,
   type UpdateOutcome, type UpdateRequest, type UpsertAttributes, type UpsertResult, type WorkflowRetention,
@@ -78,6 +78,21 @@ export class MockWorkflowFeatures {
     const def: AttributeDef = { name, type, system: false, masked: /pass|token|secret|key|auth|cookie|credential/.test(name) }
     this.registered.push(def)
     return def
+  }
+
+  /** A run started with `search_attributes`: every name registered, every value of its type. */
+  startWith(request: StartWorkflowRequest, start: () => WorkflowSummary): WorkflowSummary {
+    const given = request.search_attributes ?? {}
+    const checked: AttributeValues = {}
+    for (const [name, value] of Object.entries(given)) {
+      const def = this.registered.find((d) => d.name === name)
+      if (!def) throw new ApiError('invalid', `attribute "${name}" is not registered`, 422)
+      if (def.system) throw new ApiError('invalid', `attribute "${name}" is set by the engine`, 422)
+      checked[name] = this.coerce(def, value)
+    }
+    const started = start()
+    if (Object.keys(checked).length) this.attrs.set(started.id, { ...this.attributesOf(started.id, started), ...checked })
+    return this.decorate(started)
   }
 
   private attributesOf(id: string, summary?: WorkflowSummary): AttributeValues {

@@ -13,7 +13,7 @@ test('list: status summary chips filter, and ?status= is honoured', async ({ pag
   await page.goto('/workflows?status=failed')
   await page.locator('tbody tr a').first().waitFor()
   await expect(page.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'true')
-  const statuses = await page.locator('tbody tr td:first-child').allTextContents()
+  const statuses = await page.locator('tbody tr td:nth-child(2)').allTextContents()
   expect(statuses.length).toBeGreaterThan(0)
   expect(statuses.every((s) => /Failed/.test(s))).toBe(true)
 })
@@ -151,7 +151,7 @@ test('the palette status shortcut re-filters the list that is already open', asy
   await page.getByRole('option', { name: /Show failed workflows/ }).click()
   await expect(page).toHaveURL(/status=failed/)
   await expect(page.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(async () => (await page.locator('tbody tr td:first-child').allTextContents()).every((s) => /Failed/.test(s))).toBe(true)
+  await expect.poll(async () => (await page.locator('tbody tr td:nth-child(2)').allTextContents()).every((s) => /Failed/.test(s))).toBe(true)
 })
 
 test('scrubbing into the past never offers re-drive on a running workflow, and the clock stops', async ({ page }) => {

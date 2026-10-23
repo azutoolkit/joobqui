@@ -205,12 +205,12 @@ const runLink = (id: string) => `/workflows/${encodeURIComponent(id)}`
                 <template v-if="s.buffered !== null"><dt class="text-muted-foreground">buffered</dt><dd class="text-right">1</dd></template>
               </dl>
             </TableCell>
-            <TableCell class="min-w-56 align-top">
+            <TableCell class="min-w-40 align-top">
               <div class="flex flex-wrap justify-end gap-1.5">
-                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id) || s.status === 'completed'" :title="operatorTitle" :aria-label="`Trigger ${s.id} now`" @click="openTrigger(s)"><Zap /> Trigger</Button>
-                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id) || s.status === 'completed'" :title="operatorTitle" :aria-label="`${s.status === 'paused' ? 'Resume' : 'Pause'} ${s.id}`" @click="toggle(s)"><component :is="s.status === 'paused' ? Play : Pause" /> {{ s.status === 'paused' ? 'Resume' : 'Pause' }}</Button>
-                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id)" :title="operatorTitle" :aria-label="`Backfill ${s.id}`" @click="openBackfill(s)"><History /> Backfill</Button>
-                <Button size="sm" variant="outline" :disabled="!isAdmin || store.busy.has(s.id)" :title="adminTitle" :aria-label="`Edit ${s.id}`" @click="openForm(s)"><Pencil /> Edit</Button>
+                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id) || s.status === 'completed'" :title="operatorTitle ?? 'Trigger now'" :aria-label="`Trigger ${s.id} now`" @click="openTrigger(s)"><Zap /> <span class="hidden 2xl:inline">Trigger</span></Button>
+                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id) || s.status === 'completed'" :title="operatorTitle ?? (s.status === 'paused' ? 'Resume' : 'Pause')" :aria-label="`${s.status === 'paused' ? 'Resume' : 'Pause'} ${s.id}`" @click="toggle(s)"><component :is="s.status === 'paused' ? Play : Pause" /> <span class="hidden 2xl:inline">{{ s.status === 'paused' ? 'Resume' : 'Pause' }}</span></Button>
+                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id)" :title="operatorTitle ?? 'Backfill'" :aria-label="`Backfill ${s.id}`" @click="openBackfill(s)"><History /> <span class="hidden 2xl:inline">Backfill</span></Button>
+                <Button size="sm" variant="outline" :disabled="!isAdmin || store.busy.has(s.id)" :title="adminTitle ?? 'Edit'" :aria-label="`Edit ${s.id}`" @click="openForm(s)"><Pencil /> <span class="hidden 2xl:inline">Edit</span></Button>
                 <Button size="sm" variant="ghost" :disabled="!isAdmin || store.busy.has(s.id)" :title="adminTitle" :aria-label="`Delete ${s.id}`" @click="deleting = s"><Trash2 /></Button>
               </div>
             </TableCell>

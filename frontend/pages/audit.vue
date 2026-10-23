@@ -5,7 +5,7 @@ import { formatDateTime } from '~/utils/format'
 
 useHead({ title: 'Audit · JoobQ Console' })
 const { isAdmin } = useRole()
-const api = useJoobqApi()
+const api = () => useJoobqApi()
 
 const form = reactive({ actor: '', action: '', outcome: 'all', from: '', to: '' })
 const events = ref<AuditEvent[]>([])
@@ -26,7 +26,7 @@ async function load(more = false) {
   loading.value = true
   failed.value = null
   try {
-    const page = await api.admin.audit.list({ ...filter(), ...(more && cursor.value ? { cursor: cursor.value } : {}) })
+    const page = await api().admin.audit.list({ ...filter(), ...(more && cursor.value ? { cursor: cursor.value } : {}) })
     events.value = more ? [...events.value, ...page.items] : page.items
     cursor.value = page.next_cursor
   } catch (e) {
@@ -39,8 +39,8 @@ async function load(more = false) {
 onMounted(() => isAdmin.value && load())
 watch(isAdmin, (admin) => admin && !loaded.value && load())
 
-const csvUrl = computed(() => api.admin.audit.exportUrl(filter(), 'csv'))
-const jsonUrl = computed(() => api.admin.audit.exportUrl(filter(), 'json'))
+const csvUrl = computed(() => (import.meta.client ? api().admin.audit.exportUrl(filter(), 'csv') : ''))
+const jsonUrl = computed(() => (import.meta.client ? api().admin.audit.exportUrl(filter(), 'json') : ''))
 const outcomeVariant = (o: AuditOutcome) => (o === 'success' ? 'success' : o === 'denied' ? 'warning' : 'danger')
 </script>
 

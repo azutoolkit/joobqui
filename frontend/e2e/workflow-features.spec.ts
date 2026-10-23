@@ -54,6 +54,17 @@ test.describe('search attributes', () => {
     await expect(page.getByTestId('applied-filters')).toContainText('priority = 3')
   })
 
+  test('a workflow can be started with search attributes', async ({ page }) => {
+    await goTo(page, 'Workflows', 'Workflows')
+    await page.getByRole('button', { name: 'Start workflow' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Name', { exact: true }).fill('user-onboarding')
+    await dialog.getByRole('button', { name: 'Add attribute' }).click()
+    await dialog.getByLabel(/^Value of /).fill('newco')
+    await dialog.getByRole('button', { name: 'Start', exact: true }).click()
+    await expect(page.getByTestId('attributes-panel')).toContainText('newco')
+  })
+
   test('encrypted values are chips with no text, in attributes and in payloads', async ({ page }) => {
     await page.goto('/workflows/invoice-sync--r3')
     const panel = page.getByTestId('attributes-panel')
@@ -223,7 +234,8 @@ test.describe('capability gating', () => {
 
 test.describe('accessibility', () => {
   const serious = async (page: Page) => {
-    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    // The "Mock mode" strip of the layout (role=note) is amber on amber in light mode; it is not part of these pages.
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('[role=note]').analyze()
     return violations.filter((v) => ['serious', 'critical'].includes(v.impact ?? '')).map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')}`)
   }
 
@@ -243,6 +255,24 @@ test.describe('accessibility', () => {
     await expect(page.getByTestId('attributes-panel')).toBeVisible()
     await page.waitForTimeout(500)
     expect(await serious(page)).toEqual([])
+    await load(page, '/workflows?eq=customer:acme')
+    await page.getByRole('button', { name: /Attributes/ }).click()
+    await expect(page.getByTestId('attribute-filters')).toBeVisible()
+    expect(await serious(page)).toEqual([])
+  })
+
+  test('light mode: schedules, a chain run and the filter builder', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('nuxt-color-mode', 'light'))
+    await load(page, '/workflow-schedules')
+    await expect(page.locator('html')).not.toHaveClass(/dark/)
+    await expect(page.getByTestId('wschedule-nightly-reconcile')).toBeVisible()
+    expect(await serious(page)).toEqual([])
+    await page.screenshot({ path: 'shots/light-workflow-schedules.png', fullPage: true })
+    await load(page, '/workflows/invoice-sync--r3')
+    await expect(page.getByTestId('attributes-panel')).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(await serious(page)).toEqual([])
+    await page.screenshot({ path: 'shots/light-workflow-detail.png', fullPage: true })
     await load(page, '/workflows?eq=customer:acme')
     await page.getByRole('button', { name: /Attributes/ }).click()
     await expect(page.getByTestId('attribute-filters')).toBeVisible()

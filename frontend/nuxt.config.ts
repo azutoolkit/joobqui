@@ -36,5 +36,6 @@ export default defineNuxtConfig({
     strict: true,
     tsConfig: { compilerOptions: { noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: false } },
   },
-  nitro: { compressPublicAssets: true },
+  // The export links (`/api/v1/export/...`) are served by joobqui, not prerendered: the crawler must not follow them.
+  nitro: { compressPublicAssets: true, prerender: { ignore: ['/api/'] } },
 })

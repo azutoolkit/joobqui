@@ -87,7 +87,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       list: (query) => read(() => features.list(query)),
       get: (id) => read(() => features.detail(id)),
       history: (id, afterSeq, limit) => read(() => features.history(id, afterSeq, limit) ?? world.history(id, afterSeq, limit)),
-      start: (request) => command(() => world.startWorkflow(request, now())),
+      start: (request) => command(() => features.startWith(request, () => world.startWorkflow(request, now()))),
       signal: (id, name, payload) => command(() => (features.signalSynthetic(id, name, payload) ? undefined : world.signal(id, name, payload, now()))),
       query: (id, name) => read(() => (features.has(id) ? { workflow: features.detail(id).status } : name === 'steps' ? Object.fromEntries(world.getWorkflow(id).steps.map((s) => [s.id, s.status])) : { workflow: world.getWorkflow(id).status })),
       terminate: (id, reason) => command(() => (features.closeSynthetic(id, 'terminate') ? undefined : world.terminate(id, reason, now()))),

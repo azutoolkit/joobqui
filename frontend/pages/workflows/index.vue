@@ -7,6 +7,7 @@ import { toggleSelected } from '~/utils/bulkWorkflows'
 import { MAX_BULK_IDS } from '~/types/workflow'
 import { conditionsToUrl, countConditions, describeCondition, matchedNotice, parseConditions, toAttributeQuery } from '~/utils/searchFilters'
 import type { AttributeCondition } from '~/types/workflowFeatures'
+import { toAttributeValue, validateValue } from '~/utils/attributes'
 
 useHead({ title: 'Workflows · JoobQ Console' })
 
@@ -48,7 +49,7 @@ watch(() => [route.query.eq, route.query.prefix, route.query.range], () => {
 })
 onMounted(async () => {
   if (attributesOn.value) {
-    await attrs.load()
+    await attrs.load(true) // names may have been registered since the last visit
     void attrs.loadRetention()
     store.filters.conditions = parseConditions(route.query as never)
     if (store.filters.conditions.length > 0) showFilters.value = true
@@ -78,6 +79,14 @@ const startOpen = ref(false)
 const startName = ref('')
 const startInput = ref('{}')
 const starting = ref(false)
+const startAttrs = ref<{ name: string; value: string }[]>([])
+const startAttrType = (name: string) => attrs.byName(name)?.type ?? 'keyword'
+const startAttrError = (a: { name: string; value: string }) => validateValue(startAttrType(a.name), a.value, attrs.limits.max_keyword_bytes)
+const addStartAttr = () => {
+  const d = attrs.writable.find((w) => !w.masked && !startAttrs.value.some((a) => a.name === w.name))
+  if (d) startAttrs.value.push({ name: d.name, value: d.type === 'bool' ? 'true' : '' })
+}
+watch(startOpen, (o) => o && (startAttrs.value = []))
 async function startWorkflow() {
   let input: unknown
   try {
@@ -85,9 +94,11 @@ async function startWorkflow() {
   } catch {
     return void toast.error('Input is not valid JSON')
   }
+  if (startAttrs.value.some((a) => startAttrError(a))) return void toast.error('Fix the search attributes first')
   starting.value = true
   try {
-    const w = await store.start({ name: startName.value.trim(), input })
+    const search_attributes = Object.fromEntries(startAttrs.value.map((a) => [a.name, toAttributeValue(startAttrType(a.name), a.value)]))
+    const w = await store.start({ name: startName.value.trim(), input, ...(startAttrs.value.length ? { search_attributes } : {}) })
     startOpen.value = false
     toast.success(`Started ${w.name}`)
     await open(w.id)
@@ -140,7 +151,7 @@ async function startWorkflow() {
 
     <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
 
-    <WorkflowBulkActions :ids="[...selected]" @done="bulkDone" @clear="selected = new Set()" />
+    <BulkActions :ids="[...selected]" @done="bulkDone" @clear="selected = new Set()" />
 
     <Card class="py-0">
       <Table>
@@ -190,6 +201,25 @@ async function startWorkflow() {
       <form class="grid gap-4" @submit.prevent="startWorkflow">
         <div class="grid gap-1.5"><Label for="wf-name">Name</Label><Input id="wf-name" v-model="startName" placeholder="order" required /></div>
         <div class="grid gap-1.5"><Label for="wf-input">Input (JSON)</Label><Textarea id="wf-input" v-model="startInput" class="font-mono text-xs" rows="5" /></div>
+        <fieldset v-if="attributesOn" class="grid gap-2">
+          <legend class="text-sm font-medium">Search attributes (optional)</legend>
+          <div v-for="(a, i) in startAttrs" :key="i" class="grid grid-cols-[9rem_minmax(0,1fr)_auto] items-start gap-2">
+            <Select :model-value="a.name" @update:model-value="(v) => { a.name = String(v); a.value = startAttrType(a.name) === 'bool' ? 'true' : '' }">
+              <SelectTrigger :aria-label="`Attribute ${i + 1}`"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem v-for="d in attrs.writable.filter((w) => w.name === a.name || !startAttrs.some((x) => x.name === w.name))" :key="d.name" :value="d.name">{{ d.name }} ({{ d.type }})</SelectItem></SelectContent>
+            </Select>
+            <div>
+              <Select v-if="startAttrType(a.name) === 'bool'" v-model="a.value">
+                <SelectTrigger :aria-label="`Value of ${a.name}`"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="true">true</SelectItem><SelectItem value="false">false</SelectItem></SelectContent>
+              </Select>
+              <Input v-else v-model="a.value" :aria-label="`Value of ${a.name}`" :aria-invalid="a.value !== '' && !!startAttrError(a)" />
+              <p v-if="a.value !== '' && startAttrError(a)" class="mt-1 text-xs text-danger" role="alert">{{ startAttrError(a) }}</p>
+            </div>
+            <Button type="button" variant="ghost" size="icon-sm" :aria-label="`Remove ${a.name}`" @click="startAttrs.splice(i, 1)"><X /></Button>
+          </div>
+          <div><Button type="button" variant="outline" size="sm" :disabled="startAttrs.length >= attrs.writable.length" @click="addStartAttr"><Plus /> Add attribute</Button></div>
+        </fieldset>
         <DialogFooter><Button type="submit" :disabled="starting || !startName.trim()">Start</Button></DialogFooter>
       </form>
     </DialogContent>

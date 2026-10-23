@@ -155,6 +155,16 @@ describe('mock driver: search attributes', () => {
     expect((await fails(api.workflows.upsertAttributes(closed.id, { set: { priority: 1 } }))).status).toBe(409)
   })
 
+  it('starts a run with attributes, refusing an unregistered name or a wrong type', async () => {
+    const api = install()
+    const started = await api.workflows.start({ name: 'user-onboarding', search_attributes: { customer: 'newco', priority: 4 } })
+    expect(started.attributes).toMatchObject({ customer: 'newco', priority: 4 })
+    expect((await api.workflows.get(started.id)).attributes).toMatchObject({ customer: 'newco' })
+    expect((await api.workflows.list({ eq: ['customer:newco'] })).items.map((w) => w.id)).toEqual([started.id])
+    expect((await fails(api.workflows.start({ name: 'user-onboarding', search_attributes: { ghost: 1 } }))).status).toBe(422)
+    expect((await fails(api.workflows.start({ name: 'user-onboarding', search_attributes: { priority: 'x' as never } }))).status).toBe(422)
+  })
+
   it('follows a continue-as-new to the open run and masks what the API masks', async () => {
     const api = install()
     const result = await api.workflows.upsertAttributes('invoice-sync', { set: { priority: 4 } })

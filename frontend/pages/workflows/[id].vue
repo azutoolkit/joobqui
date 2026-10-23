@@ -15,7 +15,7 @@ const id = computed(() => String(route.params.id)) // vue-router has already dec
 useHead(() => ({ title: `${shortId(id.value, 12)} · Workflows · JoobQ Console` }))
 
 onMounted(() => {
-  if (supports('search_attributes')) void attrStore.load()
+  if (supports('search_attributes')) void attrStore.load(true)
   return store.open(id.value)
 })
 onBeforeUnmount(() => store.close())

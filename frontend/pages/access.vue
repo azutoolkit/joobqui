@@ -7,7 +7,7 @@ import { formatDateTime, formatRelative } from '~/utils/format'
 
 useHead({ title: 'Access · JoobQ Console' })
 const { isAdmin } = useRole()
-const api = useJoobqApi()
+const api = () => useJoobqApi()
 const now = useClock()
 const ROLES: Role[] = ['viewer', 'operator', 'admin']
 
@@ -19,7 +19,7 @@ const failed = ref<string | null>(null)
 async function load() {
   failed.value = null
   try {
-    const [people, keys] = await Promise.all([api.admin.users.list(), api.admin.tokens.list()])
+    const [people, keys] = await Promise.all([api().admin.users.list(), api().admin.tokens.list()])
     members.value = people.items
     tokens.value = keys.items
   } catch (e) {
@@ -44,17 +44,17 @@ async function change(member: Member, work: () => Promise<Member>, done: string)
     await load() // show what the server really has
   }
 }
-const setRole = (m: Member, value: unknown) => change(m, () => api.admin.users.setRole(m.id, value as Role), `now ${value}; their sessions ended`)
+const setRole = (m: Member, value: unknown) => change(m, () => api().admin.users.setRole(m.id, value as Role), `now ${value}; their sessions ended`)
 async function resetMfa(m: Member) {
   try {
-    const done = await api.admin.users.resetMfa(m.id)
+    const done = await api().admin.users.resetMfa(m.id)
     if (done.sessions_ended) toast.success(`${m.email}: two-factor authentication removed; their sessions ended`)
     else toast.warning(`${m.email}: two-factor authentication removed, but their sessions could not be ended`)
   } catch (e) {
     toastFailure(`Could not reset two-factor authentication for ${m.email}`, e)
   }
 }
-const setActive = (m: Member, active: boolean) => change(m, () => api.admin.users.setActive(m.id, active), active ? 'activated' : 'deactivated; their sessions ended')
+const setActive = (m: Member, active: boolean) => change(m, () => api().admin.users.setActive(m.id, active), active ? 'activated' : 'deactivated; their sessions ended')
 
 // Tokens: the secret is shown once, in this dialog, and nowhere else.
 const name = ref('')
@@ -70,7 +70,7 @@ const canCreate = computed(() => nameValid.value && daysValid.value && !creating
 async function create() {
   creating.value = true
   try {
-    const made = await api.admin.tokens.create({ name: name.value.trim(), role: role.value, ...(days.value.trim() ? { expires_in_days: +days.value } : {}) })
+    const made = await api().admin.tokens.create({ name: name.value.trim(), role: role.value, ...(days.value.trim() ? { expires_in_days: +days.value } : {}) })
     tokens.value = [made.token, ...tokens.value]
     secret.value = made.secret
     name.value = ''
@@ -83,7 +83,7 @@ async function create() {
 }
 async function revoke(token: ApiToken) {
   try {
-    replace(tokens, await api.admin.tokens.revoke(token.id))
+    replace(tokens, await api().admin.tokens.revoke(token.id))
     toast.success(`Revoked ${token.name}`)
   } catch (e) {
     toastFailure(`Could not revoke ${token.name}`, e)
