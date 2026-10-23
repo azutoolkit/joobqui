@@ -51,7 +51,7 @@ module JoobQUI::Api
       presented = BearerTokens.hash(header[7..].strip)
       # Compare against every hash so timing does not reveal which one matched.
       matched = @hashes.reduce(nil.as(String?)) do |found, candidate|
-        Crypto::Subtle.constant_time_compare(candidate, presented) ? candidate : found
+        ::Crypto::Subtle.constant_time_compare(candidate, presented) ? candidate : found
       end
       matched.try { |hash| Principal.new("token:#{hash[0, 8]}", cookie: false, role: @roles[hash]? || DEFAULT_ROLE, env: true) }
     end

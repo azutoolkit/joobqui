@@ -22,7 +22,7 @@ module JoobQUI
     property updated_at : Time = Time.utc
 
     def initialize(@email : String, @username : String, password : String, role : Api::Role = Api::Role::Viewer)
-      @password_hash = Crypto::Bcrypt::Password.create(password).to_s
+      @password_hash = ::Crypto::Bcrypt::Password.create(password).to_s
       @role = role.wire
     end
 
@@ -81,7 +81,7 @@ module JoobQUI
     end
 
     def authenticate(password : String) : Bool
-      bcrypt_password = Crypto::Bcrypt::Password.new(password_hash)
+      bcrypt_password = ::Crypto::Bcrypt::Password.new(password_hash)
       bcrypt_password.verify(password)
     end
 

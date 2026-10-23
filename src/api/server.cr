@@ -16,6 +16,7 @@ module JoobQUI::Api
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
     getter metrics : Metrics::Handler
+    @retention : Retention?
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
@@ -24,7 +25,8 @@ module JoobQUI::Api
                    ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
                    sign_up : SignUp = SignUp.from_env, schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config,
                    @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
-                   @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil)
+                   @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil,
+                   governance : Api::Governance? = nil, retention : Retention::Settings? = nil)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -57,6 +59,8 @@ module JoobQUI::Api
       Resources::AuditTrail.new(@audit).routes(router)
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
+      governance.try { |known| Resources::Governance.new(known).routes(router) }
+      @retention = retention.try { |settings| Retention.new(redis, @audit, settings) }
 
       @hub = Stream::Hub.new(connect, redis)
       requests = Metrics::Requests.new
@@ -82,7 +86,13 @@ module JoobQUI::Api
       @hub.start
       spawn(name: "api-sampler") { sample_forever }
       @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep) } }
+      @retention.try(&.start)
       self
+    end
+
+    # Stops the retention fiber, waiting for a pass in progress. (The other fibers run until the process ends.)
+    def stop : Nil
+      @retention.try(&.stop)
     end
 
     # Removes audit events older than the retention at startup and then daily, and says so in the log it keeps.

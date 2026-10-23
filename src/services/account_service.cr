@@ -49,7 +49,7 @@ module JoobQUI
       end
 
       if params[:password]?
-        account.password_hash = Crypto::Bcrypt::Password.create(params[:password]).to_s
+        account.password_hash = ::Crypto::Bcrypt::Password.create(params[:password]).to_s
       end
 
       validate_and_save(account).tap do |saved|
