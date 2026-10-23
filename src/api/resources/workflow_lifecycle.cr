@@ -150,7 +150,8 @@ module JoobQUI::Api::Resources
       {@max_events.to_i64, @max_bytes}
     end
 
-    private def replay_view(result : ReplayResult) : Views::ReplayView
+    private def replay_view(raw : ReplayResult) : Views::ReplayView
+      result = raw.redacted # the engine masks first; ours follows as a second layer
       divergence = result.divergence.try do |d|
         Views::ReplayDivergence.new(d.index, d.seq, d.kind.to_s.underscore, reason_of(d), masked(d.recorded), masked(d.expected))
       end

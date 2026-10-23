@@ -21,6 +21,8 @@ module JoobQUI::Api::Resources
       raise Invalid.new(text)
     rescue ex : JoobQPro::Workflows::HistoryTooLarge
       raise Error.new(422, "history_too_large", text_of(ex))
+    rescue ex : JoobQPro::Workflows::ConflictError
+      raise Error.new(409, "conflict_retry", "The workflow kept changing; try again")
     rescue ex : JoobQPro::Workflows::MigrationConflict
       raise Conflict.new(text_of(ex))
     rescue ex : ArgumentError

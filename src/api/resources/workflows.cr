@@ -137,7 +137,7 @@ module JoobQUI::Api::Resources
     private def end_run(req : Request, & : String, String? -> Bool) : Response
       id = req.params["id"]
       describe(id) # 404 for unknown runs; the engine ends the chain's open run
-      yield(id, req.optional_string("reason")) ? Response.no_content : raise Conflict.new("Workflow has already finished")
+      EngineErrors.translate { yield(id, req.optional_string("reason")) } ? Response.no_content : raise Conflict.new("Workflow has already finished")
     end
 
     private def retry_step(req : Request) : Response
