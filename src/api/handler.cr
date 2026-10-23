@@ -16,7 +16,17 @@ module JoobQUI::Api
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 
-    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil)
+    # What the audit log needs to know about a request once it is over.
+    private class Trace
+      property principal : Principal?
+      property request : Request?
+    end
+
+    # Column widths of the audit log: a long path is cut, not refused.
+    AUDIT_ACTION_MAX = 100
+    AUDIT_TARGET_MAX = 500
+
+    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil, @audit : AuditLog = NoAuditLog.new)
     end
 
     def call(context : HTTP::Server::Context) : Nil
@@ -26,14 +36,17 @@ module JoobQUI::Api
       request_id = context.request.headers["X-Request-Id"]?.presence || UUID.random.to_s
       context.response.headers["X-Request-Id"] = request_id
       context.response.headers["Cache-Control"] = "no-store"
-      serve(context, path[PREFIX.size..], request_id)
+      trace = Trace.new
+      serve(context, path[PREFIX.size..], request_id, trace)
+      audit(context, path[PREFIX.size..], request_id, trace)
     end
 
-    private def serve(context : HTTP::Server::Context, path : String, request_id : String) : Nil
+    private def serve(context : HTTP::Server::Context, path : String, request_id : String, trace : Trace) : Nil
       method = context.request.method
       return stream(context) if path == "/stream" && method == "GET"
 
       principal = @authenticator.authenticate(context)
+      trace.principal = principal
       raise Unauthenticated.new unless principal || public?(method, path) # before routing: a stranger cannot probe which routes exist
 
       action, params, needed = @router.route(method, path)
@@ -42,6 +55,7 @@ module JoobQUI::Api
       guard_csrf(context, principal)
       request = Request.new(context, params)
       principal.try { |p| request.principal = p }
+      trace.request = request
       action.call(request).write_to(context)
     rescue ex : Error
       write_error(context, ex, request_id)
@@ -51,6 +65,29 @@ module JoobQUI::Api
     rescue ex
       Log.error(exception: ex) { "Unhandled error in #{context.request.method} #{context.request.path}" }
       write_error(context, Error.new(500, "internal_error", "Something went wrong."), request_id)
+    end
+
+    # Every state-changing call is recorded: who (the principal, or the name a sign-in tried), what, and how it ended.
+    # Reads are not. Strangers' calls are not either, unless the route names them (sign-in, sign-up), so anyone on
+    # the internet cannot fill the log. Bodies and query strings never reach it. Writing is `AuditLog#record`, which
+    # logs a failure and carries on.
+    private def audit(context : HTTP::Server::Context, path : String, request_id : String, trace : Trace) : Nil
+      method = context.request.method
+      return if SAFE.includes?(method) || path == "/stream"
+
+      note = trace.request.try(&.note)
+      principal = trace.principal
+      return unless principal || note
+
+      status = context.response.status_code
+      outcome = status < 400 ? "success" : (status == 403 ? "denied" : "failure")
+      actor = (note.try(&.actor) || principal.try(&.name) || "anonymous")[0, 255]
+      role = note.try(&.role) || principal.try(&.role)
+      @audit.record(AuditEvent.new(0_i64, Time.utc.to_unix_ms, actor, role.try(&.wire) || "", Request.new(context, {} of String => String).client,
+        (note.try(&.action) || "#{method} #{path}")[0, AUDIT_ACTION_MAX], (note.try(&.target) || path)[0, AUDIT_TARGET_MAX], note.try(&.detail).try(&.[0, 255]),
+        outcome, request_id))
+    rescue ex
+      Log.error(exception: ex) { "AUDIT EVENT LOST: could not describe #{context.request.method} #{context.request.path} (request #{request_id})" }
     end
 
     # `/capabilities/` and `//capabilities` route like `/capabilities`, so they are as public as it is.

@@ -15,4 +15,31 @@ JOOBQ_DB = CQL::Schema.define(
     varchar :role, size: 20, default: "viewer"
     timestamps
   end
+
+  # Append-only: rows are added, and only retention removes them (see `Api::AuditLog`).
+  table :audit_events do
+    primary :id, Int64
+    timestamp :occurred_at, index: true
+    varchar :actor, size: 255, index: true
+    varchar :role, size: 20, default: ""
+    varchar :client, size: 64
+    varchar :action, size: 100, index: true
+    varchar :target, size: 500
+    varchar :detail, size: 255, null: true
+    varchar :outcome, size: 20
+    varchar :request_id, size: 64
+  end
+
+  # API tokens admins create; only the SHA-256 hash of a token is kept.
+  table :tokens do
+    primary :id, Int64
+    varchar :name, size: 100
+    varchar :token_hash, size: 64, unique: true
+    varchar :role, size: 20
+    varchar :created_by, size: 255
+    timestamp :created_at
+    timestamp :expires_at, null: true
+    timestamp :last_used_at, null: true
+    timestamp :revoked_at, null: true
+  end
 end

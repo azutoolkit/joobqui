@@ -10,8 +10,15 @@ module JoobQUI::Api
   struct Response
     getter status : Int32
     getter body : String?
+    getter content_type : String
+    getter headers : Hash(String, String)
 
-    def initialize(@status : Int32, @body : String? = nil)
+    def initialize(@status : Int32, @body : String? = nil, @content_type : String = "application/json", @headers : Hash(String, String) = {} of String => String)
+    end
+
+    # A file the browser should save, e.g. an export.
+    def self.file(body : String, content_type : String, name : String) : Response
+      new(200, body, content_type, {"Content-Disposition" => %(attachment; filename="#{name}")})
     end
 
     def self.ok(data) : Response
@@ -28,9 +35,10 @@ module JoobQUI::Api
 
     def write_to(context : HTTP::Server::Context) : Nil
       context.response.status_code = status
-      body.try do |json|
-        context.response.content_type = "application/json"
-        context.response.print(json)
+      headers.each { |name, value| context.response.headers[name] = value }
+      body.try do |text|
+        context.response.content_type = content_type
+        context.response.print(text)
       end
     end
   end
@@ -40,10 +48,18 @@ module JoobQUI::Api
     getter context : HTTP::Server::Context
     getter params : Hash(String, String)
     property! principal : Principal
+    # What the audit log should say about this request, when more than `METHOD /path` is known; see `audit`.
+    getter note : AuditNote?
 
     @body : JSON::Any?
 
     def initialize(@context : HTTP::Server::Context, @params : Hash(String, String))
+    end
+
+    # Names what this request does for the audit log (`actor` and `role` are for a caller that is no principal yet,
+    # such as someone signing in). Say it early: a request that then fails is recorded too. Give a target, never a secret.
+    def audit(action : String, target : String = "", detail : String? = nil, actor : String? = nil, role : Role? = nil) : AuditNote
+      @note = AuditNote.new(action, target, detail, actor, role)
     end
 
     def query : URI::Params

@@ -14,7 +14,10 @@ module JoobQUI::Api::Resources
     end
 
     private def create(req : Request) : Response
-      raise Forbidden.new("Sign-up is closed. Ask an administrator for an account.", "sign_up_closed") if @policy.closed?
+      raise Forbidden.new("Sign-up is closed. Ask an administrator for an account.", "sign_up_closed") if @policy.closed? # not recorded: nobody can sign up, and strangers could fill the log
+
+      email = req.optional_string("email").try(&.strip.downcase)
+      req.audit("account.sign_up", email.to_s, actor: email || "anonymous")
 
       @throttle.attempt(req.client).try { |seconds| raise TooManyRequests.new(seconds) }
 

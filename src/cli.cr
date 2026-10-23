@@ -64,9 +64,11 @@ module JoobQUI
 
       role ||= AccountRecord.count == 0 ? Api::Role::Admin : Api::Role::Operator
       AccountService.new.create(email, username, password, role)
+      audit("account.create", email.strip.downcase, role.wire)
       stdout.puts "Created the #{role.wire} account #{email.strip.downcase}."
       0
     rescue ex : AccountService::Error
+      audit("account.create", email.to_s.strip.downcase, outcome: "failure")
       stderr.puts "Not created: #{ex.message}"
       1
     end
@@ -85,13 +87,16 @@ module JoobQUI
         return 1
       end
 
+      was = account.role
       AccountService.new.update(account.id.not_nil!, {:role => role.wire})
+      audit("account.role", account.email, "#{was} -> #{role.wire}")
       stdout.puts "#{account.email} is now #{role.wire}; its sessions have ended."
       0
     rescue ex : Redis::Error
       stderr.puts "The role was changed, but Redis could not end the account's sessions (#{ex.message}); run the same command again once Redis is back."
       1
     rescue ex : AccountService::Error
+      audit("account.role", email.to_s.strip.downcase, outcome: "failure")
       stderr.puts "Not changed: #{ex.message}"
       1
     end
@@ -104,9 +109,16 @@ module JoobQUI
       end
 
       role ||= Api::Role::Viewer
-      stdout.puts Api::Invites.new(JoobQ::RedisStore.instance.redis).create(days.days, role)
+      code = Api::Invites.new(JoobQ::RedisStore.instance.redis).create(days.days, role)
+      audit("invite.create", role.wire, "valid #{days} days") # never the code itself
+      stdout.puts code
       stderr.puts "That code works once, for #{days} day#{"s" unless days == 1}, and makes a #{role.wire} account. Sign-up needs JOOBQUI_SIGNUP=invite to ask for it."
       0
+    end
+
+    # Tasks run on the machine, with no sign-in: they are recorded as the actor `cli`.
+    private def self.audit(action : String, target : String, detail : String? = nil, outcome : String = "success") : Nil
+      AuditStore.new.record("cli", "", "local", action, target, detail, outcome)
     end
 
     # Asks twice, without echoing; nil when there is no terminal to ask on or the two answers differ.

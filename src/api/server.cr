@@ -21,7 +21,8 @@ module JoobQUI::Api
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
                    workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil,
                    ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
-                   sign_up : SignUp = SignUp.from_env)
+                   sign_up : SignUp = SignUp.from_env, @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil,
+                   directory : Directory? = nil, @audit_retention : Time::Span? = nil)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -45,8 +46,12 @@ module JoobQUI::Api
       @telemetry.routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
 
+      Resources::AuditTrail.new(@audit).routes(router)
+      tokens.try { |known| Resources::Tokens.new(known).routes(router) }
+      directory.try { |known| Resources::Users.new(known).routes(router) }
+
       @hub = Stream::Hub.new(connect, redis)
-      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams))
+      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams), @audit)
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).
@@ -59,7 +64,15 @@ module JoobQUI::Api
       JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
       @hub.start
       spawn(name: "api-sampler") { sample_forever }
+      @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep) } }
       self
+    end
+
+    # Removes audit events older than the retention at startup and then daily, and says so in the log it keeps.
+    def purge_audit(keep : Time::Span) : Int64
+      removed = @audit.purge(Time.utc - keep)
+      @audit.record("system", "", "local", "audit.purge", "older than #{keep.total_days.to_i} days", "#{removed} removed") if removed > 0
+      removed
     end
 
     # Cumulative jobs processed per queue, as JoobQ's workers count them.
@@ -90,6 +103,17 @@ module JoobQUI::Api
       rescue ex
         Handler::Log.warn(exception: ex) { "Sampling failed" }
         sleep SAMPLE_EVERY
+      end
+    end
+
+    private def purge_audit_forever(keep : Time::Span) : Nil
+      loop do
+        begin
+          purge_audit(keep)
+        rescue ex
+          AuditLog::LOG.error(exception: ex) { "Audit retention purge failed; will try again in a day" }
+        end
+        sleep 1.day
       end
     end
 
