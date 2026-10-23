@@ -13,12 +13,12 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       admin = Role::Admin
-      router.get("/notification-channels", role: admin) { |_| Response.ok(Views::Items(Views::Channel).new(@store.all.map { |d| Views::Channel.from(d) })) }
-      router.post("/notification-channels", role: admin) { |req| create(req) }
-      router.get("/notification-channels/:id", role: admin) { |req| Response.ok(Views::Channel.from(find(req))) }
-      router.put("/notification-channels/:id", role: admin) { |req| update(req) }
-      router.delete("/notification-channels/:id", role: admin) { |req| delete(req) }
-      router.post("/notification-channels/:id/test", role: admin) { |req| test(req) }
+      router.get("/notification-channels", role: admin, summary: "List the notification channels") { |_| Response.ok(Views::Items(Views::Channel).new(@store.all.map { |d| Views::Channel.from(d) })) }
+      router.post("/notification-channels", role: admin, summary: "Create a notification channel") { |req| create(req) }
+      router.get("/notification-channels/:id", role: admin, summary: "Show one notification channel") { |req| Response.ok(Views::Channel.from(find(req))) }
+      router.put("/notification-channels/:id", role: admin, summary: "Change a notification channel") { |req| update(req) }
+      router.delete("/notification-channels/:id", role: admin, summary: "Delete a notification channel") { |req| delete(req) }
+      router.post("/notification-channels/:id/test", role: admin, summary: "Send a test notification through a channel") { |req| test(req) }
     end
 
     private def create(req : Request) : Response
