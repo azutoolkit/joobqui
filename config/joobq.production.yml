@@ -39,7 +39,7 @@ joobq:
   redis:
     host: "localhost"
     port: 6379
-    password: "secret"
+    # No password here: set REDIS_PASS when the server requires one (it overrides this file).
     pool_size: 200
     pool_timeout: 2.0
 
