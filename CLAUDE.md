@@ -254,7 +254,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `CRYSTAL_WORKERS` | | Crystal runtime worker threads; CI runs the specs with 1 and 4 |
 | `JOOBQ_PRO_LICENSE` | | Read by joobq-pro |
 
-Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more.
+Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more. If you set Stripe secrets on Fly, `fly secrets unset` removes them.
 
 ## Common Pitfalls
 

@@ -77,6 +77,9 @@ describe JoobQUI::Api::Resources::Accounts do
       JoobQUI::Api::Request.client_ip_header = "Fly-Client-IP"
       JoobQUI::Api::Request.new(context.call(behind_proxy), {} of String => String).client.should eq("203.0.113.9")
       JoobQUI::Api::Request.new(context.call({} of String => String), {} of String => String).client.should eq("unknown")
+      JoobQUI::Api::Request.new(context.call({"Fly-Client-IP" => "2001:db8::7"}), {} of String => String).client.should eq("2001:db8::7")
+      JoobQUI::Api::Request.new(context.call({"Fly-Client-IP" => "not an address"}), {} of String => String).client.should eq("unknown") # forged keys are ignored
+      JoobQUI::Api::Request.new(context.call({"Fly-Client-IP" => "#{"x" * 300}"}), {} of String => String).client.should eq("unknown")
     ensure
       JoobQUI::Api::Request.client_ip_header = saved
     end

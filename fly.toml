@@ -12,16 +12,13 @@ primary_region = 'ewr'
   CRYSTAL_ENV = 'production'
   CRYSTAL_WORKERS = '1'
   LOG_LEVEL = 'info'
-  LOG_SOURCES = 'joobq.*'
   PORT = '8080'
   REDIS_HOST='fly-joobq-redis.upstash.io'
   REDIS_PORT='6379'
   REDIS_POOL_SIZE='500'
   REDIS_POOL_TIMEOUT='2.0'
-  REDIS_CHECKOUT_TIMEOUT='1.0'
-  REDIS_MAX_RETRIES='3'
-  WORKER_BATCH_SIZE='50'
-  WEBSOCKET_URL='wss://joobq.io/joobq/logs'
+  # Fly's proxy sets this header to the caller's address, so the sign-in and sign-up limits count real clients.
+  JOOBQUI_CLIENT_IP_HEADER = 'Fly-Client-IP'
 
 [processes]
   web = './joobqui'

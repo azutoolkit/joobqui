@@ -82,7 +82,7 @@ joobq:
 The configuration is loaded in `src/config/joobq.cr` when the application starts:
 
 1. All job classes are loaded via `require "../../jobs/*"`, and each is registered with `JoobQ::QueueFactory.register_job_type` (a queue's `job_class` must be one of them)
-2. The YAML file is requested with `JoobQ.initialize_config_with(:file, "config/joobq.production.yml")`, but it is JoobQ's own lookup (described above) that decides whether it is used: set `CRYSTAL_ENV=production`. The path is relative to the working directory, so run the server from the repository root (the Dockerfile does not copy `config/` into the image)
+2. The YAML file is requested with `JoobQ.initialize_config_with(:file, "config/joobq.production.yml")`, but it is JoobQ's own lookup (described above) that decides whether it is used: set `CRYSTAL_ENV=production`. The path is relative to the working directory, so run the server from the repository root (the Dockerfile copies `config/` into the image's working directory)
 3. `JoobQPro::Middleware::Metrics` is added to the middlewares
 
 Started with `--worker`, the process also calls `JoobQ.forge` (starting the schedulers and queue workers) with JoobQ's own REST API server switched off (`rest_api_enabled = false`).

@@ -166,7 +166,7 @@ docker run -p 8080:8080 \
   joobqui
 ```
 
-The Dockerfile's last stage copies only `bin/` and `public/`, so the image has no `config/joobq.production.yml`. The server still starts, with JoobQ's default settings. To use the file, mount it at `/root/config/joobq.production.yml` (the working directory is `/root`) and set `CRYSTAL_ENV=production`, or point `JOOBQ_CONFIG_FILE` at it; JoobQ only picks that file up in a `production` environment.
+The image ships `config/` next to the binary (the working directory is `/root`), but JoobQ only picks up `config/joobq.production.yml` in a `production` environment, and the Dockerfile does not set one: run the container with `-e CRYSTAL_ENV=production` (`fly.toml` already does), or point `JOOBQ_CONFIG_FILE` at another file. Without it the server still starts, with JoobQ's default settings.
 
 A new deployment has no accounts, and sign-up is closed by default, so nobody can sign in until you make one. Run the task inside the container, with the same environment (the binary is `./joobqui` in the image's working directory):
 
@@ -190,7 +190,7 @@ fly deploy --build-secret github_token="$GITHUB_TOKEN"
 
 The first account has to be made from inside a running machine (`./joobqui accounts:create EMAIL USERNAME`, with the app's environment), unless you deploy with `JOOBQUI_SIGNUP` set to `open` or `invite`.
 
-Fly's proxy sits in front of the app, so for the sign-up and sign-in limits to count real clients, set `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`. `fly.toml` does not set it yet.
+Fly's proxy sits in front of the app, so for the sign-up and sign-in limits to count real clients, set `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`. `fly.toml` sets it.
 
 ---
 
@@ -393,7 +393,7 @@ Optional ones:
 | `JOOBQ_PRO_LICENSE` | | Read by joobq-pro (`JoobQPro::License`) |
 | `JOOBQ_ENV` | | Set to `test` to let the specs run (and flush Redis) |
 
-Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more (CI and `script/e2e` still export dummy `STRIPE_*` values, which do nothing).
+Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more. If you set Stripe secrets on Fly, `fly secrets unset` removes them.
 
 ### Performance Tuning
 

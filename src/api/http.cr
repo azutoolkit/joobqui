@@ -56,9 +56,19 @@ module JoobQUI::Api
 
     # Who is calling, for rate limiting. Behind a reverse proxy the socket's peer is the proxy, so the proxy's header
     # (`client_ip_header`) says who it really is.
+    # Only an address is taken from the header, so a caller that reaches the app without the proxy cannot fill the
+    # throttle with arbitrary keys; anything else falls back to the socket's peer.
     def client : String
       forwarded = Request.client_ip_header.try { |name| context.request.headers[name]?.try(&.split(',').first.strip.presence) }
+      forwarded = nil unless forwarded && ip_address?(forwarded)
       forwarded || context.request.remote_address.try(&.as?(Socket::IPAddress)).try(&.address) || "unknown"
+    end
+
+    private def ip_address?(value : String) : Bool
+      Socket::IPAddress.new(value, 0)
+      true
+    rescue Socket::Error
+      false
     end
 
     # A positive integer query parameter, clamped to `1..max`.

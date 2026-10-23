@@ -59,7 +59,6 @@ export REDIS_HOST="${REDIS_HOST:-localhost}" REDIS_PORT="$E2E_REDIS_PORT"
 export JOOBQUI_API_TOKENS="$(printf '%s' "$E2E_TOKEN" | sha256sum | cut -d' ' -f1)"
 export JOOBQUI_UI_DIR="$PWD/frontend/.output/public"
 export JOOBQUI_STREAM_PING_SECONDS=2 # so a signed-out page is noticed in seconds
-export STRIPE_SECRET_KEY=sk_test_dummy STRIPE_WEBHOOK_SECRET=whsec_dummy STRIPE_PUBLISHABLE_KEY=pk_test_dummy
 
 log "Starting joobqui on :$E2E_PORT and a workflow worker"
 ./bin/joobqui >"$logs/joobqui.log" 2>&1 &

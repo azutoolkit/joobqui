@@ -95,7 +95,7 @@ docker run -p 8080:8080 \
   joobqui
 ```
 
-The image's last stage copies only `bin/` and `public/`, so it has no `config/joobq.production.yml`: the server still starts, with JoobQ's default settings. To use the file, mount it at `/root/config/joobq.production.yml` and set `CRYSTAL_ENV=production` (or point `JOOBQ_CONFIG_FILE` at it).
+The image's last stage copies `bin/`, `public/` and `config/` into `/root`. JoobQ only uses `config/joobq.production.yml` when `CRYSTAL_ENV=production`, which the Dockerfile does not set (`fly.toml` does): pass `-e CRYSTAL_ENV=production` to `docker run`, or the server starts with JoobQ's default settings.
 
 ## Deploy
 
