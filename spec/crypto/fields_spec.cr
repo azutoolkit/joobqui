@@ -96,7 +96,9 @@ describe JoobQUI::Crypto::Fields do
 
   it "refuses a job whose sealed property is plain text, unless plain values are allowed while draining old jobs" do
     with_keys(KEY_A) do
-      plain = %({"jid":"1","queue":"email","email":"old@example.com","template":"welcome","note":""})
+      stored = JSON.parse(SealedEmailJob.new("x@y.z").to_json).as_h
+      stored["email"] = JSON::Any.new("old@example.com") # a job written before sealing was adopted
+      plain = stored.to_json
       expect_raises(JoobQUI::Crypto::Fields::Error, /not a sealed value/) { SealedEmailJob.from_json(plain) }
 
       lenient = JoobQUI::Crypto::Fields::Sealed.new("SealedEmailJob", "email", :allow)

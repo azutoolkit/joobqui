@@ -31,7 +31,7 @@ module JoobQUI::Api
 
     # Removes up to ARGV[2] dead letters scored strictly before ARGV[1] (unix ms), oldest first, and keeps the counts
     # exact. Returns how many.
-    PURGE_OLD = JoobQ::DeadLetterQueue::QUEUE_OF + <<-LUA
+    PURGE_OLD = JoobQ::DeadLetterQueue::QUEUE_OF + "\n" + <<-LUA
       local removed = 0
       local members = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', '(' .. ARGV[1], 'LIMIT', 0, tonumber(ARGV[2]))
       for _, member in ipairs(members) do

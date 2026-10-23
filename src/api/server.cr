@@ -72,7 +72,7 @@ module JoobQUI::Api
       Resources::AuditTrail.new(@audit).routes(router)
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
-      governance.try { |known| Resources::Governance.new(known).routes(router) }
+      governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
       @retention = retention.try { |settings| Retention.new(redis, @audit, settings) }
 
       Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
