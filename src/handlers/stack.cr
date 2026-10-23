@@ -10,9 +10,8 @@ module JoobQUI
       Handler::Logger.new,
       Handlers::SecurityHeaders.new,
       Api::StaticUi.new(ENV.fetch("JOOBQUI_UI_DIR", "public/ui")),
-      Handlers::StripeWebhook.new,
       Handlers::SessionManager.new(session),
-      Handlers::Authentication.new(session: session, signin_path: "/sessions/new", whitelist: SESSION_WHITELIST_REGEX),
+      Handlers::Authentication.new(session: session, signin_path: "/ui/login", whitelist: SESSION_WHITELIST_REGEX),
       api.handler,
       JoobQ::APIHandler.new,
     ] of HTTP::Handler

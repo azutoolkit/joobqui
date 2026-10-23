@@ -17,6 +17,7 @@ export interface MockOptions {
 const CAPABILITIES: Capabilities = {
   api_version: 1,
   versions: { joobq: '0.4.2', joobq_pro: '0.2.0', joobqui: 'mock' },
+  sign_up: 'open',
   features: ALL_FEATURES_ON,
   limits: { max_page: 200, max_payload_bytes: 262_144 },
 }
@@ -46,6 +47,9 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       current: () => read(() => ({ user: 'demo', expires_at: null })),
       login: (user) => read(() => ({ user, expires_at: null })),
       logout: () => read(() => undefined),
+    },
+    accounts: {
+      create: () => read(() => undefined),
     },
     workflows: {
       list: (query) => read(() => world.listWorkflows(query)),

@@ -28,6 +28,32 @@ describe JoobQUI::Api::LoginThrottle do
     throttle.retry_after("1.2.3.4|ada").should be_nil
   end
 
+  it "records an attempt while it checks, so only `limit` of a parallel burst get through" do
+    throttle = JoobQUI::Api::LoginThrottle.new(limit: 3, window: 1.minute)
+    answers = Channel(Int32?).new
+
+    20.times { spawn { answers.send(throttle.attempt("busy")) } }
+    allowed = 0
+    20.times { allowed += 1 if answers.receive.nil? }
+
+    allowed.should eq(3)
+    throttle.attempt("busy").not_nil!.should be > 0 # seconds to wait
+    throttle.attempt("someone else").should be_nil
+  end
+
+  it "does not record the attempt it refuses" do
+    now = Time.instant
+    throttle = JoobQUI::Api::LoginThrottle.new(limit: 1, window: 1.minute, clock: -> { now })
+    throttle.attempt("a").should be_nil
+
+    now += 30.seconds
+    throttle.attempt("a").should eq(30)
+    throttle.attempt("a").should eq(30) # the refused tries did not push the wait out
+
+    now += 31.seconds
+    throttle.attempt("a").should be_nil
+  end
+
   it "does not grow without bound" do
     throttle = JoobQUI::Api::LoginThrottle.new(limit: 1)
 

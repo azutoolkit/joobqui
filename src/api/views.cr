@@ -36,6 +36,11 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
+  # The account just created, by the name it signs in as.
+  record Account, user : String do
+    include JSON::Serializable
+  end
+
   record Series, t : Int64, v : Float64 do
     include JSON::Serializable
   end

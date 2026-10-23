@@ -68,6 +68,10 @@ export interface JoobqApi {
     login(user: string, password: string): Promise<SessionInfo>
     logout(): Promise<void>
   }
+  accounts: {
+    /** Creates an account; it signs in afterwards like any other. `invite` is needed where sign-up is by invitation. */
+    create(email: string, username: string, password: string, invite?: string): Promise<void>
+  }
   workflows: WorkflowsApi
   queues: QueuesApi
   dlq: DlqApi

@@ -6,8 +6,9 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 
 | Method & path | Purpose |
 |---|---|
-| `GET /capabilities` | `api_version`, `versions`, `features{…}`, `limits` |
+| `GET /capabilities` | `api_version`, `versions`, `features{…}`, `sign_up` (`"open"`, `"invite"` or `"closed"`: who may create an account), `limits` |
 | `GET/POST/DELETE /session` | current user / login `{user,password}` / logout |
+| `POST /accounts` `{email,username,password,invite?}` | create an account (`201 {user}`, the email it signs in as; `422` when refused, with the reasons in `message`); it signs in afterwards through `POST /session`. Governed by `JOOBQUI_SIGNUP`: `closed` (the default) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code (`403 invite_required` without a valid one; a code is kept when the sign-up it was used for is refused); `open` lets anyone in |
 | `GET /workflows` `?status&name&search&cursor&limit` | list; `name` is exact, `search` is a case-insensitive substring of id or name |
 | `POST /workflows` `{name,input?,id?}` | start |
 | `GET /workflows/:id` · `GET /workflows/:id/history?after_seq` | detail (with steps) · events |
@@ -27,24 +28,31 @@ Types for every payload live in `types/`; the mock driver is the executable refe
 
 **Authentication.** Two ways in: `Authorization: Bearer <token>` (the server keeps only SHA-256 hashes, in
 `JOOBQUI_API_TOKENS`, compared in constant time), or the console's signed-in session cookie. Only
-`GET /capabilities` and `POST /session` are public. A cookie (or a login) must send `X-Requested-With: joobqui` on every
+`GET /capabilities`, `POST /session` and `POST /accounts` are public (unless sign-up is closed, every attempt to create an account counts against
+the client: after ten in ten minutes it gets `429 rate_limited`). A cookie (or a login) must send `X-Requested-With: joobqui` on every
 state-changing request (a cross-site form cannot set it); bearer tokens are exempt. Sign in with `POST /session`
-`{user, password}`; the same accounts as the HTML app. `401` always means "sign in", never a redirect. After five
+`{user, password}`, where `user` is the email of an account (the accounts `POST /accounts` creates). `401` always means "sign in", never a redirect. After five
 failed attempts for one user from one client, further attempts get `429 rate_limited` with `Retry-After` (seconds) until
 the oldest failure is five minutes old. Browser sessions are the app's signed cookies: they stop working an hour
-after sign-in, and signing out (here or in the HTML app) revokes the session on the server, so a cookie someone copied
+after sign-in, and signing out revokes the session on the server, so a cookie someone copied
 stops working too. `POST /session` answers with the name the account signs in as, the same one `GET /session` reports.
 Callers who are not signed in get `401` for every path, existing or not, before any routing happens. Revocations
 live in Redis (`joobqui:revoked:<session id>`, kept until the session would have expired anyway). If Redis cannot be asked,
 a request that carries a session is answered `503` and the session is left as it is (it is not signed out by an outage); a
-sign-out that cannot be recorded is an error, not a success. Revocation is per session: changing a password does not end
-other sessions yet, and a Redis that evicts keys under memory pressure can forget a revocation (use a `noeviction` or
+sign-out that cannot be recorded is an error, not a success. Revocation is per session; changing an account's password (`AccountService#update`) also ends every session that signed in at or before that moment (no API call or console page changes passwords yet). A Redis that evicts keys under memory pressure can forget a revocation (use a `noeviction` or
 `volatile-*` policy for it).
+
+**Accounts.** `POST /accounts` `{email, username, password}` needs no sign-in, but a browser must send the `X-Requested-With`
+header. The email is stored trimmed and lower-cased, and is what the account signs in with and what `201 {user}` reports. A
+password needs 8 or more characters (at most 72 bytes, bcrypt's limit; a longer one is a `422`) with upper and lower case letters, a digit and a special character; a username is 3 to 30 letters,
+digits or underscores. A refusal (a weak password, a taken email, a missing field) is `422 invalid_request` with the reasons in `message`.
+Where sign-up is not closed, every attempt counts against the client, whatever the answer (a refusal says whether an email is taken); the limit is kept in memory, per process, and checked and recorded in one step. A client is the address the connection comes from, so behind a reverse proxy the server must be told which header carries the real one (`JOOBQUI_CLIENT_IP_HEADER`, e.g. `Fly-Client-IP`), or every visitor counts as one client, for sign-in attempts too.
+New accounts are active; they sign in afterwards through `POST /session`.
 
 **Errors** are `{error:{code,message,details,request_id}}` and `X-Request-Id` is echoed on every response.
 `401 unauthenticated` · `403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `404 not_found` (including a step that is not in the workflow) · `405 method_not_allowed`
 (`Allow` lists the methods) · `409 conflict` (a command that no longer applies: the run already finished, the step is
-not failed, the run cannot be re-driven; starting an id that belongs to another workflow) · `426 upgrade_required` (`/stream` without a WebSocket) · `429 rate_limited` (sign-in) · `503 unavailable` (too many live connections) · `413 payload_too_large` (bodies are capped; see
+not failed, the run cannot be re-driven; starting an id that belongs to another workflow) · `426 upgrade_required` (`/stream` without a WebSocket) · `429 rate_limited` (sign-in, sign-up) · `503 unavailable` (too many live connections) · `413 payload_too_large` (bodies are capped; see
 `limits.max_payload_bytes`) · `422 invalid_request` (the message names the field) · `500 internal_error` for anything
 unexpected (logged with the request id; no internals in the response).
 
@@ -73,7 +81,7 @@ two operators racing see each id succeed once and `missing` for the other.
 
 **Live stream** (`GET /stream`, WebSocket, same authentication; a handshake without it is `401`; with a cookie session the
 `Origin` must be the console's own, otherwise `403 origin`; bearer tokens have no such restriction). Authentication is checked
-when the socket opens and again with every server ping (every 25 s): (`JOOBQUI_STREAM_PING_SECONDS` changes it): when the session has expired or was signed out, the
+when the socket opens and again with every server ping (every 25 s; `JOOBQUI_STREAM_PING_SECONDS` changes it): when the session has expired or was signed out, the
 server closes the socket with code `1008`, and the console stops reconnecting and goes to sign-in. A peer silent for
 three ping intervals is dropped. The number of open sockets is capped (`503` beyond it); a socket the server closes is closed for real, and a write that cannot
 complete in 15 s drops the connection. A reconnect the server refuses looks like any failed connection to a browser, so after a few

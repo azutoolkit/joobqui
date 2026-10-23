@@ -1,6 +1,6 @@
 # Database Migration Skill
 
-Create and manage database schema for JoobQUI using CQL.
+Change the PostgreSQL schema of JoobQUI with CQL. PostgreSQL holds one table, `accounts`; jobs, queues, workflows, session revocations and invites are in Redis.
 
 ## Usage
 
@@ -10,7 +10,11 @@ Create and manage database schema for JoobQUI using CQL.
 
 ## Schema Location
 
-Database schema is defined in `src/config/database.cr`.
+The schema is defined in `src/config/database.cr` (`JOOBQ_DB`). The `subscriptions` and `feedback` tables of the old app are no longer in it; databases that already have them keep them, and nothing reads them.
+
+## How Tables Get Created
+
+`src/app.cr` calls `JOOBQ_DB.build` at start (before the server or a command-line task). It runs `CREATE TABLE IF NOT EXISTS` for each table in the schema: it creates what is missing and never alters an existing table. The database itself must already exist (`createdb joobqui_db`).
 
 ## Add New Table
 
@@ -19,9 +23,6 @@ Database schema is defined in `src/config/database.cr`.
 Edit `src/config/database.cr`:
 
 ```crystal
-require "pg"
-require "cql"
-
 JOOBQ_DB = CQL::Schema.define(
   :joobqui_db,
   adapter: CQL::Adapter::Postgres,
@@ -40,7 +41,6 @@ JOOBQ_DB = CQL::Schema.define(
   table :new_resources do
     primary :id, Int64
     varchar :name, size: 255
-    text :description
     boolean :active, default: true
     bigint :account_id
     timestamps
@@ -50,7 +50,7 @@ end
 
 ### 2. Create Model
 
-Create `src/models/new_resource_record.cr`:
+Create `src/models/new_resource_record.cr`. Models are **structs** (see `src/models/account_record.cr` and `.claude/rules/model-repository-patterns.mdc`):
 
 ```crystal
 module JoobQUI
@@ -60,7 +60,6 @@ module JoobQUI
 
     property id : Int64?
     property name : String
-    property description : String?
     property active : Bool = true
     property account_id : Int64?
     property created_at : Time = Time.utc
@@ -68,131 +67,57 @@ module JoobQUI
 
     def initialize(@name : String, @account_id : Int64? = nil)
     end
-
-    def validate : Array(String)
-      errors = [] of String
-      errors << "Name is required" if name.blank?
-      errors
-    end
   end
 end
 ```
 
-### 3. Apply Migration
+`src/models/**` is required by `src/joobqui.cr`.
 
-Tables are created when the application starts via `JOOBQ_DB.build` in `src/app.cr`.
+### 3. Apply
+
+Start the application (or run a command-line task such as `bin/joobqui invites:create`): `JOOBQ_DB.build` creates the new table.
+
+## Column Methods
+
+The schema DSL (`lib/cql/src/table.cr`) has `primary`, `integer`, `bigint`, `float`, `double`, `text`, `varchar`, `boolean`, `timestamp` and `timestamps`, with the options `null:`, `default:`, `unique:`, `index:` (and `size:` on `varchar` and `text`).
+
+```crystal
+varchar :email, size: 255, unique: true   # unique constraint
+varchar :name, size: 100, null: false     # NOT NULL
+boolean :active, default: true            # default value
+bigint :ref_id, index: true               # index
+```
+
+## Changing an Existing Table
+
+`JOOBQ_DB.build` does not migrate. For a new column, a changed type or an index on a table that exists, run SQL against the database yourself, on every environment:
 
 ```bash
-crystal build src/app.cr -o bin/joobqui && ./bin/joobqui
+psql "$DATABASE_URL" -c 'ALTER TABLE accounts ADD COLUMN phone VARCHAR(20)'
 ```
 
-## Column Types Reference
-
-| CQL Type | PostgreSQL | Crystal Type | Example |
-|----------|------------|--------------|---------|
-| `primary` | `BIGSERIAL PRIMARY KEY` | `Int64?` | `primary :id, Int64` |
-| `varchar` | `VARCHAR(n)` | `String` | `varchar :name, size: 255` |
-| `text` | `TEXT` | `String?` | `text :content` |
-| `boolean` | `BOOLEAN` | `Bool` | `boolean :active` |
-| `integer` | `INTEGER` | `Int32` | `integer :count` |
-| `bigint` | `BIGINT` | `Int64` | `bigint :amount` |
-| `float` | `REAL` | `Float32` | `float :rate` |
-| `double` | `DOUBLE PRECISION` | `Float64` | `double :precise` |
-| `timestamps` | Two `TIMESTAMP` columns | `Time` | `timestamps` |
-
-## Column Options
-
-```crystal
-# Unique constraint
-varchar :email, size: 255, unique: true
-
-# NOT NULL constraint
-varchar :name, size: 100, null: false
-
-# Default value
-boolean :active, default: true
-integer :count, default: 0
-
-# Index
-bigint :ref_id, index: true
-```
-
-## Relationships
-
-### Foreign Key Pattern
-
-```crystal
-table :posts do
-  primary :id, Int64
-  varchar :title, size: 255
-  bigint :account_id  # Foreign key to accounts
-  timestamps
-end
-```
-
-In model:
-
-```crystal
-struct PostRecord
-  include CQL::Model(Int64)
-  db_context schema: JOOBQ_DB, table: :posts
-
-  property id : Int64?
-  property title : String
-  property account_id : Int64
-
-  def account : AccountRecord?
-    AccountRecord.find(account_id)
-  end
-end
-```
+Update the schema in `src/config/database.cr` and the model to match, so fresh databases get the same shape. There is no migration tool in this repository.
 
 ## Common Operations
 
-### Create Database
-
 ```bash
-createdb joobqui_db
+createdb joobqui_db          # create the database
+dropdb joobqui_db            # drop it (destructive)
+psql $DATABASE_URL           # connect
 ```
-
-### Drop Database
-
-```bash
-dropdb joobqui_db
-```
-
-### Connect to Database
-
-```bash
-psql $DATABASE_URL
-```
-
-### Check Tables
 
 ```sql
-\dt                    -- List tables
-\d accounts           -- Describe table
-SELECT * FROM accounts LIMIT 5;
-```
-
-## Manual Migrations
-
-For schema changes to existing tables, use raw SQL:
-
-```crystal
-# In a migration script or console
-JOOBQ_DB.execute("ALTER TABLE accounts ADD COLUMN phone VARCHAR(20)")
-JOOBQ_DB.execute("CREATE INDEX idx_accounts_email ON accounts(email)")
+\dt                           -- list tables
+\d accounts                   -- describe table
+SELECT id, email, active FROM accounts LIMIT 5;
 ```
 
 ## Environment Setup
 
-Ensure `DATABASE_URL` is set:
+`DATABASE_URL` must be set to start the application or run the specs (`ENV["DATABASE_URL"]` is read when the schema is defined):
 
 ```bash
-# Development (.env)
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/joobqui_db
-
-# Production
-DATABASE_URL=postgres://user:password@host:5432/joobqui_production
+export DATABASE_URL=postgres://postgres@localhost:5432/joobqui_dev
 ```
+
+`crystal spec` writes to the database `DATABASE_URL` names (`spec/services/account_service_spec.cr` builds the tables there): use a throwaway database.

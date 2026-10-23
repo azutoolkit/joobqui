@@ -39,16 +39,16 @@ describe "the request pipeline" do
 
   it "sends a visitor who is not signed in to the sign-in page, for pages that need an account" do
     reached = false
-    context = through_stack(stack.not_nil!, "/dashboard") { |_| reached = true }
+    context = through_stack(stack.not_nil!, "/private") { |_| reached = true }
 
     reached.should be_false
     context.response.status_code.should eq(302)
-    context.response.headers["Location"].should eq("/sessions/new?redirect_to=/dashboard")
+    context.response.headers["Location"].should eq("/ui/login?redirect_to=/private")
   end
 
   it "lets a signed-in user through to those pages: the session is loaded before it is checked" do
     reached = false
-    context = through_stack(stack.not_nil!, "/dashboard", signed_in_browser) { |_| reached = true }
+    context = through_stack(stack.not_nil!, "/private", signed_in_browser) { |_| reached = true }
 
     reached.should be_true
     context.response.status_code.should_not eq(302)
@@ -56,7 +56,7 @@ describe "the request pipeline" do
 
   it "still lets anyone through to the pages that are public" do
     reached = false
-    through_stack(stack.not_nil!, "/sessions/new") { |_| reached = true }
+    through_stack(stack.not_nil!, "/accounts/new") { |_| reached = true }
 
     reached.should be_true
   end

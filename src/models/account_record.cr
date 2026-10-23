@@ -9,6 +9,7 @@ module JoobQUI
     # Password requirements
     MIN_PASSWORD_LENGTH =   8
     MAX_EMAIL_LENGTH    = 254
+    MAX_PASSWORD_BYTES  =  72 # bcrypt reads no more than this, and Crystal's refuses a longer password
 
     # Properties
     property id : Int64?
@@ -35,6 +36,10 @@ module JoobQUI
 
       if password.size < MIN_PASSWORD_LENGTH
         errors << "Password must be at least #{MIN_PASSWORD_LENGTH} characters"
+      end
+
+      if password.bytesize > MAX_PASSWORD_BYTES
+        errors << "Password must be at most #{MAX_PASSWORD_BYTES} bytes"
       end
 
       unless password =~ /[A-Z]/

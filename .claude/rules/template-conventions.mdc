@@ -1,112 +1,68 @@
 ---
-description: Rules for creating Crinja templates
-globs: ["public/templates/**/*.jinja"]
+description: Conventions for the Nuxt console (the only user interface; the one server-side template left is Azu's error page)
+globs: ["frontend/**/*.vue", "frontend/**/*.ts"]
 alwaysApply: false
 ---
 
-# Crinja Template Conventions
+# Console Conventions
 
-## Template Location
+The Crinja page templates (`*.jinja`), the Page classes and the template filters were removed with the server-rendered app. The only user interface is the Nuxt console in `frontend/`, built into static files and served by joobqui under `/ui/`. The one server-side template left is `public/templates/error.html`, a self-contained page (no assets) that Azu renders for errors when the caller accepts HTML; `src/joobqui.cr` sets `c.templates.path = "public/templates"` for it. Do not add pages there. (The file name of this rule is a leftover.)
 
-Templates are stored in `public/templates/` with paths matching page class names:
+## Layout of `frontend/`
 
-| Page Class | Template Path |
-|------------|---------------|
-| `Dashboard::IndexPage` | `public/templates/joob_qui/dashboard/index_page.jinja` |
-| `Queues::ShowPage` | `public/templates/joob_qui/queues/show_page.jinja` |
-| `Account::NewPage` | `public/templates/joob_qui/account/new_page.jinja` |
+| Path | Holds |
+|------|-------|
+| `pages/` | Routes: `index.vue` (overview), `workflows/`, `queues/`, `dlq/`, `workers/`, `settings.vue`, `login.vue`, `signup.vue` |
+| `components/` | `common/`, `layout/`, `queue/`, `telemetry/`, `worker/`, `workflow/`; `ui/` holds the shadcn-style primitives (reka-ui) |
+| `stores/` | Pinia stores; they use no Nuxt auto-imports, so Vitest tests them directly |
+| `services/api/` | `contract.ts` (what the UI needs from a backend), `mockDriver.ts`, `liveDriver.ts`, `http.ts`, `wsTransport.ts` |
+| `composables/` | `useJoobqApi()` and friends |
+| `types/` | Types for every API payload (mirrored by `Api::Views` on the server) |
+| `utils/`, `mock/` | Pure helpers, and the in-browser simulator used in mock mode |
+| `tests/`, `e2e/` | Vitest unit tests; Playwright tests (`live-stack.spec.ts` runs against the real stack through `script/e2e`) |
+| `docs/` | `api-contract.md`, `e2e.md`, screenshots |
 
-## Base Template Structure
+## Adding or Changing an API Call
 
-```jinja
-{% extends "layout.jinja" %}
+The console is contract first. A new call touches, in this order:
 
-{% block title %}Page Title{% endblock %}
+1. `services/api/contract.ts` (the `JoobqApi` interface) and `types/`
+2. `services/api/mockDriver.ts` and `services/api/liveDriver.ts` (both must implement it)
+3. `docs/api-contract.md`
+4. The server: a resource in `src/api/resources/` (see the endpoint rule)
 
-{% block head %}
-<!-- Optional: Additional CSS -->
-{% endblock %}
+A server feature the UI should be able to detect goes in `Api::FEATURES` (`src/api/server.cr`) and is read through `GET /capabilities` (`useCapabilities`); a page shows an explanation for an unsupported feature, never a broken page. `sign_up` in the same document tells the login page whether to show its sign-up link.
 
-{% block body %}
-<div class="container-xxl flex-grow-1 container-p-y">
-  <h4 class="py-3 mb-4">{{ page_title }}</h4>
-  <!-- Content -->
-</div>
-{% endblock %}
+## Pages
 
-{% block pagejs %}
-<!-- Optional: Page-specific JavaScript -->
-{% endblock %}
+```vue
+<script setup lang="ts">
+definePageMeta({ layout: false })            // login and signup only; other pages use layouts/default.vue
+useHead({ title: 'Create account · JoobQ Console' })
+// ... useJoobqApi().accounts.create(...)
+</script>
+
+<template>
+  <!-- Tailwind classes and the components in components/ -->
+</template>
 ```
 
-## Variable Access
+- Titles read `<Page> · JoobQ Console`
+- Errors from the API arrive as `ApiError`; show `e.message`. A 401 sends the user to `/login` (`plugins/api.client.ts`)
+- Toasts use `vue-sonner`
 
-```jinja
-<!-- Simple variables -->
-<h1>{{ title }}</h1>
+## Modes and Base Path
 
-<!-- Nested data -->
-<p>{{ stats.completed }}</p>
+- `NUXT_PUBLIC_MOCK_MODE=true` (the default, `pnpm dev`): synthetic backend, no server needed
+- `NUXT_PUBLIC_MOCK_MODE=false`: talks to `/api/v1`
+- `NUXT_APP_BASE_URL=/ui/`: the base path when joobqui serves the build. Build with `NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate`; the output is `frontend/.output/public`
 
-<!-- Loops -->
-{% for job in jobs %}
-<tr><td>{{ job.jid }}</td></tr>
-{% endfor %}
+## Checks
 
-<!-- Conditionals -->
-{% if account_found %}
-  <p>Welcome, {{ username }}</p>
-{% else %}
-  <p>{{ error }}</p>
-{% endif %}
+```bash
+pnpm typecheck    # vue-tsc
+pnpm test         # Vitest
+pnpm test:e2e     # Playwright against the built app in mock mode
 ```
 
-## Custom Crinja Filters
-
-```jinja
-{{ timestamp | unix_to_iso8601 }}     <!-- Unix ms to date -->
-{{ 0 | account_gravatar }}            <!-- Gravatar URL -->
-{{ 0 | account_username }}            <!-- Current username -->
-{{ 0 | account_email }}               <!-- Current email -->
-```
-
-## Common Patterns
-
-### Card Component
-```jinja
-<div class="card h-100">
-  <div class="card-body">
-    <h5>{{ value }}</h5>
-    <p>{{ label }}</p>
-  </div>
-</div>
-```
-
-### Data Table
-```jinja
-<table class="datatables-basic table table-bordered">
-  <thead><tr><th>ID</th><th>Status</th></tr></thead>
-  <tbody>
-    {% for item in items %}
-    <tr><td>{{ item.id }}</td><td>{{ item.status }}</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-```
-
-### Pagination
-```jinja
-{% if pagination.total_pages > 1 %}
-<nav>
-  <ul class="pagination">
-    {% if pagination.has_previous_page %}
-    <li><a href="?page={{ pagination.previous_page }}">Previous</a></li>
-    {% endif %}
-    <li class="active">{{ pagination.current_page }} / {{ pagination.total_pages }}</li>
-    {% if pagination.has_next_page %}
-    <li><a href="?page={{ pagination.next_page }}">Next</a></li>
-    {% endif %}
-  </ul>
-</nav>
-{% endif %}
-```
+`frontend/README.md` has the rest.

@@ -1,6 +1,9 @@
 /docs/
 /lib/
 /bin/
+/joobqui
+/joobqui-demo-worker
+/dump.rdb
 /.shards/
 /logs/
 *.dwarf

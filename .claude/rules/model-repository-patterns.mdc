@@ -1,48 +1,21 @@
 ---
-description: Rules for creating CQL models and repositories
-globs: ["src/models/**/*.cr", "src/repositories/**/*.cr"]
+description: Rules for CQL models and the database schema
+globs: ["src/models/**/*.cr", "src/config/database.cr"]
 alwaysApply: false
 ---
 
-# Model and Repository Patterns
+# Model Patterns
+
+PostgreSQL holds one table, `accounts`. Everything else (jobs, queues, workflows, sessions' revocations, invites) lives in Redis. There is no repository layer: code calls the model's CQL class methods directly (`AccountRecord.find_by(email: email)`, `find_by!`, `find!`) and `save`.
 
 ## CQL Model Pattern
 
-Models in JoobQUI use CQL ORM and **must be structs**:
+Models in JoobQUI use CQL ORM and **must be structs**. `AccountRecord` (`src/models/account_record.cr`) is the only one (abridged here):
 
 ```crystal
 require "cql"
-require "crypto/bcrypt/password"  # If needed for passwords
+require "crypto/bcrypt/password"
 
-module JoobQUI
-  struct ResourceRecord
-    include CQL::Model(Int64)
-    db_context schema: JOOBQ_DB, table: :resources
-
-    # Properties (map to database columns)
-    property id : Int64?
-    property name : String
-    property active : Bool = true
-    property created_at : Time = Time.utc
-    property updated_at : Time = Time.utc
-
-    def initialize(@name : String)
-    end
-
-    # Manual validation pattern
-    def validate : Array(String)
-      errors = [] of String
-      errors << "Name is required" if name.blank?
-      errors << "Name too short" if name.size < 3
-      errors
-    end
-  end
-end
-```
-
-## Model with Password Authentication
-
-```crystal
 module JoobQUI
   struct AccountRecord
     include CQL::Model(Int64)
@@ -52,39 +25,31 @@ module JoobQUI
     property email : String
     property password_hash : String
     property username : String
-    property active : Bool = false
+    property active : Bool = true
     property created_at : Time = Time.utc
     property updated_at : Time = Time.utc
 
-    def initialize(@email : String, password : String, @username : String)
+    def initialize(@email : String, @username : String, password : String)
       @password_hash = Crypto::Bcrypt::Password.create(password).to_s
     end
 
     def authenticate(password : String) : Bool
       Crypto::Bcrypt::Password.new(password_hash).verify(password)
-    rescue
-      false
-    end
-
-    def validate : Array(String)
-      errors = [] of String
-      errors << "Email is required" if email.blank?
-      errors << "Username is required" if username.blank?
-      errors << "Invalid email format" unless email.includes?("@")
-      errors
     end
   end
 end
 ```
 
+- The initializer takes the plain password and stores only the bcrypt hash
+- `active` defaults to `true` on the struct (the column default in the schema is `false`), so a new account can sign in
+- `AccountRecord.validate_password(password)` and `#validate` return arrays of messages (an empty array is valid). `AccountService#create` joins them into an `AccountService::Error`
+- Saving does not hand back the id: reload with `find_by!` when you need it
+
 ## Database Schema Definition
 
-Define schemas in `src/config/database.cr`:
+The schema is in `src/config/database.cr` (`JOOBQ_DB`). `src/app.cr` calls `JOOBQ_DB.build` at start, which runs `CREATE TABLE IF NOT EXISTS` for each table: it creates what is missing and never alters a table that exists.
 
 ```crystal
-require "pg"
-require "cql"
-
 JOOBQ_DB = CQL::Schema.define(
   :joobqui_db,
   adapter: CQL::Adapter::Postgres,
@@ -98,195 +63,26 @@ JOOBQ_DB = CQL::Schema.define(
     boolean :active, default: false
     timestamps
   end
-
-  table :resources do
-    primary :id, Int64
-    varchar :name, size: 255
-    text :description
-    boolean :active, default: true
-    bigint :account_id
-    timestamps
-  end
 end
 ```
 
-## Column Types Reference
+The `subscriptions` and `feedback` tables of the old app are no longer defined here. Databases that already have them keep them; nothing reads them.
 
-| CQL Type | PostgreSQL Type | Example |
-|----------|-----------------|---------|
-| `primary :id, Int64` | `BIGSERIAL PRIMARY KEY` | Auto-increment ID |
-| `varchar :name, size: 255` | `VARCHAR(255)` | Short strings |
-| `text :content` | `TEXT` | Long text |
-| `boolean :active` | `BOOLEAN` | True/false |
-| `integer :count` | `INTEGER` | 32-bit integer |
-| `bigint :amount` | `BIGINT` | 64-bit integer |
-| `float :rate` | `REAL` | Floating point |
-| `double :precise` | `DOUBLE PRECISION` | Double precision |
-| `timestamps` | Two TIMESTAMP columns | created_at, updated_at |
+## Column Methods
 
-## Column Options
+The schema DSL (`lib/cql/src/table.cr`) offers `primary`, `integer`, `bigint`, `float`, `double`, `text`, `varchar`, `boolean`, `timestamp` and `timestamps`. Options on the column methods: `null:`, `default:`, `unique:`, `index:` (and `size:` on `varchar` and `text`).
 
 ```crystal
-varchar :email, size: 255, unique: true    # Unique constraint
-varchar :name, size: 100, null: false      # NOT NULL
-boolean :active, default: true             # Default value
-bigint :ref_id, index: true                # Add index
+varchar :email, size: 255, unique: true
+varchar :name, size: 100, null: false
+boolean :active, default: true
+bigint :ref_id, index: true
 ```
 
-## Repository Pattern
+## Changing an Existing Table
 
-For complex data access, use the Repository pattern:
+`JOOBQ_DB.build` does not migrate. For a change to a table that exists, run SQL against the database yourself (for example `ALTER TABLE accounts ADD COLUMN ...` through `psql`); there is no migration tool in this repository.
 
-```crystal
-module JoobQUI
-  class ResourceRepository
-    def initialize(@db = JOOBQ_DB)
-    end
+## Specs
 
-    def find_by_id(id : Int64) : ResourceRecord?
-      ResourceRecord.find(id)
-    end
-
-    def find_by_name(name : String) : ResourceRecord?
-      ResourceRecord.find_by(name: name)
-    end
-
-    def find_all(page : Int32 = 1, per_page : Int32 = 25) : Array(ResourceRecord)
-      offset = (page - 1) * per_page
-      ResourceRecord.all.limit(per_page).offset(offset).to_a
-    end
-
-    def count : Int64
-      ResourceRecord.count
-    end
-
-    def create(record : ResourceRecord) : ResourceRecord
-      record.save
-      record.reload!
-      record
-    end
-
-    def update(record : ResourceRecord) : ResourceRecord
-      record.updated_at = Time.utc
-      record.save
-      record
-    end
-
-    def delete(id : Int64) : Bool
-      record = find_by_id(id)
-      return false unless record
-      record.delete
-      true
-    end
-  end
-end
-```
-
-## Strategy Pattern for State Handlers
-
-For polymorphic data access (like job states):
-
-```crystal
-module JoobQUI
-  abstract class JobStateHandler
-    def initialize(@redis_store : JoobQ::RedisStore)
-    end
-
-    abstract def find_job(jid : String) : String?
-    abstract def remove_job(jid : String) : Bool
-    abstract def state_name : String
-    abstract def count : Int32
-  end
-
-  class ProcessingStateHandler < JobStateHandler
-    def find_job(jid : String) : String?
-      # Search in processing lists
-    end
-
-    def remove_job(jid : String) : Bool
-      # Remove from processing
-    end
-
-    def state_name : String
-      "processing"
-    end
-
-    def count : Int32
-      # Count processing jobs
-    end
-  end
-
-  class DelayedStateHandler < JobStateHandler
-    def find_job(jid : String) : String?
-      # Search in delayed sorted set
-    end
-
-    def remove_job(jid : String) : Bool
-      # Remove from delayed
-    end
-
-    def state_name : String
-      "delayed"
-    end
-
-    def count : Int32
-      # Count delayed jobs
-    end
-  end
-end
-```
-
-## Session Data Model
-
-For session data (stored in cookies, not database):
-
-```crystal
-module JoobQUI
-  struct UserSession
-    include Session::SessionData
-
-    property username : String? = ""
-    property user_id : Int64? = nil
-    property email : String = ""
-
-    def authenticated? : Bool
-      !user_id.nil?
-    end
-
-    def gravatar_url(size : Int32 = 64) : String
-      hash = Digest::MD5.hexdigest(email.downcase.strip)
-      "https://www.gravatar.com/avatar/#{hash}?s=#{size}&d=mp"
-    end
-  end
-end
-```
-
-## Model Query Examples
-
-```crystal
-# Find by ID
-account = AccountRecord.find(1)
-account = AccountRecord.find!(1)  # Raises if not found
-
-# Find by attribute
-account = AccountRecord.find_by(email: "user@example.com")
-account = AccountRecord.find_by!(email: "user@example.com")
-
-# All records
-accounts = AccountRecord.all.to_a
-
-# With conditions (CQL query builder)
-active_accounts = AccountRecord.where(active: true).to_a
-
-# Count
-total = AccountRecord.count
-
-# Save
-account.save
-
-# Reload from database
-account.reload!
-
-# Delete
-account.delete
-```
+`spec/services/account_service_spec.cr` calls `JOOBQ_DB.build` in `before_each`, because the specs run against a throwaway database named by `DATABASE_URL`. Never point `DATABASE_URL` at a database you care about when running `crystal spec`.

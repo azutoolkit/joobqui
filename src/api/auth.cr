@@ -68,6 +68,11 @@ module JoobQUI::Api
     # The name the account signs in as (what `GET /session` reports), or nil when refused.
     abstract def sign_in(user : String, password : String) : String?
     abstract def sign_out(context : HTTP::Server::Context) : Nil
+
+    # Creates an account that can then sign in. Only the app's own account system offers it.
+    def sign_up(email : String, username : String, password : String) : Nil
+      raise Forbidden.new("Creating accounts is not available here.", "sign_up_disabled")
+    end
   end
 
   # No password login: only bearer tokens (or an existing session) work.

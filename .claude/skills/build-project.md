@@ -1,11 +1,11 @@
 # Build Project Skill
 
-Build JoobQUI for development or production.
+Build JoobQUI (the server and the console) for development or production.
 
 ## Usage
 
 ```
-/build-project [dev|release|docker]
+/build-project [dev|release|console|docker]
 ```
 
 ## Commands
@@ -13,25 +13,34 @@ Build JoobQUI for development or production.
 ### Development Build
 
 ```bash
-crystal build src/app.cr -o bin/joobqui
+shards build joobqui                    # bin/joobqui
+# the same as: crystal build src/app.cr -o bin/joobqui
+shards build                            # both targets: bin/joobqui and bin/joobqui-demo-worker
 ```
 
 ### Production Build
 
 ```bash
-crystal build src/app.cr --release -o bin/joobqui
+shards build joobqui --release
+# the Docker build also passes --static: shards build joobqui --release --static
 ```
 
-### Static Production Build
+### Console Build
+
+The server serves the built console under `/ui/` from `JOOBQUI_UI_DIR` (default `public/ui`):
 
 ```bash
-crystal build src/app.cr --release --static -o bin/joobqui
+(cd frontend && pnpm install && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
+# output: frontend/.output/public  ->  JOOBQUI_UI_DIR=frontend/.output/public
 ```
 
 ### Docker Build
 
+The image builds the console and the server (not the demo worker). `azutoolkit/joobq-pro` is private, so pass a token that can read it as a BuildKit secret:
+
 ```bash
-docker build -t joobqui .
+export GITHUB_TOKEN=...
+docker build --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
 ```
 
 ## Pre-Build Steps
@@ -39,7 +48,7 @@ docker build -t joobqui .
 ### Install Dependencies
 
 ```bash
-shards install
+shards install          # needs read access to azutoolkit/joobq-pro
 ```
 
 ### Update Dependencies
@@ -56,23 +65,29 @@ crystal tool format
 
 ## Run After Build
 
+`DATABASE_URL` and `SESSION_SECRET` are required; run from the repository root (JoobQ's settings are read from `config/joobq.production.yml` relative to the working directory).
+
 ### Development
 
 ```bash
-./bin/joobqui
-# Application runs on http://localhost:8080
+DATABASE_URL=postgres://localhost:5432/joobqui_dev SESSION_SECRET=$(openssl rand -hex 32) \
+  HOST=127.0.0.1 PORT=8080 JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui
+# the server listens on PORT (4000 when unset): http://localhost:8080/ redirects to /ui/
 ```
 
-### With Environment Variables
+### First Account
+
+Sign-up through the API is closed by default (`JOOBQUI_SIGNUP`), so make the first account from the command line, with the same environment:
 
 ```bash
-DATABASE_URL="postgres://..." REDIS_HOST="localhost" ./bin/joobqui
+./bin/joobqui accounts:create you@example.com yourname     # asks for the password, or reads JOOBQUI_ACCOUNT_PASSWORD
 ```
 
 ### Docker Run
 
 ```bash
 docker run -p 8080:8080 \
+  -e PORT=8080 \
   -e DATABASE_URL="postgres://user:pass@db:5432/joobqui" \
   -e SESSION_SECRET="your-secret-key" \
   -e REDIS_HOST="redis" \
@@ -80,12 +95,14 @@ docker run -p 8080:8080 \
   joobqui
 ```
 
+The image's last stage copies only `bin/` and `public/`, so it has no `config/joobq.production.yml`: the server still starts, with JoobQ's default settings. To use the file, mount it at `/root/config/joobq.production.yml` and set `CRYSTAL_ENV=production` (or point `JOOBQ_CONFIG_FILE` at it).
+
 ## Deploy
 
 ### Fly.io
 
 ```bash
-fly deploy
+fly deploy --build-secret github_token="$GITHUB_TOKEN"
 ```
 
 ### View Logs
@@ -114,9 +131,9 @@ Error: undefined method 'xxx' for YYY
 ```
 
 **Check:**
-1. Correct require statements in `src/joobqui.cr`
+1. Correct require statements in `src/joobqui.cr` and `src/api.cr`
 2. Models use `struct` not `class`
-3. Response types match endpoint declarations
+3. A new API resource is created in `Api::Server#initialize` (`src/api/server.cr`)
 
 ### Linking Errors (macOS)
 
@@ -152,6 +169,12 @@ Error: Error connecting to Redis
 2. `REDIS_HOST` and `REDIS_PORT` are correct
 3. `REDIS_PASS` if authentication required
 
+### The Console Shows a Blank Page or 404 Under /ui/
+
+**Check:**
+1. The console was generated with `NUXT_APP_BASE_URL=/ui/` (otherwise its asset paths are wrong)
+2. `JOOBQUI_UI_DIR` points at the generated `.output/public` directory
+
 ## Build Optimization
 
 ### Debug Symbols
@@ -159,15 +182,4 @@ Error: Error connecting to Redis
 ```bash
 # Include debug symbols
 crystal build src/app.cr -o bin/joobqui --debug
-
-# Generate DWARF file separately
-crystal build src/app.cr -o bin/joobqui --emit dwarf
-```
-
-### Cross Compilation
-
-```bash
-# Build for Linux on macOS (requires Docker)
-docker run --rm -v $(pwd):/app -w /app crystallang/crystal:latest \
-  crystal build src/app.cr --release --static -o bin/joobqui-linux
 ```

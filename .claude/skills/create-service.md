@@ -12,159 +12,76 @@ Create a new service class following JoobQUI patterns.
 
 ### 1. Determine Service Type
 
-- **With BaseService**: For services needing Redis, pagination, or standardized error handling
-- **Standalone**: For simpler services with custom error classes
+- **Standalone** (the pattern of `AccountService`): a plain class with its own `Error`, raising on refusal
+- **With BaseService**: only for a service that reports `Hash(String, String | Bool)` results (`EmailService`)
 
 ### 2. Create Service File
 
-#### With BaseService
+#### Standalone Service
 
 Create `src/services/{name}_service.cr`:
-
-```crystal
-module JoobQUI
-  class {Name}Service < BaseService
-    def operation_name(param : Type) : Hash(String, String | Bool)
-      execute_operation("operation_name") do
-        # Validate
-        if error = validate_something(param)
-          return error
-        end
-
-        # Execute business logic
-        result = perform_operation(param)
-
-        success_response("Operation completed: #{result}")
-      end
-    end
-
-    private def validate_something(param : Type) : Hash(String, String | Bool)?
-      # Return nil if valid, failure_response if invalid
-      nil
-    end
-
-    private def perform_operation(param : Type)
-      # Business logic implementation
-    end
-  end
-end
-```
-
-#### Standalone Service
 
 ```crystal
 module JoobQUI
   class {Name}Service
     class Error < Exception; end
 
-    def initialize
-    end
-
     def operation(param : Type) : ResultType
+      raise Error.new("Reason the caller can show") if refused?(param)
+
       # Business logic
-    rescue ex
-      raise Error.new("Operation failed: #{ex.message}")
     end
   end
 end
 ```
 
-### 3. Use in Endpoints
-
-```crystal
-class Resource::Action
-  include Endpoint(Request, Response)
-  get "/path"
-
-  @service : {Name}Service
-
-  def initialize
-    @service = {Name}Service.new
-  end
-
-  def call : Response
-    result = @service.operation(param)
-    # Handle result
-  end
-end
-```
-
-## BaseService Methods Reference
-
-### Response Helpers
-
-```crystal
-success_response("Message")      # {"success" => true, "message" => "..."}
-failure_response("Error")        # {"success" => false, "error" => "..."}
-```
-
-### Redis Operations
-
-```crystal
-redis_store                              # Get JoobQ::RedisStore
-with_redis_connection("op") { |conn| }   # Execute with pooled connection
-```
-
-### JSON Helpers
-
-```crystal
-safe_json_parse(json_string)     # Returns JSON::Any? (nil on error)
-extract_jid(job_data)            # Extract JID from job JSON
-extract_queue_name(job_data)     # Extract queue from job JSON
-```
-
-### Queue Operations
-
-```crystal
-find_queue(name)                 # Find JoobQ queue
-validate_queue(name)             # Returns failure_response if not found
-```
-
-### Pagination
-
-```crystal
-build_pagination_response(page, size, total)
-calculate_pagination_bounds(page, size, total)
-normalize_pagination_params(page, size)
-```
-
-## Example: Complete Service
+#### With BaseService
 
 ```crystal
 module JoobQUI
-  class ReportService < BaseService
-    def generate(name : String, params : Hash) : Hash(String, String | Bool)
-      execute_operation("generate_report") do
-        # Validate inputs
-        return failure_response("Name required") if name.blank?
+  class {Name}Service < BaseService
+    def operation_name(param : Type) : Hash(String, String | Bool)
+      execute_operation("operation_name") do
+        return failure_response("Reason") if param.blank?
 
-        # Generate report
-        report_id = create_report(name, params)
-
-        success_response("Report #{report_id} generated")
+        success_response("Operation completed")
       end
-    end
-
-    def get_report(id : String) : Hash(String, JSON::Any)?
-      execute_operation("get_report") do
-        data = fetch_report_data(id)
-        return failure_response("Not found") unless data
-
-        {
-          "success" => JSON::Any.new(true),
-          "report"  => JSON::Any.new(data),
-        }
-      end
-    end
-
-    private def create_report(name, params)
-      # Implementation
-      "report_123"
-    end
-
-    private def fetch_report_data(id)
-      # Implementation
     end
   end
+end
+```
+
+`BaseService` offers exactly these protected helpers: `success_response`, `failure_response`, `handle_service_error` and `execute_operation`.
+
+### 3. Use It From the API
+
+Services are called from `AccountCredentials` (`src/config/api.cr`), which implements `Api::Credentials` for the API resources, and from the command-line tasks (`src/cli.cr`). Turn the service's error into an API error where you call it:
+
+```crystal
+def sign_up(email : String, username : String, password : String) : Nil
+  AccountService.new.create(email, username, password)
+rescue ex : AccountService::Error
+  raise Api::Invalid.new(ex.message.to_s)
+end
+```
+
+`src/services/**` is required by `src/joobqui.cr`, so a new file is picked up without a `require`.
+
+### 4. Redis
+
+Use JoobQ's store: `JoobQ::RedisStore.instance.redis` (a pooled client), as `JoobQUI::SessionRevocations` does. Prefix keys with `joobqui:`.
+
+### 5. Spec
+
+Put it in `spec/services/{name}_service_spec.cr`, following `spec/services/account_service_spec.cr`: `pending!("Redis not reachable") unless ApiSpec.redis_up?`, `ApiSpec.reset`, and `JOOBQ_DB.build` if it touches the database. These specs flush Redis and write to the database named by `DATABASE_URL`: use throwaway ones, with `JOOBQ_ENV=test`.
+
+## Example: Real Service Call
+
+```crystal
+service = JoobQUI::AccountService.new
+begin
+  account = service.create("ada@example.com", "ada", "Passw0rd!ada1")
+rescue ex : JoobQUI::AccountService::Error
+  puts "Not created: #{ex.message}"
 end
 ```

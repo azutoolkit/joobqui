@@ -12,7 +12,7 @@ module JoobQUI::Api
 
     PREFIX      = "/api/v1"
     SAFE        = %w[GET HEAD OPTIONS]
-    PUBLIC      = ["GET /capabilities", "POST /session"]
+    PUBLIC      = ["GET /capabilities", "POST /session", "POST /accounts"]
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 

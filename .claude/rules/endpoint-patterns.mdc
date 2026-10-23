@@ -1,194 +1,98 @@
 ---
-description: Rules for creating Azu framework endpoints in JoobQUI
-globs: ["src/endpoints/**/*.cr"]
+description: Rules for creating API resources and redirect endpoints in JoobQUI
+globs: ["src/api/**/*.cr", "src/endpoints/**/*.cr"]
 alwaysApply: false
 ---
 
-# Endpoint Creation Patterns
+# API Resource and Endpoint Patterns
 
-## Basic Endpoint Structure
+All functionality is served by the JSON + WebSocket API at `/api/v1` (`src/api/`). The only Azu endpoints left (`src/endpoints/`) are two redirects into the console.
 
-All endpoints in JoobQUI follow this pattern:
+## API Resource Structure
+
+A resource is a plain class in `src/api/resources/` with a `routes(router)` method. Paths are registered without the `/api/v1` prefix. The router has `get`, `post`, `put` and `delete`.
+
+```crystal
+module JoobQUI::Api::Resources
+  class Workers
+    def initialize(@workers : -> Array(JoobQ::WorkerInfo))
+    end
+
+    def routes(router : Router) : Nil
+      router.get("/workers") { |_| Response.ok(Views::Items(JoobQ::WorkerInfo).new(@workers.call)) }
+    end
+  end
+end
+```
+
+Add the new resource to `Api::Server#initialize` in `src/api/server.cr`, next to the others (`Resources::Queues.new(...).routes(router)`).
+
+## Reading the Request
+
+Actions receive an `Api::Request`:
+
+- **Route params:** `req.params["name"]` for `/queues/:name/pause` (already URL-decoded; do not decode again)
+- **Query:** `req.int("limit", 50)` (clamped to `1..MAX_PAGE`), `req.text("status")`
+- **JSON body:** `req.string("email")` (422 `"email is required"` when missing), `req.optional_string("reason")`, `req.object` (bodies over `MAX_BODY_BYTES` are 413, invalid JSON is 422)
+- **Who is calling:** `req.principal` (`name`, `cookie`), `req.client` (for rate limiting: the socket's peer, or the first address in the header named by `JOOBQUI_CLIENT_IP_HEADER` when a trusted proxy sets one; without that setting every visitor behind a proxy is one client)
+- The raw context is `req.context`
+
+## Responses
+
+Return an `Api::Response`:
+
+```crystal
+Response.ok(Views::Queue.new(...))     # 200
+Response.created(Views::Account.new(email))   # 201
+Response.no_content                    # 204
+```
+
+Wire shapes are `JSON::Serializable` records in `src/api/views.cr` (they mirror `frontend/types/`). Lists are `Views::Items(T)` or, with a cursor, `Views::Page(T)` built by `Cursor.page` (`src/api/pagination.cr`).
+
+## Errors
+
+Raise a subclass of `Api::Error`; the handler writes `{ "error": { "code", "message", "details", "request_id" } }`:
+
+| Class | Status, code |
+|-------|--------------|
+| `Invalid` | 422 `invalid_request` |
+| `Unauthenticated` | 401 `unauthenticated` |
+| `Forbidden` | 403 (`code` argument, default `forbidden`) |
+| `NotFound` | 404 `not_found` |
+| `Conflict` | 409 `conflict` |
+| `PayloadTooLarge` | 413 |
+| `TooManyRequests` | 429 `rate_limited`, with `Retry-After` |
+| `Unavailable` | 503 `unavailable` |
+
+A `Redis::Error` that escapes becomes 503; anything else 500 `internal_error`. Do not name an exception property `status` (Azu's error logger would treat it as an HTTP error); `Api::Error` uses `http_status`.
+
+## Authentication
+
+`Api::Handler` authenticates before routing. Only the routes in `Api::Handler::PUBLIC` are open (`GET /capabilities`, `POST /session`, `POST /accounts`). A cookie session must send `X-Requested-With: joobqui` on every request that is not GET, HEAD or OPTIONS; bearer tokens (`JOOBQUI_API_TOKENS`) do not. Rate limit anything that anonymous callers can reach: see `Api::LoginThrottle` in `Resources::Session` and `Resources::Accounts` (`attempt` checks and records in one locked step, which `Accounts` uses; `Session` uses `retry_after`, `failed` and `succeeded`). `POST /accounts` is also gated by the sign-up policy (`Api::SignUp`, from `JOOBQUI_SIGNUP`, closed by default): `closed` answers `403 sign_up_closed`, `invite` needs a one-use `invite` code (`403 invite_required`), `open` lets anyone in; `GET /capabilities` reports it as `sign_up`.
+
+## Keeping the Console in Step
+
+A new or changed route needs the entry in `frontend/docs/api-contract.md` and the console's `contract.ts`, `liveDriver.ts` and `mockDriver.ts`. A feature the console should be able to detect goes in `Api::FEATURES` (`src/api/server.cr`).
+
+## Specs
+
+`spec/api/support.cr` (`ApiSpec`) builds a server without a socket: `ApiSpec.get("/api/v1/queues")`, `ApiSpec.post("/api/v1/accounts", {...}, headers: {} of String => String)`. Specs that need Redis start with `pending!("Redis not reachable") unless ApiSpec.redis_up?`, and `ApiSpec.reset` flushes Redis: run them only with `JOOBQ_ENV=test` against a throwaway Redis.
+
+## Redirect Endpoints
+
+`src/endpoints/main.cr` and `src/endpoints/account.cr` are Azu endpoints, the only ones. They keep the old front doors working:
 
 ```crystal
 module JoobQUI
-  class Resource::Action
-    include Endpoint(RequestType, ResponseType)  # or Azu::Endpoint
-    http_method "/route/path"  # get, post, delete, put, patch
+  class Main::Index
+    include Azu::Endpoint(Request, Response)
+    get "/"
 
-    def call : ResponseType
-      # Implementation
+    def call : Response
+      redirect to: "/ui/", status: 302
     end
   end
 end
 ```
 
-## Endpoint Types
-
-### 1. Page Rendering Endpoint
-
-For endpoints that render HTML pages:
-
-```crystal
-class Dashboard::Index
-  include Endpoint(Request, IndexPage)
-  get "/dashboard"
-
-  def call : IndexPage
-    IndexPage.new
-  end
-end
-```
-
-### 2. JSON API Endpoint
-
-For endpoints returning JSON:
-
-```crystal
-class JsonResponse
-  include Azu::Response
-
-  def initialize(@status : Int32, @json_data : String)
-  end
-
-  def render
-    @json_data
-  end
-end
-
-class Queues::Stop
-  include Endpoint(Request, JsonResponse)
-  post "/queues/:queue_name/stop"
-
-  @service : QueueService
-
-  def initialize
-    @service = QueueService.new
-  end
-
-  def call : JsonResponse
-    queue_name = URI.decode_www_form(params["queue_name"])
-    result = @service.stop_queue(queue_name)
-    JsonResponse.new(200, result.to_json)
-  end
-end
-```
-
-### 3. Redirect Endpoint
-
-For endpoints that redirect:
-
-```crystal
-class Sessions::Destroy
-  include Azu::Endpoint(Request, Response)
-  delete "/sessions"
-
-  def call : Response
-    JoobQUI.session.delete
-    redirect to: "/sessions/new", status: 302
-  end
-end
-```
-
-### 4. Endpoint with Custom Request Validation
-
-```crystal
-class Sessions::Create
-  include Azu::Endpoint(CreateRequest, Response)
-  post "/sessions"
-
-  def call : Response
-    if SessionsService.new.create(create_request.email, create_request.password)
-      redirect to: create_request.redirect_to, status: 302
-    else
-      redirect to: "/sessions/new", status: 302
-    end
-  end
-end
-```
-
-## Accessing Parameters
-
-- **URL params:** `params["param_name"]` (returns String)
-- **Query params:** `context.request.query_params["key"]?`
-- **Validated request:** Use the auto-generated method (e.g., `create_request`, `show_request`)
-
-The request method name is derived from the request class name:
-- `CreateRequest` -> `create_request`
-- `ShowRequest` -> `show_request`
-- `Account::CreateRequest` -> `create_request`
-
-## URL Parameter Decoding
-
-Always decode URL parameters that may contain special characters:
-
-```crystal
-queue_name = URI.decode_www_form(params["queue_name"])
-```
-
-## Error Handling Pattern
-
-```crystal
-def call : Response
-  begin
-    # operation
-  rescue e : ServiceError
-    redirect to: "/error", status: 302
-  rescue e
-    Log.error { "Unexpected error: #{e.message}" }
-    redirect to: "/error", status: 500
-  end
-end
-```
-
-## Page with Data
-
-When rendering a page with dynamic data:
-
-```crystal
-class Queues::Show
-  include Endpoint(ShowRequest, ShowPage)
-  get "/queues/:name"
-
-  def call : ShowPage
-    queue_name = URI.decode_www_form(params["name"])
-    page = show_request.page
-    size = show_request.size
-
-    ShowPage.new(queue_name, page, size)
-  end
-end
-```
-
-## Multiple Routes Same Resource
-
-Group related endpoints in one file:
-
-```crystal
-# src/endpoints/queues.cr
-module JoobQUI
-  class Queues::Index
-    include Endpoint(Request, IndexPage)
-    get "/queues"
-    def call : IndexPage
-      IndexPage.new
-    end
-  end
-
-  class Queues::Show
-    include Endpoint(ShowRequest, ShowPage)
-    get "/queues/:name"
-    def call : ShowPage
-      ShowPage.new(params["name"])
-    end
-  end
-
-  class Queues::Stop
-    include Endpoint(Request, JsonResponse)
-    post "/queues/:name/stop"
-    def call : JsonResponse
-      # ...
-    end
-  end
-end
-```
+`GET /` goes to `/ui/` and `GET /accounts/new` to `/ui/signup`. Both paths are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`), so a signed-out visitor reaches them. Do not add pages here: new screens belong in the console.

@@ -285,15 +285,12 @@ test.describe('real stack', () => {
     redis('DEL', 'wf_activities_dead')
   })
 
-  test('the classic dashboard is reachable once signed in, and sends strangers to its sign-in page', async ({ page, browser }) => {
-    const stranger = await (await browser.newContext()).newPage()
-    await stranger.goto(`${BASE}/dashboard`)
-    await expect(stranger).toHaveURL(/\/sessions\/new/)
+  test('the old front doors lead into the console: / asks a stranger to sign in, /accounts/new is the sign-up page', async ({ page }) => {
+    await page.goto(`${BASE}/`)
+    await expect(page).toHaveURL(/\/ui\/login$/)
 
-    await signIn(page)
-    const response = await page.goto(`${BASE}/dashboard`)
-    expect(response?.status()).toBe(200)
-    await expect(page).toHaveURL(/\/dashboard$/) // not bounced back to sign-in
+    await page.goto(`${BASE}/accounts/new`)
+    await expect(page).toHaveURL(/\/ui\/signup$/)
   })
 
   test('a page left open is sent to sign-in when its session is signed out somewhere else', async ({ page, context, request }) => {

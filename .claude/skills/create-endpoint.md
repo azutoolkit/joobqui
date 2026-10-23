@@ -1,6 +1,6 @@
 # Create Endpoint Skill
 
-Create a new Azu endpoint with associated request, page, and template files.
+Add a call to the JoobQUI API (`/api/v1`) and, if the console needs it, to the console. (Server-rendered pages, request classes, page classes and page templates no longer exist; the only Azu endpoints left are two redirects, and the only template is Azu's error page, `public/templates/error.html`.)
 
 ## Usage
 
@@ -13,141 +13,75 @@ Create a new Azu endpoint with associated request, page, and template files.
 ### 1. Gather Information
 
 Determine:
-- **Resource name** (e.g., "reports", "notifications")
-- **Action name** (e.g., "index", "show", "create", "destroy")
-- **HTTP method and route** (e.g., `get "/reports"`, `post "/reports"`)
-- **Response type**: HTML page, JSON, or redirect
-- **Request validation needed?**
+- **Resource** (e.g., "queues", "workers") and whether it already has a class in `src/api/resources/`
+- **Method and path** (`get`, `post`, `put` or `delete`; paths are relative to `/api/v1`, with `:param` segments)
+- **Who may call it**: anyone signed in (the default), or public (only `GET /capabilities`, `POST /session`, `POST /accounts` are)
+- **Body, query and params**, and the response shape
+- **Failures**: which `Api::Error` subclass each one raises
 
-### 2. Create Endpoint File
+### 2. Add the Action to a Resource
 
-Create `src/endpoints/{resource}.cr`:
+Create `src/api/resources/{resource}.cr`, or add a route to the existing class:
 
 ```crystal
-module JoobQUI
-  class {Resource}::{Action}
-    include Endpoint({RequestType}, {ResponseType})
-    {http_method} "{route_path}"
+module JoobQUI::Api::Resources
+  class Workers
+    def initialize(@workers : -> Array(JoobQ::WorkerInfo))
+    end
 
-    def call : {ResponseType}
-      {ActionPage}.new
+    def routes(router : Router) : Nil
+      router.get("/workers") { |_| Response.ok(Views::Items(JoobQ::WorkerInfo).new(@workers.call)) }
     end
   end
 end
 ```
 
-### 3. Create Request File (if needed)
+For a new resource class, create it in `Api::Server#initialize` (`src/api/server.cr`) and call `.routes(router)`; `src/api.cr` already requires `./api/resources/*`.
 
-Create `src/requests/{resource}/{action}_request.cr`:
+### 3. Shape the Response
 
-```crystal
-module JoobQUI
-  class {Resource}::{Action}Request
-    include Azu::Request
+Wire shapes are `JSON::Serializable` records in `src/api/views.cr` (they mirror `frontend/types/`). Return `Response.ok(...)`, `Response.created(...)` or `Response.no_content`. Lists are `Views::Items(T)`, or `Views::Page(T)` with a cursor from `Cursor.page` (`src/api/pagination.cr`).
 
-    getter param_name : String
-
-    validate param_name, message: "Param is required.", presence: true
-  end
-end
-```
-
-### 4. Create Page File
-
-Create `src/pages/{resource}/{action}_page.cr`:
+### 4. Validate and Fail
 
 ```crystal
-module JoobQUI
-  class {Resource}::{Action}Page
-    include Response
-    include Templates::Renderable
-
-    def render
-      view data: {
-        title: "{Title}",
-      }
-    end
-  end
-end
+name = req.string("name")                              # 422 "name is required"
+limit = req.int("limit", 50)                           # clamped to 1..200
+raise NotFound.new("No such queue: #{name}") unless known?(name)
 ```
 
-### 5. Create Template File
+Errors: `Invalid` (422), `Unauthenticated` (401), `Forbidden` (403), `NotFound` (404), `Conflict` (409), `PayloadTooLarge` (413), `TooManyRequests` (429), `Unavailable` (503).
 
-Create `public/templates/joob_qui/{resource}/{action}_page.jinja`:
+### 5. Keep the Console in Step
 
-```jinja
-{% extends "layout.jinja" %}
-{% block title %}{Title}{% endblock %}
-{% block body %}
-<div class="container-xxl flex-grow-1 container-p-y">
-  <h4 class="py-3 mb-4">{{ title }}</h4>
-  <!-- Content -->
-</div>
-{% endblock %}
-```
+- `frontend/docs/api-contract.md`: the new line
+- `frontend/services/api/contract.ts`, `liveDriver.ts` and `mockDriver.ts` (and `frontend/types/` for the payload)
+- A feature flag in `Api::FEATURES` (`src/api/server.cr`) if the console should detect support through `GET /capabilities`
 
-### 6. Verify
+### 6. Spec and Verify
+
+Add a spec in `spec/api/` using `ApiSpec.get` / `ApiSpec.post` (`spec/api/support.cr`), then run it against a throwaway Redis (the specs flush it):
 
 ```bash
-crystal build src/app.cr -o bin/joobqui && ./bin/joobqui
-# Visit http://localhost:8080{route_path}
+JOOBQ_ENV=test REDIS_PORT=6391 DATABASE_URL=postgres://postgres@localhost:5432/joobqui_test \
+  SESSION_SECRET=spec-only-secret-0123456789abcdef0123456789abcdef crystal spec spec/api/workers_spec.cr
 ```
 
-## Examples
+### Redirect Endpoints
 
-### Index Endpoint (List)
+For a redirect only (like `GET /` and `GET /accounts/new`), create an Azu endpoint in `src/endpoints/`:
 
 ```crystal
-# src/endpoints/reports.cr
-class Reports::Index
-  include Endpoint(Request, IndexPage)
-  get "/reports"
+module JoobQUI
+  class Main::Index
+    include Azu::Endpoint(Request, Response)
+    get "/"
 
-  def call : IndexPage
-    IndexPage.new
+    def call : Response
+      redirect to: "/ui/", status: 302
+    end
   end
 end
 ```
 
-### Show Endpoint (Detail)
-
-```crystal
-class Reports::Show
-  include Endpoint(ShowRequest, ShowPage)
-  get "/reports/:id"
-
-  def call : ShowPage
-    ShowPage.new(params["id"])
-  end
-end
-```
-
-### Create Endpoint (Form Submit)
-
-```crystal
-class Reports::Create
-  include Azu::Endpoint(CreateRequest, Response)
-  post "/reports"
-
-  def call : Response
-    ReportService.new.create(create_request)
-    redirect to: "/reports", status: 302
-  rescue e
-    redirect to: "/reports/new", status: 302
-  end
-end
-```
-
-### JSON API Endpoint
-
-```crystal
-class Reports::Data
-  include Endpoint(Request, JsonResponse)
-  get "/reports/:id/data"
-
-  def call : JsonResponse
-    data = ReportService.new.get_data(params["id"])
-    JsonResponse.new(200, data.to_json)
-  end
-end
-```
+A path that a signed-out visitor must reach also has to be in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`).
