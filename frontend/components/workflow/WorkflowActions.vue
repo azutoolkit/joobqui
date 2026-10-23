@@ -3,7 +3,7 @@ import { Ban, Radio, RotateCcw, Search, Square } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { WorkflowDetail } from '~/types/workflow'
 import { toastFailure } from '~/utils/errors'
-import { CONTINUED_EXPLANATION, isConflict, successorOf } from '~/utils/workflowLifecycle'
+import { openRunOf } from '~/utils/workflowLifecycle'
 
 const props = defineProps<{ workflow: WorkflowDetail; open: boolean }>()
 const router = useRouter()
@@ -26,12 +26,7 @@ async function run(label: string, action: () => Promise<unknown>, done?: () => v
     toast.success(label)
     done?.()
   } catch (e) {
-    const successor = isConflict(e) ? successorOf(e, props.workflow) : null
-    if (successor) {
-      // Terminate, cancel and re-drive act on one run, and this one moved on: say so and offer the run that took over.
-      void store.open(props.workflow.id, true)
-      toast.error('This run continued as new', { description: CONTINUED_EXPLANATION, action: { label: 'Open the successor', onClick: () => void router.push(`/workflows/${encodeURIComponent(successor)}`) } })
-    } else toastFailure(`${label.replace(/ (sent|started|requested|terminated)$/, '')} failed`, e)
+    toastFailure(`${label.replace(/ (sent|started|requested|terminated)$/, '')} failed`, e)
   } finally {
     busy.value = false
   }
@@ -49,8 +44,16 @@ function sendSignal() {
 // Judged on the real, live status: scrubbing into the past must not offer to re-drive a running workflow.
 const continued = computed(() => props.workflow.status === 'continued_as_new')
 const redrivable = computed(() => store.live && !store.isOpen && props.workflow.status !== 'completed' && !continued.value)
-/** Title for a control that acts on one run: the role first, then why a run that continued as new refuses. */
-const actTitle = computed(() => operatorTitle.value ?? (continued.value ? CONTINUED_EXPLANATION : undefined))
+/** Terminate and cancel sent to a run that continued as new act on the chain's open run. */
+const redirect = computed(() => (continued.value && store.live ? openRunOf(store.chain) : null))
+const canAct = computed(() => props.open || !!redirect.value)
+const actTitle = computed(() => operatorTitle.value ?? (redirect.value ? `This run continued as new: acts on its open run, ${redirect.value.id}` : undefined))
+async function actOn(what: 'terminate' | 'cancel') {
+  if (!redirect.value) return what === 'terminate' ? store.terminate(props.workflow.id) : store.cancel(props.workflow.id)
+  // No provisional event here: the run on screen is closed and must stay as it is.
+  await useJoobqApi().workflows[what](redirect.value.id)
+  void store.open(props.workflow.id, true)
+}
 const redrive = () => run('Re-driven', async () => {
   const next = await store.redrive(props.workflow.id)
   await router.push(`/workflows/${encodeURIComponent(next.id)}`)
@@ -63,8 +66,8 @@ const runQuery = () => run('Query ran', async () => (queryResult.value = await s
   <div class="flex flex-wrap items-center gap-2">
     <Button v-if="supports('signals')" variant="outline" size="sm" :disabled="!open || !canOperate" :title="operatorTitle" @click="dialog = 'signal'"><Radio /> Signal</Button>
     <Button v-if="supports('queries')" variant="outline" size="sm" @click="queryResult = undefined; dialog = 'query'"><Search /> Query</Button>
-    <Button variant="outline" size="sm" :disabled="!open || workflow.cancel_requested || !canOperate" :title="actTitle" @click="dialog = 'cancel'"><Ban /> Cancel</Button>
-    <Button variant="destructive" size="sm" :disabled="!open || !canOperate" :title="actTitle" @click="dialog = 'terminate'"><Square /> Terminate</Button>
+    <Button variant="outline" size="sm" :disabled="!canAct || (workflow.cancel_requested && !redirect) || !canOperate" :title="actTitle" @click="dialog = 'cancel'"><Ban /> Cancel</Button>
+    <Button variant="destructive" size="sm" :disabled="!canAct || !canOperate" :title="actTitle" @click="dialog = 'terminate'"><Square /> Terminate</Button>
     <Button v-if="redrivable" size="sm" :disabled="busy || !canOperate" :title="operatorTitle" @click="redrive"><RotateCcw /> Re-drive</Button>
   </div>
 
@@ -96,20 +99,20 @@ const runQuery = () => run('Query ran', async () => (queryResult.value = await s
 
   <AlertDialog :open="dialog === 'cancel'" @update:open="(v) => !v && close()">
     <AlertDialogContent>
-      <AlertDialogHeader><AlertDialogTitle>Cancel this workflow?</AlertDialogTitle><AlertDialogDescription>No new steps start. Completed steps that can be undone are compensated, then the workflow ends cancelled.</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogHeader><AlertDialogTitle>Cancel this workflow?</AlertDialogTitle><AlertDialogDescription><template v-if="redirect">This run continued as new, so this acts on its open run, {{ redirect.id }}. </template>No new steps start. Completed steps that can be undone are compensated, then the workflow ends cancelled.</AlertDialogDescription></AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>Keep running</AlertDialogCancel>
-        <AlertDialogAction variant="default" @click="run('Cancel requested', () => store.cancel(workflow.id), close)">Cancel workflow</AlertDialogAction>
+        <AlertDialogAction variant="default" @click="run('Cancel requested', () => actOn('cancel'), close)">Cancel workflow</AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>
 
   <AlertDialog :open="dialog === 'terminate'" @update:open="(v) => !v && close()">
     <AlertDialogContent>
-      <AlertDialogHeader><AlertDialogTitle>Terminate this workflow?</AlertDialogTitle><AlertDialogDescription>It stops at once and nothing is undone: finished steps stay finished and running ones are abandoned. This cannot be reversed.</AlertDialogDescription></AlertDialogHeader>
+      <AlertDialogHeader><AlertDialogTitle>Terminate this workflow?</AlertDialogTitle><AlertDialogDescription><template v-if="redirect">This run continued as new, so this acts on its open run, {{ redirect.id }}. </template>It stops at once and nothing is undone: finished steps stay finished and running ones are abandoned. This cannot be reversed.</AlertDialogDescription></AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>Keep running</AlertDialogCancel>
-        <AlertDialogAction @click="run('Workflow terminated', () => store.terminate(workflow.id), close)">Terminate</AlertDialogAction>
+        <AlertDialogAction @click="run('Workflow terminated', () => actOn('terminate'), close)">Terminate</AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>

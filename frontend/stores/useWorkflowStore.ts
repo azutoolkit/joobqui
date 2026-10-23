@@ -81,6 +81,8 @@ export const useWorkflowStore = defineStore('workflows', () => {
   const selectedStepId = ref<string | null>(null)
   /** The continue-as-new chain of the open workflow (null until loaded, or when the server has no such feature). */
   const chain = ref<RunChain | null>(null)
+  /** Whether to ask for the chain at all: false on a server without `continue_as_new` (set by the page, which knows the capabilities). */
+  const chainEnabled = ref(true)
   /** null = follow the live state; a number = show the workflow as it was after that event. */
   const scrubSeq = ref<number | null>(null)
 
@@ -112,7 +114,8 @@ export const useWorkflowStore = defineStore('workflows', () => {
       if (!fresh()) return false
       current.value = detail
       events.value = history
-      chain.value = runs
+      // A failed read of the chain (a 429 or a 5xx) keeps the one on screen during a background refresh.
+      chain.value = runs === undefined ? (silent ? chain.value : null) : runs
       detailError.value = null
       return true
     } catch (e) {
@@ -125,11 +128,12 @@ export const useWorkflowStore = defineStore('workflows', () => {
   }
 
   /** The chain of runs; a server without the feature, or a failure, simply leaves the chain out. */
-  async function loadChain(id: string): Promise<RunChain | null> {
+  async function loadChain(id: string): Promise<RunChain | null | undefined> {
+    if (!chainEnabled.value) return null
     try {
       return await getApi().workflows.runs(id)
     } catch {
-      return null
+      return undefined
     }
   }
 
@@ -277,7 +281,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
 
   return {
     items, cursor, filters, matched, truncated, listLoading, listLoaded, listStale, error, counts, loadList,
-    chain, upsertAttributes, continueAsNew, replay, migrate, sendUpdate, updateStatus,
+    chain, chainEnabled, upsertAttributes, continueAsNew, replay, migrate, sendUpdate, updateStatus,
     current, events, detailLoading, detailError, selectedStepId, scrubSeq, maxSeq, live, view, selectedStep, isOpen,
     open, close, terminate, cancel, retryStep, redrive, signal, query, start, applyEvent,
   }

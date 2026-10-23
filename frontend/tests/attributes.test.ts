@@ -41,6 +41,7 @@ describe('attribute values', () => {
     expect(parseTime('2026-12-01T09:30:00+02:00')).toBe(Date.parse('2026-12-01T07:30:00Z'))
     expect(parseTime('1796000000000')).toBe(1_796_000_000_000)
     expect(parseTime('tomorrow')).toBeNull()
+    expect(parseTime('1796000000')).toBeNull() // ten digits: seconds or milliseconds? refused
     expect(timeToRfc3339('2026-12-01')).toBe('2026-12-01T00:00:00.000Z')
     expect(timeToRfc3339('1796000000000')).toBe('1796000000000')
   })
@@ -49,6 +50,9 @@ describe('attribute values', () => {
     expect(validateValue('int', '4.5')).toMatch(/whole/)
     expect(validateValue('int', '42')).toBeNull()
     expect(validateValue('float', 'abc')).toMatch(/number/)
+    expect(validateValue('float', '5.')).toMatch(/number/)
+    expect(validateValue('float', '.5')).toMatch(/number/)
+    expect(validateValue('float', '-2.5e3')).toBeNull()
     expect(validateValue('bool', 'yes')).toMatch(/true or false/)
     expect(validateValue('keyword', '')).toMatch(/Enter/)
     expect(validateValue('keyword', 'é'.repeat(200))).toMatch(/256/) // bytes, not characters

@@ -15,6 +15,8 @@ const store = useWorkflowScheduleStore()
 const attrs = useWorkflowAttributeStore()
 const mode = computed(() => (props.schedule ? 'edit' : 'create'))
 const form = ref<ScheduleForm>(blankForm())
+/** The form as it was filled from the stored schedule: an edit sends only what differs from it. */
+const baseline = ref<ScheduleForm | undefined>()
 const touched = ref(false)
 const busy = ref(false)
 const UNITS: IntervalUnit[] = ['seconds', 'minutes', 'hours', 'days']
@@ -23,6 +25,7 @@ watch(() => props.open, (open) => {
   if (!open) return
   void attrs.load()
   form.value = props.schedule ? formFromSchedule(props.schedule) : blankForm()
+  baseline.value = props.schedule ? formFromSchedule(props.schedule) : undefined
   touched.value = false
 })
 
@@ -42,7 +45,12 @@ async function save() {
   if (hasErrors.value) return
   busy.value = true
   try {
-    const body = formToInput(form.value, mode.value, attrs.items)
+    const body = formToInput(form.value, mode.value, attrs.items, baseline.value)
+    if (props.schedule && Object.keys(body).length === 0) {
+      toast.info('Nothing changed')
+      emit('update:open', false)
+      return
+    }
     const saved = props.schedule ? await store.update(props.schedule.id, body) : await store.create(body)
     toast.success(props.schedule ? `Saved ${saved.id}` : `Created ${saved.id}`)
     emit('saved', saved)

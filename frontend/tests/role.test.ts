@@ -80,7 +80,12 @@ describe('403 forbidden_role', () => {
 
   it('replaces the generic failure text with a plain sentence', () => {
     expect(failureMessage('Pause failed', forbidden())).toEqual({ title: FORBIDDEN_ROLE_MESSAGE })
-    expect(FORBIDDEN_ROLE_MESSAGE).toBe('You need the operator role for that')
+    expect(FORBIDDEN_ROLE_MESSAGE).toBe('Your role does not allow that')
+  })
+
+  it('says which role the server needs when it names one', () => {
+    const admin = toApiError({ status: 403, data: { error: { code: 'forbidden_role', message: 'This needs the admin role.' } } })
+    expect(failureMessage('Delete failed', admin)).toEqual({ title: 'This needs the admin role' })
   })
 
   it('keeps the generic text for every other error', () => {
@@ -90,7 +95,7 @@ describe('403 forbidden_role', () => {
 
   it('shows the toast', () => {
     toastFailure('Pause failed', forbidden())
-    expect(toastError).toHaveBeenCalledWith('You need the operator role for that', undefined)
+    expect(toastError).toHaveBeenCalledWith('Your role does not allow that', undefined)
     toastFailure('Pause failed', new ApiError('unavailable', 'try later', 503))
     expect(toastError).toHaveBeenLastCalledWith('Pause failed', { description: 'try later' })
   })

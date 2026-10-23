@@ -40,8 +40,9 @@ function startEditing() {
 const locked = (row: Row) => row.value === '[encrypted]' || row.value === '[redacted]' || attrs.byName(row.name)?.masked === true
 const typeOf = (name: string): AttributeType => attrs.byName(name)?.type ?? 'keyword'
 /** The names a new row may take: unused ones, and its own. */
-const pickable = (row: Row) => attrs.writable.filter((d) => d.name === row.name || !rows.value.some((r) => r.name === d.name))
-const unusedNames = computed(() => attrs.writable.filter((d) => !rows.value.some((r) => r.name === d.name)))
+const pickable = (row: Row) => attrs.writable.filter((d) => d.name === row.name || (!d.masked && !rows.value.some((r) => r.name === d.name)))
+// A hidden name (api_token...) cannot be shown back, so it is not offered for a row that would show nothing.
+const unusedNames = computed(() => attrs.writable.filter((d) => !d.masked && !rows.value.some((r) => r.name === d.name)))
 const addRow = () => {
   const d = unusedNames.value[0]
   if (d) rows.value = [...rows.value, { name: d.name, value: d.type === 'bool' ? 'true' : '', fresh: true }]

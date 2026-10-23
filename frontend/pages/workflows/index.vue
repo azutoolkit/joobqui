@@ -5,7 +5,7 @@ import type { WorkflowStatus } from '~/types/workflow'
 import { formatDuration, formatRelative, shortId } from '~/utils/format'
 import { toggleSelected } from '~/utils/bulkWorkflows'
 import { MAX_BULK_IDS } from '~/types/workflow'
-import { conditionsToUrl, countConditions, describeCondition, matchedNotice, parseConditions, toAttributeQuery } from '~/utils/searchFilters'
+import { conditionsToUrl, countConditions, describeCondition, matchedNotice, parseConditions, toAttributeQuery, validateCondition } from '~/utils/searchFilters'
 import type { AttributeCondition } from '~/types/workflowFeatures'
 import { toAttributeValue, validateValue } from '~/utils/attributes'
 
@@ -33,6 +33,10 @@ const showFilters = ref(false)
 const urlKey = (q: Record<string, unknown>) => JSON.stringify(parseConditions(q as never).map(describeCondition))
 const sendable = computed(() => toAttributeQuery(store.filters.conditions, attrs.items))
 const active = computed(() => countConditions(sendable.value))
+/** Conditions that cannot be sent (an unknown or hidden name, a value that does not fit, a catalog that did not load). */
+const invalid = computed(() => store.filters.conditions.map((c) => ({ c, why: validateCondition(c, attrs.byName(c.name)) })).filter((x) => x.why !== null))
+const isInvalid = (c: AttributeCondition) => invalid.value.find((x) => x.c === c)?.why ?? null
+const parseUrl = () => parseConditions(route.query as never, attrs.limits.max_conditions)
 const notice = computed(() => matchedNotice(store.matched ?? undefined, store.truncated, attrs.limits.max_scan))
 function applyConditions(conditions: AttributeCondition[]) {
   store.filters.conditions = conditions
@@ -43,7 +47,7 @@ const removeCondition = (i: number) => applyConditions(store.filters.conditions.
 watch(() => [route.query.eq, route.query.prefix, route.query.range], () => {
   // Back/forward or a pasted link: read the conditions again unless they are the ones already applied.
   if (urlKey(route.query) !== urlKey(conditionsToUrl(sendable.value))) {
-    store.filters.conditions = parseConditions(route.query as never)
+    store.filters.conditions = parseUrl()
     reload()
   }
 })
@@ -51,14 +55,28 @@ onMounted(async () => {
   if (attributesOn.value) {
     await attrs.load(true) // names may have been registered since the last visit
     void attrs.loadRetention()
-    store.filters.conditions = parseConditions(route.query as never)
+    store.filters.conditions = parseUrl()
     if (store.filters.conditions.length > 0) showFilters.value = true
   } else store.filters.conditions = []
   reload()
 })
 watchDebounced(search, (v) => { store.filters.search = v; reload() }, { debounce: 300 })
+// Capabilities can arrive after the page: a server that turns out not to search by attribute must not be sent the conditions.
+watch(attributesOn, (on) => {
+  if (!on && store.filters.conditions.length) {
+    store.filters.conditions = []
+    reload()
+  }
+})
 // Burst-safe: reload at most every 2 s, and keep the user's place ("load more") out of it by only refreshing the first page.
-watchThrottled(() => store.listStale, (stale) => stale && reload(), { throttle: 2000, trailing: true })
+// An attribute search costs the engine up to a few thousand reads (and is rate limited), so with one active the page only says there is more.
+const newResults = ref(false)
+watchThrottled(() => store.listStale, (stale) => {
+  if (!stale) return
+  if (active.value > 0) newResults.value = true
+  else reload()
+}, { throttle: 2000, trailing: true })
+watch(() => store.listLoading, (loading) => loading && (newResults.value = false))
 
 const duration = (w: { started_at: number; closed_at: number | null }) => formatDuration((w.closed_at ?? now.value) - w.started_at)
 const open = (id: string) => router.push(`/workflows/${encodeURIComponent(id)}`)
@@ -80,13 +98,14 @@ const startName = ref('')
 const startInput = ref('{}')
 const starting = ref(false)
 const startAttrs = ref<{ name: string; value: string }[]>([])
+const startTried = ref(false)
 const startAttrType = (name: string) => attrs.byName(name)?.type ?? 'keyword'
 const startAttrError = (a: { name: string; value: string }) => validateValue(startAttrType(a.name), a.value, attrs.limits.max_keyword_bytes)
 const addStartAttr = () => {
   const d = attrs.writable.find((w) => !w.masked && !startAttrs.value.some((a) => a.name === w.name))
   if (d) startAttrs.value.push({ name: d.name, value: d.type === 'bool' ? 'true' : '' })
 }
-watch(startOpen, (o) => o && (startAttrs.value = []))
+watch(startOpen, (o) => o && ((startAttrs.value = []), (startTried.value = false)))
 async function startWorkflow() {
   let input: unknown
   try {
@@ -94,6 +113,7 @@ async function startWorkflow() {
   } catch {
     return void toast.error('Input is not valid JSON')
   }
+  startTried.value = true
   if (startAttrs.value.some((a) => startAttrError(a))) return void toast.error('Fix the search attributes first')
   starting.value = true
   try {
@@ -142,22 +162,29 @@ async function startWorkflow() {
       <AttributeFilterBuilder v-else :catalog="attrs.searchable" :applied="store.filters.conditions" :max-conditions="attrs.limits.max_conditions" @apply="applyConditions" />
     </div>
     <ul v-if="attributesOn && store.filters.conditions.length" class="flex flex-wrap items-center gap-2" aria-label="Applied attribute filters" data-testid="applied-filters">
-      <li v-for="(c, i) in store.filters.conditions" :key="describeCondition(c) + i" class="inline-flex items-center gap-1 rounded-full border bg-muted/40 py-0.5 pl-2.5 pr-1 text-xs">
-        {{ describeCondition(c) }}
+      <li v-for="(c, i) in store.filters.conditions" :key="describeCondition(c) + i" class="inline-flex items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-1 text-xs" :class="isInvalid(c) ? 'border-danger/50 bg-danger/10 text-danger' : 'bg-muted/40'" :data-invalid="isInvalid(c) ? 'true' : undefined">
+        {{ describeCondition(c) }}<span v-if="isInvalid(c)" class="sr-only"> (not applied: {{ isInvalid(c) }})</span>
         <Button variant="ghost" size="icon-sm" class="size-5" :aria-label="`Remove filter ${describeCondition(c)}`" @click="removeCondition(i)"><X class="size-3" /></Button>
       </li>
     </ul>
+ <p v-if="invalid.length" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert" data-testid="invalid-conditions">
+      {{ invalid.length === 1 ? 'One condition cannot be applied' : `${invalid.length} conditions cannot be applied` }} and the list below is not filtered by {{ invalid.length === 1 ? 'it' : 'them' }}:
+      {{ invalid.map((x) => `${describeCondition(x.c)} (${x.why})`).join('; ') }}. Bulk actions are off until they are fixed or removed.
+    </p>
+    <p v-if="newResults" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      Runs changed since this search. <Button variant="outline" size="sm" @click="reload">Search again</Button>
+    </p>
     <p v-if="notice && !store.error" class="text-sm" :class="store.truncated ? 'text-warning' : 'text-muted-foreground'" role="status" aria-live="polite" data-testid="matched-notice">{{ notice }}</p>
 
     <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
 
-    <BulkActions :ids="[...selected]" @done="bulkDone" @clear="selected = new Set()" />
+    <BulkActions v-if="invalid.length === 0" :ids="[...selected]" @done="bulkDone" @clear="selected = new Set()" />
 
     <Card class="py-0">
       <Table>
         <TableHeader>
           <TableRow class="hover:bg-transparent">
-            <TableHead class="w-10"><Checkbox :model-value="allSelected" :disabled="!canOperate" :title="operatorTitle" aria-label="Select all loaded workflows" @update:model-value="(v) => selectAll(v === true)" /></TableHead>
+            <TableHead class="w-10"><Checkbox :model-value="allSelected" :disabled="!canOperate || invalid.length > 0" :title="operatorTitle" aria-label="Select all loaded workflows" @update:model-value="(v) => selectAll(v === true)" /></TableHead>
             <TableHead>Status</TableHead><TableHead>Workflow</TableHead><TableHead>Id</TableHead>
             <TableHead v-if="attributesOn" class="hidden lg:table-cell">Attributes</TableHead>
             <TableHead>Progress</TableHead><TableHead>Started</TableHead><TableHead class="text-right">Duration</TableHead>
@@ -168,7 +195,7 @@ async function startWorkflow() {
             <TableRow v-for="i in 6" :key="i"><TableCell v-for="j in (attributesOn ? 8 : 7)" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow>
           </template>
           <TableRow v-for="w in store.items" v-else :key="w.id" class="cursor-pointer" @click="open(w.id)">
-            <TableCell @click.stop><Checkbox :model-value="selected.has(w.id)" :disabled="!canOperate" :title="operatorTitle" :aria-label="`Select ${w.id}`" @update:model-value="toggle(w.id)" /></TableCell>
+            <TableCell @click.stop><Checkbox :model-value="selected.has(w.id)" :disabled="!canOperate || invalid.length > 0" :title="operatorTitle" :aria-label="`Select ${w.id}`" @update:model-value="toggle(w.id)" /></TableCell>
             <TableCell><StatusBadge :status="w.status" /></TableCell>
             <TableCell class="font-medium">
               <NuxtLink :to="`/workflows/${encodeURIComponent(w.id)}`" class="hover:underline" @click.stop>{{ w.name }}</NuxtLink>
@@ -213,8 +240,8 @@ async function startWorkflow() {
                 <SelectTrigger :aria-label="`Value of ${a.name}`"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="true">true</SelectItem><SelectItem value="false">false</SelectItem></SelectContent>
               </Select>
-              <Input v-else v-model="a.value" :aria-label="`Value of ${a.name}`" :aria-invalid="a.value !== '' && !!startAttrError(a)" />
-              <p v-if="a.value !== '' && startAttrError(a)" class="mt-1 text-xs text-danger" role="alert">{{ startAttrError(a) }}</p>
+              <Input v-else v-model="a.value" :aria-label="`Value of ${a.name}`" :aria-invalid="(startTried || a.value !== '') && !!startAttrError(a)" />
+              <p v-if="(startTried || a.value !== '') && startAttrError(a)" class="mt-1 text-xs text-danger" role="alert">{{ startAttrError(a) }}</p>
             </div>
             <Button type="button" variant="ghost" size="icon-sm" :aria-label="`Remove ${a.name}`" @click="startAttrs.splice(i, 1)"><X /></Button>
           </div>

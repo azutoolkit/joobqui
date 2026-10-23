@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Link2 } from 'lucide-vue-next'
 import type { WorkflowDetail } from '~/types/workflow'
 import type { RunChain } from '~/types/workflowFeatures'
 import { formatDateTime, formatDuration } from '~/utils/format'
-import { CONTINUED_EXPLANATION, nextRun, previousRun, runPosition } from '~/utils/workflowLifecycle'
+import { nextRun, previousRun, runPosition } from '~/utils/workflowLifecycle'
 
 /** Where this run sits in its continue-as-new chain: "Run 2 of 3", the neighbours, and the whole chain. */
 const props = defineProps<{ workflow: WorkflowDetail; chain: RunChain }>()
@@ -30,7 +30,7 @@ const continued = computed(() => props.workflow.status === 'continued_as_new')
       </div>
     </div>
     <p v-if="continued" class="text-sm text-muted-foreground" role="status">
-      This run closed by continuing as a new run.
+      This run closed by continuing as a new run. Terminate and cancel act on the chain’s open run.
       <NuxtLink v-if="workflow.continued_to" :to="link(workflow.continued_to)" class="font-medium text-foreground underline underline-offset-2">Go to {{ workflow.continued_to }}</NuxtLink>
     </p>
     <ol class="grid gap-1 text-xs" aria-label="All runs, oldest first">
@@ -43,6 +43,5 @@ const continued = computed(() => props.workflow.status === 'continued_as_new')
       </li>
     </ol>
     <p v-if="chain.truncated" class="text-xs text-muted-foreground">Only the newest 200 runs are listed.</p>
-    <p v-if="continued" class="sr-only">{{ CONTINUED_EXPLANATION }}</p>
   </section>
 </template>

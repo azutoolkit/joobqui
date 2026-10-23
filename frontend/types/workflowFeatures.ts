@@ -197,8 +197,13 @@ export interface BackfillRequest {
 export interface BackfillResult {
   from: number
   to: number
+  /** Runs this call started. */
   count: number
   runs: string[]
+  /** Fire times that already had a run. */
+  existing: number
+  /** Fire times the overlap policy left out. */
+  skipped: number
 }
 
 export interface SchedulerStatus {

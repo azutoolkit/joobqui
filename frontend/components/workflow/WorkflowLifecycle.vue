@@ -135,7 +135,19 @@ let pollRun = 0
 const idProblem = computed(() => validateUpdateId(updateId.value))
 const waitProblem = computed(() => validateUpdateWait(waitMs.value))
 
+/** What the current update id was used for: another name or input is another update, so it takes another id. */
+let sentWith: { name: string; input: string } | null = null
+watch([updateName, updateInput], ([name, input]) => {
+  if (!sentWith || (sentWith.name === name.trim() && sentWith.input === input.trim())) return
+  pollRun++
+  polling.value = false
+  outcome.value = null
+  updateId.value = newUpdateId()
+  sentWith = null
+})
+
 function resetUpdate() {
+  sentWith = null
   pollRun++ // stops a poll in flight
   polling.value = false
   outcome.value = null
@@ -159,7 +171,13 @@ async function poll(id: string, updateKey: string) {
       try {
         next = await store.updateStatus(id, updateKey)
       } catch (e) {
-        if (e instanceof ApiError && e.status === 404) return void toast.error('The update is no longer known to the server')
+        if (e instanceof ApiError && e.status === 404) {
+          toast.error('The update is no longer known to the server')
+          outcome.value = null
+          updateId.value = newUpdateId() // the old id is spent: sending again must be a new update
+          sentWith = null
+          return
+        }
         continue // a failed poll is not a failed update: ask again
       }
       outcome.value = next
@@ -181,6 +199,7 @@ async function sendUpdate() {
     return void toast.error('Input is not valid JSON')
   }
   if (idProblem.value || waitProblem.value) return
+  sentWith = { name: updateName.value.trim(), input: updateInput.value.trim() }
   busy.value = true
   outcome.value = null
   try {

@@ -81,6 +81,7 @@ export class MockWorkflowSchedules {
 
   trigger(id: string, overlap?: OverlapPolicy): TriggerResult {
     const row = this.row(id)
+    if (row.paused || (row.max_runs !== null && row.runs >= row.max_runs)) throw new ApiError('conflict', `schedule "${id}" is ${row.paused ? 'paused' : 'completed'}: resume it first`, 409)
     const policy = overlap ?? row.overlap
     const at = this.now()
     if (row.running_workflow_id && policy === 'skip') {
@@ -100,6 +101,7 @@ export class MockWorkflowSchedules {
 
   backfill(id: string, request: BackfillRequest): BackfillResult {
     const row = this.row(id)
+    if (request.overlap === 'cancel_previous') throw new ApiError('invalid', 'a backfill may not cancel live runs: use skip, buffer_one or allow_all', 422)
     const from = typeof request.from === 'number' ? request.from : parseTime(String(request.from))
     const to = typeof request.to === 'number' ? request.to : parseTime(String(request.to))
     if (from === null || to === null) throw new ApiError('invalid', 'from and to must be times (epoch ms or RFC 3339)', 422)
@@ -107,9 +109,14 @@ export class MockWorkflowSchedules {
     if (to < from || to - from > MAX_INTERVAL_MS) throw new ApiError('invalid', 'the range must be at most 366 days and end after it starts', 422)
     const times = this.fires(row, from - 1, MAX_BACKFILL + 1).filter((t) => t <= to)
     if (times.length > MAX_BACKFILL) throw new ApiError('invalid', 'the range holds more than 1000 fire times', 422)
-    const runs = times.map((t) => this.features.addScheduledRun(id, row.workflow, t, row.search_attributes, 'backfill'))
+    const policy = request.overlap ?? 'allow_all'
+    // With an open run, skip and buffer_one leave the fire times out (the mock does not queue them).
+    const blocked = row.running_workflow_id !== null && (policy === 'skip' || policy === 'buffer_one')
+    const todo = blocked ? [] : times
+    const fresh = todo.filter((t) => !this.features.has(`sched-${id}-${t}`))
+    const runs = fresh.map((t) => this.features.addScheduledRun(id, row.workflow, t, row.search_attributes, 'backfill'))
     row.runs += runs.length
-    return { from, to, count: runs.length, runs }
+    return { from, to, count: runs.length, runs, existing: todo.length - fresh.length, skipped: blocked ? times.length : 0 }
   }
 
   // ---------------------------------------------------------------------------------------------------------------

@@ -10,7 +10,6 @@ import { useWorkflowStore } from '~/stores/useWorkflowStore'
 import { ApiError, type Role } from '~/types/api'
 import { deriveStateAt } from '~/utils/derive-state'
 import { emptyCondition } from '~/utils/searchFilters'
-import { successorOf } from '~/utils/workflowLifecycle'
 
 let clock = 1_800_000_000_000
 const install = (role: Role = 'admin', options: { scheduler?: 'alive' | 'down' } = {}) => {
@@ -209,14 +208,19 @@ describe('mock driver: runs, continue-as-new and 409s', () => {
     expect((await fails(api.workflows.continueAsNew(running.id))).message).toMatch(/activities running/)
   })
 
-  it('answers terminate, cancel and re-drive on a continued run with a 409 that names the successor', async () => {
+  it('sends terminate and cancel on a continued run to the chain’s open run, and refuses them once the whole chain has finished', async () => {
     const api = install()
-    for (const act of [() => api.workflows.terminate('invoice-sync--r2'), () => api.workflows.cancel('invoice-sync--r2'), () => api.workflows.redrive('invoice-sync--r2')]) {
-      const e = await fails(act())
-      expect(e.status).toBe(409)
-      expect(e.message).toMatch(/invoice-sync--r3/)
-      expect(successorOf(e)).toBe('invoice-sync--r3') // named in the message, as the server words it
-    }
+    await api.workflows.cancel('invoice-sync--r2')
+    expect((await api.workflows.get('invoice-sync--r3')).status).toBe('cancelled')
+    expect((await api.workflows.get('invoice-sync--r2')).status).toBe('continued_as_new') // the run asked about is untouched
+    for (const act of [() => api.workflows.terminate('invoice-sync'), () => api.workflows.cancel('invoice-sync--r2')]) expect((await fails(act())).status).toBe(409)
+  })
+
+  it('refuses re-drive of a continued run', async () => {
+    const api = install()
+    const e = await fails(api.workflows.redrive('invoice-sync--r2'))
+    expect(e.status).toBe(409)
+    expect(e.message).toMatch(/cannot be re-driven/)
   })
 
   it('a chain’s history folds to continued_as_new, with attributes, versions and updates from its events', async () => {
@@ -377,6 +381,12 @@ describe('mock driver: workflow schedules', () => {
     const filled = await api.workflowSchedules.backfill('nightly-reconcile', { from, to: clock })
     expect(filled.count).toBeGreaterThanOrEqual(2)
     expect(filled.runs).toHaveLength(filled.count)
+    expect(filled).toMatchObject({ existing: 0, skipped: 0 })
+    expect(await api.workflowSchedules.backfill('nightly-reconcile', { from, to: clock })).toMatchObject({ count: 0, existing: filled.count }) // run again: nothing new
+    expect((await fails(api.workflowSchedules.backfill('nightly-reconcile', { from, to: clock, overlap: 'cancel_previous' }))).status).toBe(422)
+    expect(await api.workflowSchedules.backfill('refresh-prices', { from: clock - 3_600_000, to: clock, overlap: 'skip' })).toMatchObject({ count: 0, skipped: 5 }) // a run is open
+    expect((await fails(api.workflowSchedules.trigger('weekly-report'))).status).toBe(409) // paused
+    expect((await fails(api.workflowSchedules.trigger('launch-promo'))).status).toBe(409) // completed
     expect((await fails(api.workflowSchedules.backfill('nightly-reconcile', { from, to: clock + 86_400_000 }))).status).toBe(422)
     expect((await fails(api.workflowSchedules.backfill('refresh-prices', { from: clock - 300 * 86_400_000, to: clock }))).message).toMatch(/1000/) // a 15-minute interval holds more than 1000 fire times
   })

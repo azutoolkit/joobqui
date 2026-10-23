@@ -69,9 +69,9 @@ export type AttributeValues = Record<string, AttributeValue>
 
 export interface RunSchedule {
   schedule_id: string
-  /** The nominal fire time, Unix ms. */
-  scheduled_at: number
-  trigger: 'schedule' | 'buffered' | 'manual' | 'backfill'
+  /** The nominal fire time, Unix ms (null when the engine did not record one). */
+  scheduled_at: number | null
+  trigger: 'schedule' | 'buffered' | 'manual' | 'backfill' | null
 }
 
 export interface WorkflowDetail extends WorkflowSummary {

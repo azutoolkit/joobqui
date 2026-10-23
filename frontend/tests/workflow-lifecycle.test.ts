@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '~/types/api'
 import type { ReplayResult, RunInfo } from '~/types/workflowFeatures'
 import {
-  isConflict, migrationDiverged, newUpdateId, nextRun, pollDelay, previousRun, rejectionText, replayVerdict, runPosition, successorOf, validateUpdateId, validateUpdateWait,
+  isConflict, migrationDiverged, newUpdateId, nextRun, pollDelay, previousRun, rejectionText, replayVerdict, runPosition, openRunOf, validateUpdateId, validateUpdateWait,
 } from '~/utils/workflowLifecycle'
 
 const chain: RunInfo[] = [
@@ -74,13 +74,10 @@ describe('runs of a chain', () => {
     expect(nextRun(chain, 'elsewhere')).toBeUndefined()
   })
 
-  it('finds the successor named by a 409 on a continued run, falling back to the detail', () => {
-    expect(successorOf(new ApiError('conflict', 'x', 409, { successor: 'a--r2' }))).toBe('a--r2')
-    expect(successorOf(new ApiError('conflict', 'Workflow continued as a new run (job-7f3a); act on that one', 409))).toBe('job-7f3a')
-    expect(successorOf(new ApiError('conflict', 'run a continued as new; act on a--r2', 409))).toBe('a--r2')
-    expect(successorOf(new ApiError('conflict', 'nothing named', 409), { continued_to: 'a--r9' })).toBe('a--r9')
-    expect(successorOf(new ApiError('conflict', 'nothing named', 409))).toBeNull()
-    expect(successorOf(new Error('boom'), { continued_to: 'a--r2' })).toBe('a--r2')
+  it('finds the open run of a chain, where terminate and cancel land', () => {
+    expect(openRunOf({ items: chain })?.id).toBe('a--r3')
+    expect(openRunOf({ items: chain.slice(0, 2) })).toBeNull() // the whole chain has finished
+    expect(openRunOf(null)).toBeNull()
     expect(isConflict(new ApiError('conflict', 'x', 409))).toBe(true)
     expect(isConflict(new ApiError('invalid', 'x', 422))).toBe(false)
   })

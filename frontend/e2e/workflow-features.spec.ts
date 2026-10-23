@@ -2,13 +2,18 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 
 // Mock mode, no backend: search attributes, run chains, replay/migrate, updates and workflow schedules (see docs/api-contract.md).
-// Pages are reached through the sidebar where a control must be enabled: a full page load keeps the server-rendered `disabled`
-// state of role-gated buttons until something re-renders them (true of every page of the console, not just these).
+// The tests that carry `?without=`, `?role=` or `?scheduler=` open the page by client navigation after hydration (see `load`),
+// because a click before hydration is a full page load that drops them. A hard load itself is covered by "a hard load" below.
 
 /** Opens a URL and waits until the app is hydrated: a click before that is a full page load, which would also drop the mock's `?without=` and `?role=`. */
 async function load(page: Page, url: string) {
   await page.goto(url)
   await page.waitForFunction(() => (window as unknown as { useNuxtApp?: () => { isHydrating: boolean } }).useNuxtApp?.().isHydrating === false)
+}
+
+/** Waits until nothing is animating (dialogs fade in; a contrast check mid-fade reads blended colours). */
+async function settled(page: Page) {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity))
 }
 
 async function goTo(page: Page, link: string, heading: string, start = '/') {
@@ -25,6 +30,22 @@ async function openRun(page: Page, id: string, start = '/') {
   await expect(page.getByTestId('workflow-meta')).toContainText(id)
 }
 
+test.describe('a hard load', () => {
+  test('shows role-gated controls enabled for an admin once hydrated', async ({ page }) => {
+    await load(page, '/workflow-schedules')
+    await expect(page.getByRole('button', { name: 'New schedule' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Pause nightly-reconcile' })).toBeEnabled()
+    await load(page, '/workflows')
+    await expect(page.getByRole('button', { name: 'Start workflow' })).toBeEnabled()
+    await expect(page.getByTestId('role-badge')).toHaveText('admin')
+  })
+
+  test('keeps them disabled for a viewer', async ({ page }) => {
+    await load(page, '/workflows?role=viewer')
+    await expect(page.getByRole('button', { name: 'Start workflow' })).toBeDisabled()
+  })
+})
+
 test.describe('search attributes', () => {
   test('the list shows attributes and filters by conditions kept in the URL', async ({ page }) => {
     await load(page, '/workflows?prefix=customer:acme')
@@ -37,6 +58,19 @@ test.describe('search attributes', () => {
     await page.getByRole('button', { name: 'Remove filter customer starts with acme' }).click()
     await expect(page).not.toHaveURL(/prefix=/)
     await expect(page.getByTestId('applied-filters')).toHaveCount(0)
+  })
+
+  test('a condition that cannot be sent is flagged, not shown as applied, and turns bulk selection off', async ({ page }) => {
+    await load(page, '/workflows?eq=ghost:1&eq=api_token:x')
+    await expect(page.getByTestId('invalid-conditions')).toContainText('2 conditions cannot be applied')
+    await expect(page.getByTestId('applied-filters').locator('[data-invalid=true]')).toHaveCount(2)
+    await expect(page.getByTestId('matched-notice')).toHaveCount(0)
+    await expect(page.locator('tbody tr').first()).toBeVisible()
+    await expect(page.getByRole('checkbox', { name: 'Select all loaded workflows' })).toBeDisabled()
+    await page.getByRole('button', { name: 'Remove filter ghost = 1' }).click()
+    await page.getByRole('button', { name: 'Remove filter api_token = x' }).click()
+    await expect(page.getByTestId('invalid-conditions')).toHaveCount(0)
+    await expect(page.getByRole('checkbox', { name: 'Select all loaded workflows' })).toBeEnabled()
   })
 
   test('the builder follows the attribute type and refuses a bad value', async ({ page }) => {
@@ -89,10 +123,22 @@ test.describe('runs of a chain', () => {
     await expect(page.getByText('This run closed by continuing as a new run.')).toBeVisible()
   })
 
-  test('a continued run offers no terminate or cancel, and says why', async ({ page }) => {
+  test('terminate on a continued run says it acts on the chain’s open run, and does', async ({ page }) => {
     await openRun(page, 'invoice-sync--r2')
-    await expect(page.getByRole('button', { name: 'Terminate' })).toBeDisabled()
-    await expect(page.getByRole('button', { name: 'Terminate' })).toHaveAttribute('title', /continuing as a new run|continued as new/i)
+    const terminate = page.getByRole('button', { name: 'Terminate' })
+    await expect(terminate).toBeEnabled()
+    await expect(terminate).toHaveAttribute('title', /acts on its open run, invoice-sync--r3/)
+    await terminate.click()
+    await expect(page.getByRole('alertdialog')).toContainText('acts on its open run, invoice-sync--r3')
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Terminate' }).click()
+    await page.getByRole('link', { name: /Next run/ }).click()
+    await expect(page.getByTestId('workflow-meta')).toContainText('invoice-sync--r3')
+    await expect(page.getByText('Terminated').first()).toBeVisible()
+  })
+
+  test('a continued run cannot be re-driven', async ({ page }) => {
+    await openRun(page, 'invoice-sync--r2')
+    await expect(page.getByRole('button', { name: 'Re-drive' })).toHaveCount(0)
   })
 
   test('the status filter has continued as new', async ({ page }) => {
@@ -234,8 +280,7 @@ test.describe('capability gating', () => {
 
 test.describe('accessibility', () => {
   const serious = async (page: Page) => {
-    // The "Mock mode" strip of the layout (role=note) is amber on amber in light mode; it is not part of these pages.
-    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('[role=note]').analyze()
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     return violations.filter((v) => ['serious', 'critical'].includes(v.impact ?? '')).map((v) => `${v.id}: ${v.nodes[0]?.target.join(' ')}`)
   }
 
@@ -246,14 +291,14 @@ test.describe('accessibility', () => {
     await goTo(page, 'Workflow schedules', 'Workflow schedules', '/?scheduler=down')
     await page.getByRole('button', { name: 'New schedule' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
-    await page.waitForTimeout(400)
+    await settled(page)
     expect(await serious(page)).toEqual([])
   })
 
   test('a run of a chain with its attributes, and the attribute filter builder', async ({ page }) => {
     await load(page, '/workflows/invoice-sync--r3')
     await expect(page.getByTestId('attributes-panel')).toBeVisible()
-    await page.waitForTimeout(500)
+    await settled(page)
     expect(await serious(page)).toEqual([])
     await load(page, '/workflows?eq=customer:acme')
     await page.getByRole('button', { name: /Attributes/ }).click()
@@ -270,7 +315,7 @@ test.describe('accessibility', () => {
     await page.screenshot({ path: 'shots/light-workflow-schedules.png', fullPage: true })
     await load(page, '/workflows/invoice-sync--r3')
     await expect(page.getByTestId('attributes-panel')).toBeVisible()
-    await page.waitForTimeout(500)
+    await settled(page)
     expect(await serious(page)).toEqual([])
     await page.screenshot({ path: 'shots/light-workflow-detail.png', fullPage: true })
     await load(page, '/workflows?eq=customer:acme')
@@ -283,7 +328,7 @@ test.describe('accessibility', () => {
     await openRun(page, 'reprice-batch-7f3a')
     await page.getByRole('button', { name: 'Replay' }).click()
     await expect(page.getByTestId('divergence')).toBeVisible()
-    await page.waitForTimeout(400)
+    await settled(page)
     expect(await serious(page)).toEqual([])
   })
 })

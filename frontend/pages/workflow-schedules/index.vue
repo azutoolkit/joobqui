@@ -52,6 +52,9 @@ async function toggle(s: WorkflowSchedule) {
 }
 
 // ---- trigger -----------------------------------------------------------------------------------------------------------------
+/** Why trigger and backfill are off for a schedule that is switched off. */
+const offTitle = (s: WorkflowSchedule) => (s.status === 'paused' ? 'Resume the schedule first: a paused schedule starts nothing' : s.status === 'completed' ? 'This schedule has completed' : undefined)
+const BACKFILL_POLICIES = OVERLAP_POLICIES.filter((o) => o !== 'cancel_previous') // a backfill must not cancel live runs
 const triggering = ref<WorkflowSchedule | null>(null)
 const triggerOverlap = ref<OverlapPolicy>('skip')
 const busy = ref(false)
@@ -66,9 +69,9 @@ async function trigger() {
   try {
     const result = await store.trigger(s.id, triggerOverlap.value)
     triggering.value = null
-    if (result.outcome === 'started' && result.workflow_id) {
+    if (result.outcome === 'started') {
       const id = result.workflow_id
-      toast.success(`Started a run of ${s.workflow}`, { action: { label: 'Open the run', onClick: () => void router.push(`/workflows/${encodeURIComponent(id)}`) } })
+      toast.success(`Started a run of ${s.workflow}`, id ? { action: { label: 'Open the run', onClick: () => void router.push(`/workflows/${encodeURIComponent(id)}`) } } : undefined)
     } else toast.warning(result.outcome === 'skipped' ? 'Skipped: a run is still open' : 'Buffered: it starts when the open run ends', { description: `Overlap policy: ${OVERLAP[triggerOverlap.value].label}.` })
   } catch (e) {
     toastFailure('Could not trigger the schedule', e)
@@ -98,7 +101,9 @@ async function backfill() {
   try {
     const result = await store.backfill(s.id, { from: timeToRfc3339(bfFrom.value), to: timeToRfc3339(bfTo.value), overlap: bfOverlap.value })
     backfilling.value = null
-    toast.success(`Backfilled ${result.count} ${result.count === 1 ? 'run' : 'runs'}`, { description: result.count === 0 ? 'No fire times in that range, or all of them already ran.' : undefined })
+    const parts = [result.existing ? `${result.existing} already had a run` : '', result.skipped ? `${result.skipped} left out by the overlap policy` : ''].filter(Boolean)
+    const none = result.count === 0 && parts.length === 0 ? 'No fire times in that range.' : ''
+    ;(result.count === 0 ? toast.warning : toast.success)(`Backfilled ${result.count} ${result.count === 1 ? 'run' : 'runs'}`, { description: [parts.join(', '), none].filter(Boolean).join('. ') || undefined })
   } catch (e) {
     toastFailure('Could not backfill', e)
   } finally {
@@ -207,9 +212,9 @@ const runLink = (id: string) => `/workflows/${encodeURIComponent(id)}`
             </TableCell>
             <TableCell class="min-w-40 align-top">
               <div class="flex flex-wrap justify-end gap-1.5">
-                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id) || s.status === 'completed'" :title="operatorTitle ?? 'Trigger now'" :aria-label="`Trigger ${s.id} now`" @click="openTrigger(s)"><Zap /> <span class="hidden 2xl:inline">Trigger</span></Button>
+                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id) || s.status !== 'active'" :title="operatorTitle ?? offTitle(s) ?? 'Trigger now'" :aria-label="`Trigger ${s.id} now`" @click="openTrigger(s)"><Zap /> <span class="hidden 2xl:inline">Trigger</span></Button>
                 <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id) || s.status === 'completed'" :title="operatorTitle ?? (s.status === 'paused' ? 'Resume' : 'Pause')" :aria-label="`${s.status === 'paused' ? 'Resume' : 'Pause'} ${s.id}`" @click="toggle(s)"><component :is="s.status === 'paused' ? Play : Pause" /> <span class="hidden 2xl:inline">{{ s.status === 'paused' ? 'Resume' : 'Pause' }}</span></Button>
-                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id)" :title="operatorTitle ?? 'Backfill'" :aria-label="`Backfill ${s.id}`" @click="openBackfill(s)"><History /> <span class="hidden 2xl:inline">Backfill</span></Button>
+                <Button size="sm" variant="outline" :disabled="!canOperate || store.busy.has(s.id) || s.status !== 'active'" :title="operatorTitle ?? offTitle(s) ?? 'Backfill'" :aria-label="`Backfill ${s.id}`" @click="openBackfill(s)"><History /> <span class="hidden 2xl:inline">Backfill</span></Button>
                 <Button size="sm" variant="outline" :disabled="!isAdmin || store.busy.has(s.id)" :title="adminTitle ?? 'Edit'" :aria-label="`Edit ${s.id}`" @click="openForm(s)"><Pencil /> <span class="hidden 2xl:inline">Edit</span></Button>
                 <Button size="sm" variant="ghost" :disabled="!isAdmin || store.busy.has(s.id)" :title="adminTitle" :aria-label="`Delete ${s.id}`" @click="deleting = s"><Trash2 /></Button>
               </div>
@@ -241,7 +246,7 @@ const runLink = (id: string) => `/workflows/${encodeURIComponent(id)}`
 
   <Dialog :open="!!backfilling" @update:open="(v) => !v && (backfilling = null)">
     <DialogContent>
-      <DialogHeader><DialogTitle>Backfill {{ backfilling?.id }}</DialogTitle><DialogDescription>Starts a run for each fire time in the range, ends included. Runs that already exist are not started again. At most 366 days and 1000 fire times.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>Backfill {{ backfilling?.id }}</DialogTitle><DialogDescription>Starts a run for each fire time in the range, ends included. Runs that already exist are not started again, and cancelling live runs is not offered. At most 366 days and 1000 fire times.</DialogDescription></DialogHeader>
       <form class="grid gap-4" @submit.prevent="backfill">
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="grid gap-1.5"><Label for="bf-from">From</Label><Input id="bf-from" v-model="bfFrom" placeholder="2026-10-01" autocomplete="off" /></div>
@@ -253,7 +258,7 @@ const runLink = (id: string) => `/workflows/${encodeURIComponent(id)}`
           <Label for="bf-overlap">Overlap policy</Label>
           <Select v-model="bfOverlap">
             <SelectTrigger id="bf-overlap"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem v-for="o in OVERLAP_POLICIES" :key="o" :value="o">{{ OVERLAP[o].label }}</SelectItem></SelectContent>
+            <SelectContent><SelectItem v-for="o in BACKFILL_POLICIES" :key="o" :value="o">{{ OVERLAP[o].label }}</SelectItem></SelectContent>
           </Select>
         </div>
         <DialogFooter><Button type="submit" :disabled="busy">Backfill</Button></DialogFooter>

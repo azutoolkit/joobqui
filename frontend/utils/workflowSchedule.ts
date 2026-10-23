@@ -83,11 +83,21 @@ export interface ScheduleForm {
   attributesLocked: boolean
 }
 
-/** Whether a JSON value holds a placeholder the API puts where it hides a value. */
+/**
+ * Whether a JSON value holds a placeholder the API puts where it hides something. The server masks inside strings too
+ * (`password=[redacted]`, `postgres://u:[redacted]@h/db`) and in keys, so this looks for the marker anywhere in the text.
+ */
 export function hasHiddenValue(value: unknown): boolean {
-  if (value === '[redacted]' || value === '[encrypted]') return true
-  if (Array.isArray(value)) return value.some(hasHiddenValue)
-  return typeof value === 'object' && value !== null && Object.values(value).some(hasHiddenValue)
+  const text = JSON.stringify(value ?? null)
+  return text.includes('[redacted]') || text.includes('[encrypted]')
+}
+
+/** Milliseconds of a typed amount (`1.5` seconds), or null when it is not a non-negative whole number of milliseconds. */
+export function toMs(text: string, unitMs: number): number | null {
+  const t = text.trim()
+  if (!/^\d+(\.\d+)?$/.test(t)) return null
+  const ms = Number(t) * unitMs
+  return Math.abs(ms - Math.round(ms)) < 1e-6 ? Math.round(ms) : null
 }
 
 export const blankForm = (): ScheduleForm => ({
@@ -102,7 +112,7 @@ export function formFromSchedule(s: WorkflowSchedule): ScheduleForm {
   return {
     id: s.id, workflow: s.workflow, kind: s.cron ? 'cron' : 'interval', cron: s.cron ?? '0 9 * * *',
     intervalValue: String(interval.value), intervalUnit: interval.unit, timezone: s.timezone, overlap: s.overlap,
-    catchupSeconds: String(Math.round(s.catchup_window_ms / SECOND)), jitterSeconds: String(Math.round(s.jitter_ms / SECOND)),
+    catchupSeconds: String(s.catchup_window_ms / SECOND), jitterSeconds: String(s.jitter_ms / SECOND),
     maxRuns: s.max_runs === null ? '' : String(s.max_runs), startAt: isoOrEmpty(s.start_at), endAt: isoOrEmpty(s.end_at),
     paused: s.paused, inputText: hasHiddenValue(s.input) ? '' : JSON.stringify(s.input ?? null, null, 2),
     attributes: hasHiddenValue(s.search_attributes) ? [] : Object.entries(s.search_attributes ?? {}).map(([name, value]) => ({ name, value: String(value) })), note: s.note ?? '',
@@ -124,11 +134,11 @@ export function validateForm(f: ScheduleForm, mode: 'create' | 'edit', catalog: 
     if (c) e.cron = c
     if (!validTimezone(f.timezone)) e.timezone = 'Use an IANA zone such as UTC or Europe/Madrid.'
   } else {
-    const ms = Number(f.intervalValue) * UNIT_MS[f.intervalUnit]
-    if (!wholeNumber(f.intervalValue) || ms < MIN_INTERVAL_MS || ms > MAX_INTERVAL_MS) e.interval = 'From 1 second to 366 days.'
+    const ms = toMs(f.intervalValue, UNIT_MS[f.intervalUnit])
+    if (ms === null || ms < MIN_INTERVAL_MS || ms > MAX_INTERVAL_MS) e.interval = 'From 1 second to 366 days, in whole milliseconds.'
   }
-  if (!wholeNumber(f.catchupSeconds)) e.catchup = 'Whole seconds, 0 or more.'
-  if (!wholeNumber(f.jitterSeconds)) e.jitter = 'Whole seconds, 0 or more.'
+  if (toMs(f.catchupSeconds, SECOND) === null) e.catchup = 'Seconds, 0 or more.'
+  if (toMs(f.jitterSeconds, SECOND) === null) e.jitter = 'Seconds, 0 or more.'
   if (f.maxRuns.trim() !== '' && (!wholeNumber(f.maxRuns) || Number(f.maxRuns) < 1)) e.maxRuns = 'A positive whole number, or empty for no limit.'
   const start = f.startAt.trim() ? parseTime(f.startAt) : null
   const end = f.endAt.trim() ? parseTime(f.endAt) : null
@@ -155,37 +165,52 @@ export function validateForm(f: ScheduleForm, mode: 'create' | 'edit', catalog: 
 }
 
 /**
- * The request body for the form. For an update every field is sent (a `null` clears the optional ones), so switching from cron to
- * an interval, or emptying the end date, takes effect.
+ * The request body for the form. A create sends everything. An edit sends only what the person changed, judged against
+ * `baseline` (the form as `formFromSchedule` filled it): a value the form shows rounded, masked or not at all is never sent
+ * back, so editing the timing cannot overwrite a hidden input, a sub-second jitter or a secret with what the form displays.
+ * Inside a changed group everything is sent (`null` clears an optional field), so switching from cron to an interval works.
  */
-export function formToInput(f: ScheduleForm, mode: 'create' | 'edit', catalog: AttributeDef[] = []): WorkflowScheduleInput {
+export function formToInput(f: ScheduleForm, mode: 'create' | 'edit', catalog: AttributeDef[] = [], baseline?: ScheduleForm): WorkflowScheduleInput {
   const attrs: Record<string, string | number | boolean> = {}
   for (const a of f.attributes) {
     const def = catalog.find((d) => d.name === a.name)
     attrs[a.name] = def ? toAttributeValue(def.type, a.value) : a.value
   }
-  const body: WorkflowScheduleInput = {
+  const full: WorkflowScheduleInput = {
     workflow: f.workflow.trim(),
     cron: f.kind === 'cron' ? f.cron.trim() : null,
-    interval_ms: f.kind === 'interval' ? Number(f.intervalValue) * UNIT_MS[f.intervalUnit] : null,
+    interval_ms: f.kind === 'interval' ? toMs(f.intervalValue, UNIT_MS[f.intervalUnit]) : null,
     overlap: f.overlap,
-    catchup_window_ms: Number(f.catchupSeconds) * SECOND,
-    jitter_ms: Number(f.jitterSeconds) * SECOND,
+    catchup_window_ms: toMs(f.catchupSeconds, SECOND) ?? 0,
+    jitter_ms: toMs(f.jitterSeconds, SECOND) ?? 0,
     max_runs: f.maxRuns.trim() === '' ? null : Number(f.maxRuns),
     start_at: f.startAt.trim() ? parseTime(f.startAt) : null,
     end_at: f.endAt.trim() ? parseTime(f.endAt) : null,
-    input: f.inputText.trim() ? JSON.parse(f.inputText) : null,
-    search_attributes: attrs,
+    input: f.inputLocked ? undefined : f.inputText.trim() ? JSON.parse(f.inputText) : null,
+    search_attributes: f.attributesLocked ? undefined : attrs,
     note: f.note.trim() === '' ? null : f.note.trim(),
   }
-  // Hidden values are not ours to send back: leaving the field out keeps what is stored.
-  if (mode === 'edit' && f.inputLocked) delete body.input
-  if (mode === 'edit' && f.attributesLocked) delete body.search_attributes
-  if (f.kind === 'cron') body.timezone = f.timezone.trim()
+  if (f.kind === 'cron') full.timezone = f.timezone.trim()
   if (mode === 'create') {
-    body.id = f.id.trim()
-    body.paused = f.paused
+    full.id = f.id.trim()
+    full.paused = f.paused
+    return full
   }
+  if (!baseline) return full
+  const same = (...keys: (keyof ScheduleForm)[]) => keys.every((k) => JSON.stringify(f[k]) === JSON.stringify(baseline[k]))
+  const body: WorkflowScheduleInput = {}
+  if (!same('workflow')) body.workflow = full.workflow
+  const timing = f.kind === 'cron' ? same('kind', 'cron', 'timezone') : same('kind', 'intervalValue', 'intervalUnit')
+  if (!timing) Object.assign(body, { cron: full.cron, interval_ms: full.interval_ms, ...(f.kind === 'cron' ? { timezone: full.timezone } : {}) })
+  if (!same('overlap')) body.overlap = full.overlap
+  if (!same('catchupSeconds')) body.catchup_window_ms = full.catchup_window_ms
+  if (!same('jitterSeconds')) body.jitter_ms = full.jitter_ms
+  if (!same('maxRuns')) body.max_runs = full.max_runs
+  if (!same('startAt')) body.start_at = full.start_at
+  if (!same('endAt')) body.end_at = full.end_at
+  if (!f.inputLocked && !same('inputText')) body.input = full.input
+  if (!f.attributesLocked && !same('attributes')) body.search_attributes = full.search_attributes
+  if (!same('note')) body.note = full.note
   return body
 }
 

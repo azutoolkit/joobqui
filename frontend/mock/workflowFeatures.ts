@@ -280,21 +280,18 @@ export class MockWorkflowFeatures {
 
   // ---- commands on synthetic runs ----------------------------------------------------------------------------------
 
-  /** Terminate, cancel and re-drive on a run that continued as new answer 409 and name its successor. */
-  refuseIfContinued(id: string): void {
-    const s = this.synths.get(id)
-    if (s?.detail.status === 'continued_as_new') throw new ApiError('conflict', `Workflow continued as a new run (${s.detail.continued_to}); act on that one`, 409)
-  }
-
+  /** Re-drive of a run that continued as new is refused; terminate and cancel go to the chain's open run instead. */
   redrive(id: string): never {
-    this.refuseIfContinued(id)
+    const s = this.synths.get(id)
+    if (s?.detail.status === 'continued_as_new') throw new ApiError('conflict', 'A run that continued as new cannot be re-driven', 409)
     throw new ApiError('conflict', 'the mock cannot re-drive a run of this workflow', 409)
   }
 
   closeSynthetic(id: string, kind: 'terminate' | 'cancel'): boolean {
-    const s = this.synths.get(id)
-    if (!s) return false
-    this.refuseIfContinued(id)
+    const asked = this.synths.get(id)
+    if (!asked) return false
+    // Sent to any run of a chain, terminate and cancel act on its open run, and are refused only when the whole chain has finished.
+    const s = asked.detail.status === 'continued_as_new' ? this.synths.get(this.openTail(id))! : asked
     if (s.detail.status !== 'running') throw new ApiError('conflict', `workflow is ${s.detail.status}`, 409)
     s.detail.status = kind === 'terminate' ? 'terminated' : 'cancelled'
     s.detail.closed_at = this.now()

@@ -154,16 +154,56 @@ describe('the mock cron evaluator', () => {
   })
 })
 
-describe('hidden values in an edited schedule', () => {
-  it('never puts a placeholder in the form nor sends it back', () => {
-    const s = schedule({ input: { user: 'a', password: '[redacted]' }, search_attributes: { customer: 'x', card_ref: '[encrypted]' } })
+describe('editing a schedule sends only what changed', () => {
+  it('never puts a placeholder in the form nor sends it back, whole value or inside text', () => {
+    const cases = [
+      { user: 'a', password: '[redacted]' },
+      { url: 'postgres://u:[redacted]@h/db' },
+      { cmd: 'run --token=[redacted] --fast' },
+      { note: 'sealed jqe1 is [encrypted] here' },
+      { '[redacted]': 1 },
+      [{ nested: { deep: 'password=[redacted]' } }],
+    ]
+    for (const input of cases) {
+      const s = schedule({ input, search_attributes: { customer: 'x', card_ref: 'card=[encrypted]' } })
+      const form = formFromSchedule(s)
+      expect(form).toMatchObject({ inputLocked: true, attributesLocked: true, inputText: '', attributes: [] })
+      expect(validateForm(form, 'edit')).toEqual({})
+      const body = formToInput({ ...form, cron: '0 3 * * *' }, 'edit', [], formFromSchedule(s))
+      expect(body).toEqual({ cron: '0 3 * * *', interval_ms: null, timezone: 'Europe/Madrid' })
+      expect(JSON.stringify(body)).not.toMatch(/redacted|encrypted/)
+    }
+  })
+
+  it('an edit that changes nothing sends nothing', () => {
+    const s = schedule({ input: { a: 1 }, catchup_window_ms: 1500, jitter_ms: 500, start_at: NOW + 7, interval_ms: null })
+    expect(formToInput(formFromSchedule(s), 'edit', [], formFromSchedule(s))).toEqual({})
+  })
+
+  it('keeps millisecond precision: a sub-second jitter is neither rounded nor re-sent, and a changed one is exact', () => {
+    const s = schedule({ jitter_ms: 500, catchup_window_ms: 61_250 })
     const form = formFromSchedule(s)
-    expect(form).toMatchObject({ inputLocked: true, attributesLocked: true, inputText: '', attributes: [] })
+    expect(form).toMatchObject({ jitterSeconds: '0.5', catchupSeconds: '61.25' })
     expect(validateForm(form, 'edit')).toEqual({})
-    const body = formToInput({ ...form, cron: '0 3 * * *' }, 'edit')
-    expect('input' in body).toBe(false)
-    expect('search_attributes' in body).toBe(false)
-    expect(body.cron).toBe('0 3 * * *')
-    expect(JSON.stringify(body)).not.toMatch(/redacted|encrypted/)
+    const body = formToInput({ ...form, note: 'x' }, 'edit', [], formFromSchedule(s))
+    expect(body).toEqual({ note: 'x' })
+    expect(formToInput({ ...form, jitterSeconds: '1.5' }, 'edit', [], formFromSchedule(s))).toEqual({ jitter_ms: 1500 })
+  })
+
+  it('an interval that is not a whole number of seconds shows exactly and can be saved', () => {
+    const s = schedule({ cron: null, interval_ms: 90_500 })
+    const form = formFromSchedule(s)
+    expect(form).toMatchObject({ kind: 'interval', intervalValue: '90.5', intervalUnit: 'seconds' })
+    expect(validateForm(form, 'edit').interval).toBeUndefined()
+    expect(formToInput({ ...form, note: 'n' }, 'edit', [], formFromSchedule(s))).toEqual({ note: 'n' })
+    expect(formToInput({ ...form, intervalValue: '91.25' }, 'edit', [], formFromSchedule(s))).toEqual({ cron: null, interval_ms: 91_250 })
+    expect(validateForm({ ...form, intervalValue: '0.0004' }, 'edit').interval).toBeDefined()
+  })
+
+  it('switching kinds sends both timing fields; emptying an optional field sends null', () => {
+    const s = schedule({ end_at: NOW + 1000, max_runs: 3 })
+    const form = formFromSchedule(s)
+    expect(formToInput({ ...form, kind: 'interval', intervalValue: '5', intervalUnit: 'minutes' }, 'edit', [], form)).toEqual({ cron: null, interval_ms: 300_000 })
+    expect(formToInput({ ...form, endAt: '', maxRuns: '' }, 'edit', [], form)).toEqual({ end_at: null, max_runs: null })
   })
 })

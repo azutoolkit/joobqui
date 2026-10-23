@@ -12,8 +12,10 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   const { mockMode, mockFailureRate, mockRole, apiBase } = useRuntimeConfig().public
   const ui = useUiStore()
   const base = String(apiBase ?? '')
-  // The server renders without a role, so the first client render must too: a role set before hydration leaves the markup the
-  // server wrote (disabled buttons, no admin links) as it is. It is set once the layout and page have hydrated (the layout loads asynchronously, so `app:mounted` is too early), which patches the page.
+  // The server renders without a role, so the first client render must too: Vue does not patch attributes on a hydration
+  // mismatch, so a role known before hydration would leave the server's markup (disabled buttons, no admin links) in place.
+  // It is set when the layout and page have hydrated (the layout loads asynchronously, so `app:mounted` is too early), and
+  // that re-render patches the page.
   const setRole = (role: Role | null) => nuxtApp.hooks.hookOnce('app:suspense:resolve', () => void (ui.role = role))
 
   if (mockMode) {

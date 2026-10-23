@@ -34,8 +34,8 @@ const toggleTheme = () => (colorMode.preference = colorMode.value === 'dark' ? '
     </aside>
 
     <div class="flex min-w-0 flex-1 flex-col">
-      <div v-if="ui.mode === 'mock'" class="flex items-center justify-center gap-2 bg-warning/15 px-4 py-1.5 text-xs text-warning" role="note">
-        <FlaskConical class="size-3.5" aria-hidden="true" />
+      <div v-if="ui.mode === 'mock'" class="flex items-center justify-center gap-2 bg-warning/15 px-4 py-1.5 text-xs text-foreground" role="note">
+        <FlaskConical class="size-3.5 text-warning" aria-hidden="true" />
         Mock mode: all data is synthetic and nothing here touches a real queue.
       </div>
 

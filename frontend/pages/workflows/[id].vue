@@ -14,6 +14,8 @@ const now = useClock()
 const id = computed(() => String(route.params.id)) // vue-router has already decoded it
 useHead(() => ({ title: `${shortId(id.value, 12)} · Workflows · JoobQ Console` }))
 
+store.chainEnabled = supports('continue_as_new')
+watch(() => supports('continue_as_new'), (on) => (store.chainEnabled = on))
 onMounted(() => {
   if (supports('search_attributes')) void attrStore.load(true)
   return store.open(id.value)
@@ -112,10 +114,10 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <div><dt class="text-muted-foreground">Duration</dt><dd class="tabular-nums">{{ formatDuration((view.closed_at ?? asOf) - view.started_at) }}</dd></div>
     </dl>
 
-    <p v-if="view.schedule" class="-mt-2 text-sm text-muted-foreground" data-testid="schedule-origin">
+    <p v-if="view.schedule?.schedule_id" class="-mt-2 text-sm text-muted-foreground" data-testid="schedule-origin">
       Started by the schedule
       <NuxtLink :to="`/workflow-schedules?id=${encodeURIComponent(view.schedule.schedule_id)}`" class="font-medium text-foreground underline underline-offset-2">{{ view.schedule.schedule_id }}</NuxtLink>
-      ({{ view.schedule.trigger }}) for {{ formatDateTime(view.schedule.scheduled_at) }}.
+      <template v-if="view.schedule.trigger">({{ view.schedule.trigger }})</template><template v-if="typeof view.schedule.scheduled_at === 'number'"> for {{ formatDateTime(view.schedule.scheduled_at) }}</template>.
     </p>
 
     <RunsChain v-if="store.chain && supports('continue_as_new') && (store.chain.items.length > 1 || (view.run ?? 1) > 1)" :workflow="view" :chain="store.chain" />

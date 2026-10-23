@@ -59,7 +59,7 @@ type RouteValue = string | null | (string | null)[] | undefined
 const many = (v: RouteValue): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).filter((x): x is string => typeof x === 'string' && x !== '')
 
 /** Reads the conditions back from URL parameters (`eq=name:value`; the name ends at the first colon, a range splits at the first `..`). */
-export function parseConditions(query: Record<string, RouteValue>): AttributeCondition[] {
+export function parseConditions(query: Record<string, RouteValue>, max = Number.POSITIVE_INFINITY): AttributeCondition[] {
   const out: AttributeCondition[] = []
   for (const op of ['eq', 'prefix', 'range'] as const) {
     for (const raw of many(query[op])) {
@@ -74,7 +74,7 @@ export function parseConditions(query: Record<string, RouteValue>): AttributeCon
       } else out.push({ ...emptyCondition(name, op), value: rest })
     }
   }
-  return out
+  return out.slice(0, max)
 }
 
 /** The URL parameters for a list of valid conditions (the same strings the API takes). */

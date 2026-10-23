@@ -1,6 +1,6 @@
 import { ApiError } from '~/types/api'
 import type { DivergenceKind, ReplayResult, RunInfo, UpdateOutcome } from '~/types/workflowFeatures'
-import type { UpdateStatus, WorkflowDetail } from '~/types/workflow'
+import type { UpdateStatus } from '~/types/workflow'
 
 export const UPDATE_ID = /^[A-Za-z0-9_-]{1,64}$/
 export const MIN_UPDATE_WAIT_MS = 100
@@ -76,28 +76,16 @@ export const nextRun = (chain: RunInfo[], id: string): RunInfo | undefined => {
   return i >= 0 ? chain[i + 1] : undefined
 }
 
-/** The server words it `Workflow continued as a new run (<id>); act on that one`. */
-const NAMED_RUN = /continued as a new run \(([^()\s]+)\)/
-const RUN_ID = /[\w.:-]+--r\d+/
-
-/**
- * The successor of a run that continued as new, for the 409 that terminate, cancel and re-drive answer on it. The server names
- * it in the error (in `details` or in the message); failing that the detail already knows it.
- */
-export function successorOf(error: unknown, detail?: Pick<WorkflowDetail, 'continued_to'> | null): string | null {
-  if (error instanceof ApiError && error.status === 409) {
-    const d = error.details as { successor?: unknown; continued_to?: unknown; run_id?: unknown } | null | undefined
-    for (const v of [d?.successor, d?.continued_to, d?.run_id]) if (typeof v === 'string' && v) return v
-    const found = NAMED_RUN.exec(error.message)?.[1] ?? RUN_ID.exec(error.message)?.[0]
-    if (found) return found
-  }
-  return detail?.continued_to ?? null
+/** The open run of a chain (its last run, while it is running): where terminate and cancel land when sent to an earlier run. */
+export function openRunOf(chain: { items: RunInfo[] } | null | undefined): RunInfo | null {
+  const last = chain?.items[chain.items.length - 1]
+  return last && (last.status === 'running' || last.status === 'pending') ? last : null
 }
 
-/** Terminate, cancel and re-drive answer 409 on a run that moved on; its message is no help to a person without the link. */
+/** A 409: the run (or, for terminate and cancel, the whole chain) has finished. */
 export const isConflict = (error: unknown): boolean => error instanceof ApiError && (error.status === 409 || error.code === 'conflict')
 
-export const CONTINUED_EXPLANATION = 'This run closed by continuing as a new run, so it cannot be terminated, cancelled or re-driven. Act on the run that took over.'
+export const CONTINUED_EXPLANATION = 'This run closed by continuing as a new run. Terminate and cancel act on the chain’s open run; re-drive is not offered for it.'
 
 /** Words for what a 409 from continue-as-new means (finished, a child, or activities still running). */
 export const CONTINUE_REFUSED = 'The run cannot continue as new right now: it has finished, is a child of another workflow, or still has activities running (wait for them or cancel).'
