@@ -97,21 +97,43 @@ test.describe('real stack', () => {
     expect(kpis.p99_ms === null || kpis.p99_ms > 0).toBe(true)
   })
 
-  test('latency by queue: one queue alone, the queues listed, and nothing for one that does not exist', async ({ request }) => {
+  test('latency by queue: one queue alone, the queues listed, and nothing for one that does not exist', async ({ page, request }) => {
+    test.setTimeout(120_000)
     await request.post(`${BASE}/api/v1/workflows`, { headers, data: { name: 'smoke-test', input: {} } })
-    await expect
-      .poll(async () => (await api(request, '/telemetry/summary?window=15m')).latency.p99.length, { timeout: 45_000 })
-      .toBeGreaterThan(0)
+    // The queue that ran those jobs just now (the live tick only lists queues with a job in the last minute).
+    const queueOf = async () => {
+      const all = await api(request, '/telemetry/summary?window=1m')
+      const own = await Promise.all((all.queues as string[]).map(async (queue) => ({ queue, reply: await api(request, `/telemetry/summary?window=1m&queue=${encodeURIComponent(queue)}`) })))
+      return own.find(({ reply }) => reply.latency.p99.length > 0)
+    }
+    await expect.poll(async () => (await queueOf())?.queue, { timeout: 45_000 }).toBeTruthy()
 
     const all = await api(request, '/telemetry/summary?window=15m')
     expect(all.queue).toBeUndefined()
     expect(all.queues.length).toBeGreaterThan(0)
-    const own = await Promise.all(all.queues.map(async (queue: string) => ({ queue, reply: await api(request, `/telemetry/summary?window=15m&queue=${encodeURIComponent(queue)}`) })))
-    const busy = own.find(({ reply }) => reply.latency.p99.length > 0)
-    expect(busy, 'some queue ran the smoke-test jobs').toBeTruthy()
-    expect(busy!.reply.queue).toBe(busy!.queue)
-    expect(busy!.reply.latency.p99.at(-1).v).toBeGreaterThan(0)
-    expect(busy!.reply.latency.p99.at(-1).v).toBeLessThan(60_000)
+    const busy = (await queueOf())!
+    expect(busy.reply.queue).toBe(busy.queue)
+    expect(busy.reply.latency.p99.at(-1).v).toBeGreaterThan(0)
+    expect(busy.reply.latency.p99.at(-1).v).toBeLessThan(60_000)
+
+    // The live tick carries the same queue's newest numbers (workers publish every 5 s, the server ticks every 5 s).
+    await signIn(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible() // signed in, and the stream works
+    const live = await page.evaluate((queue) => new Promise<{ p99: number } | null>((resolve) => {
+      const socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/v1/stream`)
+      const timer = setTimeout(() => resolve(null), 20_000)
+      const finish = (value: { p99: number } | null) => { clearTimeout(timer); socket.close(); resolve(value) }
+      socket.onerror = () => finish(null)
+      socket.onclose = () => finish(null)
+      socket.onmessage = (message) => {
+        const event = JSON.parse(message.data)
+        const own = event.type === 'metrics.tick' ? event.data.latency_by_queue?.[queue] : undefined
+        if (own) finish(own)
+      }
+    }), busy.queue)
+    expect(live, 'a tick with that queue\'s latency arrives').not.toBeNull()
+    expect(live!.p99).toBeGreaterThan(0)
+    expect(live!.p99).toBeLessThan(60_000)
 
     const none = await api(request, '/telemetry/summary?window=15m&queue=no-such-queue')
     expect(none.latency.p99).toEqual([])

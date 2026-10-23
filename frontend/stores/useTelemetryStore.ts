@@ -52,10 +52,15 @@ export const useTelemetryStore = defineStore('telemetry', () => {
   /** Appends a live sample so the charts move without refetching. */
   function applyTick(tick: MetricsTick): void {
     const s = summary.value
-    // The stream's latency is of all queues together, so a chart of one queue keeps what it loaded. What counts is
-    // the queue of the summary on screen, not the one asked for, which may still be loading.
+    // What counts is the queue of the summary on screen, not the one asked for, which may still be loading. The
+    // tick's own `latency` is of all queues together; a chart of one queue takes that queue's numbers from
+    // `latency_by_queue`. A server that sends none (an older one) leaves the loaded numbers alone; one that sends
+    // the field without this queue means it ran no job in the last minute: no new point, and no p99 to show.
     const filtered = s?.queue !== undefined
-    kpis.value = filtered ? { ...tick.kpis, p99_ms: kpis.value.p99_ms } : tick.kpis
+    const byQueue = tick.latency_by_queue
+    const own = s?.queue !== undefined && byQueue && Object.hasOwn(byQueue, s.queue) ? byQueue[s.queue] : undefined
+    const p99_ms = own ? Math.round(own.p99) : byQueue ? null : kpis.value.p99_ms
+    kpis.value = filtered ? { ...tick.kpis, p99_ms } : tick.kpis
     if (!s) return
     const { stepMs, points } = WINDOWS[s.window]
     const push = (series: SeriesPoint[], v: number | null) => {
@@ -66,10 +71,11 @@ export const useTelemetryStore = defineStore('telemetry', () => {
       if (series.length > points) series.shift()
     }
     push(s.throughput, tick.kpis.throughput_per_sec)
-    if (filtered) return
-    push(s.latency.p50, tick.latency.p50)
-    push(s.latency.p95, tick.latency.p95)
-    push(s.latency.p99, tick.latency.p99)
+    const latency = filtered ? own : tick.latency
+    if (!latency) return
+    push(s.latency.p50, latency.p50)
+    push(s.latency.p95, latency.p95)
+    push(s.latency.p99, latency.p99)
   }
 
   return { range, queue, selectQueue, summary, kpis, previous, loading, error, loaded, load, applyTick }

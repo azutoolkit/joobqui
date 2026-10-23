@@ -31,10 +31,12 @@ export function series(window: RangeKey, now: number, f: (t: number) => number):
 const queueSeed = (queue: string) => [...queue].reduce((sum, c) => sum * 31 + c.charCodeAt(0), 7) & 0xffff
 const queueScale = (queue: string) => 0.6 + (queueSeed(queue) % 90) / 100
 
+export const queueLatencyAt = (queue: string, t: number, percentile: 50 | 95 | 99) => latencyAt(t, percentile, queueSeed(queue)) * queueScale(queue)
+
 export function summary(window: RangeKey, now: number, kpis: Kpis, queue?: string, queues: string[] = []): TelemetrySummary {
   const latency = (p: 50 | 95 | 99) =>
     queue === undefined ? series(window, now, (t) => latencyAt(t, p))
-      : queues.includes(queue) ? series(window, now, (t) => latencyAt(t, p, queueSeed(queue)) * queueScale(queue)) : []
+      : queues.includes(queue) ? series(window, now, (t) => queueLatencyAt(queue, t, p)) : []
   const p99 = latency(99)
   return {
     window,

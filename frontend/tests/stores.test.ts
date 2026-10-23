@@ -380,16 +380,32 @@ describe('telemetry store, one queue', () => {
     expect(store.kpis.p99_ms).toBe(Math.round(own.at(-1)!))
 
     const size = store.summary!.latency.p99.length
-    const tick = env('metrics.tick', { ts: NOW + 5000, kpis: { ...store.kpis, p99_ms: 9999, throughput_per_sec: 7 }, latency: { p50: 1, p95: 2, p99: 3 } })
-    store.applyTick((tick as Extract<RealtimeEvent, { type: 'metrics.tick' }>).data)
-    expect(store.summary!.latency.p99).toHaveLength(size) // the stream is of all queues: ignored
+    const tick = (extra: object, ts = NOW + 5000) => (env('metrics.tick', { ts, kpis: { ...store.kpis, p99_ms: 9999, throughput_per_sec: 7 }, latency: { p50: 1, p95: 2, p99: 3 }, ...extra }) as Extract<RealtimeEvent, { type: 'metrics.tick' }>).data
+
+    store.applyTick(tick({})) // the server sent no numbers per queue: the all-queue ones are not this queue's
+    expect(store.summary!.latency.p99).toHaveLength(size)
     expect(store.summary!.latency.p99.at(-1)!.v).toBe(own.at(-1))
-    expect(store.kpis.p99_ms).not.toBe(9999)
+    expect(store.kpis.p99_ms).toBe(Math.round(own.at(-1)!))
     expect(store.kpis.throughput_per_sec).toBe(7) // the rest of the tick still applies
+
+    store.applyTick(tick({ latency_by_queue: { [queue]: { p50: 11, p95: 22, p99: 33 }, other: { p50: 1, p95: 1, p99: 1 } } }, NOW + 10_000))
+    expect(store.summary!.latency.p99).toHaveLength(size) // one in, oldest out
+    expect(store.summary!.latency.p50.at(-1)).toEqual({ t: NOW + 10_000, v: 11 })
+    expect(store.summary!.latency.p99.at(-1)).toEqual({ t: NOW + 10_000, v: 33 })
+    expect(store.kpis.p99_ms).toBe(33)
+
+    store.applyTick(tick({ latency_by_queue: { other: { p50: 1, p95: 1, p99: 1 } } }, NOW + 20_000)) // this queue ran nothing lately
+    expect(store.summary!.latency.p99.at(-1)!.v).toBe(33) // no new point...
+    expect(store.kpis.p99_ms).toBeNull() // ...and, like the server's summary, no p99
+
+    store.applyTick(tick({ latency_by_queue: {} }, NOW + 25_000)) // nothing ran anywhere: still no prototype lookups
+    expect(store.kpis.p99_ms).toBeNull()
 
     await store.selectQueue(null)
     expect(store.summary!.queue).toBeUndefined()
     expect(store.summary!.latency.p99.at(-1)!.v).toBe(all)
+    store.applyTick(tick({ latency_by_queue: { [queue]: { p50: 11, p95: 22, p99: 33 } } }, NOW + 30_000))
+    expect(store.summary!.latency.p99.at(-1)!.v).toBe(3) // back on all queues: the tick's own numbers
   })
 
   it('keeps showing all queues when the request for one fails, and when the server cannot filter', async () => {
@@ -409,7 +425,7 @@ describe('telemetry store, one queue', () => {
     api.telemetry.summary = original
   })
 
-  it('ignores a global tick while the answer for another queue is still loading', async () => {
+  it('ignores another queue\'s numbers while the answer for a different chart is still loading', async () => {
     install()
     const store = useTelemetryStore()
     await store.load('1m')
@@ -422,6 +438,36 @@ describe('telemetry store, one queue', () => {
     store.applyTick((tick as Extract<RealtimeEvent, { type: 'metrics.tick' }>).data)
     expect(store.summary!.latency.p99.at(-1)!.v).toBe(own)
     expect(store.kpis.p99_ms).not.toBe(9999)
+  })
+
+  it('never confuses a queue named like an object property with a missing one', async () => {
+    install()
+    const store = useTelemetryStore()
+    await store.load('1m')
+    const api = getApi()
+    const original = api.telemetry.summary
+    api.telemetry.summary = async (w, q) => ({ ...(await original(w, q)), queue: 'constructor' })
+    await store.selectQueue('constructor')
+    const size = store.summary!.latency.p99.length
+    const last = store.summary!.latency.p99.at(-1)
+    const data = (env('metrics.tick', { ts: NOW + 5000, kpis: store.kpis, latency: { p50: 1, p95: 2, p99: 3 }, latency_by_queue: { default: { p50: 1, p95: 2, p99: 3 } } }) as Extract<RealtimeEvent, { type: 'metrics.tick' }>).data
+    store.applyTick(data)
+    expect(store.summary!.latency.p99).toHaveLength(size)
+    expect(store.summary!.latency.p99.at(-1)).toEqual(last)
+    expect(store.kpis.p99_ms).toBeNull()
+    api.telemetry.summary = original
+  })
+
+  it('does not hand a queue\'s numbers to a chart of all queues that is about to switch', async () => {
+    install()
+    const store = useTelemetryStore()
+    await store.load('1m')
+    const before = store.summary!.latency.p99.at(-1)!.v
+    void store.selectQueue('default') // asked for, not here yet: the chart on screen is still of all queues
+    const data = (env('metrics.tick', { ts: NOW + 5000, kpis: store.kpis, latency: { p50: 1, p95: 2, p99: 3 }, latency_by_queue: { default: { p50: 11, p95: 22, p99: 33 } } }) as Extract<RealtimeEvent, { type: 'metrics.tick' }>).data
+    store.applyTick(data)
+    expect(store.summary!.latency.p99.at(-1)!.v).toBe(3)
+    expect(before).not.toBe(3)
   })
 
   it('shows nothing for a queue the server has not seen run jobs', async () => {

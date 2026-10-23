@@ -34,6 +34,8 @@ export interface MetricsTick {
   kpis: Kpis
   /** Latest latency percentiles (ms); null when the server does not track them. */
   latency: { p50: number | null; p95: number | null; p99: number | null }
+  /** The same for each queue that ran a job in the last minute; absent on servers that cannot filter by queue. */
+  latency_by_queue?: Record<string, { p50: number; p95: number; p99: number }>
 }
 
 /** Chart resolution per range: how many points, and the spacing between them. */

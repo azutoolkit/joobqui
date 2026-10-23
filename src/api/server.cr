@@ -73,6 +73,12 @@ module JoobQUI::Api
         password: ENV["REDIS_PASS"]?.presence, connect_timeout: 5.seconds, command_timeout: Stream::Hub::BLOCK_MS.milliseconds + 8.seconds)
     end
 
+    # The `metrics.tick` event: headline numbers, the newest percentiles of all queues together and of each queue.
+    def tick_payload : String
+      {ts: Time.utc.to_unix_ms, kpis: @telemetry.kpis, latency: @telemetry.latest_latency,
+       latency_by_queue: @telemetry.latest_latency_by_queue}.to_json
+    end
+
     private def sample_forever : Nil
       loop do
         sample("throughput") { @sampler.tick }
@@ -90,10 +96,6 @@ module JoobQUI::Api
       yield
     rescue ex
       Handler::Log.warn(exception: ex) { "Sampling #{what} failed" }
-    end
-
-    private def tick_payload : String
-      {ts: Time.utc.to_unix_ms, kpis: @telemetry.kpis, latency: @telemetry.latest_latency}.to_json
     end
   end
 end
