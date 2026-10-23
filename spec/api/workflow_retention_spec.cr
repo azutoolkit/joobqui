@@ -2,7 +2,7 @@ require "./workflow_support"
 
 private def retention(days : Int32? = 30, batch : Int32 = 500, max_batches : Int32 = 20, audit : JoobQUI::Api::AuditLog = JoobQUI::Api::MemoryAuditLog.new)
   settings = JoobQUI::Api::Retention::Settings.new(nil, batch, 1.hour, days.try(&.days))
-  JoobQUI::Api::Retention.new(ApiSpec.store.redis, audit, settings, max_batches: max_batches, prune: ->(before : Time, limit : Int32) { JoobQUI::Api::Retention.prune_ended(WfSpec.engine, before, limit) })
+  JoobQUI::Api::Retention.new(ApiSpec.store.redis, audit, settings, max_batches: max_batches, prune: ->(before : Time, limit : Int32) { JoobQPro::Workflows::Client.new(WfSpec.engine).prune(before, limit) })
 end
 
 # Starts `count` runs and ends them, so they are finished runs; returns their ids.
@@ -91,7 +91,7 @@ describe "workflow retention" do
       WfSpec.get("/api/v1/workflows")["items"].as_a.size.should eq(2)
     end
 
-    it "removes a chain whole once it has ended, and leaves every run of a chain that is still open" do
+    it "removes a chain whole once it has ended, and the old runs of one still open" do
       WfSpec.start(id: "chain")
       WfSpec.post("/api/v1/workflows/chain/continue-as-new")
       WfSpec.start(id: "ended")
@@ -101,7 +101,24 @@ describe "workflow retention" do
       retention(30).run_workflows_once(Time.utc + 40.days)
 
       ids = WfSpec.get("/api/v1/workflows")["items"].as_a.map { |item| item["id"].as_s }
-      ids.sort.should eq(["chain", "chain--r2"]) # the open chain keeps its first run (a schedule follows the chain from it); the ended chain is gone
+      ids.should eq(["chain--r2"]) # the open run stays, the run it moved on from is old enough, the ended chain is gone
+    end
+
+    it "keeps the run a schedule still follows, so the overlap check does not start a second chain" do
+      schedules = JoobQPro::Workflows::Schedules.new(WfSpec.engine)
+      scheduler = JoobQPro::Workflows::Scheduler.new(schedules)
+      schedules.create("nightly", "ledger", interval_ms: 60_000_i64)
+      due = schedules.describe("nightly").not_nil!.next_run.not_nil!
+      scheduler.tick(due + 1_000)
+      head = "sched-nightly-#{due}"
+      WfSpec.post("/api/v1/workflows/#{head}/continue-as-new")
+
+      retention(30).run_workflows_once(Time.utc + 40.days)
+      scheduler.tick(due + 61_000)
+
+      schedule = schedules.describe("nightly").not_nil!
+      {schedule.runs, schedule.skipped, schedule.running_workflow_id}.should eq({1, 1, "#{head}--r2"}) # still one chain, and the second fire time met it
+      WfSpec.get("/api/v1/workflows?eq=schedule_id:nightly")["matched"].as_i.should eq(1)
     end
   end
 

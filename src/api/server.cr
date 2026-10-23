@@ -96,7 +96,7 @@ module JoobQUI::Api
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
-      @retention = retention.try { |settings| Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { Retention.prune_ended(workflows, before, limit) }) }
+      @retention = retention.try { |settings| Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { @client.prune(before, limit) }) }
 
       Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
 

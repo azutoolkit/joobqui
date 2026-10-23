@@ -16,7 +16,13 @@ module JoobQUI::Api::Resources
     rescue ex : JoobQPro::Workflows::ScheduleError
       text = text_of(ex)
       raise Conflict.new(text) if text.ends_with?("already exists")
+      # A paused or finished schedule starts nothing by hand; the engine's hint to force it is not for API callers.
+      raise Conflict.new(text.sub(/ \(pass force: true[^)]*\)/, "") + ": resume it first") if text.includes?("(pass force")
       raise Invalid.new(text)
+    rescue ex : JoobQPro::Workflows::HistoryTooLarge
+      raise Error.new(422, "history_too_large", text_of(ex))
+    rescue ex : JoobQPro::Workflows::MigrationConflict
+      raise Conflict.new(text_of(ex))
     rescue ex : ArgumentError
       raise Invalid.new(text_of(ex))
     end

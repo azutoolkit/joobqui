@@ -3,9 +3,9 @@ module JoobQUI::Api::Resources
   # replaying a history against the code deployed now, moving an open run onto new code, and validated updates.
   #
   # Replay and migration read the whole history and run the decider over it, so they refuse one over `MAX_REPLAY_EVENTS`
-  # events or `MAX_REPLAY_BYTES` (Redis's estimate of the list), and at most `MAX_HEAVY` run at once (429 with
-  # `Retry-After` beyond that). A migration replays once per attempt and writes only if the history is still the one it
-  # replayed; after `MIGRATE_TRIES` attempts it gives up with 409, so a busy run cannot make it loop. A migration that the
+  # events or `MAX_REPLAY_BYTES` (Redis's estimate of the list; the engine refuses it, HistoryTooLarge), and at most
+  # `MAX_HEAVY` run at once (429 with `Retry-After` beyond that). The engine's migration replays outside its write and gives
+  # up after a few attempts (MigrationConflict, 409). A migration that the
   # replay does not approve is refused; forcing it is admin only, because the run may then fail. An update is a
   # request that waits for its answer: a few may wait at once, and a request that waits longer than it said gets
   # `202` and the update goes on. Payloads (update inputs and results, the events of a divergence) are masked by key
@@ -18,7 +18,6 @@ module JoobQUI::Api::Resources
     MAX_WAITING       =         16
     MAX_HEAVY         =          2
     MAX_REPLAY_BYTES  =  8_000_000
-    MIGRATE_TRIES     =          3
     RUN_LOOKUPS       =         60 # a client may list chains this often a minute
     DEFAULT_WAIT      = 10_000_i64
     WAIT_RANGE        = 100_i64..30_000_i64
@@ -114,9 +113,9 @@ module JoobQUI::Api::Resources
 
     private def replayed(id : String) : Views::ReplayView
       state = EngineErrors.translate { @client.describe(id) }
-      refuse_long(state)
+      events, bytes = replay_limits
       result = begin
-        @client.replay(id)
+        EngineErrors.translate { @client.replay(id, nil, events, bytes) }
       rescue ex : KeyError
         raise NotFound.new("Workflow #{Api.clean(state.name, 100).inspect} is not registered")
       end
@@ -133,57 +132,22 @@ module JoobQUI::Api::Resources
       note = req.audit("workflow.migrate", Api.clean(id, 200), force ? "force" : (dry_run ? "dry run" : nil))
       @heavy.hold(2) do
         state = EngineErrors.translate { @client.describe(id) }
-        refuse_long(state)
         latest = @store.latest_definition(state.name) || raise NotFound.new("Workflow #{Api.clean(state.name, 100).inspect} is not registered")
         if dry_run
           note.detail = "dry run"
           next Response.ok(Views::MigrationView.new(false, state.def_hash, latest.hash_id, replayed(id)))
         end
 
-        result = EngineErrors.translate { migrate_run(id, force) }
+        events, bytes = replay_limits
+        result = EngineErrors.translate { @client.migrate(id, nil, force, events, bytes) }
         note.detail = "#{force ? "force, " : ""}#{result.migrated ? "migrated" : "not migrated"}"
         Response.ok(Views::MigrationView.new(result.migrated, result.from, result.to, replay_view(result.replay)))
       end
     end
 
-    # The engine's `Client#migrate` replays inside its retry loop (up to 60 times under contention). This replays once per
-    # attempt, outside any write, and moves the run only if its history is still exactly the one that was replayed.
-    private def migrate_run(id : String, force : Bool) : Migration
-      MIGRATE_TRIES.times do
-        state, seq = @store.load(id) || raise WorkflowNotFound.new(id)
-        refuse_long(state)
-        target = @store.latest_definition(state.name) || raise KeyError.new("workflow #{state.name} is not registered")
-        events = @store.events(id, 0, Int32::MAX)
-        next if events.size.to_i64 != seq # the run moved on while it was read
-
-        replayed = JoobQPro::Workflows.replay(events, target)
-        from = state.def_hash
-        return Migration.new(replayed, false, from, target.hash_id) if state.closed? || from == target.hash_id || (!replayed.ok? && !force)
-
-        applied = false
-        @store.modify(id) do |current, current_seq|
-          next if current_seq != seq || current.closed?
-
-          applied = true
-          Store::Change.new([HistoryEvent.build(EventType::DefinitionChanged, def_hash: target.hash_id, previous: from)])
-        end
-        return Migration.new(replayed, true, from, target.hash_id) if applied
-      end
-      raise Conflict.new("The run kept changing while it was replayed; try again")
-    end
-
-    private def refuse_long(state : State) : Nil
-      raise Invalid.new("The history has #{state.seq} events; replay and migration take at most #{@max_events}") if state.seq > @max_events
-
-      bytes = history_bytes(state.workflow_id)
-      raise Invalid.new("The history takes about #{bytes} bytes; replay and migration take at most #{@max_bytes}") if bytes > @max_bytes
-    end
-
-    # Redis's estimate of the history list (`MEMORY USAGE`, sampled): cheap, and enough to refuse the very large.
-    private def history_bytes(id : String) : Int64
-      @store.redis.command(["MEMORY", "USAGE", @store.key("hist", id)]).as?(Int64) || 0_i64
-    rescue Redis::Error
-      0_i64
+    # The engine refuses a history over the limits before loading it (HistoryTooLarge -> 422 history_too_large).
+    private def replay_limits : {Int64, Int64}
+      {@max_events.to_i64, @max_bytes}
     end
 
     private def replay_view(result : ReplayResult) : Views::ReplayView

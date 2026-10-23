@@ -67,9 +67,8 @@ module JoobQUI::Api::Resources
       limit = req.int("limit", 50)
       # The ids decide whether there is more, as in the workflow list: a schedule deleted while the page is read must not
       # end the list early.
-      ids = EngineErrors.translate { @store.redis.zrange(@schedules.all_key, offset, offset + limit) }.map(&.to_s)
-      rows = ids.first(limit).compact_map { |id| EngineErrors.translate { @schedules.describe(id, UPCOMING) } }.map { |info| view(info) }
-      Response.ok(Views::Page(Views::WorkflowSchedule).new(rows, ids.size > limit ? Cursor.encode(offset + limit) : nil))
+      page = EngineErrors.translate { @schedules.page(offset, limit, UPCOMING) }
+      Response.ok(Views::Page(Views::WorkflowSchedule).new(page.items.map { |info| view(info) }, page.next_offset.try { |next_offset| Cursor.encode(next_offset) }))
     end
 
     private def one(id : String) : Views::WorkflowSchedule
@@ -89,11 +88,8 @@ module JoobQUI::Api::Resources
 
     # The scheduler's lease is held by the process that fires schedules, whichever it is.
     private def status : Views::SchedulerStatus
-      redis = @store.redis
-      key = @store.key("sched", "leader")
-      alive = !redis.get(key).nil?
-      left = alive ? redis.pttl(key) : nil
-      Views::SchedulerStatus.new(@in_process, alive, left && left > 0 ? left : nil)
+      leader = EngineErrors.translate { Engine::Scheduler.leader_status(@store) }
+      Views::SchedulerStatus.new(@in_process, leader[:alive], leader[:alive] ? leader[:ms_left] : nil)
     end
 
     # ---- changing ---------------------------------------------------------------------------
@@ -151,7 +147,6 @@ module JoobQUI::Api::Resources
     private def trigger(req : Request) : Response
       id = req.params["id"]
       overlap = overlap_of(req.object["overlap"]?)
-      ensure_active(id)
       note = req.audit("workflow_schedule.trigger", Api.clean(id, 100))
       launched = EngineErrors.translate { @schedules.trigger(id, overlap) }
       note.detail = launched.outcome.to_s.underscore
@@ -172,34 +167,12 @@ module JoobQUI::Api::Resources
         oldest = Time.utc - days.days
         raise Invalid.new("Finished workflows are deleted after #{days} days, so a backfill cannot start before #{oldest.to_rfc3339}: a run deleted since would be started again") if from < oldest
       end
-      schedule = EngineErrors.translate { @schedules.get(id) } || raise NotFound.new("Workflow schedule #{Api.clean(id, 100).inspect} does not exist")
-      ensure_active(id)
-      overlap = overlap_of(body["overlap"]?) || schedule.overlap
+      overlap = overlap_of(body["overlap"]?) || Engine::OverlapPolicy::AllowAll
+      raise Invalid.new("A backfill cannot use cancel_previous: it would cancel live runs") if overlap.cancel_previous?
       note = req.audit("workflow_schedule.backfill", Api.clean(id, 100), "#{from.to_rfc3339} to #{to.to_rfc3339}")
-      wanted = fire_runs(schedule, from, to)
-      existing = wanted.select { |run| @store.exists?(run) }
-      returned = EngineErrors.translate { @schedules.backfill(id, from, to, overlap) }
-      started = returned - existing
-      note.detail = "#{from.to_rfc3339} to #{to.to_rfc3339}: #{started.size} started, #{existing.size} existed, #{wanted.size - returned.size} skipped"
-      Response.ok(Views::ScheduleBackfilled.new(from.to_unix_ms, to.to_unix_ms, started.size, started, existing.size, wanted.size - returned.size))
-    end
-
-    # The run ids of the fire times in the range (what the engine's backfill goes through), at most the engine's cap.
-    private def fire_runs(schedule : Engine::Schedule, from : Time, to : Time) : Array(String)
-      runs = [] of String
-      cursor = from.to_unix_ms - 1
-      while (fire = schedule.next_fire(cursor)) && fire <= to.to_unix_ms && runs.size <= Engine::Schedules::MAX_BACKFILL
-        runs << schedule.run_id(fire)
-        cursor = fire
-      end
-      runs
-    end
-
-    # A paused or finished schedule starts nothing by hand either: resume it first, so what it does is what it says.
-    private def ensure_active(id : String) : Nil
-      info = EngineErrors.translate { @schedules.describe(id, 0) } || raise NotFound.new("Workflow schedule #{Api.clean(id, 100).inspect} does not exist")
-      raise Conflict.new("Workflow schedule #{Api.clean(id, 100).inspect} is paused; resume it first") if info.schedule.paused
-      raise Conflict.new("Workflow schedule #{Api.clean(id, 100).inspect} has completed (its runs or end time are used up)") if info.completed
+      done = EngineErrors.translate { @schedules.backfill(id, from, to, overlap) }
+      note.detail = "#{from.to_rfc3339} to #{to.to_rfc3339}: #{done.started.size} started, #{done.existing.size} existed, #{done.skipped} skipped"
+      Response.ok(Views::ScheduleBackfilled.new(from.to_unix_ms, to.to_unix_ms, done.started.size, done.started, done.existing.size, done.skipped))
     end
 
     # ---- reading a body ---------------------------------------------------------------------

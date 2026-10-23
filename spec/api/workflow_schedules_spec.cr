@@ -128,10 +128,9 @@ describe "workflow schedules API" do
       WfSpec.engine.redis.hdel(engine_schedules.cfg_key, "b") # listed in the index, gone from the config
 
       first = WfSpec.get("#{SCHEDULES}?limit=2")
-      second = WfSpec.get("#{SCHEDULES}?limit=2&cursor=#{first["next_cursor"].as_s}")
 
-      first["items"].as_a.map { |item| item["id"].as_s }.should eq(["a"])
-      second["items"].as_a.map { |item| item["id"].as_s }.should eq(["c"])
+      first["items"].as_a.map { |item| item["id"].as_s }.should eq(["a", "c"]) # the gap is filled from the next ids
+      first["next_cursor"].raw.should be_nil
     end
 
     it "is separate from the JoobQ schedules" do
@@ -356,13 +355,19 @@ describe "workflow schedules API" do
       row[2].to_s.should end_with("1 started, 0 existed, 0 skipped")
     end
 
-    it "follows the schedule's own overlap policy unless told otherwise: skip leaves the later fire times out" do
+    it "starts every fire time unless told otherwise (skip leaves later ones out), and never cancels live runs" do
       from = Time.utc - 5.hours
-      create(interval_ms: 3_600_000, start_at: from.to_unix_ms) # overlap skip, and the ledger runs stay open
+      create(interval_ms: 3_600_000, start_at: from.to_unix_ms, overlap: "cancel_previous") # the schedule's own policy is not used
+      range = {from: from.to_unix_ms, to: (from + 2.hours).to_unix_ms}
 
-      reply = WfSpec.post("#{SCHEDULES}/nightly/backfill", {from: from.to_unix_ms, to: (from + 2.hours).to_unix_ms})
+      refused = WfSpec.post("#{SCHEDULES}/nightly/backfill", range.merge({overlap: "cancel_previous"}))
+      skipping = WfSpec.post("#{SCHEDULES}/nightly/backfill", range.merge({overlap: "skip"}))
+      default = WfSpec.post("#{SCHEDULES}/nightly/backfill", range)
 
-      {reply["count"].as_i, reply["existing"].as_i, reply["skipped"].as_i}.should eq({1, 0, 2})
+      refused.status.should eq(422)
+      {skipping["count"].as_i, skipping["skipped"].as_i}.should eq({1, 2})
+      {default["count"].as_i, default["existing"].as_i}.should eq({2, 1})
+      WfSpec.get("/api/v1/workflows?eq=schedule_id:nightly&status=cancelled")["items"].as_a.should be_empty
     end
 
     it "does not count a run that was already there as started, in the answer or the audit row" do

@@ -136,7 +136,7 @@ module JoobQUI::Api::Resources
 
     private def end_run(req : Request, & : String, String? -> Bool) : Response
       id = req.params["id"]
-      superseded(describe(id))
+      describe(id) # 404 for unknown runs; the engine ends the chain's open run
       yield(id, req.optional_string("reason")) ? Response.no_content : raise Conflict.new("Workflow has already finished")
     end
 
@@ -161,18 +161,6 @@ module JoobQUI::Api::Resources
       start_run(original.name, original.input, fresh, Workflows.redrive_attributes(original))
       summary = @presenter.summary(describe(fresh))
       again ? Response.ok(summary) : Response.created(summary)
-    end
-
-    # A run that continued as new is finished: the operator wants its successor.
-    private def superseded(state : State) : Nil
-      return unless state.status.continued_as_new?
-
-      current = begin
-        @client.current_run(state.workflow_id)
-      rescue WorkflowNotFound
-        nil
-      end
-      raise Conflict.new("Workflow continued as a new run#{current.try { |id| " (the open one is #{Api.clean(id, 200).inspect})" }}; act on that one")
     end
 
     # The attributes a re-driven run starts with: the run's own, without the ones only the scheduler may set.

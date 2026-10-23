@@ -354,7 +354,7 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 17. **Redis keys written by this app start with `joobqui:`**: a key without the prefix may collide with JoobQ's
 18. **Workflow routes wrap engine calls in `Resources::EngineErrors.translate`**: it turns `AttributeError`/`ScheduleError` into 422 (409 for "already exists" and "already registered as"), `WorkflowNotFound`/`ScheduleNotFound` into 404. Workflow schedules are `/workflow-schedules` (engine) and have nothing to do with `/schedules` (JoobQ cron); a workflow schedule fires only in a process running the engine's scheduler (a joobq-pro `Worker`, or this server with `JOOBQUI_WORKFLOW_SCHEDULER=true`)
 19. **Attribute values and update payloads are masked by key** (`JobPayload.redact`); a name that looks secret (`JobPayload.secret_key?`) cannot be searched, and audit rows for attributes and updates hold names and ids, never values or inputs. `WorkflowPresenter#attributes`/`#outcome` are the one place that masks them
-20. **The `continued_as_new` status is a finished run**: `terminate`, `cancel` and `redrive` refuse it (409 naming the successor); the run to act on is `Client#current_run`. Retention uses `Api::Retention.prune_ended` (ended chains only), never the engine's `Client#prune`, which also deletes the old runs of an open chain and breaks a workflow schedule's overlap check
+20. **The `continued_as_new` status is a finished run**: `terminate`, `cancel` and `redrive` refuse it (409 naming the successor); the run to act on is `Client#current_run`. Retention is the engine's `Client#prune` (it keeps the run a workflow schedule follows)
 
 ## Middleware Stack
 

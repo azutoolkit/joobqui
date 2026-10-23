@@ -49,26 +49,6 @@ module JoobQUI::Api
     # Extends the lease while its owner still holds it (a long pass keeps it between batches).
     RENEW = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) end return 0"
 
-    ENDED = [JoobQPro::Workflows::WorkflowStatus::Completed, JoobQPro::Workflows::WorkflowStatus::Failed, JoobQPro::Workflows::WorkflowStatus::Terminated,
-             JoobQPro::Workflows::WorkflowStatus::Cancelled, JoobQPro::Workflows::WorkflowStatus::TimedOut]
-
-    # Deletes runs that finished before `before`, at most about `limit`, and only whole ENDED chains: a run that continued
-    # as new is deleted with the chain it belongs to once that chain has ended, never while the chain is open. (The engine's
-    # own `prune` also removes the superseded runs of an open chain; a workflow schedule's overlap check follows the chain
-    # from the run it started, so it would then take the chain for closed and start a second one beside it.)
-    def self.prune_ended(store : JoobQPro::Workflows::Store, before : Time, limit : Int32) : Int32
-      retention = JoobQPro::Workflows::Retention.new(store)
-      cutoff = before.to_unix_ms
-      removed = 0
-      ENDED.each do |status|
-        break if removed >= limit
-
-        ids = store.redis.zrangebyscore(store.key("idx", "status", status.to_s.underscore), "-inf", cutoff, limit: {0, limit - removed})
-        ids.each { |id| removed += retention.retire_chain(id.to_s) }
-      end
-      removed
-    end
-
     # What to keep and how often to look. `dead_letters_after` nil: keep dead letters for ever; `workflows_after` nil: keep
     # finished workflows for ever.
     record Settings, dead_letters_after : Time::Span? = nil, batch : Int32 = DEFAULT_BATCH, every : Time::Span = DEFAULT_EVERY.minutes,

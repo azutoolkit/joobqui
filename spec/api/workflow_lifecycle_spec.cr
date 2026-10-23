@@ -70,21 +70,19 @@ describe "workflow lifecycle API" do
       rows.to_s.should_not contain("private-input-value")
     end
 
-    it "treats the closed run as finished: it cannot be ended, re-driven or signalled blindly, and the answer names the successor" do
+    it "acts on the chain's open run when told to end a closed one, and refuses to re-drive it" do
       WfSpec.start(id: "chain")
       WfSpec.post("/api/v1/workflows/chain/continue-as-new")
-
-      terminate = WfSpec.post("/api/v1/workflows/chain/terminate")
-      cancel = WfSpec.post("/api/v1/workflows/chain/cancel")
-      redrive = WfSpec.post("/api/v1/workflows/chain/redrive")
-
-      {terminate.status, cancel.status, redrive.status}.should eq({409, 409, 409})
-      terminate["error"]["message"].as_s.should contain("chain--r2")
       WfSpec.post("/api/v1/workflows/chain--r2/continue-as-new")
-      WfSpec.post("/api/v1/workflows/chain/terminate")["error"]["message"].as_s.should contain("chain--r3") # the open end, not the next hop
-      WfSpec.get("/api/v1/workflows/chain--r3")["status"].as_s.should eq("running")
+
+      redrive = WfSpec.post("/api/v1/workflows/chain/redrive")
+      terminate = WfSpec.post("/api/v1/workflows/chain/terminate")
+      cancel = WfSpec.post("/api/v1/workflows/chain/cancel") # the whole chain is closed now
+
+      {redrive.status, terminate.status, cancel.status}.should eq({409, 204, 409})
+      WfSpec.get("/api/v1/workflows/chain--r3")["status"].as_s.should eq("terminated")
+      cancel["error"]["code"].as_s.should eq("conflict")
       WfSpec.get("/api/v1/workflows/chain-redrive").status.should eq(404)
-      WfSpec.post("/api/v1/workflows/chain--r3/terminate").status.should eq(204)
     end
 
     it "carries a signal sent to the closed run into the open one" do
@@ -105,8 +103,8 @@ describe "workflow lifecycle API" do
       redriven = WfSpec.post("/api/v1/workflows/bulk", {action: "redrive", ids: ["chain"]})
 
       listed["items"].as_a.map { |item| item["id"].as_s }.should eq(["chain"])
-      bulk["succeeded"].as_i.should eq(1)
-      bulk["conflicted"].as_a.map { |item| item["id"].as_s }.should eq(["chain"])
+      bulk["succeeded"].as_i.should eq(1) # both name the same open run: one ends it, the other finds the chain closed
+      bulk["conflicted"].as_a.size.should eq(1)
       redriven["conflicted"].as_a.size.should eq(1)
       WfSpec.get("/api/v1/workflows/chain-redrive").status.should eq(404)
     end
@@ -383,8 +381,10 @@ describe "workflow lifecycle API" do
       WfSpec.decide
       small = built.call(16, 1)
 
-      expect_raises(JoobQUI::Api::Invalid, /at most 1/) { call.call(small, "/workflows/lim-2/replay", nil) }
-      expect_raises(JoobQUI::Api::Invalid, /at most 1/) { call.call(small, "/workflows/lim-2/migrate", nil) }
+      %w[replay migrate].each do |what|
+        error = expect_raises(JoobQUI::Api::Error, /limit 1/) { call.call(small, "/workflows/lim-2/#{what}", nil) }
+        {error.http_status, error.code}.should eq({422, "history_too_large"})
+      end
       call.call(built.call(16, 20_000), "/workflows/lim-2/replay", nil).status.should eq(200)
     end
   end
@@ -428,8 +428,10 @@ describe "workflow lifecycle API" do
     it "refuses a history larger than its byte bound" do
       WfSpec.start(id: "b-3", input: {note: "x" * 2000})
 
-      expect_raises(JoobQUI::Api::Invalid, /bytes/) { run.call(built.call(16, 2, 100_i64), "POST", "/workflows/b-3/replay", nil) }
-      expect_raises(JoobQUI::Api::Invalid, /bytes/) { run.call(built.call(16, 2, 100_i64), "POST", "/workflows/b-3/migrate", nil) }
+      %w[replay migrate].each do |what|
+        error = expect_raises(JoobQUI::Api::Error, /bytes/) { run.call(built.call(16, 2, 100_i64), "POST", "/workflows/b-3/#{what}", nil) }
+        error.code.should eq("history_too_large")
+      end
     end
 
     it "keeps the cap on waiting updates when many requests arrive together" do
