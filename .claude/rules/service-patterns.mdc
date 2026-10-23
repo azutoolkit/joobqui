@@ -1,198 +1,73 @@
 ---
-description: Rules for creating services in JoobQUI
-globs: ["src/services/**/*.cr"]
+description: Rules for creating services and credentials in JoobQUI
+globs: ["src/services/**/*.cr", "src/config/api.cr", "src/api/auth.cr"]
 alwaysApply: false
 ---
 
 # Service Layer Patterns
 
-## Base Service Pattern
+## What Exists
 
-All services that need common functionality should inherit from `BaseService`:
+| Class | File | Purpose |
+|-------|------|---------|
+| `AccountService` | `src/services/account_service.cr` | Creates, updates and deactivates accounts |
+| `SessionsService` | `src/services/sessions_service.cr` | Checks email and password and fills the current session |
+| `EmailService` | `src/services/email_service.cr` | SMTP mail for `EmailJob` (`jobs/email_job.cr`) |
+| `BaseService` | `src/services/base_service.cr` | Response helpers; the parent of `EmailService` |
 
-```crystal
-module JoobQUI
-  class MyService < BaseService
-    def my_operation(param : String) : Hash(String, String | Bool)
-      execute_operation("my_operation") do
-        # Business logic here
-        success_response("Operation completed successfully")
-      end
-    end
-  end
-end
-```
+## Plain Services With Their Own Error
 
-## Available BaseService Methods
-
-### Response Helpers
-
-```crystal
-# Returns {"success" => true, "message" => message}
-success_response(message : String)
-
-# Returns {"success" => false, "error" => error}
-failure_response(error : String)
-
-# Logs error and returns failure response
-handle_service_error(operation : String, ex : Exception)
-```
-
-### Redis Operations
-
-```crystal
-# Get JoobQ::RedisStore instance
-redis_store
-
-# Execute with optimized connection from pool
-with_redis_connection(operation_name) { |conn| ... }
-```
-
-### JSON Parsing
-
-```crystal
-# Safe JSON parse, returns nil on error
-safe_json_parse(json_string : String) : JSON::Any?
-
-# Extract JID from job JSON
-extract_jid(job_data : String) : String?
-
-# Extract queue name from job JSON
-extract_queue_name(job_data : String) : String?
-```
-
-### Queue Operations
-
-```crystal
-# Find JoobQ queue by name
-find_queue(queue_name : String)
-
-# Returns failure response if queue not found, nil otherwise
-validate_queue(queue_name : String) : Hash(String, String | Bool)?
-```
-
-### Pagination
-
-```crystal
-# Build pagination metadata hash
-build_pagination_response(current_page, page_size, total_items)
-
-# Get start/end indices for pagination
-calculate_pagination_bounds(page, page_size, total) : {Int32, Int32}
-
-# Validate and normalize page/size params
-normalize_pagination_params(page, page_size, max_page_size = 200) : {Int32, Int32}
-```
-
-### Job Info Building
-
-```crystal
-# Build standardized job info hash
-build_job_info(jid : String, job_data : String, status : String = "unknown")
-```
-
-## Service Implementation Example
-
-```crystal
-module JoobQUI
-  class QueueService < BaseService
-    def get_queue_jobs(queue_name : String, page : Int32, size : Int32) : Hash(String, JSON::Any)
-      # Validate queue exists
-      if error = validate_queue(queue_name)
-        return error.transform_values { |v| JSON::Any.new(v) }
-      end
-
-      # Normalize pagination
-      page, size = normalize_pagination_params(page, size)
-
-      execute_operation("get_queue_jobs") do
-        queue = find_queue(queue_name).not_nil!
-        jobs = fetch_jobs(queue, page, size)
-        total = queue.size
-
-        {
-          "success"    => JSON::Any.new(true),
-          "jobs"       => JSON::Any.new(jobs),
-          "pagination" => JSON::Any.new(build_pagination_response(page, size, total)),
-        }
-      end
-    end
-
-    private def fetch_jobs(queue, page, size) : Array(JSON::Any)
-      # Implementation
-    end
-  end
-end
-```
-
-## Service Without BaseService
-
-For simpler services that don't need Redis or pagination:
+The services the API uses are plain classes. A refusal is an exception of the service's own class; the caller turns it into the right response.
 
 ```crystal
 module JoobQUI
   class AccountService
     class Error < Exception; end
 
-    def create(params) : AccountRecord
-      account = AccountRecord.new(
-        email: params[:email],
-        password: params[:password],
-        username: params[:username]
-      )
-      validate_and_save(account)
-    end
+    def create(email : String, username : String, password : String) : AccountRecord
+      password_errors = AccountRecord.validate_password(password)
+      raise Error.new(password_errors.join(", ")) unless password_errors.empty?
 
-    def authenticate(email : String, password : String) : AccountRecord?
-      account = AccountRecord.find_by!(email: email)
-      return nil unless account.authenticate(password)
-      account
-    rescue
-      nil
-    end
-
-    private def validate_and_save(account : AccountRecord) : AccountRecord
-      errors = account.validate
-      raise Error.new(errors.join(", ")) unless errors.empty?
-      account.save
-      account.reload!
-      account
+      email = email.strip.downcase
+      raise Error.new("Email is already registered") if AccountRecord.find_by(email: email)
+      # ...
     end
   end
 end
 ```
 
-## Service Conventions
+Emails are stored trimmed and lower-cased, because `SessionsService` looks them up that way.
 
-1. **One service per domain concept** (QueueService, AccountService, SessionsService)
-2. **Services return operation results**, not raise exceptions for expected failures
-3. **Use dependency injection** via initialize for testability
-4. **Keep services focused** - delegate to repositories for data access
-5. **Use `execute_operation` wrapper** for standardized error handling
-6. **Log operations** with meaningful context
+## Credentials: Connecting a Service to the API
 
-## Using Services in Endpoints
+`Api::Credentials` (`src/api/auth.cr`) is the API's view of the account system: `sign_in`, `sign_out`, `sign_up`. `AccountCredentials` (`src/config/api.cr`) implements it with the services above and is handed to `Api::Server`. A service error becomes an API error there:
 
 ```crystal
-class Queues::Stop
-  include Endpoint(Request, JsonResponse)
-  post "/queues/:name/stop"
-
-  @service : QueueService
-
-  def initialize
-    @service = QueueService.new
-  end
-
-  def call : JsonResponse
-    queue_name = URI.decode_www_form(params["name"])
-    result = @service.stop_queue(queue_name)
-
-    if result["success"]
-      JsonResponse.new(200, result.to_json)
-    else
-      JsonResponse.new(400, result.to_json)
-    end
-  end
+def sign_up(email : String, username : String, password : String) : Nil
+  AccountService.new.create(email, username, password)
+rescue ex : AccountService::Error
+  raise Api::Invalid.new(ex.message.to_s)
 end
 ```
+
+`Api::NoCredentials` (the default) refuses sign-in, and its `sign_up` raises `Forbidden` with code `sign_up_disabled`.
+
+## Command-Line Tasks
+
+`src/cli.cr` (`JoobQUI::Cli`) holds the tasks `accounts:create EMAIL USERNAME` (the password comes from `JOOBQUI_ACCOUNT_PASSWORD` or is asked for twice, without echo) and `invites:create [DAYS]` (prints a one-use sign-up invite code; DAYS is 1 to 365, default 7). `src/app.cr` runs a task instead of the server when the first argument contains a `:` (`Cli.task?`), after `JOOBQ_DB.build`; `Cli.run` refuses an unknown one with the usage and exit status 1, so a typo never starts the server. They call `AccountService` and `Api::Invites` directly, so they work whatever `JOOBQUI_SIGNUP` says. A new task is another `when` branch in `Cli.run` (and a line in `USAGE`); `spec/cli_spec.cr` shows how to test one.
+
+## BaseService
+
+`BaseService` has four protected helpers: `success_response(message)`, `failure_response(error)`, `handle_service_error(operation, ex)` and `execute_operation(name) { ... }`. They return `Hash(String, String | Bool)` with `success` and `message` / `error`. Use it for a service that reports results that way (`EmailService#send_welcome_email`).
+
+## Redis From a Service
+
+Use JoobQ's store: `JoobQ::RedisStore.instance.redis` (a pooled client), as `SessionRevocations` does. Session revocations live under `joobqui:revoked:<session id>` and `joobqui:sessions-ended:<user id>`; `AccountService#update` ends every session of an account when its password changes.
+
+## Logging
+
+`Log.error { }` / `Log.warn &.emit(...)` inside `JoobQUI` classes, or `JoobQUI.log.error { }`.
+
+## Specs
+
+`spec/services/account_service_spec.cr` shows the setup: `pending!` unless `ApiSpec.redis_up?` (so `JOOBQ_ENV=test`), `ApiSpec.reset` (flushes Redis), and `JOOBQ_DB.build` to create the `accounts` table in the database that `DATABASE_URL` names. Use a throwaway database.

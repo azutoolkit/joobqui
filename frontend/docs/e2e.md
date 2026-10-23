@@ -14,7 +14,7 @@ script/e2e -g "terminate"     # extra arguments go to `playwright test`
 
 | Needs | Why |
 |---|---|
-| `crystal` 1.22+, `shards`, `node` 20+, `pnpm` | build joobqui, the demo worker and the console |
+| `crystal` 1.22+, `shards`, `node` 20.19+ (or 22.12+), `pnpm`, `psql`, `redis-cli` | build joobqui, the demo worker and the console; the script checks for them |
 | `redis-server` (or a Redis already on `E2E_REDIS_PORT`) | queues, workflow histories, the event stream |
 | a reachable Postgres (`DATABASE_URL`) | the app's accounts; the database is created if it does not exist |
 | a Chromium for Playwright (`pnpm exec playwright install chromium`, or `PLAYWRIGHT_CHROMIUM=/path/to/chromium`) | the browser |
@@ -46,6 +46,7 @@ Postgres is not started for you. One line with Docker:
 ## What is covered
 
 Sign-in (wrong and right password, httpOnly session cookie, live WebSocket), the redirect for signed-out visitors,
+the old front doors (`/` sends a stranger to `/ui/login`, `/accounts/new` lands on the sign-up page `/ui/signup`),
 the overview with the real worker, and then, from the console, against the real engine:
 
 - the throughput series fills from the jobs the workers really process (the sampler reads JoobQ's counters);
@@ -63,7 +64,7 @@ the overview with the real worker, and then, from the console, against the real 
 
 `script/e2e` is a thin wrapper; to debug, start the pieces yourself with the same environment
 (`DATABASE_URL`, `SESSION_SECRET`, `REDIS_HOST`, `REDIS_PORT`, `JOOBQ_ENV=test`, `JOOBQUI_API_TOKENS` =
-`sha256` of the token, `JOOBQUI_UI_DIR` = `frontend/.output/public`, dummy `STRIPE_*`), run `bin/joobqui` and
+`sha256` of the token, `JOOBQUI_UI_DIR` = `frontend/.output/public`, `PORT` = the port you will pass as `E2E_BASE_URL`), run `bin/joobqui` and
 `bin/joobqui-demo-worker`, and then:
 
 ```bash

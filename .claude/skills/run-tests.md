@@ -1,6 +1,10 @@
 # Run Tests Skill
 
-Run Crystal specs for JoobQUI.
+Run the Crystal specs (and the console's tests) for JoobQUI.
+
+## Read This First: the Specs Flush Redis
+
+`ApiSpec.reset` (`spec/api/support.cr`) runs `FLUSHDB` on the Redis the specs use, and `spec/services/account_service_spec.cr` writes to the PostgreSQL database named by `DATABASE_URL`. The specs that touch Redis are marked pending unless `JOOBQ_ENV=test`. Only ever run them against a throwaway Redis and a throwaway database. Loading the app also needs `DATABASE_URL` and `SESSION_SECRET` to be set.
 
 ## Usage
 
@@ -10,144 +14,96 @@ Run Crystal specs for JoobQUI.
 
 ## Commands
 
-### Run All Tests
+### Run All Specs
 
 ```bash
-crystal spec
+JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 \
+  DATABASE_URL=postgres://postgres@localhost:5432/joobqui_test \
+  SESSION_SECRET=spec-only-secret-0123456789abcdef0123456789abcdef \
+  crystal spec
 ```
 
-### Run Specific Test File
+On macOS, four examples in `spec/api/static_ui_spec.cr` fail because the temp directory is a symlink; `TMPDIR=/private/tmp` makes them pass.
+
+(`.github/workflows/ci.yml` runs the same thing with service containers, once with `CRYSTAL_WORKERS=1` and once with `4`, plus `crystal tool format --check src spec`.)
+
+### Run a Specific File or Line
 
 ```bash
-crystal spec spec/services/queue_service_spec.cr
+crystal spec spec/api/accounts_spec.cr        # with the environment above
+crystal spec spec/api/accounts_spec.cr:12
 ```
 
-### Run with Verbose Output
+### Verbose Output
 
 ```bash
 crystal spec --verbose
-```
-
-### Run Specific Line
-
-```bash
-crystal spec spec/my_spec.cr:42
-```
-
-### Run with Tags
-
-```bash
-crystal spec --tag integration
-crystal spec --tag ~slow  # Exclude slow tests
 ```
 
 ## Test File Organization
 
-Tests go in `spec/` mirroring `src/` structure:
-
 ```
 spec/
 ├── spec_helper.cr
-├── services/
-│   ├── queue_service_spec.cr
-│   └── account_service_spec.cr
-├── models/
-│   └── account_record_spec.cr
-├── endpoints/
-│   └── dashboard_spec.cr
-└── joobqui_spec.cr
+├── joobqui_spec.cr
+├── cli_spec.cr                # the command-line tasks (accounts:create, invites:create)
+├── api/                       # the /api/v1 server, one file per area
+│   ├── support.cr             # ApiSpec: a server without a socket, helpers, reset
+│   ├── accounts_spec.cr, handler_spec.cr, queues_spec.cr, dead_letters_spec.cr, workflows_spec.cr,
+│   ├── telemetry_spec.cr, stream_spec.cr, socket_spec.cr, static_ui_spec.cr, login_throttle_spec.cr, signup_spec.cr
+├── handlers/                  # the request pipeline and the session handlers
+│   ├── stack_spec.cr, session_manager_spec.cr, session_revocation_spec.cr
+└── services/
+    └── account_service_spec.cr
 ```
 
-## Test Structure
+## Writing a Spec
 
 ```crystal
-require "../spec_helper"
+require "./support"
 
-describe JoobQUI::QueueService do
-  describe "#stop_queue" do
-    it "stops a running queue" do
-      service = JoobQUI::QueueService.new
-      result = service.stop_queue("test_queue")
+describe JoobQUI::Api::Resources::Queues do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    ApiSpec.reset
+  end
 
-      result["success"].should be_true
-      result["message"].should eq("Queue stopped")
-    end
+  it "lists the configured queues" do
+    reply = ApiSpec.get("/api/v1/queues")
 
-    it "returns error for invalid queue" do
-      service = JoobQUI::QueueService.new
-      result = service.stop_queue("nonexistent")
-
-      result["success"].should be_false
-      result["error"].should contain("not found")
-    end
+    reply.status.should eq(200)
   end
 end
 ```
 
-## spec_helper.cr Template
-
-```crystal
-require "spec"
-require "../src/joobqui"
-
-# Test database setup
-Spec.before_suite do
-  # Setup test database
-end
-
-Spec.after_suite do
-  # Cleanup
-end
-
-# Helper methods
-def create_test_account
-  JoobQUI::AccountRecord.new(
-    email: "test@example.com",
-    password: "password123",
-    username: "testuser"
-  )
-end
-```
+`ApiSpec.get` / `ApiSpec.post` run one request through the API handler with a bearer token (`ApiSpec::HEADER`); pass `headers: {} of String => String` to be anonymous and `csrf: false` to leave out `X-Requested-With`. Spec files that load the whole app start with `require "../../src/joobqui"` (see `spec/services/account_service_spec.cr`).
 
 ## Common Assertions
 
 ```crystal
-# Equality
 result.should eq(expected)
-result.should_not eq(unexpected)
-
-# Truthiness
 result.should be_true
-result.should be_false
 result.should be_nil
-result.should_not be_nil
-
-# Types
-result.should be_a(String)
-result.should be_a(Hash(String, String))
-
-# Contains
-array.should contain(item)
 string.should contain("substring")
-
-# Raises
-expect_raises(Exception) { risky_operation }
-expect_raises(MyError, "message") { operation }
-
-# Empty
 array.should be_empty
-array.should_not be_empty
+expect_raises(JoobQUI::Api::Invalid) { action.call(request) }
 ```
 
-## Running During Development
+## Console Tests
+
+In `frontend/`:
 
 ```bash
-# Watch mode (requires additional tool)
-crystal spec --verbose
+pnpm typecheck      # vue-tsc
+pnpm test           # Vitest (utils, simulation, stores)
+pnpm build          # the e2e tests start .output/server/index.mjs, which only a build creates
+pnpm test:e2e       # Playwright against the built app in mock mode
+```
 
-# Quick check single test
-crystal spec spec/services/queue_service_spec.cr:15
+`script/e2e` runs the whole stack (Redis, Postgres, joobqui, a workflow worker) under a real browser; see `frontend/docs/e2e.md`.
 
-# Full test suite before commit
-crystal spec && echo "All tests passed!"
+## Before a Commit
+
+```bash
+crystal tool format           # CI checks: crystal tool format --check src spec
 ```

@@ -16,8 +16,19 @@ pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend need
 |---|---|
 | `NUXT_PUBLIC_MOCK_MODE=true` (default) | In-browser synthetic backend with realtime events; 3 % of commands fail on purpose to show rollbacks (`NUXT_PUBLIC_MOCK_FAILURE_RATE=0` turns that off) |
 | `NUXT_PUBLIC_MOCK_MODE=false` | Talks to joobqui's `/api/v1` (+ WebSocket `/api/v1/stream`) |
-| `NUXT_JOOBQ_UPSTREAM` | Where Nitro proxies `/api/v1` in dev / node-server builds |
+| `NUXT_JOOBQ_UPSTREAM` | Where Nitro proxies `/api/v1` in dev / node-server builds (default `http://localhost:8080`; joobqui itself listens on `PORT`, 4000 unless set) |
 | `NUXT_APP_BASE_URL=/ui/` | Base path when joobqui serves the static build |
+
+## Served by joobqui
+
+joobqui is the console's only host: it serves the static build under `/ui/` and the API under `/api/v1`, same origin.
+
+```bash
+NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate     # writes .output/public
+JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui                 # from the repository root; default dir is public/ui
+```
+
+The Dockerfile builds it the same way and copies `.output/public` to `public/ui`. Pages: overview, workflows, queues, dead letters, workers, settings, `/login` and `/signup`. Sign-up calls `POST /api/v1/accounts` (`accounts.create` in the drivers). Whether it is offered comes from `sign_up` in `GET /capabilities` (`open`, `invite` or `closed`, set on the server by `JOOBQUI_SIGNUP`): the sign-in page shows its sign-up link for `open` and `invite`, and the sign-up page shows its form (with an invite-code field under `invite`) or, when closed, a message that an administrator makes accounts. In mock mode `sign_up` is `open`, and sign-up, like sign-in, accepts anything. The server limits sign-up attempts to 10 per client per 10 minutes; behind a reverse proxy it needs `JOOBQUI_CLIENT_IP_HEADER` (for example `Fly-Client-IP`) to tell clients apart. A 401 from the API sends the user to `/login`.
 
 ## Architecture
 
@@ -37,7 +48,7 @@ pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend need
 pnpm test         # Vitest: utils, simulation, stores
 pnpm typecheck    # vue-tsc (needs `nuxt prepare` once)
 pnpm build        # node-server build;  pnpm generate for static output
-pnpm test:e2e     # Playwright against the built app (mock mode): all pages, flows, mobile, axe
+pnpm test:e2e     # Playwright against the built app (mock mode; run `pnpm build` first): all pages, flows, mobile, axe
 ```
 
 Playwright uses its own Chromium (`pnpm exec playwright install chromium` once); set `PLAYWRIGHT_CHROMIUM` to use another one.
@@ -45,4 +56,4 @@ Playwright uses its own Chromium (`pnpm exec playwright install chromium` once);
 ## Limits
 
 The live driver is unit tested against recorded shapes, and `script/e2e` (see `docs/e2e.md`) drives the built
-console against a real joobqui, Redis, Postgres and workflow worker. That run is manual for now; there is no CI for it yet.
+console against a real joobqui, Redis, Postgres and workflow worker. CI runs it as the "real stack" job (`.github/workflows/ci.yml`) when the `JOOBQ_PRO_TOKEN` secret is available.

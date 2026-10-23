@@ -1,207 +1,42 @@
 ---
-description: Rules for creating request validation objects
-globs: ["src/requests/**/*.cr"]
+description: Rules for validating input at the API boundary and in the account model
+globs: ["src/api/**/*.cr", "src/models/**/*.cr", "src/services/account_service.cr"]
 alwaysApply: false
 ---
 
-# Request Validation Patterns
+# Input Validation Patterns
 
-## Basic Request Structure
+There are no request classes any more (`Azu::Request`, `validate field, ...`, and `src/requests/` were removed with the server-rendered app). Input is checked in two places.
 
-```crystal
-module JoobQUI
-  class Resource::ActionRequest
-    include Azu::Request
+## At the API Boundary: `Api::Request`
 
-    getter field_name : String
-    getter optional_field : String?
+An action reads what it needs through `Api::Request` (`src/api/http.cr`), and a bad input raises `Api::Invalid` (422 `invalid_request`, the message names the field):
 
-    validate field_name, message: "Field is required.", presence: true
-  end
-end
-```
+| Helper | Behavior |
+|--------|----------|
+| `req.string("email")` | The body's string field; `"email is required"` when missing, not a string or blank |
+| `req.optional_string("invite")` | The same, but `nil` instead of an error |
+| `req.object` | The JSON object body (an empty body is `{}`); `"Request body must be a JSON object"` otherwise |
+| `req.int("limit", 50)` | A positive integer query parameter, clamped to `1..MAX_PAGE` (200); `"limit must be a number"` otherwise |
+| `req.text("status")` | A query parameter, `nil` when empty |
 
-## Validation Types
-
-### Presence Validation
+Bodies over `MAX_BODY_BYTES` (262,144) raise `PayloadTooLarge` (413); a body that is not JSON raises `Invalid` ("Request body is not valid JSON"). Check anything more specific in the action, as `Resources::Queues#resize` does for `concurrency`:
 
 ```crystal
-validate email, message: "Email is required.", presence: true
+wanted = req.object["concurrency"]?.try(&.as_i64?) || raise Invalid.new("concurrency must be a whole number")
+raise Invalid.new("concurrency must be between 1 and #{MAX_CONCURRENCY}") unless (1_i64..MAX_CONCURRENCY.to_i64).includes?(wanted)
 ```
 
-### Multiple Field Validations
+A bad cursor is `Invalid.new("Bad cursor")` (`Api::Cursor`). The console's types in `frontend/types/` and the key names the drivers send (`frontend/services/api/liveDriver.ts`) must match the keys the action reads.
 
-```crystal
-class Account::CreateRequest
-  include Azu::Request
+## In the Account Model and Service
 
-  getter email : String
-  getter password : String
-  getter username : String
+Account rules live on `AccountRecord` and are applied by `AccountService#create`:
 
-  validate email, message: "Email is required.", presence: true
-  validate password, message: "Password is required.", presence: true
-  validate username, message: "Username is required.", presence: true
-end
-```
+- `AccountRecord.validate_password(password)`: 8+ characters (at most 72 bytes, bcrypt's limit, so a longer password is a 422, not a 500), an upper case letter, a lower case letter, a digit, and a special character from `!@#$%^&*()_+-=[]{}|;:,.<>?`
+- `AccountRecord#validate`: the email is present, at most 254 characters and shaped like an email; the username is present, 3 to 30 characters, and only letters, digits and underscores
+- Both return an array of messages. `AccountService#create` also refuses an email that is already registered, and raises `AccountService::Error` with the messages joined by `", "`. `AccountCredentials#sign_up` (`src/config/api.cr`) turns that into `Api::Invalid`, so the console shows the reasons
 
-## Request Naming Convention
+## Sign-Up Policy
 
-The request class name determines the accessor method in endpoints:
-
-| Request Class | Accessor Method |
-|---------------|-----------------|
-| `CreateRequest` | `create_request` |
-| `ShowRequest` | `show_request` |
-| `UpdateRequest` | `update_request` |
-| `Account::CreateRequest` | `create_request` |
-| `Sessions::LoginRequest` | `login_request` |
-
-## Optional Fields with Defaults
-
-```crystal
-class Queues::ShowRequest
-  include Azu::Request
-
-  getter page : Int32 = 1
-  getter size : Int32 = 25
-  getter filter : String?
-end
-```
-
-## Adding Helper Methods
-
-```crystal
-class Account::CreateRequest
-  include Azu::Request
-
-  getter email : String
-  getter password : String
-  getter username : String
-
-  validate email, message: "Email is required.", presence: true
-  validate password, message: "Password is required.", presence: true
-  validate username, message: "Username is required.", presence: true
-
-  def to_h
-    {
-      email:    email,
-      password: password,
-      username: username,
-    }
-  end
-
-  def normalized_email
-    email.downcase.strip
-  end
-end
-```
-
-## Request with Redirect
-
-```crystal
-class Sessions::CreateRequest
-  include Azu::Request
-
-  getter email : String
-  getter password : String
-  getter redirect_to : String = "/dashboard"
-
-  validate email, message: "Email is required.", presence: true
-  validate password, message: "Password is required.", presence: true
-end
-```
-
-## File Organization
-
-### Simple Requests
-
-Single-resource requests go directly in `src/requests/`:
-
-```
-src/requests/
-├── job_lookup_request.cr
-├── queue_show_request.cr
-└── pagination_request.cr
-```
-
-### Namespaced Requests
-
-Resource-scoped requests use subdirectories:
-
-```
-src/requests/
-└── account/
-    ├── create_request.cr
-    ├── update_request.cr
-    └── login_request.cr
-```
-
-## Using Requests in Endpoints
-
-```crystal
-class Account::Create
-  include Azu::Endpoint(CreateRequest, Response)
-  post "/accounts"
-
-  def call : Response
-    # Access validated request via create_request
-    account = AccountService.new.create(create_request.to_h)
-    redirect to: "/account", status: 302
-  rescue e : AccountService::Error
-    redirect to: "/accounts/new", status: 302
-  end
-end
-```
-
-## Generic Request Type
-
-For endpoints without custom validation, use the built-in `Request`:
-
-```crystal
-class Dashboard::Index
-  include Endpoint(Request, IndexPage)
-  get "/dashboard"
-
-  def call : IndexPage
-    IndexPage.new
-  end
-end
-```
-
-## Request with Array/Complex Types
-
-```crystal
-class Jobs::BulkActionRequest
-  include Azu::Request
-
-  getter jids : Array(String)
-  getter action : String
-
-  validate action, message: "Action is required.", presence: true
-
-  def valid_action?
-    ["retry", "delete", "requeue"].includes?(action)
-  end
-end
-```
-
-## Accessing Raw Request Data
-
-Within an endpoint, you can access the raw HTTP context:
-
-```crystal
-def call : Response
-  # Access query parameters not in request object
-  sort = context.request.query_params["sort"]?
-
-  # Access headers
-  auth = context.request.headers["Authorization"]?
-
-  # Access body
-  body = context.request.body.try(&.gets_to_end)
-
-  # Use validated request
-  page = show_request.page
-end
-```
+Whether a caller may create an account at all is decided before any of this, in `Resources::Accounts`, by `Api::SignUp` (`JOOBQUI_SIGNUP`: `open`, `invite`, `closed`; closed by default) and, under `invite`, by a one-use `invite` code (`Api::Invites`). See `src/api/signup.cr`.

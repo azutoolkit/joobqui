@@ -2,158 +2,169 @@
 
 ## Project Overview
 
-JoobQUI is a Job Queue Monitoring UI built with Crystal and the Azu web framework. It provides a real-time dashboard for monitoring and managing JoobQ background job queues.
+JoobQUI is an operator console for JoobQ background job queues and joobq-pro workflows, built with Crystal and the Azu web framework. The service exposes a JSON + WebSocket API at `/api/v1` and serves the only user interface, a Nuxt console (`frontend/`), as static files under `/ui/`. The old server-rendered HTML app (Crinja page templates, Page/Response classes, one endpoint per page, repositories) has been removed from `src/`; the one template left is Azu's error page, `public/templates/error.html`.
 
 ### Tech Stack
 
 | Component | Technology |
 |-----------|------------|
-| Language | Crystal >= 1.14.0 (currently 1.17.1) |
+| Language | Crystal 1.22.1 (`.tool-versions`; the Dockerfile and CI use 1.22.0; `shard.yml` allows >= 1.14.0) |
 | Framework | Azu (NOT Kemal or Lucky) |
-| ORM | CQL (Crystal Query Language) |
-| Database | PostgreSQL |
-| Cache/Queue | Redis |
-| Templates | Crinja (Jinja2-compatible) |
-| Session | azutoolkit/session library |
+| ORM | CQL (Crystal Query Language), for the `accounts` table only |
+| Database | PostgreSQL (accounts) |
+| Cache/Queue | Redis (JoobQ data, live event stream, session revocations) |
+| Console | Nuxt 4 / Vue 3 / Pinia / Tailwind in `frontend/`, built with `nuxt generate` |
+| Session | azutoolkit/session library (cookie store: encrypted and signed) |
 
 ## Essential Commands
 
 ```bash
-# Install dependencies
+# Install dependencies (azutoolkit/joobq-pro is private: you need read access)
 shards install
 
-# Run tests
-crystal spec
+# Build (shards build joobqui for the server alone)
+shards build
 
-# Format code
+# Format code (CI runs: crystal tool format --check src spec)
 crystal tool format
 
-# Development build
-crystal build src/app.cr -o bin/joobqui
+# Run tests: they FLUSH the Redis they use. Only against a throwaway Redis and database:
+JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 \
+  DATABASE_URL=postgres://postgres@localhost:5432/joobqui_test SESSION_SECRET=spec-only-secret-0123456789abcdef0123456789abcdef \
+  crystal spec
 
-# Production build
-crystal build src/app.cr --release --static -o bin/joobqui
+# Build the console (served by the app from JOOBQUI_UI_DIR, default public/ui)
+(cd frontend && pnpm install && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
 
-# Run application
-./bin/joobqui
+# Run application (from the repository root; DATABASE_URL and SESSION_SECRET are required)
+DATABASE_URL=postgres://localhost:5432/joobqui_dev SESSION_SECRET=$(openssl rand -hex 32) \
+  HOST=127.0.0.1 PORT=8080 JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui
 
-# Docker build
-docker build -t joobqui .
+# Command-line tasks run instead of the server (same environment); sign-up in the console is closed by default
+./bin/joobqui accounts:create EMAIL USERNAME   # password from JOOBQUI_ACCOUNT_PASSWORD, or asked for twice
+./bin/joobqui invites:create [DAYS]            # a one-use sign-up invite code, 1 to 365 days (default 7), for JOOBQUI_SIGNUP=invite
+# Any first argument shaped like task:name that is not one of these is refused (usage, exit 1) instead of starting the server
+
+# End to end run of the whole stack under a real browser (see frontend/docs/e2e.md)
+script/e2e
+
+# Console checks (in frontend/)
+pnpm typecheck && pnpm test && pnpm build && pnpm test:e2e
+
+# Docker build (needs a token that can read joobq-pro, as a BuildKit secret)
+docker build --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
 
 # Deploy to Fly.io
-fly deploy
+fly deploy --build-secret github_token="$GITHUB_TOKEN"
 ```
 
 ## Directory Structure
 
 ```
 src/
-├── app.cr              # Entry point - middleware stack configuration
-├── joobqui.cr          # Main module - includes Azu, configures router/templates
+├── app.cr              # Entry point - builds the schema, runs a command-line task (cli.cr) or starts the server with the handler stack
+├── cli.cr              # Tasks: accounts:create, invites:create
+├── joobqui.cr          # Main module - includes Azu, SESSION_WHITELIST_REGEX
+├── api.cr, api/        # The /api/v1 server (see "API Resource Pattern")
+│   ├── server.cr       # Wires resources, handler, live stream and samplers
+│   ├── handler.cr      # HTTP::Handler: routing, authentication, CSRF guard, error envelope
+│   ├── http.cr         # Request, Response, Router
+│   ├── auth.cr         # Principal, Authenticator(s), BearerTokens, Credentials
+│   ├── signup.cr       # SignUp policy (JOOBQUI_SIGNUP) and one-use Invites
+│   ├── static_ui.cr    # Serves the built console under /ui/
+│   ├── stream.cr       # WebSocket live stream (GET /api/v1/stream)
+│   ├── resources/      # One class per resource: accounts, session, queues, dead_letters, workers, workflows, telemetry, capabilities
+│   └── ...             # errors, views, pagination, login_throttle, telemetry, latency_sampler, queue_catalog
 ├── config/             # Configuration files
-│   ├── database.cr     # CQL schema definition (JOOBQ_DB)
+│   ├── api.cr          # AccountCredentials, API authenticators, Api::Server construction
+│   ├── database.cr     # CQL schema definition (JOOBQ_DB): the accounts table
 │   ├── sessions.cr     # Session configuration
-│   └── joobq.cr        # JoobQ integration
-├── endpoints/          # HTTP route handlers (Azu Endpoint pattern)
-├── services/           # Business logic layer (extends BaseService)
-├── models/             # CQL model definitions (struct + CQL::Model)
-├── repositories/       # Data access layer (Repository pattern)
-├── pages/              # View/Page components (Response + Renderable)
-├── requests/           # Request validation objects (Azu::Request)
-├── utils/              # Utility classes (Pagination, formatters)
-└── channels/           # WebSocket channels (Azu::Channel)
-config/                 # External YAML configurations
-jobs/                   # Background job definitions (JoobQ::Job)
-public/templates/       # Crinja templates (.jinja files)
-spec/                   # Test files
+│   └── joobq.cr        # JoobQ integration (loads config/joobq.production.yml)
+├── endpoints/          # Azu endpoints: only the redirects GET / -> /ui/ and GET /accounts/new -> /ui/signup
+├── handlers/           # stack.cr (the pipeline), session_handlers.cr, security_headers_handler.cr
+├── services/           # AccountService, SessionsService, BaseService, EmailService
+├── models/             # CQL model (struct): AccountRecord; UserSession
+├── utils/              # SessionRevocations
+├── workflows/          # smoke_test.cr: the workflow the API can start
+├── demo/, demo_worker.cr  # Demo workflows and a worker for them (not in the Docker image)
+frontend/               # The Nuxt console (pages, components, stores, services/api, docs/)
+config/                 # JoobQ YAML configuration (joobq.production.yml)
+jobs/                   # Job definitions (JoobQ::Job) behind the email, fail and test queues
+script/e2e              # End to end run against the real stack
+spec/                   # Crystal specs (spec/api, spec/handlers, spec/services)
+public/                 # templates/error.html (Azu's error page); build-config.js and fonts/ are leftovers that nothing references; the Dockerfile adds public/ui (the built console)
 ```
 
 ## Architecture Patterns
 
-### 1. Endpoint Pattern (Azu Framework)
+### 1. API Resource Pattern
 
-Endpoints are HTTP handlers that:
-- Include `Azu::Endpoint(RequestType, ResponseType)` or `Endpoint(RequestType, ResponseType)`
-- Use route macros: `get`, `post`, `delete`, `put`, `patch`
-- Implement `def call : ResponseType`
-- Access params via `params["param_name"]`
-- Access validated request via auto-generated method (e.g., `create_request`)
+Resources live in `src/api/resources/`. Each is a plain class whose `routes(router)` method registers actions on the `Api::Router`; `Api::Server#initialize` (`src/api/server.cr`) creates every resource and calls `routes`.
 
-```crystal
-class Dashboard::Index
-  include Endpoint(Request, IndexPage)
-  get "/dashboard"
-
-  def call : IndexPage
-    IndexPage.new
-  end
-end
-```
-
-### 2. Service Layer Pattern
-
-Services contain business logic and extend `BaseService`:
-- Use `success_response(message)` and `failure_response(error)`
-- Use `execute_operation(name) { ... }` for standardized error handling
-- Access Redis via `redis_store` or `with_redis_connection(name) { ... }`
+- Actions are blocks taking `Api::Request` and returning `Api::Response` (`Response.ok(data)`, `Response.created(data)`, `Response.no_content`)
+- Route parameters: `req.params["name"]` (already URL-decoded); query: `req.int`, `req.text`; JSON body: `req.string`, `req.optional_string`, `req.object`
+- Wire shapes are `JSON::Serializable` records in `Api::Views` (mirroring `frontend/types/`), null fields emitted
+- Failures: raise a subclass of `Api::Error` (`Invalid` 422, `NotFound`, `Conflict`, `Forbidden`, `TooManyRequests`, ...). The handler turns it into `{ "error": { "code", "message", "details", "request_id" } }`
+- Every route needs authentication, except those listed in `Api::Handler::PUBLIC` (`GET /capabilities`, `POST /session`, `POST /accounts`; the last is further limited by the sign-up policy, see "Credentials Pattern")
+- Cookie sessions must send `X-Requested-With: joobqui` on state-changing requests; bearer tokens (`JOOBQUI_API_TOKENS`) are exempt
 
 ```crystal
-class QueueService < BaseService
-  def stop_queue(name : String) : Hash(String, String | Bool)
-    execute_operation("stop_queue") do
-      # business logic
-      success_response("Queue stopped")
+module JoobQUI::Api::Resources
+  class Workers
+    def initialize(@workers : -> Array(JoobQ::WorkerInfo))
+    end
+
+    def routes(router : Router) : Nil
+      router.get("/workers") { |_| Response.ok(Views::Items(JoobQ::WorkerInfo).new(@workers.call)) }
     end
   end
 end
 ```
 
-### 3. Repository Pattern
+A new or changed call must also be added to `frontend/docs/api-contract.md` and to the console's drivers (see "Console Conventions").
 
-Repositories handle data access with optional strategy pattern:
-- `JobRepository` - Central job data access
-- `JobStateHandler` - Abstract class with concrete handlers per state
+### 2. Credentials Pattern
 
-### 4. Page/Response Pattern
+`Api::Credentials` (`src/api/auth.cr`) is how the API signs users in, out, and up: `sign_in`, `sign_out` and `sign_up`. `AccountCredentials` (`src/config/api.cr`) implements it on top of `SessionsService` and `AccountService`; `sign_up` turns `AccountService::Error` into `Api::Invalid` (a 422 whose `message` carries the reasons). `NoCredentials` is the default: no password login, and `sign_up` raises `Forbidden` (`sign_up_disabled`). Sign-in is by email (`POST /api/v1/session` takes `{user, password}`, `user` being the email); emails are stored trimmed and lower-cased.
 
-Pages render views using Crinja templates:
-- Include `Response` and `Templates::Renderable`
-- Call `view data: { ... }` to render template with data
-- Template path derived from class name
+Who may call `POST /api/v1/accounts` is the `Api::SignUp` policy (`src/api/signup.cr`), read from `JOOBQUI_SIGNUP` when `Api::Server` is built: `closed` (the default; an unknown value also means closed) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code in the body (`403 invite_required`; `Api::Invites` keeps a SHA-256 hash of each code in Redis under `joobqui:invites:` with an expiry, claims it atomically, and, if the sign-up is then refused, gives the code back with the lifetime it had left); `open` lets anyone in. Under `open` and `invite` each client is limited to 10 attempts per 10 minutes, checked and recorded in one step (`LoginThrottle#attempt`); behind a reverse proxy set `JOOBQUI_CLIENT_IP_HEADER` or every visitor counts as one client (`Api::Request#client`). `GET /capabilities` reports it as `sign_up`, and the console shows its sign-up link and form accordingly. `bin/joobqui accounts:create` goes straight to `AccountService` and ignores the policy.
+
+### 3. Service Layer Pattern
+
+Services contain business logic and are called from `src/config/api.cr` and the API resources:
+- `AccountService` raises `AccountService::Error` with the reasons joined by `", "`; `SessionsService#create` returns `true`/`false`
+- `BaseService` (`success_response`, `failure_response`, `handle_service_error`, `execute_operation`) is extended by `EmailService`, which `jobs/email_job.cr` needs
 
 ```crystal
-class Dashboard::IndexPage
-  include Response
-  include Templates::Renderable
-
-  def render
-    view data: { title: "Dashboard", stats: get_stats }
+class AccountCredentials < Api::Credentials
+  def sign_up(email : String, username : String, password : String) : Nil
+    AccountService.new.create(email, username, password)
+  rescue ex : AccountService::Error
+    raise Api::Invalid.new(ex.message.to_s)
   end
 end
 ```
 
-### 5. Request Validation Pattern
+### 4. Redirect Endpoints
 
-Requests validate incoming data:
-- Include `Azu::Request`
-- Define `getter` for each field
-- Use `validate field, message: "...", presence: true`
+`src/endpoints/` holds the only Azu endpoints left, two redirects into the console:
 
 ```crystal
-class Account::CreateRequest
-  include Azu::Request
+class Main::Index
+  include Azu::Endpoint(Request, Response)
+  get "/"
 
-  getter email : String
-  getter password : String
-
-  validate email, message: "Email is required.", presence: true
-  validate password, message: "Password is required.", presence: true
+  def call : Response
+    redirect to: "/ui/", status: 302
+  end
 end
 ```
 
-### 6. Model Pattern (CQL)
+`GET /` redirects to `/ui/` and `GET /accounts/new` to `/ui/signup`.
 
-Models are **structs** (not classes) with CQL integration:
+### 5. Model Pattern (CQL)
+
+Models are **structs** (not classes) with CQL integration. `AccountRecord` is the only one; it validates itself (`validate`, `AccountRecord.validate_password`) and checks passwords with bcrypt:
 
 ```crystal
 struct AccountRecord
@@ -166,68 +177,49 @@ struct AccountRecord
 end
 ```
 
+Passwords need 8+ characters (at most 72 bytes, bcrypt's limit) with upper and lower case, a digit and a special character; usernames are 3-30 letters, digits or underscores. New accounts are active.
+
 ## Coding Conventions
 
 ### Naming
 
 | Type | Convention | Example |
 |------|------------|---------|
-| Module namespace | `JoobQUI` | `module JoobQUI` |
-| Endpoints | `Resource::Action` | `Dashboard::Index`, `Queues::Show` |
-| Services | `ResourceService` | `QueueService`, `AccountService` |
-| Pages | `Resource::ActionPage` | `Dashboard::IndexPage` |
-| Requests | `Resource::ActionRequest` | `Account::CreateRequest` |
+| Module namespace | `JoobQUI` (the API is `JoobQUI::Api`) | `module JoobQUI` |
+| API resources | `JoobQUI::Api::Resources::Resource` | `Resources::Queues`, `Resources::Accounts` |
+| API errors | `JoobQUI::Api::Reason` | `Api::Invalid`, `Api::NotFound` |
+| Redirect endpoints | `Resource::Action` | `Main::Index`, `Account::New` |
+| Services | `ResourceService` | `AccountService`, `SessionsService` |
 | Models | `ResourceRecord` | `AccountRecord` |
 
 ### File Organization
 
 - One class per file (exceptions for related small classes)
 - File names match class names in snake_case
-- Nested modules use directories: `Account::CreateRequest` -> `requests/account/create_request.cr`
+- API resources are under `src/api/resources/`, one file per resource
 
 ### Response Types
 
-- **HTML pages**: Use Page classes with `Templates::Renderable`
-- **JSON APIs**: Create custom response struct including `Azu::Response`
-- **Redirects**: Use `redirect to: "/path", status: 302`
+- **JSON API**: return `Api::Response` from the action, with `Api::Views` records for the body
+- **Redirects**: Use `redirect to: "/path", status: 302` in an Azu endpoint
+- **Console**: static files served by `Api::StaticUi`, not rendered by the server
 
 ### Error Handling
 
-- Services return `Hash(String, String | Bool)` with `success`, `message`/`error` keys
-- Use `rescue` blocks to catch and handle exceptions
-- Log errors with `Log.error { }` or `JoobQUI.log.error { }`
+- API actions raise `Api::Error` subclasses; a `Redis::Error` becomes 503 `unavailable`, anything else 500 `internal_error` (logged with the request id)
+- Services raise their own error class (`AccountService::Error`) for refusals
+- Log errors with `Log.error { }`, `JoobQUI.log.error { }` or, inside the API, `Api::Handler::Log`
 
-## Template Conventions
+## Console Conventions
 
-### File Location
+The console is in `frontend/` (see `frontend/README.md`).
 
-Templates in `public/templates/joob_qui/` mirror page class structure:
-- `Dashboard::IndexPage` -> `public/templates/joob_qui/dashboard/index_page.jinja`
-
-### Template Structure
-
-```jinja
-{% extends "layout.jinja" %}
-{% block title %}Page Title{% endblock %}
-{% block body %}
-  <div class="container">
-    <h1>{{ title }}</h1>
-    <!-- Page content -->
-  </div>
-{% endblock %}
-{% block pagejs %}
-  <!-- Optional: page-specific JavaScript -->
-{% endblock %}
-```
-
-### Custom Crinja Filters
-
-| Filter | Usage | Description |
-|--------|-------|-------------|
-| `unix_to_iso8601` | `{{ timestamp \| unix_to_iso8601 }}` | Convert Unix ms to readable date |
-| `account_gravatar` | `{{ 0 \| account_gravatar }}` | Get current user's Gravatar URL |
-| `account_username` | `{{ 0 \| account_username }}` | Get current user's username |
-| `account_email` | `{{ 0 \| account_email }}` | Get current user's email |
+- **Contract first.** `services/api/contract.ts` is everything the UI needs from a backend. `services/api/mockDriver.ts` implements all of it with synthetic data; `services/api/liveDriver.ts` maps it to HTTP. A new API call needs the contract entry, both drivers, a type in `types/`, and a line in `docs/api-contract.md`
+- **Capabilities** (`GET /capabilities`) gate features: a page shows an explanation for an unsupported one, never a broken page. New server features go in `FEATURES` in `src/api/server.cr`
+- **Stores** (`stores/`) hold state and optimistic updates; they use no Nuxt auto-imports, so Vitest tests them directly
+- **Routes**: Nuxt pages are `pages/*.vue` (overview, workflows, queues, dlq, workers, settings, login, signup); the app is served under `/ui/` (`NUXT_APP_BASE_URL=/ui/`)
+- **Modes**: `NUXT_PUBLIC_MOCK_MODE=true` (the default, `pnpm dev`) needs no backend; `false` talks to `/api/v1`
+- A 401 from the API sends the user to `/login` (`plugins/api.client.ts`)
 
 ## Environment Variables
 
@@ -235,40 +227,64 @@ Templates in `public/templates/joob_qui/` mirror page class structure:
 
 | Variable | Description |
 |----------|-------------|
-| `DATABASE_URL` | PostgreSQL connection string |
-| `SESSION_SECRET` | Session encryption secret (long random string) |
-| `REDIS_HOST` | Redis server hostname |
-| `REDIS_PORT` | Redis server port |
+| `DATABASE_URL` | PostgreSQL connection string (the database must exist; the `accounts` table is created at start) |
+| `SESSION_SECRET` | Session signing secret (a long random string, e.g. `openssl rand -hex 32`) |
 
 ### Optional
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `REDIS_POOL_SIZE` | 500 | Connection pool size |
-| `REDIS_POOL_TIMEOUT` | 2.0 | Pool timeout in seconds |
-| `PORT` | 8080 | HTTP server port |
-| `CRYSTAL_ENV` | development | Environment name |
-| `LOG_LEVEL` | INFO | Logging level |
+| `HOST` | 0.0.0.0 | Address Azu binds to (`127.0.0.1` for local only) |
+| `PORT` | 4000 | HTTP server port (Azu's default; `fly.toml` sets 8080) |
+| `CRYSTAL_ENV` | development | Environment name: `production` loads `config/joobq.production.yml` (any other value starts JoobQ with its defaults) and adds HSTS |
+| `REDIS_HOST` | localhost | Redis host (overrides `config/joobq.production.yml`) |
+| `REDIS_PORT` | 6379 | Redis port (overrides the file) |
+| `REDIS_PASS` | none | Redis password; not in the YAML file. The live stream's own connection reads only `REDIS_HOST`, `REDIS_PORT` and this |
+| `REDIS_POOL_SIZE` | 200 (YAML, production), else 500 | Connection pool size (overrides the file) |
+| `REDIS_POOL_TIMEOUT` | 2.0 | Pool timeout in seconds (overrides the file) |
+| `JOOBQUI_SIGNUP` | closed | Who may sign up through the API: `open`, `invite` or `closed` (anything else is read as `closed`) |
+| `JOOBQUI_ACCOUNT_PASSWORD` | none | Password for `bin/joobqui accounts:create` (asked for when unset) |
+| `JOOBQUI_CLIENT_IP_HEADER` | none | Header a trusted reverse proxy sets to the caller's address (`Fly-Client-IP` on Fly), used for the sign-up and sign-in limits. Without it every request behind a proxy counts as one client. Set it only if clients cannot forge the header |
+| `JOOBQUI_UI_DIR` | public/ui | Where the built console is served from |
+| `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens (`echo -n "$TOKEN" \| shasum -a 256 \| cut -d" " -f1`) |
+| `JOOBQUI_STREAM_PING_SECONDS` | 25 | How often the live stream re-checks a connection's session (1-3600) |
+| `LOG_LEVEL` | INFO | Logging level, via `Log.setup_from_env` in JoobQ |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | see `EmailService` | Mail sent by `EmailJob` |
+| `JOOBQ_ENV` | | `test` lets the specs run (they flush Redis) |
+| `CRYSTAL_WORKERS` | | Crystal runtime worker threads; CI runs the specs with 1 and 4 |
+| `JOOBQ_PRO_LICENSE` | | Read by joobq-pro |
+
+Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more.
 
 ## Common Pitfalls
 
 1. **Always use `struct` for CQL models**, not `class`
 2. **Include full module path** when referencing other modules
-3. **Request getter names must match form field names exactly**
-4. **Template paths are derived from class names** - ensure consistency
-5. **Middleware order matters** in `app.cr` - Rescuer first, Session last
-6. **Use `URI.decode_www_form`** for URL parameters that may be encoded
-7. **Redis connections should use `with_redis_connection`** for pool optimization
+3. **Request body keys must match what the console sends** (`req.string("email")` ...); check `frontend/services/api/liveDriver.ts` and `frontend/types/`
+4. **Keep the contract in sync**: `frontend/docs/api-contract.md`, `contract.ts` and both drivers change together with the API
+5. **Middleware order matters** in `src/handlers/stack.cr` - Rescuer first; the static console before the session handlers; the session loaded before `Authentication` looks at it
+6. **Route params are already decoded** by `Api::Router`; do not decode them again
+7. **Shared mutable state needs a lock**: use `Sync::Mutex` as `Api::LoginThrottle` does (CI runs the specs with `CRYSTAL_WORKERS` 1 and 4 to catch races)
+8. **Generic `HTTP::Handler` subclasses must be wrapped in a concrete class** (see `src/handlers/session_handlers.cr`): the generic `Session::AuthenticationHandler(T)` in the chain crashes with SIGTRAP on the first request
+9. **Do not name an exception property `status`**: Azu's error logger treats it as an HTTP error (`Api::Error` uses `http_status`)
+10. **`crystal spec` flushes Redis**: run it only with `JOOBQ_ENV=test` against a throwaway Redis and database
+11. **Sign-up is closed by default**: a new deployment has no way in until an account is made with `bin/joobqui accounts:create` or `JOOBQUI_SIGNUP` is opened
+12. **Public paths** are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`): `/`, `/accounts/new`, `/joobq/health/check*`, `/api/v1/*`, `/ui/*`. Anything else sends a signed-out visitor to `/ui/login`
 
 ## Middleware Stack
 
-The application uses this middleware order (defined in `src/app.cr`):
+The application uses this middleware order (defined in `src/handlers/stack.cr`, started from `src/app.cr`):
 
 1. `Handler::Rescuer` - Exception handling (first to catch all errors)
 2. `Handler::Logger` - Request logging
-3. `JoobQ::APIHandler` - Job queue REST API endpoints
-4. `Session::AuthenticationHandler` - Session validation with whitelist
-5. `Session::SessionHandler` - Session management (last)
+3. `Handlers::SecurityHeaders` - Security headers (CSP, HSTS in production, ...)
+4. `Api::StaticUi` - The built console under `/ui/`
+5. `Handlers::SessionManager` - Loads the session and writes its cookies only when they change
+6. `Handlers::Authentication` - Sends signed-out visitors of non-whitelisted paths to `/ui/login`
+7. `Api::Handler` - The `/api/v1` API (JSON, WebSocket stream)
+8. `JoobQ::APIHandler` - JoobQ's own REST endpoints under `/joobq/` (including the public `/joobq/health/check` that Fly checks)
+
+Requests that none of these answer reach the Azu router, which has only the two redirects; an error there is rendered from `public/templates/error.html` for callers that accept HTML.
 
 ## Key Dependencies
 
@@ -278,7 +294,7 @@ The application uses this middleware order (defined in `src/app.cr`):
 | cql | ORM/Database queries |
 | session | Session management |
 | joobq | Job queue library |
-| joobq_pro | Pro monitoring features |
+| joobq_pro | Workflows, metrics and Pro features |
 | pg | PostgreSQL driver |
-| redis | Redis client |
-| crinja | Jinja2 templates |
+
+The Redis client, `crinja` and `cron_parser` are in `shard.lock` as dependencies of these. Azu loads Crinja for exactly one page: `public/templates/error.html`, which it renders for errors when the caller accepts HTML (`src/joobqui.cr` sets `c.templates.path = "public/templates"`, relative to the working directory). The app has no other templates.
