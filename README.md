@@ -52,6 +52,10 @@ The server-rendered HTML app that used to live in `src/` (Crinja page templates,
 
 The Schedules page lists the `schedulers:` of `config/joobq.production.yml` (cron patterns read in their time zone, and intervals), with the next five runs and the last run. Operators pause, resume or run one now. The schedules are fired by **worker processes** (`./joobqui --worker`), not by the web process; see [Schedules](#schedules-1) below.
 
+### Workflow search, schedules and lifecycle
+
+With a joobq-pro that has them, the API (`/api/v1`, see [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md)) also exposes: **search attributes** (typed values on a run, registered by name; `GET /workflows?eq=customer:acme&range=total:100..`), **workflow schedules** (`/workflow-schedules`: cron or interval starts of a workflow with overlap policy, catch-up, trigger and backfill; not the JoobQ `schedulers:` above), **continue-as-new chains**, **replay** of a run against the deployed definition, **migration** of an open run onto new code, and **updates** (a validated request into a running workflow that returns an answer). Operators trigger, pause and resume schedules and send updates; admins create, change and delete schedules and register attribute names. Workflow schedules fire only in a joobq-pro workflow worker or, with `JOOBQUI_WORKFLOW_SCHEDULER=true`, in the web process; see [`OPERATIONS.md`](OPERATIONS.md).
+
 ### 🔔 Alerts and notification channels
 
 The Alerts page shows firing alerts, rules and their history. Operators create, disable and delete rules (on queue size, error rate, throughput, running workers and the like) and acknowledge alerts. Admins add channels: email, Slack, PagerDuty or a webhook (JSON, signed with HMAC-SHA-256 when a secret is set). Webhook and Slack addresses are checked before every call: https only, and nothing that resolves to a private, loopback or link-local address. See [`OPERATIONS.md`](OPERATIONS.md) for the details and for what happens with several instances.
@@ -67,7 +71,7 @@ The Alerts page shows firing alerts, rules and their history. Operators create, 
 - **Two-factor authentication (TOTP)**: Any account can turn it on from the Security page (QR code drawn in the browser, ten recovery codes shown once). `JOOBQUI_MFA_REQUIRED_ROLES` makes roles such as `admin` enrol at their next sign-in. A lost phone is fixed by an admin's Reset 2FA or `accounts:mfa:reset`
 - **Single sign-on (OpenID Connect)**: Authorization code with PKCE; the provider's groups decide the role (`JOOBQUI_OIDC_ROLE_MAP`); see [Single sign-on](#single-sign-on-openid-connect)
 - **Account recovery**: "Forgot password" mails a 30-minute single-use link; optional email confirmation of new accounts (`JOOBQUI_REQUIRE_EMAIL_VERIFICATION`). Both need SMTP and `JOOBQUI_PUBLIC_URL`
-- **Data governance**: Erase an account (`accounts:erase`, or `POST /api/v1/users/:id/erase`) or export what is held about it (`GET /api/v1/users/:id/export`); dead letters can expire (`JOOBQUI_DLQ_RETENTION_DAYS`); job classes can seal chosen fields at rest with `JOOBQUI_PAYLOAD_KEY` (see "What this is not" below)
+- **Data governance**: Erase an account (`accounts:erase`, or `POST /api/v1/users/:id/erase`) or export what is held about it (`GET /api/v1/users/:id/export`); dead letters and finished workflows can expire (`JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_WORKFLOW_RETENTION_DAYS`); job classes can seal chosen fields at rest with `JOOBQUI_PAYLOAD_KEY` (see "What this is not" below)
 
 The full list of API calls, roles and error codes is in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). Back-up, recovery, secret rotation and incident steps are in [`OPERATIONS.md`](OPERATIONS.md).
 
@@ -532,7 +536,10 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS` | `false` | `true`: webhook channels may use http and internal addresses (development) |
 | `JOOBQUI_AUDIT_RETENTION_DAYS` | `365` | Days to keep audit events (a whole number from 1) |
 | `JOOBQUI_DLQ_RETENTION_DAYS` | kept for ever | Days to keep dead letters (1 to 36500; `0` or unset keeps them) |
-| `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | `500`, `60` | Dead letters removed per step (1 to 5000), minutes between passes (1 to 1440) |
+| `JOOBQUI_WORKFLOW_RETENTION_DAYS` | kept for ever | Days to keep finished workflows (1 to 36500; `0` or unset keeps them). Deleting cannot be undone |
+| `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | `500`, `60` | Dead letters or workflows removed per step (1 to 5000), minutes between passes (1 to 1440) |
+| `JOOBQUI_WORKFLOW_SCHEDULER` | `false` | `true`: the web process fires workflow schedules too (the engine's scheduler; one process leads at a time) |
+| `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | Search attribute names to register at start, `name:type,name:type` (keyword, int, float, bool, time) |
 | `LOG_LEVEL` | `INFO` | Read through Crystal's `Log.setup_from_env`, which JoobQ calls |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | `smtp.example.com`, `587`, empty, empty, `noreply@joobq.dev`, `JoobQ` | Mail. It is configured only when the host is not `smtp.example.com` and the user name is not empty; STARTTLS only |
 | `CRYSTAL_WORKERS` | | Read by the Crystal runtime (worker thread count); CI runs the specs with 1 and 4 |

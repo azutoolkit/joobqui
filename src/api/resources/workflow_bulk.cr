@@ -127,14 +127,14 @@ module JoobQUI::Api::Resources
     # As `Workflows#redrive`, but a run that was re-driven before is not done twice and is said to be conflicted.
     private def redrive(id : String) : Attempt
       original = @client.describe(id)
-      unless original.closed? && !original.status.completed?
+      unless original.closed? && !original.status.completed? && !original.status.continued_as_new?
         return Attempt.new(Verdict::Conflicted, "Only a failed, terminated, cancelled or timed-out run can be re-driven")
       end
 
       fresh = "#{original.workflow_id}-redrive"
       return Attempt.new(Verdict::Conflicted, "Already re-driven as #{fresh}") if @store.exists?(fresh)
 
-      @client.start(original.name, original.input, fresh)
+      @client.start(original.name, original.input, fresh, search_attributes: Workflows.redrive_attributes(original))
       Attempt.new(Verdict::Succeeded)
     end
 

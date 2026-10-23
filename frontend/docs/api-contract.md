@@ -21,6 +21,10 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | `POST /workflows/:id/terminate` · `…/cancel` `{reason?}` | end now · cancel with compensation |
 | `POST /workflows/:id/steps/:step/retry` | re-run a failed activity step |
 | `POST /workflows/:id/redrive` | start a new run with the same name and input as a failed/terminated/cancelled/timed-out one; returns the new run (`409` otherwise) |
+| `GET/POST /workflow-attributes` · `POST /workflows/:id/attributes` | search attributes: the registered names and types (admin registers one) · set and remove attributes of an open run (operator). `GET /workflows` takes `eq`, `range` and `prefix` filters. See "Workflow search attributes, schedules and lifecycle" |
+| `GET/POST /workflow-schedules` · `GET/PUT/DELETE /workflow-schedules/:id` · `POST …/:id/pause\|resume\|trigger\|backfill` · `GET /workflow-scheduler` | recurring starts of a workflow (not the JoobQ `/schedules` above) and whether anything is firing them |
+| `GET /workflows/:id/runs` · `POST /workflows/:id/replay\|migrate\|continue-as-new` · `POST/GET /workflows/:id/updates/:name\|:update_id` | continue-as-new chains, replay against the deployed definition, migration of an open run, validated updates |
+| `GET /workflow-retention` | whether and how finished workflows are pruned |
 | `GET /queues` · `POST /queues/:n/pause\|resume\|clear` · `PUT /queues/:n/concurrency` `{concurrency}` | queues |
 | `GET /dlq` `?queue&cursor&limit` · `POST /dlq/redrive` `{jids}` · `POST /dlq/purge` `{jids}\|{queue,all:true}` | dead letters; bulk calls return `{succeeded,missing,unredrivable,conflicted}` |
 | `GET /workers` | registered worker nodes |
@@ -51,8 +55,8 @@ operator-only until it says otherwise. Too low a role is `403 forbidden_role`, w
 
 - **No sign-in** (`Api::Handler::PUBLIC`): `GET /capabilities`, `GET /openapi.json`, `POST /session`, `POST /session/mfa`, `POST /accounts`, `POST /password/forgot`, `POST /password/reset`, `POST /email/verify`, `POST /email/resend`, and, when single sign-on is configured, `GET /auth/oidc/start` and `GET /auth/oidc/callback`. Every other path, existing or not, answers `401` to a stranger before any routing happens.
 - **viewer**: every other `GET` (queues, jobs and their payloads with secret-looking values masked, dead letters, workers, telemetry, workflows, schedules, alerts, the exports, `/stream`), `GET /session`, `DELETE /session`, and the account's own two-factor calls (`/mfa*`, which need a session, not a token).
-- **operator**: queue pause/resume/clear/concurrency; `/jobs/retry`, `/jobs/delete`, `/jobs/:jid/retry`, `DELETE /jobs/:jid`; `/dlq/redrive` and `/dlq/purge`; starting, signalling, cancelling, terminating, retrying and re-driving workflows, and `POST /workflows/bulk`; schedule pause/resume/run; alert rules (create, enable/disable, delete) and `POST /alerts/:id/acknowledge`.
-- **admin**: `GET /audit`; `GET /users`, `PUT /users/:id`, `GET /users/:id/export`, `POST /users/:id/erase`, `POST /users/:id/mfa/reset`; `GET/POST/DELETE /tokens`; every `/notification-channels` route, reads included.
+- **operator**: queue pause/resume/clear/concurrency; `/jobs/retry`, `/jobs/delete`, `/jobs/:jid/retry`, `DELETE /jobs/:jid`; `/dlq/redrive` and `/dlq/purge`; starting, signalling, cancelling, terminating, retrying and re-driving workflows, and `POST /workflows/bulk`; setting search attributes, continue-as-new, replay, migrate (not `force`) and updates of a workflow; workflow schedule pause/resume/trigger/backfill; schedule pause/resume/run; alert rules (create, enable/disable, delete) and `POST /alerts/:id/acknowledge`.
+- **admin**: workflow schedule create/update/delete, `POST /workflow-attributes`, `POST /workflows/:id/migrate` with `force`; `GET /audit`; `GET /users`, `PUT /users/:id`, `GET /users/:id/export`, `POST /users/:id/erase`, `POST /users/:id/mfa/reset`; `GET/POST/DELETE /tokens`; every `/notification-channels` route, reads included.
 
 `/metrics` (outside `/api/v1`) needs `viewer`; see "Metrics". JoobQ's own `/joobq/*` REST endpoints are not served: everything under `/joobq` answers `404` except `GET` and `HEAD /joobq/health/check`, which is public.
 
@@ -201,7 +205,7 @@ Tokens an admin creates carry the owner account, and tokens made with those too.
 **The audit log.** Every state-changing call, sign-in (including failures), sign-out and sign-up is recorded; reads are not (except the exports, `user.export` and the single sign-on callback), and bodies, passwords, tokens, codes and URLs never are.
 An event is `METHOD /path` unless the route names itself; the named ones are `session.sign_in|sign_out|mfa`, `account.sign_up|create|role|erase|sso_link`, `user.role|activate|deactivate|erase|export`, `token.create|revoke|refused`,
 `channel.create|update|delete|test`, `alert.rule.create|enable|disable|delete`, `alert.acknowledge`, `mfa.setup|enable|disable|recovery_codes|reset`, `password.forgot|reset`, `email.resend|verify`, `sso.start|sign_in`,
-`workflow.bulk_<action>`, `jobs.retry|delete`, `dlq.redrive|purge`, `queue.clear`, `invite.create` (command line), `audit.export`, `audit.purge`, `dlq.retention`, `audit.rate_limited`. Queue pause, resume and concurrency, workflow and schedule changes are `POST /queues/default/pause` and the like. Job, dead-letter and queue-clear actions name themselves, with the number of jids and how many were done in the detail.
+`workflow.bulk_<action>`, `workflow.attribute_register|attributes|continue_as_new|replay|migrate|update|retention`, `workflow_schedule.create|update|delete|pause|resume|trigger|backfill`, `jobs.retry|delete`, `dlq.redrive|purge`, `queue.clear`, `invite.create` (command line), `audit.export`, `audit.purge`, `dlq.retention`, `audit.rate_limited`. Queue pause, resume and concurrency, workflow and schedule changes are `POST /queues/default/pause` and the like. Job, dead-letter and queue-clear actions name themselves, with the number of jids and how many were done in the detail.
 `actor` is the account's email (or the name tried at sign-in, prefixed `attempt:` until the password is proved), `token:<name>` for a stored token, `token:` + the first 8 characters of the hash for an environment token, `sso:<email>`, `cli:<operating system user>` for a command-line task,
 `system` or `anonymous`. `outcome` is `success`, `failure`, `denied` (403, or a policy refusal) or `pending`. **Critical** actions (creating or revoking a token, changing a role, activating, deactivating or erasing an account, a second factor turned off or reset,
 changing or deleting a channel, the command-line `accounts:role`, `accounts:erase` and `accounts:mfa:reset`) first write a `pending` row and are refused with `503 unavailable` (the task refuses too) if it cannot be written, so a change is never made unrecorded; the action's own row follows.
@@ -283,16 +287,157 @@ scrape_configs:
 ```
 
 Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui_jobs_processed_total{queue}` (counter), `joobqui_job_duration_seconds{queue}` (histogram, JoobQ's buckets, no `_sum`),
-`joobqui_workers_registered`, `joobqui_leader{role}` (1 on the instance holding the `alerts` or `retention` lease), `joobqui_workflows{status}`, `joobqui_api_requests_total{method,route,status_class}` and
+`joobqui_workers_registered`, `joobqui_leader{role}` (1 on the instance holding the `alerts` or `retention` lease), `joobqui_workflows{status}`, `joobqui_workflow_pruned_total`, `joobqui_api_requests_total{method,route,status_class}` and
 `joobqui_api_request_duration_seconds{…}` (the live stream and `/metrics` itself are not counted; `route` is the pattern, `unmatched` for calls refused before routing), `joobqui_metrics_truncated`, `joobqui_build_info`, `joobqui_process_start_time_seconds`.
 Everything is bounded: at most 200 queues are listed per scrape (sorted by name; `joobqui_metrics_truncated` is 1 and a warning is logged when more exist), the registered workers are read once per scrape, and no job is read.
 The request counters live in the memory of each instance and restart with it (use `rate()`); scrape every instance.
 
 **Retention and governance.** Audit events: `JOOBQUI_AUDIT_RETENTION_DAYS` (365). Dead letters: `JOOBQUI_DLQ_RETENTION_DAYS` (kept for ever by default), removed oldest first in batches of `JOOBQUI_RETENTION_BATCH` (500), at most 20 batches per pass, one pass every `JOOBQUI_RETENTION_INTERVAL_MINUTES` (60) in every instance, each pass under a short lease
-(`joobqui:retention:lease` in Redis, given back when the pass ends) so passes never overlap (the later one finds nothing left); each pass that removed something records `dlq.retention`. Finished workflow history is not purged (the library cannot delete a workflow). Personal data of an account: `GET /users/:id/export` and `POST /users/:id/erase` above.
+(`joobqui:retention:lease` in Redis, given back when the pass ends) so passes never overlap (the later one finds nothing left); each pass that removed something records `dlq.retention`. Finished workflow history is pruned only with `JOOBQUI_WORKFLOW_RETENTION_DAYS` (see "Retention of finished workflows" at the end). Personal data of an account: `GET /users/:id/export` and `POST /users/:id/erase` above.
 `JOOBQUI_PAYLOAD_KEYS` (or `JOOBQUI_PAYLOAD_KEY`) holds the keys of the fields a job class declares with `encrypted_property`: they are unreadable in Redis, backups, dead letters and exports and show as `"[encrypted]"` in every view that renders a payload (jobs, `/dlq`, the JSON export, workflow input/output/history, `/stream` events); it protects those fields at rest only, not jobs in general, not while a job runs, nor your logs. A job a worker could not open is dead-lettered as itself, and its `error` is the library's message (`Job payload could not be decrypted: Class.field was sealed with key "id", which is not configured`), shown as it is; `redrivable` stays true so it can be retried once the key is back.
 
 **Several instances.** Behind a load balancer every instance serves the same API. Shared through Redis: sign-in, sign-up, recovery, two-factor and single sign-on throttles, session revocations, invites, reset and confirmation tokens, schedule state, alert rules (written to Redis, re-read every 10 s),
 and two leases (`joobqui:lease:alerts`, `joobqui:lease:retention`, 30 s, renewed by a fiber every 10 s; an orderly shutdown (SIGINT or SIGTERM) gives them back so another instance takes over at once, a crash or kill leaves them to expire within 30 s): only the `alerts` holder sends alert notifications (`JOOBQUI_ALERT_NOTIFICATIONS=off` stops an instance from sending at all), only the `retention` holder purges the audit log.
 Per instance: the telemetry history (5 s samples in memory), the request counters of `/metrics`, the state of alerts (what is firing and who acknowledged it: an acknowledgement sent to another instance answers `404`), the 30 s caches of an account's standing and its second-factor duty (a reset from the command line, which is another process, reaches a running server only when its cache entry expires: up to 30 s), and the stored-token guess throttle.
 A leader that loses Redis stops acting as leader no later than its lease can have passed to someone else.
+
+## Workflow search attributes, schedules and lifecycle
+
+These need the joobq-pro workflow engine with search attributes, schedules, versioning, continue-as-new, updates and replay. Each part has
+its own flag in `GET /capabilities` `features`: `search_attributes`, `workflow_schedules`, `workflow_versioning` (migrate), `continue_as_new`,
+`workflow_updates`, `workflow_replay`, and `workflow_retention` (true only while `JOOBQUI_WORKFLOW_RETENTION_DAYS` is set on the server
+that answers). A page whose flag is `false` shows an explanation. Times are Unix ms. Roles are in each heading; `403 forbidden_role` otherwise.
+Library errors become: a bad value, name, type, cron or limit `422 invalid`; an unknown run, schedule or update `404 not_found`; a run that
+has already finished, a name or id taken, or a type that does not match the registered one `409 conflict`.
+
+### Changes to workflow shapes
+
+`status` of a workflow (`WorkflowSummary.status`, the `workflow.updated` event, `?status=`, bulk filters) gains `"continued_as_new"`: the run
+closed by moving on to a fresh run (see "Runs"); it is finished, never active, and its `closed_at` is set. `WorkflowSummary` and
+`WorkflowDetail` gain these fields (always present; null or empty when not applicable):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `attributes` | `{ [name]: string \| number \| boolean }` | the run's search attributes as stored (a `time` attribute is epoch ms). Values of names that look secret (password, token, secret, ...) are `"[redacted]"` |
+| `run` | number | position in the continue-as-new chain, 1 for a run that never continued |
+| `root_id` | string | id of the chain's first run (the run's own id for run 1) |
+| `continued_from` | string \| null | the previous run's id |
+| `continued_to` | string \| null | the next run's id once this run has continued as new |
+| `schedule` | `{ schedule_id, scheduled_at, trigger } \| null` | set on runs a workflow schedule started; `trigger` is `schedule`, `buffered`, `manual` or `backfill`; `scheduled_at` is the nominal fire time |
+
+`WorkflowDetail` also gains `updates: WorkflowUpdate[]` (oldest first, the run's own updates) and `versions: { [change_id]: number }` (the
+version each declared change was fixed at for this run). A `WorkflowUpdate` is
+`{ id, name, status: "accepted"|"rejected"|"completed"|"failed", input, result, error: {type,message,retryable}|null, reason: string|null, message: string|null, accepted_at: number|null, closed_at: number|null }`
+(`accepted` means still running; `reason` and `message` belong to `rejected`; `input` and `result` are masked like any payload).
+
+History events (`GET /workflows/:id/history`, `history.appended`) have these new `type` values and `data`; every payload goes through the usual
+masking, which matches keys, and the keys here are the attribute names, so the value of an attribute called `api_token` shows as `"[redacted]"`:
+
+| `type` | `data` |
+|---|---|
+| `search_attributes_upserted` | `{ set: {name: value}, remove: [name] }` |
+| `version_marked` | `{ change_id, version }` |
+| `definition_changed` | `{ def_hash, previous }` (a migration) |
+| `workflow_continued_as_new` | `{ new_run_id, name, input, signals: [{name,payload}], run, root_id, updates }` |
+| `update_accepted` | `{ update_id, name, input }` |
+| `update_rejected` | `{ update_id, name, input, reason, message }` |
+| `update_completed` | `{ update_id, name, status: "completed"\|"failed", result?, error? }` |
+
+`workflow_started` data may now carry `search_attributes` and `schedule`. `step_skipped` may carry `reason: "version"`.
+
+### Search attributes
+
+**`GET /workflow-attributes`** (viewer) answers
+`{ items: [{ name, type: "keyword"|"int"|"float"|"bool"|"time", system: boolean, masked: boolean }], limits: { max_per_workflow: 20, max_registered: 100, max_keyword_bytes: 256, max_conditions: 8, max_scan: 5000 } }`
+sorted by name. `system` attributes (`schedule_id` keyword, `scheduled_at` time) are set by the engine only and cannot be written. `masked`
+means the name looks secret: its values are hidden in every answer and it cannot be used in a filter (`422`).
+
+**`POST /workflow-attributes`** `{name, type}` (admin; audit `workflow.attribute_register`) registers a name for every process. The type is
+final and there is no removal. `201` with the item; `200` when the same name and type exist; `409` when the name exists with another type;
+`422` for a bad name (`[a-z][a-z0-9_]{0,47}`), a reserved name or more than 100 names. The server also registers the names of
+`JOOBQUI_WORKFLOW_ATTRIBUTES` (`name:type,name:type`) at start.
+
+**Start with attributes.** `POST /workflows` takes `search_attributes: { name: value }` (every name registered, each value of its type: keyword
+text up to 256 bytes, int within +-2^53, float, bool, time as epoch ms or an RFC 3339 string; at most 20 per run). `422` otherwise.
+
+**`POST /workflows/:id/attributes`** `{ set?: {name: value}, remove?: [name] }` (operator; audit `workflow.attributes`, the detail lists names, never values)
+changes an open run, as one `search_attributes_upserted` event; a run that continued as new is followed to its open run. Answers
+`{ id, attributes }` where `id` is the run that changed (it differs from the path id after a continue-as-new) and `attributes` its attributes now. `409` when the run has finished, `422` for an unregistered name, a value
+of the wrong type, a system name or more than 20 attributes, `404` for an unknown run.
+
+**`GET /workflows`** with at least one of `eq`, `range`, `prefix` searches by attribute (all conditions must hold; at most 8 in all). Repeat the
+parameter for several: `eq=customer:acme`, `prefix=customer:ac`, `range=total:100..200` (either end may be left out, `range=due:2026-12-01T00:00:00Z..`;
+the name ends at the first `:`, the range splits at the first `..`). Values are read by the attribute's type. `status`, `name` (alias `workflow`), `cursor` and `limit`
+work as before; `search` cannot be combined with attribute filters (`422`). `eq` works for every type, `range` for int, float and time,
+`prefix` for keyword. Results are newest first and the answer is `{ items: WorkflowSummary[], next_cursor, matched: number, truncated: boolean }`:
+`matched` counts the runs found among the at most 5000 candidates the engine looks at, `truncated: true` says there may be more (narrow the filter;
+put the most selective condition first). A name that is not registered, a condition that does not suit the type, or a masked name is `422`. Without those parameters the list is unchanged
+(no `matched`). Runs of one schedule: `eq=schedule_id:<id>`.
+
+### Runs of a workflow (continue-as-new)
+
+A run that continues as new closes as `continued_as_new` and a fresh run of the same workflow starts (ids `<root>--r<n>`). The chain is one
+logical workflow: signals, `result` and attribute upserts follow it to the open run.
+
+- **`GET /workflows/:id/runs`** (viewer): `{ items: [{ id, run, status, started_at, closed_at, current: boolean }], truncated: boolean }`, oldest first, for the chain `id` belongs to; at most the newest 200 runs (`truncated`). `current` marks the open run (or the last one). `404` unknown run.
+- **`POST /workflows/:id/continue-as-new`** `{ input? }` (operator; audit `workflow.continue_as_new`, no input in the row): closes the open run now and starts the next with `input` (default: the run's current input). `201` with the new run's `WorkflowSummary`. `409` when it cannot be done: the run is finished, is a child, or has activities running (wait or cancel).
+- `terminate`, `cancel`, `redrive` and bulk operations act on one run: on a `continued_as_new` run they answer `409` naming the successor run; re-drive is refused for it. A bulk call counts it as `conflicted`.
+
+### Replay and migration
+
+- **`POST /workflows/:id/replay`** (operator; changes nothing; audit `workflow.replay`) replays the recorded history against the definition registered now and answers
+  `{ ok, events, status, divergence: null | { index, seq, kind, reason, recorded: HistoryEvent|null, expected: HistoryEvent|null } }` where `kind` is `mismatch`, `unexpected`, `unknown_step`,
+  `unsupported_version`, `definition_mismatch` or `invalid_event`. `ok: false` is `200`, not an error. Events in `recorded` and `expected` are masked. `422` when the history is over 20000 events; `404` when the run or its definition is unknown.
+- **`POST /workflows/:id/migrate`** `{ force?: boolean, dry_run?: boolean }` (operator; `force` needs admin, `403 forbidden_role` otherwise; audit `workflow.migrate`, the detail says migrated or not):
+  moves an open run onto the latest registered definition of its workflow, after a clean replay. Answers `{ migrated, from, to, replay: <replay result> }` (`from` and `to` are definition hashes).
+  `migrated: false` with `replay.ok: false` means the new code would have decided differently, so nothing changed. `dry_run: true` only replays (`migrated` is always false, `from` is the run's hash, `to` the latest hash). A finished run, or one already on the latest definition, is `migrated: false` with `replay.ok: true`.
+  `force: true` migrates in spite of a divergence (admin; the run may then fail). `404` unknown run or a workflow that is not registered.
+
+### Updates
+
+An update is a validated request into a running workflow that returns an answer. Which updates a workflow takes is part of its definition.
+
+- **`POST /workflows/:id/updates/:name`** `{ input?, update_id?, timeout_ms? }` (operator; audit `workflow.update`, target `<id> <name>`, detail has the `update_id` and the outcome status, never the input). `update_id` (1-64 letters,
+  digits, `_`, `-`; default random, returned) makes the call idempotent across retries and runs of a chain: the first outcome is returned and the update never runs twice. `timeout_ms` is how long to wait for the answer, 100 to 30000 (default 10000).
+  Answers the outcome `{ update_id, name, status: "completed"|"rejected"|"failed"|"accepted", result, error: {type,message,retryable}|null, reason: string|null, message: string|null }`:
+  `200` with `completed` (the `result`), `rejected` (validation said no: `reason` is `validation_failed`, `unknown_update`, `workflow_closed`, `workflow_unwinding` or `unknown_validator` (the definition names a Crystal validator this server did not register), `message` is the handler's text) or `failed`
+  (its activity failed, or the run ended first: `error.type` such as `workflow_closed`). A rejection is an outcome, not an error. `202` with `status: "accepted"` when no answer came within the timeout: the update is recorded and keeps running; ask again with
+  the same `update_id` or read `GET …/updates/:update_id`. If no process runs the workflow engine the update stays `accepted`. `404` for an unknown run, `422` for a bad name or id. `result` and `error` are masked.
+- **`GET /workflows/:id/updates/:update_id`** (viewer): the same outcome object for a known update (in this run or carried from an earlier run of the chain, the last 100); `404` for an unknown one.
+
+### Workflow schedules
+
+Recurring starts of a workflow. They are not the JoobQ schedules of `/schedules` (cron or interval jobs on a queue): different routes, different
+engine. A schedule starts a run with the id `sched-<schedule>-<fire time ms>` (once per fire time, whatever the number of processes); the run has
+`schedule`, `schedule_id` and `scheduled_at` set. **A schedule fires only while some process runs the joobq-pro workflow `Worker`
+with its scheduler on, or the API server itself with `JOOBQUI_WORKFLOW_SCHEDULER=true`.** Creating schedules without such a process
+is allowed and they just wait; `GET /workflow-scheduler` says whether one is alive.
+
+`WorkflowSchedule`:
+`{ id, workflow, status: "active"|"paused"|"completed", cron: string|null, interval_ms: number|null, timezone, overlap: "skip"|"buffer_one"|"allow_all"|"cancel_previous", catchup_window_ms, jitter_ms, max_runs: number|null, start_at: number|null, end_at: number|null, paused, input, search_attributes: {name: value}, note: string|null, created_at, updated_at,`
+`next_run: number|null (null while paused or completed), upcoming: number[] (next fire times, at most 5, empty while paused or completed), last_run: number|null (nominal time of the last fire time handled), last_started_at: number|null, last_workflow_id: string|null, last_outcome: "started"|"skipped"|"buffered"|"missed"|"triggered"|null, running_workflow_id: string|null, runs: number (started), skipped: number, missed: number, buffered: number|null (the fire time held), completed: boolean }`.
+`input` and `search_attributes` are masked like payloads. Exactly one of `cron` (five fields, month and weekday names, `@daily` and the like; evaluated in `timezone`, an IANA name, default `UTC`) and `interval_ms` (1000 to 366 days; counts from `start_at` or creation).
+`overlap` says what a due run does while the previous is open: `skip` (default), `buffer_one`, `allow_all`, `cancel_previous`. `catchup_window_ms` (default 60000): fire times missed during downtime that are younger are still run, older ones are counted in `missed`. `jitter_ms` delays starts by a fixed amount below it.
+`max_runs` stops it after that many started runs (then `completed`). `start_at` and `end_at` bound the fire times (epoch ms or RFC 3339 in requests, epoch ms in answers).
+
+| Route | Role | Audit action | Notes |
+|---|---|---|---|
+| `GET /workflow-schedules` `?cursor&limit` | viewer | | `{ items: WorkflowSchedule[], next_cursor }`, in creation order |
+| `GET /workflow-schedules/:id` | viewer | | `404` unknown |
+| `POST /workflow-schedules` | admin | `workflow_schedule.create` | body `{ id, workflow, cron \| interval_ms, timezone?, input?, overlap?, catchup_window_ms?, jitter_ms?, max_runs?, start_at?, end_at?, paused?, search_attributes?, note? }`; `201` with the schedule. `409` id taken, `422` bad cron, zone, id (`[A-Za-z0-9_-]{1,64}`), a workflow that is not registered, an unregistered attribute, or 1000 schedules reached |
+| `PUT /workflow-schedules/:id` | admin | `workflow_schedule.update` | the same fields except `id`; fields left out keep their value, `null` clears an optional one (`cron: null` with `interval_ms: 60000` switches kinds). A change to timing recomputes the next fire time from now. Answers the schedule |
+| `DELETE /workflow-schedules/:id` | admin | `workflow_schedule.delete` | `204`; runs already started are left alone; `404` unknown |
+| `POST /workflow-schedules/:id/pause` | operator | `workflow_schedule.pause` | answers the schedule; idempotent |
+| `POST /workflow-schedules/:id/resume` | operator | `workflow_schedule.resume` | continues from now: fire times during the pause are not run |
+| `POST /workflow-schedules/:id/trigger` `{ overlap? }` | operator | `workflow_schedule.trigger` | starts a run now, obeying the overlap policy; does not move the next fire time. `{ outcome: "started"\|"skipped"\|"buffered", workflow_id: string\|null }`, `201` when started, else `200` |
+| `POST /workflow-schedules/:id/backfill` `{ from, to, overlap? }` | operator | `workflow_schedule.backfill` | starts a run for each fire time in the range (inclusive; `overlap` default `allow_all`); existing ones are not started again. `{ from, to, count, runs: string[] }`. `to` may not be in the future, the range is at most 366 days and at most 1000 fire times (`422`) |
+| `GET /workflow-scheduler` | viewer | | `{ in_process: boolean (this API server runs a scheduler), leader_alive: boolean (some process holds the scheduler lease), lease_ms_left: number\|null }`. `leader_alive: false` means nothing is firing schedules |
+
+Create, update and delete are admin because a schedule keeps starting runs with no one present; pause, resume, trigger and backfill are operator
+like starting a workflow. Audit rows hold the schedule id and the changed field names, never the input.
+
+### Retention of finished workflows
+
+`GET /workflow-retention` (viewer): `{ enabled, days: number|null, batch, interval_minutes, last_run: { at, removed } | null, total_removed }`. With `JOOBQUI_WORKFLOW_RETENTION_DAYS`
+set, the instance holding the retention lease deletes runs that finished before that many days ago, with their history and search indexes, oldest first, in batches (`JOOBQUI_RETENTION_BATCH`) every `JOOBQUI_RETENTION_INTERVAL_MINUTES`.
+Open runs are never deleted; a continue-as-new chain whose last run has finished goes whole once that run is old enough, and in a chain that is still open the runs it has moved on from go once they are old enough (the open run stays). A pass that removed something records the audit event `workflow.retention` (actor `system`). `last_run` and `total_removed` are shared by all instances. Deletion cannot be undone; the default is off.

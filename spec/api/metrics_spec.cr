@@ -298,6 +298,16 @@ describe JoobQUI::Api::Metrics do
       parsed.value("joobqui_build_info", version: "spec").should eq(1)
     end
 
+    it "counts the workflows that retention deleted, from the total the instances keep in Redis" do
+      parsed = scrape
+      parsed.types["joobqui_workflow_pruned_total"].should eq("counter")
+      parsed.value("joobqui_workflow_pruned_total").should eq(0)
+
+      ApiSpec.store.redis.hincrby(JoobQUI::Api::Retention::WORKFLOW_KEY, "total", 7)
+
+      scrape.value("joobqui_workflow_pruned_total").should eq(7)
+    end
+
     it "counts API calls by method, route pattern and status class, never by raw path" do
       server = fresh_server
       ApiSpec.post("/api/v1/queues/default/pause", on: server).status.should eq(204)

@@ -9,15 +9,21 @@ module JoobQUI::Api::Resources
     REASON = OpenApi.object({"reason" => {type: "string"}})
 
     def initialize(@client : Client, @store : Store, @presenter : WorkflowPresenter)
+      @search = WorkflowSearch.new(@client.visibility)
     end
 
     def routes(router : Router) : Nil
       router.get("/workflows", summary: "Page through workflow runs, newest first", returns: OpenApi.of(Views::Page(Views::WorkflowSummary)),
-        query: {"status" => "running, completed, failed, ...", "name" => "Exact workflow name", "search" => "Part of the id or name",
+        description: "With eq, range or prefix the runs are searched by search attribute and the answer also carries matched and truncated (Views::WorkflowSearchPage).",
+        errors: [422],
+        query: {"status" => "running, completed, failed, continued_as_new, ...", "name" => "Exact workflow name (alias: workflow)", "search" => "Part of the id or name",
+                "eq" => "Attribute equals: name:value, repeatable", "prefix" => "Keyword attribute starts with: name:text, repeatable",
+                "range" => "Attribute between: name:min..max, either end may be empty, repeatable",
                 "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
       router.post("/workflows", summary: "Start a workflow run (a known id is a no-op)", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [409],
         description: "Answers 200 instead of 201 when the id was already started.",
-        body: OpenApi.object({"name" => {type: "string"}, "id" => {type: "string"}, "input" => {description: "Any JSON value"}}, required: ["name"])) { |req| start(req) }
+        body: OpenApi.object({"name" => {type: "string"}, "id" => {type: "string"}, "input" => {description: "Any JSON value"},
+                              "search_attributes" => {type: "object", description: "Registered attribute name => value of its type"}}, required: ["name"])) { |req| start(req) }
       router.get("/workflows/:id", summary: "Show one run with its steps", returns: OpenApi.of(Views::WorkflowDetail)) { |req| Response.ok(@presenter.detail(describe(req.params["id"]))) }
       router.get("/workflows/:id/history", summary: "The events of a run", returns: OpenApi.of(Views::Items(HistoryEvent)),
         query: {"after_seq" => "Only events after this sequence number", "limit" => "At most this many events"}) { |req| history(req) }
@@ -36,10 +42,23 @@ module JoobQUI::Api::Resources
       status = req.text("status").try { |s| parse_status(s) }
       offset = Cursor.decode(req.text("cursor"))
       limit = req.int("limit", 50)
-      filter = Filter.new(req.text("name"), req.text("search"))
+      return searched(req, status, offset, limit) if WorkflowSearch.requested?(req)
+
+      filter = Filter.new(req.text("name") || req.text("workflow"), req.text("search"))
 
       page = filter.none? ? indexed(status, offset, limit) : Cursor.page(offset, limit, ->(from : Int32, count : Int32) { scanned(status, filter, from, count) })
       Response.ok(page)
+    end
+
+    # By attribute: the engine's index decides which runs match and says how many it found and whether it stopped looking.
+    private def searched(req : Request, status : WorkflowStatus?, offset : Int32, limit : Int32) : Response
+      raise Invalid.new("search cannot be combined with attribute filters") if req.text("search")
+
+      filter = @search.filter(req, status, req.text("name") || req.text("workflow"))
+      found = EngineErrors.translate { @client.search(filter, offset, limit) }
+      more = offset + limit < found.matched
+      Response.ok(Views::WorkflowSearchPage.new(found.states.map { |state| @presenter.summary(state) }, more ? Cursor.encode(offset + limit) : nil,
+        found.matched, found.truncated))
     end
 
     # Without a text filter: pages the status index directly. Whether there is more is decided by the index, not
@@ -62,16 +81,19 @@ module JoobQUI::Api::Resources
       existing = load(id)
       raise Conflict.new("Run #{id.inspect} is a #{existing.name.inspect} run, not #{name.inspect}") if existing && existing.name != name
 
-      start_run(name, req.object["input"]?, id)
+      attributes = req.object["search_attributes"]?
+      start_run(name, req.object["input"]?, id, attributes.try { |value| value.raw.nil? ? nil : value })
       summary = @presenter.summary(describe(id))
       existing ? Response.ok(summary) : Response.created(summary)
     end
 
     # Starting a known id is a no-op in the engine, so a retried request is safe.
-    private def start_run(name : String, input : JSON::Any?, id : String) : Nil
-      @client.start(name, input, id)
+    private def start_run(name : String, input : JSON::Any?, id : String, attributes : JSON::Any? = nil) : Nil
+      @client.start(name, input, id, search_attributes: attributes)
     rescue ex : KeyError
       raise NotFound.new("Workflow #{name.inspect} is not registered")
+    rescue ex : AttributeError
+      raise Invalid.new(EngineErrors.text_of(ex))
     rescue ex : ArgumentError
       raise Invalid.new(ex.message || "Invalid workflow id")
     end
@@ -106,7 +128,7 @@ module JoobQUI::Api::Resources
 
     private def end_run(req : Request, & : String, String? -> Bool) : Response
       id = req.params["id"]
-      describe(id)
+      superseded(describe(id))
       yield(id, req.optional_string("reason")) ? Response.no_content : raise Conflict.new("Workflow has already finished")
     end
 
@@ -121,16 +143,29 @@ module JoobQUI::Api::Resources
 
     private def redrive(req : Request) : Response
       original = describe(req.params["id"])
-      unless original.closed? && !original.status.completed?
+      unless original.closed? && !original.status.completed? && !original.status.continued_as_new?
         raise Conflict.new("Only a failed, terminated, cancelled or timed-out run can be re-driven")
       end
 
       # One re-drive per run: asking again (a double click, a second operator) returns the same new run.
       fresh = "#{original.workflow_id}-redrive"
       again = !load(fresh).nil?
-      start_run(original.name, original.input, fresh)
+      start_run(original.name, original.input, fresh, Workflows.redrive_attributes(original))
       summary = @presenter.summary(describe(fresh))
       again ? Response.ok(summary) : Response.created(summary)
+    end
+
+    # A run that continued as new is finished: the operator wants its successor.
+    private def superseded(state : State) : Nil
+      return unless state.status.continued_as_new?
+
+      raise Conflict.new("Workflow continued as a new run#{state.continued_to.try { |id| " (#{Api.clean(id, 200)})" }}; act on that one")
+    end
+
+    # The attributes a re-driven run starts with: the run's own, without the ones only the scheduler may set.
+    def self.redrive_attributes(original : State) : JSON::Any?
+      own = original.search_attributes.reject { |name, _| SearchAttributes::SYSTEM.has_key?(name) }
+      own.empty? ? nil : JSON::Any.new(own)
     end
 
     private def describe(id : String) : State

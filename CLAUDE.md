@@ -89,11 +89,12 @@ src/
 │   ├── metrics.cr      # GET /metrics (Prometheus text) and the request counters
 │   ├── signup.cr       # SignUp policy (JOOBQUI_SIGNUP) and one-use Invites
 │   ├── login_throttle.cr  # Redis-backed rate limits (in-memory fallback)
-│   ├── retention.cr    # Dead-letter retention (a lease in Redis)
+│   ├── retention.cr    # Dead-letter and finished-workflow retention (a lease in Redis; workflows via the engine's Client#prune)
+│   ├── workflow_views.cr, declared_attributes.cr, workflow_scheduler.cr  # Wire shapes of the workflow features; JOOBQUI_WORKFLOW_ATTRIBUTES; the optional in-process schedule scheduler (JOOBQUI_WORKFLOW_SCHEDULER)
 │   ├── job_browser.cr, job_payload.cr, job_views.cr  # Job reads/actions with search caps, and payload redaction
 │   ├── static_ui.cr    # Serves the built console under /ui/
 │   ├── stream.cr       # WebSocket live stream (GET /api/v1/stream)
-│   ├── resources/      # One class per resource (queues, jobs, dead_letters, workflows, workflow_bulk, schedules, alerts, notification_channels, session, two_factor, single_sign_on, recovery, accounts, users, tokens, audit_trail, governance, exports, telemetry, capabilities, api_description, ...)
+│   ├── resources/      # One class per resource (queues, jobs, dead_letters, workflows, workflow_bulk, search_attribute_routes, workflow_lifecycle (runs, replay, migrate, updates), workflow_schedules (`/workflow-schedules`, not the JoobQ `schedules`), workflow_retention, engine_errors, workflow_search, schedules, alerts, notification_channels, session, two_factor, single_sign_on, recovery, accounts, users, tokens, audit_trail, governance, exports, telemetry, capabilities, api_description, ...)
 │   ├── notifications/  # Egress (SSRF-safe HTTP), SecretBox, Dispatcher, channel destinations
 │   ├── mfa/            # TOTP, the second-factor Service and its Store
 │   ├── sso/            # OpenID Connect: Config, Provider, Jose (RS256/ES256), Flow, Accounts
@@ -320,7 +321,9 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_OIDC_AUTO_CREATE`, `_LINK_BY_EMAIL`, `_ONLY`, `_ALLOW_PRIVATE_HOSTS` | true, false, false, false | Make accounts on first sign-in; link by email (risky); passwords for admins only; development provider |
 | `JOOBQUI_ALERT_NOTIFICATIONS`, `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS` | on, false | Stop this instance sending alerts (`off`); allow http/internal webhooks (development) |
 | `JOOBQUI_AUDIT_RETENTION_DAYS` | 365 | Audit events kept |
-| `JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | kept for ever, 500, 60 | Dead-letter expiry and its pacing |
+| `JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_WORKFLOW_RETENTION_DAYS`, `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | kept for ever, kept for ever, 500, 60 | Dead-letter and finished-workflow expiry (workflow deletion cannot be undone) and their pacing |
+| `JOOBQUI_WORKFLOW_SCHEDULER` | false | `true`: the web process runs the engine's scheduler, so workflow schedules fire without a joobq-pro Worker |
+| `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | `name:type,...` search attributes registered at start (keyword, int, float, bool, time) |
 | `LOG_LEVEL` | INFO | Logging level, via `Log.setup_from_env` in JoobQ |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | smtp.example.com, 587, "", "", noreply@joobq.dev, JoobQ | Mail (`EmailService`); `EmailService.ready?(host, username)` is the one test for "can mail be sent" (a real host and a user name), used by the sender and the start-up checks; STARTTLS only |
 | `JOOBQ_ENV` | | `test` lets the specs run (they flush Redis) |
@@ -349,6 +352,9 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 15. **A change to an existing table needs a migration**, not just an edit of `src/config/database.cr`; a table other than `accounts` is defined in a migration only
 16. **`JOOBQUI_SECRETS_KEY` changes break stored secrets**: the bindings `"mfa:<account id>"` and `"<channel id>:<column>"` passed to `SecretBox#seal` are part of the stored value, so do not change them
 17. **Redis keys written by this app start with `joobqui:`**: a key without the prefix may collide with JoobQ's
+18. **Workflow routes wrap engine calls in `Resources::EngineErrors.translate`**: it turns `AttributeError`/`ScheduleError` into 422 (409 for "already exists" and "already registered as"), `WorkflowNotFound`/`ScheduleNotFound` into 404. Workflow schedules are `/workflow-schedules` (engine) and have nothing to do with `/schedules` (JoobQ cron); a workflow schedule fires only in a process running the engine's scheduler (a joobq-pro `Worker`, or this server with `JOOBQUI_WORKFLOW_SCHEDULER=true`)
+19. **Attribute values and update payloads are masked by key** (`JobPayload.redact`); a name that looks secret (`JobPayload.secret_key?`) cannot be searched, and audit rows for attributes and updates hold names and ids, never values or inputs. `WorkflowPresenter#attributes`/`#outcome` are the one place that masks them
+20. **The `continued_as_new` status is a finished run**: `terminate`, `cancel` and `redrive` refuse it (409 naming the successor); the run to act on is `Client#current_run`
 
 ## Middleware Stack
 
