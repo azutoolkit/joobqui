@@ -63,7 +63,7 @@ module AlertSpec
   record Built, server : JoobQUI::Api::Server, alerts : JoobQPro::Alerting::AlertManager, channels : Notify::MemoryChannelStore,
     mails : Array({String, String, String})
 
-  def self.build(egress : Notify::Egress = Notify::Egress.new(false, public_resolver)) : Built
+  def self.build(egress : Notify::Egress = Notify::Egress.new(false, public_resolver), mailer : Notify::Dispatcher::Mailer? = nil) : Built
     mails = [] of {String, String, String}
     alerts = JoobQPro::Alerting::AlertManager.new
     channels = Notify::MemoryChannelStore.new
@@ -71,7 +71,7 @@ module AlertSpec
       JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash(ApiSpec::TOKEN)]),
       JoobQUI::Api::SessionCookie.new(-> { ApiSpec.browser.user.try { |name| JoobQUI::Api::Principal.new(name, cookie: true, role: ApiSpec.browser.role) } }),
     ] of JoobQUI::Api::Authenticator)
-    mailer = ->(to : String, subject : String, html : String) { mails << {to, subject, html}; nil }
+    mailer ||= ->(to : String, subject : String, html : String) { mails << {to, subject, html}; nil }
     server = JoobQUI::Api::Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials,
       JoobQUI::Api::StaticQueues.new({"default" => 1}), ApiSpec.store, alerts: alerts, channels: channels, mailer: mailer, egress: egress)
     Built.new(server, alerts, channels, mails)

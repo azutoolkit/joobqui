@@ -6,7 +6,9 @@ module JoobQUI::Api::Resources
     MAX_CHANNELS = 50
     EMAIL        = /\A[^\s@<>,;"'\\]+@[^\s@<>,;"'\\]+\.[^\s@<>,;"'\\]+\z/
 
-    def initialize(@store : Notifications::ChannelStore, @dispatcher : Notifications::Dispatcher)
+    TEST_EVERY = 5 # seconds between test sends to one channel
+
+    def initialize(@store : Notifications::ChannelStore, @dispatcher : Notifications::Dispatcher, @redis : Redis::PooledClient? = nil)
     end
 
     def routes(router : Router) : Nil
@@ -39,8 +41,17 @@ module JoobQUI::Api::Resources
       Response.no_content
     end
 
+    # A test send reaches a real destination (and costs a mail or a page), so a channel is tested once every few seconds.
     private def test(req : Request) : Response
-      result = @dispatcher.test(find(req))
+      destination = find(req)
+      if redis = @redis
+        begin
+          raise TooManyRequests.new(TEST_EVERY) unless redis.set("joobqui:alerts:test:#{destination.id}", "1", ex: TEST_EVERY, nx: true) == "OK"
+        rescue Redis::Error
+          # without Redis there is nothing to count with; the send goes ahead
+        end
+      end
+      result = @dispatcher.test(destination)
       Response.ok(Views::ChannelTest.new(result.ok, result.attempts, result.status, result.error))
     end
 
@@ -56,6 +67,7 @@ module JoobQUI::Api::Resources
       end
 
       body["name"]?.try { |v| destination.name = text(v, "name") }
+      raise Invalid.new("name must not contain control characters or line breaks") if destination.name.matches?(/\p{Cc}/)
       raise Invalid.new("name must be 1 to 80 characters") unless destination.name.strip.size.in?(1..80)
       destination.name = destination.name.strip
 

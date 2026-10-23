@@ -2,15 +2,24 @@ module JoobQUI::Api::Resources
   # `JoobQPro::Alerting` through the API: its rules and alerts, and acknowledging an alert. Operators change things.
   #
   # The alert manager keeps its rules and alerts in the memory of the process, evaluates them every 30 seconds against the
-  # metrics workers write to Redis, and forgets them on restart. So that rules made here survive a restart, they are also
-  # written to Redis and put back when the server starts; the library's own default rules are not (they come back as the
-  # library defines them). Alert state (what is firing, what was acknowledged) is not kept.
+  # metrics workers write to Redis, and forgets them on restart. So that rules made here survive a restart and reach the
+  # other instances, they are also written to Redis (`RULES_KEY`); every instance reads them back when it starts and then
+  # every `RELOAD_EVERY`, adding, replacing and removing rules to match. An instance therefore keeps firing a rule that
+  # was deleted or switched off elsewhere for at most that long.
+  #
+  # What stays per instance: the library's own default rules (random ids at every boot, so they cannot be shared; toggling
+  # or deleting one lasts until that instance restarts), and alert state. Each instance evaluates the metrics itself and
+  # gives the alerts it raises its own ids, so what is firing, and who acknowledged it, lives in the instance that raised
+  # it; an acknowledgement sent to another instance answers 404. Run one instance, or send console traffic to one, if
+  # that matters.
   class Alerts
-    RULES_KEY = "joobqui:alerts:rules"
-    MAX_RULES = 200
-    MAX_AGE   = 1.day
+    RULES_KEY    = "joobqui:alerts:rules"
+    MAX_RULES    = 200
+    MAX_AGE      = 1.day
+    RELOAD_EVERY = 10.seconds
 
-    # The numbers the workers publish and the percentiles the tracker adds; an unknown name would never fire.
+    # The numbers the workers publish to Redis. (The wait and execution percentiles are left out: the tracker that holds them
+    # lives in the worker processes, so here they would always read zero.) An unknown name would never fire.
     METRICS = {
       "error_rate_trend"          => "Error rate (%)",
       "failed_job_rate"           => "Failed job rate (%)",
@@ -27,12 +36,6 @@ module JoobQUI::Api::Resources
       "average_jobs_in_flight"    => "Jobs in flight",
       "job_wait_time"             => "Wait time (s)",
       "job_execution_time"        => "Execution time (s)",
-      "wait_time_p50"             => "Wait time p50 (s)",
-      "wait_time_p95"             => "Wait time p95 (s)",
-      "wait_time_p99"             => "Wait time p99 (s)",
-      "execution_time_p50"        => "Execution time p50 (s)",
-      "execution_time_p95"        => "Execution time p95 (s)",
-      "execution_time_p99"        => "Execution time p99 (s)",
     }
     OPERATORS = {
       "greater_than" => ">", "greater_than_or_equal" => ">=", "less_than" => "<", "less_than_or_equal" => "<=",
@@ -41,6 +44,7 @@ module JoobQUI::Api::Resources
 
     def initialize(@manager : JoobQPro::Alerting::AlertManager, @redis : Redis::PooledClient)
       @custom = Set(String).new
+      @lock = Sync::Mutex.new
     end
 
     def routes(router : Router) : Nil
@@ -55,17 +59,37 @@ module JoobQUI::Api::Resources
       router.post("/alerts/:id/acknowledge") { |req| acknowledge(req) }
     end
 
-    # Puts back the rules made through the API. Called once, when the server starts.
-    def restore : Nil
-      @redis.hgetall(RULES_KEY).each do |id, json|
-        rule = JoobQPro::Alerting::AlertRule.from_json(json)
-        @manager.add_rule(rule)
-        @custom << id
-      rescue JSON::ParseException | JSON::SerializableError
-        ::Log.for("joobqui.api").warn { "Skipped a stored alert rule that cannot be read: #{id}" }
+    # Makes this instance's rules match the ones stored in Redis: adds and replaces what is there, drops what was deleted
+    # elsewhere. Called at start and every `RELOAD_EVERY`. The rules the library defines itself are never touched.
+    def sync : Nil
+      @lock.synchronize do
+        stored = stored_rules
+        stored.each do |id, rule|
+          current = @manager.get_rule(id)
+          next if current && same?(current, rule)
+
+          apply(rule)
+          @custom << id
+        end
+        (@custom.to_a - stored.keys).each do |id|
+          @manager.remove_rule(id)
+          @custom.delete(id)
+        end
       end
     rescue ex : Redis::Error
       ::Log.for("joobqui.api").warn(exception: ex) { "Could not load the stored alert rules" }
+    end
+
+    # Keeps `sync` going in the background.
+    def watch : Nil
+      spawn(name: "alert-rules-sync") do
+        loop do
+          sleep RELOAD_EVERY
+          sync
+        rescue ex
+          ::Log.for("joobqui.api").warn(exception: ex) { "Alert rule sync failed" }
+        end
+      end
     end
 
     private def overview : Response
@@ -97,7 +121,7 @@ module JoobQUI::Api::Resources
       body = req.object
       raise Invalid.new("Rules apply to the whole system: the alert manager reads one set of metrics, so a queue cannot be named.") if body["queue"]?.try { |q| !q.raw.nil? }
 
-      name = req.string("name")
+      name = plain(req.string("name"), "name")
       raise Invalid.new("name must be at most 120 characters") if name.size > 120
 
       metric = req.string("metric")
@@ -106,15 +130,17 @@ module JoobQUI::Api::Resources
       operator = JoobQPro::Alerting::AlertOperator.parse?(req.string("operator")) || raise Invalid.new("operator must be one of: #{OPERATORS.keys.join(", ")}")
       severity = JoobQPro::Alerting::AlertSeverity.parse?(req.optional_string("severity") || "warning") || raise Invalid.new("severity must be info, warning, error or critical")
       threshold = number(body["threshold"]?) || raise Invalid.new("threshold must be a number")
-      seconds = body["duration_seconds"]?.try(&.as_i64?) || 0_i64
-      raise Invalid.new("duration_seconds must be between 0 and #{MAX_AGE.total_seconds.to_i}") unless 0 <= seconds <= MAX_AGE.total_seconds
-      description = req.optional_string("description") || ""
+      seconds = duration(body["duration_seconds"]?)
+      description = plain(req.optional_string("description") || "", "description")
       raise Invalid.new("description must be at most 500 characters") if description.size > 500
 
       rule = JoobQPro::Alerting::AlertRule.new(name: name.strip, metric: metric, operator: operator, threshold: threshold,
         duration: seconds.seconds, severity: severity, description: description)
-      @manager.add_rule(rule)
-      remember(rule)
+      @lock.synchronize do
+        @redis.hset(RULES_KEY, rule.id, rule.to_json)
+        @custom << rule.id
+        @manager.add_rule(rule)
+      end
       Response.created(view(rule))
     end
 
@@ -123,17 +149,27 @@ module JoobQUI::Api::Resources
       enabled = req.object["enabled"]?.try(&.as_bool?)
       raise Invalid.new("enabled must be true or false") if enabled.nil?
 
-      @manager.set_rule_enabled(rule.id, enabled)
-      updated = @manager.get_rule(rule.id) || raise NotFound.new("No such rule")
-      remember(updated) if @custom.includes?(updated.id)
+      updated = @lock.synchronize do
+        @manager.set_rule_enabled(rule.id, enabled)
+        changed = @manager.get_rule(rule.id) || raise NotFound.new("No such rule")
+        # The library leaves the alert of a rule that is switched off standing, so it is cleared with the rule's state.
+        unless enabled
+          @manager.remove_rule(rule.id)
+          @manager.add_rule(changed)
+        end
+        @redis.hset(RULES_KEY, rule.id, changed.to_json) if @custom.includes?(rule.id)
+        changed
+      end
       Response.ok(view(updated))
     end
 
     private def delete(req : Request) : Response
       rule = find_rule(req)
-      @manager.remove_rule(rule.id)
-      @custom.delete(rule.id)
-      @redis.hdel(RULES_KEY, rule.id)
+      @lock.synchronize do
+        @redis.hdel(RULES_KEY, rule.id) if @custom.includes?(rule.id)
+        @manager.remove_rule(rule.id)
+        @custom.delete(rule.id)
+      end
       Response.no_content
     end
 
@@ -146,13 +182,44 @@ module JoobQUI::Api::Resources
       @manager.get_rule(req.params["id"]) || raise NotFound.new("No such rule")
     end
 
-    private def remember(rule : JoobQPro::Alerting::AlertRule) : Nil
-      @custom << rule.id
-      @redis.hset(RULES_KEY, rule.id, rule.to_json)
+    private def view(rule : JoobQPro::Alerting::AlertRule) : Views::AlertRule
+      Views::AlertRule.from(rule, builtin: @lock.synchronize { !@custom.includes?(rule.id) })
     end
 
-    private def view(rule : JoobQPro::Alerting::AlertRule) : Views::AlertRule
-      Views::AlertRule.from(rule, builtin: !@custom.includes?(rule.id))
+    private def stored_rules : Hash(String, JoobQPro::Alerting::AlertRule)
+      rules = {} of String => JoobQPro::Alerting::AlertRule
+      @redis.hgetall(RULES_KEY).each do |id, json|
+        rules[id] = JoobQPro::Alerting::AlertRule.from_json(json)
+      rescue JSON::ParseException | JSON::SerializableError
+        ::Log.for("joobqui.api").warn { "Skipped a stored alert rule that cannot be read: #{id}" }
+      end
+      rules
+    end
+
+    private def same?(a : JoobQPro::Alerting::AlertRule, b : JoobQPro::Alerting::AlertRule) : Bool
+      a.name == b.name && a.enabled == b.enabled && a.metric == b.metric && a.operator == b.operator && a.threshold == b.threshold &&
+        a.duration == b.duration && a.severity == b.severity && a.description == b.description
+    end
+
+    # Puts a stored rule in force. A rule that is now off loses its standing alert (see `toggle`).
+    private def apply(rule : JoobQPro::Alerting::AlertRule) : Nil
+      @manager.remove_rule(rule.id) if @manager.get_rule(rule.id) && !rule.enabled
+      @manager.add_rule(rule)
+    end
+
+    private def plain(text : String, field : String) : String
+      raise Invalid.new("#{field} must not contain control characters or line breaks") if text.matches?(/\p{Cc}/)
+
+      text
+    end
+
+    # A whole number of seconds; anything else that is present is refused rather than read as zero.
+    private def duration(value : JSON::Any?) : Int64
+      return 0_i64 if value.nil? || value.raw.nil?
+
+      seconds = value.as_i64? || raise Invalid.new("duration_seconds must be a whole number")
+      raise Invalid.new("duration_seconds must be between 0 and #{MAX_AGE.total_seconds.to_i}") unless 0 <= seconds <= MAX_AGE.total_seconds
+      seconds
     end
 
     private def number(value : JSON::Any?) : Float64?

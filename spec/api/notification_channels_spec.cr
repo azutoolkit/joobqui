@@ -164,6 +164,14 @@ describe "notification channels API" do
     ApiSpec.call("PUT", "/api/v1/notification-channels/#{id}", {email: "other@example.com"}.to_json, headers: admin, on: server)["email"].as_s.should eq("other@example.com")
   end
 
+  it "refuses control characters in a channel's name" do
+    ["a\nb", "a\r\nb", "a\u0000b"].each do |name|
+      post_channel(server, {name: name, kind: "slack", url: SLACK_URL}).status.should eq(422)
+    end
+    id = post_channel(server, {name: "fine", kind: "slack", url: SLACK_URL})["id"].as_i64
+    ApiSpec.call("PUT", "/api/v1/notification-channels/#{id}", {name: "x\ny"}.to_json, headers: admin, on: server).status.should eq(422)
+  end
+
   it "reads and deletes a channel, and says when there is none" do
     id = ApiSpec.post("/api/v1/notification-channels", slack, headers: admin, on: server)["id"].as_i64
     ApiSpec.get("/api/v1/notification-channels/#{id}", headers: admin, on: server)["name"].as_s.should eq("ops-slack")
@@ -221,6 +229,29 @@ describe "notification channels API" do
       stamp = hit.headers["X-JoobQUI-Timestamp"]
       hit.headers["X-JoobQUI-Signature"].should eq("sha256=#{OpenSSL::HMAC.hexdigest(:sha256, WH_SECRET, "#{stamp}.#{hit.body}")}")
       JSON.parse(hit.body)["event"].as_s.should eq("test")
+    end
+
+    it "allows a test send to one channel once every few seconds" do
+      lax = local.call
+      id = ApiSpec.post("/api/v1/notification-channels", {name: "dev", kind: "slack", url: receiver.url}, headers: admin, on: lax.server)["id"].as_i64
+      other = ApiSpec.post("/api/v1/notification-channels", {name: "dev2", kind: "slack", url: receiver.url}, headers: admin, on: lax.server)["id"].as_i64
+
+      ApiSpec.post("/api/v1/notification-channels/#{id}/test", headers: admin, on: lax.server).status.should eq(200)
+      again = ApiSpec.post("/api/v1/notification-channels/#{id}/test", headers: admin, on: lax.server)
+      again.status.should eq(429)
+      again.headers["Retry-After"].should eq("5")
+      receiver.hits.size.should eq(1)
+      ApiSpec.post("/api/v1/notification-channels/#{other}/test", headers: admin, on: lax.server).status.should eq(200)
+    end
+
+    it "reports a mail the server rejected as not sent" do
+      refusing = AlertSpec.build(Notify::Egress.new(true, ->(host : String) { Notify::Egress.resolve(host) }), ->(_to : String, _subject : String, _html : String) { raise Notify::DeliveryFailed.new("SMTP server answered 550 where 250 was expected", retry: false) })
+      id = ApiSpec.post("/api/v1/notification-channels", {name: "mail", kind: "email", email: "oncall@example.com"}, headers: admin, on: refusing.server)["id"].as_i64
+
+      reply = ApiSpec.post("/api/v1/notification-channels/#{id}/test", headers: admin, on: refusing.server)
+      reply.status.should eq(200)
+      reply["ok"].as_bool.should be_false
+      reply["error"].as_s.should contain("550")
     end
 
     it "tests an email channel through the mailer" do

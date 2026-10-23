@@ -36,6 +36,15 @@ module JoobQUI::Api::Notifications
                    @email = nil, @url = nil, @secret = nil, @id = nil)
     end
 
+    # Never prints the URL or the key, wherever an object like this ends up (a log line, an exception, a debugger).
+    def to_s(io : IO) : Nil
+      io << "#<Destination #" << id << ' ' << name.inspect << ' ' << kind.wire << '>'
+    end
+
+    def inspect(io : IO) : Nil
+      to_s(io)
+    end
+
     # The URL a send goes to.
     def target : String?
       url || (kind.pagerduty? ? PAGERDUTY_URL : nil)

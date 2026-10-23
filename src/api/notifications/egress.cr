@@ -84,13 +84,47 @@ module JoobQUI::Api::Notifications
       {uri, addresses}
     end
 
+    # What a call to a destination holds, so the caller can cancel it: once cancelled nothing more is connected or sent.
+    private class Call
+      def initialize
+        @lock = Sync::Mutex.new
+        @cancelled = false
+        @sockets = [] of IO
+      end
+
+      def cancelled? : Bool
+        @lock.synchronize { @cancelled }
+      end
+
+      # Keeps track of a socket so `cancel` can close it; refuses (and closes it) when the call is already over.
+      def register(io : IO) : Bool
+        @lock.synchronize do
+          if @cancelled
+            io.close rescue nil
+            return false
+          end
+          @sockets << io
+          true
+        end
+      end
+
+      def cancel : Nil
+        @lock.synchronize do
+          @cancelled = true
+          @sockets.each { |io| io.close rescue nil }
+        end
+      end
+    end
+
+    TOO_LATE = "The destination did not answer in time"
+
     # POSTs `body` and returns the response status. Raises `Refused` or `DeliveryFailed`; never follows a redirect.
     def post(url : String, body : String, headers : HTTP::Headers) : Int32
       uri, addresses = check(url)
       outcome = ::Channel(Int32 | Exception).new(1)
-      sockets = [] of IO
+      call = Call.new
       spawn do
-        outcome.send(exchange(uri, addresses, body, headers, sockets))
+        outcome.send(exchange(uri, addresses, body, headers, call))
       rescue ex
         outcome.send(ex)
       end
@@ -99,20 +133,20 @@ module JoobQUI::Api::Notifications
         raise result if result.is_a?(Exception)
         result
       when timeout(@deadline)
-        sockets.each { |io| io.close rescue nil }
-        raise DeliveryFailed.new("The destination did not answer in time", retry: true)
+        call.cancel
+        raise DeliveryFailed.new(TOO_LATE, retry: true)
       end
     end
 
-    private def exchange(uri : URI, addresses : Array(Socket::IPAddress), body : String, headers : HTTP::Headers, sockets : Array(IO)) : Int32
+    private def exchange(uri : URI, addresses : Array(Socket::IPAddress), body : String, headers : HTTP::Headers, call : Call) : Int32
       tls = uri.scheme.try(&.downcase) == "https"
       port = uri.port || (tls ? 443 : 80)
-      socket = connect(addresses, port)
-      sockets << socket
+      socket = connect(addresses, port, call)
       socket.read_timeout = IO_TIMEOUT
       socket.write_timeout = IO_TIMEOUT
-      io : IO = tls ? OpenSSL::SSL::Socket::Client.new(socket, context: OpenSSL::SSL::Context::Client.new, sync_close: true, hostname: uri.hostname) : socket
-      sockets << io
+      io : IO = tls ? handshake(socket, uri) : socket
+      raise DeliveryFailed.new(TOO_LATE, retry: true) unless !tls || call.register(io)
+      raise DeliveryFailed.new(TOO_LATE, retry: true) if call.cancelled?
 
       client = HTTP::Client.new(io, uri.hostname.to_s, port)
       begin
@@ -133,10 +167,27 @@ module JoobQUI::Api::Notifications
       raise DeliveryFailed.new("#{ex.class.name.split("::").last}: the destination could not be reached", retry: true)
     end
 
-    private def connect(addresses : Array(Socket::IPAddress), port : Int32) : TCPSocket
+    # TLS over the socket already connected to the checked address. A failed handshake closes the raw socket, and a
+    # certificate that does not verify (or a name that does not match) is not worth retrying.
+    private def handshake(socket : TCPSocket, uri : URI) : IO
+      OpenSSL::SSL::Socket::Client.new(socket, context: OpenSSL::SSL::Context::Client.new, sync_close: true, hostname: uri.hostname)
+    rescue ex : OpenSSL::SSL::Error
+      socket.close rescue nil
+      text = ex.message.to_s.downcase
+      untrusted = text.includes?("verif") || text.includes?("certificate") || text.includes?("hostname")
+      raise DeliveryFailed.new(untrusted ? "TLS failed: the destination's certificate was not accepted" : "TLS failed: the handshake did not complete", retry: !untrusted)
+    end
+
+    # Each address is tried in turn; the call is checked before every attempt so one that timed out never connects late.
+    private def connect(addresses : Array(Socket::IPAddress), port : Int32, call : Call) : TCPSocket
       last = nil.as(Exception?)
       addresses.each do |address|
-        return TCPSocket.new(address.address, port, connect_timeout: CONNECT_TIMEOUT)
+        raise DeliveryFailed.new(TOO_LATE, retry: true) if call.cancelled?
+
+        socket = TCPSocket.new(address.address, port, connect_timeout: CONNECT_TIMEOUT)
+        return socket if call.register(socket)
+
+        raise DeliveryFailed.new(TOO_LATE, retry: true)
       rescue ex : Socket::Error | IO::Error
         last = ex
       end

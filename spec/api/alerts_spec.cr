@@ -179,13 +179,75 @@ describe "alerts API" do
     ApiSpec.call("DELETE", "/api/v1/alerts/rules/#{gone}", on: server)
 
     restarted = Alerting::AlertManager.new
-    JoobQUI::Api::Resources::Alerts.new(restarted, ApiSpec.store.redis).restore
+    JoobQUI::Api::Resources::Alerts.new(restarted, ApiSpec.store.redis).sync
 
     restarted.get_rule(id).not_nil!.name.should eq("Too many errors")
     restarted.get_rule(id).not_nil!.duration.should eq(0.seconds)
     restarted.get_rule(off).not_nil!.enabled.should be_false
     restarted.get_rule(gone).should be_nil
     restarted.rules.size.should eq(8 + 2)
+  end
+
+  it "carries rules to another instance, and takes back what was deleted or switched off elsewhere" do
+    other_manager = Alerting::AlertManager.new
+    other_manager.rules.each { |r| other_manager.remove_rule(r.id) }
+    other = JoobQUI::Api::Resources::Alerts.new(other_manager, ApiSpec.store.redis)
+
+    id = ApiSpec.post("/api/v1/alerts/rules", RULE, on: server)["id"].as_s
+    other.sync
+    other_manager.get_rule(id).not_nil!.enabled.should be_true
+    other_manager.evaluate(metrics(error_rate_trend: 9.0))
+    other_manager.active_alerts.size.should eq(1)
+
+    ApiSpec.call("PUT", "/api/v1/alerts/rules/#{id}", {enabled: false}.to_json, on: server)
+    other.sync
+    other_manager.get_rule(id).not_nil!.enabled.should be_false
+    other_manager.active_alerts.should be_empty # a rule switched off does not leave its alert standing
+
+    ApiSpec.call("PUT", "/api/v1/alerts/rules/#{id}", {enabled: true}.to_json, on: server)
+    other.sync
+    other_manager.evaluate(metrics(error_rate_trend: 9.0))
+    other_manager.active_alerts.size.should eq(1)
+
+    ApiSpec.call("DELETE", "/api/v1/alerts/rules/#{id}", on: server)
+    other.sync
+    other_manager.get_rule(id).should be_nil
+    other_manager.active_alerts.should be_empty
+    other.sync # and syncing again changes nothing
+    other_manager.rules.should be_empty
+  end
+
+  it "clears the standing alert of a rule that is switched off" do
+    id = ApiSpec.post("/api/v1/alerts/rules", RULE, on: server)["id"].as_s
+    manager.evaluate(metrics(error_rate_trend: 9.0))
+    manager.active_alerts.size.should eq(1)
+
+    ApiSpec.call("PUT", "/api/v1/alerts/rules/#{id}", {enabled: false}.to_json, on: server)
+    manager.active_alerts.should be_empty
+  end
+
+  it "refuses control characters in a rule's name and description" do
+    ["Bad\nname", "Bad\r\nname", "tab\tname", "nul\u0000name"].each do |name|
+      ApiSpec.post("/api/v1/alerts/rules", RULE.merge({name: name}), on: server).status.should eq(422)
+    end
+    ApiSpec.post("/api/v1/alerts/rules", RULE.merge({description: "line\nbreak"}), on: server).status.should eq(422)
+    ApiSpec.post("/api/v1/alerts/rules", RULE.merge({name: "Fine — ünïcode"}), on: server).status.should eq(201)
+  end
+
+  it "refuses a duration that is present but not a whole number of seconds" do
+    [JSON::Any.new("300"), JSON::Any.new(1.5), JSON::Any.new(true), JSON.parse("[1]")].each do |value|
+      body = JSON.parse(RULE.to_json).as_h
+      body["duration_seconds"] = value
+      ApiSpec.post("/api/v1/alerts/rules", body, on: server).status.should eq(422)
+    end
+    body = JSON.parse(RULE.to_json).as_h
+    body["duration_seconds"] = JSON::Any.new(nil)
+    ApiSpec.post("/api/v1/alerts/rules", body, on: server).status.should eq(201)
+  end
+
+  it "does not offer the percentile metrics, which only the workers can measure" do
+    ApiSpec.get("/api/v1/alerts/options", on: server)["metrics"].as_a.map { |m| m["id"].as_s }.none?(&.includes?("_p99")).should be_true
+    ApiSpec.post("/api/v1/alerts/rules", RULE.merge({metric: "wait_time_p99"}), on: server).status.should eq(422)
   end
 
   it "needs a sign-in" do

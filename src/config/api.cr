@@ -58,10 +58,17 @@ module JoobQUI
     ENV["JOOBQUI_STREAM_PING_SECONDS"]?.try(&.to_i?).try { |seconds| seconds.clamp(1, 3600).seconds } || Api::Stream::Upgrader::PING_EVERY
   end
 
+  # The mail an alert channel sends. A refusal becomes a `DeliveryFailed` so the dispatcher retries only what may work.
+  def self.send_alert_email(to : String, subject : String, html : String) : Nil
+    EmailService.new.deliver(to, subject, html)
+  rescue ex : SmtpClient::Error
+    raise Api::Notifications::DeliveryFailed.new(ex.message.to_s, retry: ex.retry?)
+  end
+
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server : Api::Server
     Api::Server.new(api_authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
       AccountCredentials.new, ping_every: stream_ping, channels: PgChannelStore.new,
-      mailer: ->(to : String, subject : String, html : String) { EmailService.new.deliver(to, subject, html) }).register(Workflows.smoke_test)
+      mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) }).register(Workflows.smoke_test)
   end
 end

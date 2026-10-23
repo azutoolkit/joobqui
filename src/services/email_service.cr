@@ -1,6 +1,4 @@
-require "socket"
-require "base64"
-require "openssl"
+require "./smtp_client"
 
 module JoobQUI
   class EmailService < BaseService
@@ -66,97 +64,21 @@ module JoobQUI
       end
     end
 
-    # Sends one message for the alert channels. Unlike the `send_*_email` methods it raises when it cannot, so the caller
-    # can retry and report the failure.
+    # Sends one message for the alert channels. Unlike the `send_*_email` methods it raises when it cannot (an
+    # `SmtpClient::Error`, whose `retry?` says if trying again may help), so the caller can retry and report the failure.
     def deliver(to : String, subject : String, html_body : String) : Nil
-      raise "SMTP is not configured (set SMTP_HOST and SMTP_USERNAME)" unless configured?
+      raise SmtpClient::Error.new("SMTP is not configured (set SMTP_HOST and SMTP_USERNAME)", false) unless configured?
 
       send_email(to: to, subject: subject, html_body: html_body)
     end
 
     private def send_email(to : String, subject : String, html_body : String)
-      socket = TCPSocket.new(EmailService.smtp_host, EmailService.smtp_port)
-
-      begin
-        # Read greeting
-        read_response(socket)
-
-        # EHLO
-        send_command(socket, "EHLO joobq.dev")
-
-        # STARTTLS
-        send_command(socket, "STARTTLS")
-
-        # Upgrade to TLS
-        tls_context = OpenSSL::SSL::Context::Client.new
-        tls_socket = OpenSSL::SSL::Socket::Client.new(socket, context: tls_context, hostname: EmailService.smtp_host)
-
-        # Re-EHLO after TLS
-        send_command(tls_socket, "EHLO joobq.dev")
-
-        # AUTH LOGIN
-        send_command(tls_socket, "AUTH LOGIN")
-        send_command(tls_socket, Base64.strict_encode(EmailService.smtp_username))
-        send_command(tls_socket, Base64.strict_encode(EmailService.smtp_password))
-
-        # MAIL FROM
-        send_command(tls_socket, "MAIL FROM:<#{EmailService.from_email}>")
-
-        # RCPT TO
-        send_command(tls_socket, "RCPT TO:<#{to}>")
-
-        # DATA
-        send_command(tls_socket, "DATA")
-
-        # Send message
-        message = build_mime_message(to, subject, html_body)
-        tls_socket.print(message)
-        tls_socket.print("\r\n.\r\n")
-        read_response(tls_socket)
-
-        # QUIT
-        send_command(tls_socket, "QUIT")
-
-        tls_socket.close
-      ensure
-        socket.close
-      end
+      client.deliver(to, subject, html_body)
     end
 
-    private def send_command(io : IO, command : String) : String
-      io.print("#{command}\r\n")
-      io.flush
-      read_response(io)
-    end
-
-    private def read_response(io : IO) : String
-      response = ""
-      loop do
-        line = io.gets || ""
-        response += line + "\n"
-        break unless line.size > 3 && line[3] == '-'
-      end
-      response
-    end
-
-    private def build_mime_message(to : String, subject : String, html_body : String) : String
-      boundary = "----=_JoobQ_#{Random.new.hex(16)}"
-
-      String.build do |msg|
-        msg << "From: #{EmailService.from_name} <#{EmailService.from_email}>\r\n"
-        msg << "To: #{to}\r\n"
-        msg << "Subject: #{subject}\r\n"
-        msg << "MIME-Version: 1.0\r\n"
-        msg << "Content-Type: multipart/alternative; boundary=\"#{boundary}\"\r\n"
-        msg << "\r\n"
-        msg << "--#{boundary}\r\n"
-        msg << "Content-Type: text/html; charset=UTF-8\r\n"
-        msg << "Content-Transfer-Encoding: 8bit\r\n"
-        msg << "\r\n"
-        msg << html_body
-        msg << "\r\n"
-        msg << "--#{boundary}--"
-      end
+    private def client : SmtpClient
+      SmtpClient.new(EmailService.smtp_host, EmailService.smtp_port, EmailService.smtp_username, EmailService.smtp_password,
+        EmailService.from_email, EmailService.from_name)
     end
 
     private def build_welcome_body(username : String) : String

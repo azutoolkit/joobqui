@@ -13,7 +13,7 @@ module JoobQUI::Api::Notifications
     # Pauses before the second and third try. A destination that is down for longer than this loses the notification
     # (the alert stays on the Alerts page).
     BACKOFF = [1.second, 5.seconds]
-    # How long the same rule and event are not sent again. Several console instances all see an alert; the first sends.
+    # How long a sent event is remembered, so that the same alert's event is not sent twice (a re-fire is a new alert, with a new id).
     DEDUP_FOR = 120
 
     alias Mailer = (String, String, String) -> Nil
@@ -23,24 +23,45 @@ module JoobQUI::Api::Notifications
     def initialize(@store : ChannelStore, @egress : Egress = Egress.new, @mailer : Mailer = Dispatcher.no_mailer,
                    @backoff : Array(Time::Span) = BACKOFF, @redis : Redis::PooledClient? = nil)
       @seen = [] of String
-      @mutex = Mutex.new
+      @mutex = Sync::Mutex.new
+      @inflight = Atomic(Int32).new(0)
+    end
+
+    # Waits until every send started so far has finished (for specs and for shutting down). False when it takes longer than `seconds`.
+    def wait_idle(seconds : Float64 = 5.0) : Bool
+      deadline = Time.instant + seconds.seconds
+      while @inflight.get > 0
+        return false if Time.instant > deadline
+
+        sleep 5.milliseconds
+      end
+      true
     end
 
     def self.no_mailer : Mailer
       ->(_to : String, _subject : String, _html : String) { raise "Email delivery is not configured (set SMTP_HOST and SMTP_USERNAME)" }
     end
 
-    # `event` is "fired" or "resolved". Returns at once; the sends run in their own fibers.
+    # `event` is "fired" or "resolved". Returns at once; the sends run in their own fibers. Nothing is remembered as sent
+    # until there is a channel to send it to, so adding the first channel later does not lose the next event.
     def notify(event : String, alert : JoobQPro::Alerting::Alert) : Nil
+      destinations = begin
+        @store.all.select(&.wants?(alert.severity))
+      rescue ex
+        Log.error(exception: ex) { "Could not read the notification channels; #{event} alert #{alert.rule_name.inspect} was not sent" }
+        return
+      end
+      return if destinations.empty?
       return unless first_time?(event, alert)
 
-      @store.all.each do |destination|
-        next unless destination.wants?(alert.severity)
-
-        spawn(name: "alert-notify-#{destination.id}") { deliver(destination, event, alert) }
+      destinations.each do |destination|
+        @inflight.add(1)
+        spawn(name: "alert-notify-#{destination.id}") do
+          deliver(destination, event, alert)
+        ensure
+          @inflight.sub(1)
+        end
       end
-    rescue ex
-      Log.error(exception: ex) { "Could not list the notification channels" }
     end
 
     # Sends with the retries, and says how it went. `tries` is 1 for a test.
@@ -80,12 +101,13 @@ module JoobQUI::Api::Notifications
         @mailer.call(to, subject(event, alert), email_body(event, alert))
         nil
       in .slack?
-        post(destination, {text: headline(event, alert)}.to_json)
+        post(destination, {text: slack_escape(headline(event, alert))}.to_json)
       in .pagerduty?
         post(destination, pagerduty_body(destination, event, alert))
       in .webhook?
         body = webhook_body(event, alert)
         headers = HTTP::Headers.new
+        headers["X-JoobQUI-Delivery"] = "#{event}:#{alert.id}"
         destination.secret.try do |key|
           stamp = Time.utc.to_unix.to_s
           headers["X-JoobQUI-Timestamp"] = stamp
@@ -107,12 +129,23 @@ module JoobQUI::Api::Notifications
     end
 
     private def subject(event : String, alert : JoobQPro::Alerting::Alert) : String
-      headline(event, alert).gsub(/[\r\n]+/, " ")[0, 200]
+      line(headline(event, alert))[0, 200]
+    end
+
+    # One line of plain text: no line breaks or other control characters, whatever a rule was named.
+    private def line(text : String) : String
+      text.gsub(/\p{Cc}+/, " ")
+    end
+
+    # Slack reads `<!channel>`, `<@U123>` and `<https://…|label>` inside text; escaping the three characters it
+    # documents turns a rule named "<!channel>" into plain words instead of a page to everyone.
+    private def slack_escape(text : String) : String
+      text.gsub('&', "&amp;").gsub('<', "&lt;").gsub('>', "&gt;")
     end
 
     private def email_body(event : String, alert : JoobQPro::Alerting::Alert) : String
-      "<p><strong>#{HTML.escape(headline(event, alert))}</strong></p>" \
-      "<p>Metric #{HTML.escape(alert.metric)} is #{alert.current_value} (threshold #{alert.threshold}).</p>" \
+      "<p><strong>#{HTML.escape(line(headline(event, alert)))}</strong></p>" \
+      "<p>Metric #{HTML.escape(line(alert.metric))} is #{alert.current_value} (threshold #{alert.threshold}).</p>" \
       "<p>Triggered #{alert.triggered_at.to_rfc3339}.</p>"
     end
 
@@ -142,8 +175,10 @@ module JoobQUI::Api::Notifications
       destination.secrets.reduce(message) { |text, secret| text.gsub(secret, "[redacted]") }
     end
 
-    # Each alert is sent once per event here, and once per rule and event across instances (Redis `SET NX`). Redis being
-    # unreachable does not stop a notification.
+    # Each alert's event is sent once here (in memory) and once across instances (Redis `SET NX` on the alert id and event).
+    # Redis being unreachable does not stop a notification. Every instance evaluates the rules itself and gives its own
+    # alerts their own ids, so several instances that all notify will each send; set `JOOBQUI_ALERT_NOTIFICATIONS=off`
+    # on all but one.
     private def first_time?(event : String, alert : JoobQPro::Alerting::Alert) : Bool
       key = "#{event}:#{alert.id}"
       @mutex.synchronize do
@@ -154,7 +189,7 @@ module JoobQUI::Api::Notifications
       end
       return true unless redis = @redis
 
-      redis.set("joobqui:alerts:notified:#{event}:#{alert.rule_id}", "1", ex: DEDUP_FOR, nx: true) == "OK"
+      redis.set("joobqui:alerts:notified:#{key}", "1", ex: DEDUP_FOR, nx: true) == "OK"
     rescue Redis::Error
       true
     end
@@ -163,15 +198,20 @@ module JoobQUI::Api::Notifications
   # Hands the alert manager's events to the dispatcher. The manager calls its handlers when an alert fires, resolves or
   # is acknowledged; only the first two leave the building.
   class AlertNotifier < JoobQPro::Alerting::AlertHandler
+    # How many events the manager has handed over (specs wait on this).
+    getter handled = Atomic(Int32).new(0)
+
     def initialize(@dispatcher : Dispatcher)
     end
 
     def on_alert_fired(alert : JoobQPro::Alerting::Alert)
       @dispatcher.notify("fired", alert)
+      @handled.add(1)
     end
 
     def on_alert_resolved(alert : JoobQPro::Alerting::Alert)
       @dispatcher.notify("resolved", alert)
+      @handled.add(1)
     end
 
     def on_alert_acknowledged(alert : JoobQPro::Alerting::Alert)

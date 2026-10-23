@@ -10,9 +10,15 @@ private def local_egress
   Notify::Egress.new(true, ->(host : String) { Notify::Egress.resolve(host) })
 end
 
-private def alert(severity = Alerting::AlertSeverity::Warning, rule_id = "rule-1") : Alerting::Alert
+private def alert(severity = Alerting::AlertSeverity::Warning, rule_id = "rule-1", id : String = Random::Secure.hex(6)) : Alerting::Alert
   Alerting::Alert.new(rule_id: rule_id, rule_name: "High Error Rate", severity: severity, metric: "error_rate_trend",
-    current_value: 12.5, threshold: 5.0, message: "High Error Rate: error_rate_trend is 12.5 (threshold: error_rate_trend > 5.0)")
+    current_value: 12.5, threshold: 5.0, message: "High Error Rate: error_rate_trend is 12.5 (threshold: error_rate_trend > 5.0)", id: id)
+end
+
+private class BrokenStore < AlertSpec::Notify::MemoryChannelStore
+  def all : Array(AlertSpec::Notify::Destination)
+    raise "database is down"
+  end
 end
 
 private def destination(kind : Notify::Kind, url : String? = nil, secret : String? = nil, email : String? = nil, enabled = true,
@@ -46,7 +52,7 @@ describe JoobQUI::Api::Notifications::Dispatcher do
     hit = receiver.hits.first
     hit.path.should eq(TOKEN_PATH)
     hit.headers["Content-Type"].should eq("application/json")
-    JSON.parse(hit.body)["text"].as_s.should eq("[WARNING] High Error Rate: High Error Rate: error_rate_trend is 12.5 (threshold: error_rate_trend > 5.0)")
+    JSON.parse(hit.body)["text"].as_s.should eq("[WARNING] High Error Rate: High Error Rate: error_rate_trend is 12.5 (threshold: error_rate_trend &gt; 5.0)")
   end
 
   it "triggers and resolves a PagerDuty incident under one dedup key, with the integration key from the secret" do
@@ -196,12 +202,11 @@ describe JoobQUI::Api::Notifications::Dispatcher do
       send = dispatcher(store)
 
       send.notify("fired", alert(Alerting::AlertSeverity::Warning, "a"))
-      AlertSpec.wait_for { receiver.hits.size >= 1 }.should be_true
-      sleep 50.milliseconds
+      send.wait_idle.should be_true
       receiver.hits.map(&.path).should eq(["/all"])
 
       send.notify("fired", alert(Alerting::AlertSeverity::Critical, "b"))
-      AlertSpec.wait_for { receiver.hits.size >= 3 }.should be_true
+      send.wait_idle.should be_true
       receiver.hits.map(&.path).sort.should eq(["/all", "/all", "/errors"])
     end
 
@@ -212,31 +217,117 @@ describe JoobQUI::Api::Notifications::Dispatcher do
       3.times { send.notify("fired", one) }
       send.notify("resolved", one)
 
-      AlertSpec.wait_for { receiver.hits.size >= 2 }.should be_true
-      sleep 50.milliseconds
+      send.wait_idle.should be_true
       receiver.hits.size.should eq(2)
     end
 
-    it "lets one instance of several send an event for a rule" do
+    it "sends a re-fire, because it is a new alert, however soon after the last one" do
+      pending!("Redis not reachable") unless ApiSpec.redis_up?
+      ApiSpec.reset
+      store.create(destination(Notify::Kind::Slack, receiver.url))
+      send = AlertSpec.fast_dispatcher(store, local_egress, redis: ApiSpec.store.redis)
+
+      send.notify("fired", alert(rule_id: "same-rule", id: "first"))
+      send.notify("resolved", alert(rule_id: "same-rule", id: "first"))
+      send.notify("fired", alert(rule_id: "same-rule", id: "second"))
+      send.wait_idle.should be_true
+
+      receiver.hits.map { |h| JSON.parse(h.body)["text"].as_s[/\A\[(\w+)\]/, 1] }.should eq(["WARNING", "RESOLVED", "WARNING"])
+    end
+
+    it "does not send the same alert's event twice from two dispatchers sharing Redis" do
       pending!("Redis not reachable") unless ApiSpec.redis_up?
       ApiSpec.reset
       store.create(destination(Notify::Kind::Slack, receiver.url))
       first = AlertSpec.fast_dispatcher(store, local_egress, redis: ApiSpec.store.redis)
       second = AlertSpec.fast_dispatcher(store, local_egress, redis: ApiSpec.store.redis)
-      first.notify("fired", alert)
-      second.notify("fired", alert) # another process saw the same condition: its own alert id, the same rule
+      first.notify("fired", alert(id: "one"))
+      second.notify("fired", alert(id: "one"))
+      first.wait_idle.should be_true
+      second.wait_idle.should be_true
 
-      AlertSpec.wait_for { receiver.hits.size >= 1 }.should be_true
-      sleep 100.milliseconds
       receiver.hits.size.should eq(1)
+    end
+
+    it "does not use up an alert's event when there is no channel to send it to yet" do
+      pending!("Redis not reachable") unless ApiSpec.redis_up?
+      ApiSpec.reset
+      send = AlertSpec.fast_dispatcher(store, local_egress, redis: ApiSpec.store.redis)
+      one = alert(id: "early")
+      send.notify("fired", one) # nobody listens yet
+      send.wait_idle.should be_true
+      receiver.hits.should be_empty
+
+      store.create(destination(Notify::Kind::Slack, receiver.url))
+      send.notify("fired", one)
+      send.wait_idle.should be_true
+      receiver.hits.size.should eq(1)
+    end
+
+    it "says plainly in the log when the channels cannot be read" do
+      broken = BrokenStore.new
+      logs = Log::MemoryBackend.new
+      Log.builder.bind("joobqui.alerts.notify", Log::Severity::Debug, logs)
+      begin
+        AlertSpec.fast_dispatcher(broken, local_egress).notify("fired", alert)
+        logs.entries.map(&.message).join.should contain("Could not read the notification channels")
+      ensure
+        logs.entries.clear
+      end
     end
 
     it "still sends when Redis is down" do
       store.create(destination(Notify::Kind::Slack, receiver.url))
       down = Redis::PooledClient.new(host: "localhost", port: 1, pool_size: 1, pool_timeout: 0.1)
-      AlertSpec.fast_dispatcher(store, local_egress, redis: down).notify("fired", alert)
+      send = AlertSpec.fast_dispatcher(store, local_egress, redis: down)
+      send.notify("fired", alert)
 
-      AlertSpec.wait_for { receiver.hits.size >= 1 }.should be_true
+      send.wait_idle.should be_true
+      receiver.hits.size.should eq(1)
+    end
+  end
+
+  describe "what goes into a message" do
+    it "tells Slack to read a rule name as text, not as a mention or a link" do
+      chan = destination(Notify::Kind::Slack, receiver.url)
+      pushy = Alerting::Alert.new(rule_id: "r", rule_name: "<!channel> <@U123> <https://evil.example|click> & co", severity: Alerting::AlertSeverity::Warning,
+        metric: "m", current_value: 1.0, threshold: 0.0, message: "x")
+      dispatcher(store).deliver(chan, "fired", pushy).ok.should be_true
+
+      text = JSON.parse(receiver.hits.first.body)["text"].as_s
+      text.should_not contain("<")
+      text.should_not contain(">")
+      text.should contain("&lt;!channel&gt; &lt;@U123&gt; &lt;https://evil.example|click&gt; &amp; co")
+    end
+
+    it "names the delivery so a receiver can drop repeats" do
+      chan = destination(Notify::Kind::Webhook, receiver.url, "whsec")
+      dispatcher(store).deliver(chan, "fired", alert(id: "abc")).ok.should be_true
+      dispatcher(store).deliver(chan, "resolved", alert(id: "abc")).ok.should be_true
+
+      receiver.hits.map { |h| h.headers["X-JoobQUI-Delivery"] }.should eq(["fired:abc", "resolved:abc"])
+    end
+
+    it "keeps line breaks in a rule's name out of the mail's subject and body" do
+      mails = [] of {String, String, String}
+      chan = destination(Notify::Kind::Email, email: "oncall@example.com")
+      crlf = Alerting::Alert.new(rule_id: "r", rule_name: "x\r\n.\r\nMAIL FROM:<evil@example.com>", severity: Alerting::AlertSeverity::Error,
+        metric: "m\r\nBcc: v@example.com", current_value: 1.0, threshold: 0.0, message: "a\r\n.\r\nb")
+      dispatcher(store, mails).deliver(chan, "fired", crlf).ok.should be_true
+
+      _, subject, html = mails.first
+      [subject, html].each do |text|
+        text.should_not contain("\r")
+        text.should_not contain("\n")
+      end
+    end
+
+    it "does not print a channel's URL or key when it is inspected or interpolated" do
+      chan = destination(Notify::Kind::Webhook, "https://example.com/in/tokensecret123", "whsec_value")
+      [chan.inspect, chan.to_s, "#{chan}", [chan].inspect, chan.pretty_inspect].each do |text|
+        text.should_not contain("tokensecret123")
+        text.should_not contain("whsec_value")
+      end
     end
   end
 
@@ -245,21 +336,36 @@ describe JoobQUI::Api::Notifications::Dispatcher do
       store.create(destination(Notify::Kind::Slack, receiver.url))
       manager = Alerting::AlertManager.new
       manager.rules.each { |rule| manager.remove_rule(rule.id) }
-      manager.add_handler(Notify::AlertNotifier.new(dispatcher(store)))
+      send = dispatcher(store)
+      notifier = Notify::AlertNotifier.new(send)
+      manager.add_handler(notifier)
       manager.add_rule(Alerting::AlertRule.new(name: "Too many errors", metric: "error_rate_trend", operator: Alerting::AlertOperator::GreaterThan, threshold: 5.0))
+      # The manager runs its handlers in fibers of their own: wait for each to be handed its event, then for the sends.
+      settle = ->(handled : Int32) do
+        AlertSpec.wait_for { notifier.handled.get >= handled }.should be_true
+        send.wait_idle.should be_true
+      end
 
       manager.evaluate({"error_rate_trend" => 9.0} of String => Float64 | Int64 | String)
-      AlertSpec.wait_for { receiver.hits.size >= 1 }.should be_true
+      settle.call(1)
       JSON.parse(receiver.hits[0].body)["text"].as_s.should start_with("[WARNING] Too many errors")
 
       manager.acknowledge_alert(manager.active_alerts.first.id, "ada")
       manager.evaluate({"error_rate_trend" => 9.5} of String => Float64 | Int64 | String) # still firing: nothing new
-      sleep 100.milliseconds
+      Fiber.yield
+      send.wait_idle.should be_true
       receiver.hits.size.should eq(1)
+      notifier.handled.get.should eq(1)
 
       manager.evaluate({"error_rate_trend" => 1.0} of String => Float64 | Int64 | String)
-      AlertSpec.wait_for { receiver.hits.size >= 2 }.should be_true
+      settle.call(2)
       JSON.parse(receiver.hits[1].body)["text"].as_s.should start_with("[RESOLVED] Too many errors")
+
+      # fire, resolve, fire again at once: three messages, none hidden
+      manager.evaluate({"error_rate_trend" => 9.0} of String => Float64 | Int64 | String)
+      settle.call(3)
+      receiver.hits.size.should eq(3)
+      JSON.parse(receiver.hits[2].body)["text"].as_s.should start_with("[WARNING] Too many errors")
     end
   end
 end

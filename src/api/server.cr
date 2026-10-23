@@ -53,7 +53,7 @@ module JoobQUI::Api
       @telemetry.routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
       @alert_rules.routes(router)
-      Resources::NotificationChannels.new(channels, @dispatcher).routes(router)
+      Resources::NotificationChannels.new(channels, @dispatcher, redis).routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
       requests = Metrics::Requests.new
@@ -79,8 +79,9 @@ module JoobQUI::Api
       @hub.start
       spawn(name: "api-sampler") { sample_forever }
       # The alert manager calls its handlers when an alert fires or resolves, so notifications need no polling fiber.
-      @alert_rules.restore
-      @alerts.add_handler(Notifications::AlertNotifier.new(@dispatcher))
+      @alert_rules.sync
+      @alert_rules.watch
+      @alerts.add_handler(Notifications::AlertNotifier.new(@dispatcher)) unless ENV["JOOBQUI_ALERT_NOTIFICATIONS"]?.try(&.strip.downcase) == "off"
       self
     end
 
