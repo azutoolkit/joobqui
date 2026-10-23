@@ -9,14 +9,24 @@ import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkflowRequest, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
+import type {
+  AttributeCatalog, AttributeDef, AttributeType, AttributeQuery, BackfillRequest, BackfillResult, MigrateRequest, MigrateResult, ReplayResult, RunChain, SchedulerStatus,
+  TriggerResult, UpdateOutcome, UpdateRequest, UpsertAttributes, UpsertResult, WorkflowRetention, WorkflowSchedule, WorkflowScheduleInput,
+} from '~/types/workflowFeatures'
 
-export interface WorkflowListQuery {
+export interface WorkflowListQuery extends AttributeQuery {
   status?: WorkflowStatus
   name?: string
   /** Case-insensitive substring of the workflow id or name. */
   search?: string
   cursor?: string
   limit?: number
+}
+
+/** A page of runs; `matched` and `truncated` come only with attribute filters (the engine looks at most at `max_scan` candidates). */
+export interface WorkflowPage extends Page<WorkflowSummary> {
+  matched?: number
+  truncated?: boolean
 }
 
 export interface DlqListQuery {
@@ -28,7 +38,7 @@ export interface DlqListQuery {
 export type PurgeTarget = { jids: string[] } | { queue: string | null; all: true }
 
 export interface WorkflowsApi {
-  list(query?: WorkflowListQuery): Promise<Page<WorkflowSummary>>
+  list(query?: WorkflowListQuery): Promise<WorkflowPage>
   get(id: string): Promise<WorkflowDetail>
   history(id: string, afterSeq?: number, limit?: number): Promise<HistoryEvent[]>
   start(request: StartWorkflowRequest): Promise<WorkflowSummary>
@@ -41,6 +51,41 @@ export interface WorkflowsApi {
   redrive(id: string): Promise<WorkflowSummary>
   /** Terminates, cancels, signals or re-drives many runs in one call (operator); `dry_run` only says which. */
   bulk(request: BulkWorkflowRequest): Promise<BulkWorkflowResult>
+  /** Sets and removes search attributes of an open run (operator); after a continue-as-new the open run changes, `id` says which. */
+  upsertAttributes(id: string, change: UpsertAttributes): Promise<UpsertResult>
+  /** The chain the run belongs to, oldest first. */
+  runs(id: string): Promise<RunChain>
+  /** Closes the open run and starts the next with `input` (default: the current input); returns the new run (operator). */
+  continueAsNew(id: string, input?: unknown): Promise<WorkflowSummary>
+  /** Replays the history against the registered definition; changes nothing (operator). A divergence is `ok: false`, not an error. */
+  replay(id: string): Promise<ReplayResult>
+  /** Moves an open run to the latest definition after a clean replay (operator; `force` admin). */
+  migrate(id: string, request: MigrateRequest): Promise<MigrateResult>
+  /** Sends an update (operator). `accepted` means no answer came in time: ask again with `updateStatus`. */
+  update(id: string, name: string, request: UpdateRequest): Promise<UpdateOutcome>
+  updateStatus(id: string, updateId: string): Promise<UpdateOutcome>
+}
+
+/** The registered search-attribute names. */
+export interface WorkflowAttributesApi {
+  list(): Promise<AttributeCatalog>
+  /** Admin. The type is final and there is no removal; the same name and type again is fine. */
+  register(name: string, type: AttributeType): Promise<AttributeDef>
+}
+
+/** Recurring starts of a workflow (not the JoobQ schedules of SchedulesApi). */
+export interface WorkflowSchedulesApi {
+  list(cursor?: string): Promise<Page<WorkflowSchedule>>
+  get(id: string): Promise<WorkflowSchedule>
+  create(input: WorkflowScheduleInput): Promise<WorkflowSchedule>
+  update(id: string, input: WorkflowScheduleInput): Promise<WorkflowSchedule>
+  remove(id: string): Promise<void>
+  pause(id: string): Promise<WorkflowSchedule>
+  resume(id: string): Promise<WorkflowSchedule>
+  trigger(id: string, overlap?: WorkflowSchedule['overlap']): Promise<TriggerResult>
+  backfill(id: string, request: BackfillRequest): Promise<BackfillResult>
+  /** Whether anything is firing schedules. */
+  scheduler(): Promise<SchedulerStatus>
 }
 
 export interface QueuesApi {
@@ -165,6 +210,9 @@ export interface JoobqApi {
     resendVerification(email: string): Promise<void>
   }
   workflows: WorkflowsApi
+  workflowAttributes: WorkflowAttributesApi
+  workflowSchedules: WorkflowSchedulesApi
+  workflowRetention: { get(): Promise<WorkflowRetention> }
   queues: QueuesApi
   dlq: DlqApi
   jobs: JobsApi

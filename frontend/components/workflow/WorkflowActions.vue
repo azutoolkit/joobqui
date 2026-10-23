@@ -2,6 +2,8 @@
 import { Ban, Radio, RotateCcw, Search, Square } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { WorkflowDetail } from '~/types/workflow'
+import { toastFailure } from '~/utils/errors'
+import { CONTINUED_EXPLANATION, isConflict, successorOf } from '~/utils/workflowLifecycle'
 
 const props = defineProps<{ workflow: WorkflowDetail; open: boolean }>()
 const router = useRouter()
@@ -24,7 +26,12 @@ async function run(label: string, action: () => Promise<unknown>, done?: () => v
     toast.success(label)
     done?.()
   } catch (e) {
-    toastFailure(`${label.replace(/ (sent|started|requested|terminated)$/, '')} failed`, e)
+    const successor = isConflict(e) ? successorOf(e, props.workflow) : null
+    if (successor) {
+      // Terminate, cancel and re-drive act on one run, and this one moved on: say so and offer the run that took over.
+      void store.open(props.workflow.id, true)
+      toast.error('This run continued as new', { description: CONTINUED_EXPLANATION, action: { label: 'Open the successor', onClick: () => void router.push(`/workflows/${encodeURIComponent(successor)}`) } })
+    } else toastFailure(`${label.replace(/ (sent|started|requested|terminated)$/, '')} failed`, e)
   } finally {
     busy.value = false
   }
@@ -40,7 +47,10 @@ function sendSignal() {
   void run('Signal sent', () => store.signal(props.workflow.id, signalName.value.trim(), payload), close)
 }
 // Judged on the real, live status: scrubbing into the past must not offer to re-drive a running workflow.
-const redrivable = computed(() => store.live && !store.isOpen && props.workflow.status !== 'completed')
+const continued = computed(() => props.workflow.status === 'continued_as_new')
+const redrivable = computed(() => store.live && !store.isOpen && props.workflow.status !== 'completed' && !continued.value)
+/** Title for a control that acts on one run: the role first, then why a run that continued as new refuses. */
+const actTitle = computed(() => operatorTitle.value ?? (continued.value ? CONTINUED_EXPLANATION : undefined))
 const redrive = () => run('Re-driven', async () => {
   const next = await store.redrive(props.workflow.id)
   await router.push(`/workflows/${encodeURIComponent(next.id)}`)
@@ -53,8 +63,8 @@ const runQuery = () => run('Query ran', async () => (queryResult.value = await s
   <div class="flex flex-wrap items-center gap-2">
     <Button v-if="supports('signals')" variant="outline" size="sm" :disabled="!open || !canOperate" :title="operatorTitle" @click="dialog = 'signal'"><Radio /> Signal</Button>
     <Button v-if="supports('queries')" variant="outline" size="sm" @click="queryResult = undefined; dialog = 'query'"><Search /> Query</Button>
-    <Button variant="outline" size="sm" :disabled="!open || workflow.cancel_requested || !canOperate" :title="operatorTitle" @click="dialog = 'cancel'"><Ban /> Cancel</Button>
-    <Button variant="destructive" size="sm" :disabled="!open || !canOperate" :title="operatorTitle" @click="dialog = 'terminate'"><Square /> Terminate</Button>
+    <Button variant="outline" size="sm" :disabled="!open || workflow.cancel_requested || !canOperate" :title="actTitle" @click="dialog = 'cancel'"><Ban /> Cancel</Button>
+    <Button variant="destructive" size="sm" :disabled="!open || !canOperate" :title="actTitle" @click="dialog = 'terminate'"><Square /> Terminate</Button>
     <Button v-if="redrivable" size="sm" :disabled="busy || !canOperate" :title="operatorTitle" @click="redrive"><RotateCcw /> Re-drive</Button>
   </div>
 

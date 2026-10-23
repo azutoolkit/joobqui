@@ -6,7 +6,7 @@ import { groupSecret, recoveryCodesFile } from '~/utils/mfa'
 import { encodeQr, qrCapacity, qrPath } from '~/utils/qr'
 
 useHead({ title: 'Security · JoobQ Console' })
-const api = useJoobqApi()
+const api = () => useJoobqApi()
 const ui = useUiStore()
 const router = useRouter()
 
@@ -17,7 +17,7 @@ const busy = ref(false)
 async function load() {
   failed.value = null
   try {
-    status.value = await api.mfa.status()
+    status.value = await api().mfa.status()
   } catch (e) {
     failed.value = e instanceof Error ? e.message : 'Could not load.'
   }
@@ -38,7 +38,7 @@ const codes = ref<string[] | null>(null)
 async function start() {
   busy.value = true
   try {
-    setup.value = await api.mfa.setup()
+    setup.value = await api().mfa.setup()
     enrolCode.value = ''
   } catch (e) {
     toastFailure('Could not start setting up two-factor authentication', e)
@@ -50,7 +50,7 @@ async function start() {
 async function enable() {
   busy.value = true
   try {
-    codes.value = await api.mfa.enable(enrolCode.value.trim())
+    codes.value = await api().mfa.enable(enrolCode.value.trim())
     setup.value = null
     enrolCode.value = ''
     ui.mfaEnrolling = false
@@ -75,7 +75,7 @@ const offPassword = ref('')
 async function disable() {
   busy.value = true
   try {
-    await api.mfa.disable(offCode.value.trim(), offPassword.value)
+    await api().mfa.disable(offCode.value.trim(), offPassword.value)
     offOpen.value = false
     offCode.value = ''
     offPassword.value = ''
@@ -93,7 +93,7 @@ const renewCode = ref('')
 async function renew() {
   busy.value = true
   try {
-    codes.value = await api.mfa.regenerateRecoveryCodes(renewCode.value.trim())
+    codes.value = await api().mfa.regenerateRecoveryCodes(renewCode.value.trim())
     renewOpen.value = false
     renewCode.value = ''
     await load()

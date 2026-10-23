@@ -68,6 +68,15 @@ export interface Capabilities {
     latency_by_queue?: boolean
     realtime_stream: boolean
     schedules?: boolean
+    /** Workflow engine features of "Workflow search attributes, schedules and lifecycle"; a server that does not report one lacks it. */
+    search_attributes?: boolean
+    workflow_schedules?: boolean
+    workflow_versioning?: boolean
+    continue_as_new?: boolean
+    workflow_updates?: boolean
+    workflow_replay?: boolean
+    /** True only while the server prunes finished workflows (`JOOBQUI_WORKFLOW_RETENTION_DAYS`). */
+    workflow_retention?: boolean
   }
   limits: { max_page: number; max_payload_bytes: number }
 }
@@ -96,4 +105,24 @@ export const ALL_FEATURES_ON: Capabilities['features'] = {
   latency_by_queue: true,
   realtime_stream: true,
   schedules: true,
+  search_attributes: true,
+  workflow_schedules: true,
+  workflow_versioning: true,
+  continue_as_new: true,
+  workflow_updates: true,
+  workflow_replay: true,
+  workflow_retention: true,
+}
+
+/** Flags a server that predates them does not send: absent means unsupported, unlike the older flags (absent means supported). */
+export const OPT_IN_FEATURES: readonly string[] = ['search_attributes', 'workflow_schedules', 'workflow_versioning', 'continue_as_new', 'workflow_updates', 'workflow_replay', 'workflow_retention']
+
+/**
+ * Whether a feature is on. Before the capabilities have loaded everything is on (no flash of "not available"); afterwards a flag the
+ * server did not send is on for the older features and off for the newer ones (`OPT_IN_FEATURES`).
+ */
+export function featureOn(capabilities: Capabilities | null, feature: keyof Capabilities['features']): boolean {
+  if (!capabilities) return true
+  const flag = capabilities.features[feature]
+  return flag !== undefined ? flag : !OPT_IN_FEATURES.includes(feature)
 }

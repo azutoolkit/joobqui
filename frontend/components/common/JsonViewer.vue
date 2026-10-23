@@ -25,6 +25,6 @@ const COLORS: Record<string, string> = { key: 'text-active', string: 'text-succe
     <Button variant="ghost" size="icon-sm" class="absolute right-1.5 top-1.5" aria-label="Copy JSON" @click="copy">
       <Check v-if="copied" /><Copy v-else />
     </Button>
-    <pre class="overflow-auto p-3 pr-10 font-mono text-xs leading-relaxed" :style="{ maxHeight: maxHeight ?? '24rem' }" tabindex="0"><code><span v-for="(t, i) in tokens" :key="i" :class="COLORS[t.type]">{{ t.text }}</span></code></pre>
+    <pre class="overflow-auto p-3 pr-10 font-mono text-xs leading-relaxed" :style="{ maxHeight: maxHeight ?? '24rem' }" tabindex="0"><code><template v-for="(t, i) in tokens" :key="i"><EncryptedChip v-if="t.type === 'encrypted'" :label="t.text === '&quot;[redacted]&quot;' ? 'hidden' : 'encrypted'" /><span v-else :class="COLORS[t.type]">{{ t.text }}</span></template></code></pre>
   </div>
 </template>

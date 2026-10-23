@@ -18,6 +18,8 @@ pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend need
 | `NUXT_PUBLIC_MOCK_MODE=true` (default) | In-browser synthetic backend with realtime events; 3 % of commands fail on purpose to show rollbacks (`NUXT_PUBLIC_MOCK_FAILURE_RATE=0` turns that off) |
 | `NUXT_PUBLIC_MOCK_MODE=false` | Talks to joobqui's `/api/v1` (+ WebSocket `/api/v1/stream`) |
 | `NUXT_PUBLIC_MOCK_ROLE=admin` | Role of the mock user (`viewer`, `operator`, `admin`); `?role=viewer` on the URL overrides it |
+| `?without=workflow_updates,workflow_schedules` (mock mode, on the first page load) | Reports those capability flags as false, to see the console without them; any of `search_attributes`, `workflow_schedules`, `workflow_versioning`, `continue_as_new`, `workflow_updates`, `workflow_replay`, `workflow_retention` |
+| `?scheduler=down` (mock mode, on the first page load) | The mock has no process that fires workflow schedules, so the schedules page shows its warning |
 | `NUXT_JOOBQ_UPSTREAM` | Where Nitro proxies `/api/v1` in dev / node-server builds (default `http://localhost:8080`; joobqui itself listens on `PORT`, 4000 unless set) |
 | `NUXT_APP_BASE_URL=/ui/` | Base path when joobqui serves the static build |
 
@@ -45,7 +47,8 @@ The Dockerfile builds it the same way and copies `.output/public` to `public/ui`
 | Page | Route | Role | Notes |
 |---|---|---|---|
 | Overview | `/` | viewer | KPIs, throughput and latency charts, per queue or all |
-| Workflows, a run | `/workflows`, `/workflows/:id` | viewer; operator to act | Filters, run graph, event history with time travel. A checkbox column and a bulk bar (terminate, cancel, signal, re-drive up to 200 runs, with a dry run) |
+| Workflows, a run | `/workflows`, `/workflows/:id` | viewer; operator to act; admin to register an attribute name or force a migration | Filters (status, id or name, and search attributes: equals, starts with, between, kept in the URL as `eq`, `prefix` and `range`), run graph, event history with time travel. A checkbox column and a bulk bar (terminate, cancel, signal, re-drive up to 200 runs, with a dry run). A run shows its search attributes (editable while open), its place in a continue-as-new chain ("Run 2 of 3", previous and next run), and Continue as new, Replay, Migrate (always a dry run first) and Send update, plus Updates and Versions tabs. See "Workflow search attributes, schedules and lifecycle" in `docs/api-contract.md` |
+| Workflow schedules | `/workflow-schedules` | viewer; operator to pause, resume, trigger, backfill; admin to create, edit, delete | Recurring starts of a workflow (not the job schedules of Schedules). A banner says whether any process is firing them (`GET /workflow-scheduler`): with none, schedules do not fire. Needs `features.workflow_schedules` |
 | Queues, a queue | `/queues`, `/queues/:name` | viewer; operator to pause/resume/clear/resize | CSV/JSON export links |
 | Jobs, a job | `/jobs`, `/jobs/:jid` | viewer; operator to retry/delete | Tabs by state; payloads shown with secret-looking values masked |
 | Dead letters | `/dlq` | viewer; operator to re-drive/purge | Bulk actions, CSV/JSON export links |

@@ -1,6 +1,6 @@
 import { expect, test, type ConsoleMessage } from '@playwright/test'
 
-const ROUTES = ['/', '/workflows', '/queues', '/dlq', '/workers', '/settings']
+const ROUTES = ['/', '/workflows', '/workflow-schedules', '/queues', '/dlq', '/workers', '/settings']
 
 test.describe('every page renders in mock mode', () => {
   for (const route of ROUTES) {
