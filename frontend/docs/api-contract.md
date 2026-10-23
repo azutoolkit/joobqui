@@ -19,6 +19,7 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | `GET /queues` · `POST /queues/:n/pause\|resume\|clear` · `PUT /queues/:n/concurrency` `{concurrency}` | queues |
 | `GET /dlq` `?queue&cursor&limit` · `POST /dlq/redrive` `{jids}` · `POST /dlq/purge` `{jids}\|{queue,all:true}` | dead letters; bulk calls return `{succeeded,missing,unredrivable,conflicted}` |
 | `GET /workers` | registered worker nodes |
+| `GET /schedules` · `GET /schedules/:id` · `POST /schedules/:id/pause\|resume` · `POST /schedules/:id/run` | configured cron and interval schedules `{id,name,kind,expression,timezone,job_class,queue,args,paused,paused_by,next_runs,last_run,problem}`; pause and resume answer the schedule, `run` answers `202 {job_id,queue,schedule}` (`429` + `Retry-After` when limited, `422` for a schedule that cannot run). Needs `features.schedules` |
 | `GET /telemetry/summary?window=1m\|15m\|1h\|24h\|7d` `&queue=` | KPIs + series; with `queue`, `latency` and `kpis.p99_ms` are that queue's (empty / null when it ran no job in the window or does not exist) while throughput and the other numbers stay system-wide; the reply lists `queues` that have run jobs since the server started (at most 20, then `(other)`) and echoes `queue`. Needs `features.latency_by_queue`. The `metrics.tick` event carries `latency` (all queues together) and `latency_by_queue` (`{queue: {p50,p95,p99}}` for each queue that ran a job in the last minute, `(other)` included once more than 20 queues are in use); a chart of one queue takes its live points from there, and a queue missing from it ran nothing lately. Older servers send no `latency_by_queue`. |
 | `GET /stream` (WebSocket, `?since=<id>`) | envelope `{v:1,id,ts,type,data}`; types in `types/events.ts` |
 
@@ -78,6 +79,16 @@ otherwise). `concurrency` is the operator's request only while some worker would
 started); after a redeploy it shows the configured count again. A queue is listed if it is configured, has counters, or a live worker
 serves it. Bulk dead-letter calls are idempotent per job: a job is `succeeded` only by the call that removed it, so
 two operators racing see each id succeed once and `missing` for the other.
+
+**Schedules.** The list is the `schedulers:` section of JoobQ's YAML configuration, which the API server and the workers read alike,
+so the console can show what a separate worker process runs. Each entry's `id` is derived from its job class, pattern or interval, zone and arguments
+(`emailjob-3f9a1c20`): editing a schedule gives it a new id and starts it unpaused. Cron patterns are read as wall-clock time in the schedule's
+`timezone`; `next_runs` (five, RFC 3339 with that zone's offset) shift a time that does not exist at a daylight-saving change forward by the gap and
+fire a time that happens twice once. Interval schedules fire on multiples of the interval since the Unix epoch. Pausing is stored in Redis and honoured by each worker's schedule
+runner, which skips a paused schedule's runs (they are not made up on resume); `next_runs` are still listed while paused. `run` enqueues one job now, even for a paused
+schedule, and is limited to one call per schedule per 10 s and 12 per caller per minute. `last_run` is when the runner or an operator last enqueued the schedule (`trigger`: `schedule` or `manual`).
+A schedule that cannot run is still listed, with `problem` (invalid pattern, unknown zone, job class not registered) and no `next_runs`.
+Schedules registered in code with `JoobQ.config.scheduler { ... }` live inside the process that registered them and are not listed.
 
 **Live stream** (`GET /stream`, WebSocket, same authentication; a handshake without it is `401`; with a cookie session the
 `Origin` must be the console's own, otherwise `403 origin`; bearer tokens have no such restriction). Authentication is checked

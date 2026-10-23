@@ -3,6 +3,7 @@ import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { HistoryEvent, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
+import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type { JoobqApi, RealtimeTransport } from './contract'
 import type { Http } from './http'
 
@@ -54,6 +55,12 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       purge: (target) => post<BulkOutcome>('/dlq/purge', target),
     },
     workers: { list: () => http<{ items: WorkerNode[] }>('GET', v1('/workers')).then((r) => r.items) },
+    schedules: {
+      list: () => http<{ items: Schedule[] }>('GET', v1('/schedules')).then((r) => r.items),
+      pause: (id) => post<Schedule>(`/schedules/${enc(id)}/pause`),
+      resume: (id) => post<Schedule>(`/schedules/${enc(id)}/resume`),
+      run: (id) => post<ScheduleRunResult>(`/schedules/${enc(id)}/run`),
+    },
     telemetry: { summary: (window: RangeKey, queue?: string) => http<TelemetrySummary>('GET', v1('/telemetry/summary'), { query: { window, queue } }) },
     stream,
     triggerTestWorkflow: () => post<WorkflowSummary>('/workflows', { name: 'smoke-test', input: { source: 'quick-action' } }),
