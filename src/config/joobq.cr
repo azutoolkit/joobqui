@@ -1,8 +1,6 @@
 require "joobq"
 require "joobq_pro"
 require "../../jobs/*"
-require "../../src/services/log_service"
-require "../../src/utils/file_log_backend"
 
 # Register job types with QueueFactory before loading YAML config
 JoobQ::QueueFactory.register_job_type(EmailJob)
