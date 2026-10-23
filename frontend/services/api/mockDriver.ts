@@ -1,5 +1,6 @@
 import { ALL_FEATURES_ON, ApiError, type Capabilities, type Role } from '~/types/api'
 import type { RangeKey } from '~/types/telemetry'
+import { createMockAdmin } from '~/mock/admin'
 import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
 import { MockWorld } from '~/mock/world'
@@ -78,6 +79,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       purge: (target) => command(() => world.purge(target)),
     },
     workers: { list: () => read(() => world.listWorkers()) },
+    admin: createMockAdmin(now, jitter),
     telemetry: { summary: (window: RangeKey, queue?: string) => read(() => summary(window, now(), world.kpis(now()), queue, world.listQueues().map((q) => q.name))) },
     stream: () => new MockTransport(world),
     triggerTestWorkflow: () => command(() => world.startWorkflow({ name: 'user-onboarding', input: { source: 'quick-action' } }, now())),

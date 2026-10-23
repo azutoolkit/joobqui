@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { AlertTriangle, Cpu, GitBranch, Layers, LayoutDashboard, Settings } from 'lucide-vue-next'
+import { AlertTriangle, Cpu, GitBranch, KeyRound, Layers, LayoutDashboard, ScrollText, Settings } from 'lucide-vue-next'
 
 defineProps<{ collapsed?: boolean }>()
 const emit = defineEmits<{ navigate: [] }>()
 const route = useRoute()
 const queues = useQueueStore()
 
-const items = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard },
-  { to: '/workflows', label: 'Workflows', icon: GitBranch },
-  { to: '/queues', label: 'Queues', icon: Layers },
-  { to: '/dlq', label: 'Dead letters', icon: AlertTriangle },
-  { to: '/workers', label: 'Workers', icon: Cpu },
-  { to: '/settings', label: 'Settings', icon: Settings },
-]
+const { isAdmin } = useRole()
+const items = computed(() =>
+  [
+    { to: '/', label: 'Overview', icon: LayoutDashboard },
+    { to: '/workflows', label: 'Workflows', icon: GitBranch },
+    { to: '/queues', label: 'Queues', icon: Layers },
+    { to: '/dlq', label: 'Dead letters', icon: AlertTriangle },
+    { to: '/workers', label: 'Workers', icon: Cpu },
+    { to: '/access', label: 'Access', icon: KeyRound, admin: true },
+    { to: '/audit', label: 'Audit', icon: ScrollText, admin: true },
+    { to: '/settings', label: 'Settings', icon: Settings },
+  ].filter((item) => !item.admin || isAdmin.value),
+)
 const active = (to: string) => (to === '/' ? route.path === '/' : route.path.startsWith(to))
 </script>
 

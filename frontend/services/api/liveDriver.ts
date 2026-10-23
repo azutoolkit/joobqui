@@ -1,3 +1,5 @@
+import type { ApiToken, AuditEvent, CreatedToken, Member } from '~/types/admin'
+import { auditExportUrl, auditQuery } from '~/utils/audit'
 import type { Capabilities, Page, SessionInfo } from '~/types/api'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
@@ -54,6 +56,22 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       purge: (target) => post<BulkOutcome>('/dlq/purge', target),
     },
     workers: { list: () => http<{ items: WorkerNode[] }>('GET', v1('/workers')).then((r) => r.items) },
+    admin: {
+      audit: {
+        list: (filter = {}) => http<Page<AuditEvent>>('GET', v1('/audit'), { query: auditQuery(filter) }),
+        exportUrl: auditExportUrl,
+      },
+      users: {
+        list: (cursor) => http<Page<Member>>('GET', v1('/users'), { query: { cursor } }),
+        setRole: (id, role) => http<Member>('PUT', v1(`/users/${id}`), { body: { role } }),
+        setActive: (id, active) => http<Member>('PUT', v1(`/users/${id}`), { body: { active } }),
+      },
+      tokens: {
+        list: (cursor) => http<Page<ApiToken>>('GET', v1('/tokens'), { query: { cursor } }),
+        create: (token) => post<CreatedToken>('/tokens', token),
+        revoke: (id) => http<ApiToken>('DELETE', v1(`/tokens/${id}`)),
+      },
+    },
     telemetry: { summary: (window: RangeKey, queue?: string) => http<TelemetrySummary>('GET', v1('/telemetry/summary'), { query: { window, queue } }) },
     stream,
     triggerTestWorkflow: () => post<WorkflowSummary>('/workflows', { name: 'smoke-test', input: { source: 'quick-action' } }),

@@ -1,4 +1,5 @@
-import type { Capabilities, Page, SessionInfo } from '~/types/api'
+import type { ApiToken, AuditEvent, AuditFilter, CreatedToken, ExportFormat, Member, NewToken } from '~/types/admin'
+import type { Capabilities, Page, Role, SessionInfo } from '~/types/api'
 import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
@@ -50,6 +51,28 @@ export interface DlqApi {
   purge(target: PurgeTarget): Promise<BulkOutcome>
 }
 
+/** What only admins may use: the audit log, the people with accounts, and managed API tokens (the server answers 403 to anyone else). */
+export interface AdminApi {
+  audit: {
+    list(filter?: AuditFilter): Promise<Page<AuditEvent>>
+    /** A link that downloads everything the filter selects (up to the server's export limit). */
+    exportUrl(filter: AuditFilter, format: ExportFormat): string
+  }
+  users: {
+    list(cursor?: string): Promise<Page<Member>>
+    /** Ends the account's sessions. Refused (409) for the last active admin. */
+    setRole(id: number, role: Role): Promise<Member>
+    /** Deactivating ends the account's sessions. Refused (409) for the last active admin. */
+    setActive(id: number, active: boolean): Promise<Member>
+  }
+  tokens: {
+    list(cursor?: string): Promise<Page<ApiToken>>
+    /** The answer carries the token itself, once. */
+    create(token: NewToken): Promise<CreatedToken>
+    revoke(id: number): Promise<ApiToken>
+  }
+}
+
 /** A live feed of events. Drivers own reconnecting; callers only subscribe. */
 export interface RealtimeTransport {
   readonly status: ConnectionStatus
@@ -76,6 +99,7 @@ export interface JoobqApi {
   queues: QueuesApi
   dlq: DlqApi
   workers: { list(): Promise<WorkerNode[]> }
+  admin: AdminApi
   telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport
   /** Enqueues a small test job so an operator can see the system react (live: POST /api/v1/test-job). */
