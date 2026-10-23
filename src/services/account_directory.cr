@@ -7,6 +7,7 @@ module JoobQUI
   class AccountDirectory < Api::Directory
     LOCK        = 7_426_121_002_i64
     RETRY_AFTER = 300.milliseconds
+    GATE        = Sync::Mutex.new
 
     def list(offset : Int32, limit : Int32) : Array(Api::Member)
       members = [] of Api::Member
@@ -28,17 +29,20 @@ module JoobQUI
       end
     end
 
-    def set_active(id : Int64, active : Bool) : Api::Changed
-      change(id, {:active => active.to_s}, ends_sessions: !active) { |account| {account.access.admin? && account.active && !active, !active && account.active, account.active ? "active" : "inactive"} }
+    # `validate: false` saves without checking the account's other fields (see `AccountService#delete`).
+    def set_active(id : Int64, active : Bool, validate : Bool = true) : Api::Changed
+      change(id, {:active => active.to_s}, ends_sessions: !active, validate: validate) { |account| {account.access.admin? && account.active && !active, !active && account.active, account.active ? "active" : "inactive"} }
     end
 
     # The block (run under the lock) says whether the change takes the account out of the active admins, whether it lowers
     # what the account may do (so the tokens it made go too), and what the account was, for the audit text.
-    private def change(id : Int64, params : Hash(Symbol, String), ends_sessions : Bool, & : AccountRecord -> {Bool, Bool, String}) : Api::Changed
+    private def change(id : Int64, params : Hash(Symbol, String), ends_sessions : Bool, validate : Bool = true, & : AccountRecord -> {Bool, Bool, String}) : Api::Changed
       revoked = 0
       previous = ""
       saved = nil
-      JOOBQ_DB.transaction do |tx|
+      # A change holds this transaction's connection and needs a second one for the save. One change at a time per
+      # process keeps a small database pool from being used up by changes waiting on each other.
+      GATE.synchronize { JOOBQ_DB.transaction do |tx|
         connection = tx.connection
         connection.exec("SELECT pg_advisory_xact_lock($1)", LOCK)
         account = AccountRecord.find(id) || raise Api::Directory::NotFound.new("No such account")
@@ -48,11 +52,11 @@ module JoobQUI
           raise Api::Directory::LastAdmin.new
         end
 
-        saved = AccountService.new.update(id, params, revoke_sessions: false)
+        saved = AccountService.new.update(id, params, revoke_sessions: false, within_guard: true, validate: validate)
         if lowers
           revoked = connection.exec("UPDATE tokens SET revoked_at = $2 WHERE created_by_account_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)", id, Time.utc).rows_affected.to_i
         end
-      end
+      end }
       AccountStanding.forget(id)
       Api::Changed.new(member(saved.not_nil!), revoked, !ends_sessions || end_sessions(id), previous)
     rescue ex : AccountService::Error

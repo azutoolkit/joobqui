@@ -28,7 +28,7 @@ module JoobQUI::Api
                    mailer : Notifications::Dispatcher::Mailer = Notifications::Dispatcher.no_mailer,
                    egress : Notifications::Egress = Notifications::Egress.new,
                    @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
-                   @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil)
+                   @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil, verify_email : Bool = false)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -49,7 +49,8 @@ module JoobQUI::Api
       router = Router.new
       Resources::Capabilities.new(FEATURES, versions, sign_up).routes(router)
       Resources::Session.new(credentials).routes(router)
-      Resources::Accounts.new(credentials, sign_up, Invites.new(redis)).routes(router)
+      Resources::Accounts.new(credentials, sign_up, Invites.new(redis), verify_email: verify_email).routes(router)
+      Resources::Recovery.new(credentials).routes(router)
       queues = Resources::Queues.new(@store, catalog, dead, workers, @sampler)
       queues.routes(router)
       Resources::DeadLetters.new(dead, catalog).routes(router)

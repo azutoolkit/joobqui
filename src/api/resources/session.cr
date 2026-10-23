@@ -1,7 +1,7 @@
 module JoobQUI::Api::Resources
   # Who am I, sign in, sign out.
   class Session
-    def initialize(@credentials : Credentials, @throttle : LoginThrottle = LoginThrottle.new)
+    def initialize(@credentials : Credentials, @throttle : LoginThrottle = LoginThrottle.shared("sign-in", 5, 5.minutes))
     end
 
     # Every role may ask who it is, sign in and sign out.

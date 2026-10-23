@@ -9,6 +9,9 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | `GET /capabilities` | `api_version`, `versions`, `features{…}`, `sign_up` (`"open"`, `"invite"` or `"closed"`: who may create an account), `limits` |
 | `GET/POST/DELETE /session` | current session `{user, expires_at, role}` / login `{user,password}` (answers the same shape; the console then calls `GET /session` so the role it shows is the one the server enforces) / logout. `role` is `"viewer"` (read only), `"operator"` (also changes queues, dead letters and workflows) or `"admin"` (also manages users, a later feature) |
 | `POST /accounts` `{email,username,password,invite?}` | create an account (`201 {user}`, the email it signs in as; `422` when refused, with the reasons in `message`); it signs in afterwards through `POST /session`. Governed by `JOOBQUI_SIGNUP`: `closed` (the default) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code (`403 invite_required` without a valid one; a code is kept when the sign-up it was used for is refused); `open` lets anyone in |
+| `POST /password/forgot` `{email}` · `POST /password/reset` `{token,password}` | public. Forgot always answers `202 {message}` (the same for every address); reset answers `204`, or `422` when the link is stale or the password too weak |
+| `POST /email/resend` `{email}` | public; mails a new confirmation link to an account that still waits for one. Always `202 {message}`, the same for every address |
+| `POST /email/verify` `{token}` | public; activates an account made while `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on (`204`, or `422` for a stale link) |
 | `GET /workflows` `?status&name&search&cursor&limit` | list; `name` is exact, `search` is a case-insensitive substring of id or name |
 | `POST /workflows` `{name,input?,id?}` | start |
 | `GET /workflows/:id` · `GET /workflows/:id/history?after_seq` | detail (with steps) · events |
@@ -137,3 +140,16 @@ when no job ran in the last minute. Workers that predate the histogram contribut
 `GET /tokens`, `POST /tokens {name, role, expires_in_days?}` (answers `201 {token, secret}`: `secret` appears only in this answer), `DELETE /tokens/:id` revokes (`200` with the token, `status: "revoked"`). A token is `active`, `expired` or `revoked`.
 Every state-changing call, sign-in (including failures), sign-out and sign-up is recorded; bodies and secrets never are.
 
+**Password reset and email confirmation.** `POST /password/forgot` and `POST /email/resend` answer `202` with the same words and
+headers for every address, and send the mail (or not) after answering, so neither the reply nor its timing says whether an account
+exists. Each client gets ten requests in ten minutes across `/password/forgot`, `/password/reset`, `/email/verify` and
+`/email/resend` (`429` with `Retry-After`, the same for everyone), and each address three reset mails and three confirmation mails an
+hour; beyond that the answer is still `202` and nothing is sent. The trade-off: anyone who knows an address can use up its quota, so the
+owner's own request within that hour may send nothing (a link already mailed stays good for 30 minutes; every request is in the audit
+log). Reset and confirmation tokens are 256 random bits, kept in Redis only as a hash, single-use (claimed atomically) and bound to the
+account (a reset token dies when the password changes); a reset link expires after 30 minutes, a confirmation link after 24 hours. Links carry the
+token in the URL fragment (`/ui/reset#token=…`). `POST /password/reset` checks the password rules before it uses the token up. If the
+password was changed but Redis could not end the account's sessions (after one retry) the answer is `503 sessions_not_ended`: ask for a
+new reset. Redis 5 or newer is needed (the sign-in/sign-up/recovery throttles are one Lua script that reads the clock with `TIME` and
+writes). With `JOOBQUI_REQUIRE_EMAIL_VERIFICATION=true`, open sign-up (not an invite) creates an inactive account; a fresh sign-up with the
+email of an account that never confirmed and whose link has expired replaces it (never a confirmed or switched-off account).

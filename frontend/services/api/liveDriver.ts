@@ -1,7 +1,7 @@
 import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelTestResult, NotificationChannel } from '~/types/alert'
 import type { ApiToken, AuditEvent, CreatedToken, Member } from '~/types/admin'
 import { auditExportUrl, auditQuery } from '~/utils/audit'
-import type { Capabilities, Page, SessionInfo } from '~/types/api'
+import type { AccountCreated, Capabilities, Page, SessionInfo } from '~/types/api'
 import type { JobInfo, JobOutcome, JobPage } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
@@ -31,7 +31,13 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       logout: () => http<void>('DELETE', v1('/session')),
     },
     accounts: {
-      create: (email, username, password, invite) => post('/accounts', { email, username, password, ...(invite ? { invite } : {}) }),
+      create: (email, username, password, invite) => post<AccountCreated>('/accounts', { email, username, password, ...(invite ? { invite } : {}) }),
+    },
+    recovery: {
+      requestReset: (email) => post('/password/forgot', { email }),
+      resetPassword: (token, password) => post('/password/reset', { token, password }),
+      verifyEmail: (token) => post('/email/verify', { token }),
+      resendVerification: (email) => post('/email/resend', { email }),
     },
     workflows: {
       list: (q = {}) => http<Page<WorkflowSummary>>('GET', v1('/workflows'), { query: { ...q } }),

@@ -46,7 +46,10 @@ async function submit() {
       <CardContent>
         <form class="grid gap-4" @submit.prevent="submit">
           <div class="grid gap-1.5"><Label for="user">Username</Label><Input id="user" v-model="user" autocomplete="username" required autofocus /></div>
-          <div class="grid gap-1.5"><Label for="password">Password</Label><Input id="password" v-model="password" type="password" autocomplete="current-password" required /></div>
+          <div class="grid gap-1.5">
+            <div class="flex items-baseline justify-between"><Label for="password">Password</Label><NuxtLink to="/forgot" class="text-xs text-muted-foreground hover:text-foreground hover:underline">Forgot password?</NuxtLink></div>
+            <Input id="password" v-model="password" type="password" autocomplete="current-password" required />
+          </div>
           <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
           <Button type="submit" :disabled="busy">Sign in</Button>
           <p v-if="canSignUp" class="text-center text-sm text-muted-foreground">New here? <NuxtLink to="/signup" class="text-foreground hover:underline">Create an account</NuxtLink></p>

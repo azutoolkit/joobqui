@@ -6,7 +6,7 @@ module JoobQUI::Api::Resources
   # every visitor shares one client.
   class Accounts
     def initialize(@credentials : Credentials, @policy : SignUp, @invites : Invites? = nil,
-                   @throttle : LoginThrottle = LoginThrottle.new(limit: 10, window: 10.minutes))
+                   @throttle : LoginThrottle = LoginThrottle.shared("sign-up", 10, 10.minutes), @verify_email : Bool = false)
     end
 
     def routes(router : Router) : Nil
@@ -25,13 +25,19 @@ module JoobQUI::Api::Resources
       username = req.string("username")
       password = req.string("password")
       invite = claim_invite(req)
+      # An invite already vouches for the person it went to; anyone else must confirm their address first.
+      confirm = @verify_email && invite.nil?
       begin
-        @credentials.sign_up(email, username, password, invite.try(&.[1].role) || Role::Viewer)
+        if confirm
+          @credentials.sign_up_unverified(email, username, password, Role::Viewer)
+        else
+          @credentials.sign_up(email, username, password, invite.try(&.[1].role) || Role::Viewer)
+        end
       rescue ex : Invalid
         give_back(invite) # refused, so the invite is still good
         raise ex
       end
-      Response.created(Views::Account.new(email.strip.downcase))
+      Response.created(Views::Account.new(email.strip.downcase, confirm))
     end
 
     # The invite code this sign-up used up, with what it carried; nil where none is needed.

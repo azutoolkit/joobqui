@@ -1,6 +1,6 @@
 import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelInput, ChannelTestResult, NewAlertRule, NotificationChannel } from '~/types/alert'
 import type { ApiToken, AuditEvent, AuditFilter, CreatedToken, ExportFormat, Member, NewToken } from '~/types/admin'
-import type { Capabilities, Page, Role, SessionInfo } from '~/types/api'
+import type { AccountCreated, Capabilities, Page, Role, SessionInfo } from '~/types/api'
 import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
 import type { JobInfo, JobListQuery, JobOutcome, JobPage, JobTarget } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
@@ -134,7 +134,18 @@ export interface JoobqApi {
   }
   accounts: {
     /** Creates an account; it signs in afterwards like any other. `invite` is needed where sign-up is by invitation. */
-    create(email: string, username: string, password: string, invite?: string): Promise<void>
+    create(email: string, username: string, password: string, invite?: string): Promise<AccountCreated>
+  }
+  /** For people who cannot sign in: all three are public. The links in the emails carry the token in the URL fragment (`#token=`). */
+  recovery: {
+    /** Always succeeds the same way, whether or not an account has this email (an email follows only when one does). */
+    requestReset(email: string): Promise<void>
+    /** Sets a new password with the token from the link; it works once. Rejects (422) when the link is stale or the password is too weak. */
+    resetPassword(token: string, password: string): Promise<void>
+    /** Activates an account made while email verification is required. */
+    verifyEmail(token: string): Promise<void>
+    /** Mails a new confirmation link to an account that still waits for one; answers the same whether or not one does. */
+    resendVerification(email: string): Promise<void>
   }
   workflows: WorkflowsApi
   queues: QueuesApi
