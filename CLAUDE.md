@@ -106,7 +106,6 @@ src/
 │   ├── database.cr     # CQL schema definition (JOOBQ_DB): the accounts table only, and the DATABASE_URL pool limits
 │   ├── sessions.cr     # Session configuration (JOOBQUI_SESSION_TTL_MINUTES)
 │   └── joobq.cr        # JoobQ integration (loads config/joobq.production.yml, registers job types, --worker mode)
-├── crypto/fields.cr    # Field-level encryption for job arguments (JOOBQUI_PAYLOAD_KEY)
 ├── redis/              # RedisConfig (REDIS_URL, user, TLS) and the JoobQ store that uses it
 ├── endpoints/          # Azu endpoints: only the redirects GET / -> /ui/ and GET /accounts/new -> /ui/signup
 ├── handlers/           # stack.cr (the pipeline), session_handlers.cr, security_headers_handler.cr, joobq_guard.cr
@@ -312,7 +311,8 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | false | An admin env token may create tokens and change or erase users |
 | `JOOBQUI_STREAM_PING_SECONDS` | 25 | Live stream session re-check (1-3600) |
 | `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` | Seals channel secrets and second-factor secrets; changing it makes them unreadable |
-| `JOOBQUI_PAYLOAD_KEY` | none | `id:key` entries for `Crypto::Fields::Sealed` job fields |
+| `JOOBQUI_PAYLOAD_KEYS` | none | `id:key` entries (first seals, all open) for JoobQ's `encrypted_property` job arguments, applied by `PayloadKeys` (`src/config/payload_keys.cr`). A malformed value stops any process; a worker with a queue of an encrypted job class and no key stops with a clear error, the web process warns |
+| `JOOBQUI_PAYLOAD_KEY` | none | Same format, read when `JOOBQUI_PAYLOAD_KEYS` is unset (earlier name). With neither, JoobQ reads `JOOBQ_PAYLOAD_KEYS` / `JOOBQ_PAYLOAD_KEY` |
 | `JOOBQUI_MFA_REQUIRED_ROLES`, `JOOBQUI_MFA_SSO_EXEMPT` | none, false | Roles that must enrol a second factor; single sign-on sessions exempt |
 | `JOOBQUI_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET` | none | Single sign-on; the issuer turns it on and needs the other two and `JOOBQUI_PUBLIC_URL` |
 | `JOOBQUI_OIDC_NAME`, `_SCOPES`, `_GROUPS_CLAIM`, `_ROLE_MAP`, `_ALLOWED_DOMAINS` | "Single sign-on", "openid email profile", "groups", none, none | Button label, scopes, groups claim, `group=role,*=role`, allowed email domains |

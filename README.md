@@ -346,7 +346,7 @@ Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui
 
 ### Payload encryption (what it is and is not)
 
-A job class can declare chosen `String` properties sealed (`JoobQUI::Crypto::Fields::Sealed`, example `jobs/sealed_email_job.cr`): they are stored in Redis as AES-256-GCM text under the keys of `JOOBQUI_PAYLOAD_KEY` (`id:key,id2:key2`; the first seals, all open) and read back in plain text by the worker. This protects those fields **at rest** in Redis, backups, dead letters and the console, which shows `[encrypted]`. It is **not** encryption of jobs in general, it does not protect a job while it runs or what your code logs, and it does not hide how long a value is. Renaming the class or the field makes existing values unreadable. To rotate, add the new key first and drop the old one when no job sealed with it can still exist.
+A job class can declare chosen properties encrypted with JoobQ's `encrypted_property` (example `jobs/sealed_email_job.cr`, with its queue `sealed_email` commented out in `config/joobq.production.yml`): they are stored in Redis as AES-256-GCM text under the keys of `JOOBQUI_PAYLOAD_KEYS` (`id:key,id2:key2`; the first seals, all open; `JOOBQUI_PAYLOAD_KEY` is still read) and read back in plain text by the worker. A worker refuses to start a queue of such a class without a key. This protects those fields **at rest** in Redis, backups, dead letters and the console, which shows `[encrypted]`. It is **not** encryption of jobs in general, it does not protect a job while it runs or what your code logs, and it does not hide how long a value is. Renaming the class or the field makes existing values unreadable. To rotate, add the new key first and drop the old one when no job sealed with it can still exist.
 
 ---
 
@@ -518,7 +518,8 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | `false` | `true`: an admin token from `JOOBQUI_API_TOKENS` may create tokens and change or erase users |
 | `JOOBQUI_STREAM_PING_SECONDS` | `25` | How often (1 to 3600) the live stream checks that a connection's session is still valid |
 | `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` (a warning is logged) | Seals notification-channel URLs and keys and two-factor secrets; production needs it to turn 2FA on. Changing it makes them unreadable |
-| `JOOBQUI_PAYLOAD_KEY` | none | `id:key` entries (64 hex or base64 of 32 bytes) for sealed job fields |
+| `JOOBQUI_PAYLOAD_KEYS` | none | `id:key` entries (64 hex or base64 of 32 bytes; first seals, all open) for `encrypted_property` job fields |
+| `JOOBQUI_PAYLOAD_KEY` | none | Same format; read when `JOOBQUI_PAYLOAD_KEYS` is unset |
 | `JOOBQUI_MFA_REQUIRED_ROLES` | none | Roles that must have two-factor authentication, e.g. `admin,operator`; a word that is not a role stops the start |
 | `JOOBQUI_MFA_SSO_EXEMPT` | `false` | `true`: single sign-on sessions need no local second factor |
 | `JOOBQUI_OIDC_ISSUER` | none (single sign-on off) | The provider's issuer URL (https) |

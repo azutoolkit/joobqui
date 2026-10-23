@@ -13,21 +13,41 @@ module JoobQUI::Schedules
 
     @@builders = {} of String => Builder
     @@keys = {} of String => Array(String)
+    @@encrypted = Set(String).new
 
     # The keys come from the class's declared properties (its JSON schema), not from a sample's JSON, which leaves out
     # the ones that are nil.
+    #
+    # A class with an `encrypted_property` is noted as such (`encrypted?`): its queue needs payload keys to start.
     macro register(job_class)
       ::JoobQUI::Schedules::JobTypes.add({{ job_class.stringify }}, ->(json : String) { {{ job_class }}.from_json(json).as(::JoobQ::Job) },
-        ::JoobQUI::Schedules::JobTypes.schema_keys({{ job_class }}.json_schema))
+        ::JoobQUI::Schedules::JobTypes.schema_keys({{ job_class }}.json_schema), ::JoobQUI::Schedules::JobTypes.encrypted_fields?({{ job_class }}))
+    end
+
+    # Whether the class declares an `encrypted_property` (decided at compile time).
+    def self.encrypted_fields?(job : T.class) : Bool forall T
+      {% for iv in T.instance_vars %}
+        {% ann = iv.annotation(JSON::Field) %}
+        {% if ann && ann[:converter] && ann[:converter].stringify.includes?("Encryption::Field") %}
+          return true
+        {% end %}
+      {% end %}
+      false
     end
 
     def self.schema_keys(schema) : Array(String)
       JSON.parse(schema.to_json)["properties"]?.try(&.as_h.keys) || [] of String
     end
 
-    def self.add(name : String, builder : Builder, keys : Array(String)) : Nil
+    def self.add(name : String, builder : Builder, keys : Array(String), encrypted : Bool = false) : Nil
       @@builders[name] = builder
       @@keys[name] = keys
+      encrypted ? @@encrypted.add(name) : @@encrypted.delete(name)
+    end
+
+    # Whether the class has `encrypted_property` arguments.
+    def self.encrypted?(name : String) : Bool
+      @@encrypted.includes?(name)
     end
 
     # The argument names a job class accepts.

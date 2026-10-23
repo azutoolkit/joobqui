@@ -11,9 +11,17 @@ module JoobQUI::Api
     FIELD_BYTES = 512
 
     MASK = "[redacted]"
-    # What a value sealed with `JoobQUI::Crypto::Fields` is shown as (the ciphertext is not shown, and neither is it
-    # called "redacted": it is stored safely and the job can read it).
+    # What a value sealed by the library (`encrypted_property`, see `JoobQ::Encryption`) is shown as. The ciphertext is
+    # never shown, and neither is it called "redacted": it is stored safely and the job can read it. Nothing here holds
+    # a key, so a sealed value cannot be shown in plain text.
     SEALED = "[encrypted]"
+    # `jqe1:<key id>:<base64url>` wherever it appears in text (an error message that quotes a job, say).
+    SEALED_ANYWHERE = /jqe1:[a-z0-9_-]{1,16}:[A-Za-z0-9_-]{16,}/
+    # What a worker records when it cannot open a job: the library's fixed wording, naming the class, the property and the
+    # reason and holding no value. Shown as it is, because the masking of `field: value` below would take
+    # `card_token: the sealed value is damaged` for a secret. Only exactly these shapes are exempt, so a job argument that
+    # merely starts like this is still masked.
+    UNDECRYPTABLE = /\AJob payload could not be decrypted: [\w.]{1,200}(?:: the sealed value is damaged| was sealed with key "[a-z0-9_?-]{0,16}", which is not configured| could not be opened: [a-z ,]{1,100}| is not a sealed value)\z/
     # A key containing any of these (any case; dashes and spaces count as underscores) has its value masked.
     # One list for every place that hides arguments by name (job payloads, schedule arguments, events).
     SECRET_KEYS = %w[password passwd pwd secret token api_key apikey authorization auth bearer cookie credential private_key dsn]
@@ -38,12 +46,16 @@ module JoobQUI::Api
 
     # An error message or similar free text, with the values of secret-looking `key=value` pairs masked.
     def self.redact_text(text : String) : String
-      masked = text.gsub(Crypto::Fields::ANYWHERE, SEALED).gsub(TEXT_PATTERN) do |_, match|
+      return text if UNDECRYPTABLE.matches?(text)
+
+      # Secrets first: a sealed value after a secret-looking name is masked with it, whole. Replaced earlier, the
+      # marker's closing bracket would be left behind (`token=[redacted]]`).
+      masked = text.gsub(TEXT_PATTERN) do |_, match|
         value = match[2]
         quote = value[0]? == '"' ? "\"" : (value[0]? == '\'' ? "'" : "")
         "#{match[1]}#{quote}#{MASK}#{quote}"
       end
-      masked.gsub(DSN_PATTERN) { |_, match| "#{match[1]}#{MASK}#{match[3]}" }
+      masked.gsub(DSN_PATTERN) { |_, match| "#{match[1]}#{MASK}#{match[3]}" }.gsub(SEALED_ANYWHERE, SEALED)
     end
 
     def self.redact_text(text : String?) : String?
@@ -51,7 +63,7 @@ module JoobQUI::Api
     end
 
     private def self.sealed?(value : JSON::Any) : Bool
-      value.as_s?.try { |text| Crypto::Fields.sealed?(text) } || false
+      value.as_s?.try { |text| JoobQ::Encryption.sealed?(text) } || false
     end
 
     private def self.walk(value : JSON::Any) : JSON::Any
