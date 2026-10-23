@@ -79,7 +79,14 @@ failed attempts the console asks `GET /session` and goes to sign-in on a `401`. 
 `{v:1,id,ts,type,data}`; `id` is the Redis stream id. Reconnect with `?since=<last id>` and the server replays
 everything after it first. If the history needed was trimmed, the stream was deleted or recreated, or the client fell behind its bounded queue, it sends
 `stream.gap` (`data.missed` counts dropped frames, `0` means "could not replay"): refetch what you show. `metrics.tick`
-(every 5 s) carries KPIs and is not stored. The client may send `ping` (answered `pong`) to keep proxies from closing an idle socket.
+(every 5 s) carries KPIs and is not stored.
+
+**Trimmed events.** A `history.appended` event whose JSON is over 8 KB is announced without its big payload
+values: any top-level value over 1 KB (typically a step's `input` or `output`, a signal `payload`) becomes
+`{"$truncated": <bytes>}`, long text is cut, the values of an `error` object are treated alike, and `data.truncated` lists what was left out. Types, ids, kinds and flags are untouched. The stored history
+is not trimmed: `GET /workflows/:id/history?after_seq=<seq-1>&limit=1` returns the whole event, which is what the
+console does as soon as it receives a trimmed one (it shows a "trimmed" badge until then, and keeps the placeholder
+if the fetch fails; reopening the workflow reads everything). The client may send `ping` (answered `pong`) to keep proxies from closing an idle socket.
 
 **Telemetry.** Throughput and queue depth come from counters sampled every 5 s in memory (so they restart with
 the process and a fresh server shows a short history). Latency percentiles are the run time of each job's

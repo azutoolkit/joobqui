@@ -183,6 +183,148 @@ describe('workflow store', () => {
     expect(fetch).toHaveBeenCalled()
   })
 
+  describe('events announced without their big payloads', () => {
+    const open = async () => {
+      install()
+      const store = useWorkflowStore()
+      await store.loadList()
+      const running = store.items.find((w) => w.status === 'running')!
+      await store.open(running.id)
+      return { store, running, next: store.maxSeq + 1 }
+    }
+    const trimmedEvent = (seq: number) => ({ seq, ts: NOW, type: 'step_completed', step_id: 'a', attempt: 1, data: { output: { $truncated: 90000 }, truncated: ['output'] } }) as const
+    const wholeEvent = (seq: number) => ({ ...trimmedEvent(seq), data: { output: { blob: 'x'.repeat(90000) } } })
+
+    const registry = async () => (await import('~/services/api/registry')).getApi().workflows
+    const announce = (store: ReturnType<typeof useWorkflowStore>, id: string, seq: number) =>
+      store.applyEvent(env('history.appended', { workflow_id: id, event: trimmedEvent(seq) as never }))
+    const marker = (store: ReturnType<typeof useWorkflowStore>, seq: number) => store.events.find((e) => e.seq === seq)?.data?.truncated
+
+    it('fetches the whole event and swaps it in', async () => {
+      const { store, running, next } = await open()
+      const history = vi.spyOn(await registry(), 'history').mockResolvedValue([wholeEvent(next)] as never)
+
+      announce(store, running.id, next)
+      expect(marker(store, next)).toEqual(['output']) // shown at once, trimmed
+      await vi.waitFor(() => expect(marker(store, next)).toBeUndefined())
+
+      expect(history).toHaveBeenCalledWith(running.id, next - 1, 1)
+      expect(JSON.stringify(store.events.find((e) => e.seq === next)?.data).length).toBeGreaterThan(90000)
+    })
+
+    it('tries again after a failure, and keeps the marker once it has given up', async () => {
+      const { store, running, next } = await open() // before the clock stops: the mock backend answers on timers
+      vi.useFakeTimers()
+      try {
+        const history = vi.spyOn(await registry(), 'history').mockRejectedValueOnce(new Error('offline')).mockResolvedValue([wholeEvent(next)] as never)
+        announce(store, running.id, next)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(marker(store, next)).toEqual(['output'])
+
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(history).toHaveBeenCalledTimes(2)
+        expect(marker(store, next)).toBeUndefined()
+
+        history.mockReset().mockRejectedValue(new Error('offline'))
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        announce(store, running.id, next + 1)
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect(history).toHaveBeenCalledTimes(3) // the first try and two retries
+        expect(marker(store, next + 1)).toEqual(['output'])
+        expect(warn).toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('leaves another workflow alone when the answer arrives after switching to it', async () => {
+      const { store, running, next } = await open()
+      let answer!: (events: unknown[]) => void
+      const api = await registry()
+      const original = api.history.bind(api)
+      vi.spyOn(api, 'history').mockImplementation(((id: string, after: number, limit: number) =>
+        limit === 1 && after === next - 1 ? new Promise((resolve) => (answer = resolve)) : original(id, after, limit)) as never)
+      announce(store, running.id, next)
+      // another workflow, which happens to hold a trimmed event at the same position
+      let other = ''
+      for (const w of store.items.filter((w) => w.id !== running.id)) {
+        if ((await original(w.id, next - 1, 1)).length === 1) (other = w.id)
+        if (other) break
+      }
+      expect(other).not.toBe('')
+      await store.open(other)
+      store.events = store.events.map((e) => (e.seq === next ? (trimmedEvent(next) as never) : e))
+      const before = JSON.stringify(store.events)
+
+      answer([wholeEvent(next)])
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(JSON.stringify(store.events)).toBe(before)
+    })
+
+    it('ignores an answer that is not the event asked for', async () => {
+      const { store, running, next } = await open()
+      const api = await registry()
+      vi.spyOn(api, 'history').mockImplementation(((_id: string, after: number) =>
+        after === next - 1 ? Promise.resolve([wholeEvent(next + 1)]) : new Promise(() => {})) as never) // the second never answers
+      announce(store, running.id, next)
+      announce(store, running.id, next + 1)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(marker(store, next)).toEqual(['output'])
+      expect(marker(store, next + 1)).toEqual(['output']) // a wrong answer must not stand in for it
+    })
+
+    it('does not overwrite an event that was loaded whole in the meantime', async () => {
+      const { store, running, next } = await open()
+      let answer!: (events: unknown[]) => void
+      vi.spyOn(await registry(), 'history').mockReturnValue(new Promise((resolve) => (answer = resolve)) as never)
+      announce(store, running.id, next)
+      store.events = store.events.map((e) => (e.seq === next ? ({ ...trimmedEvent(next), data: { output: 'from the reload' } } as never) : e))
+
+      answer([wholeEvent(next)])
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(store.events.find((e) => e.seq === next)?.data?.output).toBe('from the reload')
+    })
+
+    it('swaps two events whose answers arrive in the other order', async () => {
+      const { store, running, next } = await open()
+      const answers = new Map<number, (events: unknown[]) => void>()
+      vi.spyOn(await registry(), 'history').mockImplementation(((_id: string, after: number) => new Promise((resolve) => answers.set(after + 1, resolve))) as never)
+
+      announce(store, running.id, next)
+      announce(store, running.id, next + 1)
+      answers.get(next + 1)!([wholeEvent(next + 1)])
+      await vi.waitFor(() => expect(marker(store, next + 1)).toBeUndefined())
+      expect(marker(store, next)).toEqual(['output']) // the other one is still waiting
+      answers.get(next)!([wholeEvent(next)])
+      await vi.waitFor(() => expect(marker(store, next)).toBeUndefined())
+    })
+
+    it('adds the whole event when a reload raced the announcement and dropped it', async () => {
+      const { store, running, next } = await open()
+      let answer!: (events: unknown[]) => void
+      vi.spyOn(await registry(), 'history').mockReturnValue(new Promise((resolve) => (answer = resolve)) as never)
+      announce(store, running.id, next)
+      store.events = store.events.filter((e) => e.seq !== next) // a silent reload that read the history just before
+
+      answer([wholeEvent(next)])
+      await vi.waitFor(() => expect(store.events.some((e) => e.seq === next)).toBe(true))
+
+      expect(marker(store, next)).toBeUndefined()
+    })
+
+    it('does nothing extra for an ordinary event', async () => {
+      const { store, running, next } = await open()
+      const history = vi.spyOn((await import('~/services/api/registry')).getApi().workflows, 'history')
+
+      store.applyEvent(env('history.appended', { workflow_id: running.id, event: { seq: next, ts: NOW, type: 'signal_received', step_id: null, attempt: null, data: { name: 'x' } } }))
+
+      expect(history).not.toHaveBeenCalled()
+    })
+  })
+
   it('patches the list from workflow.updated and flags unknown workflows', async () => {
     install()
     const store = useWorkflowStore()

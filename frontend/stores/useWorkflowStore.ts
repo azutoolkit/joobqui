@@ -5,6 +5,7 @@ import type { RealtimeEvent } from '~/types/events'
 import type { HistoryEvent, HistoryEventType, StartWorkflowRequest, StepView, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import { deriveStateAt } from '~/utils/derive-state'
 import { createLatest } from '~/utils/latest'
+import { isTrimmed } from '~/utils/trimmed'
 
 export interface WorkflowFilters {
   status: '' | WorkflowStatus
@@ -13,6 +14,8 @@ export interface WorkflowFilters {
 }
 
 const HISTORY_PAGE = 200
+/** Waits before each retry of the fetch that replaces a trimmed event with the whole one. */
+const WHOLE_RETRY_MS = [1000, 3000]
 const isOptimistic = (e: HistoryEvent) => e.data?.optimistic === true
 
 export const useWorkflowStore = defineStore('workflows', () => {
@@ -182,8 +185,40 @@ export const useWorkflowStore = defineStore('workflows', () => {
     if (incoming.seq === last + 1) {
       // Provisional events at later positions are superseded by the real stream.
       events.value = [...list.filter((e) => !isOptimistic(e)), incoming]
+      if (isTrimmed(incoming)) void fetchWhole(incoming)
     } else if (current.value) {
       void open(current.value.id, true) // a gap: refetch rather than guess
+    }
+  }
+
+  /** Swaps an event the server announced without its big payloads for the whole one, retrying a few times. */
+  async function fetchWhole(trimmed: HistoryEvent): Promise<void> {
+    const id = current.value?.id
+    if (!id) return
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const whole = (await getApi().workflows.history(id, trimmed.seq - 1, 1))[0]
+        if (current.value?.id !== id) return // another workflow is open now
+        if (whole?.seq === trimmed.seq) replaceWhole(whole)
+        return
+      } catch (e) {
+        if (current.value?.id !== id) return
+        const wait = WHOLE_RETRY_MS[attempt]
+        if (wait === undefined) {
+          console.warn(`Could not load the full payload of event ${trimmed.seq}`, e)
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, wait))
+        if (current.value?.id !== id) return
+      }
+    }
+  }
+
+  function replaceWhole(whole: HistoryEvent): void {
+    if (events.value.some((e) => e.seq === whole.seq)) {
+      events.value = events.value.map((e) => (e.seq === whole.seq && isTrimmed(e) ? whole : e))
+    } else if (whole.seq === maxSeq.value + 1) {
+      events.value = [...events.value, whole] // a reload that raced the announcement dropped it
     }
   }
 

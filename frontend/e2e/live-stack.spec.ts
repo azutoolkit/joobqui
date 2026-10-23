@@ -153,6 +153,32 @@ test.describe('real stack', () => {
     await expect(page.getByTestId('workflow-meta')).toBeVisible()
   })
 
+  test('a big payload is announced trimmed, the stored history keeps it, and the open page shows it whole', async ({ page, request }) => {
+    await signIn(page)
+    const id = await startFromConsole(page, 'order-fulfilment', { order: 'D-4' })
+    await expect(stepStatus(page, 'manager_approval')).toHaveAttribute('data-status', 'waiting', { timeout: 30_000 })
+
+    const note = `${'n'.repeat(100_000)}END-OF-NOTE`
+    const sent = await request.post(`${BASE}/api/v1/workflows/${id}/signal`, { headers, data: { name: 'approve', payload: { note } } })
+    expect(sent.ok()).toBe(true)
+    await expect(stepStatus(page, 'manager_approval')).toHaveAttribute('data-status', 'completed', { timeout: 45_000 })
+
+    // What the engine announced is small: no stream entry carries the 100 KB.
+    const recent = redis('xrevrange', 'joobq:events', '+', '-', 'count', '200')
+    expect(recent).toContain('$truncated')
+    expect(recent.length).toBeLessThan(60_000) // untrimmed it would hold the 100 KB payload twice (signal and step output)
+    // What it stored is whole.
+    const stored = (await api(request, `/workflows/${id}/history`)).items.find((e: any) => e.type === 'step_completed' && e.step_id === 'manager_approval')
+    expect(stored.data.output.note).toHaveLength(note.length)
+
+    // The page that was open when it happened ends up with the whole payload, not the placeholder.
+    await page.getByRole('tab', { name: /History/ }).click()
+    const row = page.getByRole('row').filter({ hasText: 'manager_approval' }).filter({ hasText: 'Step Completed' })
+    await row.getByRole('button', { name: /Show payload/ }).click()
+    await expect(page.getByRole('main')).toContainText('END-OF-NOTE')
+    await expect(row.getByText('trimmed')).toHaveCount(0)
+  })
+
   test('terminate stops a run that is waiting for a signal', async ({ page, request }) => {
     await signIn(page)
     const id = await startFromConsole(page, 'order-fulfilment', { order: 'C-3' })

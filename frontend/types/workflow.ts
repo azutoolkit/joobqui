@@ -98,6 +98,7 @@ export interface HistoryEvent {
   type: HistoryEventType
   step_id: string | null
   attempt: number | null
+  /** An event announced over the live stream may arrive trimmed: see `utils/trimmed.ts`. */
   data: Record<string, unknown> | null
 }
 
