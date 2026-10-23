@@ -81,7 +81,7 @@ module JoobQUI::Api::Resources
     end
 
     private def reset(req : Request) : Response
-      Api.refuse_env_token_admin(req.principal)
+      Api.require_admin_session(req.principal)
       id = req.params["id"].to_i64? || raise NotFound.new("No such account")
       note = req.audit("mfa.reset", "account #{id}", critical: true)
       removed, ended = @service.reset(id)

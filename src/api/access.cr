@@ -263,7 +263,7 @@ module JoobQUI::Api
     abstract def find(id : Int64) : Member?
     # Both end the account's sessions, and a demotion or deactivation revokes the tokens the account made. They raise
     # `LastAdmin` rather than leave no active admin, and `NotFound` for an account that is not there.
-    abstract def change_role(id : Int64, role : Role) : Changed
+    abstract def change_role(id : Int64, role : Role, locked : Bool = false) : Changed
     abstract def set_active(id : Int64, active : Bool) : Changed
   end
 
@@ -286,7 +286,10 @@ module JoobQUI::Api
       @members.find { |m| m.id == id }
     end
 
-    def change_role(id : Int64, role : Role) : Changed
+    getter locked = [] of Int64 # accounts whose role an admin set by hand
+
+    def change_role(id : Int64, role : Role, locked : Bool = false) : Changed
+      @locked << id if locked
       update(id) do |m|
         raise LastAdmin.new if m.role == "admin" && role != Role::Admin && m.active && last_admin?(m)
 

@@ -17,14 +17,23 @@ module JoobQUI
   class ConfiguredRedisStore < JoobQ::RedisStore
     getter config : RedisConfig
 
-    def initialize(@config : RedisConfig, pool_size : Int32 = ENV.fetch("REDIS_POOL_SIZE", "500").to_i,
-                   pool_timeout : Float64 = ENV.fetch("REDIS_POOL_TIMEOUT", "2.0").to_f64)
+    # The pool is the size the YAML file gave JoobQ (or REDIS_POOL_SIZE, which wins), not a default of 500 over it.
+    def initialize(@config : RedisConfig, pool_size : Int32 = ConfiguredRedisStore.pool_size_now,
+                   pool_timeout : Float64 = ConfiguredRedisStore.pool_timeout_now)
       super(host: config.host, port: config.port, password: nil, pool_size: pool_size, pool_timeout: pool_timeout)
       @redis = config.pool(pool_size, pool_timeout)
       @health = JoobQ::RedisHealth.new(@redis, pool_size, pool_timeout)
       @pipeline = JoobQ::RedisPipeline.new(@redis)
       @metrics = JoobQ::RedisMetrics.new(@redis)
       ::Log.for("joobqui.redis").info { "Redis store uses #{config.describe}" }
+    end
+
+    def self.pool_size_now : Int32
+      ENV["REDIS_POOL_SIZE"]?.try(&.to_i?) || JoobQ.config.store.as?(JoobQ::RedisStore).try(&.pool_size) || 500
+    end
+
+    def self.pool_timeout_now : Float64
+      ENV["REDIS_POOL_TIMEOUT"]?.try(&.to_f?) || JoobQ.config.store.as?(JoobQ::RedisStore).try(&.pool_timeout) || 2.0
     end
 
     # Makes this the store of the process: `RedisStore.instance` (which JoobQ Pro and this console use), and the one the

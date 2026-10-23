@@ -15,7 +15,8 @@ module JoobQUI::Api
     # called "redacted": it is stored safely and the job can read it).
     SEALED = "[encrypted]"
     # A key containing any of these (any case; dashes and spaces count as underscores) has its value masked.
-    SECRET_KEYS = %w[password passwd secret token api_key apikey authorization cookie credential private_key]
+    # One list for every place that hides arguments by name (job payloads, schedule arguments, events).
+    SECRET_KEYS = %w[password passwd pwd secret token api_key apikey authorization auth bearer cookie credential private_key dsn]
 
     # `key: value`, `key=value` and `"key":"value"` for a secret-looking key (up to 64 word characters either side of
     # it, so a long run of them cannot make the match quadratic). A value may start with an auth scheme, so

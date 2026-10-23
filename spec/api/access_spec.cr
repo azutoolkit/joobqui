@@ -44,7 +44,8 @@ describe "the audit log, tokens and users on the API" do
       reply.status.should eq(200)
 
       event = AccessSpec.audit.events.last
-      event.action.should eq("POST /dlq/purge")
+      event.action.should eq("dlq.purge") # named, with the scope and the count, never the jids
+      event.detail.to_s.should eq("1 jid, 0 removed")
       event.actor.should start_with("token:")
       event.role.should eq("operator")
       event.outcome.should eq("success")

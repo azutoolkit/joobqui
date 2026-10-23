@@ -101,7 +101,7 @@ module JoobQUI::Api::Resources
       rescue ex : KeyError
         raise NotFound.new(ex.message || "Unknown query")
       end
-      Response.ok({result: result})
+      Response.ok({result: JobPayload.redact(JSON.parse(result.to_json))})
     end
 
     private def end_run(req : Request, & : String, String? -> Bool) : Response

@@ -173,3 +173,20 @@ routes, so it always matches them (`x-required-role` on each operation says the 
 adding a dependency to the project, run a generator on demand:
 `npx openapi-typescript http://localhost:8080/api/v1/openapi.json -o types/api.generated.d.ts` (or `curl` the file first). Use the
 result with `fetch` or any client; the console's hand-written `contract.ts` stays the source of the UI's own types.
+
+**Account management needs a session.** Creating or revoking an API token, changing or erasing a user, resetting a user's second
+factor, and creating, changing or deleting a notification channel answer `403 session_required` to a stored API token, even an
+admin's: only a signed-in console session (which went through sign-in and, where required, the second factor) may do them. Reads
+are unchanged. An admin environment token is still allowed when `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true`, and where
+`JOOBQUI_MFA_REQUIRED_ROLES` names a role it may not mint a token with that role (`403 mfa_owner_required`).
+A password reset, a reset of a second factor (admin or command line) and the linking of an account to single sign-on all end the
+account's sessions and revoke the API tokens it made.
+
+**Single sign-on roles.** If the ID token has no groups claim the account's role is never changed (a new account then gets the `*`
+role, or is refused when there is none). A role changed by an admin with `PUT /users/:id` is locked (`accounts.role_locked`) and the
+provider's groups no longer change it. Linking an existing account by email (`JOOBQUI_OIDC_LINK_BY_EMAIL`) needs that account's own
+address to be confirmed, and replaces its password, removes its second factor and recovery codes, and revokes its tokens.
+
+**Redaction.** Events on `/stream` (including `?since=` replays), the result of `POST /workflows/:id/query` and job lookups pass
+through the same masking of secret-looking keys and of secrets in error texts. `/joobq/*` answers 404 except the public health
+check. `GET /jobs/:jid` is limited to 60 lookups a minute per client (`429`).

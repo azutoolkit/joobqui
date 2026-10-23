@@ -64,6 +64,7 @@ module JoobQUI::Api::Mfa
     def initialize(@store : Store, @box : Notifications::SecretBox, @redis : -> Redis::PooledClient,
                    @required : -> Array(Role) = -> { Service.required_from_env },
                    @end_sessions : Int64 -> Bool = ->(_id : Int64) { true },
+                   @changed : Int64 -> Nil = ->(_id : Int64) { nil },
                    @clock : -> Time = -> { Time.utc },
                    @challenge_throttle : LoginThrottle = LoginThrottle.shared("mfa-challenge", 5, 5.minutes),
                    @account_throttle : LoginThrottle = LoginThrottle.shared("mfa-account", 10, 15.minutes),
@@ -114,6 +115,7 @@ module JoobQUI::Api::Mfa
       raise Conflict.new("Two-factor authentication was changed meanwhile; try again.") unless @store.enable(account_id, sealed, step, codes.map { |text| Service.hash_code(account_id, text) })
 
       @account_throttle.succeeded(account_key(account_id))
+      @changed.call(account_id)
       codes
     end
 
@@ -141,6 +143,7 @@ module JoobQUI::Api::Mfa
     def disable(account_id : Int64, code : String) : Nil
       verify(account_id, code)
       @store.disable(account_id)
+      @changed.call(account_id)
     end
 
     # New recovery codes, replacing the old ones, after a right code.
@@ -152,10 +155,12 @@ module JoobQUI::Api::Mfa
       codes
     end
 
-    # An admin's reset: the factor goes, and so do the account's sessions, so a session opened by someone who should not
-    # have had the account does not outlive it. False when the sessions could not be ended.
+    # An admin's reset: the factor goes, and so do the account's sessions and the tokens it made, so a session or token
+    # opened by someone who should not have had the account does not outlive it (`end_sessions` is the common security
+    # reset). False when that could not be done in full.
     def reset(account_id : Int64) : {Bool, Bool}
       removed = @store.disable(account_id)
+      @changed.call(account_id)
       {removed, removed ? @end_sessions.call(account_id) : true}
     end
 

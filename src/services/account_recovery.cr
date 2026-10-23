@@ -21,7 +21,6 @@ module JoobQUI
     VERIFY       = "verify"
     RESET_TTL    = 30.minutes
     VERIFY_TTL   = 24.hours
-    RETRY_AFTER  = 300.milliseconds
     INVALID_LINK = "This link is not valid or has expired. Ask for a new one."
 
     Log = ::Log.for("joobqui.recovery")
@@ -116,16 +115,10 @@ module JoobQUI
       end
     end
 
-    # Ends every session the account had, retried once; `SessionsNotEnded` when Redis still does not answer.
+    # The common security reset: the account's tokens revoked and its sessions ended (retried once). `SessionsNotEnded`
+    # when either could not be done.
     private def end_sessions(id : Int64) : Nil
-      2.times do |attempt|
-        SessionRevocations.revoke_all(id)
-        return
-      rescue ex : Redis::Error
-        Log.error { "Could not end the sessions of account #{id} after a password reset (attempt #{attempt + 1} of 2): #{Api.clean(ex.message.to_s, 200)}" }
-        sleep RETRY_AFTER if attempt == 0
-      end
-      raise SessionsNotEnded.new
+      raise SessionsNotEnded.new unless SecurityReset.run(id).complete
     end
 
     # Hands the link to the mailer, or logs that no mail went out. Neither the link nor the token is logged.

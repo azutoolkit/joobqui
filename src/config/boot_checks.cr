@@ -10,11 +10,11 @@ module JoobQUI
       warnings << "JOOBQUI_CLIENT_IP_HEADER is not set. Behind a reverse proxy every visitor then counts as one client for rate limiting (sign-in, sign-up, password reset): one attacker can lock everyone out, or the limits protect nothing. Set it to the header your proxy sets (Fly-Client-IP, X-Real-IP...), or ignore this if clients connect directly."
     end
 
-    mail_ready = !env["SMTP_HOST"]?.try(&.strip.presence).nil? && !env["JOOBQUI_PUBLIC_URL"]?.try(&.strip.presence).nil?
+    mail_ready = EmailService.ready?(env["SMTP_HOST"]?, env["SMTP_USERNAME"]?) && !env["JOOBQUI_PUBLIC_URL"]?.try(&.strip.presence).nil?
     if verification && !mail_ready
-      refusals << "JOOBQUI_REQUIRE_EMAIL_VERIFICATION is on, but SMTP_HOST and JOOBQUI_PUBLIC_URL are not both set, so no confirmation email can be sent and nobody could ever sign up. Configure both, or turn verification off."
+      refusals << "JOOBQUI_REQUIRE_EMAIL_VERIFICATION is on, but SMTP_HOST, SMTP_USERNAME and JOOBQUI_PUBLIC_URL are not all set, so no confirmation email can be sent and nobody could ever sign up. Configure them, or turn verification off."
     elsif !mail_ready
-      warnings << "SMTP_HOST or JOOBQUI_PUBLIC_URL is not set: password reset emails cannot be sent (requests are accepted and logged as not sent)."
+      warnings << "SMTP_HOST, SMTP_USERNAME or JOOBQUI_PUBLIC_URL is not set: password reset emails cannot be sent (requests are accepted and logged as not sent)."
     end
 
     {refusals, warnings}

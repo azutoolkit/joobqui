@@ -45,9 +45,24 @@ module JoobQUI::Api::Stream
           json.field "id", id
           json.field "ts", fields["ts"]?.try(&.to_i64?) || 0_i64
           json.field "type", fields["type"]? || "unknown"
-          json.field "data" { json.raw(fields["data"]? || "null") }
+          json.field "data" { json.raw(data_of(fields["type"]?, fields["data"]?)) }
         end
       end
+    end
+
+    # Events that carry nothing a job or a workflow said (and that this process makes itself) pass as they are; the
+    # rest, which can hold job errors and workflow event payloads, go through the same redaction as the REST answers
+    # (secret-looking keys masked, secrets in error texts masked), also on a `?since=` replay. Data that does not parse as
+    # JSON is dropped: it cannot be checked.
+    PLAIN = %w[metrics.tick stream.gap stream.reset]
+
+    def self.data_of(type : String?, raw : String?) : String
+      return "null" unless raw
+      return raw if type && PLAIN.includes?(type)
+
+      JobPayload.redact(JSON.parse(raw)).to_json
+    rescue JSON::ParseException
+      "null"
     end
 
     def self.local(id : String, type : String, data : String) : String

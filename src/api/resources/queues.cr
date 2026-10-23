@@ -11,7 +11,7 @@ module JoobQUI::Api::Resources
       router.get("/queues", summary: "List the queues with their sizes and workers", returns: OpenApi.of(Views::Items(Views::Queue))) { |_| Response.ok(Views::Items(Views::Queue).new(list)) }
       router.post("/queues/:name/pause", summary: "Pause a queue: workers stop taking its jobs", status: 204) { |req| set_paused(req.params["name"], true) }
       router.post("/queues/:name/resume", summary: "Resume a paused queue", status: 204) { |req| set_paused(req.params["name"], false) }
-      router.post("/queues/:name/clear", summary: "Delete every waiting job of a queue", status: 204) { |req| clear(req.params["name"]) }
+      router.post("/queues/:name/clear", summary: "Delete every waiting job of a queue", status: 204) { |req| clear(req) }
       router.put("/queues/:name/concurrency", summary: "Ask the workers for a different concurrency on a queue", status: 204,
         body: OpenApi.object({"concurrency" => {type: "integer", minimum: 1, maximum: MAX_CONCURRENCY}}, required: ["concurrency"])) { |req| resize(req.params["name"], req) }
     end
@@ -45,9 +45,13 @@ module JoobQUI::Api::Resources
       Response.no_content
     end
 
-    private def clear(name : String) : Response
+    private def clear(req : Request) : Response
+      name = req.params["name"]
       known!(name)
+      note = req.audit("queue.clear", "queue #{Api.clean(name, 80)}")
+      waiting = @store.queue_size(name)
       @store.clear_queue(name)
+      note.detail = "#{waiting} waiting job#{"s" unless waiting == 1} deleted (as counted just before)"
       Response.no_content
     end
 

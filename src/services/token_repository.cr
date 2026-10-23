@@ -4,7 +4,7 @@ module JoobQUI
     # Using a token notes the time at most this often, so a busy script does not write on every request.
     TOUCH_EVERY = 1.minute
 
-    COLUMNS = "id, name, role, created_by, created_at, expires_at, last_used_at, revoked_at"
+    COLUMNS = "id, name, role, created_by, created_at, expires_at, last_used_at, revoked_at, created_by_account_id"
 
     def create(name : String, hash : String, role : Api::Role, created_by : String, created_by_id : Int64?, expires_at : Time?) : Api::ApiToken
       JOOBQ_DB.exec_query do |db|
@@ -39,14 +39,15 @@ module JoobQUI
 
     def find_active(hash : String) : Api::ActiveToken?
       JOOBQ_DB.exec_query do |db|
-        token = one(db, "WHERE token_hash = $1", hash) || return
+        found = db.query_one?("SELECT #{COLUMNS} FROM tokens WHERE token_hash = $1", hash) { |rs| {read(rs), rs.read(Int64?)} } || return
+        token, owner = found
         return unless token.status == "active"
 
         now = Time.utc
         stale = token.last_used_at.nil? || now.to_unix_ms - token.last_used_at.not_nil! >= TOUCH_EVERY.total_milliseconds
         # Conditional, so two instances seeing the same token at once write once.
         db.exec("UPDATE tokens SET last_used_at = $2 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <= $3)", token.id, now, now - TOUCH_EVERY) if stale
-        Api::ActiveToken.new(token, db.query_one("SELECT created_by_account_id FROM tokens WHERE id = $1", token.id) { |rs| rs.read(Int64?) })
+        Api::ActiveToken.new(token, owner)
       end
     end
 

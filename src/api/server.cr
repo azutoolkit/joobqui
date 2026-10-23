@@ -107,7 +107,7 @@ module JoobQUI::Api
 
     def start : self
       JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
-      @hub.start
+      ::JoobQUI::Boot.retry("reading the event stream") { @hub.start }
       spawn(name: "api-sampler") { sample_forever }
       # The alert manager calls its handlers when an alert fires or resolves, so notifications need no polling fiber.
       @alert_rules.sync

@@ -38,8 +38,9 @@ module JoobQUI
         rewritten = rewrite_audit(connection, tombstone, email.downcase, username.downcase)
         revoked = connection.exec("UPDATE tokens SET revoked_at = $2 WHERE created_by_account_id = $1 AND revoked_at IS NULL", id, Time.utc).rows_affected.to_i
         connection.exec("UPDATE tokens SET created_by = $2 WHERE created_by_account_id = $1 OR lower(created_by) = $3 OR lower(created_by) = $4", id, tombstone, email.downcase, username.downcase)
-        # Nothing that identifies the person at the provider, and no second factor, outlives the erasure.
-        connection.exec("UPDATE accounts SET email = $2, username = $2, active = false, password_hash = $3, updated_at = $4, " \
+        # Nothing that identifies the person at the provider, and no second factor, outlives the erasure; the address counts as
+        # confirmed so that an old confirmation link cannot switch an erased signup on again.
+        connection.exec("UPDATE accounts SET email = $2, username = $2, active = false, email_verified = TRUE, password_hash = $3, updated_at = $4, " \
                         "oidc_issuer = NULL, oidc_subject = NULL, mfa_secret = NULL, mfa_enabled = FALSE, mfa_last_step = NULL WHERE id = $1",
           id, tombstone, ::Crypto::Bcrypt::Password.create(Random::Secure.hex(32)).to_s, Time.utc)
         connection.exec("DELETE FROM mfa_recovery_codes WHERE account_id = $1", id)

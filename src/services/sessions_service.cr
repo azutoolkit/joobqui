@@ -1,5 +1,8 @@
 module JoobQUI
   class SessionsService
+    # A hash nobody has the password of, checked when there is no account to check against.
+    DUMMY_HASH = ::Crypto::Bcrypt::Password.create(Random::Secure.hex(16))
+
     # Authenticate user and create session
     # Returns true on success, false on failure
     def create(email : String, password : String) : Bool
@@ -27,6 +30,8 @@ module JoobQUI
       # Log failed lookup (potential enumeration attack)
       unless account
         Log.warn &.emit("Login failed - account not found", email: Api.clean(normalized_email, 254))
+        # Costs what a wrong password costs, so the time does not tell whether the address has an account.
+        DUMMY_HASH.verify(password) rescue nil
         return
       end
 

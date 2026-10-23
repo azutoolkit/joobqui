@@ -51,6 +51,9 @@ module JoobQUI::Api::Resources
         result = @credentials.sign_in_sso(signed.person, signed.after)
       rescue ex : Sso::Refusal
         return refuse(note, ex.reason, ex.email)
+      rescue ex : Forbidden
+        # The account was switched off between the check and the sign-in: the person's doing, not an outage.
+        return refuse(note, "inactive", signed.try(&.person.email))
       rescue ex
         # Redis, the database: not the person's doing, and nothing the audit row may repeat.
         Handler::Log.error(exception: ex) { "Single sign-on could not finish: #{ex.class}" }

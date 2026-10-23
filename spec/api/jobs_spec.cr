@@ -168,7 +168,7 @@ describe "job API" do
     shown["args"]["Password"].as_s.should eq("[redacted]")
     shown["args"]["nested"][0]["api-key"].as_s.should eq("[redacted]")
     shown["args"]["nested"][0]["ok"].as_i.should eq(1)
-    shown["args"]["auth"]["Authorization"].as_s.should eq("[redacted]")
+    shown["args"]["auth"].as_s.should eq("[redacted]") # a key that says auth is masked whole
     shown["cookie"].as_s.should eq("[redacted]")
     ApiSpec.get("/api/v1/queues/default/jobs").body.should_not contain("hunter2")
     ApiSpec.get("/api/v1/jobs/sec-1").body.should_not contain("Bearer abc")

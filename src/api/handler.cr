@@ -40,7 +40,7 @@ module JoobQUI::Api
       route = Matched.new
       serve(context, path[PREFIX.size..], request_id, route)
       # The live stream is one long connection, not a request: it would only skew the durations. The duration is taken
-      # before the audit write, which is not part of what the caller waited for in the action.
+      # before the audit write, so the metrics show the action's time, not the audit write's (the caller waits for both).
       @requests.observe(context.request.method, route.pattern, context.response.status_code, (Time.instant - started).total_seconds) unless route.stream?
       audit(context, path[PREFIX.size..], request_id, route)
     end

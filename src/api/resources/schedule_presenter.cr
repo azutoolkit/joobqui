@@ -52,7 +52,6 @@ module JoobQUI::Api::Resources
   class SchedulePresenter
     NEXT_RUNS = 5
     # Argument names that hold secrets; their values never leave the server.
-    SECRET   = /password|passwd|pwd|secret|token|api_?key|private_?key|auth|bearer|cookie|credential|dsn/i
     USERINFO = %r{([A-Za-z][A-Za-z0-9+.\-]*://)[^/@\s]+@}
     REDACTED = "[redacted]"
 
@@ -71,7 +70,7 @@ module JoobQUI::Api::Resources
 
     # The arguments with the values of secret-looking keys (at any depth) replaced.
     def self.redact(args : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
-      args.each_with_object({} of String => JSON::Any) { |(key, value), safe| safe[key] = key.matches?(SECRET) ? JSON::Any.new(REDACTED) : redact(value) }
+      args.each_with_object({} of String => JSON::Any) { |(key, value), safe| safe[key] = JobPayload.secret_key?(key) ? JSON::Any.new(REDACTED) : redact(value) }
     end
 
     def self.redact(value : JSON::Any) : JSON::Any

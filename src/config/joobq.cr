@@ -19,6 +19,9 @@ JoobQ.initialize_config_with(:file, "config/joobq.production.yml")
 # TLS, an ACL user, a database or a unix socket (REDIS_URL, REDIS_TLS, REDIS_USER ...): JoobQ's own store knows none of
 # them, so install one that does. Without them JoobQ keeps its store, and its YAML file. A bad value stops the start here.
 JoobQUI::ConfiguredRedisStore.install_from_env(JoobQUI::RedisConfig.current)
+# JoobQ built its delayed-job scheduler (retries, scheduled jobs) at the start with the store it had then; hand it the
+# installed one, or in a worker it would keep talking to Redis without TLS or the ACL user.
+JoobQ.config.delayed_job_scheduler = JoobQ::DelayedJobScheduler.new(JoobQ::RedisStore.instance)
 JoobQ.config.middlewares << JoobQPro::Middleware::Metrics.instance
 
 if ARGV.includes?("--worker")

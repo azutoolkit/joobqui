@@ -22,6 +22,7 @@ module JoobQUI::Api::Resources
     end
 
     private def create(req : Request) : Response
+      Api.require_admin_session(req.principal)
       raise Conflict.new("There are already #{MAX_CHANNELS} channels; delete some first.") if @store.all.size >= MAX_CHANNELS
 
       body = req.object
@@ -33,6 +34,7 @@ module JoobQUI::Api::Resources
     end
 
     private def update(req : Request) : Response
+      Api.require_admin_session(req.principal)
       destination = find(req)
       body = req.object
       # Which fields change, not their values: a URL or key must not reach the audit log.
@@ -42,6 +44,7 @@ module JoobQUI::Api::Resources
     end
 
     private def delete(req : Request) : Response
+      Api.require_admin_session(req.principal)
       destination = find(req)
       req.audit("channel.delete", Api.clean(destination.name, 80), critical: true)
       @store.delete(destination.id || 0_i64)

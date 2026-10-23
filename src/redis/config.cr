@@ -33,12 +33,15 @@ module JoobQUI
     getter tls : Bool
     getter tls_verify : Bool
     getter ca_file : String?
+    # REDIS_URL was given: JoobQ's own store reads only REDIS_HOST, REDIS_PORT and REDIS_PASS, so a URL has to be applied by
+    # installing a store for these settings, even when it asks for nothing but a host.
+    getter? url_given : Bool
 
     TRUE_WORDS  = %w[true 1 yes on]
     FALSE_WORDS = %w[false 0 no off]
 
     def initialize(@host = "localhost", @port = 6379, @user = nil, @password = nil, @database = nil, @unixsocket = nil,
-                   @tls = false, @tls_verify = true, @ca_file = nil)
+                   @tls = false, @tls_verify = true, @ca_file = nil, @url_given = false)
       raise Invalid.new("Redis host is empty") if @host.empty?
       raise Invalid.new("Redis port #{@port} is outside 1 to 65535") unless (1..65535).includes?(@port)
       raise Invalid.new("Redis database #{@database} cannot be negative") if (@database || 0) < 0
@@ -103,12 +106,13 @@ module JoobQUI
         tls = wanted
       end
       verify = text(env, "REDIS_TLS_VERIFY").try { |value| boolean("REDIS_TLS_VERIFY", value) }
-      new(host, port, user, password, database, unixsocket, tls, verify.nil? ? true : verify, text(env, "REDIS_CA_FILE"))
+      new(host, port, user, password, database, unixsocket, tls, verify.nil? ? true : verify, text(env, "REDIS_CA_FILE"), !url.nil?)
     end
 
-    # Whether anything beyond JoobQ's own host, port and password is asked for. If not, JoobQ's store is left alone.
+    # Whether anything beyond JoobQ's own REDIS_HOST, REDIS_PORT and REDIS_PASS is asked for (a URL, a user, a database, a
+    # socket, TLS). If not, JoobQ's store is left alone.
     def extended? : Bool
-      !!(@user || @database || @unixsocket || @tls)
+      !!(@url_given || @user || @database || @unixsocket || @tls)
     end
 
     # What a log line or a status page may say about this connection: no password, no URL.

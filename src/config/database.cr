@@ -1,10 +1,30 @@
 require "pg"
 require "cql"
 
+module JoobQUI
+  # crystal-db's pool defaults are unbounded (any number of connections) with one idle, which a burst turns into a
+  # connection storm and then into a pile of reconnects. `DATABASE_URL` is given these limits unless its query string
+  # already sets them; `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE` and `JOOBQUI_DB_CHECKOUT_TIMEOUT` (seconds) change the
+  # defaults. A value in the URL wins.
+  def self.database_url(env = ENV) : String
+    url = env["DATABASE_URL"]
+    uri = URI.parse(url)
+    params = uri.query_params
+    max = env["JOOBQUI_DB_POOL_SIZE"]?.try(&.to_i?).try { |n| n.clamp(2, 500) } || 20 # two: a migration holds one while building on another
+    idle = env["JOOBQUI_DB_IDLE_POOL_SIZE"]?.try(&.to_i?).try { |n| n.clamp(1, 500) } || Math.min(max, 10)
+    wait = env["JOOBQUI_DB_CHECKOUT_TIMEOUT"]?.try(&.to_f?).try { |n| n.clamp(0.1, 300.0) } || 5.0
+    {"max_pool_size" => max.to_s, "max_idle_pool_size" => idle.to_s, "initial_pool_size" => "1", "checkout_timeout" => wait.to_s}.each do |name, value|
+      params[name] = value unless params.has_key?(name)
+    end
+    uri.query = params.to_s
+    uri.to_s
+  end
+end
+
 JOOBQ_DB = CQL::Schema.define(
   :joobqui_db,
   adapter: CQL::Adapter::Postgres,
-  uri: ENV["DATABASE_URL"],
+  uri: JoobQUI.database_url,
 ) do
   table :accounts do
     primary :id, Int64
@@ -14,6 +34,8 @@ JOOBQ_DB = CQL::Schema.define(
     boolean :active, default: false
     boolean :email_verified, default: true
     varchar :role, size: 20, default: "viewer"
+    # An admin set the role by hand: single sign-on no longer changes it from the provider's groups.
+    boolean :role_locked, default: false
     # Who the single sign-on provider says this is (issuer and subject, unique together: see the migration).
     varchar :oidc_issuer, size: 500, null: true
     varchar :oidc_subject, size: 255, null: true
@@ -24,52 +46,9 @@ JOOBQ_DB = CQL::Schema.define(
     timestamps
   end
 
-  table :notification_channels do
-    primary :id, Int64
-    varchar :name, size: 80
-    varchar :kind, size: 20
-    boolean :enabled, default: true
-    varchar :min_severity, size: 20, default: "info"
-    varchar :email, size: 254, null: true
-    text :url_sealed, null: true
-    text :secret_sealed, null: true
-    timestamps
-  end
-
-  # Append-only: rows are added, and only retention removes them (see `Api::AuditLog`).
-  table :audit_events do
-    primary :id, Int64
-    timestamp :occurred_at, index: true
-    varchar :actor, size: 255, index: true
-    varchar :role, size: 20, default: ""
-    varchar :client, size: 64
-    varchar :action, size: 100, index: true
-    varchar :target, size: 500
-    varchar :detail, size: 255, null: true
-    varchar :outcome, size: 20
-    varchar :request_id, size: 64
-  end
-
-  # API tokens admins create; only the SHA-256 hash of a token is kept.
-  table :tokens do
-    primary :id, Int64
-    varchar :name, size: 100
-    varchar :token_hash, size: 64, unique: true
-    varchar :role, size: 20
-    varchar :created_by, size: 255
-    bigint :created_by_account_id, null: true
-    timestamp :created_at
-    timestamp :expires_at, null: true
-    timestamp :last_used_at, null: true
-    timestamp :revoked_at, null: true
-  end
-
-  # One row per recovery code: only its hash is kept, and `used_at` marks it spent.
-  table :mfa_recovery_codes do
-    primary :id, Int64
-    bigint :account_id, index: true
-    varchar :code_hash, size: 64
-    timestamp :used_at, null: true
-    timestamp :created_at
-  end
+  # The other tables (notification_channels, audit_events, tokens, mfa_recovery_codes) are made by the migrations in
+  # src/migrations only, so a new install and an upgraded one get the same definitions: the schema DSL has no
+  # TIMESTAMPTZ default now(), no foreign keys, and no names for its indexes, so a copy here drifted from (and duplicated
+  # the indexes of) the migrations. `accounts` stays here because the model needs it before the first migration; later
+  # columns are added by migrations too, and kept here for the model's sake.
 end

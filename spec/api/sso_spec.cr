@@ -331,6 +331,45 @@ describe "single sign-on" do
       current.call.accounts.people.first.role.should eq(Api::Role::Viewer)
     end
 
+    it "never changes a role when the token carries no groups claim, up or down" do
+      env = Env.new
+      current.call.accounts.add("ada@corp.example", Api::Role::Admin, subject: "sub-ada", issuer: current.call.idp.issuer)
+      current.call.accounts.add("second@corp.example", Api::Role::Admin)
+
+      current.call.sign_in(claims(groups: nil)).headers["Location"].should eq("/ui/")
+      current.call.accounts.people.first.role.should eq(Api::Role::Admin)
+      current.call.accounts.ended.should be_empty
+
+      env.not_nil!.stop
+      env = Env.new
+      current.call.accounts.add("ada@corp.example", Api::Role::Viewer, subject: "sub-ada", issuer: current.call.idp.issuer)
+      current.call.sign_in(claims(groups: nil)).headers["Location"].should eq("/ui/")
+      current.call.accounts.people.first.role.should eq(Api::Role::Viewer)
+    end
+
+    it "gives a new account the fallback role when there are no groups, and refuses it when there is no fallback" do
+      env = Env.new
+      current.call.sign_in(claims(groups: nil)).headers["Location"].should eq("/ui/")
+      current.call.accounts.people.first.role.should eq(Api::Role::Viewer)
+
+      env.not_nil!.stop
+      env = Env.new(role_map: "admins=admin")
+      refused_as(current.call.sign_in(claims(groups: nil)), "denied")
+      current.call.last_detail.should eq("refused: unmapped")
+      current.call.accounts.people.should be_empty
+    end
+
+    it "leaves alone a role an admin set by hand, whatever the groups say" do
+      env = Env.new
+      current.call.accounts.add("ada@corp.example", Api::Role::Operator, subject: "sub-ada", issuer: current.call.idp.issuer, role_locked: true)
+
+      current.call.sign_in(claims(groups: ["admins"])).headers["Location"].should eq("/ui/")
+
+      current.call.accounts.people.first.role.should eq(Api::Role::Operator)
+      current.call.accounts.ended.should be_empty
+      current.call.credentials.people.last.role.should eq(Api::Role::Operator)
+    end
+
     it "refuses a deactivated account (which is also what an erased one is: it has no subject left to be found by)" do
       env = Env.new
       current.call.accounts.add("ada@corp.example", active: false, subject: "sub-ada", issuer: current.call.idp.issuer)
@@ -414,6 +453,27 @@ describe "single sign-on" do
         current.call.credentials.people.last.id.should eq(local.id)
         current.call.sign_in_events.last.detail.to_s.should contain("linked")
         current.call.audit.events.map(&.action).should contain("account.sso_link")
+      end
+
+      it "takes everything the local account had (password, factor, tokens, sessions) when it links, and not when it does" do
+        env = Env.new(link_by_email: true)
+        local = current.call.accounts.add("ada@corp.example", Api::Role::Operator)
+
+        current.call.sign_in(claims(groups: ["ops"])).headers["Location"].should eq("/ui/")
+
+        current.call.accounts.reset.should eq([local.id])
+        current.call.credentials.not_before.last.should_not be_nil # the new session starts after the old ones ended
+      end
+
+      it "does not link an account whose own address was never confirmed" do
+        env = Env.new(link_by_email: true)
+        current.call.accounts.add("ada@corp.example", Api::Role::Operator, email_verified: false)
+
+        refused_as(current.call.sign_in(claims(groups: ["ops"])), "denied")
+
+        current.call.accounts.people.first.subject.should be_nil
+        current.call.accounts.reset.should be_empty
+        current.call.last_detail.should eq("refused: email_exists")
       end
 
       it "is never linked when it already belongs to another subject, whatever the switch says" do

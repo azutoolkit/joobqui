@@ -38,6 +38,16 @@ module JoobQUI::Api
     raise Forbidden.new("Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token.", "env_token_admin")
   end
 
+  # Account management (users, tokens, alert channels) needs a session that went through sign-in and, where required, the
+  # second factor: a stored token of an admin never did, so a stolen one must not be able to mint more tokens or take over
+  # accounts. An admin environment token that `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` allows is the one explicit exception.
+  def self.require_admin_session(principal : Principal) : Nil
+    refuse_env_token_admin(principal)
+    return if principal.cookie || principal.env
+
+    raise Forbidden.new("This needs a signed-in session in the console, not an API token.", "session_required")
+  end
+
   # One thing somebody did, or tried to do. Never holds a request body, a password or a token: only who, what, where
   # and how it ended. `at` is unix milliseconds, like the other timestamps on the wire.
   @[JSON::Serializable::Options(emit_nulls: true)]

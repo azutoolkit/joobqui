@@ -5,6 +5,7 @@ module JoobQUI::Api::Resources
     MAX_ROWS         =     10_000
     MAX_BYTES        = 10_000_000
     ERROR_CELL_CHARS =      2_000
+    CHUNK            =        200
 
     QUEUE_COLUMNS = %w[name size processing dead workers_total workers_running concurrency paused throughput
       throttle_limit throttle_period_ms]
@@ -37,8 +38,19 @@ module JoobQUI::Api::Resources
       raise NotFound.new("Queue #{queue.inspect} does not exist") if queue && !@catalog.includes?(queue)
 
       limit = req.int("limit", MAX_ROWS, MAX_ROWS)
-      entries = @dead.page(0, limit + 1, queue)
-      truncated = entries.size > limit
+      # Read in chunks and stop once what was read is more than a file can hold, instead of loading `MAX_ROWS` whole entries.
+      entries = [] of JoobQ::DeadLetterQueue::Entry
+      read = 0
+      cut = false
+      loop do
+        chunk = @dead.page(entries.size, Math.min(CHUNK, limit + 1 - entries.size), queue)
+        chunk.each { |entry| read += entry.job.to_json.bytesize + (entry.error || "").bytesize + 200 }
+        entries.concat(chunk)
+        break if chunk.size < CHUNK || entries.size > limit
+        # Enough was read to fill a file; whether more follows is not looked at, so the answer says it may.
+        (cut = true; break) if read > MAX_BYTES
+      end
+      truncated = entries.size > limit || cut
       entries = entries.first(limit)
 
       if format == "json"

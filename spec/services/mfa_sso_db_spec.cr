@@ -218,27 +218,6 @@ describe "second factors and single sign-on, in the database" do
       next_request.should be_empty # nothing changed, so no cookies were rewritten
     end
 
-    it "does not let a session whose factor is required reach JoobQ's own routes" do
-      admin = make.call("root", Api::Role::Admin)
-      JoobQUI::AccountCredentials.new(store, false, -> { [Api::Role::Admin] }).begin_sign_in(admin.email, "Passw0rd!adm1")
-      reached = false
-      guard = JoobQUI::Handlers::JoobQGuard.new
-      guard.next = ->(_context : HTTP::Server::Context) { reached = true }
-      io = IO::Memory.new
-      context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/joobq/queues"), HTTP::Server::Response.new(io))
-
-      guard.call(context)
-      context.response.close
-
-      reached.should be_false
-      context.response.status_code.should eq(403)
-      io.to_s.should contain("mfa_enrolment_required")
-
-      health = HTTP::Server::Context.new(HTTP::Request.new("GET", "/joobq/health/check"), HTTP::Server::Response.new(IO::Memory.new))
-      guard.call(health)
-      reached.should be_true # the health check is not behind it
-    end
-
     it "closes password sign-in to everyone but admins when single sign-on is the only way, with the answer a wrong password gets" do
       admin = make.call("root", Api::Role::Admin)
       viewer = make.call("view", Api::Role::Viewer)

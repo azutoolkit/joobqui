@@ -210,7 +210,8 @@ module JoobQUI::Api::Sso
   end
 
   # What a verified ID token says about the person.
-  record Identity, subject : String, email : String, name : String?, groups : Array(String)
+  # `groups` is nil when the token has no groups claim at all (an empty list is a claim that says "none").
+  record Identity, subject : String, email : String, name : String?, groups : Array(String)?
 
   # What the token must say for this sign-in.
   record Expected, issuer : String, audience : String, nonce : String, groups_claim : String, access_token : String?
@@ -269,7 +270,9 @@ module JoobQUI::Api::Sso
       value.as_i64? || value.as_f?.try { |number| number.finite? ? number.floor.to_i64 : nil }
     end
 
-    private def self.groups(value : JSON::Any?) : Array(String)
+    private def self.groups(value : JSON::Any?) : Array(String)?
+      return unless value
+
       list = value.try(&.as_a?).try(&.compact_map(&.as_s?)) || value.try(&.as_s?).try { |one| [one] } || [] of String
       list.first(MAX_GROUPS).select { |group| group.bytesize <= 256 }
     end

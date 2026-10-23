@@ -9,11 +9,16 @@ module JoobQUI
     class_getter from_email : String { ENV.fetch("SMTP_FROM", "noreply@joobq.dev") }
     class_getter from_name : String { ENV.fetch("SMTP_FROM_NAME", "JoobQ") }
 
+    # Whether mail can be sent: a real host (not the placeholder) and a user name (an anonymous relay is not supported).
+    # One definition for the sender and for the start-up check.
+    def self.ready?(host : String?, username : String?) : Bool
+      host = host.to_s.strip
+      username = username.to_s.strip
+      !host.empty? && host != "smtp.example.com" && !username.empty? && username != "..."
+    end
+
     def configured? : Bool
-      !EmailService.smtp_host.empty? &&
-        EmailService.smtp_host != "smtp.example.com" &&
-        !EmailService.smtp_username.empty? &&
-        EmailService.smtp_username != "..."
+      EmailService.ready?(EmailService.smtp_host, EmailService.smtp_username)
     end
 
     def send_welcome_email(email : String, username : String) : Hash(String, String | Bool)

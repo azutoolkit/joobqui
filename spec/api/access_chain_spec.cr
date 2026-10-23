@@ -8,19 +8,25 @@ describe "tokens that make tokens, and environment tokens" do
 
   after_each { ENV.delete("JOOBQUI_ALLOW_ENV_TOKEN_ADMIN") }
 
-  it "gives a token made by a token the same owner, so revoking the account's tokens revokes the chain" do
+  it "gives a token the owner of the session that made it, and a stored token cannot make tokens or manage accounts" do
     AccessSpec.account_id = 7_i64
     headers = AccessSpec.login(JoobQUI::Api::Role::Admin)
     first = AccessSpec.send("POST", "/api/v1/tokens", {name: "root-token", role: "admin"}, headers)
+    first.status.should eq(201)
+    AccessSpec.send("POST", "/api/v1/tokens", {name: "second", role: "operator"}, headers).status.should eq(201)
+    AccessSpec.tokens.creators.values.should eq([7_i64, 7_i64])
+
+    # An admin token never passed a second factor: it reads, but it does not mint tokens, change accounts or channels.
     ApiSpec.browser.user = nil
     bearer = {"Authorization" => "Bearer #{first["secret"].as_s}"}
-
-    second = AccessSpec.send("POST", "/api/v1/tokens", {name: "child-token", role: "operator"}, bearer)
-    second.status.should eq(201)
-    third = AccessSpec.send("POST", "/api/v1/tokens", {name: "grandchild", role: "viewer"}, {"Authorization" => "Bearer #{second["secret"].as_s}"})
-    third.status.should eq(403) # an operator cannot make tokens; the chain stops at admins
-
-    AccessSpec.tokens.creators.values.should eq([7_i64, 7_i64])
+    AccessSpec.get("/api/v1/tokens", bearer).status.should eq(200)
+    [{"POST", "/api/v1/tokens", {name: "child", role: "viewer"}}, {"DELETE", "/api/v1/tokens/1", nil}, {"PUT", "/api/v1/users/1", {role: "viewer"}},
+     {"POST", "/api/v1/notification-channels", {name: "x", kind: "email", email: "a@example.com"}}, {"PUT", "/api/v1/notification-channels/1", {enabled: false}},
+     {"DELETE", "/api/v1/notification-channels/1", nil}].each do |verb, path, body|
+      reply = AccessSpec.send(verb, path, body, bearer)
+      {verb, path, reply.status, reply["error"]["code"].as_s}.should eq({verb, path, 403, "session_required"})
+    end
+    AccessSpec.tokens.tokens.size.should eq(2)
   end
 
   it "refuses environment tokens that create tokens or change users, unless an admin one is allowed to" do

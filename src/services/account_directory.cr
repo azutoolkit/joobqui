@@ -23,8 +23,9 @@ module JoobQUI
       AccountRecord.find(id).try { |account| member(account) }
     end
 
-    def change_role(id : Int64, role : Api::Role) : Api::Changed
-      change(id, {:role => role.wire}, ends_sessions: true) do |account|
+    # `locked`: an admin set it by hand, so single sign-on no longer changes the role from the provider's groups.
+    def change_role(id : Int64, role : Api::Role, locked : Bool = false) : Api::Changed
+      change(id, {:role => role.wire}, ends_sessions: true, lock_role: locked) do |account|
         {account.access.admin? && account.active && !role.admin?, role.value < account.access.value, account.role}
       end
     end
@@ -36,7 +37,7 @@ module JoobQUI
 
     # The block (run under the lock) says whether the change takes the account out of the active admins, whether it lowers
     # what the account may do (so the tokens it made go too), and what the account was, for the audit text.
-    private def change(id : Int64, params : Hash(Symbol, String), ends_sessions : Bool, validate : Bool = true, & : AccountRecord -> {Bool, Bool, String}) : Api::Changed
+    private def change(id : Int64, params : Hash(Symbol, String), ends_sessions : Bool, validate : Bool = true, lock_role : Bool = false, & : AccountRecord -> {Bool, Bool, String}) : Api::Changed
       revoked = 0
       previous = ""
       saved = nil
@@ -53,11 +54,13 @@ module JoobQUI
         end
 
         saved = AccountService.new.update(id, params, revoke_sessions: false, within_guard: true, validate: validate)
+        connection.exec("UPDATE accounts SET role_locked = TRUE WHERE id = $1", id) if lock_role
         if lowers
           revoked = connection.exec("UPDATE tokens SET revoked_at = $2 WHERE created_by_account_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)", id, Time.utc).rows_affected.to_i
         end
       end }
       AccountStanding.forget(id)
+      MfaGate.forget(id)
       Api::Changed.new(member(saved.not_nil!), revoked, !ends_sessions || end_sessions(id), previous)
     rescue ex : AccountService::Error
       raise Api::Directory::Invalid.new(ex.message.to_s)

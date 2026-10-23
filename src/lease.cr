@@ -165,9 +165,13 @@ module JoobQUI
 
     # Starts (once) the leader for `role`. The lease key is `joobqui:lease:<role>`.
     def self.start(role : String, redis : Redis::PooledClient, ttl : Time::Span = DEFAULT) : Leader
-      LOCK.synchronize do
-        ROLES[role] ||= Leader.new(Lease.new(redis, role, ttl)).start
+      # Created under the lock, started outside it: starting asks Redis, and the lock must not be held across that.
+      leader, fresh = LOCK.synchronize do
+        known = ROLES[role]?
+        known ? {known, false} : {(ROLES[role] = Leader.new(Lease.new(redis, role, ttl))), true}
       end
+      leader.start if fresh
+      leader
     end
 
     def self.get?(role : String) : Leader?

@@ -63,28 +63,17 @@ describe "the request pipeline" do
     reached.should be_true
   end
 
-  it "keeps JoobQ's own REST changes for operators who send the console's header, and lets everyone read" do
-    # A path under /joobq/ that JoobQ itself does not serve, so a request that passes the guard reaches the last handler.
-    path = "/joobq/spec-only"
-    change = ->(role : String, headers : Hash(String, String)) do
+  it "serves nothing of JoobQ's own REST API but the health check" do
+    ["GET", "POST", "DELETE"].each do |verb|
       reached = false
-      through_stack(stack.not_nil!, path, signed_in_browser(role), "POST", headers) { |_| reached = true }
-      reached
+      context = through_stack(stack.not_nil!, "/joobq/jobs/dead", signed_in_browser("admin"), verb, {"X-Requested-With" => "joobqui"}) { |_| reached = true }
+
+      reached.should be_false
+      context.response.status_code.should eq(404)
     end
-    header = {"X-Requested-With" => "joobqui"}
 
-    change.call("operator", header).should be_true
-    change.call("operator", {} of String => String).should be_false # the header is needed
-    change.call("viewer", header).should be_false
-
-    read = false
-    through_stack(stack.not_nil!, path, signed_in_browser("viewer")) { |_| read = true }
-    read.should be_true
-  end
-
-  it "answers a viewer's change to JoobQ's REST API with 403 forbidden_role" do
-    context = through_stack(stack.not_nil!, "/joobq/spec-only", signed_in_browser("viewer"), "POST", {"X-Requested-With" => "joobqui"}) { |_| }
-
-    context.response.status_code.should eq(403)
+    # The health check is answered by JoobQ itself (it is public), so it is not a 404 from the guard.
+    health = through_stack(stack.not_nil!, "/joobq/health/check") { |_| }
+    health.response.status_code.should_not eq(404)
   end
 end

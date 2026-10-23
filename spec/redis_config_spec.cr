@@ -34,6 +34,13 @@ describe JoobQUI::RedisConfig do
     config.extended?.should be_true
   end
 
+  it "counts a URL with only a host as extended: JoobQ's own store reads no REDIS_URL, so one must be installed for it" do
+    config = parse({"REDIS_URL" => "redis://pw:secret@cache.internal:6400"})
+    {config.host, config.port, config.password}.should eq({"cache.internal", 6400, "secret"})
+    config.extended?.should be_true
+    parse({"REDIS_HOST" => "cache.internal"}).extended?.should be_false # JoobQ reads this one itself
+  end
+
   it "takes rediss:// as TLS, verified" do
     config = parse({"REDIS_URL" => "rediss://redis.example.com"})
     {config.tls, config.tls_verify, config.port, config.database}.should eq({true, true, 6379, nil})

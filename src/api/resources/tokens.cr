@@ -28,7 +28,7 @@ module JoobQUI::Api::Resources
 
     # `{name, role, expires_in_days?}`.
     private def create(req : Request) : Response
-      Api.refuse_env_token_admin(req.principal)
+      Api.require_admin_session(req.principal)
       name = req.string("name").strip
       raise Invalid.new("name must be 1 to #{MAX_NAME} letters, digits, spaces, dots, @ or hyphens") unless NAME.matches?(name)
       raise Invalid.new("name must not look like an environment token's (8 hex digits)") if name.matches?(/\A[0-9a-fA-F]{8}\z/)
@@ -39,6 +39,12 @@ module JoobQUI::Api::Resources
         count = value.raw.nil? ? nil : (value.as_i64? || raise Invalid.new("expires_in_days must be a whole number"))
         raise Invalid.new("expires_in_days must be from 1 to #{MAX_DAYS}") if count && !count.in?(1_i64..MAX_DAYS.to_i64)
         count.try { |n| Time.utc + n.days }
+      end
+
+      # A token has no second step of its own. One made by nobody (an environment admin token) is never checked against the
+      # owner's factor, so where a factor is required for a role no such token may have that role.
+      if req.principal.account_id.nil? && Mfa::Service.required_from_env.includes?(role)
+        raise Forbidden.new("Two-factor authentication is required for the #{role.wire} role, and a token made without an account cannot be held to it. Create it from a signed-in account.", "mfa_owner_required")
       end
 
       req.audit("token.create", name, "#{role.wire}#{expires ? ", expires #{expires.to_rfc3339}" : ", no expiry"}", critical: true)
@@ -53,6 +59,7 @@ module JoobQUI::Api::Resources
     end
 
     private def revoke(req : Request) : Response
+      Api.require_admin_session(req.principal)
       id = req.params["id"].to_i64? || raise NotFound.new("No such token")
       req.audit("token.revoke", "id #{id}", critical: true)
       token = @store.revoke(id) || raise NotFound.new("No such token")

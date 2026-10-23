@@ -206,6 +206,14 @@ module JoobQUI
     false
   end
 
+  # The second factor's service as the application runs it: an admin's reset goes through the common security reset
+  # (sessions ended and the account's tokens revoked), and what is remembered about the factor is dropped when it changes.
+  def self.mfa_service(store : Api::Mfa::Store, box : Api::Notifications::SecretBox) : Api::Mfa::Service
+    Api::Mfa::Service.new(store, box, -> { JoobQ::RedisStore.instance.redis },
+      end_sessions: ->(id : Int64) { SecurityReset.run(id).complete },
+      changed: ->(id : Int64) { MfaGate.forget(id) })
+  end
+
   # Single sign-on, when `JOOBQUI_OIDC_ISSUER` is set. A setting that cannot work stops the start with a message that names it.
   def self.sso_flow(config : Api::Sso::Config?, redis : Redis::PooledClient = JoobQ::RedisStore.instance.redis) : Api::Sso::Flow?
     unless config
@@ -224,8 +232,7 @@ module JoobQUI
     sso = Api::Sso::Config.from_env
     required = Api::Mfa::Service.required_from_env # a name that is no role stops the start
     store = PgMfaStore.new
-    mfa = Api::Mfa::Service.new(store, Api::Notifications::SecretBox.from_env, -> { JoobQ::RedisStore.instance.redis },
-      end_sessions: ->(id : Int64) { JoobQUI.end_sessions(id) })
+    mfa = mfa_service(store, Api::Notifications::SecretBox.from_env)
     log.info { "Two-factor authentication is required for: #{required.map(&.wire).join(", ")}" } unless required.empty?
     exempt = Api::Sso::Config.truthy?(ENV["JOOBQUI_MFA_SSO_EXEMPT"]?, false)
     security_warnings(required, sso, exempt)

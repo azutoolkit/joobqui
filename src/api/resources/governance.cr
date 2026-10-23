@@ -57,7 +57,7 @@ module JoobQUI::Api::Resources
     # `erased-<id>@invalid`; the row and the audit trail stay, with the old email and username in audit rows rewritten
     # to the same text. Cannot be undone. Refused for the last active admin and for your own account.
     private def erase(req : Request) : Response
-      Api.refuse_env_token_admin(req.principal)
+      Api.require_admin_session(req.principal)
       id = account_id(req)
       note = req.audit("user.erase", "account #{id}", critical: true)
       raise Conflict.new("You cannot erase your own account; ask another admin.") if req.principal.account_id == id

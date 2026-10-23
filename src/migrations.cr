@@ -19,12 +19,14 @@ module JoobQUI
       all << Migration.new(version, name, statements)
     end
 
-    # Runs the ones not yet recorded, in version order.
-    def self.run(db : DB::Connection) : Nil
-      db.exec("CREATE TABLE IF NOT EXISTS joobqui_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+    # Runs the ones not yet recorded, in version order. The lock is taken first, and `prepare` (creating the tables that are
+    # missing) and the record table come after it, so two instances starting together cannot race on either.
+    def self.run(db : DB::Connection, prepare : (-> Nil)? = nil) : Nil
       db.transaction do |tx|
         connection = tx.connection
         connection.exec("SELECT pg_advisory_xact_lock($1)", LOCK)
+        prepare.try(&.call)
+        connection.exec("CREATE TABLE IF NOT EXISTS joobqui_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         all.sort_by(&.version).each do |migration|
           next if connection.scalar("SELECT COUNT(*) FROM joobqui_migrations WHERE version = $1", migration.version).as(Int64) > 0
 
@@ -35,9 +37,9 @@ module JoobQUI
     end
   end
 
-  # Brings the database up to date: creates the tables that are missing, then applies the migrations not yet recorded.
+  # Brings the database up to date: under the migrations lock, creates the tables that are missing, then applies the migrations not
+  # yet recorded.
   def self.migrate! : Nil
-    JOOBQ_DB.build
-    JOOBQ_DB.exec_query { |connection| Migrations.run(connection) }
+    JOOBQ_DB.exec_query { |connection| Migrations.run(connection, -> { JOOBQ_DB.build }) }
   end
 end

@@ -78,13 +78,15 @@ module JoobQUI::Api::Sso
       identity = verified_identity(code, stored["verifier"].as_s, stored["nonce"].as_s)
       raise Refusal.new("domain", identity.email) unless @config.domain_allowed?(identity.email)
 
-      role = @config.role_map.role_for(identity.groups) || raise Refusal.new("unmapped", identity.email)
-      person, how = account_for(identity, role)
+      # No groups claim at all says nothing about the person, so it never changes a role; with one, it must map to a role.
+      groups = identity.groups
+      role = groups ? (@config.role_map.role_for(groups) || raise Refusal.new("unmapped", identity.email)) : nil
+      person, how, after = account_for(identity, role)
       raise Refusal.new("inactive", identity.email) unless person.active
 
       before = person.role
-      after = nil.as(Int64?)
-      if before != role
+      # A role an admin set by hand is not the provider's to change.
+      if role && before != role && !person.role_locked
         begin
           @accounts.change_role(person.id, role)
         rescue Directory::LastAdmin
@@ -94,7 +96,7 @@ module JoobQUI::Api::Sso
         # The change ended the account's sessions at an instant before this one; the session made next starts after this one.
         after = Time.utc.to_unix_ms
       end
-      SignedIn.new(person, how, before == role ? nil : before, after)
+      SignedIn.new(person, how, person.role == before ? nil : before, after)
     end
 
     private def take(state : String?) : JSON::Any?
@@ -166,9 +168,10 @@ module JoobQUI::Api::Sso
     # The account for this subject. A person seen for the first time may be matched to an account by their verified email,
     # only when `JOOBQUI_OIDC_LINK_BY_EMAIL` is on and the account has no subject yet, or get a new account when
     # `JOOBQUI_OIDC_AUTO_CREATE` is on.
-    private def account_for(identity : Identity, role : Role) : {Person, String}
+    # The third value is an instant (unix ms) taken after the account's sessions were ended, when linking ended them.
+    private def account_for(identity : Identity, role : Role?) : {Person, String, Int64?}
       if found = @accounts.by_subject(@config.issuer, identity.subject)
-        return {found, "subject"}
+        return {found, "subject", nil}
       end
 
       if existing = @accounts.by_email(identity.email)
@@ -177,19 +180,23 @@ module JoobQUI::Api::Sso
         # default), and never when the account already belongs to another subject.
         raise Refusal.new("email_exists", identity.email) unless @config.link_by_email? && existing.subject.nil?
         raise Refusal.new("inactive", identity.email) unless existing.active
-        raise Refusal.new("email_exists", identity.email) unless @accounts.link(existing.id, @config.issuer, identity.subject)
+        # An address nobody confirmed may have been typed by someone else when the account was made.
+        raise Refusal.new("email_exists", identity.email) unless existing.email_verified
+        raise Refusal.new("email_exists", identity.email) unless @accounts.link_existing(existing.id, @config.issuer, identity.subject)
 
-        return {existing.copy_with(subject: identity.subject, issuer: @config.issuer), "linked"}
+        return {existing.copy_with(subject: identity.subject, issuer: @config.issuer), "linked", Time.utc.to_unix_ms}
       end
 
       raise Refusal.new("no_account", identity.email) unless @config.auto_create?
+      # A new account needs a role: the groups' one, or the fallback when the token carries no groups.
+      role ||= @config.role_map.fallback || raise Refusal.new("unmapped", identity.email)
 
       created = begin
         @accounts.create(identity.email, Flow.username_for(identity), role, @config.issuer, identity.subject)
       rescue Accounts::EmailTaken
         raise Refusal.new("email_exists", identity.email)
       end
-      {created, "created"}
+      {created, "created", nil}
     end
 
     # A user name made of letters, digits and underscores, 3 to 30 of them.
