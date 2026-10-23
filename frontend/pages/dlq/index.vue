@@ -40,6 +40,7 @@ const purgeOpen = ref(false)
       <SelectTrigger class="w-44" aria-label="Filter by queue"><SelectValue /></SelectTrigger>
       <SelectContent><SelectItem value="all">All queues</SelectItem><SelectItem v-for="q in store.queues" :key="q.name" :value="q.name">{{ q.name }}</SelectItem></SelectContent>
     </Select>
+    <ExportLinks kind="dlq" :queue="store.dlqQueue" />
     <Button variant="outline" :disabled="store.dlq.length === 0 || store.bulk !== null || !canOperate" :title="operatorTitle" @click="purgeOpen = true"><Trash2 /> Purge all</Button>
   </PageHeader>
 

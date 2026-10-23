@@ -2,6 +2,7 @@ import { ALL_FEATURES_ON, ApiError, type Capabilities, type Role } from '~/types
 import type { RangeKey } from '~/types/telemetry'
 import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
+import { MockJobs } from '~/mock/jobs'
 import { MockWorld } from '~/mock/world'
 import type { JoobqApi } from './contract'
 
@@ -28,6 +29,7 @@ const CAPABILITIES: Capabilities = {
 export function createMockDriver(options: MockOptions = {}): JoobqApi & { world: MockWorld } {
   const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now } = options
   const world = new MockWorld(seed, now())
+  const jobs = new MockJobs(world, seed)
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 
   async function read<T>(fn: () => T): Promise<T> {
@@ -76,6 +78,12 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       list: (query) => read(() => world.listDlq(query)),
       redrive: (jids) => command(() => world.redrive(jids, now())),
       purge: (target) => command(() => world.purge(target)),
+    },
+    jobs: {
+      list: (query) => read(() => jobs.list(query)),
+      get: (jid) => read(() => jobs.get(jid)),
+      retry: (target, jids) => command(() => jobs.retry(target, jids)),
+      delete: (target, jids) => command(() => jobs.delete(target, jids)),
     },
     workers: { list: () => read(() => world.listWorkers()) },
     telemetry: { summary: (window: RangeKey, queue?: string) => read(() => summary(window, now(), world.kpis(now()), queue, world.listQueues().map((q) => q.name))) },

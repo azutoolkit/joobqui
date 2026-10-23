@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, Cpu, GitBranch, Layers, LayoutDashboard, Settings } from 'lucide-vue-next'
+import { AlertTriangle, Cpu, GitBranch, Layers, ListChecks, LayoutDashboard, Settings } from 'lucide-vue-next'
 
 defineProps<{ collapsed?: boolean }>()
 const emit = defineEmits<{ navigate: [] }>()
@@ -10,6 +10,7 @@ const items = [
   { to: '/', label: 'Overview', icon: LayoutDashboard },
   { to: '/workflows', label: 'Workflows', icon: GitBranch },
   { to: '/queues', label: 'Queues', icon: Layers },
+  { to: '/jobs', label: 'Jobs', icon: ListChecks },
   { to: '/dlq', label: 'Dead letters', icon: AlertTriangle },
   { to: '/workers', label: 'Workers', icon: Cpu },
   { to: '/settings', label: 'Settings', icon: Settings },
