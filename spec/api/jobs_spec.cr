@@ -193,6 +193,34 @@ describe "job API" do
     ApiSpec.get("/api/v1/dlq")["items"][0]["job"]["error"]["system_context"]["env"].as_s.should eq("SECRET_TOKEN=[redacted];HOME=/root")
   end
 
+  it "masks the raw copy of an unparseable job that dead-letter stubs keep as a string" do
+    raw = %({"jid":"stub-1","password":"hunter2","args":{"token":"t0k"}, "note":"user=ada api_key=zzz"})
+    stub = {jid: "stub-1", queue: "default", original_job_data: raw}.to_json
+    JoobQ::DeadLetterQueue.add(ApiSpec.store.redis, Time.utc.to_unix_ms, [stub])
+
+    [ApiSpec.get("/api/v1/dlq"), ApiSpec.get("/api/v1/jobs/stub-1"), ApiSpec.get("/api/v1/export/dlq?format=json")].each do |reply|
+      reply.status.should eq(200)
+      %w[hunter2 t0k zzz].each { |secret| reply.body.should_not contain(secret) }
+      reply.body.should contain("[redacted]")
+      reply.body.should contain("user=ada")
+    end
+  end
+
+  it "masks credentials after an auth scheme and passwords in connection strings" do
+    redact = ->(text : String) { JoobQUI::Api::JobPayload.redact_text(text) }
+    redact.call("Authorization: Bearer abc.def-123 sent").should eq("Authorization: [redacted] sent")
+    redact.call(%("authorization":"Basic dXNlcjpwYXNz")).should eq(%("authorization":"[redacted]"))
+    redact.call("connect failed postgres://app:s3cret@db.internal:5432/main").should eq("connect failed postgres://app:[redacted]@db.internal:5432/main")
+    redact.call("see https://example.com/a@b and mailto://x").should eq("see https://example.com/a@b and mailto://x")
+  end
+
+  it "masks long texts in linear time" do
+    ["a" * 10_000, "password" * 1_250, "token=" * 1_600, "x." * 5_000, "\"" * 10_000].each do |text|
+      elapsed = Time.measure { JoobQUI::Api::JobPayload.redact_text(text) }
+      elapsed.should be < 1.second
+    end
+  end
+
   it "leaves ordinary text alone" do
     JoobQUI::Api::JobPayload.redact_text("Timeout after 30s calling tokenizer? no").should eq("Timeout after 30s calling tokenizer? no")
     JoobQUI::Api::JobPayload.redact_text("plain").should eq("plain")
@@ -314,6 +342,39 @@ describe "job API" do
     ApiSpec.get("/api/v1/jobs?state=delayed&queue=default").status.should eq(400)
     ApiSpec.get("/api/v1/jobs?state=retrying&queue=default").status.should eq(400)
     ApiSpec.get("/api/v1/jobs?state=processing&queue=default").status.should eq(200)
+  end
+
+  it "gives each place its own share of the search, so a huge delayed set cannot starve the rest" do
+    held = processing
+    waits = waiting(1).first
+    ApiSpec.store.redis.pipelined do |pipe|
+      (JoobQUI::Api::JobBrowser::SEARCH_CAP + 5_000).times { |i| pipe.zadd("joobq:delayed_jobs", 1_000 + i, %({"jid":"later-#{i}","queue":"default"})) }
+    end
+
+    ApiSpec.get("/api/v1/jobs/#{held}")["state"].as_s.should eq("processing")
+    ApiSpec.get("/api/v1/jobs/#{waits}")["state"].as_s.should eq("waiting")
+    far = ApiSpec.get("/api/v1/jobs/later-#{JoobQUI::Api::JobBrowser::SEARCH_CAP + 4_000}") # past the delayed set's share
+    far.status.should eq(404)
+    far["error"]["details"]["searched_all"].as_bool.should be_false
+  end
+
+  it "looks jobs up again after Redis forgot its scripts" do
+    id = waiting(1).first
+    ApiSpec.get("/api/v1/jobs/#{id}").status.should eq(200)
+
+    ApiSpec.store.redis.script_flush
+
+    ApiSpec.get("/api/v1/jobs/#{id}").status.should eq(200)
+    ApiSpec.post("/api/v1/jobs/retry", {state: "delayed", jids: [delayed]})["succeeded"].as_i.should eq(1)
+  end
+
+  it "acts on where a job really is, whichever of the delayed states the caller named" do
+    plain = delayed
+    again = retrying
+
+    ApiSpec.post("/api/v1/jobs/delete", {state: "retrying", jids: [plain]})["succeeded"].as_i.should eq(1)
+    ApiSpec.post("/api/v1/jobs/delete", {state: "delayed", jids: [again]})["succeeded"].as_i.should eq(1)
+    ApiSpec.store.set_size("joobq:delayed_jobs").should eq(0)
   end
 
   it "validates bulk bodies" do

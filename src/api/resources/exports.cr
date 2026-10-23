@@ -2,8 +2,9 @@ module JoobQUI::Api::Resources
   # Queues and dead letters as a file, `format=csv` (the default) or `format=json`. A dead-letter export holds
   # at most `MAX_ROWS` entries, newest first; `X-Export-Truncated: true` (and `truncated` in JSON) says there were more.
   class Exports
-    MAX_ROWS  =     10_000
-    MAX_BYTES = 10_000_000
+    MAX_ROWS         =     10_000
+    MAX_BYTES        = 10_000_000
+    ERROR_CELL_CHARS =      2_000
 
     QUEUE_COLUMNS = %w[name size processing dead workers_total workers_running concurrency paused throughput
       throttle_limit throttle_period_ms]
@@ -54,11 +55,18 @@ module JoobQUI::Api::Resources
       end
 
       # No payloads in a spreadsheet: they can be large and are the likeliest place for secrets.
-      rows = entries.map do |e|
-        [e.jid, e.queue, e.failed_at, Time.unix_ms(e.failed_at).to_utc.to_rfc3339, JobPayload.redact_text(e.error), e.redrivable?,
-         e.job["retries"]?.try(&.as_i?), e.job["max_retries"]?.try(&.as_i?)] of Csv::Cell
+      lines = [Csv.row(DEAD_COLUMNS.map(&.as(Csv::Cell)))]
+      bytes = lines[0].bytesize
+      entries.each do |e|
+        error = JobPayload.redact_text(e.error).try { |text| text.size > ERROR_CELL_CHARS ? "#{text[0, ERROR_CELL_CHARS]}…" : text }
+        line = Csv.row([e.jid, e.queue, e.failed_at, Time.unix_ms(e.failed_at).to_utc.to_rfc3339, error, e.redrivable?,
+                        e.job["retries"]?.try(&.as_i?), e.job["max_retries"]?.try(&.as_i?)] of Csv::Cell)
+        (truncated = true; break) if bytes + line.bytesize + 2 > MAX_BYTES
+
+        bytes += line.bytesize + 2
+        lines << line
       end
-      file("dead-letters", format, Csv.build(DEAD_COLUMNS, rows), truncated)
+      file("dead-letters", format, lines.join("\r\n") + "\r\n", truncated)
     end
 
     private def format(req : Request) : String

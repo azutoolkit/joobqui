@@ -11,6 +11,7 @@ module JoobQUI::Api
   # lists are read by name, from the queues the catalog knows.
   class JobBrowser
     SEARCH_CAP     = 20_000
+    PLACE_CAP      =  5_000 # what one place of several may use, so a huge set cannot starve the others
     SCAN_CALL      =  2_000
     RETRY_SCAN_CAP =  5_000
     CHUNK          =    200
@@ -175,15 +176,15 @@ module JoobQUI::Api
 
     # --- lookup ------------------------------------------------------------------------------------------
 
-    # The job with this jid, searching the delayed and dead sets first (they are one key each), then every queue's
-    # processing and waiting lists, up to `SEARCH_CAP` entries. The flag is false when the search stopped at the
-    # cap before reading everything.
+    # The job with this jid, searching every queue's processing list (short), then the delayed and dead sets, then
+    # the waiting lists. Each place may use `PLACE_CAP` entries and all together `SEARCH_CAP`. The flag is false when
+    # a place was not read to its end.
     def find(jid : String) : {Found?, Bool}
-      places = [Place.new(JobState::Delayed, DELAYED, "zset", nil), Place.new(JobState::Dead, DEAD, "zrev", nil)]
-      @catalog.names.each do |name|
-        places << Place.new(JobState::Processing, "#{PROCESSING}:#{name}", "list", name)
-        places << Place.new(JobState::Waiting, name, "list", name)
-      end
+      names = @catalog.names
+      places = names.map { |name| Place.new(JobState::Processing, "#{PROCESSING}:#{name}", "list", name) }
+      places << Place.new(JobState::Delayed, DELAYED, "zset", nil)
+      places << Place.new(JobState::Dead, DEAD, "zrev", nil)
+      names.each { |name| places << Place.new(JobState::Waiting, name, "list", name) }
 
       found, complete = locate(places, [jid])
       {found.first?, complete}
@@ -210,12 +211,13 @@ module JoobQUI::Api
       found = [] of Found
       budget = SEARCH_CAP
       complete = true
+      share = places.size == 1 ? SEARCH_CAP : PLACE_CAP # a search of one place has all of the budget
 
       places.each do |place|
         break if missing.empty?
         (complete = false; break) if budget <= 0
 
-        used, whole, members = scan(place, missing.dup, budget)
+        used, whole, members = scan(place, missing.dup, Math.min(budget, share))
         budget -= used
         complete = false unless whole
         members.each do |member|
@@ -277,14 +279,14 @@ module JoobQUI::Api
 
       jids = jids.uniq
       found, complete = locate_in(state, queue, jids)
-      act(jids, found, complete) { |entry, tally, known| retry_found(entry, state, tally, known) }
+      act(jids, found, complete) { |entry, tally, known| retry_found(entry, tally, known) }
     end
 
     # The same for a job already found.
     def retry(found : Found) : Views::JobOutcome
       return Views::JobOutcome.from(@dead.redrive([found.jid])) if found.state.dead?
 
-      act([found.jid], [found], true) { |entry, tally, known| retry_found(entry, found.state, tally, known) }
+      act([found.jid], [found], true) { |entry, tally, known| retry_found(entry, tally, known) }
     end
 
     # A processing job is held by a worker, which would put it back when it finishes: it is not deleted from here.
@@ -294,14 +296,14 @@ module JoobQUI::Api
 
       jids = jids.uniq
       found, complete = locate_in(state, queue, jids)
-      act(jids, found, complete) { |entry, tally, _| delete_found(entry, state, tally) }
+      act(jids, found, complete) { |entry, tally, _| delete_found(entry, tally) }
     end
 
     def delete(found : Found) : Views::JobOutcome
       return Views::JobOutcome.from(@dead.purge([found.jid])) if found.state.dead?
       return Views::JobOutcome.new(0, [] of String, [found.jid], [] of String, [] of String) if found.state.processing?
 
-      act([found.jid], [found], true) { |entry, tally, _| delete_found(entry, found.state, tally) }
+      act([found.jid], [found], true) { |entry, tally, _| delete_found(entry, tally) }
     end
 
     private class Tally
@@ -320,16 +322,17 @@ module JoobQUI::Api
       Views::JobOutcome.new(tally.succeeded, complete ? absent : [] of String, tally.unsupported, tally.conflicted, complete ? [] of String : absent)
     end
 
-    private def retry_found(found : Found, state : JobState, tally : Tally, known : Set(String)) : Nil
-      if state.scheduled?
+    # Both act on where the job was actually found (`found.state`), whatever state the caller named.
+    private def retry_found(found : Found, tally : Tally, known : Set(String)) : Nil
+      if found.state.scheduled?
         run_now(found, tally, known)
       else
         tally.unsupported << found.jid
       end
     end
 
-    private def delete_found(found : Found, state : JobState, tally : Tally) : Nil
-      removed = state.scheduled? ? @redis.zrem(DELAYED, found.member) : @redis.lrem(state.processing? ? "#{PROCESSING}:#{found.queue}" : found.queue, 1, found.member)
+    private def delete_found(found : Found, tally : Tally) : Nil
+      removed = found.state.scheduled? ? @redis.zrem(DELAYED, found.member) : @redis.lrem(found.state.processing? ? "#{PROCESSING}:#{found.queue}" : found.queue, 1, found.member)
       removed == 1 ? (tally.succeeded += 1) : tally.conflicted << found.jid
     end
 

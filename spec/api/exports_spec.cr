@@ -131,6 +131,20 @@ describe "export API" do
     reply.body.bytesize.should be <= JoobQUI::Api::Resources::Exports::MAX_BYTES + 1_000
   end
 
+  it "cuts a CSV dead-letter export at the size limit, and cuts a long error short" do
+    long = "y" * 5_000
+    members = Array.new(6_000) { |i| {jid: "e-#{i}", queue: "default", status: "Dead", error: {message: long}}.to_json }
+    members.each_slice(500) { |slice| JoobQ::DeadLetterQueue.add(ApiSpec.store.redis, Time.utc.to_unix_ms, slice) }
+
+    reply = ApiSpec.get("/api/v1/export/dlq")
+
+    reply.headers["X-Export-Truncated"].should eq("true")
+    reply.body.bytesize.should be <= JoobQUI::Api::Resources::Exports::MAX_BYTES
+    rows = CSV.parse(reply.body)
+    rows.size.should be < 6_001
+    rows[1][4].size.should eq(JoobQUI::Api::Resources::Exports::ERROR_CELL_CHARS + 1)
+  end
+
   it "needs a signed-in caller but no more than the viewer role" do
     ApiSpec.get("/api/v1/export/queues", headers: {} of String => String).status.should eq(401)
     ApiSpec.browser.user = "vera@example.com"

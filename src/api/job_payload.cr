@@ -14,7 +14,12 @@ module JoobQUI::Api
     # A key containing any of these (any case; dashes and spaces count as underscores) has its value masked.
     SECRET_KEYS = %w[password passwd secret token api_key apikey authorization cookie credential private_key]
 
-    private TEXT_PATTERN = /("?[\w.-]*(?:password|passwd|secret|token|api[_ -]?key|authorization|cookie|credential|private[_ -]?key)[\w.-]*"?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}\])]+)/i
+    # `key: value`, `key=value` and `"key":"value"` for a secret-looking key (up to 64 word characters either side of
+    # it, so a long run of them cannot make the match quadratic). A value may start with an auth scheme, so
+    # `Authorization: Bearer abc` is masked through the credential.
+    private TEXT_PATTERN = /("?[\w.-]{0,64}(?:password|passwd|secret|token|api[_ -]?key|authorization|cookie|credential|private[_ -]?key)[\w.-]{0,64}"?\s{0,4}[=:]\s{0,4})("[^"]{0,2000}"|'[^']{0,2000}'|(?:(?:bearer|basic)\s{1,4})?[^\s,;&"'}\])]{1,2000})/i
+    # `scheme://user:password@host`
+    private DSN_PATTERN = /([a-z][a-z0-9+.-]{0,32}:\/\/[^\s:\/@]{0,128}:)([^\s@\/]{1,512})(@)/i
 
     def self.secret_key?(key : String) : Bool
       name = key.downcase.gsub(/[-\s]/, "_")
@@ -24,32 +29,33 @@ module JoobQUI::Api
     # The payload with the value of every secret-looking key replaced (at any depth, through arrays as well), and
     # `key=value` / `"key":"value"` patterns masked inside the text of what jobs reported about their failures.
     def self.redact(job : JSON::Any) : JSON::Any
-      walk(job, false)
+      walk(job)
     end
 
     # An error message or similar free text, with the values of secret-looking `key=value` pairs masked.
     def self.redact_text(text : String) : String
-      text.gsub(TEXT_PATTERN) do |_, match|
+      masked = text.gsub(TEXT_PATTERN) do |_, match|
         value = match[2]
         quote = value[0]? == '"' ? "\"" : (value[0]? == '\'' ? "'" : "")
         "#{match[1]}#{quote}#{MASK}#{quote}"
       end
+      masked.gsub(DSN_PATTERN) { |_, match| "#{match[1]}#{MASK}#{match[3]}" }
     end
 
     def self.redact_text(text : String?) : String?
       text.try { |t| redact_text(t) }
     end
 
-    private def self.walk(value : JSON::Any, in_error : Bool) : JSON::Any
+    private def self.walk(value : JSON::Any) : JSON::Any
       case raw = value.raw
       when Hash
         JSON::Any.new(raw.each_with_object({} of String => JSON::Any) do |(key, child), masked|
-          masked[key] = secret_key?(key) ? JSON::Any.new(MASK) : walk(child, in_error || key == "error")
+          masked[key] = secret_key?(key) ? JSON::Any.new(MASK) : walk(child)
         end)
       when Array
-        JSON::Any.new(raw.map { |child| walk(child, in_error) })
+        JSON::Any.new(raw.map { |child| walk(child) })
       when String
-        in_error ? JSON::Any.new(redact_text(raw)) : value
+        JSON::Any.new(redact_text(raw)) # error texts, and the raw copy of an unparseable job (`original_job_data`)
       else
         value
       end
