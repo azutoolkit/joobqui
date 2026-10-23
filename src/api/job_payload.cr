@@ -11,6 +11,9 @@ module JoobQUI::Api
     FIELD_BYTES = 512
 
     MASK = "[redacted]"
+    # What a value sealed with `JoobQUI::Crypto::Fields` is shown as (the ciphertext is not shown, and neither is it
+    # called "redacted": it is stored safely and the job can read it).
+    SEALED = "[encrypted]"
     # A key containing any of these (any case; dashes and spaces count as underscores) has its value masked.
     SECRET_KEYS = %w[password passwd secret token api_key apikey authorization cookie credential private_key]
 
@@ -34,7 +37,7 @@ module JoobQUI::Api
 
     # An error message or similar free text, with the values of secret-looking `key=value` pairs masked.
     def self.redact_text(text : String) : String
-      masked = text.gsub(TEXT_PATTERN) do |_, match|
+      masked = text.gsub(Crypto::Fields::ANYWHERE, SEALED).gsub(TEXT_PATTERN) do |_, match|
         value = match[2]
         quote = value[0]? == '"' ? "\"" : (value[0]? == '\'' ? "'" : "")
         "#{match[1]}#{quote}#{MASK}#{quote}"
@@ -46,11 +49,15 @@ module JoobQUI::Api
       text.try { |t| redact_text(t) }
     end
 
+    private def self.sealed?(value : JSON::Any) : Bool
+      value.as_s?.try { |text| Crypto::Fields.sealed?(text) } || false
+    end
+
     private def self.walk(value : JSON::Any) : JSON::Any
       case raw = value.raw
       when Hash
         JSON::Any.new(raw.each_with_object({} of String => JSON::Any) do |(key, child), masked|
-          masked[key] = secret_key?(key) ? JSON::Any.new(MASK) : walk(child)
+          masked[key] = sealed?(child) ? JSON::Any.new(SEALED) : (secret_key?(key) ? JSON::Any.new(MASK) : walk(child))
         end)
       when Array
         JSON::Any.new(raw.map { |child| walk(child) })
