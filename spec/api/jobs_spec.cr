@@ -114,15 +114,31 @@ describe "job API" do
     missing["error"]["details"]["searched_all"].as_bool.should be_true
   end
 
-  it "stops searching at the cap and says so" do
-    target = waiting(1).first
-    # More entries than the search may read, pushed after the target so it sits beyond the cap in the list's order.
+  it "searches lists from the tail, where workers take from, so what a list shows first is found first" do
+    # Far more entries than the search may read, pushed after the target: the target is the next to run.
     filler = Array.new(JoobQUI::Api::JobBrowser::SEARCH_CAP + 10) { |i| %({"jid":"filler-#{i}","queue":"default"}) }
     filler.each_slice(1_000) { |slice| ApiSpec.store.redis.lpush("default", slice) }
+    target = waiting(1).first
 
-    reply = ApiSpec.get("/api/v1/jobs/#{target}")
+    jids(ApiSpec.get("/api/v1/queues/default/jobs?limit=1")).should eq([target])
+    ApiSpec.get("/api/v1/jobs/#{target}")["state"].as_s.should eq("waiting")
+  end
+
+  it "stops searching at the cap, says so, and does not call a job it never reached missing" do
+    filler = Array.new(JoobQUI::Api::JobBrowser::SEARCH_CAP + 10) { |i| %({"jid":"filler-#{i}","queue":"default"}) }
+    target = %({"jid":"deep-1","queue":"default"})
+    ApiSpec.store.redis.lpush("default", target) # the head: the last place a search from the tail reaches
+    filler.each_slice(1_000) { |slice| ApiSpec.store.redis.rpush("default", slice) }
+
+    reply = ApiSpec.get("/api/v1/jobs/deep-1")
     reply.status.should eq(404)
     reply["error"]["details"]["searched_all"].as_bool.should be_false
+
+    outcome = ApiSpec.post("/api/v1/jobs/delete", {state: "waiting", queue: "default", jids: ["deep-1"]})
+    outcome["unsearched"].as_a.map(&.as_s).should eq(["deep-1"])
+    outcome["missing"].as_a.should be_empty
+    ApiSpec.post("/api/v1/jobs/retry", {state: "waiting", queue: "default", jids: ["deep-1"]})["unsearched"].as_a.size.should eq(1)
+    ApiSpec.store.queue_size("default").should eq(JoobQUI::Api::JobBrowser::SEARCH_CAP + 11)
   end
 
   it "returns a payload as parsed JSON and shortens one over the size cap" do
@@ -141,8 +157,45 @@ describe "job API" do
     whole["job"]["queue"].as_s.should eq("default")
   end
 
-  it "passes payloads through the one redaction hook" do
-    JoobQUI::Api::JobPayload.redact(JSON.parse(%({"password":"hunter2"}))).should eq(JSON.parse(%({"password":"hunter2"})))
+  it "masks secret-looking keys at any depth, in lookups and lists, and leaves the rest" do
+    payload = {jid: "sec-1", queue: "default", status: "Enqueued", user: "ada",
+               args: {"Password" => "hunter2", "nested" => [{"api-key" => "k1", "ok" => 1}], "auth" => {"Authorization" => "Bearer abc"}},
+               cookie: "session=xyz"}
+    ApiSpec.store.redis.rpush("default", payload.to_json)
+
+    shown = ApiSpec.get("/api/v1/jobs/sec-1")["job"]
+    shown["user"].as_s.should eq("ada")
+    shown["args"]["Password"].as_s.should eq("[redacted]")
+    shown["args"]["nested"][0]["api-key"].as_s.should eq("[redacted]")
+    shown["args"]["nested"][0]["ok"].as_i.should eq(1)
+    shown["args"]["auth"]["Authorization"].as_s.should eq("[redacted]")
+    shown["cookie"].as_s.should eq("[redacted]")
+    ApiSpec.get("/api/v1/queues/default/jobs").body.should_not contain("hunter2")
+    ApiSpec.get("/api/v1/jobs/sec-1").body.should_not contain("Bearer abc")
+  end
+
+  it "masks key=value secrets in the text of errors, on every surface" do
+    job = ApiSpecJob.new("default")
+    ApiSpec.store.move_to_dead_letter(job, "default")
+    member = ApiSpec.store.redis.zrange("joobq:dead_letter", 0, -1).first.to_s
+    parsed = JSON.parse(member).as_h.dup
+    parsed["error"] = JSON.parse({message: %(login failed password=hunter2 for "api_key":"k-123"), backtrace: "at x token=tok9 y",
+                                  system_context: {"env" => "SECRET_TOKEN=abc;HOME=/root"}}.to_json)
+    ApiSpec.store.redis.del("joobq:dead_letter")
+    ApiSpec.store.redis.zadd("joobq:dead_letter", Time.utc.to_unix_ms, JSON::Any.new(parsed).to_json)
+
+    [ApiSpec.get("/api/v1/dlq"), ApiSpec.get("/api/v1/jobs/#{job.jid}"), ApiSpec.get("/api/v1/export/dlq?format=json"),
+     ApiSpec.get("/api/v1/export/dlq")].each do |reply|
+      %w[hunter2 k-123 tok9 abc;].each { |secret| reply.body.should_not contain(secret) }
+      reply.body.should contain("[redacted]")
+    end
+    ApiSpec.get("/api/v1/dlq")["items"][0]["error"].as_s.should eq(%(login failed password=[redacted] for "api_key":"[redacted]"))
+    ApiSpec.get("/api/v1/dlq")["items"][0]["job"]["error"]["system_context"]["env"].as_s.should eq("SECRET_TOKEN=[redacted];HOME=/root")
+  end
+
+  it "leaves ordinary text alone" do
+    JoobQUI::Api::JobPayload.redact_text("Timeout after 30s calling tokenizer? no").should eq("Timeout after 30s calling tokenizer? no")
+    JoobQUI::Api::JobPayload.redact_text("plain").should eq("plain")
   end
 
   it "skips stored values that are not jobs instead of failing the list" do
@@ -153,18 +206,22 @@ describe "job API" do
     jids(ApiSpec.get("/api/v1/queues/default/jobs")).should eq([id])
   end
 
-  it "runs delayed and retrying jobs now by putting them on their queue, once" do
+  it "runs delayed and retrying jobs now by putting them on their queue, once, and clears the retry lock" do
     one = delayed
     two = retrying
     stay = delayed
+    ApiSpec.store.redis.set("joobq:retry_lock:#{two}", "1")
+    ApiSpec.store.redis.exists("joobq:retry_lock:#{two}").should eq(1)
 
     reply = ApiSpec.post("/api/v1/jobs/retry", {state: "delayed", jids: [one, two, "nope"]})
     reply.status.should eq(200)
     reply["succeeded"].as_i.should eq(2)
     reply["missing"].as_a.map(&.as_s).should eq(["nope"])
+    reply["unsearched"].as_a.should be_empty
 
     ApiSpec.store.queue_size("default").should eq(2)
     ApiSpec.store.set_size("joobq:delayed_jobs").should eq(1)
+    ApiSpec.store.redis.exists("joobq:retry_lock:#{two}").should eq(0)
     jids(ApiSpec.get("/api/v1/queues/default/jobs")).sort.should eq([one, two].sort)
     ApiSpec.get("/api/v1/jobs/#{two}")["status"].as_s.should eq("Enqueued")
     ApiSpec.get("/api/v1/jobs/#{stay}")["state"].as_s.should eq("delayed")
@@ -200,14 +257,18 @@ describe "job API" do
       reply["succeeded"].as_i.should eq(1)
       reply["missing"].as_a.map(&.as_s).should eq(["gone"])
     end
-    ApiSpec.post("/api/v1/jobs/delete", {state: "processing", jids: [p]})["succeeded"].as_i.should eq(1)
+    held = ApiSpec.post("/api/v1/jobs/delete", {state: "processing", jids: [p]}) # a worker holds it and would put it back
+    held["succeeded"].as_i.should eq(0)
+    held["unsupported"].as_a.map(&.as_s).should eq([p])
+    ApiSpec.get("/api/v1/jobs/#{p}")["state"].as_s.should eq("processing")
+    ApiSpec.call("DELETE", "/api/v1/jobs/#{p}")["unsupported"].as_a.size.should eq(1)
     ApiSpec.post("/api/v1/jobs/delete", {state: "delayed", jids: [s]})["succeeded"].as_i.should eq(1)
     ApiSpec.post("/api/v1/jobs/delete", {state: "retrying", jids: [r]})["succeeded"].as_i.should eq(1)
     ApiSpec.post("/api/v1/jobs/delete", {state: "dead", jids: [d]})["succeeded"].as_i.should eq(1)
 
     ApiSpec.store.queue_size("default").should eq(1)
     ApiSpec.get("/api/v1/jobs/#{w[1]}").status.should eq(200)
-    [p, s, r, d].each { |jid| ApiSpec.get("/api/v1/jobs/#{jid}").status.should eq(404) }
+    [s, r, d].each { |jid| ApiSpec.get("/api/v1/jobs/#{jid}").status.should eq(404) }
   end
 
   it "retries and deletes a single job by jid without being told where it is" do
@@ -220,6 +281,39 @@ describe "job API" do
     ApiSpec.get("/api/v1/dlq")["items"].as_a.should be_empty
     ApiSpec.call("DELETE", "/api/v1/jobs/#{d}").status.should eq(404)
     ApiSpec.post("/api/v1/jobs/#{d}/retry").status.should eq(404)
+  end
+
+  it "will not push a job to a queue the console does not know, nor to a key that is not a list" do
+    stray = %({"jid":"stray-1","queue":"somewhere:else","status":"Retrying"})
+    clash = %({"jid":"clash-1","queue":"joobq:delayed_jobs","status":"Retrying"})
+    [stray, clash].each { |member| ApiSpec.store.redis.zadd("joobq:delayed_jobs", Time.utc.to_unix_ms + 60_000, member) }
+
+    reply = ApiSpec.post("/api/v1/jobs/retry", {state: "retrying", jids: ["stray-1", "clash-1"]})
+    reply.status.should eq(200)
+    reply["succeeded"].as_i.should eq(0)
+    reply["unsupported"].as_a.map(&.as_s).sort.should eq(["clash-1", "stray-1"])
+    ApiSpec.store.redis.exists("somewhere:else").should eq(0)
+    ApiSpec.store.set_size("joobq:delayed_jobs").should eq(2)
+  end
+
+  it "pages retrying jobs by position in the delayed set, without rereading from the start" do
+    ids = [] of String
+    3.times do
+      delayed
+      ids << retrying
+    end
+
+    first = ApiSpec.get("/api/v1/jobs?state=retrying&limit=2")
+    jids(first).size.should eq(2)
+    second = ApiSpec.get("/api/v1/jobs?state=retrying&limit=2&cursor=#{first["next_cursor"].as_s}")
+    (jids(first) + jids(second)).sort.should eq(ids.sort)
+    second["next_cursor"].raw.should be_nil
+  end
+
+  it "refuses a queue filter on lists of the shared delayed set" do
+    ApiSpec.get("/api/v1/jobs?state=delayed&queue=default").status.should eq(400)
+    ApiSpec.get("/api/v1/jobs?state=retrying&queue=default").status.should eq(400)
+    ApiSpec.get("/api/v1/jobs?state=processing&queue=default").status.should eq(200)
   end
 
   it "validates bulk bodies" do

@@ -29,7 +29,7 @@ export class MockJobs {
   retry(target: JobTarget, jids: string[]): JobOutcome {
     if (target.state === 'dead') {
       const o = this.world.redrive(jids, Date.now())
-      return { succeeded: o.succeeded, missing: o.missing, unsupported: o.unredrivable, conflicted: o.conflicted }
+      return { succeeded: o.succeeded, missing: o.missing, unsupported: o.unredrivable, conflicted: o.conflicted, unsearched: [] }
     }
     return this.act(target, jids, (job, outcome) => {
       if (job.state === 'delayed' || job.state === 'retrying') {
@@ -42,16 +42,18 @@ export class MockJobs {
   delete(target: JobTarget, jids: string[]): JobOutcome {
     if (target.state === 'dead') {
       const o = this.world.purge({ jids })
-      return { succeeded: o.succeeded, missing: o.missing, unsupported: [], conflicted: [] }
+      return { succeeded: o.succeeded, missing: o.missing, unsupported: [], conflicted: [], unsearched: [] }
     }
     return this.act(target, jids, (job, outcome) => {
+      // A processing job is held by a worker, which would put it back: it is not deleted from here.
+      if (job.state === 'processing') return void outcome.unsupported.push(job.jid)
       this.jobs = this.all().filter((j) => j !== job)
       outcome.succeeded += 1
     })
   }
 
   private act(target: JobTarget, jids: string[], each: (job: JobInfo, outcome: JobOutcome) => void): JobOutcome {
-    const outcome: JobOutcome = { succeeded: 0, missing: [], unsupported: [], conflicted: [] }
+    const outcome: JobOutcome = { succeeded: 0, missing: [], unsupported: [], conflicted: [], unsearched: [] }
     for (const jid of new Set(jids)) {
       const job = this.all().find((j) => j.jid === jid && j.state === target.state && (!target.queue || j.queue === target.queue))
       job ? each(job, outcome) : outcome.missing.push(jid)

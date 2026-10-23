@@ -1,62 +1,75 @@
 require "json"
+require "digest/sha1"
 
 module JoobQUI::Api
   # Reads and changes individual jobs wherever they sit: a queue's list (waiting), its processing list, the delayed
   # set (delayed and retrying) and the dead-letter set.
   #
   # Redis has no index by jid, so finding a job means reading the list or set it is in. Every such read is bounded:
-  # `SEARCH_CAP` entries per call, read inside one Lua script so no payload leaves Redis except the matches. Nothing
-  # here uses KEYS or SCAN; processing lists are read by name, from the queues the catalog knows.
+  # `SEARCH_CAP` entries per request, read `SCAN_CALL` at a time by a Lua script that returns only the matches, so no
+  # call blocks Redis for long and no payload leaves it unless it matched. Nothing here uses KEYS or SCAN; processing
+  # lists are read by name, from the queues the catalog knows.
   class JobBrowser
     SEARCH_CAP     = 20_000
+    SCAN_CALL      =  2_000
     RETRY_SCAN_CAP =  5_000
     CHUNK          =    200
 
     DELAYED    = JoobQ::RedisStore::DELAYED_SET
     DEAD       = JoobQ::DeadLetterQueue::KEY
     PROCESSING = "joobq:processing" # the store keeps this one private: "joobq:processing:<queue>"
+    RETRY_LOCK = "joobq:retry_lock" # "joobq:retry_lock:<jid>", which the store sets while a job retries
 
-    # Returns {entries scanned, 1 if the whole key was read, the entries whose jid is wanted}.
+    # Reads `ARGV[3]` entries from position `ARGV[2]` of the key and returns {entries read, 1 if that was the end,
+    # the entries whose jid is among ARGV[4..]}. Lists are read from the tail, where workers take from; sets
+    # ascending (delayed) or newest first (dead), as they are listed.
     SCAN = <<-LUA
-      local kind = redis.call('TYPE', KEYS[1]).ok
-      if kind ~= ARGV[1] then return {0, 1, {}} end
+      local kind = ARGV[1]
+      local expected = kind == 'list' and 'list' or 'zset'
+      if redis.call('TYPE', KEYS[1]).ok ~= expected then return {0, 1, {}} end
 
       local wanted = {}
-      for i = 3, #ARGV do wanted[ARGV[i]] = true end
-      local cap = tonumber(ARGV[2])
-      local found, scanned, whole = {}, 0, 0
-      while scanned < cap do
-        local n = math.min(500, cap - scanned)
-        local chunk
-        if kind == 'list' then
-          chunk = redis.call('LRANGE', KEYS[1], scanned, scanned + n - 1)
-        else
-          chunk = redis.call('ZRANGE', KEYS[1], scanned, scanned + n - 1)
-        end
-        for _, member in ipairs(chunk) do
-          local jid = string.match(member, '"jid":"([^"]*)"')
-          if jid and wanted[jid] then found[#found + 1] = member end
-        end
-        scanned = scanned + #chunk
-        if #chunk < n then whole = 1 break end
+      for i = 4, #ARGV do wanted[ARGV[i]] = true end
+      local from, count = tonumber(ARGV[2]), tonumber(ARGV[3])
+      local chunk
+      if kind == 'list' then
+        chunk = redis.call('LRANGE', KEYS[1], -(from + count), -(from + 1))
+      elseif kind == 'zrev' then
+        chunk = redis.call('ZREVRANGE', KEYS[1], from, from + count - 1)
+      else
+        chunk = redis.call('ZRANGE', KEYS[1], from, from + count - 1)
       end
-      return {scanned, whole, found}
+      local found = {}
+      for _, member in ipairs(chunk) do
+        local jid = string.match(member, '"jid":"([^"]*)"')
+        if jid and wanted[jid] then found[#found + 1] = member end
+      end
+      return {#chunk, #chunk < count and 1 or 0, found}
     LUA
 
     # Takes a delayed job out of the delayed set and puts it on its queue (ARGV[1] is the stored entry, ARGV[2] the
-    # entry to queue). 0 when someone else got there first, -1 when the queue's key holds something that is not a list.
+    # entry to queue), clearing its retry lock as the dead-letter re-drive does. 0 when someone else got there
+    # first, -1 when the queue's key holds something that is not a list.
     RUN_NOW = <<-LUA
       local kind = redis.call('TYPE', KEYS[2]).ok
       if kind ~= 'list' and kind ~= 'none' then return -1 end
       if redis.call('ZREM', KEYS[1], ARGV[1]) == 1 then
         redis.call('RPUSH', KEYS[2], ARGV[2])
+        redis.call('DEL', KEYS[3])
         return 1
       end
       return 0
     LUA
 
+    SCAN_SHA    = Digest::SHA1.hexdigest(SCAN)
+    RUN_NOW_SHA = Digest::SHA1.hexdigest(RUN_NOW)
+
     # A job found in Redis, as stored (`member` is what must be given back to remove it).
-    record Found, state : JobState, queue : String, member : String, job : JSON::Any
+    record Found, state : JobState, queue : String, member : String, job : JSON::Any do
+      def jid : String
+        job["jid"].as_s
+      end
+    end
 
     private record Place, state : JobState, key : String, kind : String, queue : String?
 
@@ -66,22 +79,24 @@ module JoobQUI::Api
     # --- lists -------------------------------------------------------------------------------------------
 
     # One page of `state`'s jobs from `offset`. Waiting jobs need their `queue`; processing ones take it as a filter.
+    # For retrying jobs the cursor is a position in the delayed set, not a count of retrying jobs: the next page
+    # carries on reading from where this one stopped.
     def page(state : JobState, queue : String?, offset : Int32, limit : Int32) : Views::JobPage
       raise Invalid.new("Dead jobs are listed at /dlq") if state.dead?
       raise Invalid.new("queue is required for waiting jobs") if state.waiting? && queue.nil?
+      return retrying(offset, limit) if state.retrying?
 
-      rows, truncated = fetch(state, queue, offset, limit + 1)
+      rows = fetch(state, queue, offset, limit + 1)
       more = rows.size > limit
-      Views::JobPage.new(rows.first(limit), more ? Cursor.encode(offset + limit) : nil, total(state, queue), truncated)
+      Views::JobPage.new(rows.first(limit), more ? Cursor.encode(offset + limit) : nil, total(state, queue), false)
     end
 
-    private def fetch(state : JobState, queue : String?, offset : Int32, count : Int32) : {Array(Views::Job), Bool}
+    private def fetch(state : JobState, queue : String?, offset : Int32, count : Int32) : Array(Views::Job)
       case state
-      in .waiting?    then {waiting(queue.not_nil!, offset, count), false}
-      in .processing? then {processing(queue, offset, count), false}
-      in .delayed?    then {delayed(offset, count), false}
-      in .retrying?   then retrying(offset, count)
-      in .dead?       then {[] of Views::Job, false}
+      in .waiting?          then waiting(queue.not_nil!, offset, count)
+      in .processing?       then processing(queue, offset, count)
+      in .delayed?          then delayed(offset, count)
+      in .retrying?, .dead? then [] of Views::Job
       end
     end
 
@@ -118,36 +133,33 @@ module JoobQUI::Api
       end
     end
 
-    # The delayed set has no index by status, so this reads at most `RETRY_SCAN_CAP` entries from its start. Past
-    # that, `truncated` is true: later retries are not listed.
-    private def retrying(offset : Int32, count : Int32) : {Array(Views::Job), Bool}
+    # The delayed set has no index by status, so retrying jobs are picked out as the set is read from `position`.
+    # A page reads at most `RETRY_SCAN_CAP` entries; if that was not enough to fill it, `truncated` is true and the
+    # cursor continues from where the reading stopped.
+    private def retrying(position : Int32, limit : Int32) : Views::JobPage
       rows = [] of Views::Job
-      skip = offset
       read = 0
       while read < RETRY_SCAN_CAP
-        chunk = scored(@redis.zrange(DELAYED, read, read + CHUNK - 1, with_scores: true))
-        return {rows, false} if chunk.empty?
-
-        chunk.each do |member, score|
+        chunk = scored(@redis.zrange(DELAYED, position + read, position + read + CHUNK - 1, with_scores: true))
+        chunk.each_with_index do |(member, score), i|
           next unless status_of(member) == "retrying"
-          (skip -= 1; next) if skip > 0
+          # The one after the last row of the page proves there is more, and is where the next page starts.
+          return Views::JobPage.new(rows, Cursor.encode(position + read + i), nil, false) if rows.size == limit
 
           Views::Job.from(member, JobState::Retrying, "", score).try { |job| rows << job }
-          return {rows, false} if rows.size >= count
         end
-        read += CHUNK
-        return {rows, false} if chunk.size < CHUNK
+        read += chunk.size
+        return Views::JobPage.new(rows, nil, nil, false) if chunk.size < CHUNK
       end
-      {rows, true}
+      Views::JobPage.new(rows, Cursor.encode(position + read), nil, true)
     end
 
     private def total(state : JobState, queue : String?) : Int64?
       case state
-      in .waiting?    then @redis.llen(queue.not_nil!)
-      in .processing? then (queue ? [queue] : @catalog.names).sum(0_i64) { |name| @redis.llen("#{PROCESSING}:#{name}") }
-      in .delayed?    then @redis.zcard(DELAYED)
-      in .retrying?   then nil
-      in .dead?       then nil
+      in .waiting?          then @redis.llen(queue.not_nil!)
+      in .processing?       then (queue ? [queue] : @catalog.names).sum(0_i64) { |name| @redis.llen("#{PROCESSING}:#{name}") }
+      in .delayed?          then @redis.zcard(DELAYED)
+      in .retrying?, .dead? then nil
       end
     end
 
@@ -163,14 +175,15 @@ module JoobQUI::Api
 
     # --- lookup ------------------------------------------------------------------------------------------
 
-    # The job with this jid, searching queues' waiting and processing lists, then delayed and dead jobs, up to
-    # `SEARCH_CAP` entries. The flag is false when the search stopped at the cap before reading everything.
+    # The job with this jid, searching the delayed and dead sets first (they are one key each), then every queue's
+    # processing and waiting lists, up to `SEARCH_CAP` entries. The flag is false when the search stopped at the
+    # cap before reading everything.
     def find(jid : String) : {Found?, Bool}
-      places = @catalog.names.flat_map do |name|
-        [Place.new(JobState::Processing, "#{PROCESSING}:#{name}", "list", name), Place.new(JobState::Waiting, name, "list", name)]
+      places = [Place.new(JobState::Delayed, DELAYED, "zset", nil), Place.new(JobState::Dead, DEAD, "zrev", nil)]
+      @catalog.names.each do |name|
+        places << Place.new(JobState::Processing, "#{PROCESSING}:#{name}", "list", name)
+        places << Place.new(JobState::Waiting, name, "list", name)
       end
-      places << Place.new(JobState::Delayed, DELAYED, "zset", nil)
-      places << Place.new(JobState::Dead, DEAD, "zset", nil)
 
       found, complete = locate(places, [jid])
       {found.first?, complete}
@@ -187,7 +200,7 @@ module JoobQUI::Api
                in .waiting?             then [Place.new(state, queue.not_nil!, "list", queue)]
                in .processing?          then (queue ? [queue] : @catalog.names).map { |name| Place.new(state, "#{PROCESSING}:#{name}", "list", name) }
                in .delayed?, .retrying? then [Place.new(state, DELAYED, "zset", nil)]
-               in .dead?                then [Place.new(state, DEAD, "zset", nil)]
+               in .dead?                then [Place.new(state, DEAD, "zrev", nil)]
                end
       locate(places, jids)
     end
@@ -202,12 +215,12 @@ module JoobQUI::Api
         break if missing.empty?
         (complete = false; break) if budget <= 0
 
-        scanned, whole, members = scan(place, missing, budget)
-        budget -= scanned
+        used, whole, members = scan(place, missing.dup, budget)
+        budget -= used
         complete = false unless whole
         members.each do |member|
           entry = found_in(place, member) || next
-          next unless missing.delete(entry.job["jid"].as_s)
+          next unless missing.delete(entry.jid)
 
           found << entry
         end
@@ -215,9 +228,31 @@ module JoobQUI::Api
       {found, complete}
     end
 
+    # Reads `place` in calls of `SCAN_CALL` entries until its end, `budget` entries, or every wanted jid is found.
     private def scan(place : Place, wanted : Set(String), budget : Int32) : {Int32, Bool, Array(String)}
-      reply = @redis.eval(SCAN, [place.key], [place.kind, budget.to_s] + wanted.to_a).as(Array)
-      {reply[0].as(Int64).to_i, reply[1].as(Int64) == 1, reply[2].as(Array).map(&.to_s)}
+      used = 0
+      matches = [] of String
+      while used < budget
+        count = Math.min(SCAN_CALL, budget - used)
+        reply = run(SCAN, SCAN_SHA, [place.key], [place.kind, used.to_s, count.to_s] + wanted.to_a).as(Array)
+        used += reply[0].as(Int64).to_i
+        reply[2].as(Array).each do |member|
+          matches << member.to_s
+          jid = member.to_s[/"jid":"([^"]*)"/, 1]?
+          wanted.delete(jid) if jid
+        end
+        return {used, true, matches} if reply[1].as(Int64) == 1 || wanted.empty?
+      end
+      {used, false, matches}
+    end
+
+    # EVALSHA, which sends the script's hash instead of its text; the first call after Redis forgot it sends the text.
+    private def run(script : String, sha : String, keys : Array(String), args : Array(String))
+      @redis.evalsha(sha, keys, args)
+    rescue ex : Redis::Error
+      raise ex unless ex.message.to_s.starts_with?("NOSCRIPT")
+
+      @redis.eval(script, keys, args)
     end
 
     private def found_in(place : Place, member : String) : Found?
@@ -240,22 +275,33 @@ module JoobQUI::Api
     def retry(state : JobState, queue : String?, jids : Array(String)) : Views::JobOutcome
       return Views::JobOutcome.from(@dead.redrive(jids)) if state.dead?
 
-      act(state, queue, jids) do |found, tally|
-        if state.scheduled?
-          run_now(found, tally)
-        else
-          tally.unsupported << found.job["jid"].as_s
-        end
-      end
+      jids = jids.uniq
+      found, complete = locate_in(state, queue, jids)
+      act(jids, found, complete) { |entry, tally, known| retry_found(entry, state, tally, known) }
     end
 
+    # The same for a job already found.
+    def retry(found : Found) : Views::JobOutcome
+      return Views::JobOutcome.from(@dead.redrive([found.jid])) if found.state.dead?
+
+      act([found.jid], [found], true) { |entry, tally, known| retry_found(entry, found.state, tally, known) }
+    end
+
+    # A processing job is held by a worker, which would put it back when it finishes: it is not deleted from here.
     def delete(state : JobState, queue : String?, jids : Array(String)) : Views::JobOutcome
       return Views::JobOutcome.from(@dead.purge(jids)) if state.dead?
+      return Views::JobOutcome.new(0, [] of String, jids.uniq, [] of String, [] of String) if state.processing?
 
-      act(state, queue, jids) do |found, tally|
-        removed = state.scheduled? ? @redis.zrem(DELAYED, found.member) : @redis.lrem(list_key(state, found.queue), 1, found.member)
-        removed == 1 ? (tally.succeeded += 1) : tally.conflicted << found.job["jid"].as_s
-      end
+      jids = jids.uniq
+      found, complete = locate_in(state, queue, jids)
+      act(jids, found, complete) { |entry, tally, _| delete_found(entry, state, tally) }
+    end
+
+    def delete(found : Found) : Views::JobOutcome
+      return Views::JobOutcome.from(@dead.purge([found.jid])) if found.state.dead?
+      return Views::JobOutcome.new(0, [] of String, [found.jid], [] of String, [] of String) if found.state.processing?
+
+      act([found.jid], [found], true) { |entry, tally, _| delete_found(entry, found.state, tally) }
     end
 
     private class Tally
@@ -264,27 +310,40 @@ module JoobQUI::Api
       getter conflicted = [] of String
     end
 
-    private def act(state : JobState, queue : String?, jids : Array(String), & : Found, Tally ->) : Views::JobOutcome
-      jids = jids.uniq
-      found, _ = locate_in(state, queue, jids)
+    # Jids not found are `missing` when the whole place was read, and `unsearched` when the search stopped at its cap:
+    # a job beyond the cap may well exist.
+    private def act(jids : Array(String), found : Array(Found), complete : Bool, & : Found, Tally, Set(String) ->) : Views::JobOutcome
       tally = Tally.new
-      found.each { |entry| yield entry, tally }
-      Views::JobOutcome.new(tally.succeeded, jids - found.map { |f| f.job["jid"].as_s }, tally.unsupported, tally.conflicted)
+      known = @catalog.names.to_set
+      found.each { |entry| yield entry, tally, known }
+      absent = jids - found.map(&.jid)
+      Views::JobOutcome.new(tally.succeeded, complete ? absent : [] of String, tally.unsupported, tally.conflicted, complete ? [] of String : absent)
     end
 
-    private def run_now(found : Found, tally : Tally) : Nil
-      jid = found.job["jid"].as_s
-      fields = found.job.as_h.dup
-      fields["status"] = JSON::Any.new("Enqueued") # as the store's own scheduler does when a delayed job falls due
-      case @redis.eval(RUN_NOW, [DELAYED, found.queue], [found.member, JSON::Any.new(fields).to_json])
-      when  1 then tally.succeeded += 1
-      when -1 then tally.unsupported << jid # its queue name is not a queue
-      else         tally.conflicted << jid
+    private def retry_found(found : Found, state : JobState, tally : Tally, known : Set(String)) : Nil
+      if state.scheduled?
+        run_now(found, tally, known)
+      else
+        tally.unsupported << found.jid
       end
     end
 
-    private def list_key(state : JobState, queue : String) : String
-      state.processing? ? "#{PROCESSING}:#{queue}" : queue
+    private def delete_found(found : Found, state : JobState, tally : Tally) : Nil
+      removed = state.scheduled? ? @redis.zrem(DELAYED, found.member) : @redis.lrem(state.processing? ? "#{PROCESSING}:#{found.queue}" : found.queue, 1, found.member)
+      removed == 1 ? (tally.succeeded += 1) : tally.conflicted << found.jid
+    end
+
+    private def run_now(found : Found, tally : Tally, known : Set(String)) : Nil
+      # The queue is read from the stored job: only a queue the catalog knows may be pushed to.
+      return tally.unsupported << found.jid unless known.includes?(found.queue)
+
+      fields = found.job.as_h.dup
+      fields["status"] = JSON::Any.new("Enqueued") # as the store's own scheduler does when a delayed job falls due
+      case run(RUN_NOW, RUN_NOW_SHA, [DELAYED, found.queue, "#{RETRY_LOCK}:#{found.jid}"], [found.member, JSON::Any.new(fields).to_json])
+      when  1 then tally.succeeded += 1
+      when -1 then tally.unsupported << found.jid # its queue name is not a queue
+      else         tally.conflicted << found.jid
+      end
     end
   end
 end

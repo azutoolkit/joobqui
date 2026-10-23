@@ -14,11 +14,13 @@ module JoobQUI::Api::Resources
       router.get("/jobs/:jid") { |req| show(req.params["jid"]) }
       router.post("/jobs/retry") { |req| Response.ok(bulk(req) { |state, queue, jids| @browser.retry(state, queue, jids) }) }
       router.post("/jobs/delete") { |req| Response.ok(bulk(req) { |state, queue, jids| @browser.delete(state, queue, jids) }) }
-      router.post("/jobs/:jid/retry") { |req| one(req.params["jid"]) { |found| @browser.retry(found.state, found.queue, [req.params["jid"]]) } }
-      router.delete("/jobs/:jid") { |req| one(req.params["jid"]) { |found| @browser.delete(found.state, found.queue, [req.params["jid"]]) } }
+      router.post("/jobs/:jid/retry") { |req| one(req.params["jid"]) { |found| @browser.retry(found) } }
+      router.delete("/jobs/:jid") { |req| one(req.params["jid"]) { |found| @browser.delete(found) } }
     end
 
     private def list(req : Request, state : JobState, queue : String?) : Response
+      # The delayed set is one set for every queue: it cannot be narrowed without reading all of it.
+      raise Error.new(400, "bad_request", "queue does not apply to #{state.wire} jobs") if queue && state.scheduled?
       known!(queue) if queue
       Response.ok(@browser.page(state, queue, Cursor.decode(req.text("cursor")), req.int("limit", 50)))
     end

@@ -68,7 +68,7 @@ const rows = computed(() => {
     <Button variant="outline" as-child><NuxtLink to="/jobs"><ArrowLeft /> All jobs</NuxtLink></Button>
     <Button :disabled="!job || !canRetry || busy || !canOperate" :title="operatorTitle" @click="act('retried', (j) => useJoobqApi().jobs.retry(target(j), [j.jid]), 'reload')"><RotateCcw /> {{ job?.state === 'dead' ? 'Re-drive' : 'Run now' }}</Button>
     <AlertDialog>
-      <AlertDialogTrigger as-child><Button variant="outline" :disabled="!job || busy || !canOperate" :title="operatorTitle"><Trash2 /> Delete</Button></AlertDialogTrigger>
+      <AlertDialogTrigger as-child><Button variant="outline" :disabled="!job || busy || !canOperate || job.state === 'processing'" :title="job?.state === 'processing' ? 'A worker is running this job' : operatorTitle"><Trash2 /> Delete</Button></AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>Delete this job?</AlertDialogTitle><AlertDialogDescription>It is removed from Redis for good.</AlertDialogDescription></AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel>Keep it</AlertDialogCancel><AlertDialogAction @click="act('deleted', (j) => useJoobqApi().jobs.delete(target(j), [j.jid]), 'leave')">Delete</AlertDialogAction></AlertDialogFooter>

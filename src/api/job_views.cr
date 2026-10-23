@@ -38,7 +38,7 @@ module JoobQUI::Api
         jid = fields["jid"]?.try(&.as_s?) || return
         size = member.bytesize
         body, truncated = JobPayload.shown(parsed, size)
-        error = fields["error"]?.try { |e| e.as_h?.try(&.["message"]?).try(&.as_s?) || e.as_s? }
+        error = JobPayload.redact_text(fields["error"]?.try { |e| e.as_h?.try(&.["message"]?).try(&.as_s?) || e.as_s? })
 
         new(jid, fields["queue"]?.try(&.as_s?) || queue, state.wire, fields["status"]?.try(&.as_s?),
           fields["retries"]?.try(&.as_i?), fields["max_retries"]?.try(&.as_i?), fields["expires"]?.try(&.as_i64?),
@@ -54,8 +54,10 @@ module JoobQUI::Api
       include JSON::Serializable
     end
 
-    # What a bulk retry or delete did to each requested jid.
-    record JobOutcome, succeeded : Int32, missing : Array(String), unsupported : Array(String), conflicted : Array(String) do
+    # What a bulk retry or delete did to each requested jid. `unsearched` are jids the search gave up on at its
+    # limit: they may exist, so they are not `missing`.
+    record JobOutcome, succeeded : Int32, missing : Array(String), unsupported : Array(String), conflicted : Array(String),
+      unsearched : Array(String) = [] of String do
       include JSON::Serializable
 
       def self.from(outcome : JoobQ::DeadLetterQueue::Outcome) : JobOutcome

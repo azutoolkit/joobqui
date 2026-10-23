@@ -29,7 +29,7 @@ export interface JobPage {
   next_cursor: string | null
   /** The size of the whole list, when it is cheap to know (not for retrying). */
   total: number | null
-  /** The server stopped reading at its limit: later matches are not listed. */
+  /** The server stopped reading at its limit before filling the page; `next_cursor` carries on from there. */
   truncated: boolean
 }
 
@@ -56,6 +56,8 @@ export interface JobOutcome {
   unsupported: string[]
   /** Jobs that changed while the call ran. */
   conflicted: string[]
+  /** Jids the search gave up on at its limit: they may exist, so they are not "missing". */
+  unsearched: string[]
 }
 
 export type ExportKind = 'queues' | 'dlq'

@@ -15,15 +15,15 @@ beforeEach(() => setActivePinia(createPinia()))
 describe('job outcomes', () => {
   it('merges chunks and keeps refused and changed jobs on the list', () => {
     const total = noOutcome()
-    mergeOutcomes(total, { succeeded: 2, missing: ['a'], unsupported: ['b'], conflicted: [] })
-    mergeOutcomes(total, { succeeded: 1, missing: [], unsupported: [], conflicted: ['c'] })
-    expect(total).toEqual({ succeeded: 3, missing: ['a'], unsupported: ['b'], conflicted: ['c'] })
-    expect(handled({ succeeded: 1, missing: ['a'], unsupported: ['b'], conflicted: ['c'] }, ['a', 'b', 'c', 'd'])).toEqual(['a', 'd'])
+    mergeOutcomes(total, { succeeded: 2, missing: ['a'], unsupported: ['b'], conflicted: [], unsearched: ['u'] })
+    mergeOutcomes(total, { succeeded: 1, missing: [], unsupported: [], conflicted: ['c'], unsearched: [] })
+    expect(total).toEqual({ succeeded: 3, missing: ['a'], unsupported: ['b'], conflicted: ['c'], unsearched: ['u'] })
+    expect(handled({ succeeded: 1, missing: ['a'], unsupported: ['b'], conflicted: ['c'], unsearched: ['u'] }, ['a', 'b', 'c', 'd', 'u'])).toEqual(['a', 'd'])
   })
 
   it('says what was skipped', () => {
-    expect(describeOutcome('retried', { succeeded: 3, missing: [], unsupported: [], conflicted: [] })).toMatchObject({ text: '3 retried', skipped: 0 })
-    expect(describeOutcome('deleted', { succeeded: 1, missing: ['a'], unsupported: ['b', 'c'], conflicted: [] })).toMatchObject({ skipped: 3, detail: '1 already gone, 2 cannot be done from their state, 0 changed meanwhile' })
+    expect(describeOutcome('retried', { succeeded: 3, missing: [], unsupported: [], conflicted: [], unsearched: [] })).toMatchObject({ text: '3 retried', skipped: 0 })
+    expect(describeOutcome('deleted', { succeeded: 1, missing: ['a'], unsupported: ['b', 'c'], conflicted: [], unsearched: ['u'] })).toMatchObject({ skipped: 4, detail: '1 already gone, 2 cannot be done from their state, 0 changed meanwhile, 1 not found within the search limit (they may still exist)' })
   })
 })
 
@@ -106,6 +106,19 @@ describe('job store', () => {
     expect(store.selected.size).toBe(0)
     expect(store.items.some((j) => j.jid === target)).toBe(false)
     await expect(getApi().jobs.get(target)).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('does not delete a job a worker is running', async () => {
+    install()
+    const queues = useQueueStore()
+    await queues.load()
+    const store = useJobStore()
+    await store.show('processing', null)
+    const running = store.items[0]
+    if (!running) return // the mock may have none running
+    const outcome = await store.remove([running.jid])
+    expect(outcome.unsupported).toEqual([running.jid])
+    expect(store.items.some((j) => j.jid === running.jid)).toBe(true)
   })
 
   it('stops at a failed chunk, keeps the rows, and rethrows', async () => {

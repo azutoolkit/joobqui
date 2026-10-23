@@ -15,6 +15,8 @@ const ids = computed(() => [...store.selected])
 const allSelected = computed(() => store.items.length > 0 && store.selected.size === store.items.length)
 const some = computed(() => store.selected.size > 0 && !allSelected.value)
 const canRetry = computed(() => store.state === 'delayed' || store.state === 'retrying')
+// A processing job is held by a worker, which would put it back: it cannot be deleted from here.
+const canDelete = computed(() => store.state !== 'processing')
 const busy = computed(() => store.bulk !== null)
 
 function report(verb: string, o: JobOutcome) {
@@ -45,7 +47,7 @@ const when = (j: JobInfo) => (j.scheduled_at ? `runs ${formatRelative(j.schedule
     <div v-if="store.selected.size > 0" class="flex flex-wrap items-center gap-2 rounded-xl border bg-accent/40 px-4 py-2" role="region" aria-label="Bulk actions">
       <span class="text-sm font-medium">{{ store.selected.size }} selected</span>
       <Button v-if="canRetry" size="sm" :disabled="busy || !canOperate" :title="operatorTitle" @click="run('retried', () => store.retry(ids))"><RotateCcw /> Run now</Button>
-      <AlertDialog>
+      <AlertDialog v-if="canDelete">
         <AlertDialogTrigger as-child><Button size="sm" variant="outline" :disabled="busy || !canOperate" :title="operatorTitle"><Trash2 /> Delete</Button></AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader><AlertDialogTitle>Delete {{ store.selected.size }} jobs?</AlertDialogTitle><AlertDialogDescription>They are removed from Redis for good.</AlertDialogDescription></AlertDialogHeader>
@@ -80,7 +82,7 @@ const when = (j: JobInfo) => (j.scheduled_at ? `runs ${formatRelative(j.schedule
       </Table>
       <EmptyState v-if="store.loaded && store.items.length === 0" class="m-4" :icon="Inbox" title="Nothing here" :description="store.needsQueue ? 'Pick a queue to see its waiting jobs.' : 'No jobs in this state.'" />
     </Card>
-    <p v-if="store.truncated" class="text-sm text-muted-foreground">Only the start of the delayed set was searched; later retrying jobs are not listed.</p>
+    <p v-if="store.truncated" class="text-sm text-muted-foreground">Part of the delayed set was read without filling this page; load more to carry on.</p>
     <div v-if="store.cursor" class="flex justify-center"><Button variant="outline" :disabled="store.loading" @click="store.load(false)">Load more</Button></div>
 
     <Sheet :open="inspected !== null" @update:open="(v) => !v && (inspected = null)">

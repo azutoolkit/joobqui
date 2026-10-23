@@ -2,7 +2,8 @@ module JoobQUI::Api::Resources
   # Queues and dead letters as a file, `format=csv` (the default) or `format=json`. A dead-letter export holds
   # at most `MAX_ROWS` entries, newest first; `X-Export-Truncated: true` (and `truncated` in JSON) says there were more.
   class Exports
-    MAX_ROWS = 10_000
+    MAX_ROWS  =     10_000
+    MAX_BYTES = 10_000_000
 
     QUEUE_COLUMNS = %w[name size processing dead workers_total workers_running concurrency paused throughput
       throttle_limit throttle_period_ms]
@@ -39,13 +40,22 @@ module JoobQUI::Api::Resources
       entries = entries.first(limit)
 
       if format == "json"
-        items = entries.map { |entry| Views::DeadLetter.from(entry) }
-        return file("dead-letters", format, {items: items, truncated: truncated}.to_json, truncated)
+        # Also capped by size: rows can carry payloads of any length.
+        bytes = 0
+        items = [] of String
+        entries.each do |entry|
+          json = Views::DeadLetter.from(entry).to_json
+          (truncated = true; break) if bytes + json.bytesize > MAX_BYTES
+
+          bytes += json.bytesize + 1
+          items << json
+        end
+        return file("dead-letters", format, %({"items":[#{items.join(',')}],"truncated":#{truncated}}), truncated)
       end
 
       # No payloads in a spreadsheet: they can be large and are the likeliest place for secrets.
       rows = entries.map do |e|
-        [e.jid, e.queue, e.failed_at, Time.unix_ms(e.failed_at).to_utc.to_rfc3339, e.error, e.redrivable?,
+        [e.jid, e.queue, e.failed_at, Time.unix_ms(e.failed_at).to_utc.to_rfc3339, JobPayload.redact_text(e.error), e.redrivable?,
          e.job["retries"]?.try(&.as_i?), e.job["max_retries"]?.try(&.as_i?)] of Csv::Cell
       end
       file("dead-letters", format, Csv.build(DEAD_COLUMNS, rows), truncated)

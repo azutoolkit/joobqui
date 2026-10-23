@@ -118,6 +118,19 @@ describe "export API" do
     ApiSpec.get("/api/v1/export/dlq?limit=1").headers["X-Export-Truncated"].should eq("true")
   end
 
+  it "cuts a JSON dead-letter export at a size limit even when the row limit is not reached" do
+    big = "x" * 1_000_000
+    members = Array.new(12) { |i| {jid: "big-#{i}", queue: "default", status: "Dead", args: big}.to_json }
+    JoobQ::DeadLetterQueue.add(ApiSpec.store.redis, Time.utc.to_unix_ms, members)
+
+    reply = ApiSpec.get("/api/v1/export/dlq?format=json")
+
+    reply.headers["X-Export-Truncated"].should eq("true")
+    reply["truncated"].as_bool.should be_true
+    reply["items"].as_a.size.should be < 12
+    reply.body.bytesize.should be <= JoobQUI::Api::Resources::Exports::MAX_BYTES + 1_000
+  end
+
   it "needs a signed-in caller but no more than the viewer role" do
     ApiSpec.get("/api/v1/export/queues", headers: {} of String => String).status.should eq(401)
     ApiSpec.browser.user = "vera@example.com"
