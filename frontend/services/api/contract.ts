@@ -5,6 +5,7 @@ import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { HistoryEvent, StartWorkflowRequest, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
+import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 
 export interface WorkflowListQuery {
   status?: WorkflowStatus
@@ -60,6 +61,15 @@ export interface JobsApi {
   delete(target: JobTarget, jids: string[]): Promise<JobOutcome>
 }
 
+export interface SchedulesApi {
+  list(): Promise<Schedule[]>
+  /** A paused schedule skips its runs (they are not made up on resume). */
+  pause(id: string): Promise<Schedule>
+  resume(id: string): Promise<Schedule>
+  /** Enqueues one job of the schedule now (rate limited: a refused call is `429 rate_limited`). */
+  run(id: string): Promise<ScheduleRunResult>
+}
+
 /** A live feed of events. Drivers own reconnecting; callers only subscribe. */
 export interface RealtimeTransport {
   readonly status: ConnectionStatus
@@ -87,6 +97,7 @@ export interface JoobqApi {
   dlq: DlqApi
   jobs: JobsApi
   workers: { list(): Promise<WorkerNode[]> }
+  schedules: SchedulesApi
   telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport
   /** Enqueues a small test job so an operator can see the system react (live: POST /api/v1/test-job). */

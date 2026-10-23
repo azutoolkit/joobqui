@@ -3,6 +3,7 @@ require "json"
 require "joobq"
 require "joobq_pro"
 
+require "./schedules"
 require "./api/errors"
 require "./api/views"
 require "./api/pagination"
