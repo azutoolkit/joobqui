@@ -37,6 +37,7 @@ JOOBQ_DB = CQL::Schema.define(
     varchar :token_hash, size: 64, unique: true
     varchar :role, size: 20
     varchar :created_by, size: 255
+    bigint :created_by_account_id, null: true
     timestamp :created_at
     timestamp :expires_at, null: true
     timestamp :last_used_at, null: true

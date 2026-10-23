@@ -56,10 +56,17 @@ module JoobQUI::Api
     def initialize(@context : HTTP::Server::Context, @params : Hash(String, String))
     end
 
+    # Writes the intent row of a `critical` audit note before the action runs; set by the handler.
+    property intent : (AuditNote -> Nil)?
+
     # Names what this request does for the audit log (`actor` and `role` are for a caller that is no principal yet,
     # such as someone signing in). Say it early: a request that then fails is recorded too. Give a target, never a secret.
-    def audit(action : String, target : String = "", detail : String? = nil, actor : String? = nil, role : Role? = nil) : AuditNote
-      @note = AuditNote.new(action, target, detail, actor, role)
+    # A `critical` action first writes an intent row, and is refused with 503 if that cannot be written.
+    def audit(action : String, target : String = "", detail : String? = nil, actor : String? = nil, role : Role? = nil, critical : Bool = false) : AuditNote
+      note = AuditNote.new(action, target, detail, actor, role)
+      @note = note
+      intent.try(&.call(note)) if critical
+      note
     end
 
     def query : URI::Params
@@ -152,24 +159,27 @@ module JoobQUI::Api
       end
     {% end %}
 
-    # The action for a call, its path parameters, and the least role that may make it.
-    def route(method : String, raw_path : String) : {Action, Hash(String, String), Role}
+    # The action for a call, its path parameters, the least role that may make it, and the route's pattern
+    # (`/queues/:name/pause`), which metrics label by because it does not grow with the ids in the path.
+    def route(method : String, raw_path : String) : {Action, Hash(String, String), Role, String}
       parts = raw_path.split('/', remove_empty: true)
       allowed = [] of String
+      known = nil.as(String?)
 
       @routes.each do |route|
         params = extract(route.segments, parts) || next
-        return {route.action, params, route.role} if route.method == method
+        return {route.action, params, route.role, "/#{route.segments.join('/')}"} if route.method == method
 
         allowed << route.method
+        known ||= "/#{route.segments.join('/')}"
       end
-      raise MethodNotAllowed.new(allowed.uniq) unless allowed.empty?
+      raise MethodNotAllowed.new(allowed.uniq, known) unless allowed.empty?
 
       raise NotFound.new("No such endpoint: #{method} #{raw_path}")
     end
 
     def match(method : String, raw_path : String) : {Action, Hash(String, String)}
-      action, params, _ = route(method, raw_path)
+      action, params, _, _ = route(method, raw_path)
       {action, params}
     end
 

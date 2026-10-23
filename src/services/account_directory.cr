@@ -1,7 +1,9 @@
 module JoobQUI
-  # The accounts table as the admin pages manage it. Role and activity changes go through `AccountService#update`, which
-  # ends the account's sessions; the last-admin check and the change share one transaction under an advisory lock, so two
-  # admins demoting each other at once cannot leave nobody.
+  # The accounts table as the admin pages manage it. Role and activity changes go through `AccountService#update`. The
+  # last-admin check, the change and the revoking of the tokens the account made share one transaction under an advisory
+  # lock, so two admins demoting each other at once cannot leave nobody. The sessions are ended once it has committed
+  # (a Redis failure inside the transaction would undo a change that was right), retried once; if Redis still does not
+  # answer the change stands, is logged, and is reported as "sessions not ended".
   class AccountDirectory < Api::Directory
     LOCK = 7_426_121_002_i64
 
@@ -19,27 +21,48 @@ module JoobQUI
       AccountRecord.find(id).try { |account| member(account) }
     end
 
-    def change_role(id : Int64, role : Api::Role) : Api::Member
-      change(id, {:role => role.wire}) { |account| account.access.admin? && account.active && !role.admin? }
-    end
-
-    def set_active(id : Int64, active : Bool) : Api::Member
-      change(id, {:active => active.to_s}) { |account| account.access.admin? && account.active && !active }
-    end
-
-    # `removes_admin` says whether the change takes the account out of the active admins.
-    private def change(id : Int64, params : Hash(Symbol, String), & : AccountRecord -> Bool) : Api::Member
-      result = nil
-      JOOBQ_DB.transaction do |tx|
-        tx.connection.exec("SELECT pg_advisory_xact_lock($1)", LOCK)
-        account = AccountRecord.find!(id)
-        if yield(account)
-          others = tx.connection.scalar("SELECT COUNT(*) FROM accounts WHERE role = 'admin' AND active AND id <> $1", id).as(Int64)
-          raise Api::Directory::LastAdmin.new if others == 0
-        end
-        result = member(AccountService.new.update(id, params))
+    def change_role(id : Int64, role : Api::Role) : Api::Changed
+      change(id, {:role => role.wire}, ends_sessions: true) do |account|
+        {account.access.admin? && account.active && !role.admin?, role.value < account.access.value}
       end
-      result.not_nil!
+    end
+
+    def set_active(id : Int64, active : Bool) : Api::Changed
+      change(id, {:active => active.to_s}, ends_sessions: !active) { |account| {account.access.admin? && account.active && !active, !active && account.active} }
+    end
+
+    # The block says whether the change takes the account out of the active admins, and whether it lowers what the
+    # account may do (so the tokens it made go too).
+    private def change(id : Int64, params : Hash(Symbol, String), ends_sessions : Bool, & : AccountRecord -> {Bool, Bool}) : Api::Changed
+      revoked = 0
+      saved = nil
+      JOOBQ_DB.transaction do |tx|
+        connection = tx.connection
+        connection.exec("SELECT pg_advisory_xact_lock($1)", LOCK)
+        account = AccountRecord.find(id) || raise Api::Directory::NotFound.new("No such account")
+        leaves_admins, lowers = yield account
+        if leaves_admins && connection.scalar("SELECT COUNT(*) FROM accounts WHERE role = 'admin' AND active AND id <> $1", id).as(Int64) == 0
+          raise Api::Directory::LastAdmin.new
+        end
+
+        saved = AccountService.new.update(id, params, revoke_sessions: false)
+        if lowers
+          revoked = connection.exec("UPDATE tokens SET revoked_at = $2 WHERE created_by_account_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)", id, Time.utc).rows_affected.to_i
+        end
+      end
+      Api::Changed.new(member(saved.not_nil!), revoked, !ends_sessions || end_sessions(id))
+    rescue ex : AccountService::Error
+      raise Api::Directory::Invalid.new(ex.message.to_s)
+    end
+
+    private def end_sessions(id : Int64) : Bool
+      2.times do |attempt|
+        SessionRevocations.revoke_all(id)
+        return true
+      rescue ex : Redis::Error
+        JoobQUI.log.error { "Could not end the sessions of account #{id} (attempt #{attempt + 1} of 2): #{Api.clean(ex.message.to_s, 200)}" }
+      end
+      false
     end
 
     private def member(account : AccountRecord) : Api::Member

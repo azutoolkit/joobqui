@@ -2,7 +2,8 @@ module JoobQUI::Api::Resources
   # The audit log, for admins: a filtered, paged list, or the whole selection as a CSV or JSON file
   # (`?format=csv|json`, at most `MAX_EXPORT` events, newest first). Reading it is itself recorded when exported.
   class AuditTrail
-    MAX_EXPORT = 10_000
+    MAX_EXPORT =                  10_000
+    MAX_TIME   = 253_402_300_799_999_i64 # the end of year 9999, in unix milliseconds
 
     def initialize(@log : AuditLog)
     end
@@ -41,7 +42,10 @@ module JoobQUI::Api::Resources
     # A time given as unix milliseconds, an RFC 3339 time or a date (`2026-10-23`; as an upper bound it covers that whole day).
     private def time(req : Request, name : String, end_of_day : Bool = false) : Int64?
       text = req.text(name) || return
-      return text.to_i64 if text.to_i64?
+      if millis = text.to_i64?
+        raise Invalid.new("#{name} is out of range") unless millis.in?(0_i64..MAX_TIME)
+        return millis
+      end
 
       begin
         Time.parse_rfc3339(text).to_unix_ms

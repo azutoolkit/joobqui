@@ -87,16 +87,26 @@ module JoobQUI
         return 1
       end
 
-      was = account.role
-      AccountService.new.update(account.id.not_nil!, {:role => role.wire})
-      audit("account.role", account.email, "#{was} -> #{role.wire}")
-      stdout.puts "#{account.email} is now #{role.wire}; its sessions have ended."
-      0
-    rescue ex : Redis::Error
-      stderr.puts "The role was changed, but Redis could not end the account's sessions (#{ex.message}); run the same command again once Redis is back."
-      1
-    rescue ex : AccountService::Error
-      audit("account.role", email.to_s.strip.downcase, outcome: "failure")
+      # The intent is recorded first, and the change does not happen if it cannot be.
+      change = "#{account.role} -> #{role.wire}"
+      unless audit("account.role", account.email, change, outcome: "pending")
+        stderr.puts "Not changed: the audit log could not be written."
+        return 1
+      end
+
+      changed = AccountDirectory.new.change_role(account.id.not_nil!, role)
+      extras = changed.revoked_tokens > 0 ? "; #{changed.revoked_tokens} token#{"s" unless changed.revoked_tokens == 1} revoked" : ""
+      if changed.sessions_ended
+        audit("account.role", account.email, change + extras)
+        stdout.puts "#{account.email} is now #{role.wire}; its sessions have ended."
+        0
+      else
+        audit("account.role", account.email, "role changed, sessions not ended#{extras}", outcome: "failure")
+        stderr.puts "The role was changed, but Redis could not end the account's sessions; run the same command again once Redis is back."
+        1
+      end
+    rescue ex : Api::Directory::LastAdmin | Api::Directory::Invalid | Api::Directory::NotFound
+      audit("account.role", email.to_s.strip.downcase, ex.message, outcome: "failure")
       stderr.puts "Not changed: #{ex.message}"
       1
     end
@@ -116,9 +126,16 @@ module JoobQUI
       0
     end
 
-    # Tasks run on the machine, with no sign-in: they are recorded as the actor `cli`.
-    private def self.audit(action : String, target : String, detail : String? = nil, outcome : String = "success") : Nil
-      AuditStore.new.record("cli", "", "local", action, target, detail, outcome)
+    # Tasks run on the machine, with no sign-in: they are recorded as the actor `cli:<operating system user>`. False when
+    # the row could not be written (it is logged); the caller decides whether that matters.
+    private def self.audit(action : String, target : String, detail : String? = nil, outcome : String = "success") : Bool
+      actor = "cli:#{ENV["USER"]?.presence || ENV["LOGNAME"]?.presence || "unknown"}"
+      event = Api::AuditLog.sanitize(Api::AuditEvent.new(0_i64, Time.utc.to_unix_ms, actor, "", "local", action, target, detail, outcome, ""))
+      AuditStore.new.write(event)
+      true
+    rescue ex
+      Api::AuditLog::LOG.error(exception: ex) { "AUDIT EVENT LOST: could not write #{action} by the command line (#{outcome})" }
+      false
     end
 
     # Asks twice, without echoing; nil when there is no terminal to ask on or the two answers differ.

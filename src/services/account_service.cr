@@ -31,7 +31,8 @@ module JoobQUI
       text.includes?("duplicate key") || text.includes?("unique constraint")
     end
 
-    def update(id : Int64, params : Hash(Symbol, String)) : AccountRecord
+    # `revoke_sessions: false` leaves ending the sessions to the caller, who does it once its transaction has committed.
+    def update(id : Int64, params : Hash(Symbol, String), revoke_sessions : Bool = true) : AccountRecord
       account = find!(id)
 
       # Update only provided fields, preserving existing values
@@ -54,7 +55,7 @@ module JoobQUI
       validate_and_save(account).tap do |saved|
         # Whoever knew the old password, or held a session opened with it, is signed out everywhere.
         # The same when the account is switched off: its open sessions must not outlive it.
-        SessionRevocations.revoke_all(id) if params[:password]? || params[:role]? || params[:active]? == "false"
+        SessionRevocations.revoke_all(id) if revoke_sessions && (params[:password]? || params[:role]? || params[:active]? == "false")
       end
     end
 

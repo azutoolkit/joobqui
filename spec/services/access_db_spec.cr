@@ -75,7 +75,7 @@ describe "access, in the database" do
     it "keeps a hash, finds only active tokens, notes use once a minute, and revokes" do
       repo = JoobQUI::TokenRepository.new
       hash = JoobQUI::Api::BearerTokens.hash("jq_secret")
-      token = repo.create("ci", hash, JoobQUI::Api::Role::Operator, "admin@example.com", Time.utc + 1.day)
+      token = repo.create("ci", hash, JoobQUI::Api::Role::Operator, "admin@example.com", nil, Time.utc + 1.day)
       token.status.should eq("active")
       token.last_used_at.should be_nil
       JOOBQ_DB.exec_query { |db| db.scalar("SELECT COUNT(*) FROM tokens WHERE token_hash = $1", hash).as(Int64) }.should eq(1)
@@ -99,7 +99,7 @@ describe "access, in the database" do
     it "does not find an expired token" do
       repo = JoobQUI::TokenRepository.new
       hash = JoobQUI::Api::BearerTokens.hash("jq_old")
-      token = repo.create("old", hash, JoobQUI::Api::Role::Viewer, "admin", Time.utc + 1.hour)
+      token = repo.create("old", hash, JoobQUI::Api::Role::Viewer, "admin", nil, Time.utc + 1.hour)
       run_sql("UPDATE tokens SET expires_at = now() at time zone 'utc' - interval '1 minute' WHERE id = $1", token.id)
 
       repo.find_active(hash).should be_nil
@@ -132,18 +132,69 @@ describe "access, in the database" do
 
         key = "#{JoobQUI::SessionRevocations::USER_PREFIX}#{vera.id}"
         ApiSpec.store.redis.exists(key).should eq(0)
-        directory.set_active(vera.id.not_nil!, false).active.should be_false
+        directory.set_active(vera.id.not_nil!, false).member.active.should be_false
         ApiSpec.store.redis.exists(key).should eq(1) # deactivating ended its sessions
         ApiSpec.store.redis.del(key)
-        directory.set_active(vera.id.not_nil!, true).active.should be_true
+        directory.set_active(vera.id.not_nil!, true).member.active.should be_true
         ApiSpec.store.redis.exists(key).should eq(0)
-        directory.change_role(vera.id.not_nil!, JoobQUI::Api::Role::Admin).role.should eq("admin")
+        directory.change_role(vera.id.not_nil!, JoobQUI::Api::Role::Admin).member.role.should eq("admin")
         ApiSpec.store.redis.exists(key).should eq(1)
 
-        directory.change_role(root.id.not_nil!, JoobQUI::Api::Role::Viewer).role.should eq("viewer") # vera is an admin now
+        directory.change_role(root.id.not_nil!, JoobQUI::Api::Role::Viewer).member.role.should eq("viewer") # vera is an admin now
       ensure
         {root, vera}.each(&.delete!)
         other_admins.each { |id| run_sql("UPDATE accounts SET role = 'admin' WHERE id = $1", id) }
+      end
+    end
+  end
+
+  describe "demoting an account" do
+    it "revokes the tokens it made in the same change, leaves others alone, and still changes the role if Redis cannot end the sessions" do
+      directory = JoobQUI::AccountDirectory.new
+      repo = JoobQUI::TokenRepository.new
+      service = JoobQUI::AccountService.new
+      tag = Random.rand(1_000_000)
+      admins = JOOBQ_DB.exec_query do |db|
+        ids = [] of Int64
+        db.query_each("SELECT id FROM accounts WHERE role = 'admin' AND active") { |rs| ids << rs.read(Int64) }
+        ids
+      end
+      admins.each { |id| run_sql("UPDATE accounts SET role = 'operator' WHERE id = $1", id) }
+      boss = service.create("tok-boss-#{tag}@example.com", "tokboss#{tag}", "Passw0rd!tok1", JoobQUI::Api::Role::Admin)
+      olga = service.create("tok-olga-#{tag}@example.com", "tokolga#{tag}", "Passw0rd!tok2", JoobQUI::Api::Role::Operator)
+      begin
+        hash = ->(text : String) { JoobQUI::Api::BearerTokens.hash(text) }
+        theirs = repo.create("olga-ci", hash.call("a"), JoobQUI::Api::Role::Operator, olga.email, olga.id, nil)
+        also = repo.create("olga-two", hash.call("b"), JoobQUI::Api::Role::Viewer, olga.email, olga.id, Time.utc + 1.day)
+        mine = repo.create("boss-ci", hash.call("c"), JoobQUI::Api::Role::Admin, boss.email, boss.id, nil)
+        expect_raises(JoobQUI::Api::TokenStore::NameTaken) { repo.create("OLGA-CI", hash.call("d"), JoobQUI::Api::Role::Viewer, "x", nil, nil) }
+
+        # promoting revokes nothing
+        directory.change_role(olga.id.not_nil!, JoobQUI::Api::Role::Admin).revoked_tokens.should eq(0)
+        repo.get(theirs.id).not_nil!.status.should eq("active")
+
+        # Redis down: the change stands, and says the sessions were not ended
+        saved = JoobQUI::SessionRevocations.source
+        JoobQUI::SessionRevocations.source = -> : Redis::PooledClient { raise Redis::Error.new("down") }
+        begin
+          changed = directory.change_role(olga.id.not_nil!, JoobQUI::Api::Role::Viewer)
+          changed.sessions_ended.should be_false
+          changed.revoked_tokens.should eq(2)
+          changed.member.role.should eq("viewer")
+        ensure
+          JoobQUI::SessionRevocations.source = saved
+        end
+
+        repo.get(theirs.id).not_nil!.status.should eq("revoked")
+        repo.get(also.id).not_nil!.status.should eq("revoked")
+        repo.get(mine.id).not_nil!.status.should eq("active")
+        repo.find_active(hash.call("a")).should be_nil
+
+        directory.set_active(olga.id.not_nil!, false).member.active.should be_false
+        expect_raises(JoobQUI::Api::Directory::NotFound) { directory.change_role(-1_i64, JoobQUI::Api::Role::Viewer) }
+      ensure
+        {boss, olga}.each(&.delete!)
+        admins.each { |id| run_sql("UPDATE accounts SET role = 'admin' WHERE id = $1", id) }
       end
     end
   end
@@ -166,9 +217,10 @@ describe "access, in the database" do
 
       events = JoobQUI::AuditStore.new.search(JoobQUI::Api::AuditFilter.new, 0, 10).reverse
       events.map { |e| {e.actor, e.action, e.target, e.detail} }.should eq([
-        {"cli", "account.create", email, "operator"},
-        {"cli", "account.role", email, "operator -> viewer"},
-        {"cli", "invite.create", "viewer", "valid 3 days"},
+        {"cli:#{ENV["USER"]?}", "account.create", email, "operator"},
+        {"cli:#{ENV["USER"]?}", "account.role", email, "operator -> viewer"},
+        {"cli:#{ENV["USER"]?}", "account.role", email, "operator -> viewer"},
+        {"cli:#{ENV["USER"]?}", "invite.create", "viewer", "valid 3 days"},
       ])
       code = stdout.to_s.lines.last.strip
       events.to_json.should_not contain(code)

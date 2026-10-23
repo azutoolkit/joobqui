@@ -15,9 +15,10 @@ module JoobQUI::Api::Resources
       router.put("/queues/:name/concurrency") { |req| resize(req.params["name"], req) }
     end
 
-    private def list : Array(Views::Queue)
+    def list(limit : Int32? = nil) : Array(Views::Queue)
       workers = @workers.call
-      @catalog.names.map { |name| view(name, workers) }
+      names = @catalog.names
+      (limit ? names.first(limit) : names).map { |name| view(name, workers) }
     end
 
     private def view(name : String, workers : Array(JoobQ::WorkerInfo)) : Views::Queue

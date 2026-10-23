@@ -32,6 +32,7 @@ module JoobQUI::Api::Resources
 
       note.actor = signed_in.name
       note.role = signed_in.role
+      note.verified = true
       @throttle.succeeded(attempt)
       Response.ok(Views::Session.new(signed_in.name, nil, signed_in.role.wire))
     end

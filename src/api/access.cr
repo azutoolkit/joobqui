@@ -25,8 +25,19 @@ module JoobQUI::Api
 
   # Tokens that admins create, list and revoke. The store keeps SHA-256 hashes only.
   abstract class TokenStore
-    abstract def create(name : String, hash : String, role : Role, created_by : String, expires_at : Time?) : ApiToken
+    # Two tokens cannot share a name (compared without regard to case), so the name in the audit log says which one.
+    class NameTaken < Exception
+      def initialize
+        super("A token with that name already exists.")
+      end
+    end
+
+    # `created_by` is the creator's name; `created_by_id` their account, when they are one (the tokens an account made
+    # are revoked when it is demoted or deactivated).
+    abstract def create(name : String, hash : String, role : Role, created_by : String, created_by_id : Int64?, expires_at : Time?) : ApiToken
     abstract def list(offset : Int32, limit : Int32) : Array(ApiToken)
+    # One token by id, without noting a use; nil when there is none.
+    abstract def get(id : Int64) : ApiToken?
     # Revokes the token (revoking twice keeps the first time); nil when there is no such token.
     abstract def revoke(id : Int64) : ApiToken?
     # The token with this hash if it is neither revoked nor expired. Using a token notes the time, at most once a minute.
@@ -37,20 +48,31 @@ module JoobQUI::Api
   class MemoryTokenStore < TokenStore
     getter tokens = [] of ApiToken
     getter hashes = {} of Int64 => String
+    getter creators = {} of Int64 => Int64?
     getter writes = 0
+    getter lookups = 0
     property fail = false
     @next = 0_i64
 
-    def create(name : String, hash : String, role : Role, created_by : String, expires_at : Time?) : ApiToken
+    def create(name : String, hash : String, role : Role, created_by : String, created_by_id : Int64?, expires_at : Time?) : ApiToken
+      raise NameTaken.new if @tokens.any? { |t| t.name.downcase == name.downcase }
+
       @next += 1
       token = ApiToken.new(@next, name, role.wire, created_by, Time.utc.to_unix_ms, expires_at.try(&.to_unix_ms), nil, nil, "active")
       @hashes[@next] = hash
+      @creators[@next] = created_by_id
       @tokens << token
       token
     end
 
     def list(offset : Int32, limit : Int32) : Array(ApiToken)
       @tokens.reverse.skip(offset).first(limit).map { |t| with_status(t) }
+    end
+
+    def get(id : Int64) : ApiToken?
+      raise "token store down" if @fail
+
+      @tokens.find { |t| t.id == id }.try { |t| with_status(t) }
     end
 
     def revoke(id : Int64) : ApiToken?
@@ -63,6 +85,7 @@ module JoobQUI::Api
     def find_active(hash : String) : ApiToken?
       raise "token store down" if @fail
 
+      @lookups += 1
       id = @hashes.key_for?(hash) || return
       index = @tokens.index! { |t| t.id == id }
       token = with_status(@tokens[index])
@@ -90,19 +113,83 @@ module JoobQUI::Api
 
   # `Authorization: Bearer <token>` checked against the tokens admins created. It comes after the environment
   # tokens in the chain, so those keep working when the database does not answer.
+  #
+  # A token that does not look like one we issue never reaches the database, and one the database did not know is
+  # remembered for a few seconds, so a flood of guesses costs a little bounded memory rather than queries. A token that
+  # works is not remembered: revoking it takes effect at once.
   class StoredTokens < Authenticator
+    FORMAT    = /\Ajq_[0-9a-f]{64}\z/
+    MISS_TTL  = 5.seconds
+    MISS_MAX  = 1_000
+    LOG_EVERY = 30.seconds
+
     def initialize(@store : TokenStore)
+      @misses = {} of String => Time::Instant
+      @logged_at = nil.as(Time::Instant?)
+      @mutex = Mutex.new
     end
 
     def authenticate(context : HTTP::Server::Context) : Principal?
       header = context.request.headers["Authorization"]? || return
       return unless header.starts_with?("Bearer ")
 
-      token = @store.find_active(BearerTokens.hash(header[7..].strip)) || return
-      Principal.new("token:#{token.name}", cookie: false, role: Role.from_wire?(token.role) || Role::Viewer)
+      presented = header[7..].strip
+      return unless FORMAT.matches?(presented)
+
+      hash = BearerTokens.hash(presented)
+      return if missed?(hash)
+
+      token = @store.find_active(hash)
+      unless token
+        miss(hash)
+        return
+      end
+
+      role = Role.from_wire?(token.role) || Role::Viewer
+      Principal.new("token:#{token.name}", cookie: false, role: role, alive: -> { still_valid?(token.id, role) })
     rescue ex
-      Handler::Log.error(exception: ex) { "Could not check a stored API token; treating the caller as unauthenticated" }
+      log_down(ex)
       nil
+    end
+
+    # For a long-lived connection: the token must still be active and keep the role it opened with. If the store cannot
+    # say, assume yes: a blip must not cut every socket (the next check asks again).
+    private def still_valid?(id : Int64, role : Role) : Bool
+      token = @store.get(id)
+      !token.nil? && token.status == "active" && token.role == role.wire
+    rescue ex
+      log_down(ex)
+      true
+    end
+
+    private def missed?(hash : String) : Bool
+      @mutex.synchronize do
+        expires = @misses[hash]? || next false
+        next true if Time.instant < expires
+
+        @misses.delete(hash)
+        false
+      end
+    end
+
+    private def miss(hash : String) : Nil
+      @mutex.synchronize do
+        @misses.clear if @misses.size >= MISS_MAX
+        @misses[hash] = Time.instant + MISS_TTL
+      end
+    end
+
+    # A database that is down fails every token check: say so now and then, not once per request.
+    private def log_down(ex : Exception) : Nil
+      now = Time.instant
+      due = @mutex.synchronize do
+        last = @logged_at
+        next false if last && now - last < LOG_EVERY
+
+        @logged_at = now
+        true
+      end
+      Handler::Log.error(exception: ex) { "Could not check a stored API token; treating the caller as unauthenticated (logged at most every #{LOG_EVERY.total_seconds.to_i}s)" } if due
     end
   end
 
@@ -111,6 +198,10 @@ module JoobQUI::Api
   record Member, id : Int64, email : String, username : String, role : String, active : Bool, created_at : Int64 do
     include JSON::Serializable
   end
+
+  # What a change to an account did: the account now, how many tokens it had made that were revoked with it, and whether
+  # its sessions could be ended (false: they may stay open until they expire).
+  record Changed, member : Member, revoked_tokens : Int32 = 0, sessions_ended : Bool = true
 
   # The accounts an admin manages.
   abstract class Directory
@@ -121,17 +212,27 @@ module JoobQUI::Api
       end
     end
 
+    class NotFound < Exception
+    end
+
+    # The account would not be valid after the change.
+    class Invalid < Exception
+    end
+
     abstract def list(offset : Int32, limit : Int32) : Array(Member)
     abstract def find(id : Int64) : Member?
-    # Both end the account's sessions. Raise `LastAdmin` rather than leave no active admin.
-    abstract def change_role(id : Int64, role : Role) : Member
-    abstract def set_active(id : Int64, active : Bool) : Member
+    # Both end the account's sessions, and a demotion or deactivation revokes the tokens the account made. They raise
+    # `LastAdmin` rather than leave no active admin, and `NotFound` for an account that is not there.
+    abstract def change_role(id : Int64, role : Role) : Changed
+    abstract def set_active(id : Int64, active : Bool) : Changed
   end
 
   # Keeps accounts in memory; for specs.
   class MemoryDirectory < Directory
     getter members = [] of Member
     getter ended = [] of Int64 # accounts whose sessions were ended
+    # How many tokens each account has made (a spec sets it; a demotion or deactivation revokes them).
+    getter tokens = {} of Int64 => Int32
 
     def add(email : String, role : Role = Role::Viewer, active : Bool = true) : Member
       Member.new(@members.size.to_i64 + 1, email, email.partition('@').first, role.wire, active, Time.utc.to_unix_ms).tap { |m| @members << m }
@@ -145,19 +246,19 @@ module JoobQUI::Api
       @members.find { |m| m.id == id }
     end
 
-    def change_role(id : Int64, role : Role) : Member
+    def change_role(id : Int64, role : Role) : Changed
       update(id) do |m|
         raise LastAdmin.new if m.role == "admin" && role != Role::Admin && m.active && last_admin?(m)
 
-        m.copy_with(role: role.wire)
+        {m.copy_with(role: role.wire), (Role.from_wire?(m.role) || Role::Viewer).value > role.value}
       end
     end
 
-    def set_active(id : Int64, active : Bool) : Member
+    def set_active(id : Int64, active : Bool) : Changed
       update(id) do |m|
         raise LastAdmin.new if !active && m.role == "admin" && m.active && last_admin?(m)
 
-        m.copy_with(active: active)
+        {m.copy_with(active: active), !active}
       end
     end
 
@@ -165,11 +266,12 @@ module JoobQUI::Api
       @members.none? { |m| m.id != member.id && m.role == "admin" && m.active }
     end
 
-    private def update(id : Int64, & : Member -> Member) : Member
-      index = @members.index { |m| m.id == id } || raise KeyError.new("no such account")
-      @members[index] = yield @members[index]
+    private def update(id : Int64, & : Member -> {Member, Bool}) : Changed
+      index = @members.index { |m| m.id == id } || raise NotFound.new("No such account")
+      changed, demoted = yield @members[index]
+      @members[index] = changed
       @ended << id
-      @members[index]
+      Changed.new(changed, demoted ? (@tokens.delete(id) || 0) : 0)
     end
   end
 end

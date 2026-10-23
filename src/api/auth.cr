@@ -5,8 +5,8 @@ require "http"
 module JoobQUI::Api
   # Who is calling, and how they proved it. Cookie sessions need the CSRF header; bearer tokens do not.
   # `alive` lets a long-lived connection ask later whether the proof still holds (session expired or signed out).
-  # `role` is what the caller may do; it defaults to the least.
-  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil, role : Role = Role::Viewer do
+  # `role` is what the caller may do; it defaults to the least. `account_id` is set for a signed-in account.
+  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil, role : Role = Role::Viewer, account_id : Int64? = nil do
     def alive? : Bool
       alive.try(&.call) != false
     end

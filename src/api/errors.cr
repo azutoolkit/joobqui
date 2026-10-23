@@ -33,7 +33,10 @@ module JoobQUI::Api
   end
 
   class MethodNotAllowed < Error
-    def initialize(allowed : Array(String))
+    # The pattern of the route the path matched under another method (for metrics labels).
+    getter pattern : String?
+
+    def initialize(allowed : Array(String), @pattern : String? = nil)
       super(405, "method_not_allowed", "Allowed: #{allowed.join(", ")}")
     end
   end

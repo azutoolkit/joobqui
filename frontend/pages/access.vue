@@ -54,7 +54,9 @@ const days = ref('')
 const creating = ref(false)
 const secret = ref<string | null>(null)
 const daysValid = computed(() => days.value.trim() === '' || (/^\d+$/.test(days.value.trim()) && +days.value >= 1 && +days.value <= 3650))
-const canCreate = computed(() => name.value.trim() !== '' && daysValid.value && !creating.value)
+// The server's rule: 1 to 64 letters, digits, underscores, spaces, dots, @ or hyphens.
+const nameValid = computed(() => /^[\w .@-]{1,64}$/.test(name.value.trim()))
+const canCreate = computed(() => nameValid.value && daysValid.value && !creating.value)
 
 async function create() {
   creating.value = true

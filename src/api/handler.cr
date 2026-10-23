@@ -16,78 +16,120 @@ module JoobQUI::Api
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 
-    # What the audit log needs to know about a request once it is over.
-    private class Trace
-      property principal : Principal?
-      property request : Request?
-    end
+    # A request id from the caller is kept only if it is short and plain; anything else could carry control
+    # characters or a novel into the log.
+    REQUEST_ID = /\A[A-Za-z0-9_.\-]{1,64}\z/
 
-    # Column widths of the audit log: a long path is cut, not refused.
-    AUDIT_ACTION_MAX = 100
-    AUDIT_TARGET_MAX = 500
-
-    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil, @audit : AuditLog = NoAuditLog.new)
+    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil,
+                   @requests : Metrics::Requests = Metrics::Requests.new, @audit : AuditLog = NoAuditLog.new,
+                   @audit_throttle : AuditThrottle = OpenAuditThrottle.new)
     end
 
     def call(context : HTTP::Server::Context) : Nil
       path = context.request.path
       return call_next(context) unless path == PREFIX || path.starts_with?("#{PREFIX}/")
 
-      request_id = context.request.headers["X-Request-Id"]?.presence || UUID.random.to_s
+      offered = context.request.headers["X-Request-Id"]?
+      request_id = offered && REQUEST_ID.matches?(offered) ? offered : UUID.random.to_s
       context.response.headers["X-Request-Id"] = request_id
       context.response.headers["Cache-Control"] = "no-store"
-      trace = Trace.new
-      serve(context, path[PREFIX.size..], request_id, trace)
-      audit(context, path[PREFIX.size..], request_id, trace)
+      started = Time.instant
+      route = Matched.new
+      serve(context, path[PREFIX.size..], request_id, route)
+      audit(context, path[PREFIX.size..], request_id, route)
+      # The live stream is one long connection, not a request: it would only skew the durations.
+      return if route.stream?
+
+      @requests.observe(context.request.method, route.pattern, context.response.status_code, (Time.instant - started).total_seconds)
     end
 
-    private def serve(context : HTTP::Server::Context, path : String, request_id : String, trace : Trace) : Nil
+    # What `serve` learned about the route, for the metrics labels. A call refused before routing (no credentials)
+    # stays "unmatched": it must not tell a stranger which routes exist.
+    private class Matched
+      property pattern = "unmatched"
+      property? stream = false
+      property principal : Principal?
+      property request : Request?
+    end
+
+    private def serve(context : HTTP::Server::Context, path : String, request_id : String, matched : Matched) : Nil
       method = context.request.method
-      return stream(context) if path == "/stream" && method == "GET"
+      if path == "/stream" && method == "GET"
+        matched.stream = true
+        return stream(context)
+      end
 
       principal = @authenticator.authenticate(context)
-      trace.principal = principal
+      matched.principal = principal
       raise Unauthenticated.new unless principal || public?(method, path) # before routing: a stranger cannot probe which routes exist
 
-      action, params, needed = @router.route(method, path)
+      action, params, needed, matched.pattern = @router.route(method, path)
       raise Forbidden.new("This needs the #{needed.wire} role.", "forbidden_role") if principal && !principal.role.at_least?(needed)
 
       guard_csrf(context, principal)
       request = Request.new(context, params)
       principal.try { |p| request.principal = p }
-      trace.request = request
+      request.intent = ->(note : AuditNote) { intent(context, path, request_id, principal, note) }
+      matched.request = request
       action.call(request).write_to(context)
     rescue ex : Error
+      matched.pattern = ex.pattern || matched.pattern if ex.is_a?(MethodNotAllowed)
       write_error(context, ex, request_id)
     rescue ex : Redis::Error
-      Log.error(exception: ex) { "Redis failed in #{context.request.method} #{context.request.path}" }
+      Log.error(exception: ex) { "Redis failed in #{context.request.method} #{Api.clean(context.request.path, 200)}" }
       write_error(context, Unavailable.new("The data store is not answering; try again."), request_id)
     rescue ex
-      Log.error(exception: ex) { "Unhandled error in #{context.request.method} #{context.request.path}" }
+      Log.error(exception: ex) { "Unhandled error in #{context.request.method} #{Api.clean(context.request.path, 200)}" }
       write_error(context, Error.new(500, "internal_error", "Something went wrong."), request_id)
     end
 
     # Every state-changing call is recorded: who (the principal, or the name a sign-in tried), what, and how it ended.
-    # Reads are not. Strangers' calls are not either, unless the route names them (sign-in, sign-up), so anyone on
-    # the internet cannot fill the log. Bodies and query strings never reach it. Writing is `AuditLog#record`, which
-    # logs a failure and carries on.
-    private def audit(context : HTTP::Server::Context, path : String, request_id : String, trace : Trace) : Nil
+    # Reads are not. Bodies and query strings never reach the log. Writing is `AuditLog#record`, which logs a failure
+    # and carries on; the few actions that must not happen unrecorded write an intent row first (see `intent`).
+    #
+    # Strangers cannot grow the log without limit: a call from nobody (a failed sign-in, a sign-up) is recorded for at
+    # most `AuditThrottle::LIMIT` a minute per client, then one `audit.rate_limited` row says so; throttled (429)
+    # attempts are not recorded at all. Calls by signed-in callers are never throttled.
+    private def audit(context : HTTP::Server::Context, path : String, request_id : String, matched : Matched) : Nil
       method = context.request.method
-      return if SAFE.includes?(method) || path == "/stream"
+      return if SAFE.includes?(method) || matched.stream?
 
-      note = trace.request.try(&.note)
-      principal = trace.principal
-      return unless principal || note
-
+      note = matched.request.try(&.note)
+      principal = matched.principal
       status = context.response.status_code
+      return if (principal.nil? && note.nil?) || status == 429
+
       outcome = status < 400 ? "success" : (status == 403 ? "denied" : "failure")
-      actor = (note.try(&.actor) || principal.try(&.name) || "anonymous")[0, 255]
-      role = note.try(&.role) || principal.try(&.role)
-      @audit.record(AuditEvent.new(0_i64, Time.utc.to_unix_ms, actor, role.try(&.wire) || "", Request.new(context, {} of String => String).client,
-        (note.try(&.action) || "#{method} #{path}")[0, AUDIT_ACTION_MAX], (note.try(&.target) || path)[0, AUDIT_TARGET_MAX], note.try(&.detail).try(&.[0, 255]),
-        outcome, request_id))
+      if principal.nil? && outcome != "success"
+        client = Request.new(context, {} of String => String).client
+        case @audit_throttle.admit(client)
+        in .drop? then return
+        in .over?
+          @audit.record("system", "", client, "audit.rate_limited", client, "more than #{AuditThrottle::LIMIT} unauthenticated events a minute", "failure", request_id)
+          return
+        in .allow?
+        end
+      end
+      @audit.record(event(context, path, request_id, principal, note, outcome))
     rescue ex
-      Log.error(exception: ex) { "AUDIT EVENT LOST: could not describe #{context.request.method} #{context.request.path} (request #{request_id})" }
+      Log.error(exception: ex) { "AUDIT EVENT LOST: could not describe #{context.request.method} #{Api.clean(context.request.path, 200)} (request #{request_id})" }
+    end
+
+    private def event(context : HTTP::Server::Context, path : String, request_id : String, principal : Principal?, note : AuditNote?, outcome : String) : AuditEvent
+      actor = note.try(&.actor) || principal.try(&.name) || "anonymous"
+      actor = "attempt:#{actor}" if principal.nil? && !(note.try(&.verified?))
+      role = note.try(&.role) || principal.try(&.role)
+      AuditEvent.new(0_i64, Time.utc.to_unix_ms, actor, role.try(&.wire) || "", Request.new(context, {} of String => String).client,
+        note.try(&.action) || "#{context.request.method} #{path}", note.try(&.target) || path, note.try(&.detail), outcome, request_id)
+    end
+
+    # The row written before an action that must not happen unrecorded (creating or revoking a token, demoting or
+    # deactivating an account). If it cannot be written the action is refused: the caller gets 503 and nothing changed.
+    private def intent(context : HTTP::Server::Context, path : String, request_id : String, principal : Principal?, note : AuditNote) : Nil
+      @audit.write(AuditLog.sanitize(event(context, path, request_id, principal, note, "pending")))
+    rescue ex
+      Log.error(exception: ex) { "AUDIT EVENT LOST: refusing #{note.action} because its intent could not be recorded (request #{request_id})" }
+      raise Unavailable.new("The audit log is not answering, so this was not done. Try again.")
     end
 
     # `/capabilities/` and `//capabilities` route like `/capabilities`, so they are as public as it is.

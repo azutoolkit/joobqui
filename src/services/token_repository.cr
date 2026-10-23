@@ -6,12 +6,20 @@ module JoobQUI
 
     COLUMNS = "id, name, role, created_by, created_at, expires_at, last_used_at, revoked_at"
 
-    def create(name : String, hash : String, role : Api::Role, created_by : String, expires_at : Time?) : Api::ApiToken
+    def create(name : String, hash : String, role : Api::Role, created_by : String, created_by_id : Int64?, expires_at : Time?) : Api::ApiToken
       JOOBQ_DB.exec_query do |db|
-        id = db.scalar("INSERT INTO tokens (name, token_hash, role, created_by, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-          name, hash, role.wire, created_by[0, 255], Time.utc, expires_at.try(&.to_utc)).as(Int64)
+        id = db.scalar("INSERT INTO tokens (name, token_hash, role, created_by, created_by_account_id, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+          name, hash, role.wire, Api.clean(created_by, 255), created_by_id, Time.utc, expires_at.try(&.to_utc)).as(Int64)
         one(db, "WHERE id = $1", id).not_nil!
       end
+    rescue ex
+      raise Api::TokenStore::NameTaken.new if AccountService.unique_violation?(ex) && ex.message.to_s.includes?("name")
+
+      raise ex
+    end
+
+    def get(id : Int64) : Api::ApiToken?
+      JOOBQ_DB.exec_query { |db| one(db, "WHERE id = $1", id) }
     end
 
     def list(offset : Int32, limit : Int32) : Array(Api::ApiToken)

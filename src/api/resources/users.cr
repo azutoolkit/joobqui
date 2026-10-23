@@ -1,6 +1,7 @@
 module JoobQUI::Api::Resources
   # Who has an account and what they may do, for admins. Changing a role or deactivating an account ends that
-  # account's sessions, and the last active admin can be neither demoted nor deactivated.
+  # account's sessions; demoting or deactivating it also revokes the API tokens it made; and the last active admin can
+  # be neither demoted nor deactivated.
   class Users
     def initialize(@directory : Directory)
     end
@@ -15,7 +16,8 @@ module JoobQUI::Api::Resources
       Response.ok(page)
     end
 
-    # `{role}` or `{active}`: one change per call, so a refusal never leaves the other half done.
+    # `{role}` or `{active}`: one change per call, so a refusal never leaves the other half done. Demoting and
+    # deactivating write an intent row first and are refused (503) if it cannot be written.
     private def update(req : Request) : Response
       id = req.params["id"].to_i64? || raise NotFound.new("No such account")
       member = @directory.find(id) || raise NotFound.new("No such account")
@@ -26,21 +28,35 @@ module JoobQUI::Api::Resources
 
       if role
         wanted = Role.from_wire?(role.as_s?) || raise Invalid.new("role must be viewer, operator or admin")
-        req.audit("user.role", member.email, "#{member.role} -> #{wanted.wire}")
-        Response.ok(guarded { @directory.change_role(id, wanted) })
+        demotion = (Role.from_wire?(member.role) || Role::Viewer).value > wanted.value
+        note = req.audit("user.role", member.email, "#{member.role} -> #{wanted.wire}", critical: demotion)
+        report(note, guarded { @directory.change_role(id, wanted) })
       else
         on = active.try(&.as_bool?)
         raise Invalid.new("active must be true or false") if on.nil?
 
-        req.audit(on ? "user.activate" : "user.deactivate", member.email)
-        Response.ok(guarded { @directory.set_active(id, on) })
+        note = req.audit(on ? "user.activate" : "user.deactivate", member.email, critical: !on)
+        report(note, guarded { @directory.set_active(id, on) })
       end
     end
 
-    private def guarded(& : -> Member) : Member
+    # Says in the audit row what else the change did, and answers with the account.
+    private def report(note : AuditNote, changed : Changed) : Response
+      extras = [] of String
+      extras << "#{changed.revoked_tokens} token#{"s" unless changed.revoked_tokens == 1} revoked" if changed.revoked_tokens > 0
+      extras << "sessions not ended" unless changed.sessions_ended
+      note.detail = [note.detail, extras.join(", ").presence].compact.join("; ").presence
+      Response.ok(changed.member)
+    end
+
+    private def guarded(& : -> Changed) : Changed
       yield
     rescue ex : Directory::LastAdmin
       raise Conflict.new(ex.message.to_s)
+    rescue ex : Directory::NotFound
+      raise NotFound.new("No such account")
+    rescue ex : Directory::Invalid
+      raise Invalid.new(ex.message.to_s)
     end
   end
 end

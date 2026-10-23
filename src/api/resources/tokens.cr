@@ -3,8 +3,11 @@ module JoobQUI::Api::Resources
   # hash is kept. Tokens from `JOOBQUI_API_TOKENS` keep working and are not listed here.
   class Tokens
     PREFIX   = "jq_"
-    MAX_NAME =  100
+    MAX_NAME =   64
     MAX_DAYS = 3650
+    # Plain text, so a name is safe in the audit log and on a page; and never shaped like the `token:<8 hex>` an
+    # environment token is known by.
+    NAME = /\A[\w .@\-]{1,64}\z/
 
     def initialize(@store : TokenStore)
     end
@@ -23,7 +26,8 @@ module JoobQUI::Api::Resources
     # `{name, role, expires_in_days?}`.
     private def create(req : Request) : Response
       name = req.string("name").strip
-      raise Invalid.new("name must be 1 to #{MAX_NAME} characters") if name.empty? || name.size > MAX_NAME
+      raise Invalid.new("name must be 1 to #{MAX_NAME} letters, digits, spaces, dots, @ or hyphens") unless NAME.matches?(name)
+      raise Invalid.new("name must not look like an environment token's (8 hex digits)") if name.matches?(/\A[0-9a-fA-F]{8}\z/)
 
       role = Role.from_wire?(req.string("role")) || raise Invalid.new("role must be viewer, operator or admin")
       days = req.object["expires_in_days"]?
@@ -33,16 +37,20 @@ module JoobQUI::Api::Resources
         count.try { |n| Time.utc + n.days }
       end
 
-      req.audit("token.create", name, "#{role.wire}#{expires ? ", expires #{expires.to_rfc3339}" : ", no expiry"}")
+      req.audit("token.create", name, "#{role.wire}#{expires ? ", expires #{expires.to_rfc3339}" : ", no expiry"}", critical: true)
       secret = PREFIX + Random::Secure.hex(32)
-      token = @store.create(name, BearerTokens.hash(secret), role, req.principal.name, expires)
+      token = begin
+        @store.create(name, BearerTokens.hash(secret), role, req.principal.name, req.principal.account_id, expires)
+      rescue TokenStore::NameTaken
+        raise Conflict.new("A token with that name already exists.")
+      end
       req.note.try { |note| note.detail = "id #{token.id}; #{note.detail}" }
       Response.created(CreatedToken.new(token, secret))
     end
 
     private def revoke(req : Request) : Response
       id = req.params["id"].to_i64? || raise NotFound.new("No such token")
-      req.audit("token.revoke", "id #{id}")
+      req.audit("token.revoke", "id #{id}", critical: true)
       token = @store.revoke(id) || raise NotFound.new("No such token")
       req.note.try { |note| note.target = token.name; note.detail = "id #{id}" }
       Response.ok(token)

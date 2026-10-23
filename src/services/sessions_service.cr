@@ -16,25 +16,25 @@ module JoobQUI
 
       # Log failed lookup (potential enumeration attack)
       unless account
-        Log.warn &.emit("Login failed - account not found", email: normalized_email)
+        Log.warn &.emit("Login failed - account not found", email: Api.clean(normalized_email, 254))
         return false
       end
 
       # Verify password
       unless account.authenticate(password)
-        Log.warn &.emit("Login failed - invalid password", email: normalized_email, account_id: account.id)
+        Log.warn &.emit("Login failed - invalid password", email: Api.clean(normalized_email, 254), account_id: account.id)
         return false
       end
 
       # Check if account is active
       unless account.active
-        Log.warn &.emit("Login failed - account inactive", email: normalized_email, account_id: account.id)
+        Log.warn &.emit("Login failed - account inactive", email: Api.clean(normalized_email, 254), account_id: account.id)
         return false
       end
 
       # Success - create session and log
       update_current_session(account)
-      Log.info &.emit("Login successful", email: normalized_email, account_id: account.id)
+      Log.info &.emit("Login successful", email: Api.clean(normalized_email, 254), account_id: account.id)
       true
     end
 

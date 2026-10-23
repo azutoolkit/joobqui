@@ -44,7 +44,7 @@ module JoobQUI
 
     name = current.email.presence || current.username.presence || return
     id, user, since, expires = current.session_id, current.user_id, current.signed_in_at, current.expires_at
-    Api::Principal.new(name, cookie: true, role: Api::Role.from_wire?(current.role) || Api::Role::Viewer, alive: -> { Time.local < expires && !signed_out?(id, user, since) })
+    Api::Principal.new(name, cookie: true, role: Api::Role.from_wire?(current.role) || Api::Role::Viewer, account_id: user, alive: -> { Time.local < expires && !signed_out?(id, user, since) })
   end
 
   # Whether the session was signed out. When Redis cannot say, assume not: a blip must not sign everyone out
