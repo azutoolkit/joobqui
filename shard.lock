@@ -30,7 +30,7 @@ shards:
 
   joobq:
     git: https://github.com/azutoolkit/joobq.git
-    version: 0.4.2+git.commit.ae7fc043311be331e404464a5ca47fd62325a72e
+    version: 0.4.2+git.commit.87200bcdc85dab519e87c5facae9d2d093232039
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git
