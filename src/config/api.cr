@@ -26,10 +26,12 @@ module JoobQUI
   end
 
   # Browsers use the signed-in session; scripts and the console's dev proxy use bearer tokens
-  # (`JOOBQUI_API_TOKENS`: comma-separated SHA-256 hashes, e.g. `echo -n "$TOKEN" | sha256sum`).
+  # (`JOOBQUI_API_TOKENS`: comma-separated SHA-256 hashes, e.g. `echo -n "$TOKEN" | sha256sum`; or tokens an admin
+  # created in the console, kept in the database and checked after those).
   def self.api_authenticator : Api::Authenticator
     Api::Authenticators.new([
       Api::BearerTokens.parse(ENV["JOOBQUI_API_TOKENS"]?),
+      Api::StoredTokens.new(TokenRepository.new),
       Api::SessionCookie.new(-> { signed_in_principal }),
     ] of Api::Authenticator)
   end
@@ -39,10 +41,13 @@ module JoobQUI
   def self.signed_in_principal : Api::Principal?
     current = session.current_session
     return unless current.valid? && current.authenticated?
+    # A cookie carries the role it was issued with. If ending an account's sessions failed (Redis down) when it was
+    # demoted or deactivated, the account's current state still wins, within `AccountStanding::TTL`.
+    return unless AccountStanding.current?(current.user_id, current.role)
 
     name = current.email.presence || current.username.presence || return
-    id, user, since, expires = current.session_id, current.user_id, current.signed_in_at, current.expires_at
-    Api::Principal.new(name, cookie: true, role: Api::Role.from_wire?(current.role) || Api::Role::Viewer, alive: -> { Time.local < expires && !signed_out?(id, user, since) })
+    id, user, since, expires, role_name = current.session_id, current.user_id, current.signed_in_at, current.expires_at, current.role
+    Api::Principal.new(name, cookie: true, role: Api::Role.from_wire?(current.role) || Api::Role::Viewer, account_id: user, alive: -> { Time.local < expires && !signed_out?(id, user, since) && AccountStanding.current?(user, role_name) })
   end
 
   # Whether the session was signed out. When Redis cannot say, assume not: a blip must not sign everyone out
@@ -68,7 +73,8 @@ module JoobQUI
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server : Api::Server
     Api::Server.new(api_authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
-      AccountCredentials.new, ping_every: stream_ping, channels: PgChannelStore.new,
+      AccountCredentials.new, ping_every: stream_ping, audit: AuditStore.new, tokens: TokenRepository.new, directory: AccountDirectory.new,
+      audit_retention: AuditStore.retention, channels: PgChannelStore.new,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) }).register(Workflows.smoke_test)
   end
 end

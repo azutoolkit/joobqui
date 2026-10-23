@@ -1,5 +1,6 @@
 import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelInput, ChannelTestResult, NewAlertRule, NotificationChannel } from '~/types/alert'
-import type { Capabilities, Page, SessionInfo } from '~/types/api'
+import type { ApiToken, AuditEvent, AuditFilter, CreatedToken, ExportFormat, Member, NewToken } from '~/types/admin'
+import type { Capabilities, Page, Role, SessionInfo } from '~/types/api'
 import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
 import type { JobInfo, JobListQuery, JobOutcome, JobPage, JobTarget } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
@@ -73,6 +74,28 @@ export interface NotificationChannelsApi {
   test(id: number): Promise<ChannelTestResult>
 }
 
+/** What only admins may use: the audit log, the people with accounts, and managed API tokens (the server answers 403 to anyone else). */
+export interface AdminApi {
+  audit: {
+    list(filter?: AuditFilter): Promise<Page<AuditEvent>>
+    /** A link that downloads everything the filter selects (up to the server's export limit). */
+    exportUrl(filter: AuditFilter, format: ExportFormat): string
+  }
+  users: {
+    list(cursor?: string): Promise<Page<Member>>
+    /** Ends the account's sessions. Refused (409) for the last active admin. */
+    setRole(id: number, role: Role): Promise<Member>
+    /** Deactivating ends the account's sessions. Refused (409) for the last active admin. */
+    setActive(id: number, active: boolean): Promise<Member>
+  }
+  tokens: {
+    list(cursor?: string): Promise<Page<ApiToken>>
+    /** The answer carries the token itself, once. */
+    create(token: NewToken): Promise<CreatedToken>
+    revoke(id: number): Promise<ApiToken>
+  }
+}
+
 export interface JobsApi {
   list(query: JobListQuery): Promise<JobPage>
   /** Looks a job up by jid wherever it is; rejects with `not_found` (details say whether the whole search finished). */
@@ -120,6 +143,7 @@ export interface JoobqApi {
   workers: { list(): Promise<WorkerNode[]> }
   alerts: AlertsApi
   notificationChannels: NotificationChannelsApi
+  admin: AdminApi
   schedules: SchedulesApi
   telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport

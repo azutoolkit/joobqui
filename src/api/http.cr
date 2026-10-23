@@ -37,9 +37,9 @@ module JoobQUI::Api
     def write_to(context : HTTP::Server::Context) : Nil
       context.response.status_code = status
       headers.each { |name, value| context.response.headers[name] = value }
-      body.try do |json|
+      body.try do |text|
         context.response.content_type = content_type
-        context.response.print(json)
+        context.response.print(text)
       end
     end
   end
@@ -49,10 +49,25 @@ module JoobQUI::Api
     getter context : HTTP::Server::Context
     getter params : Hash(String, String)
     property! principal : Principal
+    # What the audit log should say about this request, when more than `METHOD /path` is known; see `audit`.
+    getter note : AuditNote?
 
     @body : JSON::Any?
 
     def initialize(@context : HTTP::Server::Context, @params : Hash(String, String))
+    end
+
+    # Writes the intent row of a `critical` audit note before the action runs; set by the handler.
+    property intent : (AuditNote -> Nil)?
+
+    # Names what this request does for the audit log (`actor` and `role` are for a caller that is no principal yet,
+    # such as someone signing in). Say it early: a request that then fails is recorded too. Give a target, never a secret.
+    # A `critical` action first writes an intent row, and is refused with 503 if that cannot be written.
+    def audit(action : String, target : String = "", detail : String? = nil, actor : String? = nil, role : Role? = nil, critical : Bool = false) : AuditNote
+      note = AuditNote.new(action, target, detail, actor, role)
+      @note = note
+      intent.try(&.call(note)) if critical
+      note
     end
 
     def query : URI::Params

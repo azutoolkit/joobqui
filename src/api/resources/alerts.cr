@@ -123,6 +123,7 @@ module JoobQUI::Api::Resources
       raise Conflict.new("There are already #{MAX_RULES} rules; delete some first.") if @manager.rules.size >= MAX_RULES
 
       body = req.object
+      req.audit("alert.rule.create", Api.clean(body["name"]?.try(&.as_s?) || "", 120), body["metric"]?.try(&.as_s?).try { |m| Api.clean(m, 60) })
       raise Invalid.new("Rules apply to the whole system: the alert manager reads one set of metrics, so a queue cannot be named.") if body["queue"]?.try { |q| !q.raw.nil? }
 
       name = plain(req.string("name"), "name")
@@ -151,6 +152,7 @@ module JoobQUI::Api::Resources
     private def toggle(req : Request) : Response
       rule = find_rule(req)
       enabled = req.object["enabled"]?.try(&.as_bool?)
+      req.audit(enabled == false ? "alert.rule.disable" : "alert.rule.enable", Api.clean(rule.name, 120))
       raise Invalid.new("enabled must be true or false") if enabled.nil?
 
       changed = JoobQPro::Alerting::AlertRule.new(id: rule.id, name: rule.name, description: rule.description, metric: rule.metric,
@@ -167,6 +169,7 @@ module JoobQUI::Api::Resources
 
     private def delete(req : Request) : Response
       rule = find_rule(req)
+      req.audit("alert.rule.delete", Api.clean(rule.name, 120), @manager.active_alerts.any? { |a| a.rule_id == rule.id } ? "was firing" : nil)
       @lock.synchronize do
         @redis.hdel(RULES_KEY, rule.id) if @custom.includes?(rule.id)
         @manager.retire_rule(rule.id) # a firing alert is resolved (and announced) rather than dropped
@@ -177,6 +180,7 @@ module JoobQUI::Api::Resources
     end
 
     private def acknowledge(req : Request) : Response
+      req.audit("alert.acknowledge", Api.clean(@manager.active_alerts.find { |a| a.id == req.params["id"] }.try(&.rule_name) || req.params["id"], 120))
       alert = @manager.acknowledge_alert(req.params["id"], req.principal.name) || raise NotFound.new("No such active alert")
       Response.ok(Views::Alert.from(alert))
     end
@@ -211,7 +215,7 @@ module JoobQUI::Api::Resources
     end
 
     private def plain(text : String, field : String) : String
-      raise Invalid.new("#{field} must not contain control characters or line breaks") if text.matches?(/\p{Cc}/)
+      raise Invalid.new("#{field} must not contain control characters, line breaks or invisible characters") if text.matches?(Api::INVISIBLE)
 
       text
     end

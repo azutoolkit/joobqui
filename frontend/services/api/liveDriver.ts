@@ -1,4 +1,6 @@
 import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelTestResult, NotificationChannel } from '~/types/alert'
+import type { ApiToken, AuditEvent, CreatedToken, Member } from '~/types/admin'
+import { auditExportUrl, auditQuery } from '~/utils/audit'
 import type { Capabilities, Page, SessionInfo } from '~/types/api'
 import type { JobInfo, JobOutcome, JobPage } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
@@ -78,6 +80,22 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       update: (id, input) => http<NotificationChannel>('PUT', v1(`/notification-channels/${id}`), { body: input }),
       remove: (id) => http<void>('DELETE', v1(`/notification-channels/${id}`)),
       test: (id) => post<ChannelTestResult>(`/notification-channels/${id}/test`),
+    },
+    admin: {
+      audit: {
+        list: (filter = {}) => http<Page<AuditEvent>>('GET', v1('/audit'), { query: auditQuery(filter) }),
+        exportUrl: auditExportUrl,
+      },
+      users: {
+        list: (cursor) => http<Page<Member>>('GET', v1('/users'), { query: { cursor } }),
+        setRole: (id, role) => http<Member>('PUT', v1(`/users/${id}`), { body: { role } }),
+        setActive: (id, active) => http<Member>('PUT', v1(`/users/${id}`), { body: { active } }),
+      },
+      tokens: {
+        list: (cursor) => http<Page<ApiToken>>('GET', v1('/tokens'), { query: { cursor } }),
+        create: (token) => post<CreatedToken>('/tokens', token),
+        revoke: (id) => http<ApiToken>('DELETE', v1(`/tokens/${id}`)),
+      },
     },
     schedules: {
       list: () => http<{ items: Schedule[] }>('GET', v1('/schedules')).then((r) => r.items),

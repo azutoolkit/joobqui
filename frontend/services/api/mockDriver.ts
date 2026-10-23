@@ -1,6 +1,7 @@
 import { ALL_FEATURES_ON, ApiError, type Capabilities, type Role } from '~/types/api'
 import type { RangeKey } from '~/types/telemetry'
 import { MockAlerts } from '~/mock/alerts'
+import { createMockAdmin } from '~/mock/admin'
 import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
 import { MockJobs } from '~/mock/jobs'
@@ -106,6 +107,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       remove: (id) => command(() => alerts.removeChannel(id)),
       test: (id) => command(() => alerts.testChannel(id)),
     },
+    admin: createMockAdmin(now, jitter),
     schedules: {
       list: () => read(() => schedules.list()),
       pause: (id) => command(() => schedules.pause(id)),

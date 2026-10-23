@@ -25,6 +25,8 @@ module JoobQUI::Api::Resources
       raise Conflict.new("There are already #{MAX_CHANNELS} channels; delete some first.") if @store.all.size >= MAX_CHANNELS
 
       body = req.object
+      # The intent row is written before anything is stored; it names the channel and its kind, never a URL or key.
+      req.audit("channel.create", Api.clean(body["name"]?.try(&.as_s?) || "", 80), body["kind"]?.try(&.as_s?).try { |k| Api.clean(k, 20) }, critical: true)
       kind = Notifications::Kind.from_wire?(req.string("kind")) || raise Invalid.new("kind must be email, slack, pagerduty or webhook")
       destination = Notifications::Destination.new(req.string("name"), kind)
       Response.created(Views::Channel.from(@store.create(apply(destination, body, creating: true))))
@@ -32,11 +34,16 @@ module JoobQUI::Api::Resources
 
     private def update(req : Request) : Response
       destination = find(req)
-      Response.ok(Views::Channel.from(@store.update(apply(destination, req.object, creating: false))))
+      body = req.object
+      # Which fields change, not their values: a URL or key must not reach the audit log.
+      changed = %w[name enabled min_severity email url secret].select { |field| body.has_key?(field) }
+      req.audit("channel.update", Api.clean(destination.name, 80), changed.empty? ? nil : "fields: #{changed.join(", ")}", critical: true)
+      Response.ok(Views::Channel.from(@store.update(apply(destination, body, creating: false))))
     end
 
     private def delete(req : Request) : Response
       destination = find(req)
+      req.audit("channel.delete", Api.clean(destination.name, 80), critical: true)
       @store.delete(destination.id || 0_i64)
       Response.no_content
     end
@@ -44,6 +51,7 @@ module JoobQUI::Api::Resources
     # A test send reaches a real destination (and costs a mail or a page), so a channel is tested once every few seconds.
     private def test(req : Request) : Response
       destination = find(req)
+      req.audit("channel.test", Api.clean(destination.name, 80))
       if redis = @redis
         begin
           raise TooManyRequests.new(TEST_EVERY) unless redis.set("joobqui:alerts:test:#{destination.id}", "1", ex: TEST_EVERY, nx: true) == "OK"
@@ -67,7 +75,7 @@ module JoobQUI::Api::Resources
       end
 
       body["name"]?.try { |v| destination.name = text(v, "name") }
-      raise Invalid.new("name must not contain control characters or line breaks") if destination.name.matches?(/\p{Cc}/)
+      raise Invalid.new("name must not contain control characters, line breaks or invisible characters") if destination.name.matches?(Api::INVISIBLE)
       raise Invalid.new("name must be 1 to 80 characters") unless destination.name.strip.size.in?(1..80)
       destination.name = destination.name.strip
 

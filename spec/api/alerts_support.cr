@@ -61,9 +61,9 @@ module AlertSpec
   end
 
   record Built, server : JoobQUI::Api::Server, alerts : JoobQPro::Alerting::AlertManager, channels : Notify::MemoryChannelStore,
-    mails : Array({String, String, String})
+    mails : Array({String, String, String}), audit : JoobQUI::Api::MemoryAuditLog
 
-  def self.build(egress : Notify::Egress = Notify::Egress.new(false, public_resolver), mailer : Notify::Dispatcher::Mailer? = nil) : Built
+  def self.build(egress : Notify::Egress = Notify::Egress.new(false, public_resolver), mailer : Notify::Dispatcher::Mailer? = nil, audit_log : JoobQUI::Api::MemoryAuditLog = JoobQUI::Api::MemoryAuditLog.new) : Built
     mails = [] of {String, String, String}
     alerts = JoobQPro::Alerting::AlertManager.new
     channels = Notify::MemoryChannelStore.new
@@ -73,8 +73,8 @@ module AlertSpec
     ] of JoobQUI::Api::Authenticator)
     mailer ||= ->(to : String, subject : String, html : String) { mails << {to, subject, html}; nil }
     server = JoobQUI::Api::Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials,
-      JoobQUI::Api::StaticQueues.new({"default" => 1}), ApiSpec.store, alerts: alerts, channels: channels, mailer: mailer, egress: egress)
-    Built.new(server, alerts, channels, mails)
+      JoobQUI::Api::StaticQueues.new({"default" => 1}), ApiSpec.store, alerts: alerts, channels: channels, mailer: mailer, egress: egress, audit: audit_log)
+    Built.new(server, alerts, channels, mails, audit_log)
   end
 
   def self.sign_in(role : JoobQUI::Api::Role) : Hash(String, String)

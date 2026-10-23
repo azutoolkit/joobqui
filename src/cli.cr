@@ -64,9 +64,11 @@ module JoobQUI
 
       role ||= AccountRecord.count == 0 ? Api::Role::Admin : Api::Role::Operator
       AccountService.new.create(email, username, password, role)
+      audit("account.create", email.strip.downcase, role.wire)
       stdout.puts "Created the #{role.wire} account #{email.strip.downcase}."
       0
     rescue ex : AccountService::Error
+      audit("account.create", email.to_s.strip.downcase, outcome: "failure")
       stderr.puts "Not created: #{ex.message}"
       1
     end
@@ -85,14 +87,32 @@ module JoobQUI
         return 1
       end
 
-      AccountService.new.update(account.id.not_nil!, {:role => role.wire})
-      stdout.puts "#{account.email} is now #{role.wire}; its sessions have ended."
-      0
-    rescue ex : Redis::Error
-      stderr.puts "The role was changed, but Redis could not end the account's sessions (#{ex.message}); run the same command again once Redis is back."
-      1
-    rescue ex : AccountService::Error
+      # The intent is recorded first, and the change does not happen if it cannot be.
+      change = "#{account.role} -> #{role.wire}"
+      unless audit("account.role", account.email, change, outcome: "pending")
+        stderr.puts "Not changed: the audit log could not be written."
+        return 1
+      end
+
+      changed = AccountDirectory.new.change_role(account.id.not_nil!, role)
+      extras = changed.revoked_tokens > 0 ? "; #{changed.revoked_tokens} token#{"s" unless changed.revoked_tokens == 1} revoked" : ""
+      if changed.sessions_ended
+        audit("account.role", account.email, change + extras)
+        stdout.puts "#{account.email} is now #{role.wire}; its sessions have ended."
+        0
+      else
+        audit("account.role", account.email, "role changed, sessions not ended#{extras}", outcome: "failure")
+        stderr.puts "The role was changed, but Redis could not end the account's sessions; run the same command again once Redis is back."
+        1
+      end
+    rescue ex : Api::Directory::LastAdmin | Api::Directory::Invalid | Api::Directory::NotFound
+      audit("account.role", email.to_s.strip.downcase, ex.message, outcome: "failure")
       stderr.puts "Not changed: #{ex.message}"
+      1
+    rescue ex
+      # Anything else (the database, Redis): the intent row is already there, so say how it ended.
+      audit("account.role", email.to_s.strip.downcase, "error: #{ex.class}: #{ex.message}", outcome: "failure")
+      stderr.puts "Not changed, or not completely: #{ex.message}. Check the account's role before running it again."
       1
     end
 
@@ -104,9 +124,23 @@ module JoobQUI
       end
 
       role ||= Api::Role::Viewer
-      stdout.puts Api::Invites.new(JoobQ::RedisStore.instance.redis).create(days.days, role)
+      code = Api::Invites.new(JoobQ::RedisStore.instance.redis).create(days.days, role)
+      audit("invite.create", role.wire, "valid #{days} days") # never the code itself
+      stdout.puts code
       stderr.puts "That code works once, for #{days} day#{"s" unless days == 1}, and makes a #{role.wire} account. Sign-up needs JOOBQUI_SIGNUP=invite to ask for it."
       0
+    end
+
+    # Tasks run on the machine, with no sign-in: they are recorded as the actor `cli:<operating system user>`. False when
+    # the row could not be written (it is logged); the caller decides whether that matters.
+    private def self.audit(action : String, target : String, detail : String? = nil, outcome : String = "success") : Bool
+      actor = "cli:#{ENV["USER"]?.presence || ENV["LOGNAME"]?.presence || "unknown"}"
+      event = Api::AuditLog.sanitize(Api::AuditEvent.new(0_i64, Time.utc.to_unix_ms, actor, "", "local", action, target, detail, outcome, ""))
+      AuditStore.new.write(event)
+      true
+    rescue ex
+      Api::AuditLog::LOG.error(exception: ex) { "AUDIT EVENT LOST: could not write #{action} by the command line (#{outcome})" }
+      false
     end
 
     # Asks twice, without echoing; nil when there is no terminal to ask on or the two answers differ.

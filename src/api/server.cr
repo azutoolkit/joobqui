@@ -26,7 +26,9 @@ module JoobQUI::Api
                    alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
                    channels : Notifications::ChannelStore = Notifications::MemoryChannelStore.new,
                    mailer : Notifications::Dispatcher::Mailer = Notifications::Dispatcher.no_mailer,
-                   egress : Notifications::Egress = Notifications::Egress.new)
+                   egress : Notifications::Egress = Notifications::Egress.new,
+                   @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
+                   @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -61,13 +63,17 @@ module JoobQUI::Api
       @alert_rules.routes(router)
       Resources::NotificationChannels.new(channels, @dispatcher, redis).routes(router)
 
+      Resources::AuditTrail.new(@audit).routes(router)
+      tokens.try { |known| Resources::Tokens.new(known).routes(router) }
+      directory.try { |known| Resources::Users.new(known).routes(router) }
+
       @hub = Stream::Hub.new(connect, redis)
       requests = Metrics::Requests.new
       # A scrape reads the registered workers for the queue list and for their count: read them once.
       memo = Metrics::Memo.new(1.second) { workers.call }
       scrape_workers = -> { memo.call }
       scrape_queues = Resources::Queues.new(@store, ObservedQueues.new(configured, redis, scrape_workers), dead, scrape_workers, @sampler)
-      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams), requests)
+      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams), requests, @audit, audit_throttle || RedisAuditThrottle.new(redis))
       @metrics = Metrics::Handler.new(authenticator, Metrics::Collector.new(->(limit : Int32) { scrape_queues.list(limit) }, -> { Server.processed(redis) },
         -> { JoobQ::Latency.read(redis) }, -> { memo.call.size },
         -> { JoobQPro::Workflows::WorkflowStatus.values.to_h { |status| {status.to_s.underscore, workflows.count(status)} } },
@@ -93,7 +99,15 @@ module JoobQUI::Api
       @alert_rules.sync
       @alert_rules.watch
       @alerts.add_handler(Notifications::AlertNotifier.new(@dispatcher)) unless Server.notifications_off?
+      @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep) } }
       self
+    end
+
+    # Removes audit events older than the retention at startup and then daily, and says so in the log it keeps.
+    def purge_audit(keep : Time::Span) : Int64
+      removed = @audit.purge(Time.utc - keep)
+      @audit.record("system", "", "local", "audit.purge", "older than #{keep.total_days.to_i} days", "#{removed} removed") if removed > 0
+      removed
     end
 
     # Cumulative jobs processed per queue, as JoobQ's workers count them.
@@ -124,6 +138,17 @@ module JoobQUI::Api
       rescue ex
         Handler::Log.warn(exception: ex) { "Sampling failed" }
         sleep SAMPLE_EVERY
+      end
+    end
+
+    private def purge_audit_forever(keep : Time::Span) : Nil
+      loop do
+        begin
+          purge_audit(keep)
+        rescue ex
+          AuditLog::LOG.error(exception: ex) { "Audit retention purge failed; will try again in a day" }
+        end
+        sleep 1.day
       end
     end
 

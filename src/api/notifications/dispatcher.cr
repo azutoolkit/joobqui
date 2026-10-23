@@ -48,7 +48,7 @@ module JoobQUI::Api::Notifications
       destinations = begin
         @store.all.select(&.wants?(alert.severity))
       rescue ex
-        Log.error(exception: ex) { "Could not read the notification channels; #{event} alert #{alert.rule_name.inspect} was not sent" }
+        Log.error(exception: ex) { "Could not read the notification channels; #{event} alert #{Api.clean(alert.rule_name, 120).inspect} was not sent" }
         return
       end
       return if destinations.empty?
@@ -71,16 +71,16 @@ module JoobQUI::Api::Notifications
         attempt += 1
         begin
           status = send_once(destination, event, alert)
-          Log.info { "Alert #{event} sent to channel #{destination.name.inspect} (#{destination.kind.wire}) after #{attempt} #{attempt == 1 ? "try" : "tries"}" }
+          Log.info { "Alert #{event} sent to channel #{Api.clean(destination.name, 80).inspect} (#{destination.kind.wire}) after #{attempt} #{attempt == 1 ? "try" : "tries"}" }
           return Delivery.new(true, attempt, status, nil)
         rescue ex
           again = ex.is_a?(DeliveryFailed) && ex.retry?
           message = scrub(ex.message.to_s, destination)
           if again && attempt < tries
-            Log.warn { "Alert #{event} to channel #{destination.name.inspect} failed (#{message}); try #{attempt} of #{tries}" }
+            Log.warn { "Alert #{event} to channel #{Api.clean(destination.name, 80).inspect} failed (#{message}); try #{attempt} of #{tries}" }
             sleep @backoff[attempt - 1]? || @backoff.last
           else
-            Log.error { "Alert #{event} to channel #{destination.name.inspect} (#{destination.kind.wire}) failed after #{attempt} #{attempt == 1 ? "try" : "tries"}: #{message}" }
+            Log.error { "Alert #{event} to channel #{Api.clean(destination.name, 80).inspect} (#{destination.kind.wire}) failed after #{attempt} #{attempt == 1 ? "try" : "tries"}: #{message}" }
             return Delivery.new(false, attempt, ex.as?(DeliveryFailed).try(&.http_status), message)
           end
         end
@@ -108,7 +108,7 @@ module JoobQUI::Api::Notifications
         end
         nil
       in .slack?
-        post(destination, {text: slack_escape(headline(event, alert))}.to_json)
+        post(destination, {text: slack_escape(line(headline(event, alert)))}.to_json)
       in .pagerduty?
         post(destination, pagerduty_body(destination, event, alert))
       in .webhook?
@@ -141,7 +141,7 @@ module JoobQUI::Api::Notifications
 
     # One line of plain text: no line breaks or other control characters, whatever a rule was named.
     private def line(text : String) : String
-      text.gsub(/\p{Cc}+/, " ")
+      Api.clean(text.gsub(/\p{Cc}+/, " "), 1000)
     end
 
     # Slack reads `<!channel>`, `<@U123>` and `<https://…|label>` inside text; escaping the three characters it
@@ -179,7 +179,7 @@ module JoobQUI::Api::Notifications
 
     # Takes the channel's URL, its token and its key out of a message, wherever they turned up.
     private def scrub(message : String, destination : Destination) : String
-      destination.secrets.reduce(message) { |text, secret| text.gsub(secret, "[redacted]") }
+      Api.clean(destination.secrets.reduce(message) { |text, secret| text.gsub(secret, "[redacted]") }, 300)
     end
 
     # Each alert's event is sent once here (in memory) and once across instances (Redis `SET NX` on the alert id and event).
