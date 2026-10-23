@@ -17,6 +17,7 @@ module JoobQUI::Api
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
     getter metrics : Metrics::Handler
+    @retention : Retention?
     getter router : Router
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
@@ -31,7 +32,8 @@ module JoobQUI::Api
                    egress : Notifications::Egress = Notifications::Egress.new,
                    @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
                    @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil, verify_email : Bool = false,
-                   mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil)
+                   mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil,
+                   governance : Api::Governance? = nil, retention : Retention::Settings? = nil)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -74,6 +76,8 @@ module JoobQUI::Api
       Resources::AuditTrail.new(@audit).routes(router)
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
+      governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
+      @retention = retention.try { |settings| Retention.new(redis, @audit, settings) }
 
       Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
 
@@ -115,7 +119,13 @@ module JoobQUI::Api
       end
       # Every instance has the retention, but one purges: the holder of the "retention" lease.
       @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep, Leaders.start("retention", @store.redis)) } }
+      @retention.try(&.start)
       self
+    end
+
+    # Stops the retention fiber, waiting for a pass in progress. (The other fibers run until the process ends.)
+    def stop : Nil
+      @retention.try(&.stop)
     end
 
     # Removes audit events older than the retention at startup and then daily, and says so in the log it keeps.

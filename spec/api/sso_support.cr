@@ -1,3 +1,6 @@
+# TEST ONLY. The private keys below were generated for these specs and sign nothing but the fake identity provider's tokens.
+# They are public by design (they are in the repository), so nothing that trusts one of them is secure: never copy them into
+# a configuration, a fixture for a real provider, or an example.
 require "http/server"
 require "./support"
 
@@ -179,6 +182,8 @@ module SsoSpec
     property discovery_issuer : String? = nil
     property access_token = "access-token-value"
     property auth_methods : Array(String)? = nil
+    # The key set cannot be fetched (the rest of the provider works).
+    property jwks_down = false
     @server : HTTP::Server
     @codes = {} of String => Pending
 
@@ -220,6 +225,8 @@ module SsoSpec
         document = document.merge({token_endpoint_auth_methods_supported: @auth_methods}) if @auth_methods
         reply(context, 200, document.to_json)
       when "/jwks"
+        return reply(context, 503, "{}") if @jwks_down
+
         reply(context, 200, {keys: @listed.map { |kid, key| SsoSpec.jwk(key, kid) }}.to_json)
       when "/token"
         token(context)

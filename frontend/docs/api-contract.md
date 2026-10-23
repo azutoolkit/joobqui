@@ -141,6 +141,8 @@ when no job ran in the last minute. Workers that predate the histogram contribut
 (`{id, at, actor, role, client, action, target, detail, outcome, request_id}`; `actor` and `action` match a substring, case-insensitively; `from`/`to` are unix ms, RFC 3339 or `YYYY-MM-DD`, a date `to` covering that day).
 `format=csv|json` answers the whole selection (at most 10,000 events) as a file download instead of a page; an export is itself recorded.
 `GET /users` lists accounts; `PUT /users/:id` with `{role}` or `{active}` (one per call) changes one and ends that account's sessions; the last active admin cannot be demoted or deactivated (`409 conflict`).
+
+`GET /users/:id/export` (admin) answers `{account: {id, email, username, role, active, created_at, updated_at}, audit_events: [...], audit_events_truncated, exported_at}`: the account without its password hash and up to 5000 audit events naming it (audited as `user.export`; `404` for an unknown id). `POST /users/:id/erase` (admin, no body) answers `{id, tombstone, revoked_tokens, audit_rows, sessions_ended}` after deactivating the account, ending its sessions, revoking its tokens and replacing its email and username with `erased-<id>@invalid`; it cannot be undone. `409 conflict` for the last active admin, an account already erased, or your own account; `404` for an unknown id.
 `GET /tokens`, `POST /tokens {name, role, expires_in_days?}` (answers `201 {token, secret}`: `secret` appears only in this answer), `DELETE /tokens/:id` revokes (`200` with the token, `status: "revoked"`). A token is `active`, `expired` or `revoked`.
 Every state-changing call, sign-in (including failures), sign-out and sign-up is recorded; bodies and secrets never are.
 

@@ -6,10 +6,13 @@ private alias Sso = JoobQUI::Api::Sso
 # Records who single sign-on signed in.
 class SsoCredentials < ApiSpec::Fake
   getter people = [] of Sso::Person
+  getter not_before = [] of Int64?
+  property enrolling = false
 
-  def sign_in_sso(person : Sso::Person) : Api::SignedIn
+  def sign_in_sso(person : Sso::Person, not_before : Int64? = nil) : Api::SignedIn
     @people << person
-    Api::SignedIn.new(person.email, person.role)
+    @not_before << not_before
+    Api::SignedIn.new(person.email, person.role, @enrolling)
   end
 end
 
@@ -22,7 +25,8 @@ private class Env
   getter config : Sso::Config
   getter provider : Sso::Provider
   getter server : Api::Server
-  property now = Time.utc
+  # How far the provider's clock (caches, spacing of fetches) has been moved on.
+  property now = 0.seconds
 
   def initialize(role_map : String = "admins=admin,ops=operator,*=viewer", link_by_email : Bool = false, auto_create : Bool = true,
                  domains : Array(String) = [] of String, allow_private : Bool = true, groups_claim : String = "groups",
@@ -32,7 +36,7 @@ private class Env
     @config = Sso::Config.new(@idp.issuer, SsoSpec::CLIENT_ID, SsoSpec::CLIENT_SECRET, public_url, role_map: Sso::RoleMap.parse(role_map), allowed_domains: domains,
       auto_create: auto_create, link_by_email: link_by_email, allow_private: allow_private, groups_claim: groups_claim)
     egress = Api::Notifications::Egress.new(allow_private: allow_private)
-    @provider = Sso::Provider.new(@config, egress, -> { @now })
+    @provider = Sso::Provider.new(@config, egress, -> { Time.instant + @now })
     flow = Sso::Flow.new(@config, @provider, egress, @accounts, -> { ApiSpec.store.redis })
     authenticator = Api::Authenticators.new([Api::BearerTokens.new([Api::BearerTokens.hash(ApiSpec::TOKEN)])] of Api::Authenticator)
     @server = Api::Server.new(authenticator, {"joobqui" => "spec"}, @credentials, Api::StaticQueues.new({"default" => 1}), ApiSpec.store,
@@ -327,18 +331,34 @@ describe "single sign-on" do
       current.call.accounts.people.first.role.should eq(Api::Role::Viewer)
     end
 
-    it "refuses a deactivated account and an erased one" do
+    it "refuses a deactivated account (which is also what an erased one is: it has no subject left to be found by)" do
       env = Env.new
       current.call.accounts.add("ada@corp.example", active: false, subject: "sub-ada", issuer: current.call.idp.issuer)
       refused_as(current.call.sign_in, "denied")
       current.call.last_detail.should eq("refused: inactive")
       current.call.credentials.people.should be_empty
+    end
 
-      other = Env.new
-      other.accounts.add("erased-7@invalid", subject: "sub-ada", issuer: other.idp.issuer)
-      refused_as(other.sign_in, "denied")
-      other.last_detail.should eq("refused: erased")
-      other.stop
+    it "tells the account system when the role changed, so the new session starts after the sessions were ended, and not otherwise" do
+      env = Env.new
+      current.call.sign_in(claims(groups: ["staff"])).headers["Location"].should eq("/ui/")
+      current.call.sign_in(claims(groups: ["staff"])).headers["Location"].should eq("/ui/")
+      current.call.credentials.not_before.should eq([nil, nil])
+
+      before = Time.utc.to_unix_ms
+      current.call.sign_in(claims(groups: ["admins"])).headers["Location"].should eq("/ui/")
+      instant = current.call.credentials.not_before.last.not_nil!
+      instant.should be >= before
+      instant.should be <= Time.utc.to_unix_ms
+    end
+
+    it "sends a session that has to enrol a second factor to the security page" do
+      env = Env.new
+      current.call.credentials.enrolling = true
+
+      reply = current.call.sign_in
+      reply.status.should eq(302)
+      reply.headers["Location"].should eq("/ui/security")
     end
 
     it "refuses a person whose groups are not mapped, and whose domain is not allowed, and when accounts may not be made" do
@@ -663,6 +683,48 @@ describe "single sign-on" do
         expect_raises(Sso::Rejected) { weak.from_jwk(SsoSpec.json({kty: "EC", crv: "P-384", x: "AA", y: "AA"})) }
         expect_raises(Sso::Rejected) { weak.from_jwk(SsoSpec.json({kty: "RSA", use: "enc", n: "AQAB", e: "AQAB"})) }
         current.call.sign_in.headers["Location"].should eq("/ui/")
+      end
+    end
+
+    describe "a provider whose keys cannot be fetched" do
+      it "refuses the sign-in, asks the provider once in a minute however many people try, and still serves what it holds" do
+        env = Env.new
+        current.call.idp.jwks_down = true
+
+        2.times { refused_as(current.call.sign_in, "unavailable") }
+        current.call.last_detail.should eq("refused: provider")
+        current.call.idp.hits["/jwks"].should eq(1)                             # the second attempt did not go to the provider
+        current.call.idp.hits["/.well-known/openid-configuration"].should eq(1) # discovery is fine and kept
+        current.call.credentials.people.should be_empty
+
+        current.call.idp.jwks_down = false
+        current.call.now += 61.seconds
+        current.call.sign_in.headers["Location"].should eq("/ui/")
+        current.call.idp.hits["/jwks"].should eq(2)
+      end
+
+      it "keeps using the keys it has when they cannot be refreshed after they expire, and asks again only every minute" do
+        env = Env.new
+        current.call.sign_in.headers["Location"].should eq("/ui/")
+        current.call.idp.jwks_down = true
+        current.call.now += 61.minutes
+
+        current.call.sign_in(claims(sub: "sub-bob", email: "bob@corp.example")).headers["Location"].should eq("/ui/") # the old keys, still good
+        current.call.sign_in(claims(sub: "sub-eve", email: "eve@corp.example")).headers["Location"].should eq("/ui/")
+        current.call.idp.hits["/jwks"].should eq(2) # the first, and one try at the refresh; the other sign-in did not ask
+
+        current.call.now += 25.hours # too old to stand in
+        current.call.idp.hits.clear
+        refused_as(current.call.sign_in(claims(sub: "sub-zed", email: "zed@corp.example")), "unavailable")
+      end
+
+      it "lets sign-ins that hold the keys go on while another waits for the provider" do
+        env = Env.new
+        current.call.sign_in.headers["Location"].should eq("/ui/")
+        provider = current.call.provider
+
+        provider.key("k1", "RS256").should_not be_nil # served from memory, no trip to the provider
+        current.call.idp.hits["/jwks"].should eq(1)
       end
     end
 

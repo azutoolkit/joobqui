@@ -11,6 +11,9 @@ module JoobQUI
                                                        or asked for. ROLE is viewer, operator or admin: the default is admin
                                                        for the first account and operator after that
         accounts:role EMAIL ROLE                       change an account's role (its sessions end)
+        accounts:erase EMAIL --yes                     erase an account for good: deactivate it, end its sessions, revoke its tokens and
+                                                       replace its email and username with erased-<id>@invalid (the audit trail stays,
+                                                       with the old email rewritten). Refused for the last active admin. --yes is required
         accounts:mfa:reset EMAIL                       remove an account's two-factor authentication (lost phone) and end its sessions;
                                                        a role that must have it enrols again at the next sign-in
         invites:create [DAYS] [--role ROLE]            print a one-use sign-up invite code, valid for DAYS (1 to 365, default 7);
@@ -34,6 +37,7 @@ module JoobQUI
       case args.first?
       when "accounts:create"    then create_account(args, role, stdout, stderr)
       when "accounts:role"      then change_role(args, stdout, stderr)
+      when "accounts:erase"     then erase_account(args, stdout, stderr)
       when "accounts:mfa:reset" then reset_mfa(args, stdout, stderr)
       when "invites:create"     then create_invite(args, role, stdout, stderr)
       else
@@ -116,6 +120,50 @@ module JoobQUI
       # Anything else (the database, Redis): the intent row is already there, so say how it ended.
       audit("account.role", email.to_s.strip.downcase, "error: #{ex.class}: #{ex.message}", outcome: "failure")
       stderr.puts "Not changed, or not completely: #{ex.message}. Check the account's role before running it again."
+      1
+    end
+
+    # Irreversible, so it asks for `--yes`; the intent is recorded first (by account id: the email is about to go), and
+    # the account is not touched if that cannot be written.
+    private def self.erase_account(args : Array(String), stdout : IO, stderr : IO) : Int32
+      confirmed = args.includes?("--yes")
+      args = args.reject("--yes")
+      email = args[1]?
+      unless email && args.size == 2
+        stderr.puts "accounts:erase needs an email and --yes.\n#{USAGE}"
+        return 1
+      end
+
+      account = AccountRecord.find_by(email: email.strip.downcase)
+      unless account
+        stderr.puts "No account for #{email.strip.downcase}."
+        return 1
+      end
+
+      id = account.id.not_nil!
+      target = "account #{id}"
+      unless confirmed
+        stderr.puts "This erases #{account.email} for good (id #{id}). Run it again with --yes to do it."
+        return 1
+      end
+      unless audit("account.erase", target, outcome: "pending")
+        stderr.puts "Not erased: the audit log could not be written."
+        return 1
+      end
+
+      erased = AccountGovernance.new.erase(id)
+      detail = "#{erased.revoked_tokens} token#{"s" unless erased.revoked_tokens == 1} revoked, #{erased.audit_rows} audit rows rewritten#{", sessions not ended" unless erased.sessions_ended}"
+      audit("account.erase", target, detail)
+      stdout.puts "Erased account #{id}; it is now #{erased.tombstone}. #{detail}."
+      stderr.puts "Redis could not end the account's sessions; they expire by themselves, and the account is inactive." unless erased.sessions_ended
+      0
+    rescue ex : Api::Directory::LastAdmin | Api::Directory::NotFound | Api::Governance::AlreadyErased
+      audit("account.erase", "account #{account.try(&.id)}", ex.message, outcome: "failure")
+      stderr.puts "Not erased: #{ex.message}"
+      1
+    rescue ex
+      audit("account.erase", "account #{account.try(&.id)}", "error: #{ex.class}", outcome: "failure")
+      stderr.puts "Not erased, or not completely: #{ex.message}. Look at the account before running it again."
       1
     end
 

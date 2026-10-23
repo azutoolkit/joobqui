@@ -129,7 +129,11 @@ module JoobQUI::Api
 
     # `throttle` counts the well-formed guesses a client makes that match no token (distinct ones: a repeat is answered
     # from the miss cache); past its limit that client's bearer tokens are not looked up at all until the window passes.
-    def initialize(@store : TokenStore, @throttle : LoginThrottle = LoginThrottle.new(limit: 30, window: 1.minute))
+    # `blocked` says whether the account that owns a token may not use tokens yet (its role must have a second factor and it has
+    # none); such a token is treated as no token. `refused` is told, at most once a minute per token, so it can be audited.
+    def initialize(@store : TokenStore, @throttle : LoginThrottle = LoginThrottle.new(limit: 30, window: 1.minute),
+                   @blocked : (Int64 -> Bool)? = nil, @refused : (ApiToken, String -> Nil)? = nil)
+      @refusals = {} of Int64 => Time::Instant
       @misses = {} of String => Time::Instant
       @logged_at = nil.as(Time::Instant?)
       @mutex = Sync::Mutex.new
@@ -156,11 +160,35 @@ module JoobQUI::Api
       end
 
       token = found.token
+      owner = found.owner
+      if blocked?(owner)
+        note_refusal(token)
+        return
+      end
+
       role = Role.from_wire?(token.role) || Role::Viewer
-      Principal.new("token:#{token.name}", cookie: false, role: role, alive: -> { still_valid?(token.id, role) }, account_id: found.owner)
+      Principal.new("token:#{token.name}", cookie: false, role: role, alive: -> { still_valid?(token.id, role) && !blocked?(owner) }, account_id: owner)
     rescue ex
       log_down(ex)
       nil
+    end
+
+    private def blocked?(owner : Int64?) : Bool
+      gate = @blocked
+      !!(owner && gate && gate.call(owner))
+    end
+
+    private def note_refusal(token : ApiToken) : Nil
+      now = Time.instant
+      due = @mutex.synchronize do
+        @refusals.clear if @refusals.size >= MISS_MAX
+        last = @refusals[token.id]?
+        next false if last && now - last < 1.minute
+
+        @refusals[token.id] = now
+        true
+      end
+      @refused.try(&.call(token, "mfa_enrolment_required")) if due
     end
 
     # For a long-lived connection: the token must still be active and keep the role it opened with. If the store cannot

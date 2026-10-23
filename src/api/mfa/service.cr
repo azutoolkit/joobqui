@@ -25,6 +25,13 @@ module JoobQUI::Api::Mfa
     end
   end
 
+  # Enrolment is refused where the secrets would be sealed with a key that routine rotation breaks.
+  class SecretsKeyRequired < Error
+    def initialize
+      super(503, "secrets_key_required", "Two-factor authentication needs JOOBQUI_SECRETS_KEY to be set before it can be turned on. Ask whoever runs the server.")
+    end
+  end
+
   # What an account's second factor looks like to the console.
   @[JSON::Serializable::Options(emit_nulls: true)]
   record Status, enabled : Bool, recovery_codes : Int32, required : Bool, pending_setup : Bool do
@@ -60,7 +67,8 @@ module JoobQUI::Api::Mfa
                    @clock : -> Time = -> { Time.utc },
                    @challenge_throttle : LoginThrottle = LoginThrottle.shared("mfa-challenge", 5, 5.minutes),
                    @account_throttle : LoginThrottle = LoginThrottle.shared("mfa-account", 10, 15.minutes),
-                   @client_throttle : LoginThrottle = LoginThrottle.shared("mfa-client", 30, 5.minutes))
+                   @client_throttle : LoginThrottle = LoginThrottle.shared("mfa-client", 30, 5.minutes),
+                   @key_missing : -> Bool = -> { Service.production_without_key? })
     end
 
     # `JOOBQUI_MFA_REQUIRED_ROLES`, e.g. `admin` or `admin,operator`: accounts with these roles must enrol at their first
@@ -87,6 +95,7 @@ module JoobQUI::Api::Mfa
     # A fresh secret for the account to put into an app. It is kept (sealed) but does nothing until `enable` proves the app
     # shows the right codes; asking again replaces it. Refused for an account that already has the factor on.
     def setup(account_id : Int64, label : String) : Setup
+      raise SecretsKeyRequired.new if @key_missing.call
       secret = Totp.generate_secret
       raise Conflict.new("Two-factor authentication is already on; turn it off first.") unless @store.start_setup(account_id, seal(account_id, secret))
 
@@ -186,6 +195,13 @@ module JoobQUI::Api::Mfa
       @redis.call.get(challenge_key(challenge)).try(&.to_i64?)
     end
 
+    # Secrets are sealed with `JOOBQUI_SECRETS_KEY`, and fall back to `SESSION_SECRET` only where that is a convenience (a
+    # development machine). Rotating the session secret is routine, and it would make every enrolled secret unreadable, locking
+    # the people who rely on it out; so in production a factor is not enrolled until a key of its own is set.
+    def self.production_without_key?(env = ENV) : Bool
+      env["CRYSTAL_ENV"]? == "production" && env["JOOBQUI_SECRETS_KEY"]?.try(&.strip.presence).nil?
+    end
+
     def self.new_codes : Array(String)
       Array.new(CODES) do
         raw = Base32.encode(Random::Secure.random_bytes(10)) # 80 bits
@@ -207,7 +223,7 @@ module JoobQUI::Api::Mfa
       wanted = Service.hash_code(account_id, given)
       known = @store.recovery_hashes(account_id)
       match = nil.as(String?)
-      known.each { |hash| match = hash if Crypto::Subtle.constant_time_compare(hash, wanted) } # all of them: no early exit
+      known.each { |hash| match = hash if ::Crypto::Subtle.constant_time_compare(hash, wanted) } # all of them: no early exit
       match && @store.consume_recovery(account_id, match) ? Verified.new("recovery", known.size - 1) : nil
     end
 

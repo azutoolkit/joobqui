@@ -239,16 +239,17 @@ describe "second factors and single sign-on, in the database" do
       reached.should be_true # the health check is not behind it
     end
 
-    it "closes password sign-in to everyone but admins when single sign-on is the only way" do
+    it "closes password sign-in to everyone but admins when single sign-on is the only way, with the answer a wrong password gets" do
       admin = make.call("root", Api::Role::Admin)
       viewer = make.call("view", Api::Role::Viewer)
       credentials = JoobQUI::AccountCredentials.new(store, true, -> { [] of Api::Role })
       JoobQUI.session.create
 
-      refused = expect_raises(Api::Forbidden) { credentials.begin_sign_in(viewer.email, "Passw0rd!adm1") }
-      refused.code.should eq("sso_required")
-      credentials.begin_sign_in(viewer.email, "wrong").should be_nil # a wrong password is still just wrong
+      credentials.begin_sign_in(viewer.email, "Passw0rd!adm1").should be_nil # the right password: nothing says so
+      credentials.begin_sign_in(viewer.email, "wrong").should be_nil
       JoobQUI.session.current_session.authenticated?.should be_false
+      id = viewer.id.not_nil!
+      credentials.finish_mfa_sign_in(id).should be_nil
 
       credentials.begin_sign_in(admin.email, "Passw0rd!adm1").should be_a(Api::SignedIn)
     end
@@ -268,6 +269,68 @@ describe "second factors and single sign-on, in the database" do
       expect_raises(Api::Forbidden) { credentials.sign_in_sso(person) }
     end
 
+    it "gives a new session id at every kind of sign-in, so one planted before it never becomes the signed-in one" do
+      account = make.call("ada", Api::Role::Operator)
+      id = account.id.not_nil!
+      credentials = JoobQUI::AccountCredentials.new(store, false, -> { [] of Api::Role })
+      person = Api::Sso::Person.new(id, account.email, account.username, Api::Role::Operator, true, "sub", "https://idp")
+      seen = [] of String
+      sign_ins = [
+        -> { credentials.begin_sign_in(account.email, "Passw0rd!adm1"); nil },
+        -> { credentials.finish_mfa_sign_in(id); nil },
+        -> { credentials.sign_in_sso(person); nil },
+      ]
+
+      sign_ins.each do |sign_in|
+        session = JoobQUI.session.create
+        before = session.session_id
+        sign_in.call
+        JoobQUI.session.current_session.authenticated?.should be_true
+        JoobQUI.session.current_session.session_id.should_not eq(before)
+        seen << before << JoobQUI.session.current_session.session_id
+        JoobQUI.session.release
+      end
+      seen.uniq.size.should eq(6)
+    end
+
+    it "starts a single sign-on session after the instant its account's sessions were ended" do
+      account = make.call("sso", Api::Role::Operator)
+      credentials = JoobQUI::AccountCredentials.new(store, false, -> { [] of Api::Role })
+      person = Api::Sso::Person.new(account.id.not_nil!, account.email, account.username, Api::Role::Operator, true, "sub", "https://idp")
+      session = JoobQUI.session.create
+      later = Time.utc.to_unix_ms + 60_000
+
+      credentials.sign_in_sso(person, later)
+
+      session.signed_in_at.should eq(later + 1)
+      JoobQUI.session.create
+      credentials.sign_in_sso(person)
+      JoobQUI.session.current_session.signed_in_at.should be < later # no instant given: the time of the sign-in
+    end
+
+    it "limits a single sign-on session to enrolling when its role must have a factor, unless that is exempted or it has one" do
+      admin = make.call("root", Api::Role::Admin)
+      id = admin.id.not_nil!
+      person = Api::Sso::Person.new(id, admin.email, admin.username, Api::Role::Admin, true, "sub", "https://idp")
+      required = -> { [Api::Role::Admin] }
+
+      JoobQUI.session.create
+      JoobQUI::AccountCredentials.new(store, false, required).sign_in_sso(person).enrolling.should be_true
+      JoobQUI.session.current_session.mfa_enrolling.should be_true
+
+      JoobQUI.session.create
+      JoobQUI::AccountCredentials.new(store, false, required, sso_exempt: true).sign_in_sso(person).enrolling.should be_false
+      JoobQUI.session.current_session.mfa_enrolling.should be_false
+
+      JoobQUI.session.create
+      JoobQUI::AccountCredentials.new(store, false, -> { [] of Api::Role }).sign_in_sso(person).enrolling.should be_false
+
+      store.start_setup(id, "s")
+      store.enable(id, "s", 1_i64, ["h"])
+      JoobQUI.session.create
+      JoobQUI::AccountCredentials.new(store, false, required).sign_in_sso(person).enrolling.should be_false # it has a factor
+    end
+
     it "checks a password for the routes that ask again" do
       account = make.call("ada", Api::Role::Operator)
       credentials = JoobQUI::AccountCredentials.new(store, false, -> { [] of Api::Role })
@@ -275,6 +338,25 @@ describe "second factors and single sign-on, in the database" do
       credentials.password_matches?(account.id.not_nil!, "Passw0rd!adm1").should be_true
       credentials.password_matches?(account.id.not_nil!, "nope").should be_false
       credentials.password_matches?(0_i64, "Passw0rd!adm1").should be_false
+    end
+  end
+
+  describe JoobQUI::MfaGate do
+    it "says an account owes a second factor when its role requires one and it has none, and remembers for a short while" do
+      admin = make.call("root", Api::Role::Admin).id.not_nil!
+      operator = make.call("ops", Api::Role::Operator).id.not_nil!
+      JoobQUI::MfaGate.clear
+
+      JoobQUI::MfaGate.owes?(admin, [Api::Role::Admin]).should be_true
+      JoobQUI::MfaGate.owes?(operator, [Api::Role::Admin]).should be_false
+      JoobQUI::MfaGate.owes?(0_i64, [Api::Role::Admin]).should be_false
+      JoobQUI::MfaGate.owes?(admin, [] of Api::Role).should be_false
+
+      store.start_setup(admin, "s")
+      store.enable(admin, "s", 1_i64, ["h"])
+      JoobQUI::MfaGate.owes?(admin, [Api::Role::Admin]).should be_true # still the remembered answer
+      JoobQUI::MfaGate.forget(admin)
+      JoobQUI::MfaGate.owes?(admin, [Api::Role::Admin]).should be_false
     end
   end
 
@@ -298,6 +380,15 @@ describe "second factors and single sign-on, in the database" do
       accounts.create("dup@corp.example", "dup_one", Api::Role::Viewer, "https://idp", "sub-1")
 
       expect_raises(Api::Sso::Accounts::EmailTaken) { accounts.create("dup@corp.example", "dup_two", Api::Role::Viewer, "https://idp", "sub-2") }
+    end
+
+    it "leaves no account behind when its subject cannot be tied to it" do
+      accounts.create("first@corp.example", "first_one", Api::Role::Viewer, "https://idp", "sub-1")
+
+      expect_raises(Api::Sso::Accounts::EmailTaken) { accounts.create("second@corp.example", "second_one", Api::Role::Viewer, "https://idp", "sub-1") }
+
+      JoobQUI::AccountRecord.find_by(email: "second@corp.example").should be_nil
+      accounts.by_subject("https://idp", "sub-1").not_nil!.email.should eq("first@corp.example")
     end
 
     it "links a subject only to an account that has none, and one subject to one account" do

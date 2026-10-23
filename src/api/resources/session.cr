@@ -6,7 +6,7 @@ module JoobQUI::Api::Resources
   # session.
   class Session
     def initialize(@credentials : Credentials, @throttle : LoginThrottle = LoginThrottle.shared("sign-in", 5, 5.minutes),
-                   @mfa : Mfa::Service? = nil)
+                   @mfa : Mfa::Service? = nil, @challenges : LoginThrottle = LoginThrottle.shared("mfa-challenge-open", 10, 5.minutes))
     end
 
     # Every role may ask who it is, sign in and sign out.
@@ -43,6 +43,9 @@ module JoobQUI::Api::Resources
       @throttle.succeeded(attempt)
       if step.is_a?(MfaNeeded)
         mfa = @mfa || raise Unavailable.new("Two-factor authentication is not available.")
+        # Each right password opens a challenge that lives five minutes; an account gets only so many (whoever knows the password
+        # could otherwise fill Redis, and the second step's throttles, with them).
+        @challenges.attempt(step.account_id.to_s).try { |seconds| raise TooManyRequests.new(seconds) }
         # The password was right, so the attempt did not fail; the sign-in is not done until the code is. It is recorded as
         # it happened, and `session.mfa` records the end.
         note.outcome = "success"

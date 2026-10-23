@@ -92,6 +92,11 @@ private class Env
     call("POST", "/session/mfa", {challenge: challenge, code: code}, {} of String => String)
   end
 
+  # A challenge made without a password sign-in (which is capped per account), for specs that need many.
+  def raw_challenge : String
+    @service.open_challenge(1_i64)
+  end
+
   def challenge : String
     reply = sign_in
     reply.status.should eq(401)
@@ -373,11 +378,11 @@ describe "two-factor authentication" do
       e = current.call
       secret, _ = e.enrol
 
-      statuses = Array.new(11) { e.second_step(e.challenge, "000000").status }
+      statuses = Array.new(11) { e.second_step(e.raw_challenge, "000000").status }
 
       statuses.first(10).uniq.should eq([401])
       statuses.last.should eq(429)
-      limited = e.second_step(e.challenge, e.code(secret))
+      limited = e.second_step(e.raw_challenge, e.code(secret))
       limited.status.should eq(429)
       limited.headers["Retry-After"].to_i.should be > 0
       e.credentials.finished.should be_empty
@@ -659,5 +664,84 @@ describe "two-factor authentication" do
     ensure
       Log.setup("*", :info, Log::IOBackend.new)
     end
+  end
+end
+
+describe "limits on the second factor" do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    ApiSpec.reset
+  end
+
+  it "opens only so many challenges for an account in five minutes, however the password is entered" do
+    e = Env.new
+    e.enrol
+    statuses = Array.new(11) { e.sign_in.status }
+
+    statuses.first(10).uniq.should eq([401])
+    statuses.last.should eq(429)
+    e.sign_in.headers["Retry-After"].to_i.should be > 0
+  end
+
+  it "refuses to enrol in production until JOOBQUI_SECRETS_KEY is set, and says why" do
+    e = Env.new
+    e.browser
+    service = Mfa::Service.new(e.store, e.box, -> { ApiSpec.store.redis }, key_missing: -> { true })
+    server = Api::Server.new(Api::SessionCookie.new(-> { Api::Principal.new("ada@example.com", cookie: true, account_id: 1_i64).as(Api::Principal?) }), {"joobqui" => "spec"}, e.credentials,
+      Api::StaticQueues.new({"default" => 1}), ApiSpec.store, mfa: service)
+
+    reply = ApiSpec.call("POST", "/api/v1/mfa/setup", headers: {} of String => String, on: server)
+    reply.status.should eq(503)
+    reply["error"]["code"].as_s.should eq("secrets_key_required")
+    e.store.state(1_i64).not_nil!.secret.should be_nil # nothing was stored
+  end
+
+  it "knows production by CRYSTAL_ENV, and a key by it being set to something" do
+    Mfa::Service.production_without_key?({"CRYSTAL_ENV" => "production"}).should be_true
+    Mfa::Service.production_without_key?({"CRYSTAL_ENV" => "production", "JOOBQUI_SECRETS_KEY" => " "}).should be_true
+    Mfa::Service.production_without_key?({"CRYSTAL_ENV" => "production", "JOOBQUI_SECRETS_KEY" => "k"}).should be_false
+    Mfa::Service.production_without_key?({"CRYSTAL_ENV" => "development"}).should be_false
+    Mfa::Service.production_without_key?({} of String => String).should be_false
+  end
+end
+
+describe "tokens of an account that owes a second factor" do
+  secret = "jq_" + "a" * 64
+  request = -> { HTTP::Server::Context.new(HTTP::Request.new("GET", "/", HTTP::Headers{"Authorization" => "Bearer #{secret}"}), HTTP::Server::Response.new(IO::Memory.new)) }
+
+  it "are no tokens until the owner has enrolled, and the refusal is noted once a minute, not once a request" do
+    store = Api::MemoryTokenStore.new
+    store.create("ci", Api::BearerTokens.hash(secret), Api::Role::Admin, "ada", 7_i64, nil)
+    owes = true
+    noted = [] of {String, String}
+    authenticator = Api::StoredTokens.new(store, blocked: ->(id : Int64) { owes && id == 7_i64 }, refused: ->(token : Api::ApiToken, reason : String) { noted << {token.name, reason}; nil })
+
+    3.times { authenticator.authenticate(request.call).should be_nil }
+    noted.should eq([{"ci", "mfa_enrolment_required"}])
+
+    owes = false
+    principal = authenticator.authenticate(request.call).not_nil!
+    principal.role.should eq(Api::Role::Admin)
+    principal.alive?.should be_true
+
+    owes = true # a socket opened with the token stops holding once its owner owes again
+    principal.alive?.should be_false
+  end
+
+  it "work as before for a token that belongs to no account, or when nothing is required" do
+    store = Api::MemoryTokenStore.new
+    store.create("ci", Api::BearerTokens.hash(secret), Api::Role::Admin, "env", nil, nil)
+    Api::StoredTokens.new(store, blocked: ->(_id : Int64) { true }).authenticate(request.call).should_not be_nil
+
+    store2 = Api::MemoryTokenStore.new
+    store2.create("ci", Api::BearerTokens.hash(secret), Api::Role::Admin, "ada", 7_i64, nil)
+    Api::StoredTokens.new(store2).authenticate(request.call).should_not be_nil
+  end
+
+  it "cannot be told of for tokens from the environment, which say what roles they hold so the start can warn" do
+    tokens = Api::BearerTokens.parse("#{Api::BearerTokens.hash("a")}:admin,#{Api::BearerTokens.hash("b")},#{Api::BearerTokens.hash("c")}:viewer")
+
+    tokens.roles.should eq([Api::Role::Admin, Api::Role::Operator, Api::Role::Viewer])
+    Api::BearerTokens.parse(nil).roles.should be_empty
   end
 end

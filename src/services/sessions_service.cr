@@ -46,13 +46,17 @@ module JoobQUI
     end
 
     # Opens the session for an account that has proved who it is. `enrolling` limits it to setting up a second factor.
-    def establish(account : AccountRecord, enrolling : Bool = false) : Nil
+    # The session gets a new id: one a visitor had before signing in (planted, or seen) must not become the signed-in one.
+    # `not_before` (unix ms) is an instant after which the session must count as begun (see `UserSession#signed_in_after`).
+    def establish(account : AccountRecord, enrolling : Bool = false, not_before : Int64? = nil) : Nil
       current = current_session
       current.username = account.username
       current.user_id = account.id
       current.email = account.email
       current.role = account.role
       current.mfa_enrolling = enrolling
+      not_before.try { |ms| current.signed_in_after(ms) }
+      JoobQUI.session.regenerate_id
       Log.info &.emit("Login successful", email: Api.clean(account.email, 254), account_id: account.id)
     end
 

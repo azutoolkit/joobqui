@@ -18,6 +18,12 @@ module JoobQUI
       @user_id = id
     end
 
+    # For a sign-in right after the account's sessions were ended (a role change): the session counts as begun after `ms`, so
+    # the ending does not take it too (`SessionRevocations` compares in milliseconds).
+    def signed_in_after(ms : Int64) : Nil
+      @signed_in_at = ms + 1 if @signed_in_at <= ms
+    end
+
     def authenticated? : Bool
       !user_id.nil?
     end

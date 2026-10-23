@@ -158,16 +158,20 @@ module JoobQUI::Api::Sso
               end
         pointer = @spki.to_unsafe
         pkey = LibCrypto.jose_d2i_pubkey(nil, pointerof(pointer), @spki.size)
-        return false if pkey.null?
-
-        context = LibCrypto.evp_md_ctx_new
         begin
-          return false unless LibCrypto.jose_verify_init(context, nil, LibCrypto.evp_sha256, nil, pkey) == 1
+          return false if pkey.null?
 
-          LibCrypto.jose_verify(context, sig.to_unsafe, sig.size, input.to_unsafe, input.bytesize) == 1
+          context = LibCrypto.evp_md_ctx_new
+          begin
+            return false unless LibCrypto.jose_verify_init(context, nil, LibCrypto.evp_sha256, nil, pkey) == 1
+
+            LibCrypto.jose_verify(context, sig.to_unsafe, sig.size, input.to_unsafe, input.bytesize) == 1
+          ensure
+            LibCrypto.evp_md_ctx_free(context)
+          end
         ensure
-          LibCrypto.evp_md_ctx_free(context)
-          LibCrypto.jose_pkey_free(pkey)
+          # A failed verification leaves an entry in OpenSSL's per-thread error queue, on every path out, including a key that did not load.
+          LibCrypto.jose_pkey_free(pkey) unless pkey.null?
           LibCrypto.jose_clear_errors
         end
       end
@@ -271,7 +275,7 @@ module JoobQUI::Api::Sso
     end
 
     private def self.same?(given : String, wanted : String) : Bool
-      given.bytesize == wanted.bytesize && Crypto::Subtle.constant_time_compare(given, wanted)
+      given.bytesize == wanted.bytesize && ::Crypto::Subtle.constant_time_compare(given, wanted)
     end
   end
 end

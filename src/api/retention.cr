@@ -1,0 +1,174 @@
+require "log"
+require "random/secure"
+
+module JoobQUI::Api
+  # Removes data that has outlived its keeping period, from Redis, in small steps.
+  #
+  # Dead letters older than `JOOBQUI_DLQ_RETENTION_DAYS` are deleted (0 or unset: kept for ever, the default). Audit
+  # events have their own knob (`JOOBQUI_AUDIT_RETENTION_DAYS`, see `AuditStore`) and run on their own schedule.
+  # Finished workflow history is NOT purged here: `JoobQPro::Workflows::Store` has no way to delete a workflow (no
+  # delete call, no expiry on its keys), and removing its keys from outside would leave the status indexes, timers
+  # and ready sets pointing at nothing. It needs a purge in the store itself; until then nothing touches it.
+  #
+  # Every instance runs this, so a run first takes a lease in Redis (`SET NX PX`, released only by its owner): of
+  # several instances, one purges per interval and the rest do nothing. If the holder dies the lease expires by
+  # itself. A run is bounded: at most `max_batches` steps of `batch` entries. Each step is one Lua script, so entries
+  # are taken from the set and from the per-queue counts together, and a dead letter that someone re-drives while
+  # the purge runs is either re-driven or removed, never both.
+  class Retention
+    LOG = ::Log.for("joobqui.retention")
+
+    LEASE_KEY   = "joobqui:retention:lease"
+    DEAD_LETTER = JoobQ::DeadLetterQueue::KEY
+    COUNTS      = JoobQ::DeadLetterQueue::COUNTS
+
+    DEFAULT_BATCH =    500
+    MAX_BATCH     =   5000
+    MAX_BATCHES   =     20
+    DEFAULT_EVERY =     60 # minutes
+    MAX_DAYS      = 36_500
+    LEASE_FOR     = 5.minutes
+
+    # Removes up to ARGV[2] dead letters scored strictly before ARGV[1] (unix ms), oldest first, and keeps the counts
+    # exact. Returns how many.
+    PURGE_OLD = JoobQ::DeadLetterQueue::QUEUE_OF + "\n" + <<-LUA
+      local removed = 0
+      local members = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', '(' .. ARGV[1], 'LIMIT', 0, tonumber(ARGV[2]))
+      for _, member in ipairs(members) do
+        if redis.call('ZREM', KEYS[1], member) == 1 then
+          redis.call('HINCRBY', KEYS[2], queue_of(member), -1)
+          removed = removed + 1
+        end
+      end
+      return removed
+      LUA
+
+    RELEASE = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
+
+    # What to keep and how often to look. `dead_letters_after` nil: keep dead letters for ever.
+    record Settings, dead_letters_after : Time::Span? = nil, batch : Int32 = DEFAULT_BATCH, every : Time::Span = DEFAULT_EVERY.minutes
+
+    # `JOOBQUI_DLQ_RETENTION_DAYS` (whole days, 1 up; 0 or unset keeps everything), `JOOBQUI_RETENTION_BATCH` (1 to
+    # 5000, default 500) and `JOOBQUI_RETENTION_INTERVAL_MINUTES` (1 to 1440, default 60). Anything else is a typo
+    # and, for the days, must not delete data: it is logged and retention stays off.
+    def self.settings(read : String -> String? = ->(name : String) { ENV[name]? }) : Settings
+      Settings.new(days(read.call("JOOBQUI_DLQ_RETENTION_DAYS")), number(read.call("JOOBQUI_RETENTION_BATCH"), "JOOBQUI_RETENTION_BATCH", DEFAULT_BATCH, 1, MAX_BATCH),
+        number(read.call("JOOBQUI_RETENTION_INTERVAL_MINUTES"), "JOOBQUI_RETENTION_INTERVAL_MINUTES", DEFAULT_EVERY, 1, 1440).minutes)
+    end
+
+    def self.days(value : String?) : Time::Span?
+      text = value.try(&.strip)
+      return if text.nil? || text.empty? || text == "0"
+
+      count = text.to_i?
+      return count.days if count && count.in?(1..MAX_DAYS)
+
+      LOG.warn { "JOOBQUI_DLQ_RETENTION_DAYS=#{Api.clean(text, 40).inspect} is not a whole number of days from 1 to #{MAX_DAYS}; dead letters are kept" }
+      nil
+    end
+
+    private def self.number(value : String?, name : String, default : Int32, min : Int32, max : Int32) : Int32
+      text = value.try(&.strip)
+      return default if text.nil? || text.empty?
+
+      count = text.to_i?
+      return count if count && count.in?(min..max)
+
+      LOG.warn { "#{name}=#{Api.clean(text, 40).inspect} is not a whole number from #{min} to #{max}; using #{default}" }
+      default
+    end
+
+    getter settings : Settings
+
+    def initialize(@redis : Redis::PooledClient, @audit : AuditLog, @settings : Settings = Settings.new, @lease_for : Time::Span = LEASE_FOR,
+                   @max_batches : Int32 = MAX_BATCHES)
+      @owner = Random::Secure.hex(16)
+      @lock = Sync::Mutex.new
+      @stop = nil.as(::Channel(Nil)?)
+      @finished = nil.as(::Channel(Nil)?)
+    end
+
+    # One pass: takes the lease (and does nothing, returning nil, if another instance holds it), removes what is due
+    # in bounded steps and records one audit event with the total. Returns how many dead letters were removed.
+    def run_once(now : Time = Time.utc) : Int64?
+      keep = @settings.dead_letters_after || return 0_i64
+      return unless acquire
+
+      begin
+        removed = purge_dead_letters(now - keep)
+        @audit.record("system", "", "local", "dlq.retention", "older than #{keep.total_days.to_i} days", "#{removed} removed") if removed > 0
+        removed
+      ensure
+        release
+      end
+    end
+
+    # Starts the background fiber (a no-op when nothing is configured or it already runs): a pass now, then one per
+    # interval. A failing pass is logged and tried again at the next one.
+    def start : self
+      @lock.synchronize do
+        return self if @stop || @settings.dead_letters_after.nil?
+
+        stop = ::Channel(Nil).new
+        finished = ::Channel(Nil).new
+        @stop, @finished = stop, finished
+        spawn(name: "retention") { loop_until(stop, finished) }
+      end
+      self
+    end
+
+    # Stops the fiber and waits for the pass it may be in the middle of.
+    def stop : Nil
+      stop, finished = @lock.synchronize do
+        pair = {@stop, @finished}
+        @stop = @finished = nil
+        pair
+      end
+      return unless stop && finished
+
+      stop.close
+      finished.receive?
+    end
+
+    def running? : Bool
+      @lock.synchronize { !@stop.nil? }
+    end
+
+    private def loop_until(stop : ::Channel(Nil), finished : ::Channel(Nil)) : Nil
+      loop do
+        begin
+          run_once
+        rescue ex
+          LOG.error(exception: ex) { "Retention pass failed; will try again in #{@settings.every.total_minutes.to_i} minutes" }
+        end
+        select
+        when stop.receive?
+          break
+        when timeout(@settings.every)
+        end
+      end
+    ensure
+      finished.close
+    end
+
+    private def purge_dead_letters(cutoff : Time) : Int64
+      total = 0_i64
+      @max_batches.times do
+        removed = @redis.eval(PURGE_OLD, [DEAD_LETTER, COUNTS], [cutoff.to_unix_ms.to_s, @settings.batch.to_s]).as(Int64)
+        total += removed
+        break if removed < @settings.batch
+      end
+      total
+    end
+
+    private def acquire : Bool
+      !@redis.set(LEASE_KEY, @owner, px: @lease_for.total_milliseconds.to_i64, nx: true).nil?
+    end
+
+    private def release : Nil
+      @redis.eval(RELEASE, [LEASE_KEY], [@owner])
+    rescue ex : Redis::Error
+      LOG.warn { "Could not release the retention lease (it expires by itself): #{Api.clean(ex.message.to_s, 200)}" }
+    end
+  end
+end

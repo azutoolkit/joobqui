@@ -5,9 +5,10 @@ module JoobQUI
   # Signing in through the existing account system, so API sessions are ordinary app sessions.
   class AccountCredentials < Api::Credentials
     # `sso_only` closes password sign-in to every account but admins' (`JOOBQUI_OIDC_ONLY`). `required` is the roles that
-    # must have a second factor (`JOOBQUI_MFA_REQUIRED_ROLES`).
+    # must have a second factor (`JOOBQUI_MFA_REQUIRED_ROLES`). `sso_exempt` (`JOOBQUI_MFA_SSO_EXEMPT`) lets single sign-on
+    # sessions of those roles skip the requirement, on the footing that the identity provider has its own second factor.
     def initialize(@mfa : Api::Mfa::Store = PgMfaStore.new, @sso_only : Bool = false,
-                   @required : -> Array(Api::Role) = -> { Api::Mfa::Service.required_from_env })
+                   @required : -> Array(Api::Role) = -> { Api::Mfa::Service.required_from_env }, @sso_exempt : Bool = false)
     end
 
     def sign_in(user : String, password : String) : Api::SignedIn?
@@ -17,10 +18,14 @@ module JoobQUI
     # The password, then the policies that follow from it. An account with a second factor gets no session here: the caller
     # asks for the code (`finish_mfa_sign_in`). One whose role must have a factor and has none gets a session that can only
     # set one up.
+    #
+    # When single sign-on is the only way in, a password works only for admins. A refused account gets the answer a wrong
+    # password gets (and counts against the same throttle), so the answer does not say whether the password was right.
     def begin_sign_in(user : String, password : String) : Api::SignedIn | Api::MfaNeeded | Nil
       sessions = SessionsService.new
       account = sessions.authenticate(user, password) || return
-      refuse_password(account)
+      return if password_closed?(account)
+
       id = account.id.not_nil!
       return Api::MfaNeeded.new(id, account.email) if @mfa.state(id).try(&.enabled)
 
@@ -32,18 +37,23 @@ module JoobQUI
     def finish_mfa_sign_in(account_id : Int64) : Api::SignedIn?
       account = AccountRecord.find?(account_id)
       return unless account && account.active
+      return if password_closed?(account)
 
-      refuse_password(account)
       SessionsService.new.establish(account)
       Api::SignedIn.new(account.email, account.access)
     end
 
-    def sign_in_sso(person : Api::Sso::Person) : Api::SignedIn
+    # Single sign-on skips the local second step (the provider is responsible for one), unless the role must have a local
+    # factor: then the session is limited to enrolling until the account has one, unless `JOOBQUI_MFA_SSO_EXEMPT` says the
+    # provider's factor is enough. An account that already has a factor is let in as before: there is no code to ask for
+    # in a redirect flow.
+    def sign_in_sso(person : Api::Sso::Person, not_before : Int64? = nil) : Api::SignedIn
       account = AccountRecord.find?(person.id)
       raise Api::Forbidden.new("This account cannot sign in.", "sso_refused") unless account && account.active
 
-      SessionsService.new.establish(account)
-      Api::SignedIn.new(account.email, account.access)
+      enrolling = !@sso_exempt && @required.call.includes?(account.access) && !(@mfa.state(person.id).try(&.enabled))
+      SessionsService.new.establish(account, enrolling, not_before)
+      Api::SignedIn.new(account.email, account.access, enrolling)
     end
 
     def password_matches?(account_id : Int64, password : String) : Bool
@@ -54,11 +64,11 @@ module JoobQUI
       JoobQUI.session.current_session.mfa_enrolling = false
     end
 
-    # With single sign-on as the only way in, a password works only for admins (the way back in if the provider is down).
-    private def refuse_password(account : AccountRecord) : Nil
-      return unless @sso_only && !account.access.admin?
+    private def password_closed?(account : AccountRecord) : Bool
+      return false unless @sso_only && !account.access.admin?
 
-      raise Api::Forbidden.new("Signing in with a password is turned off here; use single sign-on.", "sso_required")
+      JoobQUI.log.info { "Password sign-in refused for account #{account.id}: single sign-on is the only way in for its role" }
+      true
     end
 
     def sign_up(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer) : Nil
@@ -113,9 +123,44 @@ module JoobQUI
   def self.api_authenticator : Api::Authenticator
     Api::Authenticators.new([
       Api::BearerTokens.parse(ENV["JOOBQUI_API_TOKENS"]?),
-      Api::StoredTokens.new(TokenRepository.new),
+      Api::StoredTokens.new(TokenRepository.new, blocked: ->(owner : Int64) { MfaGate.owes?(owner) }, refused: ->(token : Api::ApiToken, reason : String) { token_refused(token, reason) }),
       Api::SessionCookie.new(-> { signed_in_principal }),
     ] of Api::Authenticator)
+  end
+
+  # A stored token that was turned away because its owner must enrol a second factor first, for the audit log (the reason is a
+  # fixed word). The caller is not authenticated, so this is written without a principal.
+  def self.token_refused(token : Api::ApiToken, reason : String) : Nil
+    AuditStore.new.record("attempt:token:#{Api.clean(token.name, 100)}", token.role, "", "token.refused", "token #{token.id}", reason, "denied")
+  end
+
+  # Whether this is a production deployment (`CRYSTAL_ENV=production`).
+  def self.production? : Bool
+    ENV["CRYSTAL_ENV"]? == "production"
+  end
+
+  # What cannot be made to work, said once at the start: tokens from the environment belong to no account, so a required
+  # second factor cannot reach them; secrets sealed with a key that is not set; a development switch left on in production.
+  def self.security_warnings(required : Array(Api::Role), sso : Api::Sso::Config?, exempt : Bool) : Nil
+    unless required.empty?
+      tokens = Api::BearerTokens.parse(ENV["JOOBQUI_API_TOKENS"]?)
+      covered = tokens.roles.select { |role| required.includes?(role) }
+      log.warn { "JOOBQUI_API_TOKENS holds tokens with the #{covered.map(&.wire).join(", ")} role, which must have a second factor: tokens from the environment belong to no account, so they work without one" } unless covered.empty?
+      log.warn { "JOOBQUI_MFA_SSO_EXEMPT is on: single sign-on sessions of #{required.map(&.wire).join(", ")} do not have to enrol a second factor; the identity provider must enforce its own" } if exempt && sso
+    end
+    if sso && sso.allow_private? && production?
+      log.error { "JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS is on in production: the identity provider may be plain http or on the internal network, and sign-in can be forged by anyone who can reach that network. Turn it off." }
+    end
+    if Api::Mfa::Service.production_without_key? && mfa_in_use?
+      log.error { "Accounts have two-factor authentication on, but JOOBQUI_SECRETS_KEY is not set: their secrets were sealed with a key that may have changed, and people may be locked out. Set JOOBQUI_SECRETS_KEY to the key they were sealed with." }
+    end
+  end
+
+  # Whether any account has a second factor on (false if the database cannot say; this is only for a warning).
+  private def self.mfa_in_use? : Bool
+    JOOBQ_DB.exec_query { |db| db.scalar("SELECT COUNT(*) FROM accounts WHERE mfa_enabled").as(Int64) } > 0
+  rescue
+    false
   end
 
   # Who the session in front of this request is, or nil: signed out, expired, or not an account. The principal
@@ -182,9 +227,11 @@ module JoobQUI
     mfa = Api::Mfa::Service.new(store, Api::Notifications::SecretBox.from_env, -> { JoobQ::RedisStore.instance.redis },
       end_sessions: ->(id : Int64) { JoobQUI.end_sessions(id) })
     log.info { "Two-factor authentication is required for: #{required.map(&.wire).join(", ")}" } unless required.empty?
+    exempt = Api::Sso::Config.truthy?(ENV["JOOBQUI_MFA_SSO_EXEMPT"]?, false)
+    security_warnings(required, sso, exempt)
     Api::Server.new(api_authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
-      AccountCredentials.new(store, sso.try(&.only?) || false), ping_every: stream_ping, audit: AuditStore.new, tokens: TokenRepository.new, directory: AccountDirectory.new,
-      audit_retention: AuditStore.retention, channels: PgChannelStore.new, verify_email: AccountRecovery.verification_required?,
+      AccountCredentials.new(store, sso.try(&.only?) || false, sso_exempt: exempt), ping_every: stream_ping, audit: AuditStore.new, tokens: TokenRepository.new, directory: AccountDirectory.new,
+      audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: PgChannelStore.new, verify_email: AccountRecovery.verification_required?,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
       mfa: mfa, sso: sso_flow(sso)).register(Workflows.smoke_test)
   end

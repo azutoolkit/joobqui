@@ -1,11 +1,8 @@
 module JoobQUI::Api::Sso
   # An account as single sign-on sees it. `subject` and `issuer` are who the provider says this is, once linked.
-  record Person, id : Int64, email : String, username : String, role : Role, active : Bool, subject : String?, issuer : String? do
-    # The row an erasure leaves: nobody may sign in as it, whatever the provider says.
-    def erased? : Bool
-      email.matches?(/\Aerased-\d+@invalid\z/)
-    end
-  end
+  # An erased account (`AccountGovernance`) has no subject or issuer any more and is inactive, so it is neither found by the
+  # provider's subject nor allowed in.
+  record Person, id : Int64, email : String, username : String, role : Role, active : Bool, subject : String?, issuer : String?
 
   # The accounts single sign-on reads and writes. The database one is `JoobQUI::SsoAccounts`.
   abstract class Accounts

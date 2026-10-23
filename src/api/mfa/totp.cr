@@ -83,7 +83,7 @@ module JoobQUI::Api::Mfa
       found = nil.as(Int64?)
       (-WINDOW..WINDOW).each do |offset|
         candidate = current + offset
-        found = candidate if Crypto::Subtle.constant_time_compare(code(key, candidate), given)
+        found = candidate if ::Crypto::Subtle.constant_time_compare(code(key, candidate), given)
       end
       found
     end

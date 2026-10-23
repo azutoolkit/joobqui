@@ -19,8 +19,9 @@ module JoobQUI::Api::Sso
     end
   end
 
-  # A person the provider vouched for, and how they came to have this account.
-  record SignedIn, person : Person, how : String, role_from : Role?
+  # A person the provider vouched for, and how they came to have this account. `after` is set when the role changed: an instant
+  # (unix ms) taken after the account's sessions were ended, which the new session must start later than.
+  record SignedIn, person : Person, how : String, role_from : Role?, after : Int64? = nil
 
   # The authorization-code flow with PKCE (RFC 7636, S256) against one provider.
   #
@@ -80,9 +81,9 @@ module JoobQUI::Api::Sso
       role = @config.role_map.role_for(identity.groups) || raise Refusal.new("unmapped", identity.email)
       person, how = account_for(identity, role)
       raise Refusal.new("inactive", identity.email) unless person.active
-      raise Refusal.new("erased", identity.email) if person.erased?
 
       before = person.role
+      after = nil.as(Int64?)
       if before != role
         begin
           @accounts.change_role(person.id, role)
@@ -90,10 +91,10 @@ module JoobQUI::Api::Sso
           raise Refusal.new("last_admin", identity.email)
         end
         person = person.copy_with(role: role)
-        # The change ended the account's sessions as of this moment; the session made next must start after it.
-        sleep 2.milliseconds
+        # The change ended the account's sessions at an instant before this one; the session made next starts after this one.
+        after = Time.utc.to_unix_ms
       end
-      SignedIn.new(person, how, before == role ? nil : before)
+      SignedIn.new(person, how, before == role ? nil : before, after)
     end
 
     private def take(state : String?) : JSON::Any?
@@ -214,7 +215,7 @@ module JoobQUI::Api::Sso
     end
 
     private def same?(given : String, wanted : String) : Bool
-      given.bytesize == wanted.bytesize && Crypto::Subtle.constant_time_compare(given, wanted)
+      given.bytesize == wanted.bytesize && ::Crypto::Subtle.constant_time_compare(given, wanted)
     end
   end
 end

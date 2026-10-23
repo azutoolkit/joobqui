@@ -9,7 +9,7 @@ module JoobQUI::Api::Resources
     LOGIN = "/ui/login"
     HOME  = "/ui/"
     # Reasons that are a decision about the person, not a fault; they are recorded as `denied`.
-    POLICY = %w[domain unmapped inactive erased email_exists no_account last_admin unverified]
+    POLICY = %w[domain unmapped inactive email_exists no_account last_admin unverified]
 
     def initialize(@flow : Sso::Flow, @credentials : Credentials, @audit : AuditLog,
                    @start_throttle : LoginThrottle = LoginThrottle.shared("sso-start", 60, 10.minutes),
@@ -48,7 +48,7 @@ module JoobQUI::Api::Resources
       result = nil.as(SignedIn?)
       begin
         signed = @flow.finish(req.text("code"), req.text("state"), req.text("error"), binding)
-        result = @credentials.sign_in_sso(signed.person)
+        result = @credentials.sign_in_sso(signed.person, signed.after)
       rescue ex : Sso::Refusal
         return refuse(note, ex.reason, ex.email)
       rescue ex
@@ -66,7 +66,8 @@ module JoobQUI::Api::Resources
       note.verified = true
       note.detail = describe(signed)
       record_side_effects(req, signed)
-      Response.new(302, headers: {"Location" => HOME})
+      # A role that must have a second factor and has none goes to set it up (the session allows nothing else).
+      Response.new(302, headers: {"Location" => result.enrolling ? "#{HOME}security" : HOME})
     end
 
     # What happened, in words fixed here.

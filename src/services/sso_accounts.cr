@@ -32,9 +32,24 @@ module JoobQUI
         raise ex
       end
       id = account.id.not_nil!
-      raise Api::Sso::Accounts::EmailTaken.new unless link(id, issuer, subject)
+      # The account and its link are one thing: if the subject cannot be tied to it (another account has it, or the database
+      # fails), the account is removed again, so a sign-in never leaves a row nobody can use.
+      linked = begin
+        link(id, issuer, subject)
+      rescue ex
+        discard(id)
+        raise ex
+      end
+      unless linked
+        discard(id)
+        raise Api::Sso::Accounts::EmailTaken.new
+      end
 
       Api::Sso::Person.new(id, account.email, account.username, account.access, account.active, subject, issuer)
+    end
+
+    private def discard(id : Int64) : Nil
+      JOOBQ_DB.exec_query { |db| db.exec("DELETE FROM accounts WHERE id = $1 AND oidc_subject IS NULL", id) }
     end
 
     # As an admin's change: the last-admin check, the tokens the account made, and its sessions (which end).

@@ -30,11 +30,16 @@ module JoobQUI::Api::Notifications
       @legacy_key = Digest::SHA256.digest("joobqui:notification-channels:#{material}")
     end
 
+    @@warned = Atomic(Int32).new(0)
+
     def self.from_env : SecretBox
       if key = ENV["JOOBQUI_SECRETS_KEY"]?.presence
         new(key)
       else
-        ::Log.for("joobqui.alerts").warn { "JOOBQUI_SECRETS_KEY is not set; channel secrets are sealed with SESSION_SECRET, and rotating it will make them unreadable" }
+        # Said once, however many parts of the application make a box (channels, second factors).
+        if @@warned.compare_and_set(0, 1)[1]
+          ::Log.for("joobqui.alerts").warn { "JOOBQUI_SECRETS_KEY is not set; channel and two-factor secrets are sealed with SESSION_SECRET, and rotating it will make them unreadable" }
+        end
         new(ENV["SESSION_SECRET"]?.presence || "")
       end
     end

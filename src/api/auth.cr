@@ -46,6 +46,11 @@ module JoobQUI::Api
       Digest::SHA256.hexdigest(token)
     end
 
+    # The roles these tokens have (for a boot warning about tokens that cannot be made to use a second factor).
+    def roles : Array(Role)
+      @hashes.map { |hash| @roles[hash]? || DEFAULT_ROLE }.uniq
+    end
+
     def authenticate(context : HTTP::Server::Context) : Principal?
       header = context.request.headers["Authorization"]? || return
       return unless header.starts_with?("Bearer ")
@@ -53,7 +58,7 @@ module JoobQUI::Api
       presented = BearerTokens.hash(header[7..].strip)
       # Compare against every hash so timing does not reveal which one matched.
       matched = @hashes.reduce(nil.as(String?)) do |found, candidate|
-        Crypto::Subtle.constant_time_compare(candidate, presented) ? candidate : found
+        ::Crypto::Subtle.constant_time_compare(candidate, presented) ? candidate : found
       end
       matched.try { |hash| Principal.new("token:#{hash[0, 8]}", cookie: false, role: @roles[hash]? || DEFAULT_ROLE, env: true) }
     end
@@ -106,7 +111,8 @@ module JoobQUI::Api
     end
 
     # Signs a person in whom the single sign-on provider vouched for (`Sso::Person`), without a password or a second factor.
-    def sign_in_sso(person : Sso::Person) : SignedIn
+    # `not_before` (unix ms) is an instant by which the account's sessions were ended just now: the new session must start after it.
+    def sign_in_sso(person : Sso::Person, not_before : Int64? = nil) : SignedIn
       raise Forbidden.new("Single sign-on is not available here.", "sso_disabled")
     end
 
