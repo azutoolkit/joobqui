@@ -1,8 +1,9 @@
 # JoobQ Console
 
 Operator console for JoobQ queues and durable workflows: overview telemetry, workflow DAG with
-event history and time travel, queues, dead letters and workers. Nuxt 3, Pinia, Tailwind v4,
-reka-ui primitives (shadcn-style), Vue Flow, Chart.js.
+event history and time travel (and bulk actions on runs), queues, jobs, dead letters, workers, schedules, alerts and
+notification channels, and, for admins, access (accounts and API tokens) and the audit log; every account has a Security page
+for two-factor authentication. Nuxt 4, Pinia, Tailwind v4, reka-ui primitives (shadcn-style), Vue Flow, Chart.js.
 
 ```bash
 pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend needed
@@ -22,9 +23,10 @@ pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend need
 
 ## Roles
 
-The session carries a role: `viewer` reads, `operator` also changes queues, dead letters and workflows, `admin` also manages users.
+The session carries a role: `viewer` reads, `operator` also changes queues, jobs, dead letters, workflows, schedules and alert rules, `admin` also manages accounts, API tokens and notification channels and reads the audit log.
 The signed-in role shows as a badge in the header (`useRole()` gives `role`, `canOperate`, `isAdmin`). Controls that change state are
-disabled for viewers with the title "Needs the operator role", including the matching ⌘K commands; the server still enforces it
+disabled for viewers with the title "Needs the operator role", including the matching ⌘K commands; the Access and Audit pages (and the
+Channels tab of Alerts) are listed and usable for admins only, and say so to anyone else. The server enforces every role either way
 (`403 forbidden_role` becomes the toast "You need the operator role for that").
 
 ## Served by joobqui
@@ -36,7 +38,27 @@ NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate     # writes .o
 JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui                 # from the repository root; default dir is public/ui
 ```
 
-The Dockerfile builds it the same way and copies `.output/public` to `public/ui`. Pages: overview, workflows, queues, dead letters, workers, settings, `/login` and `/signup`. Sign-up calls `POST /api/v1/accounts` (`accounts.create` in the drivers). Whether it is offered comes from `sign_up` in `GET /capabilities` (`open`, `invite` or `closed`, set on the server by `JOOBQUI_SIGNUP`): the sign-in page shows its sign-up link for `open` and `invite`, and the sign-up page shows its form (with an invite-code field under `invite`) or, when closed, a message that an administrator makes accounts. In mock mode `sign_up` is `open`, and sign-up, like sign-in, accepts anything. The server limits sign-up attempts to 10 per client per 10 minutes; behind a reverse proxy it needs `JOOBQUI_CLIENT_IP_HEADER` (for example `Fly-Client-IP`) to tell clients apart. A 401 from the API sends the user to `/login`.
+The Dockerfile builds it the same way and copies `.output/public` to `public/ui`.
+
+## Pages
+
+| Page | Route | Role | Notes |
+|---|---|---|---|
+| Overview | `/` | viewer | KPIs, throughput and latency charts, per queue or all |
+| Workflows, a run | `/workflows`, `/workflows/:id` | viewer; operator to act | Filters, run graph, event history with time travel. A checkbox column and a bulk bar (terminate, cancel, signal, re-drive up to 200 runs, with a dry run) |
+| Queues, a queue | `/queues`, `/queues/:name` | viewer; operator to pause/resume/clear/resize | CSV/JSON export links |
+| Jobs, a job | `/jobs`, `/jobs/:jid` | viewer; operator to retry/delete | Tabs by state; payloads shown with secret-looking values masked |
+| Dead letters | `/dlq` | viewer; operator to re-drive/purge | Bulk actions, CSV/JSON export links |
+| Workers | `/workers` | viewer | |
+| Alerts | `/alerts` | viewer; operator for rules and acknowledging; admin for the Channels tab | Alerts, Rules, Channels |
+| Schedules | `/schedules` | viewer; operator to pause/resume/run now | Needs `features.schedules`; the schedules are fired by worker processes |
+| Access | `/access` | admin | Accounts (role, active, Reset 2FA) and API tokens (create, shown once; revoke) |
+| Audit | `/audit` | admin | Filters, CSV/JSON export |
+| Security | `/security` | any signed-in account | Two-factor authentication: QR code (drawn in the browser), recovery codes. An account whose role must have it is kept here until it has (`middleware/mfa-enrol.global.ts`) |
+| Settings | `/settings` | any | |
+| Sign in, Create account, Forgot password, Reset password, Confirm email | `/login`, `/signup`, `/forgot`, `/reset`, `/verify` | public (`utils/publicPaths.ts`) | Sign-in shows "Sign in with …" when `GET /capabilities` has `sso.enabled`, and a second step for an account with two-factor authentication. Reset and confirmation links carry the token in the URL fragment |
+
+Sign-up calls `POST /api/v1/accounts` (`accounts.create` in the drivers). Whether it is offered comes from `sign_up` in `GET /capabilities` (`open`, `invite` or `closed`, set on the server by `JOOBQUI_SIGNUP`): the sign-in page shows its sign-up link for `open` and `invite`, and the sign-up page shows its form (with an invite-code field under `invite`) or, when closed, a message that an administrator makes accounts. In mock mode `sign_up` is `open`, and sign-up, like sign-in, accepts anything. The server limits sign-up attempts to 10 per client per 10 minutes; behind a reverse proxy it needs `JOOBQUI_CLIENT_IP_HEADER` (for example `Fly-Client-IP`) to tell clients apart. A 401 from the API sends the user to `/login`.
 
 ## Architecture
 

@@ -19,13 +19,25 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/workers") { |_| Response.ok(Views::Items(JoobQ::WorkerInfo).new(@workers.call)) }
+      router.get("/workers", summary: "List the registered worker processes", returns: OpenApi.of(Views::Items(JoobQ::WorkerInfo))) { |_| Response.ok(Views::Items(JoobQ::WorkerInfo).new(@workers.call)) }
     end
   end
 end
 ```
 
 Add the new resource to `Api::Server#initialize` in `src/api/server.cr`, next to the others (`Resources::Queues.new(...).routes(router)`).
+
+## Role and Metadata on Every Route
+
+`router.get|post|put|delete(path, role: nil, summary: nil, tag: nil, description: nil, body: nil, returns: nil, status: nil, query: nil, errors: [] of Int32, &action)`:
+
+- `role` is the least role a caller needs (`Role::Viewer` < `Role::Operator` < `Role::Admin`). Left out it is `Viewer` for `get` and `Operator` for `post`, `put` and `delete`, so a new write route is operator-only. Use `role: Role::Admin` for access management, the audit log, notification channels and personal-data requests; `role: Role::Viewer` for the few state-changing routes any signed-in caller (or, for the public ones, nobody) may call. The handler answers `403 forbidden_role` before the action runs
+- `summary` is **required** (a spec fails without it). `returns: OpenApi.of(Views::X)` derives the schema from the record; `body: OpenApi.object({"name" => {type: "string"}}, required: ["name"])`; `query: {"limit" => "Page size"}`; `status:` when it is not 200; `errors: [409]` for failures beyond the usual ones; `tag:` to group routes the first path segment does not name. These feed `GET /api/v1/openapi.json`
+- A route that anyone may call without signing in must also be added to `Api::Handler::PUBLIC` (`"POST /thing"`); the OpenAPI spec compares the two
+
+## Auditing
+
+The handler records every state-changing call as `METHOD /path`, with the principal, role, client and outcome. Name it better, early in the action, with `req.audit(action, target, detail, actor:, role:, critical:)` (`noun.verb`, e.g. `token.create`); it returns the note so you can set `note.detail` or `note.outcome` later. `critical: true` writes a `pending` row first and refuses with `503` if it cannot (use it for tokens, roles, activation, erasure, second factors, channels). Never put a body, secret, token, code or URL in a target or detail, and pass caller text through `Api.clean(text, max)`. Reads are not recorded; a read of personal data writes its own row (see `Resources::Governance#export`). A call by an environment token (`JOOBQUI_API_TOKENS`) that creates tokens or changes users starts with `Api.refuse_env_token_admin(req.principal)`.
 
 ## Reading the Request
 
@@ -34,7 +46,7 @@ Actions receive an `Api::Request`:
 - **Route params:** `req.params["name"]` for `/queues/:name/pause` (already URL-decoded; do not decode again)
 - **Query:** `req.int("limit", 50)` (clamped to `1..MAX_PAGE`), `req.text("status")`
 - **JSON body:** `req.string("email")` (422 `"email is required"` when missing), `req.optional_string("reason")`, `req.object` (bodies over `MAX_BODY_BYTES` are 413, invalid JSON is 422)
-- **Who is calling:** `req.principal` (`name`, `cookie`), `req.client` (for rate limiting: the socket's peer, or the first address in the header named by `JOOBQUI_CLIENT_IP_HEADER` when a trusted proxy sets one; without that setting every visitor behind a proxy is one client)
+- **Who is calling:** `req.principal` (`name`, `cookie`, `role`, `account_id`, `env`, `enrolling`), `req.client` (for rate limiting: the socket's peer, or the first address in the header named by `JOOBQUI_CLIENT_IP_HEADER` when a trusted proxy sets one; without that setting every visitor behind a proxy is one client; `Api.client_network` folds an IPv6 address to its /64)
 - The raw context is `req.context`
 
 ## Responses
@@ -57,18 +69,19 @@ Raise a subclass of `Api::Error`; the handler writes `{ "error": { "code", "mess
 |-------|--------------|
 | `Invalid` | 422 `invalid_request` |
 | `Unauthenticated` | 401 `unauthenticated` |
-| `Forbidden` | 403 (`code` argument, default `forbidden`) |
+| `Forbidden` | 403 (`code` argument, default `forbidden`; also `forbidden_role`, `csrf`, `origin`, `env_token_admin`, `mfa_*`, ...) |
 | `NotFound` | 404 `not_found` |
 | `Conflict` | 409 `conflict` |
 | `PayloadTooLarge` | 413 |
 | `TooManyRequests` | 429 `rate_limited`, with `Retry-After` |
 | `Unavailable` | 503 `unavailable` |
+| `Error.new(status, code, message, details)` | any other: `400 bad_request`, `401 mfa_required`, `503 sessions_not_ended`, ... |
 
 A `Redis::Error` that escapes becomes 503; anything else 500 `internal_error`. Do not name an exception property `status` (Azu's error logger would treat it as an HTTP error); `Api::Error` uses `http_status`.
 
 ## Authentication
 
-`Api::Handler` authenticates before routing. Only the routes in `Api::Handler::PUBLIC` are open (`GET /capabilities`, `POST /session`, `POST /accounts`). A cookie session must send `X-Requested-With: joobqui` on every request that is not GET, HEAD or OPTIONS; bearer tokens (`JOOBQUI_API_TOKENS`) do not. Rate limit anything that anonymous callers can reach: see `Api::LoginThrottle` in `Resources::Session` and `Resources::Accounts` (`attempt` checks and records in one locked step, which `Accounts` uses; `Session` uses `retry_after`, `failed` and `succeeded`). `POST /accounts` is also gated by the sign-up policy (`Api::SignUp`, from `JOOBQUI_SIGNUP`, closed by default): `closed` answers `403 sign_up_closed`, `invite` needs a one-use `invite` code (`403 invite_required`), `open` lets anyone in; `GET /capabilities` reports it as `sign_up`.
+`Api::Handler` authenticates before routing. Only the routes in `Api::Handler::PUBLIC` are open (`GET /capabilities`, `GET /openapi.json`, `POST /session`, `POST /session/mfa`, `POST /accounts`, `POST /password/forgot`, `POST /password/reset`, `POST /email/verify`, `POST /email/resend`, `GET /auth/oidc/start`, `GET /auth/oidc/callback`). Then it checks the route's role, then (for a session that still has to enrol a second factor) the `Handler::ENROLMENT` list, then the CSRF header. A cookie session must send `X-Requested-With: joobqui` on every request that is not GET, HEAD or OPTIONS; bearer tokens do not. Bearer tokens are `JOOBQUI_API_TOKENS` (`hash:role`) and the tokens admins create (`jq_…`). Rate limit anything that anonymous callers can reach: see `Api::LoginThrottle` in `Resources::Session` and `Resources::Accounts` (`attempt` checks and records in one locked step, which `Accounts` uses; `Session` uses `retry_after`, `failed` and `succeeded`). `POST /accounts` is also gated by the sign-up policy (`Api::SignUp`, from `JOOBQUI_SIGNUP`, closed by default): `closed` answers `403 sign_up_closed`, `invite` needs a one-use `invite` code (`403 invite_required`), `open` lets anyone in; `GET /capabilities` reports it as `sign_up`.
 
 ## Keeping the Console in Step
 
@@ -76,7 +89,7 @@ A new or changed route needs the entry in `frontend/docs/api-contract.md` and th
 
 ## Specs
 
-`spec/api/support.cr` (`ApiSpec`) builds a server without a socket: `ApiSpec.get("/api/v1/queues")`, `ApiSpec.post("/api/v1/accounts", {...}, headers: {} of String => String)`. Specs that need Redis start with `pending!("Redis not reachable") unless ApiSpec.redis_up?`, and `ApiSpec.reset` flushes Redis: run them only with `JOOBQ_ENV=test` against a throwaway Redis.
+`spec/api/support.cr` (`ApiSpec`) builds a server without a socket: `ApiSpec.get("/api/v1/queues")`, `ApiSpec.post("/api/v1/accounts", {...}, headers: {} of String => String)`. Specs that need Redis start with `pending!("Redis not reachable") unless ApiSpec.redis_up?`, and `ApiSpec.reset` flushes Redis: run them only with `JOOBQ_ENV=test` against a throwaway Redis. `spec/api/access_support.cr` (`AccessSpec`) builds a server with an in-memory audit log, token store and account directory and helpers to sign in as a role (`AccessSpec.login(Role::Viewer)`), which the roles, audit, token and user specs use. A new route gets a spec for its role (a lower role gets `403 forbidden_role`) and, when it changes state, for the audit row it writes; `spec/api/openapi_spec.cr` checks the summary and role of every route by itself.
 
 ## Redirect Endpoints
 

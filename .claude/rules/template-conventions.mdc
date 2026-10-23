@@ -12,8 +12,9 @@ The Crinja page templates (`*.jinja`), the Page classes and the template filters
 
 | Path | Holds |
 |------|-------|
-| `pages/` | Routes: `index.vue` (overview), `workflows/`, `queues/`, `dlq/`, `workers/`, `settings.vue`, `login.vue`, `signup.vue` |
-| `components/` | `common/`, `layout/`, `queue/`, `telemetry/`, `worker/`, `workflow/`; `ui/` holds the shadcn-style primitives (reka-ui) |
+| `pages/` | Routes: `index.vue` (overview), `workflows/`, `queues/`, `jobs/`, `dlq/`, `workers/`, `alerts/`, `schedules/`, `access.vue` and `audit.vue` (admins), `security.vue` (two-factor authentication), `settings.vue`, and the public `login.vue`, `signup.vue`, `forgot.vue`, `reset.vue`, `verify.vue` (listed in `utils/publicPaths.ts`) |
+| `components/` | `common/`, `job/`, `layout/`, `queue/`, `telemetry/`, `worker/`, `workflow/` (including the bulk bar); `ui/` holds the shadcn-style primitives (reka-ui) |
+| `middleware/` | `mfa-enrol.global.ts`: keeps an account that must enrol a second factor on `/security` |
 | `stores/` | Pinia stores; they use no Nuxt auto-imports, so Vitest tests them directly |
 | `services/api/` | `contract.ts` (what the UI needs from a backend), `mockDriver.ts`, `liveDriver.ts`, `http.ts`, `wsTransport.ts` |
 | `composables/` | `useJoobqApi()` and friends |
@@ -33,11 +34,15 @@ The console is contract first. A new call touches, in this order:
 
 A server feature the UI should be able to detect goes in `Api::FEATURES` (`src/api/server.cr`) and is read through `GET /capabilities` (`useCapabilities`); a page shows an explanation for an unsupported feature, never a broken page. `sign_up` in the same document tells the login page whether to show its sign-up link.
 
+## Roles in the Console
+
+`useRole()` (`composables/useRole.ts`) gives `role`, `canOperate`, `isAdmin` and `operatorTitle`. A control that changes state is `:disabled="!canOperate" :title="operatorTitle"`; an admin page shows an `EmptyState` ("Admins only") for anyone else and does not load its data. The server enforces every role, so this is courtesy, not security. A new admin page is added to `components/layout/NavLinks.vue` with `admin: true`.
+
 ## Pages
 
 ```vue
 <script setup lang="ts">
-definePageMeta({ layout: false })            // login and signup only; other pages use layouts/default.vue
+definePageMeta({ layout: false })            // the public pages (login, signup, forgot, reset, verify); other pages use layouts/default.vue
 useHead({ title: 'Create account · JoobQ Console' })
 // ... useJoobqApi().accounts.create(...)
 </script>
