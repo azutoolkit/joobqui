@@ -20,8 +20,12 @@ export interface TelemetrySummary {
   window: RangeKey
   kpis: Kpis
   throughput: SeriesPoint[]
-  /** Percentile series in milliseconds; empty when unsupported. */
+  /** Percentile series in milliseconds; empty when unsupported. Of one queue when `queue` is set. */
   latency: { p50: SeriesPoint[]; p95: SeriesPoint[]; p99: SeriesPoint[] }
+  /** The queue the latency series (and `kpis.p99_ms`) are of; absent for all queues together. */
+  queue?: string
+  /** Queues that have run jobs, to pick from; absent on servers that cannot filter by queue. */
+  queues?: string[]
 }
 
 /** Pushed every few seconds so charts and KPIs advance without polling. */

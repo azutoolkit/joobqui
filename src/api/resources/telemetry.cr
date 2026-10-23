@@ -8,14 +8,14 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/telemetry/summary") { |req| Response.ok(summary(req.text("window") || "15m")) }
+      router.get("/telemetry/summary") { |req| Response.ok(summary(req.text("window") || "15m", req.text("queue"))) }
     end
 
     # Also pushed to the live stream so the console moves without polling.
-    def kpis : Views::Kpis
+    def kpis(queue : String? = nil) : Views::Kpis
       Views::Kpis.new(@workflows.count(JoobQPro::Workflows::WorkflowStatus::Running),
         @sampler.total_rate.round(1), @workflows.count(JoobQPro::Workflows::WorkflowStatus::Failed),
-        @dead.count, @workers.call.size, @latency.latest.try { |(_, _, p99)| p99.round.to_i64 })
+        @dead.count, @workers.call.size, @latency.latest(queue).try { |(_, _, p99)| p99.round.to_i64 })
     end
 
     # The newest percentiles, for the live stream.
@@ -23,8 +23,11 @@ module JoobQUI::Api::Resources
       @latency.latest.try { |(p50, p95, p99)| {p50: p50, p95: p95, p99: p99} } || {p50: nil, p95: nil, p99: nil}
     end
 
-    private def summary(window : String) : Views::Telemetry
-      Views::Telemetry.new(window, kpis, @sampler.series(window), @latency.series(window))
+    # With a `queue`, the latency series and `kpis.p99_ms` are that queue's (empty for one that ran nothing);
+    # the throughput and the other numbers stay for the whole system. The parts are read one after another, so a
+    # sample taken in between can leave the headline number one tick ahead of the series.
+    private def summary(window : String, queue : String?) : Views::Telemetry
+      Views::Telemetry.new(window, kpis(queue), @sampler.series(window), @latency.series(window, queue), queue, @latency.queues)
     end
   end
 end

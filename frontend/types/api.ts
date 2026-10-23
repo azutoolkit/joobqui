@@ -38,6 +38,7 @@ export interface Capabilities {
     dlq_bulk: boolean
     worker_registry: boolean
     latency_percentiles: boolean
+    latency_by_queue?: boolean
     realtime_stream: boolean
   }
   limits: { max_page: number; max_payload_bytes: number }
@@ -58,5 +59,6 @@ export const ALL_FEATURES_ON: Capabilities['features'] = {
   dlq_bulk: true,
   worker_registry: true,
   latency_percentiles: true,
+  latency_by_queue: true,
   realtime_stream: true,
 }

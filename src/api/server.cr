@@ -2,7 +2,7 @@ module JoobQUI::Api
   FEATURES = {
     "workflows" => true, "signals" => true, "queries" => true, "time_travel" => true, "queue_pause" => true,
     "queue_concurrency" => true, "dlq_bulk" => true, "worker_registry" => true,
-    "latency_percentiles" => true, "realtime_stream" => true,
+    "latency_percentiles" => true, "latency_by_queue" => true, "realtime_stream" => true,
   }
 
   # Wires the API together: resources on a router, the handler in front of them, the live stream and

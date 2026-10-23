@@ -119,6 +119,32 @@ describe "telemetry API" do
     sampler.latest.not_nil![2].should be_close(200.0, 40.0)
   end
 
+  it "filters the latency series and the headline number by queue, and lists the queues" do
+    redis = ApiSpec.store.redis
+    redis.hset(JoobQ::Latency::KEY, "fast|#{JoobQ::Latency.bucket(0.01)}", 1)
+    redis.hset(JoobQ::Latency::KEY, "slow|#{JoobQ::Latency.bucket(3.0)}", 1)
+    ApiSpec.server.latency.tick
+    redis.hincrby(JoobQ::Latency::KEY, "fast|#{JoobQ::Latency.bucket(0.01)}", 50)
+    redis.hincrby(JoobQ::Latency::KEY, "slow|#{JoobQ::Latency.bucket(3.0)}", 50)
+    ApiSpec.server.latency.tick
+
+    slow = ApiSpec.get("/api/v1/telemetry/summary?window=15m&queue=slow")
+    slow["queue"].as_s.should eq("slow")
+    slow["queues"].as_a.map(&.as_s).should eq(["fast", "slow"])
+    slow["latency"]["p50"][0]["v"].as_f.should be_close(3000.0, 600.0)
+    slow["kpis"]["p99_ms"].as_i.should be_close(3000, 600)
+
+    fast = ApiSpec.get("/api/v1/telemetry/summary?window=15m&queue=fast")
+    fast["latency"]["p99"][0]["v"].as_f.should be_close(10.0, 3.0)
+
+    all = ApiSpec.get("/api/v1/telemetry/summary?window=15m")
+    all["queue"]?.try(&.raw).should be_nil
+    all["queues"].as_a.size.should eq(2)
+
+    ApiSpec.get("/api/v1/telemetry/summary?queue=nope")["latency"]["p99"].as_a.should be_empty
+    ApiSpec.get("/api/v1/telemetry/summary?queue=")["queue"]?.try(&.raw).should be_nil
+  end
+
   it "serves them with the headline number once the server has sampled" do
     ApiSpec.store.redis.hset(JoobQ::Latency::KEY, "default|#{JoobQ::Latency.bucket(0.2)}", 5)
     ApiSpec.server.latency.tick
@@ -174,6 +200,82 @@ describe JoobQUI::Api::Telemetry::LatencySampler do
     p50, _, p99 = sampler.latest.not_nil!
     p50.should be_close(10.0, 3.0)
     p99.should be_close(2000.0, 400.0)
+  end
+
+  describe "one queue" do
+    it "reports the percentiles of that queue alone, and of all queues together without a filter" do
+      now = 0_i64
+      fast, slow = blank.call, blank.call
+      sampler = JoobQUI::Api::Telemetry::LatencySampler.new(-> { {"fast" => fast.dup, "slow" => slow.dup} }, -> { now })
+      sampler.tick
+      now += 5_000
+      add.call(fast, 0.010, 99_i64)
+      add.call(slow, 5.0, 1_i64)
+      sampler.tick
+
+      sampler.latest("fast").not_nil![2].should be_close(10.0, 3.0)
+      sampler.latest("slow").not_nil![0].should be_close(5000.0, 1000.0)
+      sampler.latest.not_nil![2].should be_close(10.0, 3.0) # rank 99 of 100 is still fast
+      sampler.series("15m", "slow").p50.first.v.should be_close(5000.0, 1000.0)
+      sampler.series("15m").p50.size.should eq(1)
+      sampler.queues.should eq(["fast", "slow"])
+    end
+
+    it "has no data for a queue that ran nothing or does not exist, and leaves a gap where it was idle" do
+      now = 0_i64
+      busy, idle = blank.call, blank.call
+      sampler = JoobQUI::Api::Telemetry::LatencySampler.new(-> { {"busy" => busy.dup, "idle" => idle.dup} }, -> { now })
+      sampler.tick
+      now += 5_000
+      add.call(busy, 0.5, 3_i64)
+      sampler.tick
+
+      sampler.latest("idle").should be_nil
+      sampler.latest("nope").should be_nil
+      sampler.series("15m", "idle").p99.should be_empty
+      sampler.series("15m", "nope").p99.should be_empty
+      sampler.series("15m", "busy").p99.size.should eq(1)
+    end
+
+    it "lists only queues that ran jobs, keeps the first 20 apart and counts the rest together" do
+      now = 0_i64
+      hists = (1..25).to_h { |i| {"q#{i.to_s.rjust(2, '0')}", blank.call} }
+      sampler = JoobQUI::Api::Telemetry::LatencySampler.new(-> { hists.transform_values(&.dup) }, -> { now })
+      sampler.queues.should be_empty
+      sampler.tick
+      now += 5_000
+      hists.each_value { |h| add.call(h, 0.010, 4_i64) }
+      hists["q03"] = blank.call.tap { |h| add.call(h, 0.010, 0_i64) } # a queue that stays idle is not listed
+      sampler.tick
+
+      sampler.queues.size.should eq(JoobQUI::Api::Telemetry::LatencySampler::MAX_QUEUES + 1)
+      sampler.queues.should contain(JoobQUI::Api::Telemetry::LatencySampler::OTHER)
+      sampler.queues.should_not contain("q03")
+      sampler.series("15m", JoobQUI::Api::Telemetry::LatencySampler::OTHER).p50.size.should eq(1)
+      sampler.latest.not_nil![0].should be_close(10.0, 3.0) # the all-queue number includes the folded ones
+      sampler.clear
+      sampler.queues.should be_empty
+    end
+
+    it "keeps each queue's own distribution when long windows merge, and resets one queue on its own" do
+      now = 0_i64
+      a, b = blank.call, blank.call
+      add.call(b, 0.010, 1000_i64)
+      sampler = JoobQUI::Api::Telemetry::LatencySampler.new(-> { {"a" => a.dup, "b" => b.dup} }, -> { now })
+      sampler.tick
+      60.times do |i|
+        now += 5_000
+        add.call(a, 0.010, 10_i64)
+        if i == 30 # only b is reset: fewer than before
+          b = blank.call
+          add.call(b, 2.0, 4_i64)
+        end
+        sampler.tick
+      end
+
+      sampler.series("24h", "a").p50.first.v.should be_close(10.0, 3.0)
+      sampler.series("24h", "b").p50.first.v.should be_close(2000.0, 400.0) # b only ever ran 4 slow jobs since its reset
+    end
   end
 
   it "has nothing to say while no job ran, and leaves a gap rather than a zero" do

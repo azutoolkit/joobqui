@@ -71,6 +71,20 @@ test('numbers stream in without a reload', async ({ page }) => {
   await expect.poll(async () => value.textContent(), { timeout: 15_000 }).not.toBe(first)
 })
 
+test('overview: the latency chart can be narrowed to one queue and back', async ({ page }) => {
+  await page.goto('/')
+  const picker = page.getByRole('combobox', { name: 'Latency of queue' })
+  await expect(picker).toBeVisible()
+  await picker.click()
+  const options = page.getByRole('option')
+  await expect(options.first()).toHaveText('All queues')
+  await options.nth(1).click()
+  await expect(page.getByText(/Time from start to finish · \w+/)).toBeVisible()
+  await picker.click()
+  await page.getByRole('option', { name: 'All queues' }).click()
+  await expect(page.getByText('Time from start to finish', { exact: true })).toBeVisible()
+})
+
 for (const route of ['/', '/workflows', '/queues', '/dlq', '/workers', '/settings']) {
   test(`mobile ${route}: no horizontal scroll`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })

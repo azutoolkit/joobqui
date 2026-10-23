@@ -364,6 +364,75 @@ describe('telemetry store', () => {
   })
 })
 
+describe('telemetry store, one queue', () => {
+  it('asks for the chosen queue, keeps its latency out of the all-queue ticks, and goes back to all', async () => {
+    install()
+    const store = useTelemetryStore()
+    await store.load('1m')
+    expect(store.summary!.queues).toBeTruthy()
+    const queue = store.summary!.queues![0]!
+    const all = store.summary!.latency.p99.at(-1)!.v
+
+    await store.selectQueue(queue)
+    expect(store.summary!.queue).toBe(queue)
+    const own = store.summary!.latency.p99.map((p) => p.v)
+    expect(own.at(-1)).not.toBe(all)
+    expect(store.kpis.p99_ms).toBe(Math.round(own.at(-1)!))
+
+    const size = store.summary!.latency.p99.length
+    const tick = env('metrics.tick', { ts: NOW + 5000, kpis: { ...store.kpis, p99_ms: 9999, throughput_per_sec: 7 }, latency: { p50: 1, p95: 2, p99: 3 } })
+    store.applyTick((tick as Extract<RealtimeEvent, { type: 'metrics.tick' }>).data)
+    expect(store.summary!.latency.p99).toHaveLength(size) // the stream is of all queues: ignored
+    expect(store.summary!.latency.p99.at(-1)!.v).toBe(own.at(-1))
+    expect(store.kpis.p99_ms).not.toBe(9999)
+    expect(store.kpis.throughput_per_sec).toBe(7) // the rest of the tick still applies
+
+    await store.selectQueue(null)
+    expect(store.summary!.queue).toBeUndefined()
+    expect(store.summary!.latency.p99.at(-1)!.v).toBe(all)
+  })
+
+  it('keeps showing all queues when the request for one fails, and when the server cannot filter', async () => {
+    install()
+    const store = useTelemetryStore()
+    await store.load('1m')
+    const api = getApi()
+    const original = api.telemetry.summary
+    api.telemetry.summary = () => Promise.reject(new Error('down'))
+    await store.selectQueue('default')
+    expect(store.queue).toBeNull()
+    expect(store.error).toBe('down')
+
+    api.telemetry.summary = async (w) => { const { queue: _q, queues: _qs, ...old } = await original(w); return old } // an older server: no echo
+    await store.selectQueue('default')
+    expect(store.queue).toBeNull()
+    api.telemetry.summary = original
+  })
+
+  it('ignores a global tick while the answer for another queue is still loading', async () => {
+    install()
+    const store = useTelemetryStore()
+    await store.load('1m')
+    const queue = store.summary!.queues![0]!
+    await store.selectQueue(queue)
+    const own = store.summary!.latency.p99.at(-1)!.v
+
+    void store.selectQueue(null) // asked for, not here yet: the summary on screen is still the queue's
+    const tick = env('metrics.tick', { ts: NOW + 5000, kpis: { ...store.kpis, p99_ms: 9999 }, latency: { p50: 1, p95: 2, p99: 3 } })
+    store.applyTick((tick as Extract<RealtimeEvent, { type: 'metrics.tick' }>).data)
+    expect(store.summary!.latency.p99.at(-1)!.v).toBe(own)
+    expect(store.kpis.p99_ms).not.toBe(9999)
+  })
+
+  it('shows nothing for a queue the server has not seen run jobs', async () => {
+    install()
+    const store = useTelemetryStore()
+    await store.selectQueue('nope')
+    expect(store.summary!.latency.p99).toEqual([])
+    expect(store.kpis.p99_ms).toBeNull()
+  })
+})
+
 describe('worker store', () => {
   it('tracks heartbeats and marks silent nodes stale', async () => {
     install()

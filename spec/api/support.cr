@@ -59,6 +59,7 @@ module ApiSpec
 
   def self.reset : Nil
     store.redis.flushdb
+    server.latency.clear
     browser.user = nil
   end
 

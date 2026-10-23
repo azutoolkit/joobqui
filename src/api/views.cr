@@ -50,7 +50,9 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
-  record Telemetry, window : String, kpis : Kpis, throughput : Array(Series), latency : Latency do
+  # `queue` is set when the latency series (and `kpis.p99_ms`) are of one queue; `queues` lists those that ran jobs.
+  record Telemetry, window : String, kpis : Kpis, throughput : Array(Series), latency : Latency,
+    queue : String? = nil, queues : Array(String) = [] of String do
     include JSON::Serializable
   end
 
