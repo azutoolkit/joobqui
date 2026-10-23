@@ -36,6 +36,29 @@ module JoobQUI::Api::Metrics
     end
   end
 
+  # Remembers what `block` returned for `ttl`, so the several readers of one scrape (the queue list and the worker
+  # count both want the registered workers, each read costing Redis calls and a write) share one read.
+  class Memo(T)
+    @lock = Sync::Mutex.new
+    @value : T?
+    @at = Time.instant
+
+    def initialize(@ttl : Time::Span, &@block : -> T)
+    end
+
+    def call : T
+      @lock.synchronize do
+        cached = @value
+        return cached if cached && Time.instant - @at < @ttl
+
+        @block.call.tap do |fresh|
+          @value = fresh
+          @at = Time.instant
+        end
+      end
+    end
+  end
+
   # Writes the text exposition format, version 0.0.4: `# HELP`, `# TYPE`, then one line per sample.
   class Text
     def initialize(@io : IO)
@@ -95,7 +118,11 @@ module JoobQUI::Api::Metrics
   # Reads the current state and renders it. Everything read is bounded by the number of queues, workers or
   # workflow statuses: counters and lengths, never a scan of jobs.
   class Collector
-    def initialize(@queues : -> Array(Views::Queue), @processed : -> Hash(String, Int64),
+    # Queues reported per scrape; past it the rest are left out (sorted by name) and
+    # `joobqui_metrics_truncated` is 1, so a runaway number of queue names cannot make a scrape unbounded.
+    MAX_QUEUES = 200
+
+    def initialize(@queues : Int32 -> Array(Views::Queue), @processed : -> Hash(String, Int64),
                    @latency : -> Hash(String, Array(Int64)), @workers : -> Int32,
                    @workflows : -> Hash(String, Int64), @requests : Requests, @versions : Hash(String, String),
                    @started_at : Time = Time.utc)
@@ -104,9 +131,14 @@ module JoobQUI::Api::Metrics
     def render : String
       String.build do |io|
         text = Text.new(io)
-        queues(text)
-        processed(text)
-        latency(text)
+        truncated = false
+        truncated |= queues(text)
+        truncated |= processed(text)
+        truncated |= latency(text)
+        text.family("joobqui_metrics_truncated", "gauge", "1 when more than #{MAX_QUEUES} queues exist and some are left out of this scrape.") do
+          text.sample("joobqui_metrics_truncated", truncated ? 1 : 0)
+        end
+        Api::Handler::Log.warn { "Metrics list only the first #{MAX_QUEUES} queues" } if truncated
         text.family("joobqui_workers_registered", "gauge", "Workers that have registered with Redis and are alive.") do
           text.sample("joobqui_workers_registered", @workers.call)
         end
@@ -124,8 +156,11 @@ module JoobQUI::Api::Metrics
       end
     end
 
-    private def queues(text : Text) : Nil
-      all = @queues.call
+    # Each of these returns whether it had to leave queues out.
+    private def queues(text : Text) : Bool
+      all = @queues.call(MAX_QUEUES + 1)
+      cut = all.size > MAX_QUEUES
+      all = all.first(MAX_QUEUES)
       {
         {"joobqui_queue_size", "Jobs waiting in the queue.", ->(q : Views::Queue) { q.size }},
         {"joobqui_queue_processing", "Jobs being worked on.", ->(q : Views::Queue) { q.processing }},
@@ -135,23 +170,34 @@ module JoobQUI::Api::Metrics
       }.each do |(name, help, value)|
         text.family(name, "gauge", help) { all.each { |q| text.sample(name, value.call(q), {"queue" => q.name}) } }
       end
+      cut
     end
 
-    private def processed(text : Text) : Nil
+    private def capped(all : Hash(String, T)) : {Hash(String, T), Bool} forall T
+      return {all, false} if all.size <= MAX_QUEUES
+
+      {all.to_a.sort_by! { |(queue, _)| queue }.first(MAX_QUEUES).to_h, true}
+    end
+
+    private def processed(text : Text) : Bool
+      counts, cut = capped(@processed.call)
       text.family("joobqui_jobs_processed_total", "counter", "Jobs processed since the counters were created, per queue.") do
-        @processed.call.each { |queue, count| text.sample("joobqui_jobs_processed_total", count, {"queue" => queue}) }
+        counts.each { |queue, count| text.sample("joobqui_jobs_processed_total", count, {"queue" => queue}) }
       end
+      cut
     end
 
     # JoobQ keeps the run times of jobs as counts per bucket; the buckets here are those, made cumulative. The sum
     # of the durations is not recorded, so there is no `_sum`; `histogram_quantile` and bucket rates work without it.
-    private def latency(text : Text) : Nil
+    private def latency(text : Text) : Bool
+      by_queue, cut = capped(@latency.call)
       bounds = (0..JoobQ::Latency::LAST_BUCKET).map { |i| sprintf("%.6g", JoobQ::Latency.upper_seconds(i)) }
       text.family("joobqui_job_duration_seconds", "histogram", "How long jobs took to run, per queue (no sum: JoobQ does not record one).") do
-        @latency.call.each do |queue, counts|
+        by_queue.each do |queue, counts|
           text.histogram("joobqui_job_duration_seconds", {"queue" => queue}, bounds, counts, counts.sum)
         end
       end
+      cut
     end
 
     private def requests(text : Text) : Nil
@@ -160,7 +206,7 @@ module JoobQUI::Api::Metrics
         series.each { |(key, s)| text.sample("joobqui_api_requests_total", s.count, labels(key)) }
       end
       text.family("joobqui_api_request_duration_seconds", "histogram", "Time taken by calls to /api/v1 (the live stream is not counted).") do
-        bounds = Requests::BUCKETS.map(&.to_s)
+        bounds = Requests::BUCKETS.map { |bound| sprintf("%g", bound) }
         series.each { |(key, s)| text.histogram("joobqui_api_request_duration_seconds", labels(key), bounds, s.buckets, s.count, s.sum) }
       end
     end
@@ -191,8 +237,8 @@ module JoobQUI::Api::Metrics
       context.response.headers["Cache-Control"] = "no-store"
       context.response.content_type = CONTENT_TYPE
       context.response.print(@collector.render) if context.request.method == "GET"
-    rescue ex : Redis::Error
-      Api::Handler::Log.error(exception: ex) { "Redis failed while collecting metrics" }
+    rescue ex
+      Api::Handler::Log.error(exception: ex) { "Collecting metrics failed" }
       refuse(context, 503)
     end
 

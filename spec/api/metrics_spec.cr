@@ -157,6 +157,66 @@ private def through(stack : Array(HTTP::Handler), headers : Hash(String, String)
 end
 
 describe JoobQUI::Api::Metrics do
+  describe JoobQUI::Api::Metrics::Requests do
+    it "counts durations into inclusive buckets, keeps the slow ones for +Inf only, and sums them" do
+      requests = JoobQUI::Api::Metrics::Requests.new
+      [0.005, 0.0051, 0.3, 10.0, 10.5, 42.0].each { |seconds| requests.observe("GET", "/queues", 200, seconds) }
+      collector = JoobQUI::Api::Metrics::Collector.new(->(_limit : Int32) { [] of JoobQUI::Api::Views::Queue }, -> { {} of String => Int64 },
+        -> { {} of String => Array(Int64) }, -> { 0 }, -> { {} of String => Int64 }, requests, {} of String => String)
+
+      parsed = PromText.parse(collector.render)
+      PromText.check_histograms(parsed)
+      name = "joobqui_api_request_duration_seconds_bucket"
+      bucket = ->(le : String) { parsed.value(name, le: le, method: "GET", route: "/queues", status_class: "2xx") }
+      bucket.call("0.005").should eq(1) # a duration equal to the bound is in it
+      bucket.call("0.01").should eq(2)
+      bucket.call("0.25").should eq(2)
+      bucket.call("0.5").should eq(3)
+      bucket.call("1").should eq(3) # bounds print without a trailing ".0"
+      bucket.call("10").should eq(4)
+      bucket.call("+Inf").should eq(6) # 10.5 and 42 are only here
+      parsed.value("joobqui_api_request_duration_seconds_count", method: "GET", route: "/queues", status_class: "2xx").should eq(6)
+      parsed.value("joobqui_api_request_duration_seconds_sum", method: "GET", route: "/queues", status_class: "2xx").not_nil!.should be_close(62.8101, 1e-9)
+    end
+
+    it "labels odd verbs OTHER and groups status codes by class" do
+      requests = JoobQUI::Api::Metrics::Requests.new
+      requests.observe("BREW", "unmatched", 418, 0.1)
+      requests.observe("GET", "/queues", 503, 0.1)
+      requests.snapshot.keys.sort!.should eq([{"GET", "/queues", "5xx"}, {"OTHER", "unmatched", "4xx"}])
+    end
+  end
+
+  describe JoobQUI::Api::Metrics::Collector do
+    it "leaves out queues past the cap and says so" do
+      names = (1..(JoobQUI::Api::Metrics::Collector::MAX_QUEUES + 5)).map { |i| "q#{i.to_s.rjust(3, '0')}" }
+      views = names.map { |name| JoobQUI::Api::Views::Queue.new(name, 1_i64, 0_i64, 0_i64, 0, 0, 1, false, nil, 0.0) }
+      counts = names.to_h { |name| {name, 1_i64} }
+      render = ->(queues : Array(JoobQUI::Api::Views::Queue), counts : Hash(String, Int64)) do
+        PromText.parse(JoobQUI::Api::Metrics::Collector.new(->(limit : Int32) { queues.first(limit) }, -> { counts }, -> { {} of String => Array(Int64) },
+          -> { 0 }, -> { {} of String => Int64 }, JoobQUI::Api::Metrics::Requests.new, {} of String => String).render)
+      end
+
+      parsed = render.call(views, counts)
+      parsed.named("joobqui_queue_size").size.should eq(JoobQUI::Api::Metrics::Collector::MAX_QUEUES)
+      parsed.named("joobqui_jobs_processed_total").size.should eq(JoobQUI::Api::Metrics::Collector::MAX_QUEUES)
+      parsed.value("joobqui_metrics_truncated").should eq(1)
+
+      render.call(views.first(3), counts.first(3).to_h).value("joobqui_metrics_truncated").should eq(0)
+    end
+  end
+
+  describe JoobQUI::Api::Metrics::Memo do
+    it "reads once within its time to live and again after it" do
+      reads = 0
+      memo = JoobQUI::Api::Metrics::Memo.new(50.milliseconds) { reads += 1 }
+      memo.call.should eq(1)
+      memo.call.should eq(1)
+      sleep 80.milliseconds
+      memo.call.should eq(2)
+    end
+  end
+
   describe JoobQUI::Api::Metrics::Text do
     it "escapes label values: backslash, double quote and line feed" do
       JoobQUI::Api::Metrics::Text.escape(%(a"b\\c\nd)).should eq(%(a\\"b\\\\c\\nd))
@@ -177,7 +237,7 @@ describe JoobQUI::Api::Metrics do
     queues = [JoobQUI::Api::Views::Queue.new(%(we"ird\\q\nname), 3_i64, 1_i64, 2_i64, 4, 2, 6, true, nil, 0.0)]
     counts = Array(Int64).new(JoobQ::Latency::BUCKET_COUNT, 0_i64)
     counts[0], counts[10], counts[JoobQ::Latency::OVERFLOW] = 2_i64, 3_i64, 1_i64
-    collector = JoobQUI::Api::Metrics::Collector.new(-> { queues }, -> { {"default" => 9_i64} }, -> { {"default" => counts} },
+    collector = JoobQUI::Api::Metrics::Collector.new(->(_limit : Int32) { queues }, -> { {"default" => 9_i64} }, -> { {"default" => counts} },
       -> { 2 }, -> { {"running" => 4_i64, "failed" => 1_i64} }, JoobQUI::Api::Metrics::Requests.new,
       {"joobq" => "1.2.3", "joobq_pro" => "4.5.6", "joobqui" => "0.9.0"}, Time.unix(1_700_000_000))
 
@@ -251,17 +311,41 @@ describe JoobQUI::Api::Metrics do
       PromText.check_histograms(parsed)
       parsed.value("joobqui_api_requests_total", method: "POST", route: "/queues/:name/pause", status_class: "2xx").should eq(2)
       parsed.value("joobqui_api_requests_total", method: "GET", route: "/queues", status_class: "2xx").should eq(1)
-      parsed.value("joobqui_api_requests_total", method: "GET", route: "/queues", status_class: "4xx").should eq(1)
-      parsed.value("joobqui_api_requests_total", method: "GET", route: "unmatched", status_class: "4xx").should eq(2)
+      parsed.value("joobqui_api_requests_total", method: "GET", route: "/queues/:name/pause", status_class: "4xx").should eq(1) # the 405 names its route
+      parsed.value("joobqui_api_requests_total", method: "GET", route: "unmatched", status_class: "4xx").should eq(2)           # a 404, and a 401 (refused before routing)
       parsed.value("joobqui_api_request_duration_seconds_count", method: "POST", route: "/queues/:name/pause", status_class: "2xx").should eq(2)
       parsed.named("joobqui_api_requests_total").each { |s| s.labels["route"].should_not contain("nope") }
       parsed.named("joobqui_api_request_duration_seconds_sum").all? { |s| s.value >= 0 }.should be_true
     end
 
-    it "does not count the scrape itself as an API call, nor the live stream" do
+    it "does not count the scrape itself, nor the live stream" do
       server = fresh_server
+      ApiSpec.get("/api/v1/stream", on: server) # not a WebSocket upgrade, but the path is the stream's either way
       scrape(server)
       scrape(server).named("joobqui_api_requests_total").should be_empty
+    end
+
+    it "answers a bare 503 when collecting fails, for Redis and for anything else" do
+      [Redis::Error.new("down"), Exception.new("boom")].each do |failure|
+        collector = JoobQUI::Api::Metrics::Collector.new(->(_limit : Int32) { raise failure }, -> { {} of String => Int64 },
+          -> { {} of String => Array(Int64) }, -> { 0 }, -> { {} of String => Int64 }, JoobQUI::Api::Metrics::Requests.new, {} of String => String)
+        handler = JoobQUI::Api::Metrics::Handler.new(JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]), collector)
+        request = HTTP::Request.new("GET", "/metrics", HTTP::Headers{"Authorization" => "Bearer t"})
+        io = IO::Memory.new
+        response = HTTP::Server::Response.new(io)
+        handler.call(HTTP::Server::Context.new(request, response))
+        response.close
+        parsed = HTTP::Client::Response.from_io(IO::Memory.new(io.to_s))
+        parsed.status_code.should eq(503)
+        parsed.body.should be_empty
+      end
+    end
+
+    it "answers HEAD like GET without the body" do
+      reply = metrics_call("HEAD")
+      reply.status.should eq(200)
+      reply.headers["Content-Type"].should eq("text/plain; version=0.0.4; charset=utf-8")
+      reply.body.should be_empty
     end
 
     describe "access" do
@@ -296,7 +380,6 @@ describe JoobQUI::Api::Metrics do
         sizes = {ApiSpec.store.queue_size("default"), redis.hgetall("joobq:stats:processed").size}
 
         %w[POST PUT DELETE PATCH].each { |verb| metrics_call(verb).status.should eq(405) }
-        metrics_call("HEAD").body.should be_empty
         scrape
         scrape
 
