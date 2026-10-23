@@ -7,7 +7,7 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/schedules") { |_| Response.ok(Views::Items(Views::Schedule).new(@presenter.all(@catalog.all))) }
+      router.get("/schedules") { |_| Response.ok(Views::Items(Views::Schedule).new(@presenter.all)) }
       router.get("/schedules/:id") { |req| Response.ok(@presenter.one(known(req))) }
       router.post("/schedules/:id/pause") { |req| pause(req) }
       router.post("/schedules/:id/resume") { |req| resume(req) }
@@ -35,7 +35,7 @@ module JoobQUI::Api::Resources
     # schedule and per caller, so a script cannot flood a queue through it.
     private def run(req : Request) : Response
       definition = known(req)
-      if problem = definition.problem
+      if problem = @catalog.problem(definition)
         raise Invalid.new("This schedule cannot run: #{problem}")
       end
       if wait = @state.run_now_wait(definition.id, req.principal.name)

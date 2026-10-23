@@ -56,6 +56,51 @@ describe JoobQUI::Schedules::Timing do
       runs.each_cons(2) { |pair| pair[1].should be > pair[0] }
     end
 
+    it "reads a pattern with an hour step or wildcard as elapsed time, so the repeated hour is not lost at fall-back" do
+      # New York falls back at 06:00Z on 2026-11-01: 01:00 to 01:59 happens twice (05:00Z to 07:00Z).
+      cron("*/30 * * * *", "America/New_York", "2026-11-01T04:45:00Z", 6).should eq(
+        ["2026-11-01T05:00:00Z", "2026-11-01T05:30:00Z", "2026-11-01T06:00:00Z", "2026-11-01T06:30:00Z", "2026-11-01T07:00:00Z", "2026-11-01T07:30:00Z"])
+      cron("0 * * * *", "America/New_York", "2026-11-01T04:30:00Z", 4).should eq(
+        ["2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z", "2026-11-01T07:00:00Z", "2026-11-01T08:00:00Z"])
+      cron("0 */6 * * *", "America/New_York", "2026-10-31T23:00:00Z", 3).should eq(
+        ["2026-11-01T04:00:00Z", "2026-11-01T11:00:00Z", "2026-11-01T17:00:00Z"]) # 00:00 EDT, then 06:00 and 12:00 EST
+    end
+
+    it "keeps a pinned hour to one run at fall-back" do
+      cron("0 1,2 * * *", "America/New_York", "2026-11-01T04:30:00Z", 3).should eq(
+        ["2026-11-01T05:00:00Z", "2026-11-01T07:00:00Z", "2026-11-02T06:00:00Z"]) # 01:00 EDT once, 02:00 EST, next day 01:00 EST
+    end
+
+    it "tells which patterns are elapsed-time" do
+      %w[* */2].each { |hour| JoobQUI::Schedules::Timing.elapsed?("5 #{hour} * * *").should be_true }
+      JoobQUI::Schedules::Timing.elapsed?("@hourly").should be_true
+      JoobQUI::Schedules::Timing.elapsed?("30 * * * * *").should be_true # six fields: the seconds come first
+      %w[1 1,2 9-17 0].each { |hour| JoobQUI::Schedules::Timing.elapsed?("5 #{hour} * * *").should be_false }
+      JoobQUI::Schedules::Timing.elapsed?("@daily").should be_false
+    end
+
+    it "finishes for a per-second pattern started inside the repeated hour" do
+      zone = Time::Location.load("America/New_York")
+      runs = JoobQUI::Schedules::Timing.cron("* * * * * *", zone, utc("2026-11-01T05:59:58Z"), 6)
+      runs.map { |time| time.to_utc.to_rfc3339 }.should eq(
+        ["2026-11-01T05:59:59Z", "2026-11-01T06:00:00Z", "2026-11-01T06:00:01Z", "2026-11-01T06:00:02Z", "2026-11-01T06:00:03Z", "2026-11-01T06:00:04Z"])
+      # Through the whole repeated hour, and out of the gap in spring, without giving up.
+      JoobQUI::Schedules::Timing.cron("* * * * * *", zone, utc("2026-11-01T05:00:00Z"), 7_300).last.to_utc.should eq(utc("2026-11-01T07:01:40Z"))
+      JoobQUI::Schedules::Timing.cron("* * * * * *", zone, utc("2026-03-08T06:59:58Z"), 5).map(&.to_utc.to_rfc3339).should eq(
+        ["2026-03-08T06:59:59Z", "2026-03-08T07:00:00Z", "2026-03-08T07:00:01Z", "2026-03-08T07:00:02Z", "2026-03-08T07:00:03Z"])
+    end
+
+    it "finds a leap day, which only comes every fourth year" do
+      cron("0 0 29 2 *", "UTC", "2026-01-01T00:00:00Z", 2).should eq(["2028-02-29T00:00:00Z", "2032-02-29T00:00:00Z"])
+      cron("0 0 29 2 *", "UTC", "2096-03-01T00:00:00Z").should eq(["2104-02-29T00:00:00Z"]) # 2100 is not a leap year
+    end
+
+    it "fires on either the day of the month or the weekday when both are given" do
+      # 2026-05-01 is a Friday. "13th or Friday": May 1, 8, 13 (Wednesday), 15, ...
+      cron("0 0 13 * 5", "UTC", "2026-04-30T00:00:00Z", 4).should eq(
+        ["2026-05-01T00:00:00Z", "2026-05-08T00:00:00Z", "2026-05-13T00:00:00Z", "2026-05-15T00:00:00Z"])
+    end
+
     it "handles weekdays, month days and lists" do
       cron("0 0 * * 1", "UTC", "2026-05-01T00:00:00Z", 2).should eq(["2026-05-04T00:00:00Z", "2026-05-11T00:00:00Z"]) # Mondays
       cron("0 0 31 * *", "UTC", "2026-01-31T00:00:00Z", 3).should eq(["2026-03-31T00:00:00Z", "2026-05-31T00:00:00Z", "2026-07-31T00:00:00Z"])

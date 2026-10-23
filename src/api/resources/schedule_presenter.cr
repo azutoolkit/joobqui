@@ -51,35 +51,46 @@ module JoobQUI::Api::Resources
   # Turns a schedule and what Redis remembers about it into the console's wire shape.
   class SchedulePresenter
     NEXT_RUNS = 5
+    # Argument names that hold secrets; their values never leave the server.
+    SECRET   = /password|secret|token|api_?key|authorization|credential/i
+    REDACTED = "[redacted]"
 
-    def initialize(@state : JoobQUI::Schedules::State, @clock : -> Time = -> { Time.utc })
+    def initialize(@state : JoobQUI::Schedules::State, @catalog : JoobQUI::Schedules::Catalog, @clock : -> Time = -> { Time.utc })
     end
 
-    def all(definitions : Array(JoobQUI::Schedules::Definition)) : Array(Views::Schedule)
+    def all : Array(Views::Schedule)
       paused = @state.paused
       last = @state.last_runs
-      definitions.map { |definition| view(definition, paused[definition.id]?, last[definition.id]?) }
+      @catalog.all.map { |definition| view(definition, paused[definition.id]?, last[definition.id]?) }
     end
 
     def one(definition : JoobQUI::Schedules::Definition) : Views::Schedule
       view(definition, @state.paused[definition.id]?, @state.last_runs[definition.id]?)
     end
 
-    private def view(definition : JoobQUI::Schedules::Definition, paused : JoobQUI::Schedules::State::Pause?,
-                     last : JoobQUI::Schedules::State::Run?) : Views::Schedule
-      problem = definition.problem
-      Views::Schedule.new(definition.id, definition.name, definition.kind.wire, definition.expression, definition.zone_name,
-        definition.job_class, problem ? nil : queue(definition),
-        definition.args, !paused.nil?, paused.try { |p| Views::SchedulePause.new(p.by, p.at.to_rfc3339) },
-        problem ? [] of String : definition.next_runs(@clock.call, NEXT_RUNS).map(&.to_s("%FT%T%:z")),
-        last.try { |run| Views::ScheduleRun.new(run.at.to_rfc3339, run.job_id, run.trigger, run.by) }, problem)
+    # The arguments with the values of secret-looking keys (at any depth) replaced.
+    def self.redact(args : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
+      args.each_with_object({} of String => JSON::Any) { |(key, value), safe| safe[key] = key.matches?(SECRET) ? JSON::Any.new(REDACTED) : redact(value) }
     end
 
-    # Where the job lands: the queue the job itself names (its own default, or `queue` in the schedule's arguments).
-    private def queue(definition : JoobQUI::Schedules::Definition) : String?
-      JoobQUI::Schedules::JobTypes.build(definition.job_class, definition.args).queue
-    rescue ArgumentError
-      nil
+    def self.redact(value : JSON::Any) : JSON::Any
+      if hash = value.as_h?
+        JSON::Any.new(redact(hash))
+      elsif array = value.as_a?
+        JSON::Any.new(array.map { |item| redact(item) })
+      else
+        value
+      end
+    end
+
+    private def view(definition : JoobQUI::Schedules::Definition, paused : JoobQUI::Schedules::State::Pause?,
+                     last : JoobQUI::Schedules::State::Run?) : Views::Schedule
+      problem = @catalog.problem(definition)
+      Views::Schedule.new(definition.id, definition.name, definition.kind.wire, definition.expression, definition.zone_name,
+        definition.job_class, definition.queue, self.class.redact(definition.args), !paused.nil?,
+        paused.try { |p| Views::SchedulePause.new(p.by, p.at.to_rfc3339) },
+        problem ? [] of String : definition.next_runs(@clock.call, NEXT_RUNS).map(&.to_s("%FT%T%:z")),
+        last.try { |run| Views::ScheduleRun.new(run.at.to_rfc3339, run.job_id, run.trigger, run.by) }, problem)
     end
   end
 end

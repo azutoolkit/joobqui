@@ -161,9 +161,26 @@ describe "schedules API" do
   end
 end
 
-private def runner(clock : -> Time = -> { Time.utc }) : JoobQUI::Schedules::Runner
-  state = JoobQUI::Schedules::State.new(ApiSpec.store.redis, clock)
+private def runner(clock : -> Time = -> { Time.utc }, state : JoobQUI::Schedules::State = JoobQUI::Schedules::State.new(ApiSpec.store.redis, clock)) : JoobQUI::Schedules::Runner
   JoobQUI::Schedules::Runner.new(JoobQUI::Schedules::Catalog.new(-> { definitions }), state, ApiSpec.store, clock)
+end
+
+# Waits (up to a deadline) for something another fiber has to do.
+private def eventually(within : Time::Span = 5.seconds, & : -> Bool) : Bool
+  deadline = Time.instant + within
+  until yield
+    return false if Time.instant > deadline
+
+    sleep 10.milliseconds
+  end
+  true
+end
+
+# A state whose run record cannot be written.
+private class ForgetfulState < JoobQUI::Schedules::State
+  def record_run(id : String, job_id : String, trigger : String, by : String? = nil) : Nil
+    raise Redis::Error.new("write refused")
+  end
 end
 
 describe JoobQUI::Schedules::Runner do
@@ -208,43 +225,110 @@ describe JoobQUI::Schedules::Runner do
     ApiSpec.store.queue_size("default").should eq(2)
   end
 
-  it "fires on its own once started, stops while paused, and carries on after a resume" do
+  it "fires on its own once started, stops while paused, carries on after a resume, and stops cleanly" do
     fast = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every second", "ApiSpecJob", {} of String => JSON::Any, 1_i64)
     state = JoobQUI::Schedules::State.new(ApiSpec.store.redis)
     catalog = JoobQUI::Schedules::Catalog.new(-> { [fast, definitions[2]] }) # the invalid one is skipped, not fatal
-    JoobQUI::Schedules::Runner.new(catalog, state, ApiSpec.store).start
+    running = JoobQUI::Schedules::Runner.new(catalog, state, ApiSpec.store)
+    begin
+      running.start.start # a second start does not double the fibers
+      eventually { ApiSpec.store.queue_size("default") >= 2 }.should be_true
 
-    sleep 2.3.seconds
-    fired = ApiSpec.store.queue_size("default")
-    fired.should be >= 2
+      state.pause(fast.id, "ada")
+      eventually { running.skipped.get >= 1 }.should be_true # a tick has now seen the pause, so none is still in flight
+      paused_at = ApiSpec.store.queue_size("default")
+      eventually { running.skipped.get >= 3 }.should be_true
+      ApiSpec.store.queue_size("default").should eq(paused_at)
 
-    state.pause(fast.id, "ada")
-    sleep 0.2.seconds # a tick already past the pause check may still land
-    paused_at = ApiSpec.store.queue_size("default")
-    sleep 2.2.seconds
-    ApiSpec.store.queue_size("default").should eq(paused_at)
+      state.resume(fast.id)
+      eventually { ApiSpec.store.queue_size("default") > paused_at }.should be_true
+    ensure
+      running.stop
+    end
 
-    state.resume(fast.id)
-    sleep 1.5.seconds
-    ApiSpec.store.queue_size("default").should be > paused_at
+    after = ApiSpec.store.queue_size("default")
+    sleep 1.2.seconds # a fiber that survived stop would have fired by now
+    ApiSpec.store.queue_size("default").should eq(after)
   end
 
-  it "reports a schedule whose job cannot be built instead of raising" do
+  it "forgets last runs of schedules that are no longer configured when it starts" do
+    state = JoobQUI::Schedules::State.new(ApiSpec.store.redis)
+    state.record_run("removed-12345678", "j1", "schedule")
+    state.record_run(definitions[1].id, "j2", "schedule")
+    running = runner(state: state)
+    begin
+      running.start
+      state.last_runs.keys.should eq([definitions[1].id])
+    ensure
+      running.stop
+    end
+  end
+
+  it "reports a schedule whose job cannot be built, and gives the tick back so another worker can retry it" do
     bad = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "MissingJob", {} of String => JSON::Any, 60_i64)
-    runner.fire(bad, Time.utc).should eq(JoobQUI::Schedules::Runner::Outcome::Failed)
+    tick = Time.utc(2026, 5, 1, 12, 5, 0)
+    runner.fire(bad, tick).should eq(JoobQUI::Schedules::Runner::Outcome::Failed)
+    JoobQUI::Schedules::State.new(ApiSpec.store.redis).claim(bad.id, tick).should be_true
+  end
+
+  it "still counts a tick as fired when only recording the run failed" do
+    definition = definitions[1]
+    state = ForgetfulState.new(ApiSpec.store.redis)
+    runner(state: state).fire(definition, Time.utc(2026, 5, 1, 12, 5, 0)).should eq(JoobQUI::Schedules::Runner::Outcome::Fired)
+    ApiSpec.store.queue_size("default").should eq(1)
+  end
+end
+
+describe JoobQUI::Schedules::State do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    ApiSpec.reset
+  end
+
+  it "does not use up a caller's budget on a run the schedule's cooldown refused" do
+    state = JoobQUI::Schedules::State.new(ApiSpec.store.redis)
+    state.run_now_wait("a", "ada").should be_nil
+    5.times { state.run_now_wait("a", "ada").should_not be_nil } # all refused by the cooldown
+    ApiSpec.store.redis.get("joobqui:schedules:run_now:caller:ada").should eq("1")
+    ApiSpec.store.redis.ttl("joobqui:schedules:run_now:caller:ada").should be > 0
+  end
+
+  it "does not leave the schedule on cooldown when the caller's budget refused" do
+    state = JoobQUI::Schedules::State.new(ApiSpec.store.redis)
+    JoobQUI::Schedules::State::RUN_NOW_PER_MIN.times { |i| state.run_now_wait("s#{i}", "ada").should be_nil }
+    state.run_now_wait("fresh", "ada").should_not be_nil
+    state.run_now_wait("fresh", "grace").should be_nil
   end
 end
 
 describe JoobQUI::Api::Resources::SchedulePresenter do
-  it "computes next runs from the clock it is given, in the schedule's zone" do
+  before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
     ApiSpec.reset
+  end
+
+  it "computes next runs from the clock it is given, in the schedule's zone" do
     now = Time.utc(2026, 3, 7, 15, 0, 0) # the day before New York changes to daylight saving
-    presenter = JoobQUI::Api::Resources::SchedulePresenter.new(JoobQUI::Schedules::State.new(ApiSpec.store.redis), -> { now })
+    state = JoobQUI::Schedules::State.new(ApiSpec.store.redis)
+    presenter = JoobQUI::Api::Resources::SchedulePresenter.new(state, JoobQUI::Schedules::Catalog.new(-> { definitions }), -> { now })
 
     presenter.one(definitions[0]).next_runs.first(3).should eq(
       ["2026-03-08T09:00:00-04:00", "2026-03-09T09:00:00-04:00", "2026-03-10T09:00:00-04:00"])
     presenter.one(definitions[1]).next_runs.first.should eq("2026-03-07T15:05:00+00:00")
+  end
+
+  it "hides the values of secret-looking arguments at any depth" do
+    args = JSON.parse(%({"queue":"mailers","API_KEY":"k","smtp_password":"p","nested":{"Authorization":"Bearer x","ok":1,"list":[{"client_secret":"s","n":2}]}})).as_h
+    safe = JoobQUI::Api::Resources::SchedulePresenter.redact(args)
+    safe.to_json.should eq(%({"queue":"mailers","API_KEY":"[redacted]","smtp_password":"[redacted]","nested":{"Authorization":"[redacted]","ok":1,"list":[{"client_secret":"[redacted]","n":2}]}}))
+    args["API_KEY"].as_s.should eq("k") # the schedule itself is untouched
+  end
+
+  it "never sends a secret argument over the API" do
+    secret = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "ApiSpecJob",
+      {"password" => JSON::Any.new("hunter2")}, 60_i64)
+    presenter = JoobQUI::Api::Resources::SchedulePresenter.new(JoobQUI::Schedules::State.new(ApiSpec.store.redis), JoobQUI::Schedules::Catalog.new(-> { [secret] }))
+    presenter.all.to_json.should_not contain("hunter2")
   end
 end
 
@@ -257,7 +341,7 @@ describe JoobQUI::Schedules::Catalog do
             cron_jobs:
               - pattern: "0 8 * * 1-5"
                 job: "ApiSpecJob"
-                args: {queue: "mailers", retries: 3, tags: ["a"]}
+                args: {queue: "mailers", retries: 3, max_retries: 5}
             recurring_jobs:
               - interval: "90 seconds"
                 job: "ApiSpecJob"
@@ -270,7 +354,7 @@ describe JoobQUI::Schedules::Catalog do
     found.map(&.kind.to_s).should eq(["Cron", "Interval", "Interval"])
     found[0].zone_name.should eq("Europe/Madrid")
     found[0].expression.should eq("0 8 * * 1-5")
-    found[0].args.to_json.should eq(%({"queue":"mailers","retries":3,"tags":["a"]}))
+    found[0].args.to_json.should eq(%({"queue":"mailers","retries":3,"max_retries":5}))
     found[1].expression.should eq("every 90 seconds")
     found[1].seconds.should eq(90)
     found.map(&.id).uniq.size.should eq(3) # identical entries still get their own ids
@@ -279,6 +363,32 @@ describe JoobQUI::Schedules::Catalog do
 end
 
 describe JoobQUI::Schedules::Definition do
+  it "flags arguments the job does not have, such as a misspelt retries" do
+    typo = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "ApiSpecJob",
+      {"retires" => JSON::Any.new(3_i64), "queue" => JSON::Any.new("default")}, 60_i64)
+    typo.problem.should eq("Unknown argument for ApiSpecJob: retires")
+    typo.problem.should be(typo.problem) # worked out once
+  end
+
+  it "flags arguments that do not fit the job, and ones the job fills in itself" do
+    bad = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "ApiSpecJob",
+      {"retries" => JSON::Any.new("many")}, 60_i64)
+    bad.problem.to_s.should start_with("Arguments do not fit ApiSpecJob")
+    bad.queue.should be_nil
+
+    pinned = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "ApiSpecJob",
+      {"jid" => JSON::Any.new("x")}, 60_i64)
+    pinned.problem.to_s.should contain("jid")
+  end
+
+  it "flags a queue that is not configured, but only when the configured queues are known" do
+    aimed = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "ApiSpecJob",
+      {"queue" => JSON::Any.new("nowhere")}, 60_i64)
+    JoobQUI::Schedules::Catalog.new(-> { [aimed] }, -> { ["default"] }).problem(aimed).should eq(%(Queue "nowhere" is not one of the configured queues))
+    JoobQUI::Schedules::Catalog.new(-> { [aimed] }, -> { [] of String }).problem(aimed).should be_nil
+    JoobQUI::Schedules::Catalog.new(-> { [aimed] }, -> { ["nowhere"] }).problem(aimed).should be_nil
+  end
+
   it "gives the same id to the same schedule and another to an edited one" do
     a = definitions[0]
     JoobQUI::Schedules::Definition.new(a.kind, a.expression, a.job_class, a.args, a.seconds, a.zone_name).id.should eq(a.id)

@@ -9,12 +9,21 @@ module JoobQUI::Schedules
   class Runner
     Log = ::Log.for("joobqui.schedules")
 
+    # How long a schedule that has no next run, or whose loop failed, waits before looking again.
+    RETRY_AFTER = 30.seconds
+
     enum Outcome
       Fired
       Paused
       Taken
       Failed
     end
+
+    # Ticks skipped because their schedule was paused (what a spec, or a curious operator, can watch).
+    getter skipped = Atomic(Int32).new(0)
+
+    @quit : ::Channel(Nil)?
+    @fibers = [] of ::Channel(Nil)
 
     def initialize(@catalog : Catalog, @state : State, @store : JoobQ::RedisStore, @clock : -> Time = -> { Time.utc })
     end
@@ -25,47 +34,100 @@ module JoobQUI::Schedules
       new(Catalog.from_config, State.new(store.redis), store)
     end
 
-    # One fiber per schedule that can run; the ones that cannot are logged and left to the console to show.
+    # One fiber per schedule that can run; the ones that cannot are logged and left to the console to show. Starting a
+    # runner that is already running does nothing.
     def start : self
+      return self if @quit
+
+      quit = @quit = ::Channel(Nil).new
+      @state.trim_last_runs(@catalog.all.map(&.id))
       @catalog.all.each do |definition|
-        if problem = definition.problem
+        if problem = @catalog.problem(definition)
           Log.warn { "Schedule #{definition.id} (#{definition.name}) is not running: #{problem}" }
           next
         end
-        spawn(name: "schedule-#{definition.id}") { run_forever(definition) }
+        done = ::Channel(Nil).new
+        @fibers << done
+        spawn(name: "schedule-#{definition.id}") do
+          run_forever(definition, quit)
+        ensure
+          done.close
+        end
       end
       self
     end
 
-    # Fires one tick: nothing if the schedule is paused or another process took the tick, otherwise one job.
+    # Wakes every fiber from its wait and returns once they have all ended. A fiber in the middle of a tick finishes it.
+    def stop : Nil
+      quit = @quit || return
+      quit.close
+      @fibers.each(&.receive?)
+      @fibers.clear
+      @quit = nil
+    end
+
+    # Fires one tick: nothing if the schedule is paused or another process took the tick, otherwise one job. A tick
+    # whose job could not be enqueued is given back, so another worker can try it.
     def fire(definition : Definition, tick : Time) : Outcome
       if @state.paused?(definition.id)
-        Log.info { "Schedule #{definition.id} is paused; skipped the #{tick.to_rfc3339} run" }
+        Log.debug { "Schedule #{definition.id} is paused; skipped the #{tick.to_rfc3339} run" }
+        @skipped.add(1)
         return Outcome::Paused
       end
       return Outcome::Taken unless @state.claim(definition.id, tick)
 
-      job = Enqueuer.new(@store).enqueue(definition)
-      @state.record_run(definition.id, job.jid.to_s, "schedule")
+      job = begin
+        Enqueuer.new(@store).enqueue(definition)
+      rescue ex
+        Log.error(exception: ex) { "Schedule #{definition.id} failed to enqueue #{definition.name}" }
+        release(definition, tick)
+        return Outcome::Failed
+      end
+
+      begin
+        @state.record_run(definition.id, job.jid.to_s, "schedule")
+      rescue ex
+        Log.warn(exception: ex) { "Schedule #{definition.id} enqueued #{job.jid} but could not record the run" }
+      end
       Outcome::Fired
-    rescue ex
-      Log.error(exception: ex) { "Schedule #{definition.id} failed to enqueue #{definition.name}" }
-      Outcome::Failed
     end
 
-    private def run_forever(definition : Definition) : Nil
+    private def release(definition : Definition, tick : Time) : Nil
+      @state.release(definition.id, tick)
+    rescue ex
+      Log.warn(exception: ex) { "Schedule #{definition.id} could not give back its #{tick.to_rfc3339} tick" }
+    end
+
+    # Never ends on its own: whatever goes wrong is logged and tried again later.
+    private def run_forever(definition : Definition, quit : ::Channel(Nil)) : Nil
       loop do
         now = @clock.call
-        tick = definition.next_runs(now, 1).first? || return
+        tick = definition.next_runs(now, 1).first?
+        unless tick
+          Log.error { "Schedule #{definition.id} has no next run; looking again in #{RETRY_AFTER.total_seconds.to_i}s" }
+          break if nap(RETRY_AFTER, quit)
+          next
+        end
+
         wait = tick - now
-        sleep wait if wait > Time::Span.zero
+        break if wait > Time::Span.zero && nap(wait, quit)
         # Woken early (a clock step or a coarse timer): wait again for the same tick rather than firing it early.
         next if @clock.call < tick
 
         fire(definition, tick)
       rescue ex
-        Log.error(exception: ex) { "Schedule #{definition.id} loop failed" }
-        sleep 5.seconds
+        Log.error(exception: ex) { "Schedule #{definition.id} loop failed; retrying in 5s" }
+        break if nap(5.seconds, quit)
+      end
+    end
+
+    # Waits, and says whether the runner was stopped meanwhile.
+    private def nap(span : Time::Span, quit : ::Channel(Nil)) : Bool
+      select
+      when quit.receive?
+        true
+      when timeout(span)
+        false
       end
     end
   end

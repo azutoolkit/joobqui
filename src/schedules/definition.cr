@@ -23,6 +23,9 @@ module JoobQUI::Schedules
     getter zone : Time::Location
     getter job_class : String
     getter args : Hash(String, JSON::Any)
+    @checked = false
+    @problem : String?
+    @queue : String?
 
     # `ordinal` tells apart entries that are otherwise identical (the second one is 2).
     def initialize(@kind : Kind, @expression : String, @job_class : String, @args : Hash(String, JSON::Any) = {} of String => JSON::Any,
@@ -57,7 +60,22 @@ module JoobQUI::Schedules
     end
 
     # Why this schedule cannot run, or nil. Such a schedule is still listed, so a typo in the configuration shows.
+    # Worked out once: a definition never changes.
     def problem : String?
+      return @problem if @checked
+
+      @problem = check
+      @checked = true
+      @problem
+    end
+
+    # The queue the job lands on: the job's own, or `queue` from the arguments. Nil when the schedule cannot build its job.
+    def queue : String?
+      problem
+      @queue
+    end
+
+    private def check : String?
       return "Unknown time zone #{@zone_name.inspect}" unless @zone_known
       return "Job class #{@job_class} is not registered for scheduling" unless JobTypes.registered?(@job_class)
 
@@ -65,13 +83,22 @@ module JoobQUI::Schedules
       in .cron?
         begin
           Timing.cron(@expression, @zone, Time.utc)
-          nil
         rescue ex : ArgumentError
-          "Invalid cron pattern: #{ex.message}"
+          return "Invalid cron pattern: #{ex.message}"
         end
       in .interval?
-        "Interval must be at least 1 second" if (@seconds || 0_i64) < 1
+        return "Interval must be at least 1 second" if (@seconds || 0_i64) < 1
       end
+
+      job = begin
+        JobTypes.build(@job_class, @args)
+      rescue ex : ArgumentError
+        return ex.message
+      end
+      @queue = job.queue
+      known = JSON.parse(job.to_json).as_h.keys - JobTypes::RESERVED
+      unknown = @args.keys - known
+      "Unknown argument#{unknown.size == 1 ? "" : "s"} for #{@job_class}: #{unknown.join(", ")}" unless unknown.empty?
     end
 
     # The next `count` times it fires after `from`; empty when the schedule is invalid.

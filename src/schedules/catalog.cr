@@ -8,7 +8,9 @@ module JoobQUI::Schedules
   # JoobQ keeps schedules registered in code inside the process that registered them, without a job class or any trace
   # in Redis, so those cannot be listed from here; put them in the configuration to manage them.
   class Catalog
-    def initialize(@source : -> Array(Definition))
+    # `queues` names the queues that exist, to catch a schedule aimed at one that does not. Empty means unknown (a process
+    # that does not load the queue configuration), and then nothing is flagged.
+    def initialize(@source : -> Array(Definition), @queues : -> Array(String) = -> { JoobQ.config.queues.keys })
     end
 
     def self.from_config(config : JoobQ::Configure = JoobQ.config) : Catalog
@@ -17,6 +19,15 @@ module JoobQUI::Schedules
 
     def all : Array(Definition)
       @all ||= @source.call
+    end
+
+    # Why a schedule cannot run, or nil.
+    def problem(definition : Definition) : String?
+      definition.problem || begin
+        queue = definition.queue
+        known = @queues.call
+        "Queue #{queue.inspect} is not one of the configured queues" if queue && !known.empty? && !known.includes?(queue)
+      end
     end
 
     def find?(id : String) : Definition?

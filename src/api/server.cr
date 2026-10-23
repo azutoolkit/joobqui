@@ -46,7 +46,7 @@ module JoobQUI::Api
       Resources::Workers.new(workers).routes(router)
       @telemetry.routes(router)
       schedule_state = JoobQUI::Schedules::State.new(redis)
-      Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state)).routes(router)
+      Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
