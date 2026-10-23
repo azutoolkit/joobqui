@@ -55,6 +55,8 @@ A malformed cursor is a `422`, not an empty page.
 to fold a run's state at any point; time travel is done client-side). `search` is a case-insensitive substring of
 the run id or workflow name; with `name` or `search` the server examines the newest 1,000 runs (of the chosen status); without them it pages the status index,
 and a run whose history has expired is skipped without ending the list.
+`GET /workflows/:id` carries `cancel_trigger`: `"cancel"` (an operator asked) or `"timeout"` (the workflow ran out of time), meaningful once `cancel_requested` is true; absent on older servers, which the console treats as `"cancel"`.
+
 Commands (`signal`, `terminate`, `cancel`, step `retry`) answer `204`, or `409` when they no longer apply, never a silent
 success. `POST /workflows` starts a definition registered with the API server by `name` (`404` if unknown) and answers `201`
 with the new run (`200` with the existing run when the same `id` is sent again, so a retried request is safe); the workers that

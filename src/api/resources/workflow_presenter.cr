@@ -23,7 +23,7 @@ module JoobQUI::Api::Resources
       Views::WorkflowDetail.new(state.workflow_id, state.name, wire(state.status), state.started_at || 0_i64,
         state.closed_at, state.def_hash, state.seq, state.parent_id, steps.size, state.steps.values.count(&.terminal?),
         state.input, state.output || JSON::Any.new(nil), state.failure.try { |f| error(f) },
-        state.cancel_requested, state.compensating && !state.closed?, state.compensation_incomplete, steps,
+        state.cancel_requested, state.cancel_trigger, state.compensating && !state.closed?, state.compensation_incomplete, steps,
         state.compensations.map { |id, s| loose_step(id, s, "compensation") },
         (Query::BUILT_IN + (definition.try(&.queries.keys) || [] of String)).uniq)
     end

@@ -68,7 +68,7 @@ describe "workflows API" do
       detail["compensations"].as_a.should be_empty
       detail["failure"].raw.should be_nil
       detail["queries"].as_a.map(&.as_s).should contain("state")
-      %w[input output cancel_requested compensating compensation_incomplete].each { |k| detail[k]?.should_not be_nil }
+      %w[input output cancel_requested cancel_trigger compensating compensation_incomplete].each { |k| detail[k]?.should_not be_nil }
     end
 
     it "reports a run as compensating only while it is undoing steps" do
@@ -191,7 +191,9 @@ describe "workflows API" do
 
       ApiSpec.post("/api/v1/workflows/#{id}/cancel").status.should eq(204)
 
-      ApiSpec.get("/api/v1/workflows/#{id}")["cancel_requested"].as_bool.should be_true
+      detail = ApiSpec.get("/api/v1/workflows/#{id}")
+      detail["cancel_requested"].as_bool.should be_true
+      detail["cancel_trigger"].as_s.should eq("cancel")
     end
 
     it "refuses to retry a step that has not failed, and says 404 for a step that does not exist" do

@@ -97,6 +97,6 @@ export function baseDetail(id: string, scenario: Scenario, specs: StepSpec[]): W
   return {
     id, name: scenario.name, status: 'pending', started_at: 0, closed_at: null, def_hash: scenario.name.length.toString(16).padStart(2, '0') + 'ab12cd34ef56',
     seq: 0, parent_id: null, steps_total: steps.length, steps_done: 0, input: null, output: null, failure: null,
-    cancel_requested: false, compensating: false, compensation_incomplete: false, steps, compensations: [], queries: scenario.queries,
+    cancel_requested: false, cancel_trigger: 'cancel', compensating: false, compensation_incomplete: false, steps, compensations: [], queries: scenario.queries,
   }
 }
