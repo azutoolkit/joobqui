@@ -31,7 +31,11 @@ export interface SimWorkflow {
   events: HistoryEvent[]
   /** When the current phase of each step ends (ms since epoch). */
   due: Map<string, number>
+  /** The run is asked to stop (and ends `timed_out`) once it has been open this long. */
+  timeout_ms?: number
 }
+
+type Trigger = 'failure' | 'cancel' | 'timeout'
 
 const terminal = (s: StepView) => s.status === 'completed' || s.status === 'skipped'
 
@@ -59,6 +63,8 @@ export class SimEngine {
     const state = this.state(sim)
     if (this.closed(state.status)) return null
     const times = [...sim.due.entries()].filter(([id]) => this.isActive(state, id)).map(([, t]) => t)
+    const deadline = this.deadline(sim, state)
+    if (deadline !== null) times.push(deadline)
     return times.length ? Math.min(...times) : null
   }
 
@@ -78,7 +84,11 @@ export class SimEngine {
     const state = this.state(sim)
     if (this.closed(state.status)) return []
     if (state.compensating) return this.compensate(sim, state, now)
-    if (state.cancel_requested) return this.unwind(sim, state, 'cancel', null)
+    if (state.cancel_requested) return this.unwind(sim, state, state.cancel_trigger ?? 'cancel', null)
+    const deadline = this.deadline(sim, state)
+    if (deadline !== null && deadline <= now) {
+      return [{ type: 'workflow_cancel_requested', step_id: null, attempt: null, data: { reason: 'workflow timeout', trigger: 'timeout' } }]
+    }
 
     const failed = state.steps.find((s) => s.status === 'failed' && !this.canRetry(sim, s))
     if (failed) return this.unwind(sim, state, 'failure', failed.error)
@@ -163,6 +173,13 @@ export class SimEngine {
     return !!spec && spec.kind === 'activity' && step.error?.retryable !== false && step.attempt < spec.max_attempts
   }
 
+  /** When the run's timeout lapses; null without one, or once it is stopping anyway. */
+  private deadline(sim: SimWorkflow, state: WorkflowDetail): number | null {
+    const started = sim.events[0]?.ts
+    if (sim.timeout_ms === undefined || started === undefined || state.cancel_requested || state.compensating || this.closed(state.status)) return null
+    return started + sim.timeout_ms
+  }
+
   // ---- failing, cancelling, compensating --------------------------------------------------------
 
   private compensable(sim: SimWorkflow, state: WorkflowDetail) {
@@ -172,13 +189,14 @@ export class SimEngine {
       .sort((a, b) => order.lastIndexOf(b.id) - order.lastIndexOf(a.id))
   }
 
-  private unwind(sim: SimWorkflow, state: WorkflowDetail, trigger: 'failure' | 'cancel', error: unknown) {
+  private unwind(sim: SimWorkflow, state: WorkflowDetail, trigger: Trigger, error: unknown) {
     if (this.compensable(sim, state).length > 0) return [{ type: 'compensation_started' as const, step_id: null, attempt: null, data: { trigger, error } }]
     return [this.finish(trigger, error ?? state.failure)]
   }
 
   private compensate(sim: SimWorkflow, state: WorkflowDetail, now: number) {
-    const trigger = sim.events.find((e) => e.type === 'compensation_started')?.data?.trigger === 'cancel' ? 'cancel' : 'failure'
+    const started = sim.events.find((e) => e.type === 'compensation_started')?.data?.trigger
+    const trigger: Trigger = started === 'cancel' || started === 'timeout' ? started : 'failure'
     const error = state.steps.find((s) => s.status === 'failed')?.error ?? state.failure
     for (const spec of this.compensable(sim, state)) {
       const id = COMPENSATE + spec.id
@@ -199,7 +217,8 @@ export class SimEngine {
     return [{ type: 'step_started' as const, step_id: id, attempt: 1, data: null }]
   }
 
-  private finish(trigger: 'failure' | 'cancel', error: unknown) {
+  private finish(trigger: Trigger, error: unknown) {
+    if (trigger === 'timeout') return { type: 'workflow_timed_out' as const, step_id: null, attempt: null, data: null }
     return trigger === 'cancel'
       ? { type: 'workflow_cancelled' as const, step_id: null, attempt: null, data: null }
       : { type: 'workflow_failed' as const, step_id: null, attempt: null, data: { error } as Record<string, unknown> }

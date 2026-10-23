@@ -8,12 +8,17 @@ export interface Scenario {
   /** `doom` forces a failure the run cannot recover from (used to seed realistic history). */
   build(prng: Prng, doom?: boolean): StepSpec[]
   queries: string[]
+  /** Runs of this workflow are stopped, and end `timed_out`, once open this long. */
+  timeout_ms?: number
+  /** False keeps the workflow out of the random mix that seeds and tops up the world; it can still be started by name. */
+  ambient?: boolean
 }
 
 const activity = (id: string, depends_on: string[], activityName: string, extra: Partial<StepSpec> = {}): StepSpec => ({
   id, kind: 'activity', depends_on, activity: activityName, duration_ms: [300, 2500], max_attempts: 3, backoff_ms: 800, fails: 0, ...extra,
 })
 
+/** The mock does not keep a run open while an activity is in flight, as the engine does: it closes once the undo is done. */
 export const SCENARIOS: Scenario[] = [
   {
     name: 'order-fulfilment',
@@ -49,6 +54,17 @@ export const SCENARIOS: Scenario[] = [
         duration_ms: [200, 800], fails: doom || p.chance(0.1) ? Infinity : 0, fatal: true,
         error: { type: 'IntegrityError', message: 'row counts do not match source' },
       }),
+    ],
+  },
+  {
+    name: 'ledger-close',
+    queries: ['steps'],
+    timeout_ms: 6000,
+    ambient: false,
+    build: () => [
+      activity('open_books', [], 'OpenBooks', { duration_ms: [300, 600], compensate: 'ReopenBooks' }),
+      activity('post_entries', ['open_books'], 'PostEntries', { duration_ms: [300, 600], compensate: 'ReversePostings' }),
+      activity('reconcile_accounts', ['post_entries'], 'ReconcileAccounts', { duration_ms: [60_000, 60_000] }), // outlasts the timeout
     ],
   },
   {

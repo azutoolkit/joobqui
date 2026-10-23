@@ -7,6 +7,8 @@ import { STALE_HEARTBEAT_MS, type WorkerNode } from '~/types/worker'
 import type { DlqListQuery, PurgeTarget, WorkflowListQuery } from '~/services/api/contract'
 import { Prng } from '~/utils/prng'
 import { baseDetail, SCENARIOS } from './scenarios'
+
+const AMBIENT = SCENARIOS.filter((s) => s.ambient !== false)
 import { SimEngine, type SimWorkflow } from './sim-engine'
 import { latencyAt, throughputAt } from './telemetry'
 
@@ -135,7 +137,7 @@ export class MockWorld {
     if (this.workflows.has(id)) return this.summary(this.sim(id))
 
     const specs = scenario.build(this.prng, doom)
-    const sim: SimWorkflow = { base: baseDetail(id, scenario, specs), specs, events: [], due: new Map() }
+    const sim: SimWorkflow = { base: baseDetail(id, scenario, specs), specs, events: [], due: new Map(), timeout_ms: scenario.timeout_ms }
     this.workflows.set(id, sim)
     this.append(sim, now, 'workflow_started', null, null, { workflow_id: id, name: scenario.name, input: request.input ?? null })
     this.publish(sim, this.engine.advance(sim, now), now)
@@ -251,7 +253,7 @@ export class MockWorld {
   private spawn(now: number): void {
     this.lastSpawn = now
     const open = [...this.workflows.values()].filter((s) => this.engine.state(s).status === 'running').length
-    if (open < 25) this.startWorkflow({ name: this.prng.pick(SCENARIOS).name, input: { tenant: this.prng.pick(['acme', 'globex', 'initech', 'umbrella']) } }, now)
+    if (open < 25) this.startWorkflow({ name: this.prng.pick(AMBIENT).name, input: { tenant: this.prng.pick(['acme', 'globex', 'initech', 'umbrella']) } }, now)
   }
 
   private flowQueues(now: number, dt: number): void {
@@ -388,7 +390,7 @@ export class MockWorld {
     for (const [index, startedAt] of starts.entries()) {
       const listeners = new Set(this.listeners)
       this.listeners.clear() // history is silent
-      const summary = this.startWorkflow({ name: this.prng.pick(SCENARIOS).name, input: { tenant: this.prng.pick(['acme', 'globex', 'initech']) } }, startedAt, index % 3 === 1)
+      const summary = this.startWorkflow({ name: this.prng.pick(AMBIENT).name, input: { tenant: this.prng.pick(['acme', 'globex', 'initech']) } }, startedAt, index % 3 === 1)
       const sim = this.sim(summary.id)
       let t = startedAt
       for (let guard = 0; guard < 400 && t < now; guard++) {

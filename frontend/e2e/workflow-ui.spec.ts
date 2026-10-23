@@ -175,3 +175,17 @@ test('Shift+R retries the selected failed step from the drawer; R is ignored whi
   await page.keyboard.press('r')
   await expect(page.getByText('Refreshed')).toHaveCount(0)
 })
+
+test('a run that outlasts its timeout says "timing out" while it undoes its steps, then ends timed out', async ({ page }) => {
+  await page.goto('/workflows')
+  await page.getByRole('button', { name: 'Start workflow' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Name').fill('ledger-close')
+  await dialog.getByRole('button', { name: 'Start' }).click()
+  await expect(page).toHaveURL(/\/workflows\/.+/)
+
+  await expect(page.getByText('timing out', { exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('cancelling', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('main').getByText('Timed Out', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('timing out', { exact: true })).toHaveCount(0) // the run is closed
+})
