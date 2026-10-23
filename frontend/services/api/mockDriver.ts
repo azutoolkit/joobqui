@@ -6,6 +6,7 @@ import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
 import { MockJobs } from '~/mock/jobs'
 import { MockWorld } from '~/mock/world'
+import { bulkWorkflows } from '~/mock/bulkWorkflows'
 import { MockSchedules } from '~/mock/schedules'
 import type { JoobqApi } from './contract'
 
@@ -77,6 +78,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       cancel: (id, reason) => command(() => world.cancel(id, reason, now())),
       retryStep: (id, stepId) => command(() => world.retryStep(id, stepId, now())),
       redrive: (id) => command(() => world.redriveWorkflow(id, now())),
+      bulk: (request) => command(() => bulkWorkflows(world, request, now())),
     },
     queues: {
       list: () => read(() => world.listQueues()),
