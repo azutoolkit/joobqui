@@ -175,6 +175,28 @@ describe JoobQUI::PgChannelStore do
     other.all.map(&.name).should contain("spec-f")
   end
 
+  it "keeps a sealed value it cannot open when the channel is saved, unless a new one is given" do
+    saved = store.create(named("k"))
+    id = saved.id.not_nil!
+    created << id
+    rotated = JoobQUI::PgChannelStore.new(Notify::SecretBox.new("a different key"))
+
+    seen = rotated.find(id).not_nil!
+    seen.lost.sort.should eq(["secret", "url"])
+    seen.name = "spec-k-renamed"
+    rotated.update(seen) # only the name changes
+    store.find(id).not_nil!.secret.should eq("routing-key-k")
+    store.find(id).not_nil!.url.should eq("https://events.pagerduty.com/v2/enqueue")
+    store.find(id).not_nil!.name.should eq("spec-k-renamed")
+
+    again = rotated.find(id).not_nil!
+    again.secret = "brand-new"
+    again.lost.delete("secret")
+    rotated.update(again)
+    rotated.find(id).not_nil!.secret.should eq("brand-new")
+    store.find(id).not_nil!.url.should eq("https://events.pagerduty.com/v2/enqueue") # still sealed under the old key
+  end
+
   it "has a table made by the migration or the schema, with a unique lower-case name" do
     JOOBQ_DB.exec_query do |db|
       db.scalar("SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'notification_channels' AND indexname = 'index_notification_channels_on_lower_name'").as(Int64)

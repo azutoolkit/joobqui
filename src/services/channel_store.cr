@@ -45,10 +45,13 @@ module JoobQUI
     # Everything is written sealed under the current scheme, which also brings an older channel up to date.
     def update(destination : Api::Notifications::Destination) : Api::Notifications::Destination
       id = destination.id || raise Api::NotFound.new("No such channel")
+      keep_url = destination.url.nil? && destination.lost.includes?("url")
+      keep_secret = destination.secret.nil? && destination.lost.includes?("secret")
       changed = JOOBQ_DB.exec_query do |db|
-        db.exec("UPDATE notification_channels SET name = $2, enabled = $3, min_severity = $4, email = $5, url_sealed = $6, secret_sealed = $7, updated_at = $8 WHERE id = $1",
+        db.exec("UPDATE notification_channels SET name = $2, enabled = $3, min_severity = $4, email = $5, " \
+                "url_sealed = CASE WHEN $9 THEN url_sealed ELSE $6 END, secret_sealed = CASE WHEN $10 THEN secret_sealed ELSE $7 END, updated_at = $8 WHERE id = $1",
           id, destination.name, destination.enabled?, destination.min_severity.to_s.underscore, destination.email,
-          seal(destination.url, id, "url"), seal(destination.secret, id, "secret"), Time.utc).rows_affected
+          seal(destination.url, id, "url"), seal(destination.secret, id, "secret"), Time.utc, keep_url, keep_secret).rows_affected
       end
       raise Api::NotFound.new("No such channel") if changed.zero?
 
@@ -69,17 +72,19 @@ module JoobQUI
 
     # A value that cannot be opened (the key changed) reads as missing; the channel then fails to send, with a clear error,
     # until its URL and key are entered again.
-    private def unseal(value : String?, id : Int64, column : String) : String?
+    private def unseal(value : String?, id : Int64, column : String, lost : Array(String)) : String?
       value.try { |text| @box.open(text, "#{id}:#{column}") }
     rescue Api::Notifications::SecretBox::Unreadable
       Log.error { "Channel #{id}: its sealed #{column} cannot be opened with the current key (JOOBQUI_SECRETS_KEY changed?)" }
+      lost << column
       nil
     end
 
     private def read(rs : DB::ResultSet) : Api::Notifications::Destination
       id, name, kind, enabled, severity, email, url, secret = rs.read(Int64, String, String, Bool, String, String?, String?, String?)
+      lost = [] of String
       Api::Notifications::Destination.new(name, Api::Notifications::Kind.from_wire?(kind) || Api::Notifications::Kind::Webhook, enabled,
-        JoobQPro::Alerting::AlertSeverity.parse?(severity) || JoobQPro::Alerting::AlertSeverity::Info, email, unseal(url, id, "url"), unseal(secret, id, "secret"), id)
+        JoobQPro::Alerting::AlertSeverity.parse?(severity) || JoobQPro::Alerting::AlertSeverity::Info, email, unseal(url, id, "url", lost), unseal(secret, id, "secret", lost), id).tap { |d| d.lost = lost }
     end
   end
 end

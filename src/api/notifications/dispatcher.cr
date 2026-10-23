@@ -39,7 +39,7 @@ module JoobQUI::Api::Notifications
     end
 
     def self.no_mailer : Mailer
-      ->(_to : String, _subject : String, _html : String) { raise "Email delivery is not configured (set SMTP_HOST and SMTP_USERNAME)" }
+      ->(_to : String, _subject : String, _html : String) { raise DeliveryFailed.new("Email delivery is not configured (set SMTP_HOST and SMTP_USERNAME)", retry: false) }
     end
 
     # `event` is "fired" or "resolved". Returns at once; the sends run in their own fibers. Nothing is remembered as sent
@@ -74,7 +74,7 @@ module JoobQUI::Api::Notifications
           Log.info { "Alert #{event} sent to channel #{destination.name.inspect} (#{destination.kind.wire}) after #{attempt} #{attempt == 1 ? "try" : "tries"}" }
           return Delivery.new(true, attempt, status, nil)
         rescue ex
-          again = !ex.is_a?(Refused) && (ex.is_a?(DeliveryFailed) ? ex.retry? : !ex.is_a?(ArgumentError))
+          again = ex.is_a?(DeliveryFailed) && ex.retry?
           message = scrub(ex.message.to_s, destination)
           if again && attempt < tries
             Log.warn { "Alert #{event} to channel #{destination.name.inspect} failed (#{message}); try #{attempt} of #{tries}" }
@@ -98,7 +98,14 @@ module JoobQUI::Api::Notifications
       case destination.kind
       in .email?
         to = destination.email || raise ArgumentError.new("The channel has no email address")
-        @mailer.call(to, subject(event, alert), email_body(event, alert))
+        begin
+          @mailer.call(to, subject(event, alert), email_body(event, alert))
+        rescue ex : DeliveryFailed
+          raise ex
+        rescue ex
+          # a mailer that fails in a way it did not describe is not trusted to succeed next time
+          raise DeliveryFailed.new(ex.message.to_s, retry: false)
+        end
         nil
       in .slack?
         post(destination, {text: slack_escape(headline(event, alert))}.to_json)

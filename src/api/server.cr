@@ -80,6 +80,11 @@ module JoobQUI::Api
       self
     end
 
+    # `JOOBQUI_ALERT_NOTIFICATIONS=off` (also false, 0, no, disabled) keeps this instance from sending alert notifications.
+    def self.notifications_off?(value : String? = ENV["JOOBQUI_ALERT_NOTIFICATIONS"]?) : Bool
+      {"off", "false", "0", "no", "disabled"}.includes?(value.try(&.strip.downcase))
+    end
+
     def start : self
       JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
       @hub.start
@@ -87,7 +92,7 @@ module JoobQUI::Api
       # The alert manager calls its handlers when an alert fires or resolves, so notifications need no polling fiber.
       @alert_rules.sync
       @alert_rules.watch
-      @alerts.add_handler(Notifications::AlertNotifier.new(@dispatcher)) unless ENV["JOOBQUI_ALERT_NOTIFICATIONS"]?.try(&.strip.downcase) == "off"
+      @alerts.add_handler(Notifications::AlertNotifier.new(@dispatcher)) unless Server.notifications_off?
       self
     end
 

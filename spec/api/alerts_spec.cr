@@ -10,6 +10,13 @@ end
 
 private RULE = {name: "Too many errors", metric: "error_rate_trend", operator: "greater_than", threshold: 5.0, severity: "critical", duration_seconds: 0}
 
+describe "JOOBQUI_ALERT_NOTIFICATIONS" do
+  it "turns notifications off for off, false, 0, no and disabled in any case, and leaves them on otherwise" do
+    ["off", "OFF", " False ", "0", "No", "disabled", "Disabled"].each { |v| JoobQUI::Api::Server.notifications_off?(v).should(be_true, v) }
+    [nil, "", "on", "true", "1", "yes", "enabled"].each { |v| JoobQUI::Api::Server.notifications_off?(v).should(be_false, v.to_s) }
+  end
+end
+
 describe "alerts API" do
   built = AlertSpec.build
   server = built.server
@@ -248,6 +255,87 @@ describe "alerts API" do
   it "does not offer the percentile metrics, which only the workers can measure" do
     ApiSpec.get("/api/v1/alerts/options", on: server)["metrics"].as_a.map { |m| m["id"].as_s }.none?(&.includes?("_p99")).should be_true
     ApiSpec.post("/api/v1/alerts/rules", RULE.merge({metric: "wait_time_p99"}), on: server).status.should eq(422)
+  end
+
+  describe "retiring a firing rule" do
+    receiver = AlertSpec::Receiver.new
+    after_all { receiver.close }
+
+    # A manager whose events go to a Slack-style receiver, as in a running server.
+    wired = -> do
+      egress = AlertSpec::Notify::Egress.new(true, ->(host : String) { AlertSpec::Notify::Egress.resolve(host) })
+      b = AlertSpec.build(egress)
+      b.channels.create(AlertSpec::Notify::Destination.new("hook", AlertSpec::Notify::Kind::Slack, url: receiver.url))
+      send = AlertSpec.fast_dispatcher(b.channels, egress)
+      notifier = AlertSpec::Notify::AlertNotifier.new(send)
+      b.alerts.add_handler(notifier)
+      {b, send, notifier}
+    end
+    texts = -> { receiver.hits.map { |h| JSON.parse(h.body)["text"].as_s } }
+    settle = ->(send : AlertSpec::Notify::Dispatcher, notifier : AlertSpec::Notify::AlertNotifier, handled : Int32) do
+      AlertSpec.wait_for { notifier.handled.get >= handled }.should be_true
+      send.wait_idle.should be_true
+    end
+
+    before_each { receiver.hits.clear }
+
+    it "announces the resolution and keeps the alert in history when its rule is deleted" do
+      b, send, notifier = wired.call
+      id = ApiSpec.post("/api/v1/alerts/rules", RULE, on: b.server)["id"].as_s
+      b.alerts.evaluate(metrics(error_rate_trend: 9.0))
+      settle.call(send, notifier, 1)
+
+      ApiSpec.call("DELETE", "/api/v1/alerts/rules/#{id}", on: b.server).status.should eq(204)
+      settle.call(send, notifier, 2)
+
+      texts.call.map(&.[](0, 10)).should eq(["[CRITICAL]", "[RESOLVED]"])
+      b.alerts.active_alerts.should be_empty
+      history = ApiSpec.get("/api/v1/alerts/history", on: b.server)["items"].as_a
+      history.size.should eq(1)
+      history[0]["status"].as_s.should eq("resolved")
+    end
+
+    it "announces the resolution when the rule is switched off" do
+      b, send, notifier = wired.call
+      id = ApiSpec.post("/api/v1/alerts/rules", RULE, on: b.server)["id"].as_s
+      b.alerts.evaluate(metrics(error_rate_trend: 9.0))
+      settle.call(send, notifier, 1)
+
+      ApiSpec.call("PUT", "/api/v1/alerts/rules/#{id}", {enabled: false}.to_json, on: b.server).status.should eq(200)
+      settle.call(send, notifier, 2)
+
+      texts.call.last.should start_with("[RESOLVED]")
+      b.alerts.active_alerts.should be_empty
+      b.alerts.alert_history.size.should eq(1)
+    end
+
+    it "announces the resolution when a sync takes the rule away" do
+      b, send, notifier = wired.call
+      b.alerts.rules.each { |r| b.alerts.remove_rule(r.id) }
+      resource = JoobQUI::Api::Resources::Alerts.new(b.alerts, ApiSpec.store.redis)
+      writer = AlertSpec.build
+      id = ApiSpec.post("/api/v1/alerts/rules", RULE, on: writer.server)["id"].as_s
+      resource.sync
+      b.alerts.evaluate(metrics(error_rate_trend: 9.0))
+      settle.call(send, notifier, 1)
+
+      ApiSpec.call("DELETE", "/api/v1/alerts/rules/#{id}", on: writer.server)
+      resource.sync
+      settle.call(send, notifier, 2)
+
+      texts.call.last.should start_with("[RESOLVED]")
+      b.alerts.get_rule(id).should be_nil
+      b.alerts.alert_history.size.should eq(1)
+    end
+
+    it "sends nothing for a rule that was not firing" do
+      b, send, notifier = wired.call
+      id = ApiSpec.post("/api/v1/alerts/rules", RULE, on: b.server)["id"].as_s
+      ApiSpec.call("DELETE", "/api/v1/alerts/rules/#{id}", on: b.server)
+      send.wait_idle.should be_true
+      notifier.handled.get.should eq(0)
+      receiver.hits.should be_empty
+    end
   end
 
   it "needs a sign-in" do

@@ -31,6 +31,9 @@ module JoobQUI::Api::Notifications
     property email : String?
     property url : String?
     property secret : String?
+    # Columns ("url", "secret") a store could not open when it read the channel (the sealing key changed). They read as nil,
+    # and a save that does not supply a new value leaves them as they are instead of erasing them.
+    property lost : Array(String) = [] of String
 
     def initialize(@name, @kind, @enabled = true, @min_severity = JoobQPro::Alerting::AlertSeverity::Info,
                    @email = nil, @url = nil, @secret = nil, @id = nil)

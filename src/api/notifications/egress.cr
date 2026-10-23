@@ -96,7 +96,8 @@ module JoobQUI::Api::Notifications
         @lock.synchronize { @cancelled }
       end
 
-      # Keeps track of a socket so `cancel` can close it; refuses (and closes it) when the call is already over.
+      # Keeps track of a raw socket so `cancel` can close it (closing the TLS layer too would race the fiber using it; the
+      # closed socket makes that fiber's next read or write fail); refuses (and closes it) when the call is already over.
       def register(io : IO) : Bool
         @lock.synchronize do
           if @cancelled
@@ -144,9 +145,14 @@ module JoobQUI::Api::Notifications
       socket = connect(addresses, port, call)
       socket.read_timeout = IO_TIMEOUT
       socket.write_timeout = IO_TIMEOUT
-      io : IO = tls ? handshake(socket, uri) : socket
-      raise DeliveryFailed.new(TOO_LATE, retry: true) unless !tls || call.register(io)
-      raise DeliveryFailed.new(TOO_LATE, retry: true) if call.cancelled?
+      io : IO = socket
+      begin
+        io = handshake(socket, uri) if tls
+        raise DeliveryFailed.new(TOO_LATE, retry: true) if call.cancelled?
+      rescue ex
+        socket.close rescue nil # whatever went wrong before the request, the raw socket does not outlive it
+        raise ex
+      end
 
       client = HTTP::Client.new(io, uri.hostname.to_s, port)
       begin
@@ -160,6 +166,7 @@ module JoobQUI::Api::Notifications
         status
       ensure
         io.close rescue nil
+        socket.close rescue nil
       end
     rescue ex : DeliveryFailed | Refused
       raise ex

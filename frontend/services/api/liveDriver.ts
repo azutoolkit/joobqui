@@ -78,6 +78,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       update: (id, input) => http<NotificationChannel>('PUT', v1(`/notification-channels/${id}`), { body: input }),
       remove: (id) => http<void>('DELETE', v1(`/notification-channels/${id}`)),
       test: (id) => post<ChannelTestResult>(`/notification-channels/${id}/test`),
+    },
     schedules: {
       list: () => http<{ items: Schedule[] }>('GET', v1('/schedules')).then((r) => r.items),
       pause: (id) => post<Schedule>(`/schedules/${enc(id)}/pause`),

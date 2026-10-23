@@ -105,6 +105,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       update: (id, input) => command(() => alerts.updateChannel(id, input)),
       remove: (id) => command(() => alerts.removeChannel(id)),
       test: (id) => command(() => alerts.testChannel(id)),
+    },
     schedules: {
       list: () => read(() => schedules.list()),
       pause: (id) => command(() => schedules.pause(id)),

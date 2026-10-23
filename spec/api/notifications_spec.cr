@@ -141,6 +141,28 @@ describe JoobQUI::Api::Notifications::Dispatcher do
     (Time.instant - started).should be >= 280.milliseconds
   end
 
+  it "does not retry a mailer that fails without saying whether it may be retried" do
+    calls = 0
+    chan = destination(Notify::Kind::Email, email: "a@example.com")
+    flaky = ->(_to : String, _subject : String, _html : String) { calls += 1; raise "boom" }
+    result = AlertSpec.fast_dispatcher(store, local_egress, flaky).deliver(chan, "fired", alert)
+
+    result.ok.should be_false
+    result.attempts.should eq(1)
+    calls.should eq(1)
+    result.error.to_s.should eq("boom")
+  end
+
+  it "retries a mailer that says a retry may work" do
+    calls = 0
+    chan = destination(Notify::Kind::Email, email: "a@example.com")
+    busy = ->(_to : String, _subject : String, _html : String) { calls += 1; raise Notify::DeliveryFailed.new("450 busy", retry: true) if calls < 3; nil }
+    result = AlertSpec.fast_dispatcher(store, local_egress, busy).deliver(chan, "fired", alert)
+
+    result.ok.should be_true
+    result.attempts.should eq(3)
+  end
+
   it "tries a test send once" do
     receiver.statuses = [500, 200]
     result = dispatcher(store).test(destination(Notify::Kind::Slack, receiver.url))
@@ -151,6 +173,7 @@ describe JoobQUI::Api::Notifications::Dispatcher do
   it "fails an email channel plainly when email is not configured" do
     result = AlertSpec.fast_dispatcher(store, local_egress).deliver(destination(Notify::Kind::Email, email: "a@example.com"), "fired", alert)
     result.ok.should be_false
+    result.attempts.should eq(1) # nothing to retry: it is not set up
     result.error.to_s.should contain("not configured")
   end
 

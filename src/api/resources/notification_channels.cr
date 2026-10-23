@@ -88,8 +88,14 @@ module JoobQUI::Api::Resources
       else
         body["email"]?.try { |v| raise Invalid.new("email applies to email channels only") unless v.raw.nil? }
         changed = body.has_key?("url")
-        body["url"]?.try { |v| destination.url = text(v, "url") }
-        body["secret"]?.try { |v| destination.secret = v.raw.nil? ? nil : text(v, "secret") }
+        body["url"]?.try do |v|
+          destination.url = text(v, "url")
+          destination.lost.delete("url")
+        end
+        body["secret"]?.try do |v|
+          destination.secret = v.raw.nil? ? nil : text(v, "secret")
+          destination.lost.delete("secret")
+        end
         check_url(destination) if changed || creating
         raise Invalid.new("secret is required: it is the PagerDuty integration key") if destination.kind.pagerduty? && destination.secret.to_s.empty?
       end

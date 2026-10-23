@@ -21,7 +21,10 @@ private class FakeSmtp
   end
 
   private def reply(key : String, io : IO) : Nil
-    io.print((@replies[key]? || DEFAULTS[key]) + "\r\n")
+    answer = @replies[key]? || DEFAULTS[key]
+    return io.close if answer == "DROP" # the connection goes away without a word
+
+    io.print(answer.gsub("\n", "\r\n") + "\r\n")
     io.flush
   end
 
@@ -142,6 +145,50 @@ describe JoobQUI::SmtpClient do
     smtp.replies = {"QUIT" => "500 what"}
     begin
       client(smtp).deliver("to@example.com", "S", "b")
+    ensure
+      smtp.close
+    end
+  end
+
+  it "reads a reply that spans several lines" do
+    smtp = FakeSmtp.new
+    smtp.replies = {"EHLO" => "250-mail.example greets you\n250-SIZE 35882577\n250-8BITMIME\n250 AUTH LOGIN PLAIN"}
+    begin
+      client(smtp, "user").deliver("to@example.com", "S", "b")
+      body_of(smtp.message).should eq("b")
+    ensure
+      smtp.close
+    end
+
+    refusing = FakeSmtp.new
+    refusing.replies = {"EHLO" => "550-nope\n550 really nope"}
+    begin
+      error = expect_raises(JoobQUI::SmtpClient::Error) { client(refusing).deliver("to@example.com", "S", "b") }
+      error.retry?.should be_false
+    ensure
+      refusing.close
+    end
+  end
+
+  it "counts the mail as sent once the server accepted it, whatever happens to the goodbye" do
+    ["DROP", "500 what", "421 closing"].each do |answer|
+      smtp = FakeSmtp.new
+      smtp.replies = {"QUIT" => answer}
+      begin
+        client(smtp).deliver("to@example.com", "S", "b") # must not raise: a retry would send it twice
+        body_of(smtp.message).should eq("b")
+      ensure
+        smtp.close
+      end
+    end
+  end
+
+  it "still fails, retryably, when the connection drops before the message is accepted" do
+    smtp = FakeSmtp.new
+    smtp.replies = {"RCPT" => "DROP"}
+    begin
+      error = expect_raises(JoobQUI::SmtpClient::Error) { client(smtp).deliver("to@example.com", "S", "b") }
+      error.retry?.should be_true
     ensure
       smtp.close
     end

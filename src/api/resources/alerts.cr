@@ -62,16 +62,20 @@ module JoobQUI::Api::Resources
     # Makes this instance's rules match the ones stored in Redis: adds and replaces what is there, drops what was deleted
     # elsewhere. Called at start and every `RELOAD_EVERY`. The rules the library defines itself are never touched.
     def sync : Nil
+      stored = stored_rules # read before the lock; what changed in between is re-checked below
       @lock.synchronize do
-        stored = stored_rules
         stored.each do |id, rule|
           current = @manager.get_rule(id)
           next if current && same?(current, rule)
+          next unless @redis.hexists(RULES_KEY, id) == 1 # deleted since it was read
 
           apply(rule)
           @custom << id
         end
         (@custom.to_a - stored.keys).each do |id|
+          next if @redis.hexists(RULES_KEY, id) == 1 # made since it was read
+
+          @manager.retire_rule(id)
           @manager.remove_rule(id)
           @custom.delete(id)
         end
@@ -149,24 +153,23 @@ module JoobQUI::Api::Resources
       enabled = req.object["enabled"]?.try(&.as_bool?)
       raise Invalid.new("enabled must be true or false") if enabled.nil?
 
-      updated = @lock.synchronize do
-        @manager.set_rule_enabled(rule.id, enabled)
-        changed = @manager.get_rule(rule.id) || raise NotFound.new("No such rule")
-        # The library leaves the alert of a rule that is switched off standing, so it is cleared with the rule's state.
-        unless enabled
-          @manager.remove_rule(rule.id)
-          @manager.add_rule(changed)
-        end
-        @redis.hset(RULES_KEY, rule.id, changed.to_json) if @custom.includes?(rule.id)
-        changed
+      changed = JoobQPro::Alerting::AlertRule.new(id: rule.id, name: rule.name, description: rule.description, metric: rule.metric,
+        operator: rule.operator, threshold: rule.threshold, duration: rule.duration, severity: rule.severity, queue: rule.queue,
+        enabled: enabled, created_at: rule.created_at, labels: rule.labels)
+      @lock.synchronize do
+        @redis.hset(RULES_KEY, rule.id, changed.to_json) if @custom.includes?(rule.id) # shared state first
+        # A rule that is switched off must not leave its alert standing (the library would): resolve it, then replace the rule.
+        @manager.retire_rule(rule.id) unless enabled
+        @manager.add_rule(changed)
       end
-      Response.ok(view(updated))
+      Response.ok(view(changed))
     end
 
     private def delete(req : Request) : Response
       rule = find_rule(req)
       @lock.synchronize do
         @redis.hdel(RULES_KEY, rule.id) if @custom.includes?(rule.id)
+        @manager.retire_rule(rule.id) # a firing alert is resolved (and announced) rather than dropped
         @manager.remove_rule(rule.id)
         @custom.delete(rule.id)
       end
@@ -203,7 +206,7 @@ module JoobQUI::Api::Resources
 
     # Puts a stored rule in force. A rule that is now off loses its standing alert (see `toggle`).
     private def apply(rule : JoobQPro::Alerting::AlertRule) : Nil
-      @manager.remove_rule(rule.id) if @manager.get_rule(rule.id) && !rule.enabled
+      @manager.retire_rule(rule.id) if @manager.get_rule(rule.id) && !rule.enabled
       @manager.add_rule(rule)
     end
 

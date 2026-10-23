@@ -8,6 +8,7 @@ module JoobQUI
   class SmtpClient
     CONNECT_TIMEOUT = 10.seconds
     IO_TIMEOUT      = 15.seconds
+    DEADLINE        = 30.seconds # the whole conversation
 
     class Error < Exception
       getter? retry : Bool
@@ -29,23 +30,48 @@ module JoobQUI
     def deliver(to : String, subject : String, html_body : String) : Nil
       [to, subject, @from, @from_name].each { |value| raise Error.new("A header value contains a line break", false) if value.includes?('\r') || value.includes?('\n') }
 
-      socket = TCPSocket.new(@host, @port, connect_timeout: CONNECT_TIMEOUT)
-      begin
-        socket.read_timeout = IO_TIMEOUT
-        socket.write_timeout = IO_TIMEOUT
-        converse(socket, to, subject, html_body)
-      rescue ex : Error
-        raise ex
-      rescue ex : IO::Error | OpenSSL::SSL::Error
-        raise Error.new("SMTP connection failed (#{ex.class.name.split("::").last})", true)
-      ensure
-        socket.close rescue nil
+      socket = begin
+        TCPSocket.new(@host, @port, connect_timeout: CONNECT_TIMEOUT)
+      rescue ex : Socket::Error | IO::Error
+        raise Error.new("SMTP server could not be reached (#{ex.class.name.split("::").last})", true)
       end
-    rescue ex : Socket::Error | IO::Error
-      raise Error.new("SMTP server could not be reached (#{ex.class.name.split("::").last})", true)
+      socket.read_timeout = IO_TIMEOUT
+      socket.write_timeout = IO_TIMEOUT
+      accepted = Atomic(Int32).new(0)
+      outcome = ::Channel(Exception?).new(1)
+      spawn do
+        outcome.send(run(socket, to, subject, html_body, accepted))
+      end
+      select
+      when failure = outcome.receive
+        raise failure if failure
+      when timeout(DEADLINE)
+        socket.close rescue nil
+        # Time ran out after the server took the message (only its goodbye was slow): the mail is sent.
+        raise Error.new("SMTP server did not finish in time", true) if accepted.get.zero?
+      end
     end
 
-    private def converse(socket : TCPSocket, to : String, subject : String, html_body : String) : Nil
+    # Runs the conversation and hands back what went wrong, if anything. Once the server has accepted the message nothing
+    # that happens afterwards (a failing QUIT, a dropped connection) can make the send a failure, or a retry would send it twice.
+    private def run(socket : TCPSocket, to : String, subject : String, html_body : String, accepted : Atomic(Int32)) : Exception?
+      converse(socket, to, subject, html_body, accepted)
+      nil
+    rescue ex : Error
+      ex
+    rescue ex : IO::Error | OpenSSL::SSL::Error
+      return nil if accepted.get > 0
+
+      text = ex.message.to_s.downcase
+      untrusted = ex.is_a?(OpenSSL::SSL::Error) && (text.includes?("verif") || text.includes?("certificate") || text.includes?("hostname"))
+      Error.new(untrusted ? "SMTP server's certificate was not accepted" : "SMTP connection failed (#{ex.class.name.split("::").last})", !untrusted)
+    rescue ex
+      accepted.get > 0 ? nil : ex
+    ensure
+      socket.close rescue nil
+    end
+
+    private def converse(socket : TCPSocket, to : String, subject : String, html_body : String, accepted : Atomic(Int32)) : Nil
       io : IO = socket
       expect(read_reply(io), 220)
       command(io, "EHLO joobq.dev", 250)
@@ -66,10 +92,11 @@ module JoobQUI
       io.print("\r\n.\r\n")
       io.flush
       expect(read_reply(io), 250)
+      accepted.set(1) # the message is delivered; from here on nothing can undo that
       begin
         command(io, "QUIT", 221)
-      rescue Error
-        # the message was accepted; a rude goodbye does not undo that
+      rescue
+        # a rude or missing goodbye does not matter
       end
     end
 

@@ -71,6 +71,8 @@ export interface NotificationChannelsApi {
   remove(id: number): Promise<void>
   /** Sends a sample alert once and reports how it went (a failed send is `ok: false`, not an error). */
   test(id: number): Promise<ChannelTestResult>
+}
+
 export interface JobsApi {
   list(query: JobListQuery): Promise<JobPage>
   /** Looks a job up by jid wherever it is; rejects with `not_found` (details say whether the whole search finished). */
