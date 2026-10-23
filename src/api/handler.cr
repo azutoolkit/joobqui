@@ -16,7 +16,8 @@ module JoobQUI::Api
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 
-    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil)
+    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil,
+                   @requests : Metrics::Requests = Metrics::Requests.new)
     end
 
     def call(context : HTTP::Server::Context) : Nil
@@ -26,17 +27,33 @@ module JoobQUI::Api
       request_id = context.request.headers["X-Request-Id"]?.presence || UUID.random.to_s
       context.response.headers["X-Request-Id"] = request_id
       context.response.headers["Cache-Control"] = "no-store"
-      serve(context, path[PREFIX.size..], request_id)
+      started = Time.instant
+      route = Matched.new
+      serve(context, path[PREFIX.size..], request_id, route)
+      # The live stream is one long connection, not a request: it would only skew the durations.
+      return if route.stream?
+
+      @requests.observe(context.request.method, route.pattern, context.response.status_code, (Time.instant - started).total_seconds)
     end
 
-    private def serve(context : HTTP::Server::Context, path : String, request_id : String) : Nil
+    # What `serve` learned about the route, for the metrics labels. A call refused before routing (no credentials)
+    # stays "unmatched": it must not tell a stranger which routes exist.
+    private class Matched
+      property pattern = "unmatched"
+      property? stream = false
+    end
+
+    private def serve(context : HTTP::Server::Context, path : String, request_id : String, matched : Matched) : Nil
       method = context.request.method
-      return stream(context) if path == "/stream" && method == "GET"
+      if path == "/stream" && method == "GET"
+        matched.stream = true
+        return stream(context)
+      end
 
       principal = @authenticator.authenticate(context)
       raise Unauthenticated.new unless principal || public?(method, path) # before routing: a stranger cannot probe which routes exist
 
-      action, params, needed = @router.route(method, path)
+      action, params, needed, matched.pattern = @router.route(method, path)
       raise Forbidden.new("This needs the #{needed.wire} role.", "forbidden_role") if principal && !principal.role.at_least?(needed)
 
       guard_csrf(context, principal)
@@ -44,6 +61,7 @@ module JoobQUI::Api
       principal.try { |p| request.principal = p }
       action.call(request).write_to(context)
     rescue ex : Error
+      matched.pattern = ex.pattern || matched.pattern if ex.is_a?(MethodNotAllowed)
       write_error(context, ex, request_id)
     rescue ex : Redis::Error
       Log.error(exception: ex) { "Redis failed in #{context.request.method} #{context.request.path}" }
