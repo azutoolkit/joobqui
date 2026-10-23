@@ -81,6 +81,22 @@ test.describe('real stack', () => {
       .toBe(true)
   })
 
+  test('latency: the run time of those jobs becomes percentiles, in milliseconds', async ({ request }) => {
+    await request.post(`${BASE}/api/v1/workflows`, { headers, data: { name: 'smoke-test', input: {} } })
+
+    // Workers publish their histogram every 5 s and the server samples it every 5 s.
+    await expect
+      .poll(async () => (await api(request, '/telemetry/summary?window=15m')).latency.p99.length, { timeout: 45_000 })
+      .toBeGreaterThan(0)
+    const { latency, kpis } = await api(request, '/telemetry/summary?window=15m')
+    const p50 = latency.p50.at(-1).v
+    const p99 = latency.p99.at(-1).v
+    expect(p50).toBeGreaterThan(0)
+    expect(p99).toBeGreaterThanOrEqual(p50)
+    expect(p99).toBeLessThan(60_000) // milliseconds, not seconds or microseconds
+    expect(kpis.p99_ms === null || kpis.p99_ms > 0).toBe(true)
+  })
+
   test('smoke-test: start it from the console and watch the engine finish it live', async ({ page, request }) => {
     await signIn(page)
     const id = await startFromConsole(page, 'smoke-test', { source: 'e2e' })
