@@ -1,6 +1,7 @@
+import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelTestResult, NotificationChannel } from '~/types/alert'
 import type { ApiToken, AuditEvent, CreatedToken, Member } from '~/types/admin'
 import { auditExportUrl, auditQuery } from '~/utils/audit'
-import type { Capabilities, Page, SessionInfo } from '~/types/api'
+import type { AccountCreated, Capabilities, Page, SessionInfo } from '~/types/api'
 import type { JobInfo, JobOutcome, JobPage } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
@@ -30,7 +31,13 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       logout: () => http<void>('DELETE', v1('/session')),
     },
     accounts: {
-      create: (email, username, password, invite) => post('/accounts', { email, username, password, ...(invite ? { invite } : {}) }),
+      create: (email, username, password, invite) => post<AccountCreated>('/accounts', { email, username, password, ...(invite ? { invite } : {}) }),
+    },
+    recovery: {
+      requestReset: (email) => post('/password/forgot', { email }),
+      resetPassword: (token, password) => post('/password/reset', { token, password }),
+      verifyEmail: (token) => post('/email/verify', { token }),
+      resendVerification: (email) => post('/email/resend', { email }),
     },
     workflows: {
       list: (q = {}) => http<Page<WorkflowSummary>>('GET', v1('/workflows'), { query: { ...q } }),
@@ -64,6 +71,22 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       delete: ({ state, queue }, jids) => post<JobOutcome>('/jobs/delete', { state, queue, jids }),
     },
     workers: { list: () => http<{ items: WorkerNode[] }>('GET', v1('/workers')).then((r) => r.items) },
+    alerts: {
+      overview: () => http<AlertOverview>('GET', v1('/alerts')),
+      options: () => http<AlertOptions>('GET', v1('/alerts/options')),
+      rules: () => http<{ items: AlertRule[] }>('GET', v1('/alerts/rules')).then((r) => r.items),
+      createRule: (rule) => post<AlertRule>('/alerts/rules', rule),
+      setRuleEnabled: (id, enabled) => http<AlertRule>('PUT', v1(`/alerts/rules/${enc(id)}`), { body: { enabled } }),
+      deleteRule: (id) => http<void>('DELETE', v1(`/alerts/rules/${enc(id)}`)),
+      acknowledge: (alertId) => post<AlertItem>(`/alerts/${enc(alertId)}/acknowledge`),
+    },
+    notificationChannels: {
+      list: () => http<{ items: NotificationChannel[] }>('GET', v1('/notification-channels')).then((r) => r.items),
+      create: (input) => post<NotificationChannel>('/notification-channels', input),
+      update: (id, input) => http<NotificationChannel>('PUT', v1(`/notification-channels/${id}`), { body: input }),
+      remove: (id) => http<void>('DELETE', v1(`/notification-channels/${id}`)),
+      test: (id) => post<ChannelTestResult>(`/notification-channels/${id}/test`),
+    },
     admin: {
       audit: {
         list: (filter = {}) => http<Page<AuditEvent>>('GET', v1('/audit'), { query: auditQuery(filter) }),

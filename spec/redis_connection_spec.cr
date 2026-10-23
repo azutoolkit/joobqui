@@ -12,6 +12,19 @@ rescue
   nil
 end
 
+private class StoreProbeJob
+  include JoobQ::Job
+
+  def initialize
+    @queue = "store_probe"
+    @retries = 0
+    @max_retries = 0
+  end
+
+  def perform
+  end
+end
+
 private ACL_USER = "joobqui_spec_user"
 private ACL_PASS = "p@ss/w:rd#1"
 
@@ -83,6 +96,20 @@ describe JoobQUI::ConfiguredRedisStore do
       store.health_check["pool_size"].should eq(3)
     ensure
       store.redis.del("joobqui:spec:store")
+      JoobQ::RedisStore.install(original)
+    end
+  end
+
+  it "is the store of queues built after it is installed (as the YAML load builds them, lazily)" do
+    base = test_redis || pending!("Redis not reachable")
+    original = JoobQ::RedisStore.instance
+    joobq = JoobQ::Configure.new
+    store = JoobQUI::ConfiguredRedisStore.new(JoobQUI::RedisConfig.new(base.host, base.port, database: 6), 3, 1.0)
+    begin
+      store.install(joobq)
+      JoobQ.set_config(joobq)
+      JoobQ::Queue(StoreProbeJob).new("store_probe", 1).store.should be(store)
+    ensure
       JoobQ::RedisStore.install(original)
     end
   end

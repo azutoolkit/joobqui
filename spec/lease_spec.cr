@@ -19,6 +19,19 @@ private class UnreliableLease < JoobQUI::Lease
   end
 end
 
+# A lease whose every call takes 20 seconds on the injected clock.
+private class SlowLease < JoobQUI::Lease
+  property clock : Clock?
+
+  def acquire : Bool
+    super.tap { |held| clock.try(&.advance(20.seconds)) if held }
+  end
+
+  def renew : Bool
+    super.tap { |held| clock.try(&.advance(20.seconds)) if held }
+  end
+end
+
 private class Clock
   getter now = Time.instant
 
@@ -153,6 +166,24 @@ describe JoobQUI::Leader do
       lease.down = false
       leader.tick.should be_true # the key is still ours in Redis, so it is renewed at once
       leader.leader?.should be_true
+    ensure
+      pool.del(lease.key)
+    end
+  end
+
+  it "counts the ttl from the start of the renew, not from when the answer came back" do
+    pool = redis || pending!("Redis not reachable")
+    clock = Clock.new
+    lease = SlowLease.new(pool, unique("slow"), 30.seconds)
+    lease.clock = clock
+    leader = JoobQUI::Leader.new(lease, clock: clock.proc)
+    begin
+      leader.tick.should be_true # began at t0; the answer came at t0 + 20
+      leader.leader?.should be_true
+      clock.advance(9.seconds) # t0 + 29
+      leader.leader?.should be_true
+      clock.advance(2.seconds) # t0 + 31: 11 seconds after the answer, but past the ttl counted from the start
+      leader.leader?.should be_false
     ensure
       pool.del(lease.key)
     end

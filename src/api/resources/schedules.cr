@@ -7,11 +7,11 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/schedules") { |_| Response.ok(Views::Items(Views::Schedule).new(@presenter.all)) }
-      router.get("/schedules/:id") { |req| Response.ok(@presenter.one(known(req))) }
-      router.post("/schedules/:id/pause") { |req| pause(req) }
-      router.post("/schedules/:id/resume") { |req| resume(req) }
-      router.post("/schedules/:id/run") { |req| run(req) }
+      router.get("/schedules", summary: "List the configured schedules", returns: OpenApi.of(Views::Items(Views::Schedule))) { |_| Response.ok(Views::Items(Views::Schedule).new(@presenter.all)) }
+      router.get("/schedules/:id", summary: "Show one schedule", returns: OpenApi.of(Views::Schedule)) { |req| Response.ok(@presenter.one(known(req))) }
+      router.post("/schedules/:id/pause", summary: "Pause a schedule", returns: OpenApi.of(Views::Schedule)) { |req| pause(req) }
+      router.post("/schedules/:id/resume", summary: "Resume a paused schedule", returns: OpenApi.of(Views::Schedule)) { |req| resume(req) }
+      router.post("/schedules/:id/run", summary: "Enqueue one run of a schedule now", errors: [429]) { |req| run(req) }
     end
 
     private def known(req : Request) : JoobQUI::Schedules::Definition

@@ -18,6 +18,39 @@ module JoobQUI
       raise Api::Invalid.new(ex.message.to_s)
     end
 
+    def sign_up_unverified(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer) : Nil
+      account = AccountService.new.create(email, username, password, role, verified: false)
+      Api::Background.run("email verification") { AccountRecovery.new.send_verification(account) } # mailing is slow and not the caller's business
+    rescue ex : AccountService::Error
+      raise Api::Invalid.new(ex.message.to_s)
+    end
+
+    # Answers at once and does the work (the lookup, the token, the mail) afterwards, so a known and an unknown address
+    # cost the caller the same time.
+    def request_password_reset(email : String) : Nil
+      Api::Background.run("password reset") { AccountRecovery.new.request_reset(email) }
+    end
+
+    def resend_verification(email : String) : Nil
+      Api::Background.run("email verification resend") { AccountRecovery.new.resend_verification(email) }
+    end
+
+    def reset_password(token : String, password : String) : Nil
+      AccountRecovery.new.reset_password(token, password)
+    rescue AccountRecovery::SessionsNotEnded
+      raise Api::SessionsNotEnded.new
+    rescue ex : AccountService::Error
+      raise Api::Invalid.new(ex.message.to_s)
+    rescue AccountRecovery::InvalidToken
+      raise Api::Invalid.new(AccountRecovery::INVALID_LINK)
+    end
+
+    def verify_email(token : String) : Nil
+      AccountRecovery.new.verify_email(token)
+    rescue AccountRecovery::InvalidToken
+      raise Api::Invalid.new(AccountRecovery::INVALID_LINK)
+    end
+
     def sign_out(context : HTTP::Server::Context) : Nil
       JoobQUI.session.delete
       context.response.cookies.delete(JoobQUI.session.session_key)
@@ -63,10 +96,18 @@ module JoobQUI
     ENV["JOOBQUI_STREAM_PING_SECONDS"]?.try(&.to_i?).try { |seconds| seconds.clamp(1, 3600).seconds } || Api::Stream::Upgrader::PING_EVERY
   end
 
+  # The mail an alert channel sends. A refusal becomes a `DeliveryFailed` so the dispatcher retries only what may work.
+  def self.send_alert_email(to : String, subject : String, html : String) : Nil
+    EmailService.new.deliver(to, subject, html)
+  rescue ex : SmtpClient::Error
+    raise Api::Notifications::DeliveryFailed.new(ex.message.to_s, retry: ex.retry?)
+  end
+
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server : Api::Server
     Api::Server.new(api_authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
       AccountCredentials.new, ping_every: stream_ping, audit: AuditStore.new, tokens: TokenRepository.new, directory: AccountDirectory.new,
-      audit_retention: AuditStore.retention).register(Workflows.smoke_test)
+      audit_retention: AuditStore.retention, channels: PgChannelStore.new, verify_email: AccountRecovery.verification_required?,
+      mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) }).register(Workflows.smoke_test)
   end
 end

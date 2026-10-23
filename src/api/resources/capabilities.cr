@@ -7,7 +7,15 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/capabilities") { |_| Response.ok(document) }
+      router.get("/capabilities", summary: "What this server can do and its limits", returns: OpenApi.raw({
+        type: "object", required: ["api_version", "versions", "features", "sign_up", "limits"],
+        properties: {
+          api_version: {type: "integer"}, versions: {type: "object", additionalProperties: {type: "string"}},
+          features: {type: "object", additionalProperties: {type: "boolean"}},
+          sign_up: {type: "string", enum: ["open", "invite", "closed"]},
+          limits: {type: "object", properties: {max_page: {type: "integer"}, max_payload_bytes: {type: "integer"}}},
+        },
+      })) { |_| Response.ok(document) }
     end
 
     private def document

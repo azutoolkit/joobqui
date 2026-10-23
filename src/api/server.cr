@@ -17,6 +17,7 @@ module JoobQUI::Api
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
     getter metrics : Metrics::Handler
+    getter router : Router
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
@@ -24,8 +25,12 @@ module JoobQUI::Api
                    workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil,
                    ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
                    sign_up : SignUp = SignUp.from_env, schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config,
+                   alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
+                   channels : Notifications::ChannelStore = Notifications::MemoryChannelStore.new,
+                   mailer : Notifications::Dispatcher::Mailer = Notifications::Dispatcher.no_mailer,
+                   egress : Notifications::Egress = Notifications::Egress.new,
                    @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
-                   @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil)
+                   @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil, verify_email : Bool = false)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -39,11 +44,16 @@ module JoobQUI::Api
       @client = JoobQPro::Workflows::Client.new(workflows)
       definitions = JoobQPro::Workflows::DefinitionCache.new(workflows)
       @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
+      @alerts = alerts
+      @alert_rules = Resources::Alerts.new(alerts, redis)
+      @dispatcher = Notifications::Dispatcher.new(channels, egress, mailer, redis: redis, leader: -> { Leaders.leader?("alerts") })
 
       router = Router.new
+      @router = router
       Resources::Capabilities.new(FEATURES, versions, sign_up).routes(router)
       Resources::Session.new(credentials).routes(router)
-      Resources::Accounts.new(credentials, sign_up, Invites.new(redis)).routes(router)
+      Resources::Accounts.new(credentials, sign_up, Invites.new(redis), verify_email: verify_email).routes(router)
+      Resources::Recovery.new(credentials).routes(router)
       queues = Resources::Queues.new(@store, catalog, dead, workers, @sampler)
       queues.routes(router)
       Resources::DeadLetters.new(dead, catalog).routes(router)
@@ -54,10 +64,15 @@ module JoobQUI::Api
       schedule_state = JoobQUI::Schedules::State.new(redis)
       Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
+      @alert_rules.routes(router)
+      Resources::NotificationChannels.new(channels, @dispatcher, redis).routes(router)
+      Resources::WorkflowBulk.new(@client, workflows).routes(router)
 
       Resources::AuditTrail.new(@audit).routes(router)
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
+
+      Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
       requests = Metrics::Requests.new
@@ -78,10 +93,23 @@ module JoobQUI::Api
       self
     end
 
+    # `JOOBQUI_ALERT_NOTIFICATIONS=off` (also false, 0, no, disabled) keeps this instance from sending alert notifications.
+    def self.notifications_off?(value : String? = ENV["JOOBQUI_ALERT_NOTIFICATIONS"]?) : Bool
+      {"off", "false", "0", "no", "disabled"}.includes?(value.try(&.strip.downcase))
+    end
+
     def start : self
       JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
       @hub.start
       spawn(name: "api-sampler") { sample_forever }
+      # The alert manager calls its handlers when an alert fires or resolves, so notifications need no polling fiber.
+      @alert_rules.sync
+      @alert_rules.watch
+      unless Server.notifications_off?
+        # Every instance evaluates the rules, but only the holder of the "alerts" lease sends (the dispatcher asks).
+        Leaders.start("alerts", @store.redis)
+        @alerts.add_handler(Notifications::AlertNotifier.new(@dispatcher))
+      end
       # Every instance has the retention, but one purges: the holder of the "retention" lease.
       @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep, Leaders.start("retention", @store.redis)) } }
       self

@@ -13,9 +13,12 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/tokens", role: Role::Admin) { |req| list(req) }
-      router.post("/tokens", role: Role::Admin) { |req| create(req) }
-      router.delete("/tokens/:id", role: Role::Admin) { |req| revoke(req) }
+      router.get("/tokens", role: Role::Admin, summary: "List the API tokens (never the secrets)", returns: OpenApi.of(Views::Page(ApiToken)),
+        query: {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
+      router.post("/tokens", role: Role::Admin, summary: "Create an API token; the secret is shown once, in this answer", returns: OpenApi.of(CreatedToken), status: 201, errors: [409],
+        body: OpenApi.object({"name" => {type: "string", maxLength: MAX_NAME}, "role" => {type: "string", enum: %w[viewer operator admin]},
+                              "expires_in_days" => {type: ["integer", "null"], minimum: 1, maximum: MAX_DAYS}}, required: ["name", "role"])) { |req| create(req) }
+      router.delete("/tokens/:id", role: Role::Admin, summary: "Revoke an API token", returns: OpenApi.of(ApiToken)) { |req| revoke(req) }
     end
 
     private def list(req : Request) : Response

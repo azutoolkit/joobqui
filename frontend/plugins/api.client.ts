@@ -3,6 +3,7 @@ import { ApiError } from '~/types/api'
 import { createLiveDriver } from '~/services/api/liveDriver'
 import type { Role } from '~/types/api'
 import { setApi } from '~/services/api/registry'
+import { isPublicPath } from '~/utils/publicPaths'
 import { WsTransport } from '~/services/api/wsTransport'
 
 /** Picks the backend once at startup: built-in synthetic data, or the real /api/v1. */
@@ -28,14 +29,14 @@ export default defineNuxtPlugin(async () => {
     try {
       return await http(method, path, options)
     } catch (e) {
-      if (e instanceof ApiError && e.unauthenticated && router.currentRoute.value.path !== '/login') void router.replace('/login')
+      if (e instanceof ApiError && e.unauthenticated && !isPublicPath(router.currentRoute.value.path)) void router.replace('/login')
       throw e
     }
   }
-  const signIn = () => void (router.currentRoute.value.path !== '/login' && router.replace('/login'))
+  const signIn = () => void (!isPublicPath(router.currentRoute.value.path) && router.replace('/login'))
   const checkSession = () => void guarded('GET', '/session').catch(() => {}) // a 401 sends the user to /login
   const driver = createLiveDriver(guarded, () => new WsTransport(socketUrl, signIn, checkSession))
   setApi(driver)
   // A reload keeps the cookie but not the role: read it back (a 401 sends the user to /login, which is fine).
-  if (router.currentRoute.value.path !== '/login') ui.role = await driver.session.current().then((s) => s.role, () => null)
+  if (!isPublicPath(router.currentRoute.value.path)) ui.role = await driver.session.current().then((s) => s.role, () => null)
 })
