@@ -125,7 +125,7 @@ module JoobQUI::Api::Metrics
     def initialize(@queues : Int32 -> Array(Views::Queue), @processed : -> Hash(String, Int64),
                    @latency : -> Hash(String, Array(Int64)), @workers : -> Int32,
                    @workflows : -> Hash(String, Int64), @requests : Requests, @versions : Hash(String, String),
-                   @started_at : Time = Time.utc)
+                   @started_at : Time = Time.utc, @leaders : -> Hash(String, Bool) = -> { Leaders.states })
     end
 
     def render : String
@@ -141,6 +141,9 @@ module JoobQUI::Api::Metrics
         Api::Handler::Log.warn { "Metrics list only the first #{MAX_QUEUES} queues" } if truncated
         text.family("joobqui_workers_registered", "gauge", "Workers that have registered with Redis and are alive.") do
           text.sample("joobqui_workers_registered", @workers.call)
+        end
+        text.family("joobqui_leader", "gauge", "1 when this instance holds the lease for the role (alerts, retention), else 0.") do
+          @leaders.call.each { |role, leader| text.sample("joobqui_leader", leader ? 1 : 0, {"role" => role}) }
         end
         text.family("joobqui_workflows", "gauge", "Workflows by status.") do
           @workflows.call.each { |status, count| text.sample("joobqui_workflows", count, {"status" => status}) }

@@ -9,6 +9,7 @@ module JoobQUI::Api
   # the sampler behind them. `handler` goes into the HTTP stack; `start` launches the background fibers.
   class Server
     SAMPLE_EVERY = 5.seconds
+    PURGE_POLL   = 1.minute
 
     getter handler : Handler
     getter hub : Stream::Hub
@@ -81,7 +82,8 @@ module JoobQUI::Api
       JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
       @hub.start
       spawn(name: "api-sampler") { sample_forever }
-      @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep) } }
+      # Every instance has the retention, but one purges: the holder of the "retention" lease.
+      @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep, Leaders.start("retention", @store.redis)) } }
       self
     end
 
@@ -101,8 +103,7 @@ module JoobQUI::Api
     # `RedisStore`, which connects to database 0 with these same settings. The command timeout outlasts
     # the reader's `XREAD BLOCK`, so a half-open connection fails and is replaced instead of hanging.
     def self.connect(store : JoobQ::RedisStore) : Redis
-      Redis.new(host: ENV.fetch("REDIS_HOST", "localhost"), port: ENV.fetch("REDIS_PORT", "6379").to_i,
-        password: ENV["REDIS_PASS"]?.presence, connect_timeout: 5.seconds, command_timeout: Stream::Hub::BLOCK_MS.milliseconds + 8.seconds)
+      RedisConfig.current.client(connect_timeout: 5.seconds, command_timeout: Stream::Hub::BLOCK_MS.milliseconds + 8.seconds)
     end
 
     # The `metrics.tick` event: headline numbers, the newest percentiles of all queues together and of each queue.
@@ -123,14 +124,25 @@ module JoobQUI::Api
       end
     end
 
-    private def purge_audit_forever(keep : Time::Span) : Nil
+    # Purges only while `leader` says this instance leads; nil when it does not.
+    def purge_audit_as_leader(keep : Time::Span, leader : -> Bool) : Int64?
+      purge_audit(keep) if leader.call
+    end
+
+    # Looks every minute and purges when this instance leads and a day has passed since it last did (a new leader
+    # purges at once, which does no harm: the purge only removes what is already past the retention).
+    private def purge_audit_forever(keep : Time::Span, leader : Leader) : Nil
+      last = nil
       loop do
-        begin
-          purge_audit(keep)
-        rescue ex
-          AuditLog::LOG.error(exception: ex) { "Audit retention purge failed; will try again in a day" }
+        if leader.leader? && (last.nil? || Time.instant - last >= 1.day)
+          last = Time.instant
+          begin
+            purge_audit_as_leader(keep, -> { leader.leader? })
+          rescue ex
+            AuditLog::LOG.error(exception: ex) { "Audit retention purge failed; will try again in a day" }
+          end
         end
-        sleep 1.day
+        sleep PURGE_POLL
       end
     end
 

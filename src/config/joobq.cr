@@ -2,6 +2,7 @@ require "joobq"
 require "joobq_pro"
 require "../../jobs/*"
 require "../schedules"
+require "../redis/store"
 
 # Register job types with QueueFactory before loading YAML config
 JoobQ::QueueFactory.register_job_type(EmailJob)
@@ -15,6 +16,9 @@ JoobQUI::Schedules::JobTypes.register(TestJob)
 
 # Reset configuration and load from YAML file
 JoobQ.initialize_config_with(:file, "config/joobq.production.yml")
+# TLS, an ACL user, a database or a unix socket (REDIS_URL, REDIS_TLS, REDIS_USER ...): JoobQ's own store knows none of
+# them, so install one that does. Without them JoobQ keeps its store, and its YAML file. A bad value stops the start here.
+JoobQUI::ConfiguredRedisStore.install_from_env(JoobQUI::RedisConfig.current)
 JoobQ.config.middlewares << JoobQPro::Middleware::Metrics.instance
 
 if ARGV.includes?("--worker")
