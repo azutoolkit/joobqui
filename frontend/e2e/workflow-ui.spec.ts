@@ -1,8 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { visit } from './support'
 
 async function openFirst(page: Page, status?: string) {
-  await page.goto(status ? `/workflows?status=${status}` : '/workflows')
+  await visit(page, status ? `/workflows?status=${status}` : '/workflows')
   const row = page.locator('tbody tr').filter({ has: page.locator('a') }).first()
   await row.waitFor()
   await row.click()
@@ -10,7 +11,7 @@ async function openFirst(page: Page, status?: string) {
 }
 
 test('list: status summary chips filter, and ?status= is honoured', async ({ page }) => {
-  await page.goto('/workflows?status=failed')
+  await visit(page, '/workflows?status=failed')
   await page.locator('tbody tr a').first().waitFor()
   await expect(page.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'true')
   const statuses = await page.locator('tbody tr td:nth-child(2)').allTextContents()
@@ -86,7 +87,7 @@ test('re-drive: a failed workflow can be run again from its input', async ({ pag
 })
 
 test('⌘K finds workflows by name and status shortcuts', async ({ page }) => {
-  await page.goto('/')
+  await visit(page, '/')
   await page.waitForLoadState('networkidle') // the shortcut is registered after hydration
   await page.keyboard.press('Control+k')
   await page.getByRole('combobox').fill('failed')
@@ -143,7 +144,7 @@ test('graph keeps its zoom and pan across tab switches', async ({ page }) => {
 })
 
 test('the palette status shortcut re-filters the list that is already open', async ({ page }) => {
-  await page.goto('/workflows')
+  await visit(page, '/workflows')
   await page.locator('tbody tr a').first().waitFor()
   await page.waitForLoadState('networkidle')
   await page.keyboard.press('Control+k')
@@ -177,7 +178,7 @@ test('Shift+R retries the selected failed step from the drawer; R is ignored whi
 })
 
 test('a run that outlasts its timeout says "timing out" while it undoes its steps, then ends timed out', async ({ page }) => {
-  await page.goto('/workflows')
+  await visit(page, '/workflows')
   await page.getByRole('button', { name: 'Start workflow' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Name').fill('ledger-close')

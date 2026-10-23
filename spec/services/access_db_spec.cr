@@ -265,12 +265,14 @@ describe "access, in the database" do
         JoobQUI::AccountRecord.find_by(email: email).try(&.delete!)
       end
 
+      # The same name the command line gives itself: CI containers have no USER.
+      user = ENV["USER"]?.presence || ENV["LOGNAME"]?.presence || "unknown"
       events = JoobQUI::AuditStore.new.search(JoobQUI::Api::AuditFilter.new, 0, 10).reverse
       events.map { |e| {e.actor, e.action, e.target, e.detail} }.should eq([
-        {"cli:#{ENV["USER"]?}", "account.create", email, "operator"},
-        {"cli:#{ENV["USER"]?}", "account.role", email, "operator -> viewer"},
-        {"cli:#{ENV["USER"]?}", "account.role", email, "operator -> viewer"},
-        {"cli:#{ENV["USER"]?}", "invite.create", "viewer", "valid 3 days"},
+        {"cli:#{user}", "account.create", email, "operator"},
+        {"cli:#{user}", "account.role", email, "operator -> viewer"},
+        {"cli:#{user}", "account.role", email, "operator -> viewer"},
+        {"cli:#{user}", "invite.create", "viewer", "valid 3 days"},
       ])
       code = stdout.to_s.lines.last.strip
       events.to_json.should_not contain(code)

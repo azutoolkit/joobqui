@@ -29,7 +29,8 @@ const setStatus = (status: '' | WorkflowStatus) => router.replace({ query: { ...
 // ---- search attributes: the conditions live in the URL as eq=name:value, prefix=name:value and range=name:from..to -----------
 const attrs = useWorkflowAttributeStore()
 const attributesOn = computed(() => supports('search_attributes'))
-const showFilters = ref(false)
+// Open from the first render when the link carries conditions (not after the catalog loads: a click on the toggle in between would close it).
+const showFilters = ref(parseConditions(route.query as never).length > 0)
 const urlKey = (q: Record<string, unknown>) => JSON.stringify(parseConditions(q as never).map(describeCondition))
 const sendable = computed(() => toAttributeQuery(store.filters.conditions, attrs.items))
 const active = computed(() => countConditions(sendable.value))
@@ -56,7 +57,6 @@ onMounted(async () => {
     await attrs.load(true) // names may have been registered since the last visit
     void attrs.loadRetention()
     store.filters.conditions = parseUrl()
-    if (store.filters.conditions.length > 0) showFilters.value = true
   } else store.filters.conditions = []
   reload()
 })

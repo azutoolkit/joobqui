@@ -21,6 +21,7 @@ describe "second factors and single sign-on, in the database" do
     ApiSpec.reset
     JoobQUI.migrate!
     clear.call
+    JOOBQ_DB.exec("DELETE FROM audit_events") # other examples' rows (a mfa.reset, say) must not be read as this one's
     tag = Random.rand(1_000_000)
   end
 

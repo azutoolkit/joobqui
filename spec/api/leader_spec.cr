@@ -21,8 +21,7 @@ describe "leaders in the API" do
 
   it "purges the audit log only while this instance leads" do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
-    ApiSpec.reset
-    AccessSpec.audit.events.clear
+    AccessSpec.reset # a fresh audit log: another example may have left the shared one failing
     old = (Time.utc - 400.days).to_unix_ms
     AccessSpec.audit.write(JoobQUI::Api::AuditEvent.new(0_i64, old, "a", "admin", "x", "old.thing", "", nil, "success", "r"))
 

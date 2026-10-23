@@ -301,7 +301,8 @@ test.describe('accessibility', () => {
     await settled(page)
     expect(await serious(page)).toEqual([])
     await load(page, '/workflows?eq=customer:acme')
-    await page.getByRole('button', { name: /Attributes/ }).click()
+    // A link with conditions opens the builder by itself; clicking the toggle would close it (and which came first was a race).
+    await expect(page.getByRole('button', { name: /Attributes/ })).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByTestId('attribute-filters')).toBeVisible()
     expect(await serious(page)).toEqual([])
   })
@@ -319,7 +320,8 @@ test.describe('accessibility', () => {
     expect(await serious(page)).toEqual([])
     await page.screenshot({ path: 'shots/light-workflow-detail.png', fullPage: true })
     await load(page, '/workflows?eq=customer:acme')
-    await page.getByRole('button', { name: /Attributes/ }).click()
+    // A link with conditions opens the builder by itself; clicking the toggle would close it (and which came first was a race).
+    await expect(page.getByRole('button', { name: /Attributes/ })).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByTestId('attribute-filters')).toBeVisible()
     expect(await serious(page)).toEqual([])
   })

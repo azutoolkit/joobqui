@@ -67,11 +67,11 @@ pids+=($!)
 pids+=($!)
 wait_for joobqui curl -sf "http://localhost:$E2E_PORT/api/v1/capabilities"
 
-log "Seeding the console account ($E2E_USER)"
+log "Seeding the console account ($E2E_USER, an admin: a new account is a viewer, who cannot start or change anything)"
 hash=$(PW="$E2E_PASSWORD" crystal eval 'require "crypto/bcrypt/password"; puts Crypto::Bcrypt::Password.create(ENV["PW"]).to_s')
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v email="$E2E_USER" -v hash="$hash" <<'SQL'
-insert into accounts (email, username, password_hash, active) values (:'email', 'e2e', :'hash', true)
-on conflict (email) do update set password_hash = excluded.password_hash, active = true;
+insert into accounts (email, username, password_hash, active, role) values (:'email', 'e2e', :'hash', true, 'admin')
+on conflict (email) do update set password_hash = excluded.password_hash, active = true, role = 'admin';
 SQL
 wait_for "the worker to register" bash -c "curl -sf -H 'Authorization: Bearer $E2E_TOKEN' http://localhost:$E2E_PORT/api/v1/workers | grep -q wf_activities"
 

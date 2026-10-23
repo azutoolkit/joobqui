@@ -29,7 +29,8 @@ Postgres is not started for you. One line with Docker:
 2. Builds `bin/joobqui` and `bin/joobqui-demo-worker`, and generates the console with
    `NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false` (live driver, served same-origin under `/ui/`).
 3. Starts both, waits for `/api/v1/capabilities`, then seeds one account (`E2E_USER` / `E2E_PASSWORD`) with a
-   bcrypt hash computed at run time.
+   bcrypt hash computed at run time, as an admin (a new account is a viewer, and a viewer cannot start, signal or
+   terminate a run, which most of the tests do).
 4. Waits until the worker has registered its `wf_activities` queue, then runs Playwright, one worker at a time
    (the tests share one Redis and one engine, so they run in order).
 5. Stops what it started and, on failure, prints the tail of each log.
