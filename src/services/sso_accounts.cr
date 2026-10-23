@@ -1,0 +1,55 @@
+module JoobQUI
+  # The accounts table as single sign-on reads and writes it (`accounts.oidc_issuer` and `oidc_subject`, unique together).
+  class SsoAccounts < Api::Sso::Accounts
+    COLUMNS = "id, email, username, role, active, oidc_subject, oidc_issuer"
+
+    def by_subject(issuer : String, subject : String) : Api::Sso::Person?
+      one("WHERE oidc_issuer = $1 AND oidc_subject = $2", issuer, subject)
+    end
+
+    def by_email(email : String) : Api::Sso::Person?
+      one("WHERE email = $1", email.strip.downcase)
+    end
+
+    # One conditional statement: the account is tied only if it has no subject, so a second sign-in racing this one, or an
+    # account that already belongs to someone, is not overwritten. A subject that another account has is refused by the
+    # unique index.
+    def link(id : Int64, issuer : String, subject : String) : Bool
+      JOOBQ_DB.exec_query { |db| db.exec("UPDATE accounts SET oidc_issuer = $2, oidc_subject = $3 WHERE id = $1 AND oidc_subject IS NULL", id, issuer, subject).rows_affected == 1 }
+    rescue ex
+      return false if AccountService.unique_violation?(ex)
+
+      raise ex
+    end
+
+    def create(email : String, username : String, role : Api::Role, issuer : String, subject : String) : Api::Sso::Person
+      # A password nobody knows (it is never shown or kept), strong enough for the rules; signing in is by the provider.
+      account = begin
+        AccountService.new.create(email, username, "Aa1!#{Random::Secure.hex(24)}", role)
+      rescue ex : AccountService::Error
+        raise Api::Sso::Accounts::EmailTaken.new if ex.message == "Email is already registered"
+
+        raise ex
+      end
+      id = account.id.not_nil!
+      raise Api::Sso::Accounts::EmailTaken.new unless link(id, issuer, subject)
+
+      Api::Sso::Person.new(id, account.email, account.username, account.access, account.active, subject, issuer)
+    end
+
+    # As an admin's change: the last-admin check, the tokens the account made, and its sessions (which end).
+    def change_role(id : Int64, role : Api::Role) : Nil
+      changed = AccountDirectory.new.change_role(id, role)
+      JoobQUI.log.warn { "The role of account #{id} changed through single sign-on, but its sessions could not be ended" } unless changed.sessions_ended
+    end
+
+    private def one(where : String, *args) : Api::Sso::Person?
+      JOOBQ_DB.exec_query do |db|
+        db.query_one?("SELECT #{COLUMNS} FROM accounts #{where}", *args) do |rs|
+          id, email, username, role, active, subject, issuer = rs.read(Int64), rs.read(String), rs.read(String), rs.read(String), rs.read(Bool), rs.read(String?), rs.read(String?)
+          Api::Sso::Person.new(id, email, username, Api::Role.from_wire?(role) || Api::Role::Viewer, active, subject, issuer)
+        end
+      end
+    end
+  end
+end

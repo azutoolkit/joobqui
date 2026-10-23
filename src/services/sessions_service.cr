@@ -3,10 +3,20 @@ module JoobQUI
     # Authenticate user and create session
     # Returns true on success, false on failure
     def create(email : String, password : String) : Bool
+      account = authenticate(email, password) || return false
+
+      # Success - create session and log
+      establish(account)
+      true
+    end
+
+    # The account these credentials belong to, or nil: the password is right and the account is active. Signs nobody in
+    # (`establish` does), so a sign-in that needs a second factor can stop here.
+    def authenticate(email : String, password : String) : AccountRecord?
       # Input validation - fail fast on empty inputs
       if email.blank? || password.blank?
         Log.warn &.emit("Login attempt with empty credentials", email_provided: !email.blank?)
-        return false
+        return
       end
 
       # Normalize email for consistent lookup
@@ -17,32 +27,33 @@ module JoobQUI
       # Log failed lookup (potential enumeration attack)
       unless account
         Log.warn &.emit("Login failed - account not found", email: Api.clean(normalized_email, 254))
-        return false
+        return
       end
 
       # Verify password
       unless account.authenticate(password)
         Log.warn &.emit("Login failed - invalid password", email: Api.clean(normalized_email, 254), account_id: account.id)
-        return false
+        return
       end
 
       # Check if account is active
       unless account.active
         Log.warn &.emit("Login failed - account inactive", email: Api.clean(normalized_email, 254), account_id: account.id)
-        return false
+        return
       end
 
-      # Success - create session and log
-      update_current_session(account)
-      Log.info &.emit("Login successful", email: Api.clean(normalized_email, 254), account_id: account.id)
-      true
+      account
     end
 
-    private def update_current_session(account : AccountRecord)
-      current_session.username = account.username
-      current_session.user_id = account.id
-      current_session.email = account.email
-      current_session.role = account.role
+    # Opens the session for an account that has proved who it is. `enrolling` limits it to setting up a second factor.
+    def establish(account : AccountRecord, enrolling : Bool = false) : Nil
+      current = current_session
+      current.username = account.username
+      current.user_id = account.id
+      current.email = account.email
+      current.role = account.role
+      current.mfa_enrolling = enrolling
+      Log.info &.emit("Login successful", email: Api.clean(account.email, 254), account_id: account.id)
     end
 
     private def find_account(email : String) : AccountRecord?

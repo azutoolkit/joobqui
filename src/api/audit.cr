@@ -57,6 +57,8 @@ module JoobQUI::Api
     property role : Role?
     # True once the actor has proved who they are (a sign-in that worked); until then it is only a claim.
     property? verified = false
+    # How it ended, for a request whose status does not say (a redirect that is a refusal). Otherwise the status decides.
+    property outcome : String?
 
     def initialize(@action : String, @target : String = "", @detail : String? = nil, @actor : String? = nil, @role : Role? = nil)
     end

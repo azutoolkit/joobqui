@@ -10,9 +10,12 @@ module JoobQUI::Api
 
     Log = ::Log.for("joobqui.api")
 
-    PREFIX      = "/api/v1"
-    SAFE        = %w[GET HEAD OPTIONS]
-    PUBLIC      = ["GET /capabilities", "POST /session", "POST /accounts", "POST /password/forgot", "POST /password/reset", "POST /email/verify", "POST /email/resend", "GET /openapi.json"]
+    PREFIX = "/api/v1"
+    SAFE   = %w[GET HEAD OPTIONS]
+    PUBLIC = ["GET /capabilities", "POST /session", "POST /accounts", "POST /password/forgot", "POST /password/reset", "POST /email/verify", "POST /email/resend", "GET /openapi.json", "POST /session/mfa", "GET /auth/oidc/start", "GET /auth/oidc/callback"]
+    # What a session may do while its account still has to set up a second factor (`JOOBQUI_MFA_REQUIRED_ROLES`): see who it
+    # is, sign out, and enrol. Everything else is refused until it has.
+    ENROLMENT   = ["GET /session", "DELETE /session", "GET /mfa", "POST /mfa/setup", "POST /mfa/enable"]
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 
@@ -64,6 +67,9 @@ module JoobQUI::Api
 
       action, params, needed, matched.pattern = @router.route(method, path)
       raise Forbidden.new("This needs the #{needed.wire} role.", "forbidden_role") if principal && !principal.role.at_least?(needed)
+      if principal.try(&.enrolling) && !ENROLMENT.includes?("#{method} #{matched.pattern}") && !public?(method, path)
+        raise Forbidden.new("Set up two-factor authentication first: this account must have it before it can do anything else.", "mfa_enrolment_required")
+      end
 
       guard_csrf(context, principal)
       request = Request.new(context, params)
@@ -91,14 +97,17 @@ module JoobQUI::Api
     # attempts are not recorded at all. Calls by signed-in callers are never throttled.
     private def audit(context : HTTP::Server::Context, path : String, request_id : String, matched : Matched) : Nil
       method = context.request.method
-      return if SAFE.includes?(method) || matched.stream?
+      return if matched.stream?
 
       note = matched.request.try(&.note)
+      # Reads are not recorded, unless the route named itself: the single sign-on callback is a GET that signs someone in.
+      return if SAFE.includes?(method) && note.nil?
+
       principal = matched.principal
       status = context.response.status_code
       return if (principal.nil? && note.nil?) || status == 429
 
-      outcome = status < 400 ? "success" : (status == 403 ? "denied" : "failure")
+      outcome = note.try(&.outcome) || (status < 400 ? "success" : (status == 403 ? "denied" : "failure"))
       if principal.nil? && outcome != "success"
         client = Request.new(context, {} of String => String).client
         case @audit_throttle.admit(client)
@@ -139,6 +148,7 @@ module JoobQUI::Api
     # The live feed: same authentication, then hand the connection to the WebSocket handler.
     private def stream(context : HTTP::Server::Context) : Nil
       principal = @authenticator.authenticate(context) || raise Unauthenticated.new
+      raise Forbidden.new("Set up two-factor authentication first.", "mfa_enrolment_required") if principal.enrolling
       guard_origin(context) if principal.cookie
 
       upgrader = @stream || raise NotFound.new("The live stream is not enabled")

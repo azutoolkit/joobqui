@@ -6,7 +6,13 @@ module JoobQUI::Handlers
 
     SAFE = %w[GET HEAD OPTIONS]
 
+    HEALTH = "/joobq/health/"
+
     def call(context : HTTP::Server::Context) : Nil
+      # A session that still has to set up its second factor may not read or change anything of JoobQ's either.
+      if context.request.path.starts_with?("/joobq/") && !context.request.path.starts_with?(HEALTH) && JoobQUI.session.current_session.mfa_enrolling
+        return refuse(context, "mfa_enrolment_required", "Set up two-factor authentication first.")
+      end
       return call_next(context) unless guarded?(context.request)
 
       role = Api::Role.from_wire?(JoobQUI.session.current_session.role)

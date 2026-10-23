@@ -6,7 +6,9 @@ module JoobQUI::Api
   # Who is calling, and how they proved it. Cookie sessions need the CSRF header; bearer tokens do not.
   # `alive` lets a long-lived connection ask later whether the proof still holds (session expired or signed out).
   # `role` is what the caller may do; it defaults to the least. `account_id` is the account behind it (a session's, or the root of a stored token's chain); `env` marks a token from `JOOBQUI_API_TOKENS`, which belongs to no account.
-  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil, role : Role = Role::Viewer, account_id : Int64? = nil, env : Bool = false do
+  # `enrolling` marks a session whose account must still set up a second factor (see `Mfa`): it may call only the routes in
+  # `Handler::ENROLMENT`.
+  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil, role : Role = Role::Viewer, account_id : Int64? = nil, env : Bool = false, enrolling : Bool = false do
     def alive? : Bool
       alive.try(&.call) != false
     end
@@ -78,14 +80,44 @@ module JoobQUI::Api
     end
   end
 
-  # Who signed in: the name the account signs in as (what `GET /session` reports) and what it may do.
-  record SignedIn, name : String, role : Role
+  # Who signed in: the name the account signs in as (what `GET /session` reports) and what it may do. `enrolling` says the
+  # session may only set up its second factor for now (see `Principal`).
+  record SignedIn, name : String, role : Role, enrolling : Bool = false
+
+  # A right password for an account that has a second factor: no session yet. The caller asks for the code and then
+  # `Credentials#finish_mfa_sign_in`.
+  record MfaNeeded, account_id : Int64, name : String
 
   # Signing in and out with a user name and password (the app's account system).
   abstract class Credentials
     # Who the account is, or nil when refused.
     abstract def sign_in(user : String, password : String) : SignedIn?
     abstract def sign_out(context : HTTP::Server::Context) : Nil
+
+    # The first step of a password sign-in. A right password for an account with a second factor is `MfaNeeded`: nothing is
+    # signed in until `finish_mfa_sign_in`. The default is a plain `sign_in`.
+    def begin_sign_in(user : String, password : String) : SignedIn | MfaNeeded | Nil
+      sign_in(user, password)
+    end
+
+    # The second step: signs the account in (an account that went inactive meanwhile is refused with nil).
+    def finish_mfa_sign_in(account_id : Int64) : SignedIn?
+      nil
+    end
+
+    # Signs a person in whom the single sign-on provider vouched for (`Sso::Person`), without a password or a second factor.
+    def sign_in_sso(person : Sso::Person) : SignedIn
+      raise Forbidden.new("Single sign-on is not available here.", "sso_disabled")
+    end
+
+    # Whether this is the password of the account (for the routes that ask for it again before a change).
+    def password_matches?(account_id : Int64, password : String) : Bool
+      false
+    end
+
+    # The session of the request has set up its second factor: it is no longer limited to enrolment.
+    def mfa_enrolled(context : HTTP::Server::Context) : Nil
+    end
 
     # Creates an account with the given role that can then sign in. Only the app's own account system offers it.
     def sign_up(email : String, username : String, password : String, role : Role = Role::Viewer) : Nil

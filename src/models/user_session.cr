@@ -9,6 +9,9 @@ module JoobQUI
     property email : String = ""
     # What the account may do (`viewer`, `operator` or `admin`), as of sign-in; a role change ends the session.
     property role : String = "viewer"
+    # Set when the account must have a second factor (`JOOBQUI_MFA_REQUIRED_ROLES`) and has none yet: the session may only
+    # set one up (`Api::Handler::ENROLMENT`).
+    property mfa_enrolling : Bool = false
 
     def user_id=(id : Int64?) : Int64?
       @signed_in_at = id ? Time.utc.to_unix_ms : 0_i64

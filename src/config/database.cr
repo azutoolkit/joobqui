@@ -14,6 +14,13 @@ JOOBQ_DB = CQL::Schema.define(
     boolean :active, default: false
     boolean :email_verified, default: true
     varchar :role, size: 20, default: "viewer"
+    # Who the single sign-on provider says this is (issuer and subject, unique together: see the migration).
+    varchar :oidc_issuer, size: 500, null: true
+    varchar :oidc_subject, size: 255, null: true
+    # The second factor: the TOTP secret (sealed), whether it is on, the newest step accepted. Recovery codes are below.
+    text :mfa_secret, null: true
+    boolean :mfa_enabled, default: false
+    bigint :mfa_last_step, null: true
     timestamps
   end
 
@@ -55,5 +62,14 @@ JOOBQ_DB = CQL::Schema.define(
     timestamp :expires_at, null: true
     timestamp :last_used_at, null: true
     timestamp :revoked_at, null: true
+  end
+
+  # One row per recovery code: only its hash is kept, and `used_at` marks it spent.
+  table :mfa_recovery_codes do
+    primary :id, Int64
+    bigint :account_id, index: true
+    varchar :code_hash, size: 64
+    timestamp :used_at, null: true
+    timestamp :created_at
   end
 end

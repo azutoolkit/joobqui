@@ -234,7 +234,7 @@ module JoobQUI::Api::Metrics
 
       principal = @authenticator.authenticate(context)
       return refuse(context, 401) unless principal
-      return refuse(context, 403) unless principal.role.at_least?(Role::Viewer)
+      return refuse(context, 403) unless principal.role.at_least?(Role::Viewer) && !principal.enrolling
       return refuse(context, 405) unless {"GET", "HEAD"}.includes?(context.request.method)
 
       context.response.headers["Cache-Control"] = "no-store"

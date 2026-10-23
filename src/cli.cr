@@ -11,6 +11,8 @@ module JoobQUI
                                                        or asked for. ROLE is viewer, operator or admin: the default is admin
                                                        for the first account and operator after that
         accounts:role EMAIL ROLE                       change an account's role (its sessions end)
+        accounts:mfa:reset EMAIL                       remove an account's two-factor authentication (lost phone) and end its sessions;
+                                                       a role that must have it enrols again at the next sign-in
         invites:create [DAYS] [--role ROLE]            print a one-use sign-up invite code, valid for DAYS (1 to 365, default 7);
                                                        the account made with it gets ROLE (default viewer)
       TEXT
@@ -30,9 +32,10 @@ module JoobQUI
       end
 
       case args.first?
-      when "accounts:create" then create_account(args, role, stdout, stderr)
-      when "accounts:role"   then change_role(args, stdout, stderr)
-      when "invites:create"  then create_invite(args, role, stdout, stderr)
+      when "accounts:create"    then create_account(args, role, stdout, stderr)
+      when "accounts:role"      then change_role(args, stdout, stderr)
+      when "accounts:mfa:reset" then reset_mfa(args, stdout, stderr)
+      when "invites:create"     then create_invite(args, role, stdout, stderr)
       else
         stderr.puts "Unknown task #{args.first?.inspect}.\n#{USAGE}"
         1
@@ -113,6 +116,42 @@ module JoobQUI
       # Anything else (the database, Redis): the intent row is already there, so say how it ended.
       audit("account.role", email.to_s.strip.downcase, "error: #{ex.class}: #{ex.message}", outcome: "failure")
       stderr.puts "Not changed, or not completely: #{ex.message}. Check the account's role before running it again."
+      1
+    end
+
+    private def self.reset_mfa(args : Array(String), stdout : IO, stderr : IO) : Int32
+      email = args[1]?.try(&.strip.downcase)
+      unless email && !email.empty?
+        stderr.puts "accounts:mfa:reset needs an email.\n#{USAGE}"
+        return 1
+      end
+
+      account = AccountRecord.find_by(email: email)
+      unless account
+        stderr.puts "No account for #{email}."
+        return 1
+      end
+
+      # The intent is recorded first, and the reset does not happen if it cannot be.
+      unless audit("mfa.reset", account.email, "from the command line", outcome: "pending")
+        stderr.puts "Not reset: the audit log could not be written."
+        return 1
+      end
+
+      id = account.id.not_nil!
+      PgMfaStore.new.disable(id)
+      if JoobQUI.end_sessions(id)
+        audit("mfa.reset", account.email, "factor removed, sessions ended")
+        stdout.puts "Two-factor authentication is off for #{account.email}; its sessions have ended."
+        0
+      else
+        audit("mfa.reset", account.email, "factor removed, sessions NOT ended", outcome: "failure")
+        stderr.puts "Two-factor authentication was removed, but Redis could not end the account's sessions; run the same command again once Redis is back."
+        1
+      end
+    rescue ex
+      audit("mfa.reset", email.to_s, "error: #{ex.class}", outcome: "failure")
+      stderr.puts "Not reset, or not completely: #{ex.message}. Run the command again."
       1
     end
 

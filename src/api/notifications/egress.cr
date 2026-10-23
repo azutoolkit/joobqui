@@ -242,5 +242,77 @@ module JoobQUI::Api::Notifications
         (a[0] == 192 && a[1] == 0 && a[2] == 0) ||             # 192.0.0/24 protocol assignments
         (a[0] == 198 && (a[1] & 0xfe) == 18)                   # benchmarking 198.18/15
     end
+
+    # What a call that reads the answer returns: the status (any, 4xx and 5xx included: the caller decides) and the body.
+    record Reply, status : Int32, body : String
+
+    MAX_REPLY = 1_048_576
+
+    # GET, for the single sign-on provider's discovery document and keys. Same rules as `post`: the address is checked and
+    # pinned, nothing is followed, the whole call has a deadline. The body is read up to `max` bytes; a longer one fails.
+    def get(url : String, headers : HTTP::Headers = HTTP::Headers.new, max : Int32 = MAX_REPLY) : Reply
+      fetch("GET", url, nil, headers, max)
+    end
+
+    # POST of a form (`application/x-www-form-urlencoded`), for the single sign-on token endpoint.
+    def post_form(url : String, form : String, headers : HTTP::Headers = HTTP::Headers.new, max : Int32 = MAX_REPLY) : Reply
+      headers = headers.dup
+      headers["Content-Type"] = "application/x-www-form-urlencoded"
+      fetch("POST", url, form, headers, max)
+    end
+
+    private def fetch(method : String, url : String, body : String?, headers : HTTP::Headers, max : Int32) : Reply
+      uri, addresses = check(url)
+      outcome = ::Channel(Reply | Exception).new(1)
+      call = Call.new
+      spawn do
+        outcome.send(exchange_reply(method, uri, addresses, body, headers, max, call))
+      rescue ex
+        outcome.send(ex)
+      end
+      select
+      when result = outcome.receive
+        raise result if result.is_a?(Exception)
+        result
+      when timeout(@deadline)
+        call.cancel
+        raise DeliveryFailed.new(TOO_LATE, retry: true)
+      end
+    end
+
+    private def exchange_reply(method : String, uri : URI, addresses : Array(Socket::IPAddress), body : String?, headers : HTTP::Headers, max : Int32, call : Call) : Reply
+      tls = uri.scheme.try(&.downcase) == "https"
+      port = uri.port || (tls ? 443 : 80)
+      socket = connect(addresses, port, call)
+      socket.read_timeout = IO_TIMEOUT
+      socket.write_timeout = IO_TIMEOUT
+      io : IO = socket
+      begin
+        io = handshake(socket, uri) if tls
+        raise DeliveryFailed.new(TOO_LATE, retry: true) if call.cancelled?
+      rescue ex
+        socket.close rescue nil
+        raise ex
+      end
+
+      client = HTTP::Client.new(io, uri.hostname.to_s, port)
+      begin
+        reply = nil
+        client.exec(method, uri.request_target, headers, body) do |response|
+          text = String.build { |s| IO.copy(IO::Sized.new(response.body_io, max + 1), s) }
+          raise DeliveryFailed.new("The answer is larger than #{max} bytes", retry: false) if text.bytesize > max
+
+          reply = Reply.new(response.status_code, text)
+        end
+        reply || raise DeliveryFailed.new("The destination gave no answer", retry: true)
+      ensure
+        io.close rescue nil
+        socket.close rescue nil
+      end
+    rescue ex : DeliveryFailed | Refused
+      raise ex
+    rescue ex : IO::Error | OpenSSL::SSL::Error | Socket::Error
+      raise DeliveryFailed.new("#{ex.class.name.split("::").last}: the destination could not be reached", retry: true)
+    end
   end
 end

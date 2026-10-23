@@ -32,7 +32,7 @@ module JoobQUI::Api::Views
   end
 
   @[JSON::Serializable::Options(emit_nulls: true)]
-  record Session, user : String, expires_at : Int64?, role : String do
+  record Session, user : String, expires_at : Int64?, role : String, mfa_enrolling : Bool = false do
     include JSON::Serializable
   end
 
