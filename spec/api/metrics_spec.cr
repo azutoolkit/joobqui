@@ -81,7 +81,9 @@ module PromText
               else                raise "bad escape \\#{c} in #{line}"
               end
             else
-              reader.current_char.should_not eq('\n')
+              # A plain check, not an expectation: this runs once per character of every label value, and an expectation
+              # allocates several objects each time (the 200 queue example below parses thousands of lines).
+              raise "raw newline in a label value of #{line}" if reader.current_char == '\n'
               s << reader.current_char
             end
             reader.next_char

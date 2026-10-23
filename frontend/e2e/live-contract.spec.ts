@@ -20,6 +20,9 @@ const detail = { ...wf, input: {}, output: null, failure: null, cancel_requested
 const history = [{ seq: 1, ts: NOW, type: 'workflow_started', step_id: null, attempt: null, data: {} }, { seq: 2, ts: NOW, type: 'step_scheduled', step_id: 'charge', attempt: 1, data: {} }, { seq: 3, ts: NOW, type: 'step_failed', step_id: 'charge', attempt: 1, data: {} }]
 const caps = { api_version: 1, versions: { joobqui: 'stub' }, features: { workflows: true, signals: true, queries: true, time_travel: true, queue_pause: true, queue_concurrency: true, dlq_bulk: true, worker_registry: true, latency_percentiles: true, latency_by_queue: true, realtime_stream: true }, limits: { max_page: 200, max_payload_bytes: 262144 } }
 
+/** The stub's caller is an admin: the console disables state-changing controls until the session says the role allows them. */
+const session = { user: 'stub@example.com', expires_at: null, role: 'admin' }
+
 interface Seen { method: string; path: string; search: string; headers: Record<string, string>; body: unknown }
 interface Stub { seen: Seen[]; fail: Set<string>; delayMs: number; unauthenticated: boolean; sockets: WebSocketRoute[]; socketUrls: string[] }
 
@@ -43,6 +46,7 @@ async function install(page: Page): Promise<Stub> {
     if (stub.fail.has(key)) return json(route, { error: { code: 'unavailable', message: 'redis down' } }, 503)
 
     if (path === '/capabilities') return json(route, caps)
+    if (path === '/session' && req.method() === 'GET') return json(route, session)
     if (path === '/queues' && req.method() === 'GET') return json(route, { items: [queue('default'), queue('mailers', { paused: true })] })
     if (path.startsWith('/queues/')) return route.fulfill({ status: 204 })
     if (path === '/workers') return json(route, { items: [{ id: 'w1', host: 'node-a', pid: 11, version: '0.4.2', started_at: NOW - 3_600_000, status: 'running', queues: ['default'], concurrency: 8, fibers_active: 5, rss_kb: 220_000, cpu_pct: 41, last_heartbeat: Date.now() }] })

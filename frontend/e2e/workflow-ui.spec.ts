@@ -38,7 +38,7 @@ test('detail: header shows ids and duration; four tabs switch and persist in the
 })
 
 test('timeline: bars per attempt, overlap visible, click opens the step drawer, zoom works', async ({ page }) => {
-  await openFirst(page)
+  await openFirst(page, 'completed') // the first row of the unfiltered list is a different run each time, and a run that has just started has fewer than three bars
   await page.getByRole('tab', { name: 'Timeline' }).click()
   const bars = page.locator('[data-testid^="bar-"]')
   await expect(bars.first()).toBeVisible()

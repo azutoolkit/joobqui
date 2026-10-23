@@ -22,15 +22,29 @@ const headers = { Authorization: `Bearer ${TOKEN}`, 'X-Requested-With': 'joobqui
 const api = async <T = any>(request: APIRequestContext, path: string): Promise<T> => (await request.get(`${BASE}/api/v1${path}`, { headers })).json()
 const redis = (...args: string[]) => execFileSync('redis-cli', ['-p', REDIS_PORT, ...args]).toString()
 
+/**
+ * Signs in and returns once the server has answered and, if it accepted the password, the console has left the sign-in page.
+ * A test that navigates right after the click would cancel the request in flight; the console files are served to anyone,
+ * so the next page then loads signed out, its session read answers 401, and it bounces to /login with its role-gated
+ * buttons disabled (slow runners only; a fast machine finished the sign-in first).
+ */
 async function signIn(page: Page, user = USER, password = PASSWORD) {
   await page.goto(ui('/login'))
   await page.getByLabel('Username').fill(user)
   await page.getByLabel('Password').fill(password)
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/session')
   await page.getByRole('button', { name: 'Sign in' }).click()
+  if ((await answered).ok()) await page.waitForURL((url) => !url.pathname.endsWith('/login'))
+}
+
+/** Opens a console page and waits until the session has been read: role-gated controls are final from then on. */
+async function open(page: Page, path: string) {
+  await page.goto(ui(path))
+  await expect(page.getByTestId('role-badge')).toBeVisible()
 }
 
 async function startFromConsole(page: Page, name: string, input: unknown): Promise<string> {
-  await page.goto(ui('/workflows'))
+  await open(page, '/workflows')
   await page.getByRole('button', { name: 'Start workflow' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Name').fill(name)
@@ -69,7 +83,7 @@ test.describe('real stack', () => {
     const workers = (await api(request, '/workers')).items
     expect(workers.length).toBeGreaterThan(0)
 
-    await page.goto(ui('/workers'))
+    await open(page, '/workers')
     await expect(page.getByText(workers[0].host)).toBeVisible()
   })
 
@@ -256,7 +270,7 @@ test.describe('real stack', () => {
 
   test('queues: pausing from the console is stored for the workers, and resuming clears it', async ({ page, request }) => {
     await signIn(page)
-    await page.goto(ui('/queues'))
+    await open(page, '/queues')
     const card = page.getByTestId('queue-wf_activities')
     await expect(card).toBeVisible()
 
@@ -274,7 +288,7 @@ test.describe('real stack', () => {
       redis('ZADD', 'joobq:dead_letter', String(Date.now()), JSON.stringify({ jid, queue: 'wf_activities_dead', error: { message: 'boom' }, max_retries: 3, status: 'dead', retries: 0 }))
     }
     await signIn(page)
-    await page.goto(ui('/dlq'))
+    await open(page, '/dlq')
     for (const jid of jids) await page.getByRole('checkbox', { name: `Select ${jid}` }).click()
     await page.getByRole('button', { name: 'Re-drive' }).click()
     await expect(page.getByText(/3 re-driven/)).toBeVisible()
