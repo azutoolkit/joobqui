@@ -7,9 +7,14 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/dlq") { |req| list(req) }
-      router.post("/dlq/redrive") { |req| Response.ok(@dead.redrive(jids(req))) }
-      router.post("/dlq/purge") { |req| purge(req) }
+      router.get("/dlq", summary: "Page through the dead letters, newest first", returns: OpenApi.of(Views::Page(Views::DeadLetter)),
+        query: {"queue" => "Only this queue's dead letters", "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
+      router.post("/dlq/redrive", summary: "Re-drive dead letters back onto their queues", returns: OpenApi.of(JoobQ::DeadLetterQueue::Outcome),
+        body: OpenApi.object({"jids" => {type: "array", items: {type: "string"}, minItems: 1, maxItems: MAX_BULK}}, required: ["jids"])) { |req| Response.ok(@dead.redrive(jids(req))) }
+      router.post("/dlq/purge", summary: "Delete dead letters by jid, or all of them (optionally one queue's)", returns: OpenApi.of(JoobQ::DeadLetterQueue::Outcome),
+        body: OpenApi.object({"jids"  => {type: "array", items: {type: "string"}, maxItems: MAX_BULK},
+                              "all"   => {type: "boolean", description: "Purge everything matching instead of listed jids"},
+                              "queue" => {type: ["string", "null"]}})) { |req| purge(req) }
     end
 
     private def list(req : Request) : Response

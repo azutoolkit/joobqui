@@ -14,8 +14,9 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/export/queues") { |req| queues(req) }
-      router.get("/export/dlq") { |req| dead_letters(req) }
+      router.get("/export/queues", summary: "Download the queue list as CSV or JSON", description: "Answers a file (text/csv by default).", query: {"format" => "csv or json"}) { |req| queues(req) }
+      router.get("/export/dlq", summary: "Download the dead letters as CSV or JSON", description: "Answers a file (text/csv by default); X-Export-Truncated: true says there were more than the cap.",
+        query: {"format" => "csv or json", "queue" => "Only this queue"}) { |req| dead_letters(req) }
     end
 
     private def queues(req : Request) : Response

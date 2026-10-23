@@ -10,7 +10,9 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.post("/accounts", role: Role::Viewer) { |req| create(req) }
+      router.post("/accounts", role: Role::Viewer, summary: "Sign up for an account, where sign-up is open or by invite", returns: OpenApi.of(Views::Account), status: 201,
+        body: OpenApi.object({"email" => {type: "string"}, "username" => {type: "string"}, "password" => {type: "string"},
+                              "invite" => {type: "string", description: "Required when sign-up is by invite"}}, required: ["email", "username", "password"]), errors: [429]) { |req| create(req) }
     end
 
     private def create(req : Request) : Response

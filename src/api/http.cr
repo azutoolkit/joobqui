@@ -146,7 +146,10 @@ module JoobQUI::Api
   # Maps `METHOD /path/:param` to actions. Segments are matched before decoding,
   # so an id containing an encoded slash (`wf%2F1`) stays one segment.
   class Router
-    private record Route, method : String, segments : Array(String), action : Action, role : Role
+    private record Route, method : String, segments : Array(String), action : Action, role : Role, doc : OpenApi::Doc
+
+    # A route as the API description lists it: the pattern is `/queues/:name/pause`.
+    record Entry, method : String, pattern : String, role : Role, doc : OpenApi::Doc
 
     def initialize
       @routes = [] of Route
@@ -154,11 +157,20 @@ module JoobQUI::Api
 
     # `role` is the least a caller needs: reading is for viewers, and anything that changes state needs an operator
     # unless the route says otherwise.
+    # `summary` (and the rest of `OpenApi::Doc`) is what the API description says about the route; every route needs a summary.
     {% for verb in %w[get post put delete] %}
-      def {{ verb.id }}(path : String, role : Role? = nil, &action : Action) : Nil
-        @routes << Route.new({{ verb.upcase }}, path.split('/', remove_empty: true), action, role || ({{ verb == "get" }} ? Role::Viewer : Role::Operator))
+      def {{ verb.id }}(path : String, role : Role? = nil, summary : String? = nil, tag : String? = nil, description : String? = nil,
+                        body : OpenApi::Schema? = nil, returns : OpenApi::Schema? = nil, status : Int32? = nil,
+                        query : Hash(String, String)? = nil, errors : Array(Int32) = [] of Int32, &action : Action) : Nil
+        doc = OpenApi::Doc.new(summary, tag, description, body, returns, status, query, errors)
+        @routes << Route.new({{ verb.upcase }}, path.split('/', remove_empty: true), action, role || ({{ verb == "get" }} ? Role::Viewer : Role::Operator), doc)
       end
     {% end %}
+
+    # Every route in the order it was registered, for the API description.
+    def entries : Array(Entry)
+      @routes.map { |route| Entry.new(route.method, "/#{route.segments.join('/')}", route.role, route.doc) }
+    end
 
     # The action for a call, its path parameters, the least role that may make it, and the route's pattern
     # (`/queues/:name/pause`), which metrics label by because it does not grow with the ids in the path.
