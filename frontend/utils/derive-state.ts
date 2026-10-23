@@ -37,6 +37,7 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
     output: null,
     failure: null,
     cancel_requested: false,
+    cancel_trigger: 'cancel',
     compensating: false,
     compensation_incomplete: false,
   }
@@ -126,6 +127,7 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
         break
       }
       case 'workflow_cancel_requested':
+        if (!state.cancel_requested && data?.trigger === 'timeout') state.cancel_trigger = 'timeout' // the first request decides
         state.cancel_requested = true
         break
       case 'compensation_started':

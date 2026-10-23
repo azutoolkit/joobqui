@@ -60,6 +60,8 @@ export interface WorkflowDetail extends WorkflowSummary {
   output: unknown
   failure: StepError | null
   cancel_requested: boolean
+  /** What asked the workflow to stop: an operator, or its own timeout. Absent on older servers. */
+  cancel_trigger?: 'cancel' | 'timeout'
   compensating: boolean
   compensation_incomplete: boolean
   steps: StepView[]

@@ -74,7 +74,7 @@ module JoobQUI::Api::Views
   @[JSON::Serializable::Options(emit_nulls: true)]
   record WorkflowDetail, id : String, name : String, status : String, started_at : Int64, closed_at : Int64?,
     def_hash : String, seq : Int64, parent_id : String?, steps_total : Int32, steps_done : Int32,
-    input : JSON::Any, output : JSON::Any, failure : StepError?, cancel_requested : Bool, compensating : Bool,
+    input : JSON::Any, output : JSON::Any, failure : StepError?, cancel_requested : Bool, cancel_trigger : String, compensating : Bool,
     compensation_incomplete : Bool, steps : Array(Step), compensations : Array(Step), queries : Array(String) do
     include JSON::Serializable
   end

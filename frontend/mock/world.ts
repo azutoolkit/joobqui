@@ -299,7 +299,7 @@ export class MockWorld {
   }
 
   private summary(sim: SimWorkflow): WorkflowSummary {
-    const { steps, compensations: _c, input: _i, output: _o, failure: _f, cancel_requested: _x, compensating: _y, compensation_incomplete: _z, queries: _q, ...summary } = this.engine.state(sim)
+    const { steps, compensations: _c, input: _i, output: _o, failure: _f, cancel_requested: _x, cancel_trigger: _t, compensating: _y, compensation_incomplete: _z, queries: _q, ...summary } = this.engine.state(sim)
     return { ...summary, steps_total: steps.length }
   }
 

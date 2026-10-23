@@ -92,7 +92,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   <template v-else>
     <PageHeader :title="view.name">
       <StatusBadge :status="view.status" />
-      <Badge v-if="view.cancel_requested && stepIsOpen" variant="warning">cancelling</Badge>
+      <Badge v-if="view.cancel_requested && stepIsOpen" variant="warning">{{ view.cancel_trigger === 'timeout' ? 'timing out' : 'cancelling' }}</Badge>
       <Badge v-if="view.compensating" variant="compensated">compensating</Badge>
       <Badge v-if="stepIsOpen" :variant="stream.following.value ? 'success' : 'muted'" :title="stream.following.value ? 'Receiving live updates' : 'Not following live updates'"><Radio />{{ stream.following.value ? 'Following' : 'Paused' }}</Badge>
     </PageHeader>

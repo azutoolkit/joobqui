@@ -89,7 +89,7 @@ const step = (id: string, depends_on: string[] = []): StepView => ({
 
 const base = (): WorkflowDetail => ({
   id: 'wf-1', name: 'order', status: 'running', started_at: 0, closed_at: null, def_hash: 'h', seq: 0, parent_id: null,
-  steps_total: 3, steps_done: 0, input: null, output: null, failure: null, cancel_requested: false, compensating: false,
+  steps_total: 3, steps_done: 0, input: null, output: null, failure: null, cancel_requested: false, cancel_trigger: 'cancel', compensating: false,
   compensation_incomplete: false, steps: [step('a'), step('b', ['a']), step('c', ['b'])], compensations: [], queries: [],
 })
 
@@ -140,6 +140,16 @@ describe('deriveStateAt', () => {
     expect(end.steps.find((x) => x.id === 'a')?.compensated).toBe(true)
     expect(end.failure?.type).toBe('Boom')
     expect(end.compensations.map((x) => x.id)).toEqual(['compensate:a'])
+  })
+
+  it('tells an operator cancel from a workflow timeout; the first request decides', () => {
+    const run = (...requests: Record<string, unknown>[]) =>
+      deriveStateAt(base(), requests.map((d) => ev('workflow_cancel_requested', null, d)), 999)
+    expect(run({ reason: 'stop' }).cancel_trigger).toBe('cancel')
+    expect(run({ trigger: 'timeout' }).cancel_trigger).toBe('timeout')
+    expect(run({ trigger: 'timeout' }, { reason: 'stop' }).cancel_trigger).toBe('timeout')
+    expect(run({ reason: 'stop' }, { trigger: 'timeout' }).cancel_trigger).toBe('cancel')
+    expect(run({ trigger: 'timeout' }).cancel_requested).toBe(true)
   })
 
   it('does not mutate the base workflow', () => {
