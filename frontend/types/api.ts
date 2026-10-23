@@ -24,10 +24,14 @@ export interface Page<T> {
   next_cursor: string | null
 }
 
+/** Who may create an account: anyone, anyone with an invite code, or nobody (an administrator makes them). */
+export type SignUpPolicy = 'open' | 'invite' | 'closed'
+
 /** What the server supports; the UI shows an explanation instead of a broken page for `false`. */
 export interface Capabilities {
   api_version: number
   versions: Record<string, string>
+  sign_up?: SignUpPolicy
   features: {
     workflows: boolean
     signals: boolean

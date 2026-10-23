@@ -20,7 +20,8 @@ module JoobQUI::Api
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
                    workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil,
-                   ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS)
+                   ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
+                   sign_up : SignUp = SignUp.from_env)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -35,8 +36,9 @@ module JoobQUI::Api
       @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
 
       router = Router.new
-      Resources::Capabilities.new(FEATURES, versions).routes(router)
+      Resources::Capabilities.new(FEATURES, versions, sign_up).routes(router)
       Resources::Session.new(credentials).routes(router)
+      Resources::Accounts.new(credentials, sign_up, Invites.new(redis)).routes(router)
       Resources::Queues.new(@store, catalog, dead, workers, @sampler).routes(router)
       Resources::DeadLetters.new(dead, catalog).routes(router)
       Resources::Workers.new(workers).routes(router)

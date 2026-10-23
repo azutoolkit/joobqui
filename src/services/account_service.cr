@@ -4,18 +4,31 @@ module JoobQUI
   class AccountService
     class Error < Exception; end
 
-    def create(account_create : Account::CreateRequest) : AccountRecord
+    # Emails are stored as people sign in with them: trimmed and lower-cased (`SessionsService` looks them up that way).
+    def create(email : String, username : String, password : String) : AccountRecord
       # Validate password strength before creating account
-      password_errors = AccountRecord.validate_password(account_create.password)
+      password_errors = AccountRecord.validate_password(password)
       raise Error.new(password_errors.join(", ")) unless password_errors.empty?
 
-      account = AccountRecord.new(
-        email: account_create.email,
-        username: account_create.username,
-        password: account_create.password
-      )
+      email = email.strip.downcase
+      raise Error.new("Email is already registered") if AccountRecord.find_by(email: email)
 
-      validate_and_save(account)
+      account = AccountRecord.new(email: email, username: username.strip, password: password)
+      errors = account.validate
+      raise Error.new(errors.join(", ")) unless errors.empty?
+
+      account.save || raise Error.new("The account could not be saved")
+      AccountRecord.find_by!(email: email) # saving does not hand back the id, so there is nothing to reload
+    rescue ex
+      # Two sign-ups for one email can both pass the check above; the loser meets the unique index.
+      raise Error.new("Email is already registered") if self.class.unique_violation?(ex)
+
+      raise ex
+    end
+
+    def self.unique_violation?(error : Exception) : Bool
+      text = error.message.to_s.downcase
+      text.includes?("duplicate key") || text.includes?("unique constraint")
     end
 
     def update(id : Int64, params : Hash(Symbol, String)) : AccountRecord

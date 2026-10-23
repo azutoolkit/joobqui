@@ -3,7 +3,7 @@ module JoobQUI::Api::Resources
   class Capabilities
     VERSION = 1
 
-    def initialize(@features : Hash(String, Bool), @versions : Hash(String, String))
+    def initialize(@features : Hash(String, Bool), @versions : Hash(String, String), @sign_up : SignUp)
     end
 
     def routes(router : Router) : Nil
@@ -15,6 +15,7 @@ module JoobQUI::Api::Resources
         api_version: VERSION,
         versions:    @versions,
         features:    @features,
+        sign_up:     @sign_up.wire, # "open", "invite" or "closed": the sign-in page shows or hides its link
         limits:      {max_page: MAX_PAGE, max_payload_bytes: MAX_BODY_BYTES},
       }
     end

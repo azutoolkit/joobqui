@@ -1,0 +1,53 @@
+module JoobQUI::Api::Resources
+  # Creating an account, for the console's sign-up page, as far as `JOOBQUI_SIGNUP` allows: not at all (`closed`), with
+  # a one-use invite code (`invite`), or by anyone (`open`). Where anyone may ask, each client is slowed down: every
+  # attempt counts (a refusal tells whether an email is taken), and ten in ten minutes is all one client gets. Behind a
+  # proxy, set `JOOBQUI_CLIENT_IP_HEADER` or every visitor shares one client.
+  class Accounts
+    def initialize(@credentials : Credentials, @policy : SignUp, @invites : Invites? = nil,
+                   @throttle : LoginThrottle = LoginThrottle.new(limit: 10, window: 10.minutes))
+    end
+
+    def routes(router : Router) : Nil
+      router.post("/accounts") { |req| create(req) }
+    end
+
+    private def create(req : Request) : Response
+      raise Forbidden.new("Sign-up is closed. Ask an administrator for an account.", "sign_up_closed") if @policy.closed?
+
+      @throttle.attempt(req.client).try { |seconds| raise TooManyRequests.new(seconds) }
+
+      email = req.string("email")
+      username = req.string("username")
+      password = req.string("password")
+      invite = claim_invite(req)
+      begin
+        @credentials.sign_up(email, username, password)
+      rescue ex : Invalid
+        give_back(invite) # refused, so the invite is still good
+        raise ex
+      end
+      Response.created(Views::Account.new(email.strip.downcase))
+    end
+
+    # The invite code this sign-up used up, with the time it had left; nil where none is needed.
+    private def claim_invite(req : Request) : {String, Time::Span}?
+      return unless @policy.invite?
+
+      invites = @invites || raise Unavailable.new("Invites are not configured.")
+      code = req.optional_string("invite") || raise Forbidden.new("An invite code is required to sign up.", "invite_required")
+      left = invites.claim(code) || raise Forbidden.new("That invite code is not valid, or has been used.", "invite_required")
+
+      {code, left}
+    end
+
+    private def give_back(invite : {String, Time::Span}?) : Nil
+      return unless invite
+
+      code, left = invite
+      @invites.try(&.restore(code, left))
+    rescue ex
+      ::Log.for("joobqui.api").error(exception: ex) { "Could not give an invite code back" }
+    end
+  end
+end

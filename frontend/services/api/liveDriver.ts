@@ -21,6 +21,9 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       login: (user, password) => post<SessionInfo>('/session', { user, password }),
       logout: () => http<void>('DELETE', v1('/session')),
     },
+    accounts: {
+      create: (email, username, password, invite) => post('/accounts', { email, username, password, ...(invite ? { invite } : {}) }),
+    },
     workflows: {
       list: (q = {}) => http<Page<WorkflowSummary>>('GET', v1('/workflows'), { query: { ...q } }),
       get: (id) => http<WorkflowDetail>('GET', v1(`/workflows/${enc(id)}`)),

@@ -11,6 +11,12 @@ module JoobQUI
       current.email.presence || current.username.presence
     end
 
+    def sign_up(email : String, username : String, password : String) : Nil
+      AccountService.new.create(email, username, password)
+    rescue ex : AccountService::Error
+      raise Api::Invalid.new(ex.message.to_s)
+    end
+
     def sign_out(context : HTTP::Server::Context) : Nil
       JoobQUI.session.delete
       context.response.cookies.delete(JoobQUI.session.session_key)

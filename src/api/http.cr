@@ -50,9 +50,15 @@ module JoobQUI::Api
       context.request.query_params
     end
 
-    # Who is calling, for rate limiting. Behind a reverse proxy this is the proxy.
+    # The header a trusted reverse proxy sets to the caller's address (`JOOBQUI_CLIENT_IP_HEADER`, e.g. `Fly-Client-IP`).
+    # Leave it unset unless every request comes through such a proxy, or a client could name itself.
+    class_property client_ip_header : String? = ENV["JOOBQUI_CLIENT_IP_HEADER"]?.try(&.strip.presence)
+
+    # Who is calling, for rate limiting. Behind a reverse proxy the socket's peer is the proxy, so the proxy's header
+    # (`client_ip_header`) says who it really is.
     def client : String
-      context.request.remote_address.try(&.as?(Socket::IPAddress)).try(&.address) || "unknown"
+      forwarded = Request.client_ip_header.try { |name| context.request.headers[name]?.try(&.split(',').first.strip.presence) }
+      forwarded || context.request.remote_address.try(&.as?(Socket::IPAddress)).try(&.address) || "unknown"
     end
 
     # A positive integer query parameter, clamped to `1..max`.

@@ -6,8 +6,9 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 
 | Method & path | Purpose |
 |---|---|
-| `GET /capabilities` | `api_version`, `versions`, `features{…}`, `limits` |
+| `GET /capabilities` | `api_version`, `versions`, `features{…}`, `sign_up` (`"open"`, `"invite"` or `"closed"`: who may create an account), `limits` |
 | `GET/POST/DELETE /session` | current user / login `{user,password}` / logout |
+| `POST /accounts` `{email,username,password,invite?}` | create an account (`201 {user}`, the email it signs in as; `422` when refused, with the reasons in `message`); it signs in afterwards through `POST /session`. Governed by `JOOBQUI_SIGNUP`: `closed` (the default) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code (`403 invite_required` without a valid one; a code is kept when the sign-up it was used for is refused); `open` lets anyone in |
 | `GET /workflows` `?status&name&search&cursor&limit` | list; `name` is exact, `search` is a case-insensitive substring of id or name |
 | `POST /workflows` `{name,input?,id?}` | start |
 | `GET /workflows/:id` · `GET /workflows/:id/history?after_seq` | detail (with steps) · events |
@@ -27,7 +28,8 @@ Types for every payload live in `types/`; the mock driver is the executable refe
 
 **Authentication.** Two ways in: `Authorization: Bearer <token>` (the server keeps only SHA-256 hashes, in
 `JOOBQUI_API_TOKENS`, compared in constant time), or the console's signed-in session cookie. Only
-`GET /capabilities` and `POST /session` are public. A cookie (or a login) must send `X-Requested-With: joobqui` on every
+`GET /capabilities`, `POST /session` and `POST /accounts` are public (every attempt to create an account counts against
+the client: after ten in ten minutes it gets `429 rate_limited`). A cookie (or a login) must send `X-Requested-With: joobqui` on every
 state-changing request (a cross-site form cannot set it); bearer tokens are exempt. Sign in with `POST /session`
 `{user, password}`; the same accounts as the HTML app. `401` always means "sign in", never a redirect. After five
 failed attempts for one user from one client, further attempts get `429 rate_limited` with `Retry-After` (seconds) until
