@@ -46,13 +46,15 @@ function selectStep(stepId: string) {
 }
 const stepEvents = computed(() => store.events.filter((e) => e.step_id === store.selectedStepId))
 
+const { canOperate } = useRole()
 async function retry(stepId: string) {
+  if (!canOperate.value) return
   stepBusy.value = true
   try {
     await store.retryStep(id.value, stepId)
     toast.success(`Retrying ${stepId}`)
   } catch (e) {
-    toast.error(`Could not retry ${stepId}`, { description: e instanceof Error ? e.message : undefined })
+    toastFailure(`Could not retry ${stepId}`, e)
   } finally {
     stepBusy.value = false
   }

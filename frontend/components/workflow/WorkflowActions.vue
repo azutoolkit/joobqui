@@ -7,6 +7,7 @@ const props = defineProps<{ workflow: WorkflowDetail; open: boolean }>()
 const router = useRouter()
 const store = useWorkflowStore()
 const { supports } = useCapabilities()
+const { canOperate, operatorTitle } = useRole()
 
 const dialog = ref<'signal' | 'query' | 'terminate' | 'cancel' | null>(null)
 const close = () => (dialog.value = null)
@@ -23,7 +24,7 @@ async function run(label: string, action: () => Promise<unknown>, done?: () => v
     toast.success(label)
     done?.()
   } catch (e) {
-    toast.error(`${label.replace(/ (sent|started|requested|terminated)$/, '')} failed`, { description: e instanceof Error ? e.message : undefined })
+    toastFailure(`${label.replace(/ (sent|started|requested|terminated)$/, '')} failed`, e)
   } finally {
     busy.value = false
   }
@@ -44,17 +45,17 @@ const redrive = () => run('Re-driven', async () => {
   const next = await store.redrive(props.workflow.id)
   await router.push(`/workflows/${encodeURIComponent(next.id)}`)
 })
-defineExpose({ openSignal: () => props.open && supports('signals') && (dialog.value = 'signal') })
+defineExpose({ openSignal: () => props.open && canOperate.value && supports('signals') && (dialog.value = 'signal') })
 const runQuery = () => run('Query ran', async () => (queryResult.value = await store.query(props.workflow.id, queryName.value)))
 </script>
 
 <template>
   <div class="flex flex-wrap items-center gap-2">
-    <Button v-if="supports('signals')" variant="outline" size="sm" :disabled="!open" @click="dialog = 'signal'"><Radio /> Signal</Button>
+    <Button v-if="supports('signals')" variant="outline" size="sm" :disabled="!open || !canOperate" :title="operatorTitle" @click="dialog = 'signal'"><Radio /> Signal</Button>
     <Button v-if="supports('queries')" variant="outline" size="sm" @click="queryResult = undefined; dialog = 'query'"><Search /> Query</Button>
-    <Button variant="outline" size="sm" :disabled="!open || workflow.cancel_requested" @click="dialog = 'cancel'"><Ban /> Cancel</Button>
-    <Button variant="destructive" size="sm" :disabled="!open" @click="dialog = 'terminate'"><Square /> Terminate</Button>
-    <Button v-if="redrivable" size="sm" :disabled="busy" @click="redrive"><RotateCcw /> Re-drive</Button>
+    <Button variant="outline" size="sm" :disabled="!open || workflow.cancel_requested || !canOperate" :title="operatorTitle" @click="dialog = 'cancel'"><Ban /> Cancel</Button>
+    <Button variant="destructive" size="sm" :disabled="!open || !canOperate" :title="operatorTitle" @click="dialog = 'terminate'"><Square /> Terminate</Button>
+    <Button v-if="redrivable" size="sm" :disabled="busy || !canOperate" :title="operatorTitle" @click="redrive"><RotateCcw /> Re-drive</Button>
   </div>
 
   <Dialog :open="dialog === 'signal'" @update:open="(v) => !v && close()">

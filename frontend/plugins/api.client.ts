@@ -1,18 +1,24 @@
 import { createHttp, type Http } from '~/services/api/http'
 import { ApiError } from '~/types/api'
 import { createLiveDriver } from '~/services/api/liveDriver'
+import type { Role } from '~/types/api'
 import { setApi } from '~/services/api/registry'
 import { WsTransport } from '~/services/api/wsTransport'
 
 /** Picks the backend once at startup: built-in synthetic data, or the real /api/v1. */
 export default defineNuxtPlugin(async () => {
   const router = useRouter()
-  const { mockMode, mockFailureRate, apiBase } = useRuntimeConfig().public
+  const { mockMode, mockFailureRate, mockRole, apiBase } = useRuntimeConfig().public
+  const ui = useUiStore()
   const base = String(apiBase ?? '')
 
   if (mockMode) {
     // Imported on demand so live builds do not ship the simulator.
-    setApi((await import('~/services/api/mockDriver')).createMockDriver({ failureRate: Number(mockFailureRate) }))
+    const wanted = new URLSearchParams(location.search).get('role') ?? String(mockRole ?? 'admin')
+    const role: Role = wanted === 'viewer' || wanted === 'operator' ? wanted : 'admin'
+    const driver = (await import('~/services/api/mockDriver')).createMockDriver({ failureRate: Number(mockFailureRate), role })
+    setApi(driver)
+    ui.role = (await driver.session.current()).role
     return
   }
   const socketUrl = () => `${new URL(base || '/', location.origin).origin.replace(/^http/, 'ws')}${new URL(base || '/', location.origin).pathname.replace(/\/$/, '')}/api/v1/stream`
@@ -28,5 +34,8 @@ export default defineNuxtPlugin(async () => {
   }
   const signIn = () => void (router.currentRoute.value.path !== '/login' && router.replace('/login'))
   const checkSession = () => void guarded('GET', '/session').catch(() => {}) // a 401 sends the user to /login
-  setApi(createLiveDriver(guarded, () => new WsTransport(socketUrl, signIn, checkSession)))
+  const driver = createLiveDriver(guarded, () => new WsTransport(socketUrl, signIn, checkSession))
+  setApi(driver)
+  // A reload keeps the cookie but not the role: read it back (a 401 sends the user to /login, which is fine).
+  if (router.currentRoute.value.path !== '/login') ui.role = await driver.session.current().then((s) => s.role, () => null)
 })

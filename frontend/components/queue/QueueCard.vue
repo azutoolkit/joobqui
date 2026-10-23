@@ -6,6 +6,7 @@ import { formatNumber } from '~/utils/format'
 const props = defineProps<{ queue: QueueInfo }>()
 const emit = defineEmits<{ pause: []; resume: []; clear: []; concurrency: [value: number] }>()
 const { supports } = useCapabilities()
+const { canOperate, operatorTitle } = useRole()
 
 // The slider shows the pending value while dragging and only commits on release.
 const draft = ref(props.queue.concurrency)
@@ -34,15 +35,15 @@ const utilisation = computed(() => Math.min(100, (props.queue.processing / Math.
       </div>
       <div v-if="supports('queue_concurrency')" class="space-y-1.5">
         <div class="flex justify-between text-xs text-muted-foreground"><Label :for="`c-${queue.name}`">Concurrency</Label><span class="tabular-nums">{{ draft }}</span></div>
-        <Slider :model-value="[draft]" :min="1" :max="100" :step="1" :label="`${queue.name} concurrency`" @update:model-value="(v) => v && (draft = v[0]!)" @value-commit="(v) => v && v[0] !== queue.concurrency && emit('concurrency', v[0]!)" />
+        <Slider :model-value="[draft]" :disabled="!canOperate" :title="operatorTitle" :min="1" :max="100" :step="1" :label="`${queue.name} concurrency`" @update:model-value="(v) => v && (draft = v[0]!)" @value-commit="(v) => v && v[0] !== queue.concurrency && emit('concurrency', v[0]!)" />
       </div>
     </CardContent>
     <CardFooter class="gap-2">
-      <Button v-if="supports('queue_pause')" size="sm" variant="outline" @click="queue.paused ? emit('resume') : emit('pause')">
+      <Button v-if="supports('queue_pause')" size="sm" variant="outline" :disabled="!canOperate" :title="operatorTitle" @click="queue.paused ? emit('resume') : emit('pause')">
         <component :is="queue.paused ? Play : Pause" /> {{ queue.paused ? 'Resume' : 'Pause' }}
       </Button>
       <AlertDialog>
-        <AlertDialogTrigger as-child><Button size="sm" variant="ghost" :disabled="queue.size === 0" class="ml-auto text-danger hover:text-danger"><Trash2 /> Clear</Button></AlertDialogTrigger>
+        <AlertDialogTrigger as-child><Button size="sm" variant="ghost" :disabled="queue.size === 0 || !canOperate" :title="operatorTitle" class="ml-auto text-danger hover:text-danger"><Trash2 /> Clear</Button></AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader><AlertDialogTitle>Clear {{ queue.name }}?</AlertDialogTitle><AlertDialogDescription>All {{ queue.size }} waiting jobs are deleted for good. Jobs already running are not affected.</AlertDialogDescription></AlertDialogHeader>
           <AlertDialogFooter><AlertDialogCancel>Keep them</AlertDialogCancel><AlertDialogAction @click="emit('clear')">Clear queue</AlertDialogAction></AlertDialogFooter>

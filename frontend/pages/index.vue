@@ -11,6 +11,7 @@ const queues = useQueueStore()
 const workers = useWorkerStore()
 const router = useRouter()
 const api = () => useJoobqApi()
+const { canOperate, operatorTitle } = useRole()
 
 onMounted(() => {
   void telemetry.load()
@@ -42,7 +43,7 @@ async function action(name: string, run: () => Promise<unknown>, message: string
     await run()
     toast.success(message)
   } catch (e) {
-    toast.error(`${message.replace(/\.$/, '')} failed`, { description: e instanceof Error ? e.message : undefined })
+    toastFailure(`${message.replace(/\.$/, '')} failed`, e)
   } finally {
     busy.value = null
   }
@@ -115,9 +116,9 @@ const trigger = () => action('test', async () => router.push(`/workflows/${encod
     <Card class="lg:col-span-2">
       <CardHeader><CardTitle>Quick actions</CardTitle><CardDescription>Also available from ⌘K</CardDescription></CardHeader>
       <CardContent class="grid gap-2">
-        <Button variant="outline" class="justify-start" :disabled="busy !== null || queues.allPaused" @click="drain"><Pause /> Drain queues</Button>
-        <Button variant="outline" class="justify-start" :disabled="busy !== null || !queues.allPaused" @click="resume"><Play /> Resume queues</Button>
-        <Button class="justify-start" :disabled="busy !== null" @click="trigger"><Activity /> Trigger test workflow</Button>
+        <Button variant="outline" class="justify-start" :disabled="busy !== null || queues.allPaused || !canOperate" :title="operatorTitle" @click="drain"><Pause /> Drain queues</Button>
+        <Button variant="outline" class="justify-start" :disabled="busy !== null || !queues.allPaused || !canOperate" :title="operatorTitle" @click="resume"><Play /> Resume queues</Button>
+        <Button class="justify-start" :disabled="busy !== null || !canOperate" :title="operatorTitle" @click="trigger"><Activity /> Trigger test workflow</Button>
         <Button variant="ghost" class="justify-start" @click="useUiStore().commandOpen = true"><Gauge /> Open command palette</Button>
       </CardContent>
     </Card>

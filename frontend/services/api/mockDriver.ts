@@ -1,4 +1,4 @@
-import { ALL_FEATURES_ON, ApiError, type Capabilities } from '~/types/api'
+import { ALL_FEATURES_ON, ApiError, type Capabilities, type Role } from '~/types/api'
 import type { RangeKey } from '~/types/telemetry'
 import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
@@ -11,6 +11,8 @@ export interface MockOptions {
   latencyMs?: [number, number]
   /** Probability that a command (not a read) fails, to exercise rollback paths. */
   failureRate?: number
+  /** The role the signed-in mock user has (default admin), to try the read-only console. */
+  role?: Role
   now?: () => number
 }
 
@@ -24,7 +26,7 @@ const CAPABILITIES: Capabilities = {
 
 /** A complete in-browser backend: the console runs against it with no server at all. */
 export function createMockDriver(options: MockOptions = {}): JoobqApi & { world: MockWorld } {
-  const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, now = Date.now } = options
+  const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now } = options
   const world = new MockWorld(seed, now())
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 
@@ -44,8 +46,8 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
     world,
     capabilities: () => read(() => CAPABILITIES),
     session: {
-      current: () => read(() => ({ user: 'demo', expires_at: null })),
-      login: (user) => read(() => ({ user, expires_at: null })),
+      current: () => read(() => ({ user: 'demo', expires_at: null, role })),
+      login: (user) => read(() => ({ user, expires_at: null, role })),
       logout: () => read(() => undefined),
     },
     accounts: {

@@ -17,6 +17,11 @@ export class ApiError extends Error {
   get unauthenticated(): boolean {
     return this.code === 'unauthenticated' || this.status === 401
   }
+
+  /** A viewer tried to change something: only operators and admins may. */
+  get forbiddenRole(): boolean {
+    return this.code === 'forbidden_role'
+  }
 }
 
 export interface Page<T> {
@@ -48,9 +53,13 @@ export interface Capabilities {
   limits: { max_page: number; max_payload_bytes: number }
 }
 
+/** What the signed-in caller may do: viewers read, operators also change queues, dead letters and workflows, admins also manage users. */
+export type Role = 'viewer' | 'operator' | 'admin'
+
 export interface SessionInfo {
   user: string
   expires_at: number | null
+  role: Role
 }
 
 export const ALL_FEATURES_ON: Capabilities['features'] = {
