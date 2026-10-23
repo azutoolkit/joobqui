@@ -20,8 +20,9 @@ module JoobQUI::Schedules
     #   becomes 03:30), once.
     # - A wall-clock time that happens twice (fall back) fires once, at its first occurrence, when the pattern pins the
     #   hour (`30 1 * * *`, `0 2,3 * * *`): a daily job must not run twice.
-    # - A pattern whose hour field is `*` or a step (`*/30 * * * *`, `0 * * * *`, `0 */6 * * *`) is read as elapsed time
-    #   and fires at both occurrences, so an hourly job does not skip the repeated hour.
+    # - A pattern whose hour field is `*` or `*/1`, or `@hourly` (`*/30 * * * *`, `0 * * * *`), is read as elapsed time
+    #   and fires at both occurrences, so an hourly job does not skip the repeated hour. Other hour steps (`*/6`) and
+    #   pinned hours are wall-clock times: once.
     #
     # Raises ArgumentError when the pattern is not valid or can never match (`0 0 30 2 *`).
     def self.cron(pattern : String, zone : Time::Location, from : Time, count : Int32 = 1) : Array(Time)
@@ -69,7 +70,7 @@ module JoobQUI::Schedules
       Array.new(count) { |i| Time.unix(first + i * seconds).in(zone) }
     end
 
-    # Whether the hour field is `*` or a step, so the pattern means "every so often" rather than "at this hour".
+    # Whether the hour field is `*` or `*/1`, so the pattern means "every so often" rather than "at this hour".
     def self.elapsed?(pattern : String) : Bool
       text = pattern.strip
       return true if text == "@hourly"
@@ -77,7 +78,7 @@ module JoobQUI::Schedules
       fields = text.split(/\s+/)
       fields.shift if fields.size == 6 # the optional leading seconds field
       hour = fields[1]? || return false
-      hour == "*" || hour.starts_with?("*/")
+      hour == "*" || hour == "*/1"
     end
 
     # CronParser raises when it moves into a month that has none of the pattern's days (`0 0 31 * *` going from

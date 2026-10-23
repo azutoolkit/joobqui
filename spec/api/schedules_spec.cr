@@ -2,6 +2,21 @@ require "./support"
 
 JoobQUI::Schedules::JobTypes.register(ApiSpecJob)
 
+# A job with a property that is left out of its JSON while nil.
+class NilableSpecJob
+  include JoobQ::Job
+
+  property note : String?
+
+  def initialize(@note = nil)
+  end
+
+  def perform
+  end
+end
+
+JoobQUI::Schedules::JobTypes.register(NilableSpecJob)
+
 private def definitions : Array(JoobQUI::Schedules::Definition)
   [
     JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Cron, "0 9 * * *", "ApiSpecJob", {"queue" => JSON::Any.new("mailers")}, nil, "America/New_York"),
@@ -161,8 +176,8 @@ describe "schedules API" do
   end
 end
 
-private def runner(clock : -> Time = -> { Time.utc }, state : JoobQUI::Schedules::State = JoobQUI::Schedules::State.new(ApiSpec.store.redis, clock)) : JoobQUI::Schedules::Runner
-  JoobQUI::Schedules::Runner.new(JoobQUI::Schedules::Catalog.new(-> { definitions }), state, ApiSpec.store, clock)
+private def runner(clock : -> Time = -> { Time.utc }, waits : Array(Time::Span) = [] of Time::Span, state : JoobQUI::Schedules::State = JoobQUI::Schedules::State.new(ApiSpec.store.redis, clock)) : JoobQUI::Schedules::Runner
+  JoobQUI::Schedules::Runner.new(JoobQUI::Schedules::Catalog.new(-> { definitions }), state, ApiSpec.store, clock, waits)
 end
 
 # Waits (up to a deadline) for something another fiber has to do.
@@ -271,6 +286,18 @@ describe JoobQUI::Schedules::Runner do
     JoobQUI::Schedules::State.new(ApiSpec.store.redis).claim(bad.id, tick).should be_true
   end
 
+  it "retries a failed enqueue while holding the tick, and succeeds once the job can be built" do
+    late = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "LateJob", {} of String => JSON::Any, 60_i64)
+    tick = Time.utc(2026, 5, 1, 12, 5, 0)
+    spawn do
+      sleep 70.milliseconds
+      JoobQUI::Schedules::JobTypes.add("LateJob", ->(json : String) { ApiSpecJob.from_json(json).as(JoobQ::Job) }, ["queue"])
+    end
+    runner(waits: [50.milliseconds, 50.milliseconds, 50.milliseconds]).fire(late, tick).should eq(JoobQUI::Schedules::Runner::Outcome::Fired)
+    ApiSpec.store.queue_size("default").should eq(1)
+    JoobQUI::Schedules::State.new(ApiSpec.store.redis).claim(late.id, tick).should be_false # still claimed: it was fired
+  end
+
   it "still counts a tick as fired when only recording the run failed" do
     definition = definitions[1]
     state = ForgetfulState.new(ApiSpec.store.redis)
@@ -321,6 +348,9 @@ describe JoobQUI::Api::Resources::SchedulePresenter do
     args = JSON.parse(%({"queue":"mailers","API_KEY":"k","smtp_password":"p","nested":{"Authorization":"Bearer x","ok":1,"list":[{"client_secret":"s","n":2}]}})).as_h
     safe = JoobQUI::Api::Resources::SchedulePresenter.redact(args)
     safe.to_json.should eq(%({"queue":"mailers","API_KEY":"[redacted]","smtp_password":"[redacted]","nested":{"Authorization":"[redacted]","ok":1,"list":[{"client_secret":"[redacted]","n":2}]}}))
+    more = JSON.parse(%({"private_key":"k","passwd":"p","Pwd":"p","auth_header":"a","bearer":"b","cookie":"c","sentry_dsn":"d","url":"postgres://user:pw@db.example.com:5432/app","plain":"https://example.com/x"})).as_h
+    safe_more = JoobQUI::Api::Resources::SchedulePresenter.redact(more)
+    safe_more.values.map(&.as_s).should eq(%w[[redacted] [redacted] [redacted] [redacted] [redacted] [redacted] [redacted]] + ["postgres://[redacted]@db.example.com:5432/app", "https://example.com/x"])
     args["API_KEY"].as_s.should eq("k") # the schedule itself is untouched
   end
 
@@ -370,10 +400,16 @@ describe JoobQUI::Schedules::Definition do
     typo.problem.should be(typo.problem) # worked out once
   end
 
+  it "accepts arguments the job leaves out of its JSON while they are nil" do
+    ok = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "NilableSpecJob",
+      {"note" => JSON::Any.new("hi")}, 60_i64)
+    ok.problem.should be_nil
+  end
+
   it "flags arguments that do not fit the job, and ones the job fills in itself" do
     bad = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "ApiSpecJob",
       {"retries" => JSON::Any.new("many")}, 60_i64)
-    bad.problem.to_s.should start_with("Arguments do not fit ApiSpecJob")
+    bad.problem.should eq("Arguments do not fit ApiSpecJob (field retries)") # names the field, never echoes the value
     bad.queue.should be_nil
 
     pinned = JoobQUI::Schedules::Definition.new(JoobQUI::Schedules::Kind::Interval, "every minute", "ApiSpecJob",

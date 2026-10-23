@@ -96,8 +96,7 @@ module JoobQUI::Schedules
         return ex.message
       end
       @queue = job.queue
-      known = JSON.parse(job.to_json).as_h.keys - JobTypes::RESERVED
-      unknown = @args.keys - known
+      unknown = @args.keys - (JobTypes.keys(@job_class) - JobTypes::RESERVED)
       "Unknown argument#{unknown.size == 1 ? "" : "s"} for #{@job_class}: #{unknown.join(", ")}" unless unknown.empty?
     end
 

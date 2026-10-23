@@ -12,13 +12,27 @@ module JoobQUI::Schedules
     RESERVED = %w[jid status error]
 
     @@builders = {} of String => Builder
+    @@keys = {} of String => Array(String)
 
+    # The keys come from the class's declared properties (its JSON schema), not from a sample's JSON, which leaves out
+    # the ones that are nil.
     macro register(job_class)
-      ::JoobQUI::Schedules::JobTypes.add({{ job_class.stringify }}, ->(json : String) { {{ job_class }}.from_json(json).as(::JoobQ::Job) })
+      ::JoobQUI::Schedules::JobTypes.add({{ job_class.stringify }}, ->(json : String) { {{ job_class }}.from_json(json).as(::JoobQ::Job) },
+        ::JoobQUI::Schedules::JobTypes.schema_keys({{ job_class }}.json_schema))
     end
 
-    def self.add(name : String, builder : Builder) : Nil
+    def self.schema_keys(schema) : Array(String)
+      JSON.parse(schema.to_json)["properties"]?.try(&.as_h.keys) || [] of String
+    end
+
+    def self.add(name : String, builder : Builder, keys : Array(String)) : Nil
       @@builders[name] = builder
+      @@keys[name] = keys
+    end
+
+    # The argument names a job class accepts.
+    def self.keys(name : String) : Array(String)
+      @@keys[name]? || [] of String
     end
 
     def self.registered?(name : String) : Bool
@@ -34,8 +48,10 @@ module JoobQUI::Schedules
     def self.build(name : String, args : Hash(String, JSON::Any)) : JoobQ::Job
       builder = @@builders[name]? || raise ArgumentError.new("Job class #{name} is not registered for scheduling")
       builder.call(args.reject(RESERVED).to_json)
-    rescue ex : JSON::SerializableError | JSON::ParseException
-      raise ArgumentError.new("Arguments do not fit #{name}: #{ex.message.to_s.lines.first?}")
+    rescue ex : JSON::SerializableError
+      raise ArgumentError.new("Arguments do not fit #{name}#{ex.attribute.try { |field| " (field #{field})" }}")
+    rescue JSON::ParseException
+      raise ArgumentError.new("Arguments do not fit #{name}")
     end
   end
 end

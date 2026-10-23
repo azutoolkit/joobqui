@@ -56,7 +56,7 @@ describe JoobQUI::Schedules::Timing do
       runs.each_cons(2) { |pair| pair[1].should be > pair[0] }
     end
 
-    it "reads a pattern with an hour step or wildcard as elapsed time, so the repeated hour is not lost at fall-back" do
+    it "reads a pattern with a wildcard hour as elapsed time, so the repeated hour is not lost at fall-back" do
       # New York falls back at 06:00Z on 2026-11-01: 01:00 to 01:59 happens twice (05:00Z to 07:00Z).
       cron("*/30 * * * *", "America/New_York", "2026-11-01T04:45:00Z", 6).should eq(
         ["2026-11-01T05:00:00Z", "2026-11-01T05:30:00Z", "2026-11-01T06:00:00Z", "2026-11-01T06:30:00Z", "2026-11-01T07:00:00Z", "2026-11-01T07:30:00Z"])
@@ -72,10 +72,10 @@ describe JoobQUI::Schedules::Timing do
     end
 
     it "tells which patterns are elapsed-time" do
-      %w[* */2].each { |hour| JoobQUI::Schedules::Timing.elapsed?("5 #{hour} * * *").should be_true }
+      %w[* */1].each { |hour| JoobQUI::Schedules::Timing.elapsed?("5 #{hour} * * *").should be_true }
       JoobQUI::Schedules::Timing.elapsed?("@hourly").should be_true
       JoobQUI::Schedules::Timing.elapsed?("30 * * * * *").should be_true # six fields: the seconds come first
-      %w[1 1,2 9-17 0].each { |hour| JoobQUI::Schedules::Timing.elapsed?("5 #{hour} * * *").should be_false }
+      %w[1 1,2 9-17 0 */2 */6].each { |hour| JoobQUI::Schedules::Timing.elapsed?("5 #{hour} * * *").should be_false }
       JoobQUI::Schedules::Timing.elapsed?("@daily").should be_false
     end
 

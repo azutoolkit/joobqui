@@ -52,7 +52,8 @@ module JoobQUI::Api::Resources
   class SchedulePresenter
     NEXT_RUNS = 5
     # Argument names that hold secrets; their values never leave the server.
-    SECRET   = /password|secret|token|api_?key|authorization|credential/i
+    SECRET   = /password|passwd|pwd|secret|token|api_?key|private_?key|auth|bearer|cookie|credential|dsn/i
+    USERINFO = %r{([A-Za-z][A-Za-z0-9+.\-]*://)[^/@\s]+@}
     REDACTED = "[redacted]"
 
     def initialize(@state : JoobQUI::Schedules::State, @catalog : JoobQUI::Schedules::Catalog, @clock : -> Time = -> { Time.utc })
@@ -78,6 +79,8 @@ module JoobQUI::Api::Resources
         JSON::Any.new(redact(hash))
       elsif array = value.as_a?
         JSON::Any.new(array.map { |item| redact(item) })
+      elsif text = value.as_s?
+        JSON::Any.new(text.gsub(USERINFO, "\\1#{REDACTED}@")) # `postgres://user:pw@host` keeps its host
       else
         value
       end

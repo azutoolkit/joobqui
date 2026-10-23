@@ -25,7 +25,11 @@ module JoobQUI::Schedules
     @quit : ::Channel(Nil)?
     @fibers = [] of ::Channel(Nil)
 
-    def initialize(@catalog : Catalog, @state : State, @store : JoobQ::RedisStore, @clock : -> Time = -> { Time.utc })
+    # Waits between attempts to enqueue a tick's job (the claim is held meanwhile).
+    ENQUEUE_WAITS = [0.2.seconds, 1.second, 3.seconds]
+
+    def initialize(@catalog : Catalog, @state : State, @store : JoobQ::RedisStore, @clock : -> Time = -> { Time.utc },
+                   @enqueue_waits : Array(Time::Span) = ENQUEUE_WAITS)
     end
 
     # The runner for this deployment's configuration and Redis.
@@ -39,8 +43,12 @@ module JoobQUI::Schedules
     def start : self
       return self if @quit
 
+      begin
+        @state.trim_last_runs(@catalog.all.map(&.id))
+      rescue ex
+        Log.warn(exception: ex) { "Could not trim old schedule runs; starting anyway" } # housekeeping must not stop the schedules
+      end
       quit = @quit = ::Channel(Nil).new
-      @state.trim_last_runs(@catalog.all.map(&.id))
       @catalog.all.each do |definition|
         if problem = @catalog.problem(definition)
           Log.warn { "Schedule #{definition.id} (#{definition.name}) is not running: #{problem}" }
@@ -76,11 +84,8 @@ module JoobQUI::Schedules
       end
       return Outcome::Taken unless @state.claim(definition.id, tick)
 
-      job = begin
-        Enqueuer.new(@store).enqueue(definition)
-      rescue ex
-        Log.error(exception: ex) { "Schedule #{definition.id} failed to enqueue #{definition.name}" }
-        release(definition, tick)
+      job = enqueue(definition) || begin
+        release(definition, tick) # only now, so no other worker can fire a tick this one may still have queued
         return Outcome::Failed
       end
 
@@ -90,6 +95,23 @@ module JoobQUI::Schedules
         Log.warn(exception: ex) { "Schedule #{definition.id} enqueued #{job.jid} but could not record the run" }
       end
       Outcome::Fired
+    end
+
+    # Tries a few times, keeping the claim; nil when it gave up.
+    private def enqueue(definition : Definition) : JoobQ::Job?
+      attempt = 0
+      loop do
+        return Enqueuer.new(@store).enqueue(definition)
+      rescue ex
+        Log.error(exception: ex) { "Schedule #{definition.id} failed to enqueue #{definition.name} (attempt #{attempt + 1})" }
+        wait = @enqueue_waits[attempt]? || return
+        attempt += 1
+        if quit = @quit
+          return if nap(wait, quit)
+        else
+          sleep wait
+        end
+      end
     end
 
     private def release(definition : Definition, tick : Time) : Nil
