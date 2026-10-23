@@ -35,10 +35,15 @@ module JoobQUI
       end
     end
 
+    # Sends one HTML message. The recovery mails go through here, so how a message is carried stays this class's business.
+    def deliver(to : String, subject : String, html_body : String) : Nil
+      send_email(to: to, subject: subject, html_body: html_body)
+    end
+
     # Mails the link that lets someone choose a new password. Raises when the mail cannot be sent: the caller decides
     # what that means (the person asking is never told).
     def deliver_password_reset(email : String, username : String, link : String) : Nil
-      send_email(to: email, subject: "Reset your JoobQ password", html_body: build_link_body(username,
+      deliver(to: email, subject: "Reset your JoobQ password", html_body: build_link_body(username,
         "Someone asked to reset the password of your JoobQ account. If that was you, choose a new password here. The link works once and expires in 30 minutes.",
         "Choose a new password", link,
         "If you did not ask for this, ignore this message: your password has not changed."))
@@ -46,7 +51,7 @@ module JoobQUI
 
     # Mails the link that confirms the address of a new account.
     def deliver_email_verification(email : String, username : String, link : String) : Nil
-      send_email(to: email, subject: "Confirm your JoobQ email address", html_body: build_link_body(username,
+      deliver(to: email, subject: "Confirm your JoobQ email address", html_body: build_link_body(username,
         "Confirm this address to activate your JoobQ account. The link works once and expires in 24 hours.",
         "Confirm email address", link,
         "If you did not create an account, ignore this message."))

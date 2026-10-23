@@ -10,6 +10,7 @@ const error = ref<string | null>(null)
 
 onMounted(() => {
   token.value = tokenFromHash(window.location.hash)
+  window.history.replaceState(null, '', window.location.pathname)
 })
 
 // A button, not a request on page load: mail scanners that open links must not use the link up.

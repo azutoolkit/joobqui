@@ -1,8 +1,12 @@
+import type { ApiToken, AuditEvent, CreatedToken, Member } from '~/types/admin'
+import { auditExportUrl, auditQuery } from '~/utils/audit'
 import type { AccountCreated, Capabilities, Page, SessionInfo } from '~/types/api'
+import type { JobInfo, JobOutcome, JobPage } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { HistoryEvent, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
+import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type { JoobqApi, RealtimeTransport } from './contract'
 import type { Http } from './http'
 
@@ -32,6 +36,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       requestReset: (email) => post('/password/forgot', { email }),
       resetPassword: (token, password) => post('/password/reset', { token, password }),
       verifyEmail: (token) => post('/email/verify', { token }),
+      resendVerification: (email) => post('/email/resend', { email }),
     },
     workflows: {
       list: (q = {}) => http<Page<WorkflowSummary>>('GET', v1('/workflows'), { query: { ...q } }),
@@ -58,7 +63,35 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       redrive: (jids) => post<BulkOutcome>('/dlq/redrive', { jids }),
       purge: (target) => post<BulkOutcome>('/dlq/purge', target),
     },
+    jobs: {
+      list: ({ state, queue, cursor, limit }) => http<JobPage>('GET', v1('/jobs'), { query: { state, queue, cursor, limit } }),
+      get: (jid) => http<JobInfo>('GET', v1(`/jobs/${enc(jid)}`)),
+      retry: ({ state, queue }, jids) => post<JobOutcome>('/jobs/retry', { state, queue, jids }),
+      delete: ({ state, queue }, jids) => post<JobOutcome>('/jobs/delete', { state, queue, jids }),
+    },
     workers: { list: () => http<{ items: WorkerNode[] }>('GET', v1('/workers')).then((r) => r.items) },
+    admin: {
+      audit: {
+        list: (filter = {}) => http<Page<AuditEvent>>('GET', v1('/audit'), { query: auditQuery(filter) }),
+        exportUrl: auditExportUrl,
+      },
+      users: {
+        list: (cursor) => http<Page<Member>>('GET', v1('/users'), { query: { cursor } }),
+        setRole: (id, role) => http<Member>('PUT', v1(`/users/${id}`), { body: { role } }),
+        setActive: (id, active) => http<Member>('PUT', v1(`/users/${id}`), { body: { active } }),
+      },
+      tokens: {
+        list: (cursor) => http<Page<ApiToken>>('GET', v1('/tokens'), { query: { cursor } }),
+        create: (token) => post<CreatedToken>('/tokens', token),
+        revoke: (id) => http<ApiToken>('DELETE', v1(`/tokens/${id}`)),
+      },
+    },
+    schedules: {
+      list: () => http<{ items: Schedule[] }>('GET', v1('/schedules')).then((r) => r.items),
+      pause: (id) => post<Schedule>(`/schedules/${enc(id)}/pause`),
+      resume: (id) => post<Schedule>(`/schedules/${enc(id)}/resume`),
+      run: (id) => post<ScheduleRunResult>(`/schedules/${enc(id)}/run`),
+    },
     telemetry: { summary: (window: RangeKey, queue?: string) => http<TelemetrySummary>('GET', v1('/telemetry/summary'), { query: { window, queue } }) },
     stream,
     triggerTestWorkflow: () => post<WorkflowSummary>('/workflows', { name: 'smoke-test', input: { source: 'quick-action' } }),

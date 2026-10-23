@@ -5,8 +5,8 @@ require "http"
 module JoobQUI::Api
   # Who is calling, and how they proved it. Cookie sessions need the CSRF header; bearer tokens do not.
   # `alive` lets a long-lived connection ask later whether the proof still holds (session expired or signed out).
-  # `role` is what the caller may do; it defaults to the least.
-  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil, role : Role = Role::Viewer do
+  # `role` is what the caller may do; it defaults to the least. `account_id` is the account behind it (a session's, or the root of a stored token's chain); `env` marks a token from `JOOBQUI_API_TOKENS`, which belongs to no account.
+  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil, role : Role = Role::Viewer, account_id : Int64? = nil, env : Bool = false do
     def alive? : Bool
       alive.try(&.call) != false
     end
@@ -53,7 +53,7 @@ module JoobQUI::Api
       matched = @hashes.reduce(nil.as(String?)) do |found, candidate|
         Crypto::Subtle.constant_time_compare(candidate, presented) ? candidate : found
       end
-      matched.try { |hash| Principal.new("token:#{hash[0, 8]}", cookie: false, role: @roles[hash]? || DEFAULT_ROLE) }
+      matched.try { |hash| Principal.new("token:#{hash[0, 8]}", cookie: false, role: @roles[hash]? || DEFAULT_ROLE, env: true) }
     end
   end
 
@@ -100,6 +100,10 @@ module JoobQUI::Api
     # Mails a reset link to the account with this email, if there is one. Whether there is must not show: it answers
     # (and takes as long) the same either way, and never raises for an unknown address.
     def request_password_reset(email : String) : Nil
+    end
+
+    # Mails a new confirmation link to the account with this email if it still waits for one; silent otherwise.
+    def resend_verification(email : String) : Nil
     end
 
     # Sets a new password with a token from a reset link, and ends the account's sessions. `Invalid` when the token is

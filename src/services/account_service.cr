@@ -4,19 +4,19 @@ module JoobQUI
   class AccountService
     class Error < Exception; end
 
-    # Held while the last-administrator check and the change it guards happen, so two admins cannot demote each other.
-    ADMIN_LOCK = 7_426_121_002_i64
-
     LAST_ADMIN = "This is the last active administrator: make another account an administrator first."
 
     # Emails are stored as people sign in with them: trimmed and lower-cased (`SessionsService` looks them up that way).
     # An account that is not `verified` starts inactive, until its email address is confirmed (`AccountRecovery`).
+    # An unverified account whose confirmation link has expired is replaced by a fresh sign-up with its email: nobody
+    # else can ever use that address otherwise. A verified account, or one an administrator switched off, never is.
     def create(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer, verified : Bool = true) : AccountRecord
       # Validate password strength before creating account
       password_errors = AccountRecord.validate_password(password)
       raise Error.new(password_errors.join(", ")) unless password_errors.empty?
 
       email = email.strip.downcase
+      drop_stale_unverified(email)
       raise Error.new("Email is already registered") if AccountRecord.find_by(email: email)
 
       account = AccountRecord.new(email: email, username: username.strip, password: password, role: role)
@@ -39,9 +39,24 @@ module JoobQUI
       text.includes?("duplicate key") || text.includes?("unique constraint")
     end
 
-    def update(id : Int64, params : Hash(Symbol, String)) : AccountRecord
+    # Changing an account. A change of role or activity is never made here: it goes through `AccountDirectory`, the one
+    # place that keeps the last active administrator from being demoted or switched off (`within_guard` is how the
+    # directory calls back in to save). `revoke_sessions: false` leaves ending the sessions to the caller. `validate:
+    # false` saves without checking the account's other fields, for a switch-off of an old row that no longer passes them.
+    def update(id : Int64, params : Hash(Symbol, String), revoke_sessions : Bool = true, within_guard : Bool = false, validate : Bool = true) : AccountRecord
+      unless within_guard
+        directory = AccountDirectory.new
+        guarded do
+          if name = params[:role]?
+            directory.change_role(id, Api::Role.from_wire?(name) || raise Error.new("Unknown role: #{name}"))
+          end
+        end
+        guarded { directory.set_active(id, params[:active] == "true", validate: validate) } if params[:active]?
+        rest = params.reject(:role, :active)
+        return rest.empty? ? find!(id) : update(id, rest, revoke_sessions, true, validate)
+      end
+
       account = find!(id)
-      was_admin = account.active && account.access.admin?
 
       # Update only provided fields, preserving existing values
       account.email = params[:email] if params[:email]?
@@ -62,15 +77,18 @@ module JoobQUI
         account.password_hash = Crypto::Bcrypt::Password.create(params[:password]).to_s
       end
 
-      leaves = was_admin && (!account.active || !account.access.admin?)
-      (leaves ? keeping_an_admin(id) { validate_and_save(account) } : validate_and_save(account)).tap do |saved|
+      save(account, validate).tap do |saved|
+        AccountStanding.forget(id)
         # Whoever knew the old password, or held a session opened with it, is signed out everywhere.
-        SessionRevocations.revoke_all(id) if params[:password]? || params[:role]?
+        # The same when the account is switched off: its open sessions must not outlive it.
+        SessionRevocations.revoke_all(id) if revoke_sessions && (params[:password]? || params[:role]? || params[:active]? == "false")
       end
     end
 
+    # Switches the account off. Like the old direct save, it does not insist that the row passes today's validation (an
+    # account made under looser rules must still be switchable off); the last-administrator guard applies.
     def delete(id : Int64) : Bool
-      update(id, {:active => "false"})
+      update(id, {:active => "false"}, validate: false)
       true
     end
 
@@ -78,24 +96,29 @@ module JoobQUI
       AccountRecord.find!(id)
     end
 
-    # Runs the change only while another active administrator remains, and holds the lock until it is saved.
-    private def keeping_an_admin(id : Int64, & : -> AccountRecord) : AccountRecord
-      JOOBQ_DB.exec_query do |connection|
-        connection.exec("SELECT pg_advisory_lock($1)", ADMIN_LOCK)
-        begin
-          others = connection.scalar("SELECT COUNT(*) FROM accounts WHERE role = 'admin' AND active AND id <> $1", id).as(Int64)
-          raise Error.new(LAST_ADMIN) if others == 0
+    # What the directory refuses, as this service's own error.
+    private def guarded(& : ->) : Nil
+      yield
+    rescue ex : Api::Directory::LastAdmin
+      raise Error.new(LAST_ADMIN)
+    rescue ex : Api::Directory::Invalid | Api::Directory::NotFound
+      raise Error.new(ex.message.to_s)
+    end
 
-          yield
-        ensure
-          connection.exec("SELECT pg_advisory_unlock($1)", ADMIN_LOCK)
-        end
+    # Removes an account that signed up and never confirmed, once its link can no longer work. One conditional statement,
+    # so an account confirmed or switched off a moment ago is left alone.
+    private def drop_stale_unverified(email : String) : Nil
+      # `created_at` is a date, so "expired" means made at least two calendar days ago (never less than the link's day).
+      JOOBQ_DB.exec_query do |connection|
+        connection.exec("DELETE FROM accounts WHERE email = $1 AND NOT email_verified AND NOT active AND created_at < CURRENT_DATE - 1", email)
       end
     end
 
-    private def validate_and_save(account : AccountRecord) : AccountRecord
-      errors = account.validate
-      raise Error.new(errors.join(", ")) unless errors.empty?
+    private def save(account : AccountRecord, validate : Bool) : AccountRecord
+      if validate
+        errors = account.validate
+        raise Error.new(errors.join(", ")) unless errors.empty?
+      end
 
       account.save
       account.reload!

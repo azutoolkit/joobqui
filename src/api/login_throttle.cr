@@ -9,7 +9,7 @@ module JoobQUI::Api
   # check-and-record is a single script (a burst of parallel requests cannot all slip through, and the server's clock
   # decides, not each instance's). When Redis cannot answer, the throttle falls back to a count kept in memory (per
   # process) and logs it: a throttle that fails closed would take sign-in down with Redis, which is worse than
-  # counting per instance for a while.
+  # counting per instance for a while. The script needs Redis 5 or newer (it reads the clock with TIME and then writes).
   class LoginThrottle
     MAX_KEYS = 10_000
     PREFIX   = "joobqui:throttle:"
@@ -93,9 +93,15 @@ module JoobQUI::Api
 
     private def unavailable(error : Exception) : Nil
       now = @clock.call
-      return if (last = @last_logged) && now - last < LOG_EVERY
+      quiet = @lock.synchronize do
+        last = @last_logged
+        next true if last && now - last < LOG_EVERY
 
-      @last_logged = now
+        @last_logged = now
+        false
+      end
+      return if quiet
+
       Handler::Log.warn(exception: error) { "The #{@name} throttle could not reach Redis; counting in memory on this instance until it can" }
     end
 

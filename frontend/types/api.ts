@@ -55,6 +55,7 @@ export interface Capabilities {
     latency_percentiles: boolean
     latency_by_queue?: boolean
     realtime_stream: boolean
+    schedules?: boolean
   }
   limits: { max_page: number; max_payload_bytes: number }
 }
@@ -80,4 +81,5 @@ export const ALL_FEATURES_ON: Capabilities['features'] = {
   latency_percentiles: true,
   latency_by_queue: true,
   realtime_stream: true,
+  schedules: true,
 }

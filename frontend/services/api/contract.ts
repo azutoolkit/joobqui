@@ -1,9 +1,12 @@
-import type { AccountCreated, Capabilities, Page, SessionInfo } from '~/types/api'
+import type { ApiToken, AuditEvent, AuditFilter, CreatedToken, ExportFormat, Member, NewToken } from '~/types/admin'
+import type { AccountCreated, Capabilities, Page, Role, SessionInfo } from '~/types/api'
 import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
+import type { JobInfo, JobListQuery, JobOutcome, JobPage, JobTarget } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { HistoryEvent, StartWorkflowRequest, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
+import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 
 export interface WorkflowListQuery {
   status?: WorkflowStatus
@@ -50,6 +53,46 @@ export interface DlqApi {
   purge(target: PurgeTarget): Promise<BulkOutcome>
 }
 
+/** What only admins may use: the audit log, the people with accounts, and managed API tokens (the server answers 403 to anyone else). */
+export interface AdminApi {
+  audit: {
+    list(filter?: AuditFilter): Promise<Page<AuditEvent>>
+    /** A link that downloads everything the filter selects (up to the server's export limit). */
+    exportUrl(filter: AuditFilter, format: ExportFormat): string
+  }
+  users: {
+    list(cursor?: string): Promise<Page<Member>>
+    /** Ends the account's sessions. Refused (409) for the last active admin. */
+    setRole(id: number, role: Role): Promise<Member>
+    /** Deactivating ends the account's sessions. Refused (409) for the last active admin. */
+    setActive(id: number, active: boolean): Promise<Member>
+  }
+  tokens: {
+    list(cursor?: string): Promise<Page<ApiToken>>
+    /** The answer carries the token itself, once. */
+    create(token: NewToken): Promise<CreatedToken>
+    revoke(id: number): Promise<ApiToken>
+  }
+}
+
+export interface JobsApi {
+  list(query: JobListQuery): Promise<JobPage>
+  /** Looks a job up by jid wherever it is; rejects with `not_found` (details say whether the whole search finished). */
+  get(jid: string): Promise<JobInfo>
+  /** Delayed and retrying jobs run now; dead ones are re-driven; waiting and processing ones come back as `unsupported`. */
+  retry(target: JobTarget, jids: string[]): Promise<JobOutcome>
+  delete(target: JobTarget, jids: string[]): Promise<JobOutcome>
+}
+
+export interface SchedulesApi {
+  list(): Promise<Schedule[]>
+  /** A paused schedule skips its runs (they are not made up on resume). */
+  pause(id: string): Promise<Schedule>
+  resume(id: string): Promise<Schedule>
+  /** Enqueues one job of the schedule now (rate limited: a refused call is `429 rate_limited`). */
+  run(id: string): Promise<ScheduleRunResult>
+}
+
 /** A live feed of events. Drivers own reconnecting; callers only subscribe. */
 export interface RealtimeTransport {
   readonly status: ConnectionStatus
@@ -80,11 +123,16 @@ export interface JoobqApi {
     resetPassword(token: string, password: string): Promise<void>
     /** Activates an account made while email verification is required. */
     verifyEmail(token: string): Promise<void>
+    /** Mails a new confirmation link to an account that still waits for one; answers the same whether or not one does. */
+    resendVerification(email: string): Promise<void>
   }
   workflows: WorkflowsApi
   queues: QueuesApi
   dlq: DlqApi
+  jobs: JobsApi
   workers: { list(): Promise<WorkerNode[]> }
+  admin: AdminApi
+  schedules: SchedulesApi
   telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport
   /** Enqueues a small test job so an operator can see the system react (live: POST /api/v1/test-job). */

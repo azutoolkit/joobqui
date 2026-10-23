@@ -2,7 +2,7 @@ module JoobQUI::Api
   FEATURES = {
     "workflows" => true, "signals" => true, "queries" => true, "time_travel" => true, "queue_pause" => true,
     "queue_concurrency" => true, "dlq_bulk" => true, "worker_registry" => true,
-    "latency_percentiles" => true, "latency_by_queue" => true, "realtime_stream" => true,
+    "latency_percentiles" => true, "latency_by_queue" => true, "realtime_stream" => true, "schedules" => true,
   }
 
   # Wires the API together: resources on a router, the handler in front of them, the live stream and
@@ -15,20 +15,24 @@ module JoobQUI::Api
     getter sampler : Telemetry::Sampler
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
+    getter metrics : Metrics::Handler
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
                    workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil,
                    ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
-                   sign_up : SignUp = SignUp.from_env, verify_email : Bool = false)
+                   sign_up : SignUp = SignUp.from_env, schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config,
+                   @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
+                   @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil, verify_email : Bool = false)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
       connect ||= -> { Server.connect(store) }
       dead = JoobQ::DeadLetterQueue.new(redis)
       workers = -> { JoobQ::WorkerRegistry.all(redis) }
-      catalog = ObservedQueues.new(catalog, redis, workers)
+      configured = catalog
+      catalog = ObservedQueues.new(configured, redis, workers)
       @sampler = Telemetry::Sampler.new(-> { Server.processed(redis) })
       @latency = Telemetry::LatencySampler.new(-> { JoobQ::Latency.read(redis) })
       @client = JoobQPro::Workflows::Client.new(workflows)
@@ -40,14 +44,32 @@ module JoobQUI::Api
       Resources::Session.new(credentials).routes(router)
       Resources::Accounts.new(credentials, sign_up, Invites.new(redis), verify_email: verify_email).routes(router)
       Resources::Recovery.new(credentials).routes(router)
-      Resources::Queues.new(@store, catalog, dead, workers, @sampler).routes(router)
+      queues = Resources::Queues.new(@store, catalog, dead, workers, @sampler)
+      queues.routes(router)
       Resources::DeadLetters.new(dead, catalog).routes(router)
       Resources::Workers.new(workers).routes(router)
+      Resources::Jobs.new(JobBrowser.new(redis, catalog, dead), catalog).routes(router)
+      Resources::Exports.new(-> { queues.list }, dead, catalog).routes(router)
       @telemetry.routes(router)
+      schedule_state = JoobQUI::Schedules::State.new(redis)
+      Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
 
+      Resources::AuditTrail.new(@audit).routes(router)
+      tokens.try { |known| Resources::Tokens.new(known).routes(router) }
+      directory.try { |known| Resources::Users.new(known).routes(router) }
+
       @hub = Stream::Hub.new(connect, redis)
-      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams))
+      requests = Metrics::Requests.new
+      # A scrape reads the registered workers for the queue list and for their count: read them once.
+      memo = Metrics::Memo.new(1.second) { workers.call }
+      scrape_workers = -> { memo.call }
+      scrape_queues = Resources::Queues.new(@store, ObservedQueues.new(configured, redis, scrape_workers), dead, scrape_workers, @sampler)
+      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams), requests, @audit, audit_throttle || RedisAuditThrottle.new(redis))
+      @metrics = Metrics::Handler.new(authenticator, Metrics::Collector.new(->(limit : Int32) { scrape_queues.list(limit) }, -> { Server.processed(redis) },
+        -> { JoobQ::Latency.read(redis) }, -> { memo.call.size },
+        -> { JoobQPro::Workflows::WorkflowStatus.values.to_h { |status| {status.to_s.underscore, workflows.count(status)} } },
+        requests, versions))
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).
@@ -60,7 +82,15 @@ module JoobQUI::Api
       JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
       @hub.start
       spawn(name: "api-sampler") { sample_forever }
+      @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep) } }
       self
+    end
+
+    # Removes audit events older than the retention at startup and then daily, and says so in the log it keeps.
+    def purge_audit(keep : Time::Span) : Int64
+      removed = @audit.purge(Time.utc - keep)
+      @audit.record("system", "", "local", "audit.purge", "older than #{keep.total_days.to_i} days", "#{removed} removed") if removed > 0
+      removed
     end
 
     # Cumulative jobs processed per queue, as JoobQ's workers count them.
@@ -91,6 +121,17 @@ module JoobQUI::Api
       rescue ex
         Handler::Log.warn(exception: ex) { "Sampling failed" }
         sleep SAMPLE_EVERY
+      end
+    end
+
+    private def purge_audit_forever(keep : Time::Span) : Nil
+      loop do
+        begin
+          purge_audit(keep)
+        rescue ex
+          AuditLog::LOG.error(exception: ex) { "Audit retention purge failed; will try again in a day" }
+        end
+        sleep 1.day
       end
     end
 

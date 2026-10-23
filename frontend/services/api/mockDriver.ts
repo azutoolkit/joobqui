@@ -1,8 +1,11 @@
 import { ALL_FEATURES_ON, ApiError, type Capabilities, type Role } from '~/types/api'
 import type { RangeKey } from '~/types/telemetry'
+import { createMockAdmin } from '~/mock/admin'
 import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
+import { MockJobs } from '~/mock/jobs'
 import { MockWorld } from '~/mock/world'
+import { MockSchedules } from '~/mock/schedules'
 import type { JoobqApi } from './contract'
 
 export interface MockOptions {
@@ -28,6 +31,8 @@ const CAPABILITIES: Capabilities = {
 export function createMockDriver(options: MockOptions = {}): JoobqApi & { world: MockWorld } {
   const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now } = options
   const world = new MockWorld(seed, now())
+  const jobs = new MockJobs(world, seed)
+  const schedules = new MockSchedules(now)
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 
   async function read<T>(fn: () => T): Promise<T> {
@@ -57,6 +62,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       requestReset: () => read(() => undefined),
       resetPassword: () => read(() => undefined),
       verifyEmail: () => read(() => undefined),
+      resendVerification: () => read(() => undefined),
     },
     workflows: {
       list: (query) => read(() => world.listWorkflows(query)),
@@ -82,7 +88,20 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       redrive: (jids) => command(() => world.redrive(jids, now())),
       purge: (target) => command(() => world.purge(target)),
     },
+    jobs: {
+      list: (query) => read(() => jobs.list(query)),
+      get: (jid) => read(() => jobs.get(jid)),
+      retry: (target, jids) => command(() => jobs.retry(target, jids)),
+      delete: (target, jids) => command(() => jobs.delete(target, jids)),
+    },
     workers: { list: () => read(() => world.listWorkers()) },
+    admin: createMockAdmin(now, jitter),
+    schedules: {
+      list: () => read(() => schedules.list()),
+      pause: (id) => command(() => schedules.pause(id)),
+      resume: (id) => command(() => schedules.resume(id)),
+      run: (id) => command(() => schedules.run(id)),
+    },
     telemetry: { summary: (window: RangeKey, queue?: string) => read(() => summary(window, now(), world.kpis(now()), queue, world.listQueues().map((q) => q.name))) },
     stream: () => new MockTransport(world),
     triggerTestWorkflow: () => command(() => world.startWorkflow({ name: 'user-onboarding', input: { source: 'quick-action' } }, now())),

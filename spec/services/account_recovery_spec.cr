@@ -279,6 +279,98 @@ describe JoobQUI::AccountRecovery do
     end
   end
 
+  describe "unconfirmed accounts" do
+    age = ->(id : Int64?, by : Time::Span) do
+      JOOBQ_DB.exec_query { |connection| connection.exec("UPDATE accounts SET created_at = $2 WHERE id = $1", id, Time.utc - by) }
+    end
+
+    it "mails a new link on request, for an account still waiting, and for nobody else" do
+      account = make.call(false)
+
+      recovery.call.resend_verification(" #{email.upcase} ")
+      recovery.call.resend_verification("nobody-#{tag}@example.com")
+
+      mailer.sent.map { |kind, to, _| {kind, to} }.should eq([{"verify", email}])
+      recovery.call.verify_email(token_of.call(mailer.sent.first[2]))
+      recovery.call.resend_verification(email) # confirmed now
+      mailer.sent.size.should eq(1)
+      account.email_verified.should be_false # the value read before confirming
+    end
+
+    it "does not resend to an account an administrator switched off" do
+      account = make.call(false)
+      JoobQUI::AccountService.new.update(account.id.not_nil!, {:active => "false"})
+
+      recovery.call.resend_verification(email)
+
+      mailer.sent.should be_empty
+    end
+
+    it "lets a fresh sign-up replace an unconfirmed account once its link has expired, and not before" do
+      old = make.call(false)
+
+      expect_raises(JoobQUI::AccountService::Error, /already registered/) { make.call(false) }
+
+      age.call(old.id, 3.days)
+      fresh = JoobQUI::AccountService.new.create(email, "other#{tag}", "Passw0rd!new1", verified: false)
+
+      fresh.id.should_not eq(old.id)
+      fresh.username.should eq("other#{tag}")
+      expect_raises(JoobQUI::AccountRecovery::InvalidToken) do # the old link points at a row that is gone
+        recovery.call.send_verification(old)
+        recovery.call.verify_email(token_of.call(mailer.sent.last[2]))
+      end
+    end
+
+    it "never replaces a confirmed account or one an administrator switched off, however old" do
+      confirmed = make.call(true)
+      age.call(confirmed.id, 3.days)
+      expect_raises(JoobQUI::AccountService::Error, /already registered/) { make.call(false) }
+
+      JoobQUI::AccountService.new.update(confirmed.id.not_nil!, {:active => "false"})
+      expect_raises(JoobQUI::AccountService::Error, /already registered/) { make.call(false) }
+
+      JoobQUI::AccountRecord.find_by!(email: email).active.should be_false
+    end
+
+    it "lets an administrator's switch-off between the click and the update win" do
+      account = make.call(false)
+      recovery.call.send_verification(account)
+      JOOBQ_DB.exec_query { |connection| connection.exec("UPDATE accounts SET email_verified = TRUE WHERE id = $1", account.id) } # what the switch-off records
+
+      expect_raises(JoobQUI::AccountRecovery::InvalidToken) { recovery.call.verify_email(token_of.call(mailer.sent.first[2])) }
+
+      JoobQUI::AccountRecord.find_by!(email: email).active.should be_false
+    end
+  end
+
+  describe "when the sessions cannot be ended after a reset" do
+    it "reports it, after a retry, and leaves the new password in place" do
+      make.call(true)
+      recovery.call.request_reset(email)
+      token = token_of.call(mailer.sent.first[2])
+      original = JoobQUI::SessionRevocations.source
+      JoobQUI::SessionRevocations.source = -> { Redis::PooledClient.new(host: "127.0.0.1", port: 1, connect_timeout: 0.2.seconds, command_timeout: 0.2.seconds) }
+
+      begin
+        expect_raises(JoobQUI::AccountRecovery::SessionsNotEnded) { recovery.call.reset_password(token, "Brand-N3w!pass") }
+      ensure
+        JoobQUI::SessionRevocations.source = original
+      end
+
+      JoobQUI::AccountRecord.find_by!(email: email).authenticate("Brand-N3w!pass").should be_true
+      expect_raises(JoobQUI::AccountRecovery::InvalidToken) { recovery.call.reset_password(token, "An0ther!pass1") } # the link stays used
+    end
+
+    it "is a distinct 503 for the console" do
+      error = JoobQUI::Api::SessionsNotEnded.new
+
+      error.http_status.should eq(503)
+      error.code.should eq("sessions_not_ended")
+      error.message.to_s.should contain("new password reset")
+    end
+  end
+
   describe "through the console's credentials" do
     it "answers a reset request for an unknown address the way it does for a known one: with nothing, and at once" do
       credentials = JoobQUI::AccountCredentials.new

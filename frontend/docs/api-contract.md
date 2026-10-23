@@ -10,6 +10,7 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | `GET/POST/DELETE /session` | current session `{user, expires_at, role}` / login `{user,password}` (answers the same shape; the console then calls `GET /session` so the role it shows is the one the server enforces) / logout. `role` is `"viewer"` (read only), `"operator"` (also changes queues, dead letters and workflows) or `"admin"` (also manages users, a later feature) |
 | `POST /accounts` `{email,username,password,invite?}` | create an account (`201 {user}`, the email it signs in as; `422` when refused, with the reasons in `message`); it signs in afterwards through `POST /session`. Governed by `JOOBQUI_SIGNUP`: `closed` (the default) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code (`403 invite_required` without a valid one; a code is kept when the sign-up it was used for is refused); `open` lets anyone in |
 | `POST /password/forgot` `{email}` · `POST /password/reset` `{token,password}` | public. Forgot always answers `202 {message}` (the same for every address); reset answers `204`, or `422` when the link is stale or the password too weak |
+| `POST /email/resend` `{email}` | public; mails a new confirmation link to an account that still waits for one. Always `202 {message}`, the same for every address |
 | `POST /email/verify` `{token}` | public; activates an account made while `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on (`204`, or `422` for a stale link) |
 | `GET /workflows` `?status&name&search&cursor&limit` | list; `name` is exact, `search` is a case-insensitive substring of id or name |
 | `POST /workflows` `{name,input?,id?}` | start |
@@ -21,8 +22,13 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | `GET /queues` · `POST /queues/:n/pause\|resume\|clear` · `PUT /queues/:n/concurrency` `{concurrency}` | queues |
 | `GET /dlq` `?queue&cursor&limit` · `POST /dlq/redrive` `{jids}` · `POST /dlq/purge` `{jids}\|{queue,all:true}` | dead letters; bulk calls return `{succeeded,missing,unredrivable,conflicted}` |
 | `GET /workers` | registered worker nodes |
+| `GET /schedules` · `GET /schedules/:id` · `POST /schedules/:id/pause\|resume` · `POST /schedules/:id/run` | configured cron and interval schedules `{id,name,kind,expression,timezone,job_class,queue,args,paused,paused_by,next_runs,last_run,problem}`; pause and resume answer the schedule, `run` answers `202 {job_id,queue,schedule}` (`429` + `Retry-After` when limited, `422` for a schedule that cannot run). Needs `features.schedules` |
 | `GET /telemetry/summary?window=1m\|15m\|1h\|24h\|7d` `&queue=` | KPIs + series; with `queue`, `latency` and `kpis.p99_ms` are that queue's (empty / null when it ran no job in the window or does not exist) while throughput and the other numbers stay system-wide; the reply lists `queues` that have run jobs since the server started (at most 20, then `(other)`) and echoes `queue`. Needs `features.latency_by_queue`. The `metrics.tick` event carries `latency` (all queues together) and `latency_by_queue` (`{queue: {p50,p95,p99}}` for each queue that ran a job in the last minute, `(other)` included once more than 20 queues are in use); a chart of one queue takes its live points from there, and a queue missing from it ran nothing lately. Older servers send no `latency_by_queue`. |
 | `GET /stream` (WebSocket, `?since=<id>`) | envelope `{v:1,id,ts,type,data}`; types in `types/events.ts` |
+| `GET /jobs?state=waiting\|delayed\|retrying\|processing` `&queue&cursor&limit` · `GET /queues/:n/jobs` | jobs as `{items,next_cursor,total,truncated}`; `waiting` needs `queue` (next to run first), `processing` takes it as a filter, `delayed`/`retrying` are one set for every queue, so `queue` with them is `400`. `retrying` is picked out while reading the delayed set from a position: its cursor is that position, a page reads at most 5 000 entries (`truncated: true` when that ended it early, the cursor carries on), and `total` is `null`. Each item has `state`, `status`, `retries`, `scheduled_at`, `error`, `size`, `truncated` and the stored `job` as JSON, shortened to its small top-level fields when over 16 KB. Values of keys that look secret (password, passwd, secret, token, api_key, apikey, authorization, cookie, credential, private_key; any case, any depth) and `key=value` pairs of those names inside error text are `"[redacted]"`, here and in `/dlq` and the exports. Dead jobs stay at `/dlq`. |
+| `GET /jobs/:jid` | the job wherever it is (searches delayed and dead jobs, then each queue's processing and waiting lists from the tail, at most 20 000 entries in all; `404` with `details.searched_all=false` when it stopped before reading everything) |
+| `POST /jobs/retry` · `POST /jobs/delete` `{state,queue?,jids}` (≤ 500) · `POST /jobs/:jid/retry` · `DELETE /jobs/:jid` | operator. Retry runs delayed/retrying jobs now and re-drives dead ones; waiting and processing jobs come back as `unsupported`. Delete refuses processing jobs (`unsupported`: a worker would put them back). A queue the console does not know is `unsupported` for run-now. Bulk calls return `{succeeded,missing,unsupported,conflicted,unsearched}`; `unsearched` are jids the search gave up on at its limit (not `missing`: they may exist); the single-job forms find the job first and return the same shape |
+| `GET /export/queues` · `GET /export/dlq` `?format=csv\|json&queue&limit` | file download. Dead-letter exports hold at most 10 000 entries and 10 MB of JSON, newest first, and say so with `X-Export-Truncated: true` (JSON: `truncated`). CSV has no payloads, and texts starting with `=` `+` `-` `@` (or tab/CR) get a leading apostrophe |
 
 Types for every payload live in `types/`; the mock driver is the executable reference.
 
@@ -81,6 +87,16 @@ started); after a redeploy it shows the configured count again. A queue is liste
 serves it. Bulk dead-letter calls are idempotent per job: a job is `succeeded` only by the call that removed it, so
 two operators racing see each id succeed once and `missing` for the other.
 
+**Schedules.** The list is the `schedulers:` section of JoobQ's YAML configuration, which the API server and the workers read alike,
+so the console can show what a separate worker process runs. Each entry's `id` is derived from its job class, pattern or interval, zone and arguments
+(`emailjob-3f9a1c20`): editing a schedule gives it a new id and starts it unpaused. Cron patterns are read as wall-clock time in the schedule's
+`timezone`; `next_runs` (five, RFC 3339 with that zone's offset) shift a time that does not exist at a daylight-saving change forward by the gap and
+fire a time that happens twice once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`, `0 * * * *`) is read as elapsed time and fires at both occurrences (other hour steps such as `*/6` behave like pinned hours: once). `args` hides the values of secret-looking keys (password, passwd, pwd, secret, token, api_key, private_key, auth, bearer, cookie, credential, dsn) as `[redacted]`, and the user and password in URL values (`scheme://[redacted]@host`). `problem` also covers unknown argument names, arguments that do not fit the job, and a `queue` that is not among the configured queues (checked only where the queue configuration is loaded). Interval schedules fire on multiples of the interval since the Unix epoch. Pausing is stored in Redis and honoured by each worker's schedule
+runner, which skips a paused schedule's runs (they are not made up on resume); `next_runs` are still listed while paused. `run` enqueues one job now, even for a paused
+schedule, and is limited to one call per schedule per 10 s and 12 per caller per minute. `last_run` is when the runner or an operator last enqueued the schedule (`trigger`: `schedule` or `manual`).
+A schedule that cannot run is still listed, with `problem` (invalid pattern, unknown zone, job class not registered) and no `next_runs`.
+Schedules registered in code with `JoobQ.config.scheduler { ... }` live inside the process that registered them and are not listed.
+
 **Live stream** (`GET /stream`, WebSocket, same authentication; a handshake without it is `401`; with a cookie session the
 `Origin` must be the console's own, otherwise `403 origin`; bearer tokens have no such restriction). Authentication is checked
 when the socket opens and again with every server ping (every 25 s; `JOOBQUI_STREAM_PING_SECONDS` changes it): when the session has expired or was signed out, the
@@ -112,3 +128,24 @@ when no job ran in the last minute. Workers that predate the histogram contribut
 
 **Capabilities** gate the UI: a missing feature shows an empty state naming what it needs, never a broken page.
 
+**Admin routes** (role `admin`; anyone else gets `403 forbidden_role`).
+`GET /audit?actor=&action=&outcome=success|failure|denied&from=&to=&cursor=&limit=` lists audit events newest first
+(`{id, at, actor, role, client, action, target, detail, outcome, request_id}`; `actor` and `action` match a substring, case-insensitively; `from`/`to` are unix ms, RFC 3339 or `YYYY-MM-DD`, a date `to` covering that day).
+`format=csv|json` answers the whole selection (at most 10,000 events) as a file download instead of a page; an export is itself recorded.
+`GET /users` lists accounts; `PUT /users/:id` with `{role}` or `{active}` (one per call) changes one and ends that account's sessions; the last active admin cannot be demoted or deactivated (`409 conflict`).
+`GET /tokens`, `POST /tokens {name, role, expires_in_days?}` (answers `201 {token, secret}`: `secret` appears only in this answer), `DELETE /tokens/:id` revokes (`200` with the token, `status: "revoked"`). A token is `active`, `expired` or `revoked`.
+Every state-changing call, sign-in (including failures), sign-out and sign-up is recorded; bodies and secrets never are.
+
+**Password reset and email confirmation.** `POST /password/forgot` and `POST /email/resend` answer `202` with the same words and
+headers for every address, and send the mail (or not) after answering, so neither the reply nor its timing says whether an account
+exists. Each client gets ten requests in ten minutes across `/password/forgot`, `/password/reset`, `/email/verify` and
+`/email/resend` (`429` with `Retry-After`, the same for everyone), and each address three reset mails and three confirmation mails an
+hour; beyond that the answer is still `202` and nothing is sent. The trade-off: anyone who knows an address can use up its quota, so the
+owner's own request within that hour may send nothing (a link already mailed stays good for 30 minutes; every request is in the audit
+log). Reset and confirmation tokens are 256 random bits, kept in Redis only as a hash, single-use (claimed atomically) and bound to the
+account (a reset token dies when the password changes); a reset link expires after 30 minutes, a confirmation link after 24 hours. Links carry the
+token in the URL fragment (`/ui/reset#token=…`). `POST /password/reset` checks the password rules before it uses the token up. If the
+password was changed but Redis could not end the account's sessions (after one retry) the answer is `503 sessions_not_ended`: ask for a
+new reset. Redis 5 or newer is needed (the sign-in/sign-up/recovery throttles are one Lua script that reads the clock with `TIME` and
+writes). With `JOOBQUI_REQUIRE_EMAIL_VERIFICATION=true`, open sign-up (not an invite) creates an inactive account; a fresh sign-up with the
+email of an account that never confirmed and whose link has expired replaces it (never a confirmed or switched-off account).

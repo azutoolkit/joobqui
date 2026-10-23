@@ -8,19 +8,18 @@ module JoobQUI
     minutes = value.try(&.strip.to_i?) || 60
     minutes.clamp(5, 1440).minutes
   end
+end
 
-  # `JOOBQUI_SESSION_IDLE=true` makes the lifetime an idle timeout instead: every request starts it again, so a
-  # session ends after that long without use rather than that long after sign-in.
-  def self.session_sliding?(value : String? = ENV["JOOBQUI_SESSION_IDLE"]?) : Bool
-    {"true", "1", "yes", "on"}.includes?(value.try(&.strip.downcase))
-  end
+# An idle timeout (a lifetime that every request starts again) is not offered: the live stream keeps the expiry it saw
+# when it opened, so it would close under an active user. The lifetime above is counted from sign-in.
+if ENV["JOOBQUI_SESSION_IDLE"]?.try(&.strip.presence)
+  Log.for("joobqui").warn { "JOOBQUI_SESSION_IDLE is not supported and is ignored; sessions end JOOBQUI_SESSION_TTL_MINUTES after sign-in" }
 end
 
 Session.use_store(Session::CookieStore(JoobQUI::UserSession))
 
 Session.configure do |c|
   c.timeout = JoobQUI.session_timeout
-  c.sliding_expiration = JoobQUI.session_sliding?
   c.secret = ENV["SESSION_SECRET"]
   c.session_key = "joobqui.session"
   c.store = Session::CookieStore(JoobQUI::UserSession).new

@@ -15,6 +15,8 @@ const router = useRouter()
 // The mailed link carries its token after the `#`, which the browser keeps to itself.
 onMounted(() => {
   token.value = tokenFromHash(window.location.hash)
+  // Keep the token out of the address bar, the history and anything that copies the URL.
+  window.history.replaceState(null, '', window.location.pathname)
 })
 
 async function submit() {
@@ -57,7 +59,7 @@ async function submit() {
             <p class="text-xs text-muted-foreground">At least 8 characters, with upper and lower case, a number and a special character.</p>
           </div>
           <div class="grid gap-1.5"><Label for="again">Repeat the password</Label><Input id="again" v-model="again" type="password" autocomplete="new-password" required /></div>
-          <p v-if="error" class="text-sm text-danger" role="alert">{{ error }} <NuxtLink v-if="error.includes('link')" to="/forgot" class="underline">Ask for a new one.</NuxtLink></p>
+          <p v-if="error" class="text-sm text-danger" role="alert">{{ error }} <NuxtLink v-if="/link|reset/i.test(error)" to="/forgot" class="underline">Ask for a new one.</NuxtLink></p>
           <Button type="submit" :disabled="busy">Change password</Button>
         </form>
       </CardContent>

@@ -5,6 +5,7 @@ class RecoveryFake < ApiSpec::Fake
   getter reset_requests = [] of String
   getter resets = [] of {String, String}
   getter verified = [] of String
+  getter resends = [] of String
   getter unverified = [] of String
 
   def request_password_reset(email : String) : Nil
@@ -15,6 +16,10 @@ class RecoveryFake < ApiSpec::Fake
     raise JoobQUI::Api::Invalid.new("This link is not valid or has expired. Ask for a new one.") unless token == "good-token"
 
     resets << {token, password}
+  end
+
+  def resend_verification(email : String) : Nil
+    resends << email
   end
 
   def verify_email(token : String) : Nil
@@ -49,6 +54,7 @@ describe "password reset and email verification routes" do
     fake.reset_requests.clear
     fake.resets.clear
     fake.verified.clear
+    fake.resends.clear
     fake.unverified.clear
     server ||= build.call(JoobQUI::Api::SignUp::Open)
     invite_server ||= build.call(JoobQUI::Api::SignUp::Invite)
@@ -118,6 +124,19 @@ describe "password reset and email verification routes" do
     ApiSpec.post("/api/v1/email/verify", {token: "nope"}, headers: anonymous, on: server.not_nil!).status.should eq(422)
     ApiSpec.post("/api/v1/email/verify", {token: "good-token"}, headers: anonymous, on: server.not_nil!).status.should eq(204)
     fake.verified.should eq(["good-token"])
+  end
+
+  it "resends a confirmation the same way for every address, three an hour per address" do
+    send = ->(email : String) { ApiSpec.post("/api/v1/email/resend", {email: email}, headers: anonymous, on: server.not_nil!) }
+
+    replies = [send.call("ada@example.com"), send.call("nobody@example.com"), send.call(" ADA@example.com ")]
+
+    replies.map(&.status).uniq.should eq([202])
+    replies.map(&.body).uniq.size.should eq(1)
+    fake.resends.should eq(["ada@example.com", "nobody@example.com", "ada@example.com"])
+    send.call("ada@example.com").status.should eq(202)
+    send.call("ada@example.com").status.should eq(202) # over the quota: still 202, nothing sent
+    fake.resends.count("ada@example.com").should eq(3)
   end
 
   it "also answers someone who is signed in, whatever their role" do
