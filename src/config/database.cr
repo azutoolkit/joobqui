@@ -15,4 +15,16 @@ JOOBQ_DB = CQL::Schema.define(
     varchar :role, size: 20, default: "viewer"
     timestamps
   end
+
+  table :notification_channels do
+    primary :id, Int64
+    varchar :name, size: 80
+    varchar :kind, size: 20
+    boolean :enabled, default: true
+    varchar :min_severity, size: 20, default: "info"
+    varchar :email, size: 254, null: true
+    text :url_sealed, null: true
+    text :secret_sealed, null: true
+    timestamps
+  end
 end

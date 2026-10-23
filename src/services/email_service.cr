@@ -66,6 +66,14 @@ module JoobQUI
       end
     end
 
+    # Sends one message for the alert channels. Unlike the `send_*_email` methods it raises when it cannot, so the caller
+    # can retry and report the failure.
+    def deliver(to : String, subject : String, html_body : String) : Nil
+      raise "SMTP is not configured (set SMTP_HOST and SMTP_USERNAME)" unless configured?
+
+      send_email(to: to, subject: subject, html_body: html_body)
+    end
+
     private def send_email(to : String, subject : String, html_body : String)
       socket = TCPSocket.new(EmailService.smtp_host, EmailService.smtp_port)
 

@@ -1,0 +1,265 @@
+require "./alerts_support"
+
+private alias Notify = AlertSpec::Notify
+private alias Alerting = JoobQPro::Alerting
+
+SECRET_KEY = "pd-routing-key-s3cret"
+TOKEN_PATH = "/hook/T000/B000/tokensecret123"
+
+private def local_egress
+  Notify::Egress.new(true, ->(host : String) { Notify::Egress.resolve(host) })
+end
+
+private def alert(severity = Alerting::AlertSeverity::Warning, rule_id = "rule-1") : Alerting::Alert
+  Alerting::Alert.new(rule_id: rule_id, rule_name: "High Error Rate", severity: severity, metric: "error_rate_trend",
+    current_value: 12.5, threshold: 5.0, message: "High Error Rate: error_rate_trend is 12.5 (threshold: error_rate_trend > 5.0)")
+end
+
+private def destination(kind : Notify::Kind, url : String? = nil, secret : String? = nil, email : String? = nil, enabled = true,
+                        min_severity = Alerting::AlertSeverity::Info) : Notify::Destination
+  Notify::Destination.new("chan-#{kind.wire}-#{Random.rand(100_000)}", kind, enabled, min_severity, email, url, secret)
+end
+
+private def dispatcher(store, mails = [] of {String, String, String})
+  mailer = ->(to : String, subject : String, html : String) { mails << {to, subject, html}; nil }
+  AlertSpec.fast_dispatcher(store, local_egress, mailer)
+end
+
+describe JoobQUI::Api::Notifications::Dispatcher do
+  receiver = AlertSpec::Receiver.new
+  store = Notify::MemoryChannelStore.new
+
+  before_each do
+    receiver.hits.clear
+    receiver.statuses.clear
+    store = Notify::MemoryChannelStore.new
+  end
+
+  after_all { receiver.close }
+
+  it "sends a Slack-compatible message" do
+    chan = destination(Notify::Kind::Slack, receiver.url(TOKEN_PATH))
+    result = dispatcher(store).deliver(chan, "fired", alert)
+
+    result.ok.should be_true
+    result.attempts.should eq(1)
+    hit = receiver.hits.first
+    hit.path.should eq(TOKEN_PATH)
+    hit.headers["Content-Type"].should eq("application/json")
+    JSON.parse(hit.body)["text"].as_s.should eq("[WARNING] High Error Rate: High Error Rate: error_rate_trend is 12.5 (threshold: error_rate_trend > 5.0)")
+  end
+
+  it "triggers and resolves a PagerDuty incident under one dedup key, with the integration key from the secret" do
+    chan = destination(Notify::Kind::Pagerduty, receiver.url("/v2/enqueue"), SECRET_KEY)
+    send = dispatcher(store)
+    send.deliver(chan, "fired", alert(Alerting::AlertSeverity::Critical)).ok.should be_true
+    send.deliver(chan, "resolved", alert).ok.should be_true
+
+    fired, resolved = receiver.hits.map { |h| JSON.parse(h.body) }
+    fired["routing_key"].as_s.should eq(SECRET_KEY)
+    fired["event_action"].as_s.should eq("trigger")
+    fired["payload"]["severity"].as_s.should eq("critical")
+    fired["payload"]["source"].as_s.should eq("joobqui")
+    resolved["event_action"].as_s.should eq("resolve")
+    resolved["dedup_key"].as_s.should eq(fired["dedup_key"].as_s)
+  end
+
+  it "defaults a PagerDuty channel to PagerDuty's Events API" do
+    chan = destination(Notify::Kind::Pagerduty, nil, SECRET_KEY)
+    chan.target.should eq("https://events.pagerduty.com/v2/enqueue")
+  end
+
+  it "signs a webhook with the secret when there is one, and not otherwise" do
+    signed = destination(Notify::Kind::Webhook, receiver.url("/signed"), "whsec")
+    plain = destination(Notify::Kind::Webhook, receiver.url("/plain"))
+    send = dispatcher(store)
+    send.deliver(signed, "fired", alert).ok.should be_true
+    send.deliver(plain, "fired", alert).ok.should be_true
+
+    hit = receiver.hits.first
+    stamp = hit.headers["X-JoobQUI-Timestamp"]
+    hit.headers["X-JoobQUI-Signature"].should eq("sha256=#{OpenSSL::HMAC.hexdigest(:sha256, "whsec", "#{stamp}.#{hit.body}")}")
+    body = JSON.parse(hit.body)
+    body["event"].as_s.should eq("fired")
+    body["alert"]["rule_name"].as_s.should eq("High Error Rate")
+    body["alert"]["status"].as_s.should eq("firing")
+    receiver.hits.last.headers["X-JoobQUI-Signature"]?.should be_nil
+  end
+
+  it "mails an email channel, with a subject that cannot carry a header" do
+    mails = [] of {String, String, String}
+    chan = destination(Notify::Kind::Email, email: "oncall@example.com")
+    hostile = Alerting::Alert.new(rule_id: "r", rule_name: "x\r\nBcc: evil@example.com", severity: Alerting::AlertSeverity::Error,
+      metric: "m", current_value: 1.0, threshold: 0.0, message: "<script>")
+    dispatcher(store, mails).deliver(chan, "fired", hostile).ok.should be_true
+
+    to, subject, html = mails.first
+    to.should eq("oncall@example.com")
+    subject.should_not contain("\n")
+    subject.should_not contain("\r")
+    html.should_not contain("<script>")
+  end
+
+  it "retries a failing destination with backoff and stops when it answers" do
+    receiver.statuses = [500, 503, 200]
+    chan = destination(Notify::Kind::Slack, receiver.url)
+    result = dispatcher(store).deliver(chan, "fired", alert)
+
+    result.ok.should be_true
+    result.attempts.should eq(3)
+    receiver.hits.size.should eq(3)
+  end
+
+  it "gives up after three tries, and does not retry what a retry cannot fix" do
+    receiver.statuses = [500, 500, 500, 500]
+    chan = destination(Notify::Kind::Slack, receiver.url)
+    result = dispatcher(store).deliver(chan, "fired", alert)
+    result.ok.should be_false
+    result.attempts.should eq(3)
+    result.status.should eq(500)
+    receiver.hits.size.should eq(3)
+
+    receiver.hits.clear
+    receiver.statuses = [400, 200]
+    rejected = dispatcher(store).deliver(chan, "fired", alert)
+    rejected.ok.should be_false
+    rejected.attempts.should eq(1)
+    receiver.hits.size.should eq(1)
+  end
+
+  it "pauses between tries" do
+    receiver.statuses = [500, 500, 200]
+    slow = Notify::Dispatcher.new(store, local_egress, Notify::Dispatcher.no_mailer, [150.milliseconds, 150.milliseconds])
+    started = Time.instant
+    slow.deliver(destination(Notify::Kind::Slack, receiver.url), "fired", alert).ok.should be_true
+    (Time.instant - started).should be >= 280.milliseconds
+  end
+
+  it "tries a test send once" do
+    receiver.statuses = [500, 200]
+    result = dispatcher(store).test(destination(Notify::Kind::Slack, receiver.url))
+    result.ok.should be_false
+    result.attempts.should eq(1)
+  end
+
+  it "fails an email channel plainly when email is not configured" do
+    result = AlertSpec.fast_dispatcher(store, local_egress).deliver(destination(Notify::Kind::Email, email: "a@example.com"), "fired", alert)
+    result.ok.should be_false
+    result.error.to_s.should contain("not configured")
+  end
+
+  it "does not call a destination inside the network when the policy forbids it, even if it was stored" do
+    chan = destination(Notify::Kind::Slack, receiver.url)
+    strict = Notify::Egress.new(false, ->(host : String) { Notify::Egress.resolve(host) })
+    result = AlertSpec.fast_dispatcher(store, strict).deliver(chan, "fired", alert)
+
+    result.ok.should be_false
+    result.attempts.should eq(1)
+    result.error.to_s.should contain("https")
+    receiver.hits.should be_empty
+  end
+
+  it "keeps URLs, tokens and keys out of its logs and results, whatever fails" do
+    chan = destination(Notify::Kind::Pagerduty, receiver.url(TOKEN_PATH), SECRET_KEY)
+    refused = destination(Notify::Kind::Webhook, "https://10.0.0.5#{TOKEN_PATH}?key=#{SECRET_KEY}", SECRET_KEY)
+    unreachable_receiver = AlertSpec::Receiver.new
+    dead_url = unreachable_receiver.url(TOKEN_PATH)
+    unreachable_receiver.close
+    unreachable = destination(Notify::Kind::Slack, dead_url, SECRET_KEY)
+    results = [] of Notify::Delivery
+
+    logs = Log::MemoryBackend.new
+    Log.builder.bind("joobqui.alerts.notify", Log::Severity::Debug, logs)
+    begin
+      receiver.statuses = [500, 500, 500, 500]
+      results << dispatcher(store).deliver(chan, "fired", alert)
+      results << AlertSpec.fast_dispatcher(store, Notify::Egress.new(false, ->(host : String) { Notify::Egress.resolve(host) })).deliver(refused, "fired", alert)
+      results << dispatcher(store).deliver(unreachable, "fired", alert)
+      results << dispatcher(store).test(chan)
+
+      logs.entries.should_not be_empty
+      text = logs.entries.map { |e| "#{e.message} #{e.exception.try(&.message)}" }.join("\n") + results.map(&.error.to_s).join("\n")
+      [SECRET_KEY, "tokensecret123", "T000/B000", "127.0.0.1:#{receiver.port}"].each do |secret|
+        text.should_not contain(secret)
+      end
+    ensure
+      logs.entries.clear
+    end
+    results.none?(&.ok).should be_true
+  end
+
+  describe "choosing channels" do
+    it "sends to enabled channels at or above their minimum severity" do
+      store.create(destination(Notify::Kind::Slack, receiver.url("/all")))
+      store.create(destination(Notify::Kind::Slack, receiver.url("/errors"), min_severity: Alerting::AlertSeverity::Error))
+      store.create(destination(Notify::Kind::Slack, receiver.url("/off"), enabled: false))
+      send = dispatcher(store)
+
+      send.notify("fired", alert(Alerting::AlertSeverity::Warning, "a"))
+      AlertSpec.wait_for { receiver.hits.size >= 1 }.should be_true
+      sleep 50.milliseconds
+      receiver.hits.map(&.path).should eq(["/all"])
+
+      send.notify("fired", alert(Alerting::AlertSeverity::Critical, "b"))
+      AlertSpec.wait_for { receiver.hits.size >= 3 }.should be_true
+      receiver.hits.map(&.path).sort.should eq(["/all", "/all", "/errors"])
+    end
+
+    it "sends one alert's event once, however often the manager reports it" do
+      store.create(destination(Notify::Kind::Slack, receiver.url))
+      send = dispatcher(store)
+      one = alert
+      3.times { send.notify("fired", one) }
+      send.notify("resolved", one)
+
+      AlertSpec.wait_for { receiver.hits.size >= 2 }.should be_true
+      sleep 50.milliseconds
+      receiver.hits.size.should eq(2)
+    end
+
+    it "lets one instance of several send an event for a rule" do
+      pending!("Redis not reachable") unless ApiSpec.redis_up?
+      ApiSpec.reset
+      store.create(destination(Notify::Kind::Slack, receiver.url))
+      first = AlertSpec.fast_dispatcher(store, local_egress, redis: ApiSpec.store.redis)
+      second = AlertSpec.fast_dispatcher(store, local_egress, redis: ApiSpec.store.redis)
+      first.notify("fired", alert)
+      second.notify("fired", alert) # another process saw the same condition: its own alert id, the same rule
+
+      AlertSpec.wait_for { receiver.hits.size >= 1 }.should be_true
+      sleep 100.milliseconds
+      receiver.hits.size.should eq(1)
+    end
+
+    it "still sends when Redis is down" do
+      store.create(destination(Notify::Kind::Slack, receiver.url))
+      down = Redis::PooledClient.new(host: "localhost", port: 1, pool_size: 1, pool_timeout: 0.1)
+      AlertSpec.fast_dispatcher(store, local_egress, redis: down).notify("fired", alert)
+
+      AlertSpec.wait_for { receiver.hits.size >= 1 }.should be_true
+    end
+  end
+
+  describe "fed by the alert manager" do
+    it "notifies when an alert fires and when it resolves, and not when it is acknowledged" do
+      store.create(destination(Notify::Kind::Slack, receiver.url))
+      manager = Alerting::AlertManager.new
+      manager.rules.each { |rule| manager.remove_rule(rule.id) }
+      manager.add_handler(Notify::AlertNotifier.new(dispatcher(store)))
+      manager.add_rule(Alerting::AlertRule.new(name: "Too many errors", metric: "error_rate_trend", operator: Alerting::AlertOperator::GreaterThan, threshold: 5.0))
+
+      manager.evaluate({"error_rate_trend" => 9.0} of String => Float64 | Int64 | String)
+      AlertSpec.wait_for { receiver.hits.size >= 1 }.should be_true
+      JSON.parse(receiver.hits[0].body)["text"].as_s.should start_with("[WARNING] Too many errors")
+
+      manager.acknowledge_alert(manager.active_alerts.first.id, "ada")
+      manager.evaluate({"error_rate_trend" => 9.5} of String => Float64 | Int64 | String) # still firing: nothing new
+      sleep 100.milliseconds
+      receiver.hits.size.should eq(1)
+
+      manager.evaluate({"error_rate_trend" => 1.0} of String => Float64 | Int64 | String)
+      AlertSpec.wait_for { receiver.hits.size >= 2 }.should be_true
+      JSON.parse(receiver.hits[1].body)["text"].as_s.should start_with("[RESOLVED] Too many errors")
+    end
+  end
+end

@@ -21,7 +21,10 @@ module JoobQUI::Api
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
                    workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil,
                    ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
-                   sign_up : SignUp = SignUp.from_env)
+                   sign_up : SignUp = SignUp.from_env, alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
+                   channels : Notifications::ChannelStore = Notifications::MemoryChannelStore.new,
+                   mailer : Notifications::Dispatcher::Mailer = Notifications::Dispatcher.no_mailer,
+                   egress : Notifications::Egress = Notifications::Egress.new)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -34,6 +37,9 @@ module JoobQUI::Api
       @client = JoobQPro::Workflows::Client.new(workflows)
       definitions = JoobQPro::Workflows::DefinitionCache.new(workflows)
       @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
+      @alerts = alerts
+      @alert_rules = Resources::Alerts.new(alerts, redis)
+      @dispatcher = Notifications::Dispatcher.new(channels, egress, mailer, redis: redis)
 
       router = Router.new
       Resources::Capabilities.new(FEATURES, versions, sign_up).routes(router)
@@ -44,6 +50,8 @@ module JoobQUI::Api
       Resources::Workers.new(workers).routes(router)
       @telemetry.routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
+      @alert_rules.routes(router)
+      Resources::NotificationChannels.new(channels, @dispatcher).routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
       @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams))
@@ -59,6 +67,9 @@ module JoobQUI::Api
       JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
       @hub.start
       spawn(name: "api-sampler") { sample_forever }
+      # The alert manager calls its handlers when an alert fires or resolves, so notifications need no polling fiber.
+      @alert_rules.restore
+      @alerts.add_handler(Notifications::AlertNotifier.new(@dispatcher))
       self
     end
 

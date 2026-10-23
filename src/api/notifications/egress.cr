@@ -1,0 +1,188 @@
+require "http/client"
+require "openssl"
+require "socket"
+require "uri"
+
+module JoobQUI::Api::Notifications
+  # The destination may not be called: wrong scheme, or an address inside the network.
+  class Refused < Exception
+  end
+
+  # The call went out and failed. `retry?` says whether trying again could help (network trouble, 5xx, 429).
+  class DeliveryFailed < Exception
+    getter? retry : Bool
+    # Not named `status`: Azu's error logger treats any exception with a `status` as an HTTP error.
+    getter http_status : Int32?
+
+    def initialize(message : String, @retry : Bool, @http_status : Int32? = nil)
+      super(message)
+    end
+  end
+
+  # The only way notifications reach a URL. Webhook URLs are typed in by an admin, so left alone they would let that
+  # admin (or anyone who gets hold of the account) aim the server at its own network: cloud metadata at 169.254.169.254,
+  # Redis, the database. Every call therefore resolves the name first and refuses private, loopback, link-local and other
+  # internal addresses, then connects to the address it checked (so the name cannot change its answer in between) and
+  # follows no redirects. Plain http and internal hosts are for development only: `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS=true`.
+  class Egress
+    CONNECT_TIMEOUT = 5.seconds
+    IO_TIMEOUT      = 5.seconds
+    DEADLINE        = 15.seconds # the whole call, so a server that trickles bytes cannot hold a fiber forever
+    RESOLVE_TIMEOUT = 5.seconds
+
+    alias Resolver = String -> Array(Socket::IPAddress)
+
+    getter? allow_private : Bool
+
+    def initialize(@allow_private : Bool = Egress.allow_private_from_env?, @resolver : Resolver = ->Egress.resolve(String), @deadline : Time::Span = DEADLINE)
+    end
+
+    def self.allow_private_from_env? : Bool
+      ENV["JOOBQUI_ALLOW_PRIVATE_WEBHOOKS"]?.try(&.strip.downcase) == "true"
+    end
+
+    def self.resolve(host : String) : Array(Socket::IPAddress)
+      result = ::Channel(Array(Socket::IPAddress) | Exception).new(1)
+      spawn do
+        result.send(Socket::Addrinfo.resolve(host, 443, type: Socket::Type::STREAM).map(&.ip_address).uniq)
+      rescue ex
+        result.send(ex)
+      end
+      select
+      when found = result.receive
+        found.is_a?(Exception) ? raise(found) : found
+      when timeout(RESOLVE_TIMEOUT)
+        raise Refused.new("The host name did not resolve in time")
+      end
+    end
+
+    # The URL and the addresses it may be called at, or `Refused`.
+    def check(url : String) : {URI, Array(Socket::IPAddress)}
+      text = url.strip
+      uri = begin
+        URI.parse(text)
+      rescue URI::Error
+        raise Refused.new("The URL is not valid")
+      end
+      scheme = uri.scheme.try(&.downcase)
+      raise Refused.new("The URL must use https") unless scheme == "https" || (scheme == "http" && allow_private?)
+      host = uri.hostname.presence || raise Refused.new("The URL has no host")
+      raise Refused.new("The URL must not carry a user name or password") if uri.user || uri.password
+      raise Refused.new("The URL must not contain spaces or line breaks") if text.each_char.any? { |c| c.whitespace? || c.ascii_control? }
+
+      addresses = begin
+        @resolver.call(host)
+      rescue ex : Refused
+        raise ex
+      rescue
+        raise Refused.new("The host name does not resolve")
+      end
+      raise Refused.new("The host name does not resolve") if addresses.empty?
+      unless allow_private?
+        addresses.each { |address| raise Refused.new("The URL points inside the network, which is not allowed") if Egress.internal?(address) }
+      end
+      {uri, addresses}
+    end
+
+    # POSTs `body` and returns the response status. Raises `Refused` or `DeliveryFailed`; never follows a redirect.
+    def post(url : String, body : String, headers : HTTP::Headers) : Int32
+      uri, addresses = check(url)
+      outcome = ::Channel(Int32 | Exception).new(1)
+      sockets = [] of IO
+      spawn do
+        outcome.send(exchange(uri, addresses, body, headers, sockets))
+      rescue ex
+        outcome.send(ex)
+      end
+      select
+      when result = outcome.receive
+        raise result if result.is_a?(Exception)
+        result
+      when timeout(@deadline)
+        sockets.each { |io| io.close rescue nil }
+        raise DeliveryFailed.new("The destination did not answer in time", retry: true)
+      end
+    end
+
+    private def exchange(uri : URI, addresses : Array(Socket::IPAddress), body : String, headers : HTTP::Headers, sockets : Array(IO)) : Int32
+      tls = uri.scheme.try(&.downcase) == "https"
+      port = uri.port || (tls ? 443 : 80)
+      socket = connect(addresses, port)
+      sockets << socket
+      socket.read_timeout = IO_TIMEOUT
+      socket.write_timeout = IO_TIMEOUT
+      io : IO = tls ? OpenSSL::SSL::Socket::Client.new(socket, context: OpenSSL::SSL::Context::Client.new, sync_close: true, hostname: uri.hostname) : socket
+      sockets << io
+
+      client = HTTP::Client.new(io, uri.hostname.to_s, port)
+      begin
+        status = 0
+        client.post(uri.request_target, headers, body) do |response|
+          status = response.status_code
+          response.body_io.skip(1024) rescue nil # the body is not needed; take a little of it so the answer is read through
+        end
+        raise DeliveryFailed.new("The destination answered #{status}", retry: status >= 500 || status == 429, http_status: status) unless 200 <= status < 300
+
+        status
+      ensure
+        io.close rescue nil
+      end
+    rescue ex : DeliveryFailed | Refused
+      raise ex
+    rescue ex : IO::Error | OpenSSL::SSL::Error | Socket::Error
+      raise DeliveryFailed.new("#{ex.class.name.split("::").last}: the destination could not be reached", retry: true)
+    end
+
+    private def connect(addresses : Array(Socket::IPAddress), port : Int32) : TCPSocket
+      last = nil.as(Exception?)
+      addresses.each do |address|
+        return TCPSocket.new(address.address, port, connect_timeout: CONNECT_TIMEOUT)
+      rescue ex : Socket::Error | IO::Error
+        last = ex
+      end
+      raise DeliveryFailed.new("The destination could not be reached#{last ? " (#{last.class.name.split("::").last})" : ""}", retry: true)
+    end
+
+    # Private, loopback, link-local, unspecified, multicast, reserved and carrier-grade NAT ranges, in either IP version,
+    # including IPv4 inside IPv6 (`::ffff:10.0.0.1`, NAT64, 6to4).
+    def self.internal?(address : Socket::IPAddress) : Bool
+      text = address.address
+      if v4 = Socket::IPAddress.parse_v4_fields?(text)
+        return internal_v4?(v4)
+      end
+
+      v6 = Socket::IPAddress.parse_v6_fields?(text) || return true # not an address we can reason about: refuse
+      first = v6[0]
+      embedded = nil.as(StaticArray(UInt8, 4)?)
+      if v6[0] == 0 && v6[1] == 0 && v6[2] == 0 && v6[3] == 0 && v6[4] == 0 && (v6[5] == 0xffff || v6[5] == 0)
+        return true if v6[5] == 0 && v6[6] == 0 && v6[7] <= 1 # :: and ::1
+        embedded = bytes_of(v6[6], v6[7])                     # ::ffff:a.b.c.d and the old ::a.b.c.d
+      elsif v6[0] == 0x64 && v6[1] == 0xff9b && v6[2] == 0 && v6[3] == 0 && v6[4] == 0 && v6[5] == 0
+        embedded = bytes_of(v6[6], v6[7]) # NAT64
+      elsif first == 0x2002
+        embedded = bytes_of(v6[1], v6[2]) # 6to4
+      end
+      return internal_v4?(embedded) if embedded
+
+      (first & 0xfe00) == 0xfc00 ||          # unique local fc00::/7
+        (first & 0xffc0) == 0xfe80 ||        # link-local fe80::/10
+        (first & 0xffc0) == 0xfec0 ||        # site-local (deprecated)
+        (first & 0xff00) == 0xff00 ||        # multicast
+        (first == 0x2001 && v6[1] == 0x0db8) # documentation
+    end
+
+    private def self.bytes_of(high : UInt16, low : UInt16) : StaticArray(UInt8, 4)
+      StaticArray[(high >> 8).to_u8, (high & 0xff).to_u8, (low >> 8).to_u8, (low & 0xff).to_u8]
+    end
+
+    private def self.internal_v4?(a : StaticArray(UInt8, 4)) : Bool
+      a[0] == 0 || a[0] == 10 || a[0] == 127 || a[0] >= 224 || # this-network, private, loopback, multicast and reserved
+        (a[0] == 100 && (a[1] & 0xc0) == 64) ||                # carrier-grade NAT 100.64/10
+        (a[0] == 169 && a[1] == 254) ||                        # link-local, cloud metadata
+        (a[0] == 172 && (a[1] & 0xf0) == 16) ||                # 172.16/12
+        (a[0] == 192 && a[1] == 168) ||                        # 192.168/16
+        (a[0] == 192 && a[1] == 0 && a[2] == 0) ||             # 192.0.0/24 protocol assignments
+        (a[0] == 198 && (a[1] & 0xfe) == 18)                   # benchmarking 198.18/15
+    end
+  end
+end

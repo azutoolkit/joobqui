@@ -1,0 +1,98 @@
+module JoobQUI::Api::Resources
+  # Where alerts are sent: email, Slack-compatible and PagerDuty webhooks, and plain signed webhooks. Admins only, for
+  # reading too, because a channel is a credential. Answers never contain a URL or key: `url_host` says where a channel
+  # points and `has_secret` whether a key is set. Sending a field leaves it as it was when it is left out of an update.
+  class NotificationChannels
+    MAX_CHANNELS = 50
+    EMAIL        = /\A[^\s@<>,;"'\\]+@[^\s@<>,;"'\\]+\.[^\s@<>,;"'\\]+\z/
+
+    def initialize(@store : Notifications::ChannelStore, @dispatcher : Notifications::Dispatcher)
+    end
+
+    def routes(router : Router) : Nil
+      admin = Role::Admin
+      router.get("/notification-channels", role: admin) { |_| Response.ok(Views::Items(Views::Channel).new(@store.all.map { |d| Views::Channel.from(d) })) }
+      router.post("/notification-channels", role: admin) { |req| create(req) }
+      router.get("/notification-channels/:id", role: admin) { |req| Response.ok(Views::Channel.from(find(req))) }
+      router.put("/notification-channels/:id", role: admin) { |req| update(req) }
+      router.delete("/notification-channels/:id", role: admin) { |req| delete(req) }
+      router.post("/notification-channels/:id/test", role: admin) { |req| test(req) }
+    end
+
+    private def create(req : Request) : Response
+      raise Conflict.new("There are already #{MAX_CHANNELS} channels; delete some first.") if @store.all.size >= MAX_CHANNELS
+
+      body = req.object
+      kind = Notifications::Kind.from_wire?(req.string("kind")) || raise Invalid.new("kind must be email, slack, pagerduty or webhook")
+      destination = Notifications::Destination.new(req.string("name"), kind)
+      Response.created(Views::Channel.from(@store.create(apply(destination, body, creating: true))))
+    end
+
+    private def update(req : Request) : Response
+      destination = find(req)
+      Response.ok(Views::Channel.from(@store.update(apply(destination, req.object, creating: false))))
+    end
+
+    private def delete(req : Request) : Response
+      destination = find(req)
+      @store.delete(destination.id || 0_i64)
+      Response.no_content
+    end
+
+    private def test(req : Request) : Response
+      result = @dispatcher.test(find(req))
+      Response.ok(Views::ChannelTest.new(result.ok, result.attempts, result.status, result.error))
+    end
+
+    private def find(req : Request) : Notifications::Destination
+      id = req.params["id"].to_i64? || raise NotFound.new("No such channel")
+      @store.find(id) || raise NotFound.new("No such channel")
+    end
+
+    # The destination with the body's fields applied and checked.
+    private def apply(destination : Notifications::Destination, body : Hash(String, JSON::Any), creating : Bool) : Notifications::Destination
+      if (kind = body["kind"]?.try(&.as_s?)) && Notifications::Kind.from_wire?(kind) != destination.kind
+        raise Invalid.new("A channel's kind cannot change; make a new channel.")
+      end
+
+      body["name"]?.try { |v| destination.name = text(v, "name") }
+      raise Invalid.new("name must be 1 to 80 characters") unless destination.name.strip.size.in?(1..80)
+      destination.name = destination.name.strip
+
+      body["enabled"]?.try do |v|
+        enabled = v.as_bool?
+        raise Invalid.new("enabled must be true or false") if enabled.nil?
+
+        destination.enabled = enabled
+      end
+      body["min_severity"]?.try do |v|
+        destination.min_severity = JoobQPro::Alerting::AlertSeverity.parse?(v.as_s? || "") || raise Invalid.new("min_severity must be info, warning, error or critical")
+      end
+
+      if destination.kind.email?
+        body["email"]?.try { |v| destination.email = text(v, "email") }
+        address = destination.email || raise Invalid.new("email is required for an email channel")
+        raise Invalid.new("email is not a valid address") unless address.size <= 254 && EMAIL.matches?(address)
+      else
+        body["email"]?.try { |v| raise Invalid.new("email applies to email channels only") unless v.raw.nil? }
+        changed = body.has_key?("url")
+        body["url"]?.try { |v| destination.url = text(v, "url") }
+        body["secret"]?.try { |v| destination.secret = v.raw.nil? ? nil : text(v, "secret") }
+        check_url(destination) if changed || creating
+        raise Invalid.new("secret is required: it is the PagerDuty integration key") if destination.kind.pagerduty? && destination.secret.to_s.empty?
+      end
+      destination
+    end
+
+    private def check_url(destination : Notifications::Destination) : Nil
+      target = destination.target || raise Invalid.new("url is required")
+      @dispatcher.egress.check(target)
+    rescue ex : Notifications::Refused
+      raise Invalid.new("url: #{ex.message}")
+    end
+
+    private def text(value : JSON::Any, field : String) : String
+      value.as_s?.try(&.strip).presence || raise Invalid.new("#{field} must be a non-empty string")
+    end
+  end
+end

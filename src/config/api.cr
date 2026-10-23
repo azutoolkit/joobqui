@@ -61,6 +61,7 @@ module JoobQUI
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server : Api::Server
     Api::Server.new(api_authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
-      AccountCredentials.new, ping_every: stream_ping).register(Workflows.smoke_test)
+      AccountCredentials.new, ping_every: stream_ping, channels: PgChannelStore.new,
+      mailer: ->(to : String, subject : String, html : String) { EmailService.new.deliver(to, subject, html) }).register(Workflows.smoke_test)
   end
 end
