@@ -6,9 +6,9 @@ module JoobQUI
   include Azu
   VERSION = "0.1.0"
 
-  # What anyone may reach without signing in: the console and its API (which authenticate themselves), the two
+  # What anyone may reach without signing in: the console, its API and `/metrics` (which authenticate themselves), the two
   # redirects into the console, and the health check JoobQ serves for Fly. Everything else needs a session.
-  SESSION_WHITELIST_REGEX = %r{^(\/|\/accounts\/new|\/joobq\/health\/check.*|\/api\/v1(\/.*)?|\/ui(\/.*)?)$}
+  SESSION_WHITELIST_REGEX = %r{^(\/|\/accounts\/new|\/joobq\/health\/check.*|\/metrics|\/api\/v1(\/.*)?|\/ui(\/.*)?)$}
 
   def self.session
     ::Session.session
