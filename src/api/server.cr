@@ -3,6 +3,13 @@ module JoobQUI::Api
     "workflows" => true, "signals" => true, "queries" => true, "time_travel" => true, "queue_pause" => true,
     "queue_concurrency" => true, "dlq_bulk" => true, "worker_registry" => true,
     "latency_percentiles" => true, "latency_by_queue" => true, "realtime_stream" => true, "schedules" => true,
+    # What the workflow engine in this build can do (the routes behind each need it).
+    "search_attributes" => {{ JoobQPro::Workflows.has_constant?("Visibility") }},
+    "workflow_schedules" => {{ JoobQPro::Workflows.has_constant?("Schedules") }},
+    "workflow_versioning" => {{ JoobQPro::Workflows.has_constant?("Change") }},
+    "continue_as_new" => {{ JoobQPro::Workflows.has_constant?("Continuations") }},
+    "workflow_updates" => {{ JoobQPro::Workflows.has_constant?("Updates") }},
+    "workflow_replay" => {{ JoobQPro::Workflows.has_constant?("Replay") }},
   }
 
   # Wires the API together: resources on a router, the handler in front of them, the live stream and
@@ -18,6 +25,7 @@ module JoobQUI::Api
     getter client : JoobQPro::Workflows::Client
     getter metrics : Metrics::Handler
     @retention : Retention?
+    @workflow_scheduler : WorkflowScheduler?
     getter router : Router
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
@@ -33,7 +41,9 @@ module JoobQUI::Api
                    @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
                    @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil, verify_email : Bool = false,
                    mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil,
-                   governance : Api::Governance? = nil, retention : Retention::Settings? = nil)
+                   governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
+                   @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
+                   workflow_scheduler : Bool = false)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -53,7 +63,9 @@ module JoobQUI::Api
 
       router = Router.new
       @router = router
-      Resources::Capabilities.new(FEATURES, versions, sign_up, sso.try(&.config.info) || Sso::Info.off).routes(router)
+      retention_settings = retention || Retention::Settings.new
+      features = FEATURES.merge({"workflow_retention" => !retention_settings.workflows_after.nil?})
+      Resources::Capabilities.new(features, versions, sign_up, sso.try(&.config.info) || Sso::Info.off).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
       mfa.try { |service| Resources::TwoFactor.new(service, credentials).routes(router) }
@@ -68,7 +80,14 @@ module JoobQUI::Api
       @telemetry.routes(router)
       schedule_state = JoobQUI::Schedules::State.new(redis)
       Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
-      Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
+      presenter = Resources::WorkflowPresenter.new(definitions)
+      engine_schedules = JoobQPro::Workflows::Schedules.new(workflows, @client)
+      @workflow_scheduler = WorkflowScheduler.new(engine_schedules) if workflow_scheduler
+      Resources::Workflows.new(@client, workflows, presenter).routes(router)
+      Resources::SearchAttributeRoutes.new(@client, presenter).routes(router)
+      Resources::WorkflowLifecycle.new(@client, workflows, presenter).routes(router)
+      Resources::WorkflowSchedules.new(engine_schedules, workflows, presenter, workflow_scheduler).routes(router)
+      Resources::WorkflowRetention.new(retention_settings, redis).routes(router)
       @alert_rules.routes(router)
       Resources::NotificationChannels.new(channels, @dispatcher, redis).routes(router)
       Resources::WorkflowBulk.new(@client, workflows).routes(router)
@@ -77,7 +96,7 @@ module JoobQUI::Api
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
-      @retention = retention.try { |settings| Retention.new(redis, @audit, settings) }
+      @retention = retention.try { |settings| Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { @client.prune(before, limit) }) }
 
       Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
 
@@ -91,7 +110,7 @@ module JoobQUI::Api
       @metrics = Metrics::Handler.new(authenticator, Metrics::Collector.new(->(limit : Int32) { scrape_queues.list(limit) }, -> { Server.processed(redis) },
         -> { JoobQ::Latency.read(redis) }, -> { memo.call.size },
         -> { JoobQPro::Workflows::WorkflowStatus.values.to_h { |status| {status.to_s.underscore, workflows.count(status)} } },
-        requests, versions))
+        requests, versions, workflow_pruned: -> { Retention.workflow_pass(redis)[1] }))
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).
@@ -120,12 +139,25 @@ module JoobQUI::Api
       # Every instance has the retention, but one purges: the holder of the "retention" lease.
       @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep, Leaders.start("retention", @store.redis)) } }
       @retention.try(&.start)
+      register_workflow_attributes
+      @workflow_scheduler.try(&.start)
       self
     end
 
     # Stops the retention fiber, waiting for a pass in progress. (The other fibers run until the process ends.)
     def stop : Nil
       @retention.try(&.stop)
+      @workflow_scheduler.try(&.stop)
+    end
+
+    # Registers the search attribute names the deployment declared. Registering needs Redis: a failure is logged, and
+    # the server goes on (the same names are tried again at the next start, or by an admin through the API).
+    private def register_workflow_attributes : Nil
+      return if @workflow_attributes.empty?
+
+      DeclaredAttributes.register(@client.visibility, @workflow_attributes)
+    rescue ex : Redis::Error
+      Handler::Log.error(exception: ex) { "Could not register the search attributes of JOOBQUI_WORKFLOW_ATTRIBUTES" }
     end
 
     # Removes audit events older than the retention at startup and then daily, and says so in the log it keeps.

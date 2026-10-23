@@ -75,7 +75,9 @@ module JoobQUI::Api::Views
 
   @[JSON::Serializable::Options(emit_nulls: true)]
   record WorkflowSummary, id : String, name : String, status : String, started_at : Int64, closed_at : Int64?,
-    def_hash : String, seq : Int64, parent_id : String?, steps_total : Int32, steps_done : Int32 do
+    def_hash : String, seq : Int64, parent_id : String?, steps_total : Int32, steps_done : Int32,
+    attributes : Hash(String, JSON::Any) = {} of String => JSON::Any, run : Int32 = 1, root_id : String = "",
+    continued_from : String? = nil, continued_to : String? = nil, schedule : WorkflowOrigin? = nil do
     include JSON::Serializable
   end
 
@@ -83,7 +85,10 @@ module JoobQUI::Api::Views
   record WorkflowDetail, id : String, name : String, status : String, started_at : Int64, closed_at : Int64?,
     def_hash : String, seq : Int64, parent_id : String?, steps_total : Int32, steps_done : Int32,
     input : JSON::Any, output : JSON::Any, failure : StepError?, cancel_requested : Bool, cancel_trigger : String, compensating : Bool,
-    compensation_incomplete : Bool, steps : Array(Step), compensations : Array(Step), queries : Array(String) do
+    compensation_incomplete : Bool, steps : Array(Step), compensations : Array(Step), queries : Array(String),
+    attributes : Hash(String, JSON::Any) = {} of String => JSON::Any, run : Int32 = 1, root_id : String = "",
+    continued_from : String? = nil, continued_to : String? = nil, schedule : WorkflowOrigin? = nil,
+    updates : Array(WorkflowUpdate) = [] of WorkflowUpdate, versions : Hash(String, Int32) = {} of String => Int32 do
     include JSON::Serializable
   end
 end

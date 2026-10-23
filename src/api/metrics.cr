@@ -125,7 +125,8 @@ module JoobQUI::Api::Metrics
     def initialize(@queues : Int32 -> Array(Views::Queue), @processed : -> Hash(String, Int64),
                    @latency : -> Hash(String, Array(Int64)), @workers : -> Int32,
                    @workflows : -> Hash(String, Int64), @requests : Requests, @versions : Hash(String, String),
-                   @started_at : Time = Time.utc, @leaders : -> Hash(String, Bool) = -> { Leaders.states })
+                   @started_at : Time = Time.utc, @leaders : -> Hash(String, Bool) = -> { Leaders.states },
+                   @workflow_pruned : -> Int64 = -> { 0_i64 })
     end
 
     def render : String
@@ -147,6 +148,9 @@ module JoobQUI::Api::Metrics
         end
         text.family("joobqui_workflows", "gauge", "Workflows by status.") do
           @workflows.call.each { |status, count| text.sample("joobqui_workflows", count, {"status" => status}) }
+        end
+        text.family("joobqui_workflow_pruned_total", "counter", "Finished workflows deleted by retention (JOOBQUI_WORKFLOW_RETENTION_DAYS), all instances together.") do
+          text.sample("joobqui_workflow_pruned_total", @workflow_pruned.call)
         end
         requests(text)
         text.family("joobqui_build_info", "gauge", "Versions of the running build; the value is always 1.") do

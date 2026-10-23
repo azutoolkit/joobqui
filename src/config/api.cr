@@ -240,6 +240,7 @@ module JoobQUI
       AccountCredentials.new(store, sso.try(&.only?) || false, sso_exempt: exempt), ping_every: stream_ping, audit: AuditStore.new, tokens: TokenRepository.new, directory: AccountDirectory.new,
       audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: PgChannelStore.new, verify_email: AccountRecovery.verification_required?,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
-      mfa: mfa, sso: sso_flow(sso)).register(Workflows.smoke_test)
+      mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,
+      workflow_scheduler: Api::Sso::Config.truthy?(ENV["JOOBQUI_WORKFLOW_SCHEDULER"]?, false)).register(Workflows.smoke_test)
   end
 end
