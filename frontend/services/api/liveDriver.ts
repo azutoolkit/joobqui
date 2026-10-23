@@ -47,7 +47,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       purge: (target) => post<BulkOutcome>('/dlq/purge', target),
     },
     workers: { list: () => http<{ items: WorkerNode[] }>('GET', v1('/workers')).then((r) => r.items) },
-    telemetry: { summary: (window: RangeKey) => http<TelemetrySummary>('GET', v1('/telemetry/summary'), { query: { window } }) },
+    telemetry: { summary: (window: RangeKey, queue?: string) => http<TelemetrySummary>('GET', v1('/telemetry/summary'), { query: { window, queue } }) },
     stream,
     triggerTestWorkflow: () => post<WorkflowSummary>('/workflows', { name: 'smoke-test', input: { source: 'quick-action' } }),
   }

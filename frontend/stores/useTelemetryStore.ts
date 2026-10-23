@@ -8,6 +8,8 @@ const EMPTY_KPIS: Kpis = { active_workflows: 0, throughput_per_sec: 0, failed_wo
 
 export const useTelemetryStore = defineStore('telemetry', () => {
   const range = ref<RangeKey>('15m')
+  /** The queue whose latency is charted; null = all queues together. */
+  const queue = ref<string | null>(null)
   const summary = ref<TelemetrySummary | null>(null)
   const kpis = ref<Kpis>(EMPTY_KPIS)
   const previous = ref<Kpis | null>(null)
@@ -20,26 +22,40 @@ export const useTelemetryStore = defineStore('telemetry', () => {
 
   async function load(next: RangeKey = range.value): Promise<void> {
     range.value = next
+    const only = queue.value
     loading.value = true
     const current = begin()
     try {
-      const result = await getApi().telemetry.summary(next)
+      const result = await getApi().telemetry.summary(next, only ?? undefined)
       if (!current()) return
       summary.value = result
+      queue.value = result.queue ?? null // a server that cannot filter by queue answers for all of them
       previous.value ??= result.kpis
       kpis.value = result.kpis
       error.value = null
     } catch (e) {
-      if (current()) error.value = e instanceof Error ? e.message : 'Could not load telemetry'
+      if (current()) {
+        error.value = e instanceof Error ? e.message : 'Could not load telemetry'
+        queue.value = summary.value?.queue ?? null // the chart still shows what it did before
+      }
     } finally {
       if (current()) loading.value = false
     }
   }
 
+  /** Charts one queue's latency, or all queues together (null). */
+  function selectQueue(next: string | null): Promise<void> {
+    queue.value = next
+    return load()
+  }
+
   /** Appends a live sample so the charts move without refetching. */
   function applyTick(tick: MetricsTick): void {
-    kpis.value = tick.kpis
     const s = summary.value
+    // The stream's latency is of all queues together, so a chart of one queue keeps what it loaded. What counts is
+    // the queue of the summary on screen, not the one asked for, which may still be loading.
+    const filtered = s?.queue !== undefined
+    kpis.value = filtered ? { ...tick.kpis, p99_ms: kpis.value.p99_ms } : tick.kpis
     if (!s) return
     const { stepMs, points } = WINDOWS[s.window]
     const push = (series: SeriesPoint[], v: number | null) => {
@@ -50,10 +66,11 @@ export const useTelemetryStore = defineStore('telemetry', () => {
       if (series.length > points) series.shift()
     }
     push(s.throughput, tick.kpis.throughput_per_sec)
+    if (filtered) return
     push(s.latency.p50, tick.latency.p50)
     push(s.latency.p95, tick.latency.p95)
     push(s.latency.p99, tick.latency.p99)
   }
 
-  return { range, summary, kpis, previous, loading, error, loaded, load, applyTick }
+  return { range, queue, selectQueue, summary, kpis, previous, loading, error, loaded, load, applyTick }
 })

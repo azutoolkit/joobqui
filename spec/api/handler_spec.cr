@@ -60,6 +60,7 @@ describe JoobQUI::Api::Handler do
       reply["api_version"].as_i.should eq(1)
       reply["features"]["workflows"].as_bool.should be_true
       reply["features"]["latency_percentiles"].as_bool.should be_true
+      reply["features"]["latency_by_queue"].as_bool.should be_true
       reply["versions"]["joobqui"].as_s.should eq("spec")
     end
 

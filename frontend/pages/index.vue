@@ -31,7 +31,9 @@ const latency = computed(() => [
   { label: 'p99', points: summary.value?.latency.p99 ?? [], color: '--danger' },
 ])
 const hasLatency = computed(() => (summary.value?.latency.p99.length ?? 0) > 0)
-const { supports } = useCapabilities()
+const { supports, capabilities } = useCapabilities()
+// Optional in the contract: absent on older servers means no, unlike the other features.
+const byQueue = computed(() => capabilities.value?.features.latency_by_queue === true)
 
 const busy = ref<string | null>(null)
 async function action(name: string, run: () => Promise<unknown>, message: string) {
@@ -68,7 +70,7 @@ const trigger = () => action('test', async () => router.push(`/workflows/${encod
     <KpiCard label="Jobs/s" :value="k.throughput_per_sec" :baseline="base?.throughput_per_sec" :icon="Zap" :format="(n) => n.toFixed(1)" :series="tail(summary?.throughput)" :loading="loading" />
     <KpiCard label="Failed / DLQ" :value="k.failed_workflows + k.dlq_count" :baseline="base ? base.failed_workflows + base.dlq_count : null" :icon="AlertTriangle" rising-is-bad :loading="loading" />
     <KpiCard label="Worker nodes" :value="k.worker_nodes" :baseline="base?.worker_nodes" :icon="Cpu" :loading="loading" />
-    <KpiCard label="p99" :value="k.p99_ms" :baseline="base?.p99_ms" :icon="Timer" :format="formatDuration" :series="tail(summary?.latency.p99)" rising-is-bad :loading="loading" />
+    <KpiCard :label="telemetry.queue ? `p99 · ${telemetry.queue}` : 'p99'" :value="k.p99_ms" :baseline="telemetry.queue ? null : base?.p99_ms" :icon="Timer" :format="formatDuration" :series="tail(summary?.latency.p99)" rising-is-bad :loading="loading" />
   </section>
 
   <section class="grid gap-4 lg:grid-cols-5">
@@ -77,11 +79,17 @@ const trigger = () => action('test', async () => router.push(`/workflows/${encod
       <CardContent><Skeleton v-if="!telemetry.loaded" class="h-60" /><TimeSeriesChart v-else :series="throughput" /></CardContent>
     </Card>
     <Card class="lg:col-span-2">
-      <CardHeader><CardTitle>Latency</CardTitle><CardDescription>Time from start to finish</CardDescription></CardHeader>
+      <CardHeader class="flex-row items-start justify-between gap-2 space-y-0">
+        <div class="space-y-1.5"><CardTitle>Latency</CardTitle><CardDescription>Time from start to finish{{ telemetry.queue ? ` · ${telemetry.queue}` : '' }}</CardDescription></div>
+        <Select v-if="byQueue && (summary?.queues?.length ?? 0) > 0" :model-value="telemetry.queue ?? 'all'" @update:model-value="(v) => telemetry.selectQueue(v === 'all' ? null : String(v))">
+          <SelectTrigger class="w-36" aria-label="Latency of queue"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="all">All queues</SelectItem><SelectItem v-for="q in summary?.queues" :key="q" :value="q">{{ q }}</SelectItem></SelectContent>
+        </Select>
+      </CardHeader>
       <CardContent>
         <Skeleton v-if="!telemetry.loaded" class="h-60" />
         <TimeSeriesChart v-else-if="hasLatency" :series="latency" unit="ms" />
-        <p v-else-if="supports('latency_percentiles')" class="py-16 text-center text-sm text-muted-foreground">No job has run in this window, so there are no latency percentiles yet.</p>
+        <p v-else-if="supports('latency_percentiles')" class="py-16 text-center text-sm text-muted-foreground">{{ telemetry.queue ? `Queue ${telemetry.queue} has run no job in this window.` : 'No job has run in this window, so there are no latency percentiles yet.' }}</p>
         <p v-else class="py-16 text-center text-sm text-muted-foreground">The server does not report latency percentiles.</p>
       </CardContent>
     </Card>

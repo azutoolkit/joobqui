@@ -18,7 +18,7 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | `GET /queues` · `POST /queues/:n/pause\|resume\|clear` · `PUT /queues/:n/concurrency` `{concurrency}` | queues |
 | `GET /dlq` `?queue&cursor&limit` · `POST /dlq/redrive` `{jids}` · `POST /dlq/purge` `{jids}\|{queue,all:true}` | dead letters; bulk calls return `{succeeded,missing,unredrivable,conflicted}` |
 | `GET /workers` | registered worker nodes |
-| `GET /telemetry/summary?window=1m\|15m\|1h\|24h\|7d` | KPIs + series |
+| `GET /telemetry/summary?window=1m\|15m\|1h\|24h\|7d` `&queue=` | KPIs + series; with `queue`, `latency` and `kpis.p99_ms` are that queue's (empty / null when it ran no job in the window or does not exist) while throughput and the other numbers stay system-wide; the reply lists `queues` that have run jobs since the server started (at most 20, then `(other)`) and echoes `queue`. Needs `features.latency_by_queue`. The `metrics.tick` stream is always of all queues. |
 | `GET /stream` (WebSocket, `?since=<id>`) | envelope `{v:1,id,ts,type,data}`; types in `types/events.ts` |
 
 Types for every payload live in `types/`; the mock driver is the executable reference.

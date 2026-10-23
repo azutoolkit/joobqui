@@ -72,7 +72,7 @@ export interface JoobqApi {
   queues: QueuesApi
   dlq: DlqApi
   workers: { list(): Promise<WorkerNode[]> }
-  telemetry: { summary(window: RangeKey): Promise<TelemetrySummary> }
+  telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport
   /** Enqueues a small test job so an operator can see the system react (live: POST /api/v1/test-job). */
   triggerTestWorkflow(): Promise<WorkflowSummary>

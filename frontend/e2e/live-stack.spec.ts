@@ -97,6 +97,27 @@ test.describe('real stack', () => {
     expect(kpis.p99_ms === null || kpis.p99_ms > 0).toBe(true)
   })
 
+  test('latency by queue: one queue alone, the queues listed, and nothing for one that does not exist', async ({ request }) => {
+    await request.post(`${BASE}/api/v1/workflows`, { headers, data: { name: 'smoke-test', input: {} } })
+    await expect
+      .poll(async () => (await api(request, '/telemetry/summary?window=15m')).latency.p99.length, { timeout: 45_000 })
+      .toBeGreaterThan(0)
+
+    const all = await api(request, '/telemetry/summary?window=15m')
+    expect(all.queue).toBeUndefined()
+    expect(all.queues.length).toBeGreaterThan(0)
+    const own = await Promise.all(all.queues.map(async (queue: string) => ({ queue, reply: await api(request, `/telemetry/summary?window=15m&queue=${encodeURIComponent(queue)}`) })))
+    const busy = own.find(({ reply }) => reply.latency.p99.length > 0)
+    expect(busy, 'some queue ran the smoke-test jobs').toBeTruthy()
+    expect(busy!.reply.queue).toBe(busy!.queue)
+    expect(busy!.reply.latency.p99.at(-1).v).toBeGreaterThan(0)
+    expect(busy!.reply.latency.p99.at(-1).v).toBeLessThan(60_000)
+
+    const none = await api(request, '/telemetry/summary?window=15m&queue=no-such-queue')
+    expect(none.latency.p99).toEqual([])
+    expect(none.kpis.p99_ms).toBeNull()
+  })
+
   test('smoke-test: start it from the console and watch the engine finish it live', async ({ page, request }) => {
     await signIn(page)
     const id = await startFromConsole(page, 'smoke-test', { source: 'e2e' })

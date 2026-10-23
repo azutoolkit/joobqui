@@ -27,15 +27,21 @@ export function series(window: RangeKey, now: number, f: (t: number) => number):
   })
 }
 
-export function summary(window: RangeKey, now: number, kpis: Kpis): TelemetrySummary {
+/** A queue's own latency: the same shape as the whole system's, scaled and re-seeded by the queue's name. */
+const queueSeed = (queue: string) => [...queue].reduce((sum, c) => sum * 31 + c.charCodeAt(0), 7) & 0xffff
+const queueScale = (queue: string) => 0.6 + (queueSeed(queue) % 90) / 100
+
+export function summary(window: RangeKey, now: number, kpis: Kpis, queue?: string, queues: string[] = []): TelemetrySummary {
+  const latency = (p: 50 | 95 | 99) =>
+    queue === undefined ? series(window, now, (t) => latencyAt(t, p))
+      : queues.includes(queue) ? series(window, now, (t) => latencyAt(t, p, queueSeed(queue)) * queueScale(queue)) : []
+  const p99 = latency(99)
   return {
     window,
-    kpis,
+    kpis: queue === undefined ? kpis : { ...kpis, p99_ms: p99.length ? Math.round(p99[p99.length - 1]!.v) : null },
     throughput: series(window, now, (t) => throughputAt(t)),
-    latency: {
-      p50: series(window, now, (t) => latencyAt(t, 50)),
-      p95: series(window, now, (t) => latencyAt(t, 95)),
-      p99: series(window, now, (t) => latencyAt(t, 99)),
-    },
+    latency: { p50: latency(50), p95: latency(95), p99 },
+    ...(queue === undefined ? {} : { queue }),
+    queues,
   }
 }
