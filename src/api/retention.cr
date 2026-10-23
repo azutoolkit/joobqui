@@ -46,6 +46,28 @@ module JoobQUI::Api
       LUA
 
     RELEASE = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
+    # Extends the lease while its owner still holds it (a long pass keeps it between batches).
+    RENEW = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) end return 0"
+
+    ENDED = [JoobQPro::Workflows::WorkflowStatus::Completed, JoobQPro::Workflows::WorkflowStatus::Failed, JoobQPro::Workflows::WorkflowStatus::Terminated,
+             JoobQPro::Workflows::WorkflowStatus::Cancelled, JoobQPro::Workflows::WorkflowStatus::TimedOut]
+
+    # Deletes runs that finished before `before`, at most about `limit`, and only whole ENDED chains: a run that continued
+    # as new is deleted with the chain it belongs to once that chain has ended, never while the chain is open. (The engine's
+    # own `prune` also removes the superseded runs of an open chain; a workflow schedule's overlap check follows the chain
+    # from the run it started, so it would then take the chain for closed and start a second one beside it.)
+    def self.prune_ended(store : JoobQPro::Workflows::Store, before : Time, limit : Int32) : Int32
+      retention = JoobQPro::Workflows::Retention.new(store)
+      cutoff = before.to_unix_ms
+      removed = 0
+      ENDED.each do |status|
+        break if removed >= limit
+
+        ids = store.redis.zrangebyscore(store.key("idx", "status", status.to_s.underscore), "-inf", cutoff, limit: {0, limit - removed})
+        ids.each { |id| removed += retention.retire_chain(id.to_s) }
+      end
+      removed
+    end
 
     # What to keep and how often to look. `dead_letters_after` nil: keep dead letters for ever; `workflows_after` nil: keep
     # finished workflows for ever.
@@ -91,6 +113,7 @@ module JoobQUI::Api
                    @max_batches : Int32 = MAX_BATCHES, @prune : Proc(Time, Int32, Int32)? = nil)
       @owner = Random::Secure.hex(16)
       @lock = Sync::Mutex.new
+      @stopping = Atomic(Bool).new(false)
       @stop = nil.as(::Channel(Nil)?)
       @finished = nil.as(::Channel(Nil)?)
     end
@@ -118,15 +141,22 @@ module JoobQUI::Api
       prune = @prune || return 0_i64
       return unless acquire
 
+      removed = 0_i64
       begin
-        removed = prune_workflows(prune, now - keep)
-        @redis.hset(WORKFLOW_KEY, {"at" => now.to_unix_ms.to_s, "removed" => removed.to_s})
-        @redis.hincrby(WORKFLOW_KEY, "total", removed)
-        @audit.record("system", "", "local", "workflow.retention", "older than #{keep.total_days.to_i} days", "#{removed} removed") if removed > 0
+        prune_workflows(prune, now - keep) { |batch| removed += batch } # what was deleted is recorded even if a later batch fails
         removed
       ensure
+        record_workflow_pass(now, keep, removed)
         release
       end
+    end
+
+    private def record_workflow_pass(now : Time, keep : Time::Span, removed : Int64) : Nil
+      @redis.hset(WORKFLOW_KEY, {"at" => now.to_unix_ms.to_s, "removed" => removed.to_s})
+      @redis.hincrby(WORKFLOW_KEY, "total", removed)
+      @audit.record("system", "", "local", "workflow.retention", "older than #{keep.total_days.to_i} days", "#{removed} removed") if removed > 0
+    rescue ex : Redis::Error
+      LOG.error(exception: ex) { "Could not record the workflow retention pass (#{removed} removed)" }
     end
 
     # What the last pass did, for the API: `{at, removed}` of the latest pass and the total of all passes.
@@ -144,6 +174,7 @@ module JoobQUI::Api
 
         stop = ::Channel(Nil).new
         finished = ::Channel(Nil).new
+        @stopping.set(false)
         @stop, @finished = stop, finished
         spawn(name: "retention") { loop_until(stop, finished) }
       end
@@ -152,6 +183,7 @@ module JoobQUI::Api
 
     # Stops the fiber and waits for the pass it may be in the middle of.
     def stop : Nil
+      @stopping.set(true)
       stop, finished = @lock.synchronize do
         pair = {@stop, @finished}
         @stop = @finished = nil
@@ -195,14 +227,22 @@ module JoobQUI::Api
       total
     end
 
-    private def prune_workflows(prune : Proc(Time, Int32, Int32), cutoff : Time) : Int64
-      total = 0_i64
+    # Runs batches until one comes up short, the limit is reached or the task is stopping, yielding each batch's count, and
+    # keeps the lease alive between batches.
+    private def prune_workflows(prune : Proc(Time, Int32, Int32), cutoff : Time, & : Int32 ->) : Nil
       @max_batches.times do
+        break if @stopping.get
+
         removed = prune.call(cutoff, @settings.batch)
-        total += removed
+        yield removed
         break if removed < @settings.batch
+
+        renew
       end
-      total
+    end
+
+    private def renew : Nil
+      @redis.eval(RENEW, [LEASE_KEY], [@owner, @lease_for.total_milliseconds.to_i64.to_s])
     end
 
     private def acquire : Bool

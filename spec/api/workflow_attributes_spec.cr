@@ -65,6 +65,21 @@ describe "workflow search attributes" do
       WfSpec.audit.should eq([{"workflow.attribute_register", "region", "keyword", "success"}])
     end
 
+    it "registers the declared names when the server starts, and the audit log shows the system did it, once" do
+      audit = JoobQUI::Api::MemoryAuditLog.new
+      authenticator = JoobQUI::Api::Authenticators.new([JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash(ApiSpec::TOKEN)])] of JoobQUI::Api::Authenticator)
+      server = JoobQUI::Api::Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, JoobQUI::Api::StaticQueues.new({"default" => 1}), ApiSpec.store,
+        audit: audit, workflow_attributes: JoobQUI::Api::DeclaredAttributes.parse("region:keyword,size:int"))
+
+      server.register_workflow_attributes
+      server.register_workflow_attributes
+
+      audit.events.map { |event| {event.actor, event.action, event.target, event.detail} }.should eq([
+        {"system", "workflow.attribute_register", "region", "keyword (JOOBQUI_WORKFLOW_ATTRIBUTES)"},
+        {"system", "workflow.attribute_register", "size", "int (JOOBQUI_WORKFLOW_ATTRIBUTES)"},
+      ])
+    end
+
     it "registers the names a deployment declares, and skips a typo without stopping the rest" do
       declared = JoobQUI::Api::DeclaredAttributes.parse("region:keyword, size : INT ,bad,x:unknown,Bad_Name:int,,ok_2:bool")
 
@@ -154,6 +169,15 @@ describe "workflow search attributes" do
       second["next_cursor"].raw.should be_nil
     end
 
+    it "never answers 500 for a time that no calendar holds, and finds runs by an epoch beyond the usual" do
+      ["eq=due:99999999999999999999", "eq=due:9223372036854775807", "range=due:..9223372036854775807", "range=due:-9223372036854775808..",
+       "eq=due:0000-00-00T00:00:00Z", "range=total:1e999..", "range=total:..99999999999999999999", "eq=ratio:nan"].each do |query|
+        status = WfSpec.get("/api/v1/workflows?#{query}").status
+        {query, status.in?({200, 422})}.should eq({query, true})
+      end
+      ids_of(WfSpec.get("/api/v1/workflows?range=due:1000000000000..")).should eq(["c"])
+    end
+
     it "keeps the old list shape without attribute filters" do
       reply = WfSpec.get("/api/v1/workflows")
 
@@ -165,7 +189,7 @@ describe "workflow search attributes" do
       {
         "search=a&eq=customer:acme", "eq=ghost:1", "eq=nocolon", "eq=Customer:x", "eq=total:many", "eq=vip:maybe", "eq=due:soon",
         "range=customer:a..b", "range=total:5", "range=total:..", "prefix=total:1", "prefix=customer:", "eq=api_token:abc",
-        "prefix=api_token:abc", "range=total:1..2&range=total:3..4&eq=customer:a&eq=customer:b&eq=customer:c&eq=customer:d&eq=customer:e&eq=customer:f&eq=customer:g",
+        "prefix=api_token:abc", "range=api_token:a..b", "range=total:1..2&range=total:3..4&eq=customer:a&eq=customer:b&eq=customer:c&eq=customer:d&eq=customer:e&eq=customer:f&eq=customer:g",
       }.each do |query|
         reply = WfSpec.get("/api/v1/workflows?#{query}")
         {query, reply.status}.should eq({query, 422})

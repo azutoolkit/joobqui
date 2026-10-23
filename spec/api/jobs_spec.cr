@@ -214,8 +214,18 @@ describe "job API" do
     redact.call("see https://example.com/a@b and mailto://x").should eq("see https://example.com/a@b and mailto://x")
   end
 
+  it "masks a quoted value that is cut off before its closing quote, to the end of the text" do
+    redact = ->(text : String) { JoobQUI::Api::JobPayload.redact_text(text) }
+    redact.call(%(step_scheduled {"name":"x","api_token":"tok-live-ABCDEFGH)).should eq(%(step_scheduled {"name":"x","api_token":"[redacted]))
+    redact.call(%(password: 'hunter2 and more)).should eq(%(password: '[redacted]))
+    redact.call(%(history has {"input":{"secret" : "abc)).should eq(%(history has {"input":{"secret" : "[redacted]))
+    redact.call(%(a closed one stays closed: {"token":"abc","name":"visible"})).should eq(%(a closed one stays closed: {"token":"[redacted]","name":"visible"}))
+    redact.call(%(only a name: "token" and "x)).should eq(%(only a name: "token" and "x))
+    redact.call(%({"api_token":"tok-live-#{"A" * 5000})).should_not contain("AAAAAAAAAA") # the cap is 2000, so the rest is cut off by the first match and the tail is a value too
+  end
+
   it "masks long texts in linear time" do
-    ["a" * 10_000, "password" * 1_250, "token=" * 1_600, "x." * 5_000, "\"" * 10_000].each do |text|
+    ["a" * 10_000, "password" * 1_250, "token=" * 1_600, "x." * 5_000, "\"" * 10_000, "token=\"" * 1_600, "token:'" + "'a" * 5_000].each do |text|
       elapsed = Time.measure { JoobQUI::Api::JobPayload.redact_text(text) }
       elapsed.should be < 1.second
     end

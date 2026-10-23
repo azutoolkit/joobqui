@@ -8,17 +8,21 @@ module JoobQUI::Api::Resources
 
     REASON = OpenApi.object({"reason" => {type: "string"}})
 
-    def initialize(@client : Client, @store : Store, @presenter : WorkflowPresenter)
+    # A search by attribute reads up to the engine's candidate cap from Redis and is open to viewers: a client may do it this often.
+    SEARCHES = 120
+
+    def initialize(@client : Client, @store : Store, @presenter : WorkflowPresenter,
+                   @searches : LoginThrottle = LoginThrottle.shared("workflow-search", SEARCHES, 1.minute))
       @search = WorkflowSearch.new(@client.visibility)
     end
 
     def routes(router : Router) : Nil
       router.get("/workflows", summary: "Page through workflow runs, newest first", returns: OpenApi.of(Views::Page(Views::WorkflowSummary)),
         description: "With eq, range or prefix the runs are searched by search attribute and the answer also carries matched and truncated (Views::WorkflowSearchPage).",
-        errors: [422],
+        errors: [422, 429],
         query: {"status" => "running, completed, failed, continued_as_new, ...", "name" => "Exact workflow name (alias: workflow)", "search" => "Part of the id or name",
-                "eq" => "Attribute equals: name:value, repeatable", "prefix" => "Keyword attribute starts with: name:text, repeatable",
-                "range" => "Attribute between: name:min..max, either end may be empty, repeatable",
+                "eq" => "Attribute equals: name:value; repeat the parameter for several conditions", "prefix" => "Keyword attribute starts with: name:text; repeat for several",
+                "range" => "Attribute between: name:min..max, either end may be empty; repeat for several",
                 "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
       router.post("/workflows", summary: "Start a workflow run (a known id is a no-op)", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [409],
         description: "Answers 200 instead of 201 when the id was already started.",
@@ -53,6 +57,10 @@ module JoobQUI::Api::Resources
     # By attribute: the engine's index decides which runs match and says how many it found and whether it stopped looking.
     private def searched(req : Request, status : WorkflowStatus?, offset : Int32, limit : Int32) : Response
       raise Invalid.new("search cannot be combined with attribute filters") if req.text("search")
+
+      if wait = @searches.attempt(Api.client_network(req.client))
+        raise TooManyRequests.new(wait)
+      end
 
       filter = @search.filter(req, status, req.text("name") || req.text("workflow"))
       found = EngineErrors.translate { @client.search(filter, offset, limit) }
@@ -159,7 +167,12 @@ module JoobQUI::Api::Resources
     private def superseded(state : State) : Nil
       return unless state.status.continued_as_new?
 
-      raise Conflict.new("Workflow continued as a new run#{state.continued_to.try { |id| " (#{Api.clean(id, 200)})" }}; act on that one")
+      current = begin
+        @client.current_run(state.workflow_id)
+      rescue WorkflowNotFound
+        nil
+      end
+      raise Conflict.new("Workflow continued as a new run#{current.try { |id| " (the open one is #{Api.clean(id, 200).inspect})" }}; act on that one")
     end
 
     # The attributes a re-driven run starts with: the run's own, without the ones only the scheduler may set.

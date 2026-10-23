@@ -306,7 +306,7 @@ A leader that loses Redis stops acting as leader no later than its lease can hav
 These need the joobq-pro workflow engine with search attributes, schedules, versioning, continue-as-new, updates and replay. Each part has
 its own flag in `GET /capabilities` `features`: `search_attributes`, `workflow_schedules`, `workflow_versioning` (migrate), `continue_as_new`,
 `workflow_updates`, `workflow_replay`, and `workflow_retention` (true only while `JOOBQUI_WORKFLOW_RETENTION_DAYS` is set on the server
-that answers). A page whose flag is `false` shows an explanation. Times are Unix ms. Roles are in each heading; `403 forbidden_role` otherwise.
+that answers). The other flags are decided when the server is built, from whether the library it was built with has the feature: they say what *this* server can do, not what every worker in a rolling deploy runs, so an older worker may still lack a feature a newer server offers. A page whose flag is `false` shows an explanation. Times are Unix ms. Roles are in each heading; `403 forbidden_role` otherwise.
 Library errors become: a bad value, name, type, cron or limit `422 invalid`; an unknown run, schedule or update `404 not_found`; a run that
 has already finished, a name or id taken, or a type that does not match the registered one `409 conflict`.
 
@@ -371,7 +371,7 @@ the name ends at the first `:`, the range splits at the first `..`). Values are 
 work as before; `search` cannot be combined with attribute filters (`422`). `eq` works for every type, `range` for int, float and time,
 `prefix` for keyword. Results are newest first and the answer is `{ items: WorkflowSummary[], next_cursor, matched: number, truncated: boolean }`:
 `matched` counts the runs found among the at most 5000 candidates the engine looks at, `truncated: true` says there may be more (narrow the filter;
-put the most selective condition first). A name that is not registered, a condition that does not suit the type, or a masked name is `422`. Without those parameters the list is unchanged
+put the most selective condition first). A name that is not registered, a condition that does not suit the type, a value that does not fit, or a masked name is `422`; `429` with `Retry-After` beyond 120 searches a minute per client (the engine reads up to 5000 candidates each). Without those parameters the list is unchanged
 (no `matched`). Runs of one schedule: `eq=schedule_id:<id>`.
 
 ### Runs of a workflow (continue-as-new)
@@ -379,19 +379,19 @@ put the most selective condition first). A name that is not registered, a condit
 A run that continues as new closes as `continued_as_new` and a fresh run of the same workflow starts (ids `<root>--r<n>`). The chain is one
 logical workflow: signals, `result` and attribute upserts follow it to the open run.
 
-- **`GET /workflows/:id/runs`** (viewer): `{ items: [{ id, run, status, started_at, closed_at, current: boolean }], truncated: boolean }`, oldest first, for the chain `id` belongs to; at most the newest 200 runs (`truncated`). `current` marks the open run (or the last one). `404` unknown run.
+- **`GET /workflows/:id/runs`** (viewer; `429` with `Retry-After` beyond 60 calls a minute per client): `{ items: [{ id, run, status, started_at, closed_at, current: boolean }], truncated: boolean }`, oldest first, for the chain `id` belongs to; at most the newest 200 runs (`truncated`). `current` marks the open run (or the last one). `404` unknown run.
 - **`POST /workflows/:id/continue-as-new`** `{ input? }` (operator; audit `workflow.continue_as_new`, no input in the row): closes the open run now and starts the next with `input` (default: the run's current input). `201` with the new run's `WorkflowSummary`. `409` when it cannot be done: the run is finished, is a child, or has activities running (wait or cancel).
-- `terminate`, `cancel`, `redrive` and bulk operations act on one run: on a `continued_as_new` run they answer `409` naming the successor run; re-drive is refused for it. A bulk call counts it as `conflicted`.
+- `terminate`, `cancel`, `redrive` and bulk operations act on one run: on a `continued_as_new` run they answer `409` naming the run that is open at the end of the chain (not just the next hop); re-drive is refused for it. A bulk call counts it as `conflicted`.
 
 ### Replay and migration
 
 - **`POST /workflows/:id/replay`** (operator; changes nothing; audit `workflow.replay`) replays the recorded history against the definition registered now and answers
   `{ ok, events, status, divergence: null | { index, seq, kind, reason, recorded: HistoryEvent|null, expected: HistoryEvent|null } }` where `kind` is `mismatch`, `unexpected`, `unknown_step`,
-  `unsupported_version`, `definition_mismatch` or `invalid_event`. `ok: false` is `200`, not an error. Events in `recorded` and `expected` are masked. `422` when the history is over 20000 events; `404` when the run or its definition is unknown.
+  `unsupported_version`, `definition_mismatch` or `invalid_event`. `ok: false` is `200`, not an error. Events in `recorded` and `expected` are masked by key, and `reason` is built by the server for a mismatch or an unexpected event (`history has <type>(<step>#<attempt>) but the code decides <type>(<step>#<attempt>)[, with other content]` or `... decides nothing at this point`), never copied from the engine, whose own wording quotes event data and can cut a secret in two. `422` when the history is over 20000 events or about 8 MB (Redis's estimate); `404` when the run or its definition is unknown; `429` with `Retry-After` while 2 replays or migrations are already running (they are heavy: one reads the whole history).
 - **`POST /workflows/:id/migrate`** `{ force?: boolean, dry_run?: boolean }` (operator; `force` needs admin, `403 forbidden_role` otherwise; audit `workflow.migrate`, the detail says migrated or not):
   moves an open run onto the latest registered definition of its workflow, after a clean replay. Answers `{ migrated, from, to, replay: <replay result> }` (`from` and `to` are definition hashes).
   `migrated: false` with `replay.ok: false` means the new code would have decided differently, so nothing changed. `dry_run: true` only replays (`migrated` is always false, `from` is the run's hash, `to` the latest hash). A finished run, or one already on the latest definition, is `migrated: false` with `replay.ok: true`.
-  `force: true` migrates in spite of a divergence (admin; the run may then fail). `404` unknown run or a workflow that is not registered.
+  `force: true` migrates in spite of a divergence (admin; the run may then fail). `404` unknown run or a workflow that is not registered. The history is replayed once per attempt and the run is moved only if it has not changed since; after 3 attempts a run that keeps changing answers `409` (try again). The same `422` and `429` as replay.
 
 ### Updates
 
@@ -429,8 +429,8 @@ is allowed and they just wait; `GET /workflow-scheduler` says whether one is ali
 | `DELETE /workflow-schedules/:id` | admin | `workflow_schedule.delete` | `204`; runs already started are left alone; `404` unknown |
 | `POST /workflow-schedules/:id/pause` | operator | `workflow_schedule.pause` | answers the schedule; idempotent |
 | `POST /workflow-schedules/:id/resume` | operator | `workflow_schedule.resume` | continues from now: fire times during the pause are not run |
-| `POST /workflow-schedules/:id/trigger` `{ overlap? }` | operator | `workflow_schedule.trigger` | starts a run now, obeying the overlap policy; does not move the next fire time. `{ outcome: "started"\|"skipped"\|"buffered", workflow_id: string\|null }`, `201` when started, else `200` |
-| `POST /workflow-schedules/:id/backfill` `{ from, to, overlap? }` | operator | `workflow_schedule.backfill` | starts a run for each fire time in the range (inclusive; `overlap` default `allow_all`); existing ones are not started again. `{ from, to, count, runs: string[] }`. `to` may not be in the future, the range is at most 366 days and at most 1000 fire times (`422`) |
+| `POST /workflow-schedules/:id/trigger` `{ overlap? }` | operator | `workflow_schedule.trigger` | starts a run now, obeying the overlap policy; does not move the next fire time. `{ outcome: "started"\|"skipped"\|"buffered", workflow_id: string\|null }`, `201` when started, else `200`. `409` while the schedule is paused or completed: a schedule that is switched off starts nothing, by hand either; resume it first |
+| `POST /workflow-schedules/:id/backfill` `{ from, to, overlap? }` | operator | `workflow_schedule.backfill` | starts a run for each fire time in the range (inclusive). `overlap` defaults to **the schedule's own policy** (with `skip` a backfill over open runs starts few; pass `allow_all` to start them all). A fire time whose run already exists is not started again. `{ from, to, count, runs: string[], existing, skipped }`: `count` and `runs` are the runs *this call* started, `existing` the fire times that already had a run, `skipped` those the overlap policy left out (the audit detail says the same). `to` may not be in the future, the range is at most 366 days and at most 1000 fire times, and with `JOOBQUI_WORKFLOW_RETENTION_DAYS` set `from` may not be older than that many days (a deleted run would be started again) (`422`). `409` while the schedule is paused or completed |
 | `GET /workflow-scheduler` | viewer | | `{ in_process: boolean (this API server runs a scheduler), leader_alive: boolean (some process holds the scheduler lease), lease_ms_left: number\|null }`. `leader_alive: false` means nothing is firing schedules |
 
 Create, update and delete are admin because a schedule keeps starting runs with no one present; pause, resume, trigger and backfill are operator
@@ -440,4 +440,4 @@ like starting a workflow. Audit rows hold the schedule id and the changed field 
 
 `GET /workflow-retention` (viewer): `{ enabled, days: number|null, batch, interval_minutes, last_run: { at, removed } | null, total_removed }`. With `JOOBQUI_WORKFLOW_RETENTION_DAYS`
 set, the instance holding the retention lease deletes runs that finished before that many days ago, with their history and search indexes, oldest first, in batches (`JOOBQUI_RETENTION_BATCH`) every `JOOBQUI_RETENTION_INTERVAL_MINUTES`.
-Open runs are never deleted; a continue-as-new chain whose last run has finished goes whole once that run is old enough, and in a chain that is still open the runs it has moved on from go once they are old enough (the open run stays). A pass that removed something records the audit event `workflow.retention` (actor `system`). `last_run` and `total_removed` are shared by all instances. Deletion cannot be undone; the default is off.
+Open runs are never deleted. Only ended chains are: a run, or a continue-as-new chain whose last run has finished, goes whole once that last run is old enough. A chain that is still open keeps all its runs, because a workflow schedule finds the run it started and follows the chain from there to know whether the previous run is still open; deleting that first run would make it start a second chain beside the first. (A chain that never ends therefore keeps its history; the engine has no archival yet.) A pass that removed something records the audit event `workflow.retention` (actor `system`). `last_run` and `total_removed` are shared by all instances. Deletion cannot be undone; the default is off.

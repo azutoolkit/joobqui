@@ -1,5 +1,12 @@
 require "./spec_helper"
 
+describe "JOOBQUI_WORKFLOW_SCHEDULER" do
+  it "is on for true, 1, yes and on, and off for anything else (a typo is off, and said)" do
+    {"true", "1", "YES", " on "}.each { |value| JoobQUI.workflow_scheduler?(value).should be_true }
+    {nil, "", "false", "0", "no", "off", "tru", "enabled"}.each { |value| JoobQUI.workflow_scheduler?(value).should be_false }
+  end
+end
+
 describe "session settings" do
   it "lasts an hour by default, and is clamped to 5 minutes .. 1 day" do
     JoobQUI.session_timeout(nil).should eq(60.minutes)

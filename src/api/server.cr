@@ -86,7 +86,7 @@ module JoobQUI::Api
       Resources::Workflows.new(@client, workflows, presenter).routes(router)
       Resources::SearchAttributeRoutes.new(@client, presenter).routes(router)
       Resources::WorkflowLifecycle.new(@client, workflows, presenter).routes(router)
-      Resources::WorkflowSchedules.new(engine_schedules, workflows, presenter, workflow_scheduler).routes(router)
+      Resources::WorkflowSchedules.new(engine_schedules, workflows, presenter, workflow_scheduler, retention_settings.workflows_after.try(&.total_days.to_i)).routes(router)
       Resources::WorkflowRetention.new(retention_settings, redis).routes(router)
       @alert_rules.routes(router)
       Resources::NotificationChannels.new(channels, @dispatcher, redis).routes(router)
@@ -96,7 +96,7 @@ module JoobQUI::Api
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
-      @retention = retention.try { |settings| Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { @client.prune(before, limit) }) }
+      @retention = retention.try { |settings| Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { Retention.prune_ended(workflows, before, limit) }) }
 
       Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
 
@@ -152,10 +152,14 @@ module JoobQUI::Api
 
     # Registers the search attribute names the deployment declared. Registering needs Redis: a failure is logged, and
     # the server goes on (the same names are tried again at the next start, or by an admin through the API).
-    private def register_workflow_attributes : Nil
+    def register_workflow_attributes : Nil
       return if @workflow_attributes.empty?
 
+      known = @client.visibility.schema
       DeclaredAttributes.register(@client.visibility, @workflow_attributes)
+      now = @client.visibility.schema
+      # Names this start added, as the system did them (the audit log should show who made the schema grow).
+      (now.keys - known.keys).sort!.each { |name| @audit.record("system", "", "local", "workflow.attribute_register", name, "#{now[name].wire} (JOOBQUI_WORKFLOW_ATTRIBUTES)") }
     rescue ex : Redis::Error
       Handler::Log.error(exception: ex) { "Could not register the search attributes of JOOBQUI_WORKFLOW_ATTRIBUTES" }
     end

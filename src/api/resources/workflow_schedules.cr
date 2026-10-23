@@ -33,7 +33,10 @@ module JoobQUI::Api::Resources
       "note"              => {type: "string"},
     })
 
-    def initialize(@schedules : Engine::Schedules, @store : Engine::Store, @presenter : WorkflowPresenter, @in_process : Bool = false)
+    # `retention_days` is JOOBQUI_WORKFLOW_RETENTION_DAYS when set: finished runs older than that are deleted, so a backfill
+    # may not reach further back (it would start the deleted runs again).
+    def initialize(@schedules : Engine::Schedules, @store : Engine::Store, @presenter : WorkflowPresenter, @in_process : Bool = false,
+                   @retention_days : Int32? = nil)
     end
 
     def routes(router : Router) : Nil
@@ -62,10 +65,11 @@ module JoobQUI::Api::Resources
     private def list(req : Request) : Response
       offset = Cursor.decode(req.text("cursor"))
       limit = req.int("limit", 50)
-      page = Cursor.page(offset, limit, ->(from : Int32, count : Int32) {
-        EngineErrors.translate { @schedules.list(from, count, UPCOMING) }.map { |info| view(info) }
-      })
-      Response.ok(page)
+      # The ids decide whether there is more, as in the workflow list: a schedule deleted while the page is read must not
+      # end the list early.
+      ids = EngineErrors.translate { @store.redis.zrange(@schedules.all_key, offset, offset + limit) }.map(&.to_s)
+      rows = ids.first(limit).compact_map { |id| EngineErrors.translate { @schedules.describe(id, UPCOMING) } }.map { |info| view(info) }
+      Response.ok(Views::Page(Views::WorkflowSchedule).new(rows, ids.size > limit ? Cursor.encode(offset + limit) : nil))
     end
 
     private def one(id : String) : Views::WorkflowSchedule
@@ -147,6 +151,7 @@ module JoobQUI::Api::Resources
     private def trigger(req : Request) : Response
       id = req.params["id"]
       overlap = overlap_of(req.object["overlap"]?)
+      ensure_active(id)
       note = req.audit("workflow_schedule.trigger", Api.clean(id, 100))
       launched = EngineErrors.translate { @schedules.trigger(id, overlap) }
       note.detail = launched.outcome.to_s.underscore
@@ -163,11 +168,38 @@ module JoobQUI::Api::Resources
       raise Invalid.new("to must not be in the future") if to > Time.utc + 5.seconds
       raise Invalid.new("A backfill covers at most #{MAX_BACKFILL_SPAN.total_days.to_i} days") if to - from > MAX_BACKFILL_SPAN
 
-      overlap = overlap_of(body["overlap"]?) || Engine::OverlapPolicy::AllowAll
+      @retention_days.try do |days|
+        oldest = Time.utc - days.days
+        raise Invalid.new("Finished workflows are deleted after #{days} days, so a backfill cannot start before #{oldest.to_rfc3339}: a run deleted since would be started again") if from < oldest
+      end
+      schedule = EngineErrors.translate { @schedules.get(id) } || raise NotFound.new("Workflow schedule #{Api.clean(id, 100).inspect} does not exist")
+      ensure_active(id)
+      overlap = overlap_of(body["overlap"]?) || schedule.overlap
       note = req.audit("workflow_schedule.backfill", Api.clean(id, 100), "#{from.to_rfc3339} to #{to.to_rfc3339}")
-      runs = EngineErrors.translate { @schedules.backfill(id, from, to, overlap) }
-      note.detail = "#{from.to_rfc3339} to #{to.to_rfc3339}: #{runs.size} runs"
-      Response.ok(Views::ScheduleBackfilled.new(from.to_unix_ms, to.to_unix_ms, runs.size, runs))
+      wanted = fire_runs(schedule, from, to)
+      existing = wanted.select { |run| @store.exists?(run) }
+      returned = EngineErrors.translate { @schedules.backfill(id, from, to, overlap) }
+      started = returned - existing
+      note.detail = "#{from.to_rfc3339} to #{to.to_rfc3339}: #{started.size} started, #{existing.size} existed, #{wanted.size - returned.size} skipped"
+      Response.ok(Views::ScheduleBackfilled.new(from.to_unix_ms, to.to_unix_ms, started.size, started, existing.size, wanted.size - returned.size))
+    end
+
+    # The run ids of the fire times in the range (what the engine's backfill goes through), at most the engine's cap.
+    private def fire_runs(schedule : Engine::Schedule, from : Time, to : Time) : Array(String)
+      runs = [] of String
+      cursor = from.to_unix_ms - 1
+      while (fire = schedule.next_fire(cursor)) && fire <= to.to_unix_ms && runs.size <= Engine::Schedules::MAX_BACKFILL
+        runs << schedule.run_id(fire)
+        cursor = fire
+      end
+      runs
+    end
+
+    # A paused or finished schedule starts nothing by hand either: resume it first, so what it does is what it says.
+    private def ensure_active(id : String) : Nil
+      info = EngineErrors.translate { @schedules.describe(id, 0) } || raise NotFound.new("Workflow schedule #{Api.clean(id, 100).inspect} does not exist")
+      raise Conflict.new("Workflow schedule #{Api.clean(id, 100).inspect} is paused; resume it first") if info.schedule.paused
+      raise Conflict.new("Workflow schedule #{Api.clean(id, 100).inspect} has completed (its runs or end time are used up)") if info.completed
     end
 
     # ---- reading a body ---------------------------------------------------------------------

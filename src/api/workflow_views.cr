@@ -82,7 +82,9 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
-  record ScheduleBackfilled, from : Int64, to : Int64, count : Int32, runs : Array(String) do
+  # `runs` are the runs this call started; `existing` fire times already had their run (not started again) and `skipped` were
+  # left out by the overlap policy.
+  record ScheduleBackfilled, from : Int64, to : Int64, count : Int32, runs : Array(String), existing : Int32, skipped : Int32 do
     include JSON::Serializable
   end
 

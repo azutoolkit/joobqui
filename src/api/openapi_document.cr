@@ -14,6 +14,8 @@ module JoobQUI::Api::OpenApi
       "dlq" => "Dead letters", "workers" => "Workers", "jobs" => "Jobs", "export" => "Exports",
       "telemetry" => "Telemetry", "schedules" => "Schedules", "workflows" => "Workflows", "audit" => "Audit",
       "tokens" => "Tokens", "users" => "Users", "openapi.json" => "Capabilities",
+      "workflow-attributes" => "Workflow attributes", "workflow-schedules" => "Workflow schedules", "workflow-scheduler" => "Workflow schedules",
+      "workflow-retention" => "Workflows",
     }
 
     # Error statuses the API answers, by the name of their reusable response.

@@ -2,8 +2,7 @@ require "./workflow_support"
 
 private def retention(days : Int32? = 30, batch : Int32 = 500, max_batches : Int32 = 20, audit : JoobQUI::Api::AuditLog = JoobQUI::Api::MemoryAuditLog.new)
   settings = JoobQUI::Api::Retention::Settings.new(nil, batch, 1.hour, days.try(&.days))
-  client = JoobQPro::Workflows::Client.new(WfSpec.engine)
-  JoobQUI::Api::Retention.new(ApiSpec.store.redis, audit, settings, max_batches: max_batches, prune: ->(before : Time, limit : Int32) { client.prune(before, limit) })
+  JoobQUI::Api::Retention.new(ApiSpec.store.redis, audit, settings, max_batches: max_batches, prune: ->(before : Time, limit : Int32) { JoobQUI::Api::Retention.prune_ended(WfSpec.engine, before, limit) })
 end
 
 # Starts `count` runs and ends them, so they are finished runs; returns their ids.
@@ -92,7 +91,7 @@ describe "workflow retention" do
       WfSpec.get("/api/v1/workflows")["items"].as_a.size.should eq(2)
     end
 
-    it "removes a chain whole once it has ended, and from one still open only the runs it has moved on from" do
+    it "removes a chain whole once it has ended, and leaves every run of a chain that is still open" do
       WfSpec.start(id: "chain")
       WfSpec.post("/api/v1/workflows/chain/continue-as-new")
       WfSpec.start(id: "ended")
@@ -102,7 +101,57 @@ describe "workflow retention" do
       retention(30).run_workflows_once(Time.utc + 40.days)
 
       ids = WfSpec.get("/api/v1/workflows")["items"].as_a.map { |item| item["id"].as_s }
-      ids.should eq(["chain--r2"]) # the open run stays; "chain" continued and is old enough; the ended chain is gone
+      ids.sort.should eq(["chain", "chain--r2"]) # the open chain keeps its first run (a schedule follows the chain from it); the ended chain is gone
+    end
+  end
+
+  describe "a pass that goes wrong or is cut short" do
+    it "still records what it deleted when a later batch fails" do
+      audit = JoobQUI::Api::MemoryAuditLog.new
+      settings = JoobQUI::Api::Retention::Settings.new(nil, 2, 1.hour, 30.days)
+      calls = 0
+      prune = ->(_before : Time, _limit : Int32) do
+        calls += 1
+        raise "the store went away" if calls == 2
+        2
+      end
+      task = JoobQUI::Api::Retention.new(ApiSpec.store.redis, audit, settings, prune: prune)
+
+      expect_raises(Exception, "the store went away") { task.run_workflows_once(Time.utc) }
+
+      calls.should eq(2)
+      audit.events.map { |event| {event.action, event.detail} }.should eq([{"workflow.retention", "2 removed"}])
+      last, total = JoobQUI::Api::Retention.workflow_pass(ApiSpec.store.redis)
+      {last.not_nil!.removed, total}.should eq({2, 2})
+      ApiSpec.store.redis.exists(JoobQUI::Api::Retention::LEASE_KEY).should eq(0) # and the lease was given back
+    end
+
+    it "keeps its lease alive between batches" do
+      settings = JoobQUI::Api::Retention::Settings.new(nil, 1, 1.hour, 30.days)
+      redis = ApiSpec.store.redis
+      remaining = [] of Int64
+      calls = 0
+      prune = ->(_before : Time, _limit : Int32) do
+        calls += 1
+        remaining << redis.pttl(JoobQUI::Api::Retention::LEASE_KEY) if calls == 2
+        redis.pexpire(JoobQUI::Api::Retention::LEASE_KEY, 200) if calls == 1 # a slow first batch: the lease is nearly gone
+        calls < 3 ? 1 : 0
+      end
+
+      JoobQUI::Api::Retention.new(redis, JoobQUI::Api::MemoryAuditLog.new, settings, lease_for: 10.minutes, prune: prune).run_workflows_once(Time.utc)
+
+      remaining.first.should be > 300_000 # renewed to the full lease after the first batch
+    end
+
+    it "stops between batches once the task is stopping" do
+      settings = JoobQUI::Api::Retention::Settings.new(nil, 1, 1.hour, 30.days)
+      calls = 0
+      task = JoobQUI::Api::Retention.new(ApiSpec.store.redis, JoobQUI::Api::MemoryAuditLog.new, settings, prune: ->(_b : Time, _l : Int32) { calls += 1; 1 })
+
+      task.stop
+      task.run_workflows_once(Time.utc)
+
+      calls.should eq(0)
     end
   end
 

@@ -18,6 +18,12 @@ module JoobQUI::Api::Resources
     end
 
     def filter(req : Request, status : WorkflowStatus?, workflow : String?) : JoobQPro::Workflows::Filter
+      read(req, status, workflow)
+    rescue ex : ArgumentError
+      raise Invalid.new(Api.clean(JobPayload.redact_text(ex.message.to_s), 300))
+    end
+
+    private def read(req : Request, status : WorkflowStatus?, workflow : String?) : JoobQPro::Workflows::Filter
       known = @visibility.schema
       found = JoobQPro::Workflows::Filter.new
       found.status(status) if status
@@ -68,7 +74,7 @@ module JoobQUI::Api::Resources
       in .bool?
         {"true" => true, "false" => false}[raw.downcase]? || bad(name, type, raw)
       in .time?
-        raw.to_i64?.try { |ms| Time.unix_ms(ms) } || (Time.parse_rfc3339(raw) rescue bad(name, type, raw))
+        raw.to_i64? || (Time.parse_rfc3339(raw) rescue bad(name, type, raw))
       end
     end
 

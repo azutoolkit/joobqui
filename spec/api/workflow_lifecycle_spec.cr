@@ -80,9 +80,11 @@ describe "workflow lifecycle API" do
 
       {terminate.status, cancel.status, redrive.status}.should eq({409, 409, 409})
       terminate["error"]["message"].as_s.should contain("chain--r2")
-      WfSpec.get("/api/v1/workflows/chain--r2")["status"].as_s.should eq("running")
+      WfSpec.post("/api/v1/workflows/chain--r2/continue-as-new")
+      WfSpec.post("/api/v1/workflows/chain/terminate")["error"]["message"].as_s.should contain("chain--r3") # the open end, not the next hop
+      WfSpec.get("/api/v1/workflows/chain--r3")["status"].as_s.should eq("running")
       WfSpec.get("/api/v1/workflows/chain-redrive").status.should eq(404)
-      WfSpec.post("/api/v1/workflows/chain--r2/terminate").status.should eq(204)
+      WfSpec.post("/api/v1/workflows/chain--r3/terminate").status.should eq(204)
     end
 
     it "carries a signal sent to the closed run into the open one" do
@@ -151,6 +153,27 @@ describe "workflow lifecycle API" do
       divergence["index"].as_i.should be >= 0
       divergence["seq"].as_i.should eq(divergence["index"].as_i + 1)
       reply.body.should_not contain("tok-live-1")
+    end
+
+    it "does not pass on the library's wording of a mismatch, which can end in the middle of a secret" do
+      step = ->(activity : String) do
+        JoobQPro::Workflows::Definition.new("charger", [JoobQPro::Workflows::Step.activity("charge", activity,
+          input: JSON.parse(%({"api_token":"${input.token}","amount":"${input.amount}"})))]).validate!
+      end
+      WfSpec.register(step.call("ChargeCard"))
+      secret = "tok-live-" + "AbCdEfGh" * 30
+      WfSpec.start("charger", id: "r-3", input: {token: secret, amount: 5})
+      WfSpec.decide
+      WfSpec.register(step.call("RefundCard"))
+
+      reply = WfSpec.post("/api/v1/workflows/r-3/replay")
+
+      reply["ok"].as_bool.should be_false
+      reason = reply["divergence"]["reason"].as_s
+      reason.should eq("history has step_scheduled(charge#1) but the code decides step_scheduled(charge#1), with other content")
+      reply.body.should_not contain("tok-live-")
+      reply["divergence"]["recorded"]["data"]["input"]["api_token"].as_s.should eq("[redacted]")
+      reply["divergence"]["expected"]["data"]["activity"].as_s.should eq("RefundCard")
     end
 
     it "refuses an unknown run and a viewer" do
@@ -363,6 +386,98 @@ describe "workflow lifecycle API" do
       expect_raises(JoobQUI::Api::Invalid, /at most 1/) { call.call(small, "/workflows/lim-2/replay", nil) }
       expect_raises(JoobQUI::Api::Invalid, /at most 1/) { call.call(small, "/workflows/lim-2/migrate", nil) }
       call.call(built.call(16, 20_000), "/workflows/lim-2/replay", nil).status.should eq(200)
+    end
+  end
+
+  describe "bounds on the heavy and the shared calls" do
+    run = ->(resource : JoobQUI::Api::Resources::WorkflowLifecycle, method : String, path : String, body : String?) do
+      router = JoobQUI::Api::Router.new
+      resource.routes(router)
+      action, params, _, _ = router.route(method, path)
+      context = HTTP::Server::Context.new(HTTP::Request.new(method, path, body: body), HTTP::Server::Response.new(IO::Memory.new))
+      request = JoobQUI::Api::Request.new(context, params)
+      request.principal = JoobQUI::Api::Principal.new("spec", cookie: false, role: JoobQUI::Api::Role::Admin)
+      action.call(request)
+    end
+    built = ->(waiting : Int32, heavy : Int32, bytes : Int64) do
+      store = WfSpec.engine
+      JoobQUI::Api::Resources::WorkflowLifecycle.new(WfSpec::Engine::Client.new(store), store,
+        JoobQUI::Api::Resources::WorkflowPresenter.new(WfSpec::Engine::DefinitionCache.new(store)), waiting, 20_000, heavy, bytes,
+        JoobQUI::Api::LoginThrottle.new(limit: 2, window: 1.minute))
+    end
+
+    it "lets only so many replays and migrations run at once, and says when to come back" do
+      WfSpec.start(id: "b-1")
+
+      %w[replay migrate].each do |what|
+        error = expect_raises(JoobQUI::Api::TooManyRequests) { run.call(built.call(16, 0, 8_000_000_i64), "POST", "/workflows/b-1/#{what}", nil) }
+        error.retry_after.should be > 0
+      end
+      run.call(built.call(16, 1, 8_000_000_i64), "POST", "/workflows/b-1/replay", nil).status.should eq(200)
+    end
+
+    it "gives the place back after a replay that fails, so one bad run cannot use the places up" do
+      WfSpec.start(id: "b-2")
+      resource = built.call(16, 1, 8_000_000_i64)
+
+      3.times { expect_raises(JoobQUI::Api::NotFound) { run.call(resource, "POST", "/workflows/ghost/replay", nil) } }
+
+      run.call(resource, "POST", "/workflows/b-2/replay", nil).status.should eq(200)
+    end
+
+    it "refuses a history larger than its byte bound" do
+      WfSpec.start(id: "b-3", input: {note: "x" * 2000})
+
+      expect_raises(JoobQUI::Api::Invalid, /bytes/) { run.call(built.call(16, 2, 100_i64), "POST", "/workflows/b-3/replay", nil) }
+      expect_raises(JoobQUI::Api::Invalid, /bytes/) { run.call(built.call(16, 2, 100_i64), "POST", "/workflows/b-3/migrate", nil) }
+    end
+
+    it "keeps the cap on waiting updates when many requests arrive together" do
+      WfSpec.start("updatable", id: "b-4")
+      resource = built.call(2, 2, 8_000_000_i64)
+      results = ::Channel(String).new(8)
+      body = {input: {zip: "1"}, timeout_ms: 400}.to_json
+
+      8.times do
+        spawn do
+          results.send(run.call(resource, "POST", "/workflows/b-4/updates/set_zip", body).status.to_s)
+        rescue JoobQUI::Api::TooManyRequests
+          results.send("429")
+        rescue ex
+          results.send("error: #{ex.message}")
+        end
+      end
+      seen = Array.new(8) { results.receive }
+
+      seen.tally.should eq({"202" => 2, "429" => 6}) # two waited out their 400 ms; the other six were turned away at once
+    end
+
+    it "limits how often one client lists chains" do
+      WfSpec.start(id: "b-5")
+      resource = built.call(16, 2, 8_000_000_i64)
+
+      2.times { run.call(resource, "GET", "/workflows/b-5/runs", nil).status.should eq(200) }
+      expect_raises(JoobQUI::Api::TooManyRequests) { run.call(resource, "GET", "/workflows/b-5/runs", nil) }
+    end
+
+    it "limits how often one client searches by attribute" do
+      WfSpec.attributes
+      WfSpec.start(id: "b-6", attributes: {customer: "acme"})
+      store = WfSpec.engine
+      client = WfSpec::Engine::Client.new(store)
+      resource = JoobQUI::Api::Resources::Workflows.new(client, store, JoobQUI::Api::Resources::WorkflowPresenter.new(WfSpec::Engine::DefinitionCache.new(store)),
+        JoobQUI::Api::LoginThrottle.new(limit: 2, window: 1.minute))
+      router = JoobQUI::Api::Router.new
+      resource.routes(router)
+      search = -> do
+        path = "/workflows?eq=customer:acme"
+        action, params, _, _ = router.route("GET", "/workflows")
+        context = HTTP::Server::Context.new(HTTP::Request.new("GET", path), HTTP::Server::Response.new(IO::Memory.new))
+        action.call(JoobQUI::Api::Request.new(context, params))
+      end
+
+      2.times { search.call.status.should eq(200) }
+      expect_raises(JoobQUI::Api::TooManyRequests) { search.call }
     end
   end
 

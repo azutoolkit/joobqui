@@ -2,7 +2,10 @@ module JoobQUI::Api::Resources
   # What happens to a workflow over its life beyond start, signal and stop: the chain of runs a continue-as-new makes,
   # replaying a history against the code deployed now, moving an open run onto new code, and validated updates.
   #
-  # Replay and migration read the whole history, so they refuse one over `MAX_REPLAY_EVENTS`. A migration that the
+  # Replay and migration read the whole history and run the decider over it, so they refuse one over `MAX_REPLAY_EVENTS`
+  # events or `MAX_REPLAY_BYTES` (Redis's estimate of the list), and at most `MAX_HEAVY` run at once (429 with
+  # `Retry-After` beyond that). A migration replays once per attempt and writes only if the history is still the one it
+  # replayed; after `MIGRATE_TRIES` attempts it gives up with 409, so a busy run cannot make it loop. A migration that the
   # replay does not approve is refused; forcing it is admin only, because the run may then fail. An update is a
   # request that waits for its answer: a few may wait at once, and a request that waits longer than it said gets
   # `202` and the update goes on. Payloads (update inputs and results, the events of a divergence) are masked by key
@@ -13,23 +16,57 @@ module JoobQUI::Api::Resources
     MAX_REPLAY_EVENTS =     20_000
     MAX_RUNS          =        200
     MAX_WAITING       =         16
+    MAX_HEAVY         =          2
+    MAX_REPLAY_BYTES  =  8_000_000
+    MIGRATE_TRIES     =          3
+    RUN_LOOKUPS       =         60 # a client may list chains this often a minute
     DEFAULT_WAIT      = 10_000_i64
     WAIT_RANGE        = 100_i64..30_000_i64
 
-    def initialize(@client : Client, @store : Store, @presenter : WorkflowPresenter, @max_waiting : Int32 = MAX_WAITING,
-                   @max_events : Int32 = MAX_REPLAY_EVENTS)
-      @waiting = 0
-      @lock = Sync::Mutex.new
+    # A counter of things in progress, with a ceiling.
+    private class Gate
+      def initialize(@max : Int32)
+        @count = 0
+        @lock = Sync::Mutex.new
+      end
+
+      def enter(retry_after : Int32) : Nil
+        @lock.synchronize do
+          raise TooManyRequests.new(retry_after) if @count >= @max
+
+          @count += 1
+        end
+      end
+
+      def leave : Nil
+        @lock.synchronize { @count -= 1 }
+      end
+
+      def hold(retry_after : Int32, & : -> T) : T forall T
+        enter(retry_after)
+        begin
+          yield
+        ensure
+          leave
+        end
+      end
+    end
+
+    def initialize(@client : Client, @store : Store, @presenter : WorkflowPresenter, max_waiting : Int32 = MAX_WAITING,
+                   @max_events : Int32 = MAX_REPLAY_EVENTS, max_heavy : Int32 = MAX_HEAVY, @max_bytes : Int64 = MAX_REPLAY_BYTES.to_i64,
+                   @lookups : LoginThrottle = LoginThrottle.shared("workflow-runs", RUN_LOOKUPS, 1.minute))
+      @waiting = Gate.new(max_waiting)
+      @heavy = Gate.new(max_heavy)
     end
 
     def routes(router : Router) : Nil
-      router.get("/workflows/:id/runs", summary: "The runs of the continue-as-new chain a run belongs to", returns: OpenApi.of(Views::Runs), errors: [404]) { |req| runs(req.params["id"]) }
+      router.get("/workflows/:id/runs", summary: "The runs of the continue-as-new chain a run belongs to", returns: OpenApi.of(Views::Runs), errors: [404, 429]) { |req| runs(req) }
       router.post("/workflows/:id/continue-as-new", summary: "Close the open run and start its successor now", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [404, 409],
         description: "Not possible for a finished run, a child, or while activities run. The new run's input is the given one, else the run's current input.",
         body: OpenApi.object({"input" => {description: "Any JSON value"}})) { |req| continue_as_new(req) }
-      router.post("/workflows/:id/replay", summary: "Replay a run's history against the definition registered now", returns: OpenApi.of(Views::ReplayView), errors: [404, 422],
+      router.post("/workflows/:id/replay", summary: "Replay a run's history against the definition registered now", returns: OpenApi.of(Views::ReplayView), errors: [404, 422, 429],
         description: "Changes nothing. A divergence is an answer (ok: false), not an error.") { |req| replay(req) }
-      router.post("/workflows/:id/migrate", summary: "Move an open run onto the latest definition after a clean replay", returns: OpenApi.of(Views::MigrationView), errors: [403, 404, 422],
+      router.post("/workflows/:id/migrate", summary: "Move an open run onto the latest definition after a clean replay", returns: OpenApi.of(Views::MigrationView), errors: [403, 404, 409, 422, 429],
         description: "force needs the admin role. dry_run only replays.",
         body: OpenApi.object({"force" => {type: "boolean"}, "dry_run" => {type: "boolean"}})) { |req| migrate(req) }
       router.post("/workflows/:id/updates/:name", summary: "Send a validated update to a running workflow and wait for its answer", returns: OpenApi.of(Views::UpdateOutcome),
@@ -41,7 +78,11 @@ module JoobQUI::Api::Resources
 
     # ---- runs -----------------------------------------------------------------------------
 
-    private def runs(id : String) : Response
+    private def runs(req : Request) : Response
+      if wait = @lookups.attempt(Api.client_network(req.client))
+        raise TooManyRequests.new(wait)
+      end
+      id = req.params["id"]
       ids = EngineErrors.translate { @client.runs(id) }
       shown = ids.last(MAX_RUNS)
       last = shown.size - 1
@@ -68,7 +109,7 @@ module JoobQUI::Api::Resources
     private def replay(req : Request) : Response
       id = req.params["id"]
       req.audit("workflow.replay", Api.clean(id, 200))
-      Response.ok(replayed(id))
+      @heavy.hold(2) { Response.ok(replayed(id)) }
     end
 
     private def replayed(id : String) : Views::ReplayView
@@ -90,28 +131,86 @@ module JoobQUI::Api::Resources
       raise Forbidden.new("Forcing a migration needs the admin role.", "forbidden_role") if force && !req.principal.role.admin?
 
       note = req.audit("workflow.migrate", Api.clean(id, 200), force ? "force" : (dry_run ? "dry run" : nil))
-      state = EngineErrors.translate { @client.describe(id) }
-      refuse_long(state)
-      latest = @store.latest_definition(state.name) || raise NotFound.new("Workflow #{Api.clean(state.name, 100).inspect} is not registered")
-      if dry_run
-        note.detail = "dry run"
-        return Response.ok(Views::MigrationView.new(false, state.def_hash, latest.hash_id, replayed(id)))
-      end
+      @heavy.hold(2) do
+        state = EngineErrors.translate { @client.describe(id) }
+        refuse_long(state)
+        latest = @store.latest_definition(state.name) || raise NotFound.new("Workflow #{Api.clean(state.name, 100).inspect} is not registered")
+        if dry_run
+          note.detail = "dry run"
+          next Response.ok(Views::MigrationView.new(false, state.def_hash, latest.hash_id, replayed(id)))
+        end
 
-      result = EngineErrors.translate { @client.migrate(id, nil, force) }
-      note.detail = "#{force ? "force, " : ""}#{result.migrated ? "migrated" : "not migrated"}"
-      Response.ok(Views::MigrationView.new(result.migrated, result.from, result.to, replay_view(result.replay)))
+        result = EngineErrors.translate { migrate_run(id, force) }
+        note.detail = "#{force ? "force, " : ""}#{result.migrated ? "migrated" : "not migrated"}"
+        Response.ok(Views::MigrationView.new(result.migrated, result.from, result.to, replay_view(result.replay)))
+      end
+    end
+
+    # The engine's `Client#migrate` replays inside its retry loop (up to 60 times under contention). This replays once per
+    # attempt, outside any write, and moves the run only if its history is still exactly the one that was replayed.
+    private def migrate_run(id : String, force : Bool) : Migration
+      MIGRATE_TRIES.times do
+        state, seq = @store.load(id) || raise WorkflowNotFound.new(id)
+        refuse_long(state)
+        target = @store.latest_definition(state.name) || raise KeyError.new("workflow #{state.name} is not registered")
+        events = @store.events(id, 0, Int32::MAX)
+        next if events.size.to_i64 != seq # the run moved on while it was read
+
+        replayed = JoobQPro::Workflows.replay(events, target)
+        from = state.def_hash
+        return Migration.new(replayed, false, from, target.hash_id) if state.closed? || from == target.hash_id || (!replayed.ok? && !force)
+
+        applied = false
+        @store.modify(id) do |current, current_seq|
+          next if current_seq != seq || current.closed?
+
+          applied = true
+          Store::Change.new([HistoryEvent.build(EventType::DefinitionChanged, def_hash: target.hash_id, previous: from)])
+        end
+        return Migration.new(replayed, true, from, target.hash_id) if applied
+      end
+      raise Conflict.new("The run kept changing while it was replayed; try again")
     end
 
     private def refuse_long(state : State) : Nil
       raise Invalid.new("The history has #{state.seq} events; replay and migration take at most #{@max_events}") if state.seq > @max_events
+
+      bytes = history_bytes(state.workflow_id)
+      raise Invalid.new("The history takes about #{bytes} bytes; replay and migration take at most #{@max_bytes}") if bytes > @max_bytes
+    end
+
+    # Redis's estimate of the history list (`MEMORY USAGE`, sampled): cheap, and enough to refuse the very large.
+    private def history_bytes(id : String) : Int64
+      @store.redis.command(["MEMORY", "USAGE", @store.key("hist", id)]).as?(Int64) || 0_i64
+    rescue Redis::Error
+      0_i64
     end
 
     private def replay_view(result : ReplayResult) : Views::ReplayView
       divergence = result.divergence.try do |d|
-        Views::ReplayDivergence.new(d.index, d.seq, d.kind.to_s.underscore, JobPayload.redact_text(d.reason), masked(d.recorded), masked(d.expected))
+        Views::ReplayDivergence.new(d.index, d.seq, d.kind.to_s.underscore, reason_of(d), masked(d.recorded), masked(d.expected))
       end
       Views::ReplayView.new(result.ok?, result.events, @presenter.wire(result.status), divergence)
+    end
+
+    # The library describes a mismatch with the first 120 characters of each event's data, which can end in the middle of a
+    # secret. That wording is not passed on: it is rebuilt from the two events' types and steps, and the data is in
+    # `recorded` and `expected`, masked by key. The other reasons name steps, workflows and update reasons only.
+    private def reason_of(d : Divergence) : String
+      text = if (d.kind.mismatch? && d.reason.starts_with?("history has ")) || d.kind.unexpected?
+               head = d.recorded.try { |e| label(e) } || "an event"
+               tail = d.expected.try { |e| "decides #{label(e)}" } || "decides nothing at this point"
+               same = d.recorded && d.expected && head == label(d.expected.not_nil!)
+               "history has #{head} but the code #{tail}#{same ? ", with other content" : ""}"
+             else
+               d.reason
+             end
+      Api.clean(JobPayload.redact_text(text), 300)
+    end
+
+    private def label(event : HistoryEvent) : String
+      step = event.step_id.try { |id| "(#{id}#{event.attempt.try { |n| "##{n}" }})" }
+      "#{event.type.to_s.underscore}#{step}"
     end
 
     private def masked(event : HistoryEvent?) : HistoryEvent?
@@ -126,7 +225,7 @@ module JoobQUI::Api::Resources
       update_id = req.optional_string("update_id") || UUID.random.to_s
       wait = wait_of(body["timeout_ms"]?)
       note = req.audit("workflow.update", Api.clean("#{id} #{name}", 300), "update_id #{Api.clean(update_id, 64)}")
-      reserve
+      @waiting.enter(1)
       begin
         result = EngineErrors.translate { @client.update(id, name, body["input"]?, update_id: update_id, timeout: wait.milliseconds) }
         note.detail = "update_id #{Api.clean(update_id, 64)}: #{@presenter.wire(result.status)}"
@@ -135,7 +234,7 @@ module JoobQUI::Api::Resources
         note.detail = "update_id #{Api.clean(update_id, 64)}: still running"
         Response.new(202, Views::UpdateOutcome.new(update_id, name, "accepted", nil, nil, nil, nil).to_json)
       ensure
-        release
+        @waiting.leave
       end
     end
 
@@ -155,19 +254,6 @@ module JoobQUI::Api::Resources
       raise Invalid.new("timeout_ms must be from #{WAIT_RANGE.begin} to #{WAIT_RANGE.end}") unless WAIT_RANGE.includes?(ms)
 
       ms
-    end
-
-    # Each waiting update polls the run's state, so only a few may wait at once.
-    private def reserve : Nil
-      @lock.synchronize do
-        raise TooManyRequests.new(1) if @waiting >= @max_waiting
-
-        @waiting += 1
-      end
-    end
-
-    private def release : Nil
-      @lock.synchronize { @waiting -= 1 }
     end
 
     private def flag(body : Hash(String, JSON::Any), key : String) : Bool

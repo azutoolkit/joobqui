@@ -107,10 +107,10 @@ module JoobQUI::Api::Resources
       case action
       when "terminate"
         why = reason || "terminated"
-        ->(id : String) { ended(@client.terminate(id, why)) }
+        ->(id : String) { ended(@client.terminate(id, why), id) }
       when "cancel"
         why = reason || "cancelled"
-        ->(id : String) { ended(@client.cancel(id, why)) }
+        ->(id : String) { ended(@client.cancel(id, why), id) }
       when "signal"
         name = req.optional_string("signal") || raise Invalid.new("signal is required for the signal action")
         payload = req.object["payload"]?
@@ -120,8 +120,15 @@ module JoobQUI::Api::Resources
       end
     end
 
-    private def ended(done : Bool) : Attempt
-      done ? Attempt.new(Verdict::Succeeded) : Attempt.new(Verdict::Conflicted, "Workflow has already finished")
+    private def ended(done : Bool, id : String? = nil) : Attempt
+      return Attempt.new(Verdict::Succeeded) if done
+
+      state = id.try { |run| @store.load(run).try(&.first) }
+      if state && state.status.continued_as_new?
+        current = @client.current_run(state.workflow_id)
+        return Attempt.new(Verdict::Conflicted, "Continued as a new run; the open one is #{Api.clean(current, 200)}")
+      end
+      Attempt.new(Verdict::Conflicted, "Workflow has already finished")
     end
 
     # As `Workflows#redrive`, but a run that was re-driven before is not done twice and is said to be conflicted.

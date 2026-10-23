@@ -70,7 +70,7 @@ module JoobQUI::Api
     getter retry_after : Int32
 
     def initialize(@retry_after : Int32)
-      super(429, "rate_limited", "Too many attempts. Try again in #{@retry_after} seconds.")
+      super(429, "rate_limited", "Too many attempts. Try again in #{@retry_after} second#{@retry_after == 1 ? "" : "s"}.")
     end
   end
 

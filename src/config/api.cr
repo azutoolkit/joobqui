@@ -227,6 +227,14 @@ module JoobQUI
     flow
   end
 
+  # `JOOBQUI_WORKFLOW_SCHEDULER`: true, 1, yes or on; false, 0, no or off; anything else is a typo, said once, and means off.
+  def self.workflow_scheduler?(value : String? = ENV["JOOBQUI_WORKFLOW_SCHEDULER"]?) : Bool
+    on = Api::Sso::Config.truthy?(value, false)
+    known = {"true", "1", "yes", "on", "false", "0", "no", "off", ""}
+    log.warn { "JOOBQUI_WORKFLOW_SCHEDULER=#{Api.clean(value.to_s, 40).inspect} is not true or false; workflow schedules are not fired by this process" } unless value.nil? || known.includes?(value.strip.downcase)
+    on
+  end
+
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server : Api::Server
     sso = Api::Sso::Config.from_env
@@ -241,6 +249,6 @@ module JoobQUI
       audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: PgChannelStore.new, verify_email: AccountRecovery.verification_required?,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
       mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,
-      workflow_scheduler: Api::Sso::Config.truthy?(ENV["JOOBQUI_WORKFLOW_SCHEDULER"]?, false)).register(Workflows.smoke_test)
+      workflow_scheduler: workflow_scheduler?).register(Workflows.smoke_test)
   end
 end

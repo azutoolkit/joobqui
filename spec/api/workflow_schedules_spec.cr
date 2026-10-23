@@ -123,6 +123,17 @@ describe "workflow schedules API" do
       WfSpec.get(SCHEDULES, WfSpec.signed_in(JoobQUI::Api::Role::Viewer)).status.should eq(200)
     end
 
+    it "does not lose rows or end the list early when a schedule vanishes while the page is read" do
+      %w[a b c].each { |id| create(id) }
+      WfSpec.engine.redis.hdel(engine_schedules.cfg_key, "b") # listed in the index, gone from the config
+
+      first = WfSpec.get("#{SCHEDULES}?limit=2")
+      second = WfSpec.get("#{SCHEDULES}?limit=2&cursor=#{first["next_cursor"].as_s}")
+
+      first["items"].as_a.map { |item| item["id"].as_s }.should eq(["a"])
+      second["items"].as_a.map { |item| item["id"].as_s }.should eq(["c"])
+    end
+
     it "is separate from the JoobQ schedules" do
       create
 
@@ -297,7 +308,7 @@ describe "workflow schedules API" do
     it "starts a run for each fire time in the range, and not again for a range already done" do
       from = Time.utc - 5.hours
       create(interval_ms: 3_600_000, start_at: from.to_unix_ms)
-      range = {from: from.to_unix_ms, to: (from + 2.hours).to_unix_ms}
+      range = {from: from.to_unix_ms, to: (from + 2.hours).to_unix_ms, overlap: "allow_all"}
 
       reply = WfSpec.post("#{SCHEDULES}/nightly/backfill", range)
       again = WfSpec.post("#{SCHEDULES}/nightly/backfill", range)
@@ -305,8 +316,10 @@ describe "workflow schedules API" do
       reply.status.should eq(200)
       reply["count"].as_i.should eq(3)
       reply["runs"].as_a.map(&.as_s).should eq([0, 1, 2].map { |i| "sched-nightly-#{from.to_unix_ms + i * 3_600_000}" })
+      {reply["existing"].as_i, reply["skipped"].as_i}.should eq({0, 0})
       reply["from"].as_i64.should eq(from.to_unix_ms)
-      again["runs"].should eq(reply["runs"])
+      # the second call started nothing: it says the three runs existed, and does not count them as its own
+      {again["count"].as_i, again["runs"].as_a.size, again["existing"].as_i}.should eq({0, 0, 3})
       WfSpec.get("/api/v1/workflows?eq=schedule_id:nightly")["matched"].as_i.should eq(3)
       WfSpec.get("/api/v1/workflows/#{reply["runs"][1].as_s}")["schedule"]["trigger"].as_s.should eq("backfill")
       WfSpec.get("#{SCHEDULES}/nightly")["runs"].as_i.should eq(0) # backfills do not count against max_runs
@@ -317,7 +330,7 @@ describe "workflow schedules API" do
       create(interval_ms: 3_600_000, start_at: from.to_unix_ms)
       create("fast", interval_ms: 1_000, start_at: (Time.utc - 3.hours).to_unix_ms)
 
-      WfSpec.post("#{SCHEDULES}/nightly/backfill", {from: from.to_rfc3339, to: (from + 1.hour).to_rfc3339})["count"].as_i.should eq(2)
+      WfSpec.post("#{SCHEDULES}/nightly/backfill", {from: from.to_rfc3339, to: (from + 1.hour).to_rfc3339, overlap: "allow_all"})["count"].as_i.should eq(2)
       {
         {"nightly", {from: from.to_unix_ms, to: (Time.utc + 1.hour).to_unix_ms}},
         {"nightly", {from: from.to_unix_ms, to: (from - 1.hour).to_unix_ms}},
@@ -340,7 +353,65 @@ describe "workflow schedules API" do
 
       row = WfSpec.audit.last
       {row[0], row[1], row[3]}.should eq({"workflow_schedule.backfill", "nightly", "success"})
-      row[2].to_s.should end_with("1 runs")
+      row[2].to_s.should end_with("1 started, 0 existed, 0 skipped")
+    end
+
+    it "follows the schedule's own overlap policy unless told otherwise: skip leaves the later fire times out" do
+      from = Time.utc - 5.hours
+      create(interval_ms: 3_600_000, start_at: from.to_unix_ms) # overlap skip, and the ledger runs stay open
+
+      reply = WfSpec.post("#{SCHEDULES}/nightly/backfill", {from: from.to_unix_ms, to: (from + 2.hours).to_unix_ms})
+
+      {reply["count"].as_i, reply["existing"].as_i, reply["skipped"].as_i}.should eq({1, 0, 2})
+    end
+
+    it "does not count a run that was already there as started, in the answer or the audit row" do
+      from = Time.utc - 5.hours
+      create(interval_ms: 3_600_000, start_at: from.to_unix_ms, overlap: "allow_all")
+      body = {from: from.to_unix_ms, to: (from + 1.hour).to_unix_ms}
+      WfSpec.post("#{SCHEDULES}/nightly/backfill", body)
+
+      again = WfSpec.post("#{SCHEDULES}/nightly/backfill", body)
+
+      {again["count"].as_i, again["existing"].as_i}.should eq({0, 2})
+      WfSpec.audit.last[2].to_s.should end_with("0 started, 2 existed, 0 skipped")
+    end
+
+    it "refuses a start before the retention, which would start runs it already deleted" do
+      authenticator = JoobQUI::Api::Authenticators.new([JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash(ApiSpec::TOKEN)])] of JoobQUI::Api::Authenticator)
+      settings = JoobQUI::Api::Retention::Settings.new(nil, 500, 1.hour, 30.days)
+      server = JoobQUI::Api::Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, JoobQUI::Api::StaticQueues.new({"default" => 1}), ApiSpec.store, retention: settings)
+      server.register(WfSpec.ledger)
+      start = Time.utc - 60.days
+      engine_schedules.create("old", "ledger", interval_ms: 86_400_000_i64, start_at: start.to_unix_ms, overlap: JoobQPro::Workflows::OverlapPolicy::AllowAll)
+
+      too_old = ApiSpec.post("/api/v1/workflow-schedules/old/backfill", {from: (Time.utc - 40.days).to_unix_ms, to: (Time.utc - 38.days).to_unix_ms}, on: server)
+      fine = ApiSpec.post("/api/v1/workflow-schedules/old/backfill", {from: (Time.utc - 3.days).to_unix_ms, to: (Time.utc - 1.day).to_unix_ms}, on: server)
+
+      too_old.status.should eq(422)
+      too_old["error"]["message"].as_s.should contain("30 days")
+      fine.status.should eq(200)
+      fine["count"].as_i.should be >= 2
+    end
+
+    it "refuses to trigger or backfill a schedule that is paused or has completed" do
+      from = Time.utc - 5.hours
+      create(interval_ms: 3_600_000, start_at: from.to_unix_ms, paused: true)
+      body = {from: from.to_unix_ms, to: from.to_unix_ms}
+
+      paused = [WfSpec.post("#{SCHEDULES}/nightly/trigger"), WfSpec.post("#{SCHEDULES}/nightly/backfill", body)]
+
+      paused.map(&.status).should eq([409, 409])
+      paused.first["error"]["message"].as_s.should contain("paused")
+      WfSpec.post("#{SCHEDULES}/nightly/resume")
+      WfSpec.post("#{SCHEDULES}/nightly/backfill", body).status.should eq(200)
+
+      create("once", interval_ms: 1_000, max_runs: 1)
+      fire(Time.utc.to_unix_ms + 5_000)
+      done = WfSpec.post("#{SCHEDULES}/once/trigger")
+      done.status.should eq(409)
+      done["error"]["message"].as_s.should contain("completed")
+      WfSpec.get("/api/v1/workflows?eq=schedule_id:nightly")["items"].as_a.size.should eq(1)
     end
   end
 

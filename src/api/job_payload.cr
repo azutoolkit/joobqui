@@ -30,6 +30,8 @@ module JoobQUI::Api
     # it, so a long run of them cannot make the match quadratic). A value may start with an auth scheme, so
     # `Authorization: Bearer abc` is masked through the credential.
     private TEXT_PATTERN = /("?[\w.-]{0,64}(?:password|passwd|secret|token|api[_ -]?key|authorization|cookie|credential|private[_ -]?key)[\w.-]{0,64}"?\s{0,4}[=:]\s{0,4})("[^"]{0,2000}"|'[^']{0,2000}'|(?:(?:bearer|basic)\s{1,4})?[^\s,;&"'}\])]{1,2000})/i
+    # A secret-looking key followed by an opening quote, to find a value that is cut off before its closing quote.
+    private UNTERMINATED_PREFIX = /("?[\w.-]{0,64}(?:password|passwd|secret|token|api[_ -]?key|authorization|cookie|credential|private[_ -]?key)[\w.-]{0,64}"?\s{0,4}[=:]\s{0,4})(["'])/i
     # `scheme://user:password@host`
     private DSN_PATTERN = /([a-z][a-z0-9+.-]{0,32}:\/\/[^\s:\/@]{0,128}:)([^\s@\/]{1,512})(@)/i
 
@@ -55,7 +57,21 @@ module JoobQUI::Api
         quote = value[0]? == '"' ? "\"" : (value[0]? == '\'' ? "'" : "")
         "#{match[1]}#{quote}#{MASK}#{quote}"
       end
+      masked = mask_unterminated(masked)
       masked.gsub(DSN_PATTERN) { |_, match| "#{match[1]}#{MASK}#{match[3]}" }.gsub(SEALED_ANYWHERE, SEALED)
+    end
+
+    # Text shortened to a length, or a message that stops mid-value, can end inside a quoted secret. A quote that opens the
+    # value of a secret-looking key and is never closed makes the rest of the text the value: it is masked, whatever its length.
+    private def self.mask_unterminated(text : String) : String
+      from = 0
+      while found = UNTERMINATED_PREFIX.match(text, from)
+        tail = found.end(0)
+        return "#{text[0, tail]}#{MASK}" if text.index(found[2], tail).nil?
+
+        from = tail
+      end
+      text
     end
 
     def self.redact_text(text : String?) : String?
