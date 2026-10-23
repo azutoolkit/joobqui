@@ -381,7 +381,7 @@ logical workflow: signals, `result` and attribute upserts follow it to the open 
 
 - **`GET /workflows/:id/runs`** (viewer): `{ items: [{ id, run, status, started_at, closed_at, current: boolean }], truncated: boolean }`, oldest first, for the chain `id` belongs to; at most the newest 200 runs (`truncated`). `current` marks the open run (or the last one). `404` unknown run.
 - **`POST /workflows/:id/continue-as-new`** `{ input? }` (operator; audit `workflow.continue_as_new`, no input in the row): closes the open run now and starts the next with `input` (default: the run's current input). `201` with the new run's `WorkflowSummary`. `409` when it cannot be done: the run is finished, is a child, or has activities running (wait or cancel).
-- `terminate`, `cancel`, `redrive` and bulk operations act on one run: on a `continued_as_new` run they answer `409` naming the successor run; re-drive is refused for it. A bulk call counts it as `conflicted`.
+- `terminate`, `cancel`, `redrive` and bulk operations act on one run: on a `continued_as_new` run they answer `409` naming the successor run (the message reads `Workflow continued as a new run (<id>); act on that one`, and the console takes the id from it, falling back to `continued_to` of the detail); re-drive is refused for it. A bulk call counts it as `conflicted`.
 
 ### Replay and migration
 

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { ConnectionStatus } from '~/types/events'
-import type { Capabilities, Role } from '~/types/api'
+import { featureOn, type Capabilities, type Role } from '~/types/api'
 
 export const useUiStore = defineStore('ui', () => {
   const sidebarCollapsed = ref(false)
@@ -19,7 +19,7 @@ export const useUiStore = defineStore('ui', () => {
     lastEventAt.value = ts
   }
 
-  const supports = (feature: keyof Capabilities['features']) => capabilities.value?.features[feature] ?? true
+  const supports = (feature: keyof Capabilities['features']) => featureOn(capabilities.value, feature)
 
   return { sidebarCollapsed, commandOpen, connection, lastEventAt, capabilities, role, mfaEnrolling, mode, noteEvent, supports }
 })

@@ -17,7 +17,9 @@ export default defineNuxtPlugin(async () => {
     // Imported on demand so live builds do not ship the simulator.
     const wanted = new URLSearchParams(location.search).get('role') ?? String(mockRole ?? 'admin')
     const role: Role = wanted === 'viewer' || wanted === 'operator' ? wanted : 'admin'
-    const driver = (await import('~/services/api/mockDriver')).createMockDriver({ failureRate: Number(mockFailureRate), role })
+    const params = new URLSearchParams(location.search)
+    const without = (params.get('without') ?? '').split(',').filter(Boolean)
+    const driver = (await import('~/services/api/mockDriver')).createMockDriver({ failureRate: Number(mockFailureRate), role, without, scheduler: params.get('scheduler') === 'down' ? 'down' : 'alive' })
     setApi(driver)
     ui.role = (await driver.session.current()).role
     return

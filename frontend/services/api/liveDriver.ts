@@ -9,7 +9,10 @@ import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { BulkWorkflowResult, HistoryEvent, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
-import type { JoobqApi, RealtimeTransport } from './contract'
+import type {
+  AttributeCatalog, AttributeDef, BackfillResult, MigrateResult, ReplayResult, RunChain, SchedulerStatus, TriggerResult, UpdateOutcome, UpsertResult, WorkflowRetention, WorkflowSchedule,
+} from '~/types/workflowFeatures'
+import type { JoobqApi, RealtimeTransport, WorkflowPage } from './contract'
 import type { Http } from './http'
 
 const v1 = (path: string) => `/api/v1${path}`
@@ -52,7 +55,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       resendVerification: (email) => post('/email/resend', { email }),
     },
     workflows: {
-      list: (q = {}) => http<Page<WorkflowSummary>>('GET', v1('/workflows'), { query: { ...q } }),
+      list: (q = {}) => http<WorkflowPage>('GET', v1('/workflows'), { query: { ...q } }),
       get: (id) => http<WorkflowDetail>('GET', v1(`/workflows/${enc(id)}`)),
       history: (id, afterSeq = 0, limit = 500) =>
         http<{ items: HistoryEvent[] }>('GET', v1(`/workflows/${enc(id)}/history`), { query: { after_seq: afterSeq, limit } }).then((r) => r.items),
@@ -64,7 +67,31 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       retryStep: (id, stepId) => post(`/workflows/${enc(id)}/steps/${enc(stepId)}/retry`),
       redrive: (id) => post<WorkflowSummary>(`/workflows/${enc(id)}/redrive`),
       bulk: (request) => post<BulkWorkflowResult>('/workflows/bulk', request),
+      upsertAttributes: (id, change) => post<UpsertResult>(`/workflows/${enc(id)}/attributes`, change),
+      runs: (id) => http<RunChain>('GET', v1(`/workflows/${enc(id)}/runs`)),
+      continueAsNew: (id, input) => post<WorkflowSummary>(`/workflows/${enc(id)}/continue-as-new`, input === undefined ? {} : { input }),
+      replay: (id) => post<ReplayResult>(`/workflows/${enc(id)}/replay`),
+      migrate: (id, request) => post<MigrateResult>(`/workflows/${enc(id)}/migrate`, request),
+      update: (id, name, request) => post<UpdateOutcome>(`/workflows/${enc(id)}/updates/${enc(name)}`, request),
+      updateStatus: (id, updateId) => http<UpdateOutcome>('GET', v1(`/workflows/${enc(id)}/updates/${enc(updateId)}`)),
     },
+    workflowAttributes: {
+      list: () => http<AttributeCatalog>('GET', v1('/workflow-attributes')),
+      register: (name, type) => post<AttributeDef>('/workflow-attributes', { name, type }),
+    },
+    workflowSchedules: {
+      list: (cursor) => http<Page<WorkflowSchedule>>('GET', v1('/workflow-schedules'), { query: { cursor, limit: 200 } }),
+      get: (id) => http<WorkflowSchedule>('GET', v1(`/workflow-schedules/${enc(id)}`)),
+      create: (input) => post<WorkflowSchedule>('/workflow-schedules', input),
+      update: (id, input) => http<WorkflowSchedule>('PUT', v1(`/workflow-schedules/${enc(id)}`), { body: input }),
+      remove: (id) => http<void>('DELETE', v1(`/workflow-schedules/${enc(id)}`)),
+      pause: (id) => post<WorkflowSchedule>(`/workflow-schedules/${enc(id)}/pause`),
+      resume: (id) => post<WorkflowSchedule>(`/workflow-schedules/${enc(id)}/resume`),
+      trigger: (id, overlap) => post<TriggerResult>(`/workflow-schedules/${enc(id)}/trigger`, overlap ? { overlap } : {}),
+      backfill: (id, request) => post<BackfillResult>(`/workflow-schedules/${enc(id)}/backfill`, request),
+      scheduler: () => http<SchedulerStatus>('GET', v1('/workflow-scheduler')),
+    },
+    workflowRetention: { get: () => http<WorkflowRetention>('GET', v1('/workflow-retention')) },
     queues: {
       list: () => http<{ items: QueueInfo[] }>('GET', v1('/queues')).then((r) => r.items),
       pause: (name) => post(`/queues/${enc(name)}/pause`),
