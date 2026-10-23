@@ -6,9 +6,9 @@ What to back up, what to do when something is lost, which secrets can be rotated
 
 | Process | Command | What it does |
 |---|---|---|
-| Web | `./joobqui` | The console's API and static files, the live stream, the alert rules and notifications, the retention tasks. Applies migrations at start. It does not run job workers or fire schedules. If PostgreSQL or Redis does not answer at start it retries for `JOOBQUI_BOOT_WAIT_SECONDS` (60 by default, 0 to 3600; pauses grow from 1 to 8 seconds), then prints one line saying what could not be reached and exits with status 1, so an orchestrator that starts everything together does not need its own wait loop. On SIGINT or SIGTERM it stops its background tasks and gives its leader leases back. |
+| Web | `./joobqui` | The console's API and static files, the live stream, the alert rules and notifications, the retention tasks. Applies migrations at start. It does not run job workers or fire JoobQ schedules, and fires workflow schedules only with `JOOBQUI_WORKFLOW_SCHEDULER=true` (below). If PostgreSQL or Redis does not answer at start it retries for `JOOBQUI_BOOT_WAIT_SECONDS` (60 by default, 0 to 3600; pauses grow from 1 to 8 seconds), then prints one line saying what could not be reached and exits with status 1, so an orchestrator that starts everything together does not need its own wait loop. On SIGINT or SIGTERM it stops its background tasks and gives its leader leases back. |
 | Queue worker | `./joobqui --worker` | JoobQ's queue workers and the schedule runner (`schedulers:` in the YAML). It serves no HTTP and does not run migrations or the start-up checks (so start a web process, or any command-line task, first on a new database). I read this from the code (JoobQ's `forge` ends in `sleep`); I have not run it. |
-| Workflow worker | `bin/joobqui-demo-worker` (a demo) or your own | Runs joobq-pro workflows; not in the Docker image. |
+| Workflow worker | `bin/joobqui-demo-worker` (a demo) or your own | Runs joobq-pro workflows and, unless built with `scheduler: false`, fires workflow schedules; not in the Docker image. |
 | Command-line task | `./joobqui accounts:create …` | Runs one task instead of the server (below). |
 
 `fly.toml` defines only the `web` process, so on Fly nothing runs jobs or fires schedules unless you add a worker process (`worker = './joobqui --worker'`) or run workers elsewhere against the same Redis.
@@ -36,14 +36,15 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 | `joobq:queue:<name>:config`, `joobq:queue:<name>:paused` | a queue's settings and whether it is paused (not its jobs) |
 | `joobq:dead_letter`, `joobq:dead_letter:counts` | dead letters and their per-queue counts |
 | `joobq:stats:*`, `joobq:events*`, `joobq:workers`, `joobq:worker:*`, `joobq:recent_errors`, `joobq:error_*` | counters, the event stream, the worker registry |
-| `joobq_pro:wf:*` | workflows: definitions, history, indexes, timers |
+| `joobq_pro:wf:*` | workflows: definitions, history, indexes, timers, search-attribute registry and indexes, workflow schedules and the scheduler lease (`joobq_pro:wf:sched:leader`) |
+| `joobqui:workflow_retention` | when the last workflow pruning pass ran, how many runs it removed, and the total |
 | `joobqui:schedules:*` | schedule state: paused flags, last runs, tick claims, run-now limits |
 | `joobqui:lease:*` | every leader lease (`alerts`, `retention`; 30 seconds, renewed every 10) |
 | `joobqui:revoked:*`, `joobqui:sessions-ended:*` | session revocations (sign-outs, and "this account's sessions ended at time T") |
 | `joobqui:throttle:*`, `joobqui:audit-rate:*` | sign-in and audit rate limits |
 | `joobqui:invites:*`, `joobqui:account-tokens:*` | sign-up invite codes; password-reset and email-confirmation tokens (hashes) |
 | `joobqui:alerts:rules`, `joobqui:alerts:notified:*`, `joobqui:alerts:test:*` | alert rules, notification de-duplication (120 s), the pacing of channel tests |
-| `joobqui:lease:alerts`, `joobqui:lease:retention`, `joobqui:retention:lease` | leader leases (below) and the lease each dead-letter retention pass takes |
+| `joobqui:lease:alerts`, `joobqui:lease:retention`, `joobqui:retention:lease` | leader leases (below) and the lease each dead-letter or workflow retention pass takes |
 | `joobqui:mfa:challenge:*`, `joobqui:oidc:state:*` | a sign-in waiting for its second factor (5 minutes); a single sign-on flow in progress (10 minutes) |
 
 Sessions themselves are not stored on the server: they are encrypted, signed cookies (`Session::CookieStore`). Only their revocations are in Redis.
@@ -108,7 +109,9 @@ If you only want to *add* the variable for the first time while it was falling b
 | Sessions | `JOOBQUI_SESSION_TTL_MINUTES` (5 to 1440, counted from sign-in; there is no idle timeout) | 60 |
 | Password-reset and email-confirmation links | none | 30 minutes and 24 hours; used once |
 | Sign-in challenge (password right, code pending) | none | 5 minutes |
-| Finished workflow history | none | kept: `JoobQPro::Workflows::Store` has no delete or expiry, so this application cannot purge it safely. It needs a purge in the store itself. |
+| Finished workflow history | `JOOBQUI_WORKFLOW_RETENTION_DAYS` (whole days, 1 to 36500; unset or `0` keeps them; anything else is logged and nothing is deleted) | kept for ever. When set, runs that finished earlier than that are deleted with their history and search indexes (`Client#prune`); open runs never are. **Deleting cannot be undone**, and neither can the loss of a run's audit value: back up Redis first if you may need the history. |
+
+The workflow pass uses the same task, interval, batch size and lease as the dead-letter one (one after the other, each under the lease), removes at most 20 batches of `JOOBQUI_RETENTION_BATCH` runs per pass, oldest first, and records `workflow.retention` (actor `system`) with the count when it removed any. Finished runs are measured by the time they finished. A continue-as-new chain whose last run is old enough goes whole; in a chain still open, the runs it has moved on from go once they are old enough. `GET /api/v1/workflow-retention` and `joobqui_workflow_pruned_total` show what happened.
 
 The dead-letter task runs in every instance, every interval; each pass takes a lease in Redis (`joobqui:retention:lease`, 5 minutes at most, given back when the pass ends), so two passes never overlap, and a pass that follows another finds nothing left to remove (it is idempotent). Every instance therefore does a pass per interval, not one instance in all. Each pass removes at most 20 batches (10,000 entries at the default size), oldest first, and records one `dlq.retention` audit event with the count when it removed anything. Entries are measured by the time they were dead-lettered.
 
@@ -143,6 +146,14 @@ Tables are created when the web process (or any command-line task) starts, under
 
 Existing migrations: `add_role_to_accounts` (old accounts become operators, the oldest active one an admin, or the oldest of all when none is active; a database that already ran the earlier version keeps what it got), `create_audit_events`, `create_tokens`, `tokens_creator_and_unique_names` (renames later tokens whose names collide ignoring case, then adds the unique index), `add_email_verified_to_accounts`, `create_notification_channels`, `add_oidc_to_accounts`, `add_mfa_to_accounts` (also `mfa_recovery_codes`), `add_role_locked_to_accounts`.
 
+## Workflow schedules, search attributes and updates
+
+**Where schedules fire.** `/api/v1/workflow-schedules` stores schedules in Redis; it does not fire them. A schedule fires only in a process that runs the joobq-pro `Worker` with its scheduler on (the default), or in the web process when `JOOBQUI_WORKFLOW_SCHEDULER=true` (off by default; it runs the engine's own scheduler loop, so enabling it on several instances, or next to workers, starts nothing twice: one process holds the lease, and every fire time has one run id). With neither, schedules just wait and `GET /api/v1/workflow-scheduler` shows `leader_alive: false`. These are not the JoobQ `schedulers:` of the YAML, which `./joobqui --worker` fires. The workflow a schedule starts must be registered by some process (a worker's `register`, or the web process's `Server#register`) before the schedule is created.
+
+**Search attributes.** Names are registered once, with a type that never changes and no way to remove them, either by an admin (`POST /api/v1/workflow-attributes`) or at start-up from `JOOBQUI_WORKFLOW_ATTRIBUTES` (`customer:keyword,total:int`; types `keyword`, `int`, `float`, `bool`, `time`; a typo is logged and skipped, a clash with a registered type is logged as an error). Values are stored unmasked in the workflow history (and so in Redis and backups), and the API masks them by name in every answer: do not store a secret in an attribute, and do not name one `token`, `secret`, `password` and the like unless you want it masked (such a name also cannot be used in a search). An attribute index is derived from the run's history; a crash between the two is repaired by the engine's reconciler within about a minute.
+
+**Updates, replay and migration run in the web process.** `POST …/updates/:name` validates in the web process: a handler that names a Crystal validator (`Updates.validator`) is refused as `unknown_validator` unless the web process registered the same validator. Replay and migrate need the web process to know the definition (registered by a worker or the server) and the validators the same way. A replay or migration of a long history is refused over 20,000 events.
+
 ## Several instances and leader leases
 
 Instances of the web process share what matters through PostgreSQL and Redis (the list is under "Several instances" in `frontend/docs/api-contract.md`). Two jobs must run on one instance only, so each instance asks Redis for a lease (`SET NX PX`, 30 seconds, renewed every 10; the value is a random owner, so only the holder can extend or release it):
@@ -151,7 +162,8 @@ Instances of the web process share what matters through PostgreSQL and Redis (th
 |---|---|
 | `joobqui:lease:alerts` | sends alert notifications (every instance evaluates the rules and raises its own alerts, but only the holder sends) |
 | `joobqui:lease:retention` | purges the audit log (once a day) |
-| `joobqui:retention:lease` | purges dead letters (taken for each pass, at most 5 minutes, released when the pass ends; every instance tries it each interval) |
+| `joobqui:retention:lease` | purges dead letters and prunes finished workflows (taken for each pass, at most 5 minutes, released when the pass ends; every instance tries it each interval) |
+| `joobq_pro:wf:sched:leader` | fires workflow schedules (10 seconds, renewed by the scheduler every second; held by whichever process runs the engine's scheduler: a workflow `Worker`, or the web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`) |
 
 A holder that cannot reach Redis stops acting as leader no later than its lease can have passed to another instance; one that dies is replaced within 30 seconds. An orderly shutdown (SIGINT or SIGTERM) releases the leases, so a restarted instance or its neighbour takes over at once; after a crash or a kill nothing releases them and the next holder waits for them to expire (up to 30 seconds). `JOOBQUI_ALERT_NOTIFICATIONS=off` keeps an instance from taking part. What stays per instance: alert state (what is firing, who acknowledged it: an acknowledgement sent to another instance answers `404`), the telemetry history and the request metrics; if that matters, send console traffic to one instance. Behind a proxy set `JOOBQUI_CLIENT_IP_HEADER`, or the rate limits count the proxy as one client.
 
@@ -159,7 +171,7 @@ Redis: version 5 or newer (the throttles are Lua scripts that read the clock wit
 
 ## Metrics and what to watch
 
-`GET /metrics` (Prometheus text) needs a viewer token or session. Make a token with the viewer role on the Access page (or `HASH:viewer` in `JOOBQUI_API_TOKENS`) and give it to Prometheus as a bearer credential (`authorization: {type: Bearer, credentials: …}`; a full example is in `frontend/docs/api-contract.md`). Scrape every instance. Useful signals: `joobqui_queue_size` and `joobqui_queue_dead` growing, `joobqui_workers_registered` at 0 (no worker is alive), `joobqui_leader{role="alerts"}` summing to 0 or to more than 1 across instances for longer than a minute, `joobqui_api_requests_total{status_class="5xx"}`, `joobqui_metrics_truncated` at 1 (more than 200 queues). The Alerts page evaluates the metrics the workers publish; channels (email, Slack, PagerDuty, webhook) notify on them.
+`GET /metrics` (Prometheus text) needs a viewer token or session. Make a token with the viewer role on the Access page (or `HASH:viewer` in `JOOBQUI_API_TOKENS`) and give it to Prometheus as a bearer credential (`authorization: {type: Bearer, credentials: …}`; a full example is in `frontend/docs/api-contract.md`). Scrape every instance. Useful signals: `joobqui_queue_size` and `joobqui_queue_dead` growing, `joobqui_workers_registered` at 0 (no worker is alive), `joobqui_leader{role="alerts"}` summing to 0 or to more than 1 across instances for longer than a minute, `joobqui_api_requests_total{status_class="5xx"}`, `joobqui_metrics_truncated` at 1 (more than 200 queues), `joobqui_workflow_pruned_total` (workflows deleted by retention), and, when you rely on workflow schedules, `GET /api/v1/workflow-scheduler` reporting `leader_alive: false`. The Alerts page evaluates the metrics the workers publish; channels (email, Slack, PagerDuty, webhook) notify on them.
 
 Webhook channels: https only; the address is resolved first and refused if it is private, loopback, link-local, carrier-grade NAT, multicast or reserved (IPv4 or IPv6, including IPv4 inside IPv6); the connection goes to the address that was checked, and redirects are not followed. `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS=true` lifts that, for development only. Each send is tried three times (pauses of 1 and 5 seconds); a destination that is down longer loses that notification (the alert stays on the Alerts page). Deliveries carry `X-JoobQUI-Delivery` and, with a secret, `X-JoobQUI-Timestamp` and `X-JoobQUI-Signature` (HMAC-SHA-256 of `<timestamp>.<body>`). A channel can be tested once every 5 seconds. Email channels need SMTP (below).
 

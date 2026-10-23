@@ -16,7 +16,8 @@ module JoobQUI::Api::Resources
     DEFAULT_WAIT      = 10_000_i64
     WAIT_RANGE        = 100_i64..30_000_i64
 
-    def initialize(@client : Client, @store : Store, @presenter : WorkflowPresenter)
+    def initialize(@client : Client, @store : Store, @presenter : WorkflowPresenter, @max_waiting : Int32 = MAX_WAITING,
+                   @max_events : Int32 = MAX_REPLAY_EVENTS)
       @waiting = 0
       @lock = Sync::Mutex.new
     end
@@ -103,7 +104,7 @@ module JoobQUI::Api::Resources
     end
 
     private def refuse_long(state : State) : Nil
-      raise Invalid.new("The history has #{state.seq} events; replay and migration take at most #{MAX_REPLAY_EVENTS}") if state.seq > MAX_REPLAY_EVENTS
+      raise Invalid.new("The history has #{state.seq} events; replay and migration take at most #{@max_events}") if state.seq > @max_events
     end
 
     private def replay_view(result : ReplayResult) : Views::ReplayView
@@ -159,7 +160,7 @@ module JoobQUI::Api::Resources
     # Each waiting update polls the run's state, so only a few may wait at once.
     private def reserve : Nil
       @lock.synchronize do
-        raise TooManyRequests.new(1) if @waiting >= MAX_WAITING
+        raise TooManyRequests.new(1) if @waiting >= @max_waiting
 
         @waiting += 1
       end

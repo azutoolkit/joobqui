@@ -326,6 +326,46 @@ describe "workflow lifecycle API" do
     end
   end
 
+  describe "limits" do
+    # Calls the action of a route of a resource built with the given limits, as the handler would.
+    call = ->(lifecycle : JoobQUI::Api::Resources::WorkflowLifecycle, path : String, body : String?) do
+      router = JoobQUI::Api::Router.new
+      lifecycle.routes(router)
+      action, params, _, _ = router.route("POST", path)
+      context = HTTP::Server::Context.new(HTTP::Request.new("POST", path, body: body), HTTP::Server::Response.new(IO::Memory.new))
+      action.call(JoobQUI::Api::Request.new(context, params))
+    end
+    built = ->(max_waiting : Int32, max_events : Int32) do
+      store = WfSpec.engine
+      client = WfSpec::Engine::Client.new(store)
+      presenter = JoobQUI::Api::Resources::WorkflowPresenter.new(WfSpec::Engine::DefinitionCache.new(store))
+      JoobQUI::Api::Resources::WorkflowLifecycle.new(client, store, presenter, max_waiting, max_events)
+    end
+
+    it "lets only a few updates wait at once, and frees the place when one is answered" do
+      WfSpec.start("updatable", id: "lim-1")
+      lifecycle = built.call(1, 20_000)
+      body = {input: {zip: "1"}, timeout_ms: 100}.to_json
+
+      first = call.call(lifecycle, "/workflows/lim-1/updates/set_zip", body)
+      second = call.call(lifecycle, "/workflows/lim-1/updates/set_zip", body)
+
+      {first.status, second.status}.should eq({202, 202}) # each waited alone for its 100 ms, and released its place
+      full = built.call(0, 20_000)
+      expect_raises(JoobQUI::Api::TooManyRequests) { call.call(full, "/workflows/lim-1/updates/set_zip", body) }
+    end
+
+    it "refuses to replay or migrate a history over its limit" do
+      WfSpec.start(id: "lim-2")
+      WfSpec.decide
+      small = built.call(16, 1)
+
+      expect_raises(JoobQUI::Api::Invalid, /at most 1/) { call.call(small, "/workflows/lim-2/replay", nil) }
+      expect_raises(JoobQUI::Api::Invalid, /at most 1/) { call.call(small, "/workflows/lim-2/migrate", nil) }
+      call.call(built.call(16, 20_000), "/workflows/lim-2/replay", nil).status.should eq(200)
+    end
+  end
+
   describe "the new event types in the live stream" do
     it "masks them like any other workflow event" do
       attributes_event = JSON.parse({workflow_id: "w", event: {seq: 3, ts: 1, type: "search_attributes_upserted", step_id: nil, attempt: nil,
