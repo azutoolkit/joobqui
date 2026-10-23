@@ -11,7 +11,21 @@ class SealedSpecJob
   @queue = "default"
   @retries = 0
 
-  class_property performed = [] of String
+  @@lock = Sync::Mutex.new
+  @@performed = [] of String
+
+  # Written by the worker's fiber, read by the spec's: always under the lock.
+  def self.performed : Array(String)
+    @@lock.synchronize { @@performed.dup }
+  end
+
+  def self.record(value : String) : Nil
+    @@lock.synchronize { @@performed << value }
+  end
+
+  def self.forget : Nil
+    @@lock.synchronize { @@performed.clear }
+  end
 
   property order_id : Int32 = 0
   encrypted_property card_token : String = "", job_name: "SealedSpecJob"
@@ -23,7 +37,7 @@ class SealedSpecJob
   end
 
   def perform
-    SealedSpecJob.performed << card_token
+    SealedSpecJob.record(card_token)
   end
 end
 
@@ -49,6 +63,14 @@ private def redis_dump : String
       end
     end
   end
+end
+
+# `terminate` does not wait: the worker may still be finishing a job, and a spec that went on to change the keys would
+# change them under it.
+private def stop(worker : JoobQ::Worker(SealedSpecJob)) : Nil
+  worker.terminate
+  stopped = eventually { !worker.running? && ApiSpec.store.redis.llen("joobq:processing:default") == 0 }
+  stopped.should be_true
 end
 
 private def eventually(timeout : Time::Span = 5.seconds, &) : Bool
@@ -133,6 +155,55 @@ describe "payload encryption" do
         JoobQUI::PayloadKeys.apply({} of String => String).should be_false
       ensure
         JoobQ.config.payload_keys = nil
+      end
+    end
+
+    it "refuses plain-text payloads in workers by default, and allows them only when asked" do
+      JoobQUI::PayloadKeys.plaintext_allowed?({} of String => String).should be_false
+      %w[1 true TRUE yes on].each { |on| JoobQUI::PayloadKeys.plaintext_allowed?({"JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS" => on}).should be_true }
+      %w[0 false no off maybe].each { |off| JoobQUI::PayloadKeys.plaintext_allowed?({"JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS" => off}).should be_false }
+
+      before = JoobQ.config.allow_plaintext_payloads?
+      begin
+        JoobQUI::PayloadKeys.apply({"JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS" => "true"})
+        JoobQ.config.allow_plaintext_payloads?.should be_true
+        JoobQUI::PayloadKeys.apply({} of String => String)
+        JoobQ.config.allow_plaintext_payloads?.should be_false
+      ensure
+        JoobQ.config.allow_plaintext_payloads = before
+      end
+    end
+
+    it "counts the jobs of schedulers as well as of queues, so a schedule of an encrypted class needs a key too" do
+      yaml = <<-YAML
+        joobq:
+          schedulers:
+            - timezone: "UTC"
+              cron_jobs:
+                - pattern: "0 8 * * *"
+                  job: "SealedEmailJob"
+              recurring_jobs:
+                - interval: "90 seconds"
+                  job: "EmailJob"
+        YAML
+      config = JoobQ::ConfigMapper.map_to_configure(YAML.parse(yaml))
+      types = JoobQUI::PayloadKeys.configured_job_types(config)
+      types.should contain("SealedEmailJob")
+      types.should contain("EmailJob")
+
+      JoobQ.config.payload_keys = nil
+      saved = {ENV.delete("JOOBQ_PAYLOAD_KEYS"), ENV.delete("JOOBQ_PAYLOAD_KEY")}
+      JoobQ::Encryption.reset_env_keys
+      begin
+        text, malformed = JoobQUI::PayloadKeys.problem(types, {} of String => String).not_nil!
+        malformed.should be_false
+        text.should contain("SealedEmailJob has encrypted properties and a queue or schedule uses it")
+        JoobQUI::PayloadKeys.problem(types, {"JOOBQUI_PAYLOAD_KEYS" => KEY_A}).should be_nil
+        JoobQ.config.payload_keys.should be_nil # asking does not configure anything
+      ensure
+        ENV["JOOBQ_PAYLOAD_KEYS"] = saved[0] if saved[0]
+        ENV["JOOBQ_PAYLOAD_KEY"] = saved[1] if saved[1]
+        JoobQ::Encryption.reset_env_keys
       end
     end
 
@@ -237,6 +308,8 @@ describe "payload encryption" do
         %(Job payload could not be decrypted: ChargeJob.password was sealed with key "a1", which is not configured),
         %(Job payload could not be decrypted: ChargeJob.api_key could not be opened: wrong key, other class or property, or altered),
         %(Job payload could not be decrypted: ChargeJob.token is not a sealed value),
+        %(Job payload could not be decrypted: Billing::ChargeJob.card_token: the sealed value is damaged),
+        %(Job payload could not be decrypted: Billing::ChargeJob.password is not encrypted and plain payloads are not allowed),
       ].each { |message| JoobQUI::Api::JobPayload.redact_text(message).should eq(message) }
 
       # only those exact shapes: a text that merely begins like one is masked as any other text
@@ -250,11 +323,44 @@ describe "payload encryption" do
     before_each do
       pending!("Redis not reachable") unless ApiSpec.redis_up?
       ApiSpec.reset
-      SealedSpecJob.performed.clear
-      JoobQ.config.allow_plaintext_payloads = true
+      SealedSpecJob.forget
+      JoobQ.config.allow_plaintext_payloads = false # as start-up sets it
     end
 
     after_each { JoobQ.config.payload_keys = nil }
+
+    it "does not run a job whose encrypted property was written in plain text, unless that is allowed" do
+      with_keys(KEY_A) do
+        plain = -> { %({"jid":"#{UUID.random}","queue":"default","status":"Enqueued","retries":0,"max_retries":0,"order_id":9,"card_token":"planted-plain-token"}) }
+        ApiSpec.store.redis.lpush("default", plain.call)
+
+        queue = JoobQ::Queue(SealedSpecJob).new("default", 1)
+        worker = JoobQ::Worker(SealedSpecJob).new(1, Channel(Nil).new, queue)
+        begin
+          worker.run
+          eventually { JoobQ::DeadLetterQueue.new(ApiSpec.store.redis).count == 1 }.should be_true
+        ensure
+          stop(worker)
+        end
+        SealedSpecJob.performed.should be_empty
+        redis_dump.should_not contain("planted-plain-token") # the dead letter is a stub without the payload
+
+        JoobQUI::PayloadKeys.apply({"JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS" => "true"})
+        begin
+          ApiSpec.store.redis.lpush("default", plain.call)
+          worker = JoobQ::Worker(SealedSpecJob).new(2, Channel(Nil).new, queue)
+          begin
+            worker.run
+            eventually { SealedSpecJob.performed.size == 1 }.should be_true
+          ensure
+            stop(worker)
+          end
+          SealedSpecJob.performed.should eq(["planted-plain-token"])
+        ensure
+          JoobQUI::PayloadKeys.apply({} of String => String)
+        end
+      end
+    end
 
     it "keeps the plain text out of Redis, shows [encrypted] in jobs, and lets a real worker perform the plain values" do
       with_keys(KEY_A) do
@@ -276,7 +382,7 @@ describe "payload encryption" do
           worker.run
           eventually { SealedSpecJob.performed.size == 1 }.should be_true
         ensure
-          worker.terminate
+          stop(worker)
         end
         SealedSpecJob.performed.should eq(["card-4242-secret"])
         redis_dump.should_not contain("card-4242-secret")
@@ -294,7 +400,7 @@ describe "payload encryption" do
           worker.run
           eventually { JoobQ::DeadLetterQueue.new(ApiSpec.store.redis).count == 1 }.should be_true
         ensure
-          worker.terminate
+          stop(worker)
         end
         SealedSpecJob.performed.should be_empty
 

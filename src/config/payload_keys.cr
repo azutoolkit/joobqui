@@ -23,35 +23,62 @@ module JoobQUI
       nil
     end
 
-    # Hands the keys to the library. Returns whether any were set; with none set the library reads its own variables.
+    ENV_PLAINTEXT = "JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS"
+
+    # Whether a worker may run a job whose encrypted property is stored in plain text (written before it was encrypted).
+    # Off by default: with it on, anyone who can write to Redis could put a plain `sealed_email` job there and have it run,
+    # which the sealed form is meant to rule out. Turn it on only while draining jobs written before a property was encrypted.
+    def self.plaintext_allowed?(env = ENV) : Bool
+      %w[1 true yes on].includes?(env[ENV_PLAINTEXT]?.try(&.strip.downcase))
+    end
+
+    # Hands the keys and the plain-text policy to the library. Returns whether any keys were set; with none set the
+    # library reads its own variables.
     def self.apply(env = ENV) : Bool
       keys = from_env(env)
       JoobQ.config.payload_keys = keys if keys
+      JoobQ.config.allow_plaintext_payloads = plaintext_allowed?(env)
       !keys.nil?
     end
 
-    # Whether sealing could work in this process: keys set above or in the library's variables. A malformed library
-    # variable raises, as it would at the first job.
-    def self.available? : Bool
-      !(JoobQ.config.payload_keys || JoobQ::Encryption::Keys.from_env).nil?
+    # Whether sealing could work: keys in `env`, set already, or in the library's variables. A malformed value raises, as
+    # it would at the first job. Changes nothing.
+    def self.available?(env = ENV) : Bool
+      !(from_env(env) || JoobQ.config.payload_keys || JoobQ::Encryption::Keys.from_env).nil?
     end
 
-    # What is wrong, as `{text, malformed}`, or nil. `job_types` are the job classes the configured queues run.
+    # What is wrong, as `{text, malformed}`, or nil. `job_types` are the job classes the configured queues and schedules use.
     def self.problem(job_types : Array(String), env = ENV) : {String, Bool}?
-      apply(env)
       encrypted = job_types.select { |name| Schedules::JobTypes.encrypted?(name) }.uniq!
-      return if encrypted.empty? || available?
+      return if encrypted.empty? || available?(env)
 
-      {"#{encrypted.join(", ")} #{encrypted.size == 1 ? "has" : "have"} encrypted properties and a queue runs it, but no payload key is set. Set #{ENV_KEYS} (id:key entries, the first seals; try `openssl rand -base64 32` for a key), or remove the queue.", false}
+      {"#{encrypted.join(", ")} #{encrypted.size == 1 ? "has" : "have"} encrypted properties and a queue or schedule uses it, but no payload key is set. Set #{ENV_KEYS} (id:key entries, the first seals; try `openssl rand -base64 32` for a key), or remove the queue or schedule.", false}
     rescue ex : JoobQ::Encryption::Error
-      {"#{ex.message}. Nothing can be sealed or opened until it is fixed (#{ENV_KEYS}: id:key entries, 32 byte keys as hex or base64).", true}
+      {malformed_text(ex), true}
     end
 
-    # At start-up. A malformed key stops any process (a clear line instead of a failure at the first job). Queues of
-    # encrypted job classes without a key stop a worker, which JoobQ would refuse to start anyway with a stack trace;
-    # the web process only warns, since it starts no queues (what it enqueues would be refused).
-    def self.check!(worker : Bool, job_types : Array(String) = JoobQ.config.queues.values.map(&.job_type)) : Nil
-      found = problem(job_types) || return
+    private def self.malformed_text(ex : Exception) : String
+      "#{ex.message}. Nothing can be sealed or opened until it is fixed (#{ENV_KEYS}: id:key entries, 32 byte keys as hex or base64)."
+    end
+
+    # The job classes the loaded configuration runs: those of its queues and those its `schedulers:` entries name.
+    def self.configured_job_types(config : JoobQ::Configure = JoobQ.config) : Array(String)
+      config.queues.values.map(&.job_type) + config.scheduler_configs.flat_map do |scheduler|
+        scheduler[:cron_jobs].map { |job| job[:job] } + scheduler[:recurring_jobs].map { |job| job[:job] }
+      end
+    end
+
+    # At start-up. A malformed key stops any process (a clear line instead of a failure at the first job). A queue or
+    # schedule of an encrypted job class without a key stops a worker, which JoobQ would refuse to start anyway with a stack
+    # trace; the web process only warns, since it starts no queues (what it enqueues would be refused).
+    def self.check!(worker : Bool, job_types : Array(String) = configured_job_types, env = ENV) : Nil
+      begin
+        apply(env)
+      rescue ex : JoobQ::Encryption::Error
+        STDERR.puts "ERROR: #{malformed_text(ex)}"
+        exit 1
+      end
+      found = problem(job_types, env) || return
       text, malformed = found
       if malformed || worker
         STDERR.puts "ERROR: #{text}"

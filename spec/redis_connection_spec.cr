@@ -103,6 +103,7 @@ describe JoobQUI::ConfiguredRedisStore do
   it "is the store of queues built after it is installed (as the YAML load builds them, lazily)" do
     base = test_redis || pending!("Redis not reachable")
     original = JoobQ::RedisStore.instance
+    original_config = JoobQ.config
     joobq = JoobQ::Configure.new
     store = JoobQUI::ConfiguredRedisStore.new(JoobQUI::RedisConfig.new(base.host, base.port, database: 6), 3, 1.0)
     begin
@@ -110,6 +111,7 @@ describe JoobQUI::ConfiguredRedisStore do
       JoobQ.set_config(joobq)
       JoobQ::Queue(StoreProbeJob).new("store_probe", 1).store.should be(store)
     ensure
+      JoobQ.set_config(original_config)
       JoobQ::RedisStore.install(original)
     end
   end

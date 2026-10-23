@@ -21,7 +21,7 @@ module JoobQUI::Api
     # reason and holding no value. Shown as it is, because the masking of `field: value` below would take
     # `card_token: the sealed value is damaged` for a secret. Only exactly these shapes are exempt, so a job argument that
     # merely starts like this is still masked.
-    UNDECRYPTABLE = /\AJob payload could not be decrypted: [\w.]{1,200}(?:: the sealed value is damaged| was sealed with key "[a-z0-9_?-]{0,16}", which is not configured| could not be opened: [a-z ,]{1,100}| is not a sealed value)\z/
+    UNDECRYPTABLE = /\AJob payload could not be decrypted: [\w.:]{1,200}(?:: the sealed value is damaged| was sealed with key "[a-z0-9_?-]{0,16}", which is not configured| could not be opened: [a-z ,]{1,100}| is not a sealed value| is not encrypted and plain payloads are not allowed)\z/
     # A key containing any of these (any case; dashes and spaces count as underscores) has its value masked.
     # One list for every place that hides arguments by name (job payloads, schedule arguments, events).
     SECRET_KEYS = %w[password passwd pwd secret token api_key apikey authorization auth bearer cookie credential private_key dsn]

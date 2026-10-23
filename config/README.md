@@ -32,7 +32,7 @@ Based on the existing job classes in `/jobs/`:
 - **fail** - FailJob for testing error handling (3 workers)
 - **test** - TestJob for general testing (3 workers)
 
-`jobs/sealed_email_job.cr` (`SealedEmailJob`, queue `email`) shows job fields sealed at rest with `JOOBQUI_PAYLOAD_KEY`; it is not registered with `QueueFactory` or with `JobTypes`, so no queue here runs it until you register it.
+`jobs/sealed_email_job.cr` (`SealedEmailJob`, queue `sealed_email`) shows job fields sealed at rest with JoobQ's `encrypted_property`. It is registered with `QueueFactory` and `JobTypes`, but its queue is commented out in `joobq.production.yml`: enable it once `JOOBQUI_PAYLOAD_KEYS` is set on the web and worker processes (a worker refuses to start a queue or schedule of such a class without a key, and, unless `JOOBQUI_ALLOW_PLAINTEXT_PAYLOADS` is on, refuses a job stored in plain text).
 
 ## Configuration Structure
 
