@@ -9,7 +9,11 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/audit", role: Role::Admin) { |req| list(req) }
+      router.get("/audit", role: Role::Admin, summary: "Search the audit log, or download the selection", returns: OpenApi.of(Views::Page(AuditEvent)),
+        description: "With format=csv or json the answer is a file of at most #{MAX_EXPORT} events, and the export is itself audited.",
+        query: {"actor" => "Part of the actor", "action" => "Part of the action", "outcome" => "success, failure, denied or pending",
+                "from" => "Unix ms, RFC 3339 or YYYY-MM-DD", "to" => "Unix ms, RFC 3339 or YYYY-MM-DD", "format" => "csv or json for a file",
+                "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
     end
 
     private def list(req : Request) : Response

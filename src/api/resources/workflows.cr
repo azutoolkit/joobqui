@@ -6,20 +6,30 @@ module JoobQUI::Api::Resources
     SCAN_LIMIT =          1_000 # runs examined when filtering by name or text
     MAX_SEQ    = 10_000_000_i64 # the engine caps histories far below this
 
+    REASON = OpenApi.object({"reason" => {type: "string"}})
+
     def initialize(@client : Client, @store : Store, @presenter : WorkflowPresenter)
     end
 
     def routes(router : Router) : Nil
-      router.get("/workflows") { |req| list(req) }
-      router.post("/workflows") { |req| start(req) }
-      router.get("/workflows/:id") { |req| Response.ok(@presenter.detail(describe(req.params["id"]))) }
-      router.get("/workflows/:id/history") { |req| history(req) }
-      router.post("/workflows/:id/signal") { |req| signal(req) }
-      router.post("/workflows/:id/query") { |req| query(req) }
-      router.post("/workflows/:id/terminate") { |req| end_run(req) { |id, reason| @client.terminate(id, reason || "terminated") } }
-      router.post("/workflows/:id/cancel") { |req| end_run(req) { |id, reason| @client.cancel(id, reason || "cancelled") } }
-      router.post("/workflows/:id/steps/:step/retry") { |req| retry_step(req) }
-      router.post("/workflows/:id/redrive") { |req| redrive(req) }
+      router.get("/workflows", summary: "Page through workflow runs, newest first", returns: OpenApi.of(Views::Page(Views::WorkflowSummary)),
+        query: {"status" => "running, completed, failed, ...", "name" => "Exact workflow name", "search" => "Part of the id or name",
+                "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
+      router.post("/workflows", summary: "Start a workflow run (a known id is a no-op)", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [409],
+        description: "Answers 200 instead of 201 when the id was already started.",
+        body: OpenApi.object({"name" => {type: "string"}, "id" => {type: "string"}, "input" => {description: "Any JSON value"}}, required: ["name"])) { |req| start(req) }
+      router.get("/workflows/:id", summary: "Show one run with its steps", returns: OpenApi.of(Views::WorkflowDetail)) { |req| Response.ok(@presenter.detail(describe(req.params["id"]))) }
+      router.get("/workflows/:id/history", summary: "The events of a run", returns: OpenApi.of(Views::Items(HistoryEvent)),
+        query: {"after_seq" => "Only events after this sequence number", "limit" => "At most this many events"}) { |req| history(req) }
+      router.post("/workflows/:id/signal", summary: "Send a signal to a running workflow", status: 204, errors: [409],
+        body: OpenApi.object({"name" => {type: "string"}, "payload" => {description: "Any JSON value"}}, required: ["name"])) { |req| signal(req) }
+      router.post("/workflows/:id/query", summary: "Ask a run a read-only question", body: OpenApi.object({"name" => {type: "string"}}, required: ["name"]),
+        returns: OpenApi.raw({type: "object", required: ["result"], properties: {result: {description: "Any JSON value"}}})) { |req| query(req) }
+      router.post("/workflows/:id/terminate", summary: "Terminate a running workflow at once", status: 204, errors: [409], body: REASON) { |req| end_run(req) { |id, reason| @client.terminate(id, reason || "terminated") } }
+      router.post("/workflows/:id/cancel", summary: "Cancel a running workflow, undoing completed steps that can be undone", status: 204, errors: [409], body: REASON) { |req| end_run(req) { |id, reason| @client.cancel(id, reason || "cancelled") } }
+      router.post("/workflows/:id/steps/:step/retry", summary: "Retry a failed activity of a running workflow", status: 204, errors: [409]) { |req| retry_step(req) }
+      router.post("/workflows/:id/redrive", summary: "Start a new run from a failed, terminated, cancelled or timed-out one", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [409],
+        description: "Answers 200 instead of 201 when the run was already re-driven.") { |req| redrive(req) }
     end
 
     private def list(req : Request) : Response

@@ -16,6 +16,7 @@ module JoobQUI::Api
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
     getter metrics : Metrics::Handler
+    getter router : Router
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
@@ -40,6 +41,7 @@ module JoobQUI::Api
       @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
 
       router = Router.new
+      @router = router
       Resources::Capabilities.new(FEATURES, versions, sign_up).routes(router)
       Resources::Session.new(credentials).routes(router)
       Resources::Accounts.new(credentials, sign_up, Invites.new(redis)).routes(router)
@@ -57,6 +59,8 @@ module JoobQUI::Api
       Resources::AuditTrail.new(@audit).routes(router)
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
+
+      Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
       requests = Metrics::Requests.new
