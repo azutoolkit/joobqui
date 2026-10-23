@@ -35,10 +35,10 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.post("/password/forgot", role: Role::Viewer) { |req| forgot(req) }
-      router.post("/password/reset", role: Role::Viewer) { |req| reset(req) }
-      router.post("/email/verify", role: Role::Viewer) { |req| verify(req) }
-      router.post("/email/resend", role: Role::Viewer) { |req| resend(req) }
+      router.post("/password/forgot", role: Role::Viewer, summary: "Ask for a password reset link by email") { |req| forgot(req) }
+      router.post("/password/reset", role: Role::Viewer, summary: "Set a new password with a reset token") { |req| reset(req) }
+      router.post("/email/verify", role: Role::Viewer, summary: "Confirm an email address with its token") { |req| verify(req) }
+      router.post("/email/resend", role: Role::Viewer, summary: "Send the verification email again") { |req| resend(req) }
     end
 
     private def forgot(req : Request) : Response

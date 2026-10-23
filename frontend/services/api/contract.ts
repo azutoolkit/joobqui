@@ -5,7 +5,7 @@ import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
 import type { JobInfo, JobListQuery, JobOutcome, JobPage, JobTarget } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
-import type { HistoryEvent, StartWorkflowRequest, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
+import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkflowRequest, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 
@@ -38,6 +38,8 @@ export interface WorkflowsApi {
   retryStep(id: string, stepId: string): Promise<void>
   /** Starts a new run with the same name and input as an unsuccessful one; returns the new run. */
   redrive(id: string): Promise<WorkflowSummary>
+  /** Terminates, cancels, signals or re-drives many runs in one call (operator); `dry_run` only says which. */
+  bulk(request: BulkWorkflowRequest): Promise<BulkWorkflowResult>
 }
 
 export interface QueuesApi {

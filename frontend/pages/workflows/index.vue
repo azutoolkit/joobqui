@@ -3,6 +3,8 @@ import { GitBranch, Plus, Search } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { WorkflowStatus } from '~/types/workflow'
 import { formatDuration, formatRelative, shortId } from '~/utils/format'
+import { toggleSelected } from '~/utils/bulkWorkflows'
+import { MAX_BULK_IDS } from '~/types/workflow'
 
 useHead({ title: 'Workflows · JoobQ Console' })
 
@@ -30,6 +32,17 @@ const duration = (w: { started_at: number; closed_at: number | null }) => format
 const open = (id: string) => router.push(`/workflows/${encodeURIComponent(id)}`)
 
 const { canOperate, operatorTitle } = useRole()
+// Bulk selection: ids of the loaded runs, at most what one call takes. Dropped when the filters change the list.
+const selected = ref<Set<string>>(new Set())
+const toggle = (id: string) => (selected.value = toggleSelected(selected.value, id))
+const pageIds = computed(() => store.items.slice(0, MAX_BULK_IDS).map((w) => w.id))
+const allSelected = computed(() => pageIds.value.length > 0 && pageIds.value.every((id) => selected.value.has(id)))
+const selectAll = (on: boolean) => (selected.value = on ? new Set(pageIds.value) : new Set())
+watch(() => [store.filters.status, store.filters.search], () => (selected.value = new Set()))
+const bulkDone = () => {
+  selected.value = new Set()
+  reload()
+}
 const startOpen = ref(false)
 const startName = ref('')
 const startInput = ref('{}')
@@ -84,19 +97,23 @@ async function startWorkflow() {
 
     <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
 
+    <WorkflowBulkActions :ids="[...selected]" @done="bulkDone" @clear="selected = new Set()" />
+
     <Card class="py-0">
       <Table>
         <TableHeader>
           <TableRow class="hover:bg-transparent">
+            <TableHead class="w-10"><Checkbox :model-value="allSelected" :disabled="!canOperate" :title="operatorTitle" aria-label="Select all loaded workflows" @update:model-value="(v) => selectAll(v === true)" /></TableHead>
             <TableHead>Status</TableHead><TableHead>Workflow</TableHead><TableHead>Id</TableHead>
             <TableHead>Progress</TableHead><TableHead>Started</TableHead><TableHead class="text-right">Duration</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           <template v-if="!store.listLoaded">
-            <TableRow v-for="i in 6" :key="i"><TableCell v-for="j in 6" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow>
+            <TableRow v-for="i in 6" :key="i"><TableCell v-for="j in 7" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow>
           </template>
           <TableRow v-for="w in store.items" v-else :key="w.id" class="cursor-pointer" @click="open(w.id)">
+            <TableCell @click.stop><Checkbox :model-value="selected.has(w.id)" :disabled="!canOperate" :title="operatorTitle" :aria-label="`Select ${w.id}`" @update:model-value="toggle(w.id)" /></TableCell>
             <TableCell><StatusBadge :status="w.status" /></TableCell>
             <TableCell class="font-medium">
               <NuxtLink :to="`/workflows/${encodeURIComponent(w.id)}`" class="hover:underline" @click.stop>{{ w.name }}</NuxtLink>

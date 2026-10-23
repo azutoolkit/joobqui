@@ -5,7 +5,7 @@ import type { AccountCreated, Capabilities, Page, SessionInfo } from '~/types/ap
 import type { JobInfo, JobOutcome, JobPage } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
-import type { HistoryEvent, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
+import type { BulkWorkflowResult, HistoryEvent, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type { JoobqApi, RealtimeTransport } from './contract'
@@ -51,6 +51,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       cancel: (id, reason) => post(`/workflows/${enc(id)}/cancel`, { reason }),
       retryStep: (id, stepId) => post(`/workflows/${enc(id)}/steps/${enc(stepId)}/retry`),
       redrive: (id) => post<WorkflowSummary>(`/workflows/${enc(id)}/redrive`),
+      bulk: (request) => post<BulkWorkflowResult>('/workflows/bulk', request),
     },
     queues: {
       list: () => http<{ items: QueueInfo[] }>('GET', v1('/queues')).then((r) => r.items),

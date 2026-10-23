@@ -48,15 +48,15 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/alerts") { |_| overview }
-      router.get("/alerts/active") { |_| Response.ok(Views::Items(Views::Alert).new(@manager.active_alerts.map { |a| Views::Alert.from(a) })) }
-      router.get("/alerts/history") { |req| history(req) }
-      router.get("/alerts/options") { |_| options }
-      router.get("/alerts/rules") { |_| Response.ok(Views::Items(Views::AlertRule).new(@manager.rules.map { |r| view(r) })) }
-      router.post("/alerts/rules") { |req| create(req) }
-      router.put("/alerts/rules/:id") { |req| toggle(req) }
-      router.delete("/alerts/rules/:id") { |req| delete(req) }
-      router.post("/alerts/:id/acknowledge") { |req| acknowledge(req) }
+      router.get("/alerts", summary: "Alert overview: active alerts, rules and recent history") { |_| overview }
+      router.get("/alerts/active", summary: "List the alerts firing now") { |_| Response.ok(Views::Items(Views::Alert).new(@manager.active_alerts.map { |a| Views::Alert.from(a) })) }
+      router.get("/alerts/history", summary: "Page through past alerts") { |req| history(req) }
+      router.get("/alerts/options", summary: "What alert rules can watch and notify") { |_| options }
+      router.get("/alerts/rules", summary: "List the alert rules") { |_| Response.ok(Views::Items(Views::AlertRule).new(@manager.rules.map { |r| view(r) })) }
+      router.post("/alerts/rules", summary: "Create an alert rule") { |req| create(req) }
+      router.put("/alerts/rules/:id", summary: "Enable or disable an alert rule") { |req| toggle(req) }
+      router.delete("/alerts/rules/:id", summary: "Delete an alert rule") { |req| delete(req) }
+      router.post("/alerts/:id/acknowledge", summary: "Acknowledge an alert") { |req| acknowledge(req) }
     end
 
     # Makes this instance's rules match the ones stored in Redis: adds and replaces what is there, drops what was deleted

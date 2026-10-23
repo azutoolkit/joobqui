@@ -153,3 +153,17 @@ password was changed but Redis could not end the account's sessions (after one r
 new reset. Redis 5 or newer is needed (the sign-in/sign-up/recovery throttles are one Lua script that reads the clock with `TIME` and
 writes). With `JOOBQUI_REQUIRE_EMAIL_VERIFICATION=true`, open sign-up (not an invite) creates an inactive account; a fresh sign-up with the
 email of an account that never confirmed and whose link has expired replaces it (never a confirmed or switched-off account).
+
+**Bulk workflow operations.** `POST /workflows/bulk` (operator) with `{action: terminate|cancel|signal|redrive, ...}` acts on many runs:
+name them with `ids` (at most 200), or select with `all_matching: true`, a required `limit` (1 to 500) and at least one of
+`status`, `name`, `search` (the list's filters). `dry_run: true` returns the selected `ids` and `matched` count and changes nothing.
+`reason` (terminate, cancel) and `signal` + `payload` (signal) are the single-run fields. The answer is
+`{action, dry_run, matched, truncated, ids, succeeded, missing, conflicted: [{id, reason}], failed: [{id, reason}], unattempted}`:
+`conflicted` is a finished run (or one not re-drivable, or already re-driven), `failed` an unexpected error, `unattempted` what the
+20-second budget left unstarted. The whole call is one audit event (`workflow.bulk_<action>`) holding the filter and the counts.
+
+**OpenAPI and a typed client.** `GET /api/v1/openapi.json` (public) is the OpenAPI 3.1 description, generated from the server's
+routes, so it always matches them (`x-required-role` on each operation says the role needed). To get TypeScript types without
+adding a dependency to the project, run a generator on demand:
+`npx openapi-typescript http://localhost:8080/api/v1/openapi.json -o types/api.generated.d.ts` (or `curl` the file first). Use the
+result with `fetch` or any client; the console's hand-written `contract.ts` stays the source of the UI's own types.

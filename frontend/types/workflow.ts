@@ -117,3 +117,43 @@ export interface StartWorkflowRequest {
   input?: unknown
   id?: string
 }
+
+export type BulkWorkflowAction = 'terminate' | 'cancel' | 'signal' | 'redrive'
+
+/** Name the runs (`ids`, at most 200), or select by filter with `all_matching` and a `limit` (at most 500). */
+export interface BulkWorkflowRequest {
+  action: BulkWorkflowAction
+  ids?: string[]
+  all_matching?: boolean
+  limit?: number
+  status?: WorkflowStatus
+  name?: string
+  search?: string
+  dry_run?: boolean
+  /** For terminate and cancel. */
+  reason?: string
+  /** The signal's name and payload, for the signal action. */
+  signal?: string
+  payload?: unknown
+}
+
+export interface BulkProblem {
+  id: string
+  reason: string
+}
+
+/** What a bulk call did; in a dry run `ids` are the runs it would act on and nothing was done. */
+export interface BulkWorkflowResult {
+  action: BulkWorkflowAction
+  dry_run: boolean
+  matched: number
+  truncated: boolean
+  ids: string[]
+  succeeded: number
+  missing: string[]
+  conflicted: BulkProblem[]
+  failed: BulkProblem[]
+  unattempted: string[]
+}
+
+export const MAX_BULK_IDS = 200
