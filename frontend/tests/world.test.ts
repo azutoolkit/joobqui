@@ -5,7 +5,7 @@ import { MockTransport } from '~/mock/transport'
 import { toApiError } from '~/services/api/http'
 import { ApiError } from '~/types/api'
 import { isRealtimeEvent, type RealtimeEvent } from '~/types/events'
-import { summary } from '~/mock/telemetry'
+import { queueLatencyAt, summary } from '~/mock/telemetry'
 import { RANGES, WINDOWS } from '~/types/telemetry'
 
 const NOW = 1_800_000_000_000
@@ -173,6 +173,24 @@ describe('telemetry', () => {
       expect(s.latency.p99.every((p, i) => p.v >= s.latency.p50[i]!.v)).toBe(true)
     }
     expect(summary('1h', NOW, kpis).throughput).toEqual(summary('1h', NOW, kpis).throughput)
+  })
+
+  it('the live tick carries each queue\'s latency, from the same curve as the series for that queue', () => {
+    const w = world()
+    const names = w.listQueues().map((q) => q.name)
+    const ticks: Extract<RealtimeEvent, { type: 'metrics.tick' }>['data'][] = []
+    w.onEvent((e) => { if (e.type === 'metrics.tick') ticks.push(e.data) })
+    w.tick(NOW + 60_000)
+    const tick = ticks.at(-1)!
+    expect(Object.keys(tick.latency_by_queue!).sort()).toEqual([...names].sort())
+    for (const q of names) {
+      const { p50, p95, p99 } = tick.latency_by_queue![q]!
+      expect(p99).toBe(Math.round(queueLatencyAt(q, NOW + 60_000, 99)))
+      expect(p50).toBeGreaterThan(0)
+      expect(p95).toBeGreaterThanOrEqual(p50)
+      expect(p99).toBeGreaterThanOrEqual(p95)
+    }
+    expect(new Set(names.map((q) => tick.latency_by_queue![q]!.p99)).size).toBeGreaterThan(1) // queues differ from each other
   })
 })
 

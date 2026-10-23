@@ -145,6 +145,22 @@ describe "telemetry API" do
     ApiSpec.get("/api/v1/telemetry/summary?queue=")["queue"]?.try(&.raw).should be_nil
   end
 
+  it "puts the per-queue percentiles in the live tick" do
+    redis = ApiSpec.store.redis
+    redis.hset(JoobQ::Latency::KEY, "fast|#{JoobQ::Latency.bucket(0.01)}", 1)
+    redis.hset(JoobQ::Latency::KEY, "slow|#{JoobQ::Latency.bucket(3.0)}", 1)
+    ApiSpec.server.latency.tick
+    redis.hincrby(JoobQ::Latency::KEY, "fast|#{JoobQ::Latency.bucket(0.01)}", 50)
+    redis.hincrby(JoobQ::Latency::KEY, "slow|#{JoobQ::Latency.bucket(3.0)}", 50)
+    ApiSpec.server.latency.tick
+
+    tick = JSON.parse(ApiSpec.server.tick_payload)
+
+    tick["latency_by_queue"]["slow"]["p50"].as_f.should be_close(3000.0, 600.0)
+    tick["latency_by_queue"]["fast"]["p99"].as_f.should be_close(10.0, 3.0)
+    tick["latency"]["p99"].as_f.should be > 0 # all queues together, as before
+  end
+
   it "serves them with the headline number once the server has sampled" do
     ApiSpec.store.redis.hset(JoobQ::Latency::KEY, "default|#{JoobQ::Latency.bucket(0.2)}", 5)
     ApiSpec.server.latency.tick
@@ -219,6 +235,60 @@ describe JoobQUI::Api::Telemetry::LatencySampler do
       sampler.series("15m", "slow").p50.first.v.should be_close(5000.0, 1000.0)
       sampler.series("15m").p50.size.should eq(1)
       sampler.queues.should eq(["fast", "slow"])
+    end
+
+    it "gives the newest percentiles of every queue that ran a job in the last minute" do
+      now = 0_i64
+      fast, slow, idle = blank.call, blank.call, blank.call
+      sampler = JoobQUI::Api::Telemetry::LatencySampler.new(-> { {"fast" => fast.dup, "slow" => slow.dup, "idle" => idle.dup} }, -> { now })
+      sampler.latest_by_queue.should be_empty # nothing sampled yet
+      sampler.tick
+      now += 5_000
+      add.call(fast, 0.010, 99_i64)
+      add.call(slow, 5.0, 1_i64)
+      sampler.tick
+
+      by_queue = sampler.latest_by_queue
+      by_queue.keys.sort!.should eq(["fast", "slow"]) # an idle queue is left out
+      by_queue["fast"][2].should be_close(10.0, 3.0)
+      by_queue["slow"][0].should be_close(5000.0, 1000.0)
+      by_queue["fast"].should eq(sampler.latest("fast").not_nil!)
+      by_queue["slow"].should eq(sampler.latest("slow").not_nil!)
+
+      now += 70_000 # more than a minute with nothing running: the numbers expire
+      sampler.tick
+      sampler.latest_by_queue.should be_empty
+    end
+
+    it "counts queues past the limit together as (other), in the live numbers too" do
+      now = 0_i64
+      limit = JoobQUI::Api::Telemetry::LatencySampler::MAX_QUEUES
+      hists = (1..limit + 3).to_h { |i| {"q#{i.to_s.rjust(2, '0')}", blank.call} }
+      sampler = JoobQUI::Api::Telemetry::LatencySampler.new(-> { hists.transform_values(&.dup) }, -> { now })
+      sampler.tick
+      now += 5_000
+      hists.each_value { |h| add.call(h, 0.010, 5_i64) }
+      sampler.tick
+
+      by_queue = sampler.latest_by_queue
+      by_queue.size.should eq(limit + 1)
+      by_queue[JoobQUI::Api::Telemetry::LatencySampler::OTHER][2].should be_close(10.0, 3.0)
+    end
+
+    it "leaves out a queue that last ran more than a minute ago" do
+      now = 0_i64
+      old, recent = blank.call, blank.call
+      sampler = JoobQUI::Api::Telemetry::LatencySampler.new(-> { {"old" => old.dup, "recent" => recent.dup} }, -> { now })
+      sampler.tick
+      now += 5_000
+      add.call(old, 0.010, 5_i64)
+      sampler.tick
+      now += 65_000
+      add.call(recent, 0.010, 5_i64)
+      sampler.tick
+
+      sampler.latest_by_queue.keys.should eq(["recent"])
+      sampler.latest("old").should be_nil
     end
 
     it "has no data for a queue that ran nothing or does not exist, and leaves a gap where it was idle" do

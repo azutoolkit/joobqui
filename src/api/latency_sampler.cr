@@ -79,16 +79,16 @@ module JoobQUI::Api::Telemetry
 
     # The percentiles of the last minute, for the headline number; nil while nothing ran.
     def latest(queue : String? = nil) : {Float64, Float64, Float64}?
+      @lock.synchronize { percentiles(recent, queue) }
+    end
+
+    # The same for every queue that ran a job in the last minute, from one merge of the last minute.
+    def latest_by_queue : Hash(String, {Float64, Float64, Float64})
       @lock.synchronize do
-        since = @clock.call - LATEST_SECONDS * 1000
-        recent = @fine.select { |i| i.t > since }
-        return if recent.empty?
+        merged = recent
+        return {} of String => {Float64, Float64, Float64} unless merged
 
-        merged = recent.reduce { |a, b| a.merge(b) }
-        counts = merged.counts(queue)
-        return if counts.sum == 0
-
-        {percentile(counts, 0.5).not_nil!, percentile(counts, 0.95).not_nil!, percentile(counts, 0.99).not_nil!}
+        merged.by_queue.keys.compact_map { |queue| percentiles(merged, queue).try { |p| {queue, p} } }.to_h
       end
     end
 
@@ -104,6 +104,21 @@ module JoobQUI::Api::Telemetry
         return (JoobQ::Latency.middle_seconds(bucket) * 1000).round(3) if seen >= rank
       end
       nil
+    end
+
+    # What ran in the last `LATEST_SECONDS`, merged; nil when nothing was sampled.
+    private def recent : Interval?
+      since = @clock.call - LATEST_SECONDS * 1000
+      @fine.select { |i| i.t > since }.reduce? { |a, b| a.merge(b) }
+    end
+
+    private def percentiles(merged : Interval?, queue : String?) : {Float64, Float64, Float64}?
+      return unless merged
+
+      counts = merged.counts(queue)
+      return if counts.sum == 0
+
+      {percentile(counts, 0.5).not_nil!, percentile(counts, 0.95).not_nil!, percentile(counts, 0.99).not_nil!}
     end
 
     private def record(now : Int64, totals : Hash(String, Array(Int64))) : Nil

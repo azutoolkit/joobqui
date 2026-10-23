@@ -10,7 +10,7 @@ import { baseDetail, SCENARIOS } from './scenarios'
 
 const AMBIENT = SCENARIOS.filter((s) => s.ambient !== false)
 import { SimEngine, type SimWorkflow } from './sim-engine'
-import { latencyAt, throughputAt } from './telemetry'
+import { latencyAt, queueLatencyAt, throughputAt } from './telemetry'
 
 const HOUR = 3_600_000
 const QUEUE_NAMES = ['default', 'mailers', 'billing', 'imports', 'reports', 'webhooks']
@@ -81,7 +81,8 @@ export class MockWorld {
     if (now - this.lastHeartbeat > HEARTBEAT_EVERY) this.heartbeat(now)
     if (now - this.lastMetrics > METRICS_EVERY) {
       this.lastMetrics = now
-      this.emit('metrics.tick', { ts: now, kpis: this.kpis(now), latency: { p50: Math.round(latencyAt(now, 50)), p95: Math.round(latencyAt(now, 95)), p99: Math.round(latencyAt(now, 99)) } }, now)
+      const by_queue = Object.fromEntries([...this.queues.keys()].map((q) => [q, { p50: Math.round(queueLatencyAt(q, now, 50)), p95: Math.round(queueLatencyAt(q, now, 95)), p99: Math.round(queueLatencyAt(q, now, 99)) }]))
+      this.emit('metrics.tick', { ts: now, kpis: this.kpis(now), latency: { p50: Math.round(latencyAt(now, 50)), p95: Math.round(latencyAt(now, 95)), p99: Math.round(latencyAt(now, 99)) }, latency_by_queue: by_queue }, now)
     }
   }
 

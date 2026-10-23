@@ -85,6 +85,27 @@ describe "the live stream over a socket" do
     end
   end
 
+  it "delivers the live tick with the percentiles of each queue" do
+    server = build(browser)
+    redis = ApiSpec.store.redis
+    redis.hset(JoobQ::Latency::KEY, "default|#{JoobQ::Latency.bucket(0.2)}", 1)
+    server.latency.tick
+    redis.hincrby(JoobQ::Latency::KEY, "default|#{JoobQ::Latency.bucket(0.2)}", 30)
+    server.latency.tick
+    serve(server) do |port|
+      socket = open_socket(port)
+      messages = listen(socket)
+      within { server.hub.size == 1 }.should be_true
+
+      server.hub.broadcast("metrics.tick", server.tick_payload)
+
+      tick = JSON.parse(messages.receive)
+      tick["type"].as_s.should eq("metrics.tick")
+      tick["data"]["latency_by_queue"]["default"]["p99"].as_f.should be_close(200.0, 40.0)
+      socket.close
+    end
+  end
+
   it "forgets a client when its socket closes" do
     server = build(browser)
     serve(server) do |port|

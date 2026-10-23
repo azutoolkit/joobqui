@@ -18,7 +18,7 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | `GET /queues` · `POST /queues/:n/pause\|resume\|clear` · `PUT /queues/:n/concurrency` `{concurrency}` | queues |
 | `GET /dlq` `?queue&cursor&limit` · `POST /dlq/redrive` `{jids}` · `POST /dlq/purge` `{jids}\|{queue,all:true}` | dead letters; bulk calls return `{succeeded,missing,unredrivable,conflicted}` |
 | `GET /workers` | registered worker nodes |
-| `GET /telemetry/summary?window=1m\|15m\|1h\|24h\|7d` `&queue=` | KPIs + series; with `queue`, `latency` and `kpis.p99_ms` are that queue's (empty / null when it ran no job in the window or does not exist) while throughput and the other numbers stay system-wide; the reply lists `queues` that have run jobs since the server started (at most 20, then `(other)`) and echoes `queue`. Needs `features.latency_by_queue`. The `metrics.tick` stream is always of all queues. |
+| `GET /telemetry/summary?window=1m\|15m\|1h\|24h\|7d` `&queue=` | KPIs + series; with `queue`, `latency` and `kpis.p99_ms` are that queue's (empty / null when it ran no job in the window or does not exist) while throughput and the other numbers stay system-wide; the reply lists `queues` that have run jobs since the server started (at most 20, then `(other)`) and echoes `queue`. Needs `features.latency_by_queue`. The `metrics.tick` event carries `latency` (all queues together) and `latency_by_queue` (`{queue: {p50,p95,p99}}` for each queue that ran a job in the last minute, `(other)` included once more than 20 queues are in use); a chart of one queue takes its live points from there, and a queue missing from it ran nothing lately. Older servers send no `latency_by_queue`. |
 | `GET /stream` (WebSocket, `?since=<id>`) | envelope `{v:1,id,ts,type,data}`; types in `types/events.ts` |
 
 Types for every payload live in `types/`; the mock driver is the executable reference.
@@ -92,7 +92,7 @@ if the fetch fails; reopening the workflow reads everything). The client may sen
 
 **Telemetry.** Throughput and queue depth come from counters sampled every 5 s in memory (so they restart with
 the process and a fresh server shows a short history). Latency percentiles are the run time of each job's
-`perform` (failures included; queue wait, throttling and retry bookkeeping are not), all queues together, in
+`perform` (failures included; queue wait, throttling and retry bookkeeping are not), of all queues together or of one queue (`?queue=`), in
 milliseconds. Workers add each run to a histogram in Redis (`joobq:stats:latency`, logarithmic buckets, 8 per decade,
 1 ms to about 12 min); every 5 s the server subtracts the previous reading, and long windows merge those
 histograms before taking percentiles. A percentile is the middle of its bucket, so between 1 ms and about 12 minutes

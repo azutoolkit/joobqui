@@ -23,6 +23,11 @@ module JoobQUI::Api::Resources
       @latency.latest.try { |(p50, p95, p99)| {p50: p50, p95: p95, p99: p99} } || {p50: nil, p95: nil, p99: nil}
     end
 
+    # The newest percentiles of each queue that ran a job in the last minute, for the live stream.
+    def latest_latency_by_queue : Hash(String, NamedTuple(p50: Float64, p95: Float64, p99: Float64))
+      @latency.latest_by_queue.transform_values { |(p50, p95, p99)| {p50: p50, p95: p95, p99: p99} }
+    end
+
     # With a `queue`, the latency series and `kpis.p99_ms` are that queue's (empty for one that ran nothing);
     # the throughput and the other numbers stay for the whole system. The parts are read one after another, so a
     # sample taken in between can leave the headline number one tick ahead of the series.

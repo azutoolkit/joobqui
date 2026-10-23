@@ -18,7 +18,7 @@ const step = (id: string, status: string, over = {}) => ({ id, kind: 'activity',
 const wf = { id: 'wf/1', name: 'order', status: 'running', started_at: NOW, closed_at: null, def_hash: 'abc', seq: 3, parent_id: null, steps_total: 1, steps_done: 0 }
 const detail = { ...wf, input: {}, output: null, failure: null, cancel_requested: false, cancel_trigger: 'cancel', compensating: false, compensation_incomplete: false, queries: ['state'], compensations: [], steps: [step('charge', 'failed', { error: { type: 'Boom', message: 'declined', retryable: true } })] }
 const history = [{ seq: 1, ts: NOW, type: 'workflow_started', step_id: null, attempt: null, data: {} }, { seq: 2, ts: NOW, type: 'step_scheduled', step_id: 'charge', attempt: 1, data: {} }, { seq: 3, ts: NOW, type: 'step_failed', step_id: 'charge', attempt: 1, data: {} }]
-const caps = { api_version: 1, versions: { joobqui: 'stub' }, features: { workflows: true, signals: true, queries: true, time_travel: true, queue_pause: true, queue_concurrency: true, dlq_bulk: true, worker_registry: true, latency_percentiles: true, realtime_stream: true }, limits: { max_page: 200, max_payload_bytes: 262144 } }
+const caps = { api_version: 1, versions: { joobqui: 'stub' }, features: { workflows: true, signals: true, queries: true, time_travel: true, queue_pause: true, queue_concurrency: true, dlq_bulk: true, worker_registry: true, latency_percentiles: true, latency_by_queue: true, realtime_stream: true }, limits: { max_page: 200, max_payload_bytes: 262144 } }
 
 interface Seen { method: string; path: string; search: string; headers: Record<string, string>; body: unknown }
 interface Stub { seen: Seen[]; fail: Set<string>; delayMs: number; unauthenticated: boolean; sockets: WebSocketRoute[]; socketUrls: string[] }
@@ -46,7 +46,14 @@ async function install(page: Page): Promise<Stub> {
     if (path === '/queues' && req.method() === 'GET') return json(route, { items: [queue('default'), queue('mailers', { paused: true })] })
     if (path.startsWith('/queues/')) return route.fulfill({ status: 204 })
     if (path === '/workers') return json(route, { items: [{ id: 'w1', host: 'node-a', pid: 11, version: '0.4.2', started_at: NOW - 3_600_000, status: 'running', queues: ['default'], concurrency: 8, fibers_active: 5, rss_kb: 220_000, cpu_pct: 41, last_heartbeat: Date.now() }] })
-    if (path === '/telemetry/summary') return json(route, { window: '15m', kpis, throughput: [{ t: NOW - 60_000, v: 10 }, { t: NOW, v: 21 }], latency: { p50: [{ t: NOW, v: 20 }], p95: [{ t: NOW, v: 120 }], p99: [{ t: NOW, v: 310 }] } })
+    if (path === '/telemetry/summary') {
+      const only = url.searchParams.get('queue')
+      const at = (v: number) => [{ t: NOW, v }]
+      const throughput = [{ t: NOW - 60_000, v: 10 }, { t: NOW, v: 21 }]
+      return json(route, only
+        ? { window: '15m', kpis: { ...kpis, p99_ms: 77 }, throughput, latency: { p50: at(5), p95: at(40), p99: at(77) }, queue: only, queues: ['default', 'mailers'] }
+        : { window: '15m', kpis, throughput, latency: { p50: at(20), p95: at(120), p99: at(310) }, queues: ['default', 'mailers'] })
+    }
     if (path === '/dlq' && req.method() === 'GET') return json(route, { items: dlq, next_cursor: null })
     if (path === '/dlq/redrive' || path === '/dlq/purge') return json(route, { succeeded: (body as { jids?: string[] }).jids?.length ?? 0, missing: [], unredrivable: [], conflicted: [] })
     if (path === '/workflows' && req.method() === 'GET') return json(route, { items: [wf], next_cursor: null })
@@ -153,6 +160,25 @@ test('realtime: ticks move the KPIs, job events move queue counters, the pill re
   await expect(page.getByTestId('queue-default')).toBeVisible()
   send(stub, 'job.enqueued', { jid: 'x', queue: 'default' }, 'e2')
   await expect(page.getByTestId('queue-default').getByText('13', { exact: true })).toBeVisible() // 12 + 1
+})
+
+test('realtime: a chart of one queue takes that queue\'s numbers from the tick, not the all-queue ones', async ({ page }) => {
+  const stub = await install(page)
+  await page.goto('/')
+  await expect.poll(() => stub.sockets.length).toBeGreaterThan(0)
+  const p99 = page.getByTestId('kpi-value').nth(4)
+  await expect(p99).toContainText('310')
+
+  await page.getByRole('combobox', { name: 'Latency of queue' }).click()
+  await page.getByRole('option', { name: 'mailers' }).click()
+  expect(calls(stub, 'GET', '/telemetry/summary').at(-1)!.search).toContain('queue=mailers')
+  await expect(p99).toContainText('77')
+
+  const tick = { ts: Date.now(), kpis: { ...kpis, p99_ms: 9999 }, latency: { p50: 1, p95: 2, p99: 9999 } }
+  send(stub, 'metrics.tick', tick, 'q1') // no numbers for this queue: it keeps what it loaded
+  await expect(p99).toContainText('77')
+  send(stub, 'metrics.tick', { ...tick, latency_by_queue: { mailers: { p50: 11, p95: 55, p99: 123 }, default: { p50: 1, p95: 2, p99: 3 } } }, 'q2')
+  await expect(p99).toContainText('123')
 })
 
 test('realtime: reconnects with ?since=<last event id> and refetches on stream.gap', async ({ page }) => {
