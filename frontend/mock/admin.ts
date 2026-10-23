@@ -54,6 +54,12 @@ export function createMockAdmin(now: () => number, wait: () => Promise<void>): A
         m.role = role
         return { ...m }
       },
+      resetMfa: async (id) => {
+        await wait()
+        const m = await member(id)
+        record('demo@example.com', 'mfa.reset', `account ${id}`, 'factor removed, sessions ended')
+        return { reset: true, sessions_ended: m.active }
+      },
       setActive: async (id, active) => {
         await wait()
         const m = await member(id)

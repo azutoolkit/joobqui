@@ -1,6 +1,7 @@
 import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelInput, ChannelTestResult, NewAlertRule, NotificationChannel } from '~/types/alert'
 import type { ApiToken, AuditEvent, AuditFilter, CreatedToken, ExportFormat, Member, NewToken } from '~/types/admin'
 import type { AccountCreated, Capabilities, Page, Role, SessionInfo } from '~/types/api'
+import type { MfaReset, MfaSetup, MfaStatus } from '~/types/security'
 import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
 import type { JobInfo, JobListQuery, JobOutcome, JobPage, JobTarget } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
@@ -89,6 +90,8 @@ export interface AdminApi {
     setRole(id: number, role: Role): Promise<Member>
     /** Deactivating ends the account's sessions. Refused (409) for the last active admin. */
     setActive(id: number, active: boolean): Promise<Member>
+    /** Removes the account's two-factor authentication (a lost phone) and ends its sessions; recorded as a critical action. */
+    resetMfa(id: number): Promise<MfaReset>
   }
   tokens: {
     list(cursor?: string): Promise<Page<ApiToken>>
@@ -133,6 +136,18 @@ export interface JoobqApi {
     current(): Promise<SessionInfo>
     login(user: string, password: string): Promise<SessionInfo>
     logout(): Promise<void>
+    /** The second step of a sign-in: `login` rejected with `mfaRequired`; send its challenge with a code from the app or a recovery code. */
+    completeMfa(challenge: string, code: string): Promise<SessionInfo>
+  }
+  /** Two-factor authentication (TOTP) of the signed-in account. Recovery codes are shown once, by `enable` and `regenerateRecoveryCodes`. */
+  mfa: {
+    status(): Promise<MfaStatus>
+    /** A new secret to put into an authenticator app; does nothing until `enable` is given a code from the app. */
+    setup(): Promise<MfaSetup>
+    enable(code: string): Promise<string[]>
+    /** Needs the password and a code (or a recovery code). Refused for a role that must have it. */
+    disable(code: string, password: string): Promise<void>
+    regenerateRecoveryCodes(code: string): Promise<string[]>
   }
   accounts: {
     /** Creates an account; it signs in afterwards like any other. `invite` is needed where sign-up is by invitation. */

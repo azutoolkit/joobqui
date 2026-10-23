@@ -2,6 +2,7 @@ import { ALL_FEATURES_ON, ApiError, type Capabilities, type Role } from '~/types
 import type { RangeKey } from '~/types/telemetry'
 import { MockAlerts } from '~/mock/alerts'
 import { createMockAdmin } from '~/mock/admin'
+import { createMockMfa } from '~/mock/mfa'
 import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
 import { MockJobs } from '~/mock/jobs'
@@ -38,6 +39,8 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
   const schedules = new MockSchedules(now)
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 
+  const second = createMockMfa(() => jitter(), () => false)
+
   async function read<T>(fn: () => T): Promise<T> {
     await jitter()
     return fn()
@@ -55,9 +58,11 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
     capabilities: () => read(() => CAPABILITIES),
     session: {
       current: () => read(() => ({ user: 'demo', expires_at: null, role })),
-      login: (user) => read(() => ({ user, expires_at: null, role })),
+      login: (user) => read(() => (second.challenge(user), { user, expires_at: null, role })),
       logout: () => read(() => undefined),
+      completeMfa: async (challenge, code) => (await second.complete(challenge, code), { user: 'mfa', expires_at: null, role }),
     },
+    mfa: second.mfa,
     accounts: {
       create: (email) => read(() => ({ user: email.trim().toLowerCase(), verification_required: false })),
     },

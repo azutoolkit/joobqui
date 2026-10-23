@@ -213,7 +213,7 @@ describe "single sign-on" do
 
     it "is throttled per client" do
       env = Env.new
-      20.times { current.call.start.status.should eq(302) }
+      60.times { current.call.start.status.should eq(302) }
 
       limited = current.call.start
       limited.status.should eq(429)
@@ -631,6 +631,30 @@ describe "single sign-on" do
         current.call.idp.hits["/jwks"].should eq(2)
       end
 
+      it "checks the signature over the exact bytes: another text, a flipped bit, an empty or a short one, or another key's are all refused" do
+        input = "header.payload"
+        rsa = Sso::Jose::Key.from_jwk(SsoSpec.jwk(:rsa1, "k1"))
+        signature = SsoSpec.sign(:rsa1, input)
+
+        rsa.verify(input, signature).should be_true
+        rsa.verify("header.payloaD", signature).should be_false
+        flipped = signature.dup
+        flipped[10] ^= 1_u8
+        rsa.verify(input, flipped).should be_false
+        rsa.verify(input, Bytes.empty).should be_false
+        rsa.verify(input, signature[0, 100]).should be_false
+        rsa.verify(input, SsoSpec.sign(:rsa2, input)).should be_false
+
+        ec = Sso::Jose::Key.from_jwk(SsoSpec.jwk(:ec1, "k2"))
+        raw = SsoSpec.sign(:ec1, input)
+        raw.size.should eq(64)
+        ec.verify(input, raw).should be_true
+        ec.verify("header.payloaD", raw).should be_false
+        ec.verify(input, raw[0, 63]).should be_false
+        ec.verify(input, Bytes.new(64, 0_u8)).should be_false
+        ec.verify(input, signature).should be_false # an RSA signature is not an ECDSA one
+      end
+
       it "ignores a key it cannot use (too small, another type) and still uses the others" do
         env = Env.new
         weak = Sso::Jose::Key
@@ -679,7 +703,7 @@ describe "single sign-on" do
 
     it "is throttled per client" do
       env = Env.new
-      30.times { current.call.callback({code: "x", state: "y"}, nil).status.should eq(302) }
+      120.times { current.call.callback({code: "x", state: "y"}, nil).status.should eq(302) }
 
       current.call.callback({code: "x", state: "y"}, nil).status.should eq(429)
     end

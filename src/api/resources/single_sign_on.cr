@@ -12,8 +12,8 @@ module JoobQUI::Api::Resources
     POLICY = %w[domain unmapped inactive erased email_exists no_account last_admin unverified]
 
     def initialize(@flow : Sso::Flow, @credentials : Credentials, @audit : AuditLog,
-                   @start_throttle : LoginThrottle = LoginThrottle.shared("sso-start", 20, 10.minutes),
-                   @callback_throttle : LoginThrottle = LoginThrottle.shared("sso-callback", 30, 10.minutes))
+                   @start_throttle : LoginThrottle = LoginThrottle.shared("sso-start", 60, 10.minutes),
+                   @callback_throttle : LoginThrottle = LoginThrottle.shared("sso-callback", 120, 10.minutes))
     end
 
     def routes(router : Router) : Nil

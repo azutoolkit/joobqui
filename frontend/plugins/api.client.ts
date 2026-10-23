@@ -30,6 +30,11 @@ export default defineNuxtPlugin(async () => {
       return await http(method, path, options)
     } catch (e) {
       if (e instanceof ApiError && e.unauthenticated && !isPublicPath(router.currentRoute.value.path)) void router.replace('/login')
+      // The role needs two-factor authentication and the account has none yet: the server allows only the security page.
+      if (e instanceof ApiError && e.code === 'mfa_enrolment_required') {
+        ui.mfaEnrolling = true
+        void router.replace('/security')
+      }
       throw e
     }
   }
@@ -38,5 +43,9 @@ export default defineNuxtPlugin(async () => {
   const driver = createLiveDriver(guarded, () => new WsTransport(socketUrl, signIn, checkSession))
   setApi(driver)
   // A reload keeps the cookie but not the role: read it back (a 401 sends the user to /login, which is fine).
-  if (!isPublicPath(router.currentRoute.value.path)) ui.role = await driver.session.current().then((s) => s.role, () => null)
+  if (!isPublicPath(router.currentRoute.value.path)) {
+    const session = await driver.session.current().catch(() => null)
+    ui.role = session?.role ?? null
+    ui.mfaEnrolling = session?.mfa_enrolling ?? false
+  }
 })

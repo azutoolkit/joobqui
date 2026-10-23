@@ -191,6 +191,33 @@ describe "second factors and single sign-on, in the database" do
       session.mfa_enrolling.should be_false
     end
 
+    it "keeps the limit in the session cookie, and lifts it for the next request once the factor is enrolled" do
+      admin = make.call("root", Api::Role::Admin)
+      credentials = JoobQUI::AccountCredentials.new(store, false, -> { [Api::Role::Admin] })
+      serve = ->(cookies : HTTP::Cookies?, body : HTTP::Server::Context -> Nil) do
+        request = HTTP::Request.new("GET", "/")
+        cookies.try(&.add_request_headers(request.headers))
+        context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+        handler = JoobQUI::Handlers::SessionManager.new(JoobQUI.session)
+        handler.next = ->(c : HTTP::Server::Context) { body.call(c) }
+        handler.call(context)
+        jar = HTTP::Cookies.new
+        context.response.cookies.each { |cookie| jar << HTTP::Cookie.new(cookie.name, cookie.value) }
+        jar
+      end
+      principal = nil.as(Api::Principal?)
+
+      browser = serve.call(nil, ->(_c : HTTP::Server::Context) { credentials.begin_sign_in(admin.email, "Passw0rd!adm1"); nil })
+      serve.call(browser, ->(_c : HTTP::Server::Context) { principal = JoobQUI.signed_in_principal; nil })
+      principal.not_nil!.enrolling.should be_true
+
+      done = serve.call(browser, ->(c : HTTP::Server::Context) { credentials.mfa_enrolled(c); nil })
+      next_request = serve.call(done, ->(_c : HTTP::Server::Context) { principal = JoobQUI.signed_in_principal; nil })
+      principal.not_nil!.enrolling.should be_false
+      principal.not_nil!.account_id.should eq(admin.id)
+      next_request.should be_empty # nothing changed, so no cookies were rewritten
+    end
+
     it "does not let a session whose factor is required reach JoobQ's own routes" do
       admin = make.call("root", Api::Role::Admin)
       JoobQUI::AccountCredentials.new(store, false, -> { [Api::Role::Admin] }).begin_sign_in(admin.email, "Passw0rd!adm1")

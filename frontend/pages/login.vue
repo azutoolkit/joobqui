@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { toast } from 'vue-sonner'
+import { ApiError, type SessionInfo } from '~/types/api'
+import { ssoErrorMessage, ssoStartUrl } from '~/utils/sso'
 
 definePageMeta({ layout: false })
 useHead({ title: 'Sign in · JoobQ Console' })
@@ -7,45 +9,107 @@ useHead({ title: 'Sign in · JoobQ Console' })
 const user = ref('')
 const password = ref('')
 const busy = ref(false)
-const error = ref<string | null>(null)
 const router = useRouter()
+const route = useRoute()
 const canSignUp = ref(false)
+const sso = ref<{ name: string; only: boolean } | null>(null)
+// Where single sign-on sent the browser back to after a refusal (coarse on purpose; the audit log has the reason).
+const error = ref<string | null>(ssoErrorMessage(route.query.sso_error))
+// The second step: the password was right and the account has an authenticator.
+const challenge = ref<string | null>(null)
+const code = ref('')
 
-// The link to the sign-up page only appears where the server takes sign-ups (the answer is public).
+// The links below the form only appear where the server offers them (the answer is public).
 onMounted(async () => {
   try {
-    const policy = (await useJoobqApi().capabilities()).sign_up
+    const capabilities = await useJoobqApi().capabilities()
+    const policy = capabilities.sign_up
     canSignUp.value = policy === 'open' || policy === 'invite'
+    sso.value = capabilities.sso?.enabled ? { name: capabilities.sso.name, only: capabilities.sso.only } : null
   } catch {
     canSignUp.value = false
   }
 })
 
+function startSso() {
+  window.location.href = ssoStartUrl(String(useRuntimeConfig().public.apiBase ?? ''))
+}
+
+async function signedIn(session: SessionInfo) {
+  const api = useJoobqApi()
+  const ui = useUiStore()
+  ui.role = session.role
+  ui.mfaEnrolling = session.mfa_enrolling ?? false
+  ui.capabilities = await api.capabilities()
+  toast.success('Signed in')
+  // A role that must have two-factor authentication goes straight to setting it up.
+  await router.replace(ui.mfaEnrolling ? '/security' : '/')
+}
+
 async function submit() {
   busy.value = true
   error.value = null
   try {
-    const api = useJoobqApi()
-    const session = await api.session.login(user.value, password.value)
-    useUiStore().role = session.role
-    useUiStore().capabilities = await api.capabilities()
-    toast.success('Signed in')
-    await router.replace('/')
+    await signedIn(await useJoobqApi().session.login(user.value, password.value))
   } catch (e) {
+    if (e instanceof ApiError && e.mfaRequired && e.mfaChallenge) {
+      challenge.value = e.mfaChallenge
+      code.value = ''
+    } else error.value = e instanceof Error ? e.message : 'Sign in failed'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function submitCode() {
+  if (!challenge.value) return
+  busy.value = true
+  error.value = null
+  try {
+    await signedIn(await useJoobqApi().session.completeMfa(challenge.value, code.value.trim()))
+  } catch (e) {
+    // The challenge is spent (expired, used, or too many wrong codes): the password has to be entered again.
+    if (e instanceof ApiError && (e.code === 'mfa_challenge_invalid' || e.status === 429)) {
+      challenge.value = null
+      password.value = ''
+    }
     error.value = e instanceof Error ? e.message : 'Sign in failed'
   } finally {
     busy.value = false
   }
+}
+
+function startOver() {
+  challenge.value = null
+  code.value = ''
+  password.value = ''
+  error.value = null
 }
 </script>
 
 <template>
   <main class="grid min-h-dvh place-items-center p-4">
     <Card class="w-full max-w-sm">
-      <CardHeader><CardTitle class="text-lg">JoobQ Console</CardTitle><CardDescription>Sign in to continue.</CardDescription></CardHeader>
+      <CardHeader>
+        <CardTitle class="text-lg">JoobQ Console</CardTitle>
+        <CardDescription>{{ challenge ? 'Enter the code from your authenticator app.' : 'Sign in to continue.' }}</CardDescription>
+      </CardHeader>
       <CardContent>
-        <form class="grid gap-4" @submit.prevent="submit">
-          <div class="grid gap-1.5"><Label for="user">Username</Label><Input id="user" v-model="user" autocomplete="username" required autofocus /></div>
+        <form v-if="challenge" class="grid gap-4" @submit.prevent="submitCode">
+          <div class="grid gap-1.5">
+            <Label for="code">Code</Label>
+            <Input id="code" v-model="code" autocomplete="one-time-code" inputmode="text" spellcheck="false" required autofocus placeholder="123456" />
+            <p class="text-xs text-muted-foreground">Lost your phone? Use one of your recovery codes instead; each works once.</p>
+          </div>
+          <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
+          <Button type="submit" :disabled="busy || !code.trim()">Verify</Button>
+          <Button type="button" variant="ghost" @click="startOver">Back</Button>
+        </form>
+
+        <form v-else class="grid gap-4" @submit.prevent="submit">
+          <Button v-if="sso" type="button" variant="outline" @click="startSso">Sign in with {{ sso.name }}</Button>
+          <p v-if="sso" class="text-center text-xs text-muted-foreground">{{ sso.only ? 'Passwords work for admins only.' : 'or with a password' }}</p>
+          <div class="grid gap-1.5"><Label for="user">Username</Label><Input id="user" v-model="user" autocomplete="username" required :autofocus="!sso" /></div>
           <div class="grid gap-1.5">
             <div class="flex items-baseline justify-between"><Label for="password">Password</Label><NuxtLink to="/forgot" class="text-xs text-muted-foreground hover:text-foreground hover:underline">Forgot password?</NuxtLink></div>
             <Input id="password" v-model="password" type="password" autocomplete="current-password" required />

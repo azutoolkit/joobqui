@@ -22,6 +22,16 @@ export class ApiError extends Error {
   get forbiddenRole(): boolean {
     return this.code === 'forbidden_role'
   }
+
+  /** The password was right but the account has a second factor: `mfaChallenge` is what to send with the code. */
+  get mfaRequired(): boolean {
+    return this.code === 'mfa_required'
+  }
+
+  get mfaChallenge(): string | null {
+    const challenge = (this.details as { challenge?: unknown } | undefined)?.challenge
+    return typeof challenge === 'string' ? challenge : null
+  }
 }
 
 export interface Page<T> {
@@ -43,6 +53,8 @@ export interface Capabilities {
   api_version: number
   versions: Record<string, string>
   sign_up?: SignUpPolicy
+  /** Single sign-on through OpenID Connect: whether to show the button, what to call it, and whether passwords are closed to non-admins. */
+  sso?: { enabled: boolean; name: string; only: boolean }
   features: {
     workflows: boolean
     signals: boolean
@@ -67,6 +79,8 @@ export interface SessionInfo {
   user: string
   expires_at: number | null
   role: Role
+  /** The account must set up two-factor authentication before the session may do anything else. */
+  mfa_enrolling?: boolean
 }
 
 export const ALL_FEATURES_ON: Capabilities['features'] = {

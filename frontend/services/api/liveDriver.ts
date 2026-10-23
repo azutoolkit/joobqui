@@ -2,6 +2,7 @@ import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelTestResu
 import type { ApiToken, AuditEvent, CreatedToken, Member } from '~/types/admin'
 import { auditExportUrl, auditQuery } from '~/utils/audit'
 import type { AccountCreated, Capabilities, Page, SessionInfo } from '~/types/api'
+import type { MfaReset, MfaSetup, MfaStatus } from '~/types/security'
 import type { JobInfo, JobOutcome, JobPage } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
@@ -29,6 +30,17 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
         return http<SessionInfo>('GET', v1('/session'))
       },
       logout: () => http<void>('DELETE', v1('/session')),
+      completeMfa: async (challenge, code) => {
+        await post('/session/mfa', { challenge, code })
+        return http<SessionInfo>('GET', v1('/session'))
+      },
+    },
+    mfa: {
+      status: () => http<MfaStatus>('GET', v1('/mfa')),
+      setup: () => post<MfaSetup>('/mfa/setup'),
+      enable: (code) => post<{ recovery_codes: string[] }>('/mfa/enable', { code }).then((r) => r.recovery_codes),
+      disable: (code, password) => post('/mfa/disable', { code, password }),
+      regenerateRecoveryCodes: (code) => post<{ recovery_codes: string[] }>('/mfa/recovery-codes', { code }).then((r) => r.recovery_codes),
     },
     accounts: {
       create: (email, username, password, invite) => post<AccountCreated>('/accounts', { email, username, password, ...(invite ? { invite } : {}) }),
@@ -97,6 +109,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
         list: (cursor) => http<Page<Member>>('GET', v1('/users'), { query: { cursor } }),
         setRole: (id, role) => http<Member>('PUT', v1(`/users/${id}`), { body: { role } }),
         setActive: (id, active) => http<Member>('PUT', v1(`/users/${id}`), { body: { active } }),
+        resetMfa: (id) => post<MfaReset>(`/users/${id}/mfa/reset`),
       },
       tokens: {
         list: (cursor) => http<Page<ApiToken>>('GET', v1('/tokens'), { query: { cursor } }),

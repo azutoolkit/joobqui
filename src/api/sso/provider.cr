@@ -21,6 +21,7 @@ module JoobQUI::Api::Sso
     KEYS_TTL      = 1.hour
     STALE_LIMIT   = 24.hours # how long an old copy may stand in while the provider does not answer
     MIN_REFRESH   = 1.minute
+    RETRY_AFTER   = 10.seconds # after a failed fetch, the next sign-ins fail at once instead of each waiting out the provider
     MAX_KEYS      = 50
     ACCEPT_JSON   = HTTP::Headers{"Accept" => "application/json"}
     ISSUER_SUFFIX = "/.well-known/openid-configuration"
@@ -32,6 +33,7 @@ module JoobQUI::Api::Sso
       @keys = [] of Jose::Key
       @keys_at = nil.as(Time?)
       @keys_attempt_at = nil.as(Time?)
+      @metadata_failed_at = nil.as(Time?)
     end
 
     def metadata : Metadata
@@ -89,11 +91,15 @@ module JoobQUI::Api::Sso
       return known if known && now - @metadata_at < METADATA_TTL
 
       begin
+        failed = @metadata_failed_at
+        raise Unavailable.new("The provider did not answer a moment ago") if failed && now - failed < RETRY_AFTER
+
         fresh = fetch_metadata
         @metadata = fresh
         @metadata_at = now
         fresh
       rescue ex : Unavailable
+        @metadata_failed_at = now
         raise ex unless known && now - @metadata_at < STALE_LIMIT
 
         LOG.warn { "The provider's discovery document could not be refreshed; using the copy from #{@metadata_at.to_rfc3339}" }

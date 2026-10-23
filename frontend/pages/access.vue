@@ -45,6 +45,15 @@ async function change(member: Member, work: () => Promise<Member>, done: string)
   }
 }
 const setRole = (m: Member, value: unknown) => change(m, () => api.admin.users.setRole(m.id, value as Role), `now ${value}; their sessions ended`)
+async function resetMfa(m: Member) {
+  try {
+    const done = await api.admin.users.resetMfa(m.id)
+    if (done.sessions_ended) toast.success(`${m.email}: two-factor authentication removed; their sessions ended`)
+    else toast.warning(`${m.email}: two-factor authentication removed, but their sessions could not be ended`)
+  } catch (e) {
+    toastFailure(`Could not reset two-factor authentication for ${m.email}`, e)
+  }
+}
 const setActive = (m: Member, active: boolean) => change(m, () => api.admin.users.setActive(m.id, active), active ? 'activated' : 'deactivated; their sessions ended')
 
 // Tokens: the secret is shown once, in this dialog, and nowhere else.
@@ -103,7 +112,7 @@ const statusVariant = (s: ApiToken['status']) => (s === 'active' ? 'success' : s
       <Card class="py-0">
         <Table>
           <TableHeader>
-            <TableRow class="hover:bg-transparent"><TableHead>Account</TableHead><TableHead>Role</TableHead><TableHead>Status</TableHead><TableHead class="text-right">Created</TableHead><TableHead class="w-28"><span class="sr-only">Actions</span></TableHead></TableRow>
+            <TableRow class="hover:bg-transparent"><TableHead>Account</TableHead><TableHead>Role</TableHead><TableHead>Status</TableHead><TableHead class="text-right">Created</TableHead><TableHead class="w-56"><span class="sr-only">Actions</span></TableHead></TableRow>
           </TableHeader>
           <TableBody>
             <template v-if="!loaded"><TableRow v-for="i in 3" :key="i"><TableCell v-for="j in 5" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow></template>
@@ -117,7 +126,16 @@ const statusVariant = (s: ApiToken['status']) => (s === 'active' ? 'success' : s
               </TableCell>
               <TableCell><Badge :variant="m.active ? 'success' : 'secondary'">{{ m.active ? 'active' : 'deactivated' }}</Badge></TableCell>
               <TableCell class="text-right text-muted-foreground">{{ formatRelative(m.created_at, now) }}</TableCell>
-              <TableCell class="text-right"><Button size="sm" variant="outline" @click="setActive(m, !m.active)">{{ m.active ? 'Deactivate' : 'Activate' }}</Button></TableCell>
+              <TableCell class="space-x-2 text-right">
+                <AlertDialog>
+                  <AlertDialogTrigger as-child><Button size="sm" variant="outline">Reset 2FA</Button></AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader><AlertDialogTitle>Reset two-factor authentication for {{ m.email }}?</AlertDialogTitle><AlertDialogDescription>Their authenticator and recovery codes stop working and their sessions end. A role that must have two-factor authentication sets it up again at the next sign-in. This is recorded in the audit log.</AlertDialogDescription></AlertDialogHeader>
+                    <AlertDialogFooter><AlertDialogCancel>Keep it</AlertDialogCancel><AlertDialogAction @click="resetMfa(m)">Reset</AlertDialogAction></AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+                <Button size="sm" variant="outline" @click="setActive(m, !m.active)">{{ m.active ? 'Deactivate' : 'Activate' }}</Button>
+              </TableCell>
             </TableRow>
           </TableBody>
         </Table>
