@@ -1,3 +1,4 @@
+import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelInput, ChannelTestResult, NewAlertRule, NotificationChannel } from '~/types/alert'
 import type { Capabilities, Page, SessionInfo } from '~/types/api'
 import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
@@ -50,6 +51,26 @@ export interface DlqApi {
   purge(target: PurgeTarget): Promise<BulkOutcome>
 }
 
+export interface AlertsApi {
+  overview(): Promise<AlertOverview>
+  options(): Promise<AlertOptions>
+  rules(): Promise<AlertRule[]>
+  createRule(rule: NewAlertRule): Promise<AlertRule>
+  setRuleEnabled(id: string, enabled: boolean): Promise<AlertRule>
+  deleteRule(id: string): Promise<void>
+  acknowledge(alertId: string): Promise<AlertItem>
+}
+
+/** Where alerts are sent. Admin only; no call ever returns a URL or key. */
+export interface NotificationChannelsApi {
+  list(): Promise<NotificationChannel[]>
+  create(input: ChannelInput & { name: string; kind: NotificationChannel['kind'] }): Promise<NotificationChannel>
+  update(id: number, input: ChannelInput): Promise<NotificationChannel>
+  remove(id: number): Promise<void>
+  /** Sends a sample alert once and reports how it went (a failed send is `ok: false`, not an error). */
+  test(id: number): Promise<ChannelTestResult>
+}
+
 /** A live feed of events. Drivers own reconnecting; callers only subscribe. */
 export interface RealtimeTransport {
   readonly status: ConnectionStatus
@@ -76,6 +97,8 @@ export interface JoobqApi {
   queues: QueuesApi
   dlq: DlqApi
   workers: { list(): Promise<WorkerNode[]> }
+  alerts: AlertsApi
+  notificationChannels: NotificationChannelsApi
   telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport
   /** Enqueues a small test job so an operator can see the system react (live: POST /api/v1/test-job). */

@@ -1,5 +1,6 @@
 import { ALL_FEATURES_ON, ApiError, type Capabilities, type Role } from '~/types/api'
 import type { RangeKey } from '~/types/telemetry'
+import { MockAlerts } from '~/mock/alerts'
 import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
 import { MockWorld } from '~/mock/world'
@@ -28,6 +29,7 @@ const CAPABILITIES: Capabilities = {
 export function createMockDriver(options: MockOptions = {}): JoobqApi & { world: MockWorld } {
   const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now } = options
   const world = new MockWorld(seed, now())
+  const alerts = new MockAlerts(now())
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 
   async function read<T>(fn: () => T): Promise<T> {
@@ -78,6 +80,22 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       purge: (target) => command(() => world.purge(target)),
     },
     workers: { list: () => read(() => world.listWorkers()) },
+    alerts: {
+      overview: () => read(() => alerts.overview(now())),
+      options: () => read(() => alerts.options()),
+      rules: () => read(() => alerts.listRules()),
+      createRule: (rule) => command(() => alerts.createRule(rule, now())),
+      setRuleEnabled: (id, enabled) => command(() => alerts.setRuleEnabled(id, enabled)),
+      deleteRule: (id) => command(() => alerts.deleteRule(id)),
+      acknowledge: (alertId) => command(() => alerts.acknowledge(alertId, 'demo', now())),
+    },
+    notificationChannels: {
+      list: () => read(() => alerts.listChannels()),
+      create: (input) => command(() => alerts.createChannel(input)),
+      update: (id, input) => command(() => alerts.updateChannel(id, input)),
+      remove: (id) => command(() => alerts.removeChannel(id)),
+      test: (id) => command(() => alerts.testChannel(id)),
+    },
     telemetry: { summary: (window: RangeKey, queue?: string) => read(() => summary(window, now(), world.kpis(now()), queue, world.listQueues().map((q) => q.name))) },
     stream: () => new MockTransport(world),
     triggerTestWorkflow: () => command(() => world.startWorkflow({ name: 'user-onboarding', input: { source: 'quick-action' } }, now())),

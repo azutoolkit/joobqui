@@ -1,3 +1,4 @@
+import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelTestResult, NotificationChannel } from '~/types/alert'
 import type { Capabilities, Page, SessionInfo } from '~/types/api'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
@@ -54,6 +55,22 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       purge: (target) => post<BulkOutcome>('/dlq/purge', target),
     },
     workers: { list: () => http<{ items: WorkerNode[] }>('GET', v1('/workers')).then((r) => r.items) },
+    alerts: {
+      overview: () => http<AlertOverview>('GET', v1('/alerts')),
+      options: () => http<AlertOptions>('GET', v1('/alerts/options')),
+      rules: () => http<{ items: AlertRule[] }>('GET', v1('/alerts/rules')).then((r) => r.items),
+      createRule: (rule) => post<AlertRule>('/alerts/rules', rule),
+      setRuleEnabled: (id, enabled) => http<AlertRule>('PUT', v1(`/alerts/rules/${enc(id)}`), { body: { enabled } }),
+      deleteRule: (id) => http<void>('DELETE', v1(`/alerts/rules/${enc(id)}`)),
+      acknowledge: (alertId) => post<AlertItem>(`/alerts/${enc(alertId)}/acknowledge`),
+    },
+    notificationChannels: {
+      list: () => http<{ items: NotificationChannel[] }>('GET', v1('/notification-channels')).then((r) => r.items),
+      create: (input) => post<NotificationChannel>('/notification-channels', input),
+      update: (id, input) => http<NotificationChannel>('PUT', v1(`/notification-channels/${id}`), { body: input }),
+      remove: (id) => http<void>('DELETE', v1(`/notification-channels/${id}`)),
+      test: (id) => post<ChannelTestResult>(`/notification-channels/${id}/test`),
+    },
     telemetry: { summary: (window: RangeKey, queue?: string) => http<TelemetrySummary>('GET', v1('/telemetry/summary'), { query: { window, queue } }) },
     stream,
     triggerTestWorkflow: () => post<WorkflowSummary>('/workflows', { name: 'smoke-test', input: { source: 'quick-action' } }),
