@@ -5,7 +5,8 @@ require "http"
 module JoobQUI::Api
   # Who is calling, and how they proved it. Cookie sessions need the CSRF header; bearer tokens do not.
   # `alive` lets a long-lived connection ask later whether the proof still holds (session expired or signed out).
-  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil do
+  # `role` is what the caller may do; it defaults to the least.
+  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil, role : Role = Role::Viewer do
     def alive? : Bool
       alive.try(&.call) != false
     end
@@ -17,12 +18,26 @@ module JoobQUI::Api
 
   # `Authorization: Bearer <token>` checked against SHA-256 hashes, so the server never stores tokens.
   class BearerTokens < Authenticator
-    def initialize(@hashes : Array(String))
+    # A token without a role is an operator: such tokens could always act on queues and workflows, and never managed users.
+    DEFAULT_ROLE = Role::Operator
+
+    def initialize(@hashes : Array(String), @roles : Hash(String, Role) = {} of String => Role)
     end
 
-    # Comma-separated hex SHA-256 hashes, as in `JOOBQUI_API_TOKENS`.
+    # Comma-separated hex SHA-256 hashes, as in `JOOBQUI_API_TOKENS`; `hash:role` gives one a role (viewer, operator
+    # or admin). A role that is not one of those is the least, viewer, never the default.
     def self.parse(value : String?) : BearerTokens
-      new((value || "").split(',').map(&.strip.downcase).reject(&.empty?))
+      hashes = [] of String
+      roles = {} of String => Role
+      (value || "").split(',').each do |entry|
+        hash, _, name = entry.strip.downcase.partition(':')
+        hash, name = hash.strip, name.strip
+        next if hash.empty?
+
+        hashes << hash
+        roles[hash] = Role.from_wire?(name) || Role::Viewer unless name.empty?
+      end
+      new(hashes, roles)
     end
 
     def self.hash(token : String) : String
@@ -38,7 +53,7 @@ module JoobQUI::Api
       matched = @hashes.reduce(nil.as(String?)) do |found, candidate|
         Crypto::Subtle.constant_time_compare(candidate, presented) ? candidate : found
       end
-      matched.try { |hash| Principal.new("token:#{hash[0, 8]}", cookie: false) }
+      matched.try { |hash| Principal.new("token:#{hash[0, 8]}", cookie: false, role: @roles[hash]? || DEFAULT_ROLE) }
     end
   end
 
@@ -63,21 +78,24 @@ module JoobQUI::Api
     end
   end
 
+  # Who signed in: the name the account signs in as (what `GET /session` reports) and what it may do.
+  record SignedIn, name : String, role : Role
+
   # Signing in and out with a user name and password (the app's account system).
   abstract class Credentials
-    # The name the account signs in as (what `GET /session` reports), or nil when refused.
-    abstract def sign_in(user : String, password : String) : String?
+    # Who the account is, or nil when refused.
+    abstract def sign_in(user : String, password : String) : SignedIn?
     abstract def sign_out(context : HTTP::Server::Context) : Nil
 
-    # Creates an account that can then sign in. Only the app's own account system offers it.
-    def sign_up(email : String, username : String, password : String) : Nil
+    # Creates an account with the given role that can then sign in. Only the app's own account system offers it.
+    def sign_up(email : String, username : String, password : String, role : Role = Role::Viewer) : Nil
       raise Forbidden.new("Creating accounts is not available here.", "sign_up_disabled")
     end
   end
 
   # No password login: only bearer tokens (or an existing session) work.
   class NoCredentials < Credentials
-    def sign_in(user : String, password : String) : String?
+    def sign_in(user : String, password : String) : SignedIn?
       nil
     end
 

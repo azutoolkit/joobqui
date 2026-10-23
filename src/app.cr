@@ -2,7 +2,7 @@ require "./joobqui"
 require "./config/api"
 require "./cli"
 
-JOOBQ_DB.build
+JoobQUI.migrate!
 
 exit JoobQUI::Cli.run(ARGV) if JoobQUI::Cli.task?(ARGV)
 

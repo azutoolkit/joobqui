@@ -122,31 +122,39 @@ module JoobQUI::Api
   # Maps `METHOD /path/:param` to actions. Segments are matched before decoding,
   # so an id containing an encoded slash (`wf%2F1`) stays one segment.
   class Router
-    private record Route, method : String, segments : Array(String), action : Action
+    private record Route, method : String, segments : Array(String), action : Action, role : Role
 
     def initialize
       @routes = [] of Route
     end
 
+    # `role` is the least a caller needs: reading is for viewers, and anything that changes state needs an operator
+    # unless the route says otherwise.
     {% for verb in %w[get post put delete] %}
-      def {{ verb.id }}(path : String, &action : Action) : Nil
-        @routes << Route.new({{ verb.upcase }}, path.split('/', remove_empty: true), action)
+      def {{ verb.id }}(path : String, role : Role? = nil, &action : Action) : Nil
+        @routes << Route.new({{ verb.upcase }}, path.split('/', remove_empty: true), action, role || ({{ verb == "get" }} ? Role::Viewer : Role::Operator))
       end
     {% end %}
 
-    def match(method : String, raw_path : String) : {Action, Hash(String, String)}
+    # The action for a call, its path parameters, and the least role that may make it.
+    def route(method : String, raw_path : String) : {Action, Hash(String, String), Role}
       parts = raw_path.split('/', remove_empty: true)
       allowed = [] of String
 
       @routes.each do |route|
         params = extract(route.segments, parts) || next
-        return {route.action, params} if route.method == method
+        return {route.action, params, route.role} if route.method == method
 
         allowed << route.method
       end
       raise MethodNotAllowed.new(allowed.uniq) unless allowed.empty?
 
       raise NotFound.new("No such endpoint: #{method} #{raw_path}")
+    end
+
+    def match(method : String, raw_path : String) : {Action, Hash(String, String)}
+      action, params, _ = route(method, raw_path)
+      {action, params}
     end
 
     private def extract(pattern : Array(String), parts : Array(String)) : Hash(String, String)?

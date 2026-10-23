@@ -17,11 +17,18 @@ module JoobQUI
     property password_hash : String
     property username : String
     property active : Bool = true
+    property role : String = "viewer"
     property created_at : Time = Time.utc
     property updated_at : Time = Time.utc
 
-    def initialize(@email : String, @username : String, password : String)
+    def initialize(@email : String, @username : String, password : String, role : Api::Role = Api::Role::Viewer)
       @password_hash = Crypto::Bcrypt::Password.create(password).to_s
+      @role = role.wire
+    end
+
+    # What this account may do; a role the app does not know is the least.
+    def access : Api::Role
+      Api::Role.from_wire?(role) || Api::Role::Viewer
     end
 
     # Validates password strength before creating account

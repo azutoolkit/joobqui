@@ -28,44 +28,49 @@ module JoobQUI::Api
     end
   end
 
-  # One-use sign-up invite codes, for `JOOBQUI_SIGNUP=invite`. Redis keeps only a hash of each code, and a code
-  # expires.
+  # What claiming an invite yields: the time it had left and the role the new account gets.
+  record InviteClaim, left : Time::Span, role : Role
+
+  # One-use sign-up invite codes, for `JOOBQUI_SIGNUP=invite`. Redis keeps only a hash of each code (its value is the
+  # role the account will get), and a code expires.
   class Invites
     PREFIX = "joobqui:invites:"
     TTL    = 7.days
 
-    # Deletes the code and says how long it had left, in one step: two sign-ups cannot share a code, and a code
-    # given back keeps its own expiry. -2 means there was no such code.
+    # Deletes the code and says how long it had left and which role it carried, in one step: two sign-ups cannot
+    # share a code, and a code given back keeps its own expiry. -2 means there was no such code.
     CLAIM = <<-LUA
       local left = redis.call('PTTL', KEYS[1])
-      if redis.call('DEL', KEYS[1]) == 1 then return left end
-      return -2
+      local role = redis.call('GET', KEYS[1])
+      if redis.call('DEL', KEYS[1]) == 1 then return {left, role} end
+      return {-2, ''}
       LUA
 
     def initialize(@redis : Redis::PooledClient)
     end
 
-    def create(ttl : Time::Span = TTL) : String
+    def create(ttl : Time::Span = TTL, role : Role = Role::Viewer) : String
       code = Random::Secure.hex(16)
-      store(code, ttl)
+      store(code, ttl, role)
       code
     end
 
-    # Uses the code up and returns the time it had left; nil when it is unknown, used or expired.
-    def claim(code : String) : Time::Span?
-      left = @redis.eval(CLAIM, [key(code)]).as(Int64)
+    # Uses the code up; nil when it is unknown, used or expired. A code from before roles carried none: viewer.
+    def claim(code : String) : InviteClaim?
+      reply = @redis.eval(CLAIM, [key(code)]).as(Array)
+      left = reply[0].as(Int64)
       return if left == -2
 
-      left >= 0 ? left.milliseconds : TTL
+      InviteClaim.new(left >= 0 ? left.milliseconds : TTL, Role.from_wire?(reply[1].as?(String)) || Role::Viewer)
     end
 
-    # Gives a claimed code back with the time it had left, when the sign-up it was claimed for did not happen.
-    def restore(code : String, left : Time::Span) : Nil
-      store(code, left)
+    # Gives a claimed code back, when the sign-up it was claimed for did not happen.
+    def restore(code : String, claim : InviteClaim) : Nil
+      store(code, claim.left, claim.role)
     end
 
-    private def store(code : String, ttl : Time::Span) : Nil
-      @redis.set(key(code), "1", px: Math.max(ttl.total_milliseconds.to_i64, 1_i64))
+    private def store(code : String, ttl : Time::Span, role : Role) : Nil
+      @redis.set(key(code), role.wire, px: Math.max(ttl.total_milliseconds.to_i64, 1_i64))
     end
 
     private def key(code : String) : String

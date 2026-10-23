@@ -42,6 +42,7 @@ module JoobQUI
       current_session.username = account.username
       current_session.user_id = account.id
       current_session.email = account.email
+      current_session.role = account.role
     end
 
     private def find_account(email : String) : AccountRecord?

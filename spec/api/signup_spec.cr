@@ -32,12 +32,13 @@ describe JoobQUI::Api::Invites do
   it "gives a code back with the time it had left, not a fresh week" do
     code = invites.call.create(2.hours)
 
-    left = invites.call.claim(code).not_nil!
+    claim = invites.call.claim(code).not_nil!
+    left = claim.left
     left.should be <= 2.hours
     left.should be > 119.minutes
     invites.call.claim(code).should be_nil
 
-    invites.call.restore(code, left)
+    invites.call.restore(code, claim)
     ApiSpec.store.redis.pttl(key.call(code)).as(Int64).should be_close(left.total_milliseconds, 5_000)
   end
 

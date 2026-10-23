@@ -5,7 +5,7 @@ module JoobQUI
     class Error < Exception; end
 
     # Emails are stored as people sign in with them: trimmed and lower-cased (`SessionsService` looks them up that way).
-    def create(email : String, username : String, password : String) : AccountRecord
+    def create(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer) : AccountRecord
       # Validate password strength before creating account
       password_errors = AccountRecord.validate_password(password)
       raise Error.new(password_errors.join(", ")) unless password_errors.empty?
@@ -13,7 +13,7 @@ module JoobQUI
       email = email.strip.downcase
       raise Error.new("Email is already registered") if AccountRecord.find_by(email: email)
 
-      account = AccountRecord.new(email: email, username: username.strip, password: password)
+      account = AccountRecord.new(email: email, username: username.strip, password: password, role: role)
       errors = account.validate
       raise Error.new(errors.join(", ")) unless errors.empty?
 
@@ -43,13 +43,17 @@ module JoobQUI
         account.active = params[:active] == "true"
       end
 
+      if params[:role]?
+        account.role = (Api::Role.from_wire?(params[:role]) || raise Error.new("Unknown role: #{params[:role]}")).wire
+      end
+
       if params[:password]?
         account.password_hash = Crypto::Bcrypt::Password.create(params[:password]).to_s
       end
 
       validate_and_save(account).tap do |saved|
         # Whoever knew the old password, or held a session opened with it, is signed out everywhere.
-        SessionRevocations.revoke_all(id) if params[:password]?
+        SessionRevocations.revoke_all(id) if params[:password]? || params[:role]?
       end
     end
 

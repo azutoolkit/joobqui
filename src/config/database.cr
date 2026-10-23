@@ -12,6 +12,7 @@ JOOBQ_DB = CQL::Schema.define(
     varchar :password_hash, size: 255
     varchar :username, size: 100
     boolean :active, default: false
+    varchar :role, size: 20, default: "viewer"
     timestamps
   end
 end

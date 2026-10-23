@@ -36,7 +36,9 @@ module JoobQUI::Api
       principal = @authenticator.authenticate(context)
       raise Unauthenticated.new unless principal || public?(method, path) # before routing: a stranger cannot probe which routes exist
 
-      action, params = @router.match(method, path)
+      action, params, needed = @router.route(method, path)
+      raise Forbidden.new("This needs the #{needed.wire} role.", "forbidden_role") if principal && !principal.role.at_least?(needed)
+
       guard_csrf(context, principal)
       request = Request.new(context, params)
       principal.try { |p| request.principal = p }

@@ -6,7 +6,7 @@ describe JoobQUI::Cli do
   before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
     ApiSpec.reset
-    JOOBQ_DB.build # the tables; the application does this at startup (it only creates what is missing)
+    JoobQUI.migrate! # the tables and migrations; the application does this at startup
   end
 
   after_each { ENV.delete("JOOBQUI_ACCOUNT_PASSWORD") }
@@ -98,5 +98,38 @@ describe JoobQUI::Cli do
     ["soon", "0", "366", "99999"].each do |days|
       JoobQUI::Cli.run(["invites:create", days], stdout, stderr).should eq(1)
     end
+  end
+
+  it "creates an account with the role it is asked for, refuses an unknown role, and changes a role" do
+    tag = Random.rand(1_000_000)
+    email = "role-#{tag}@example.com"
+    ENV["JOOBQUI_ACCOUNT_PASSWORD"] = "Passw0rd!cli1"
+    stdout, stderr = IO::Memory.new, IO::Memory.new
+
+    begin
+      JoobQUI::Cli.run(["accounts:create", email, "role#{tag}", "--role", "viewer"], stdout, stderr).should eq(0)
+      account = JoobQUI::AccountRecord.find_by!(email: email)
+      account.access.should eq(JoobQUI::Api::Role::Viewer)
+
+      JoobQUI::Cli.run(["accounts:role", email.upcase, "admin"], stdout, stderr).should eq(0)
+      JoobQUI::AccountRecord.find_by!(email: email).access.should eq(JoobQUI::Api::Role::Admin)
+      ApiSpec.store.redis.exists("joobqui:sessions-ended:#{account.id}").should eq(1) # its sessions ended
+
+      JoobQUI::Cli.run(["accounts:role", email, "root"], stdout, stderr).should eq(1)
+      JoobQUI::Cli.run(["accounts:create", "x-#{tag}@example.com", "x#{tag}", "--role", "root"], stdout, stderr).should eq(1)
+      stderr.to_s.should contain("Unknown role")
+      JoobQUI::Cli.run(["accounts:role", "nobody-#{tag}@example.com", "admin"], stdout, stderr).should eq(1)
+    ensure
+      JoobQUI::AccountRecord.find_by(email: email).try(&.delete!)
+    end
+  end
+
+  it "makes invites that carry a role" do
+    stdout, stderr = IO::Memory.new, IO::Memory.new
+
+    JoobQUI::Cli.run(["invites:create", "--role", "operator", "3"], stdout, stderr).should eq(0)
+
+    JoobQUI::Api::Invites.new(ApiSpec.store.redis).claim(stdout.to_s.strip).not_nil!.role.should eq(JoobQUI::Api::Role::Operator)
+    stderr.to_s.should contain("operator")
   end
 end

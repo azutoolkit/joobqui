@@ -4,10 +4,11 @@ module JoobQUI::Api::Resources
     def initialize(@credentials : Credentials, @throttle : LoginThrottle = LoginThrottle.new)
     end
 
+    # Every role may ask who it is, sign in and sign out.
     def routes(router : Router) : Nil
-      router.get("/session") { |req| Response.ok(Views::Session.new(req.principal.name, nil)) }
-      router.post("/session") { |req| sign_in(req) }
-      router.delete("/session") { |req| (@credentials.sign_out(req.context); Response.no_content) }
+      router.get("/session") { |req| Response.ok(Views::Session.new(req.principal.name, nil, req.principal.role.wire)) }
+      router.post("/session", role: Role::Viewer) { |req| sign_in(req) }
+      router.delete("/session", role: Role::Viewer) { |req| (@credentials.sign_out(req.context); Response.no_content) }
     end
 
     private def sign_in(req : Request) : Response
@@ -15,14 +16,14 @@ module JoobQUI::Api::Resources
       password = req.string("password")
       attempt = "#{req.client}|#{user.downcase}"
       @throttle.retry_after(attempt).try { |seconds| raise TooManyRequests.new(seconds) }
-      name = @credentials.sign_in(user, password)
-      unless name
+      signed_in = @credentials.sign_in(user, password)
+      unless signed_in
         @throttle.failed(attempt)
         raise Unauthenticated.new("Invalid credentials.")
       end
 
       @throttle.succeeded(attempt)
-      Response.ok(Views::Session.new(name, nil))
+      Response.ok(Views::Session.new(signed_in.name, nil, signed_in.role.wire))
     end
   end
 end

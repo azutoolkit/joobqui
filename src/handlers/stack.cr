@@ -13,6 +13,7 @@ module JoobQUI
       Handlers::SessionManager.new(session),
       Handlers::Authentication.new(session: session, signin_path: "/ui/login", whitelist: SESSION_WHITELIST_REGEX),
       api.handler,
+      Handlers::JoobQGuard.new,
       JoobQ::APIHandler.new,
     ] of HTTP::Handler
   end

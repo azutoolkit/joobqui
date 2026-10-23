@@ -7,6 +7,8 @@ module JoobQUI
     # When this browser proved who it is (unix ms); 0 for cookies from before it was recorded.
     getter signed_in_at : Int64 = 0_i64
     property email : String = ""
+    # What the account may do (`viewer`, `operator` or `admin`), as of sign-in; a role change ends the session.
+    property role : String = "viewer"
 
     def user_id=(id : Int64?) : Int64?
       @signed_in_at = id ? Time.utc.to_unix_ms : 0_i64

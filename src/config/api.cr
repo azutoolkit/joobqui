@@ -4,15 +4,16 @@ require "../workflows/smoke_test"
 module JoobQUI
   # Signing in through the existing account system, so API sessions are ordinary app sessions.
   class AccountCredentials < Api::Credentials
-    def sign_in(user : String, password : String) : String?
+    def sign_in(user : String, password : String) : Api::SignedIn?
       return unless SessionsService.new.create(user, password)
 
       current = JoobQUI.session.current_session
-      current.email.presence || current.username.presence
+      name = current.email.presence || current.username.presence || return
+      Api::SignedIn.new(name, Api::Role.from_wire?(current.role) || Api::Role::Viewer)
     end
 
-    def sign_up(email : String, username : String, password : String) : Nil
-      AccountService.new.create(email, username, password)
+    def sign_up(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer) : Nil
+      AccountService.new.create(email, username, password, role)
     rescue ex : AccountService::Error
       raise Api::Invalid.new(ex.message.to_s)
     end
@@ -41,7 +42,7 @@ module JoobQUI
 
     name = current.email.presence || current.username.presence || return
     id, user, since, expires = current.session_id, current.user_id, current.signed_in_at, current.expires_at
-    Api::Principal.new(name, cookie: true, alive: -> { Time.local < expires && !signed_out?(id, user, since) })
+    Api::Principal.new(name, cookie: true, role: Api::Role.from_wire?(current.role) || Api::Role::Viewer, alive: -> { Time.local < expires && !signed_out?(id, user, since) })
   end
 
   # Whether the session was signed out. When Redis cannot say, assume not: a blip must not sign everyone out
