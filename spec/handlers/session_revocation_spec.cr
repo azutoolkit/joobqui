@@ -57,6 +57,35 @@ describe JoobQUI::SessionRevocations do
     signed_in?(copied).should be_false        # someone who kept the cookie
   end
 
+  it "ends every session of an account when its password changes, and only that account's" do
+    sign_in = ->(user : Int64) { jar(serve(jar(serve { })) { |_| JoobQUI.session.current_session.user_id = user }) }
+    phone, laptop, other = sign_in.call(7_i64), sign_in.call(7_i64), sign_in.call(8_i64)
+    [phone, laptop, other].each { |browser| signed_in?(browser).should be_true }
+
+    JoobQUI::SessionRevocations.revoke_all(7_i64)
+
+    signed_in?(phone).should be_false
+    signed_in?(laptop).should be_false
+    signed_in?(other).should be_true
+  end
+
+  it "lets the account sign in again afterwards, on a browser that had visited before" do
+    visited = jar(serve { }) # an anonymous session older than the password change
+    sleep 3.milliseconds
+    JoobQUI::SessionRevocations.revoke_all(7_i64)
+    sleep 3.milliseconds
+
+    again = jar(serve(visited) { |_| JoobQUI.session.current_session.user_id = 7_i64 })
+
+    signed_in?(again).should be_true
+  end
+
+  it "forgets the cut-off once no session could be older than it" do
+    JoobQUI::SessionRevocations.revoke_all(7_i64)
+
+    ApiSpec.store.redis.ttl("joobqui:sessions-ended:7").should be_close(3660, 5)
+  end
+
   it "gives the holder of a revoked cookie a fresh session instead of the old one" do
     browser = jar(serve { })
     browser = jar(serve(browser) { |_| JoobQUI.session.current_session.user_id = 7_i64 })

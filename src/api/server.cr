@@ -2,7 +2,7 @@ module JoobQUI::Api
   FEATURES = {
     "workflows" => true, "signals" => true, "queries" => true, "time_travel" => true, "queue_pause" => true,
     "queue_concurrency" => true, "dlq_bulk" => true, "worker_registry" => true,
-    "latency_percentiles" => false, "realtime_stream" => true,
+    "latency_percentiles" => true, "realtime_stream" => true,
   }
 
   # Wires the API together: resources on a router, the handler in front of them, the live stream and
@@ -13,6 +13,7 @@ module JoobQUI::Api
     getter handler : Handler
     getter hub : Stream::Hub
     getter sampler : Telemetry::Sampler
+    getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
@@ -28,9 +29,10 @@ module JoobQUI::Api
       workers = -> { JoobQ::WorkerRegistry.all(redis) }
       catalog = ObservedQueues.new(catalog, redis, workers)
       @sampler = Telemetry::Sampler.new(-> { Server.processed(redis) })
+      @latency = Telemetry::LatencySampler.new(-> { JoobQ::Latency.read(redis) })
       @client = JoobQPro::Workflows::Client.new(workflows)
       definitions = JoobQPro::Workflows::DefinitionCache.new(workflows)
-      @telemetry = Resources::Telemetry.new(@sampler, workflows, dead, workers)
+      @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
 
       router = Router.new
       Resources::Capabilities.new(FEATURES, versions).routes(router)
@@ -73,7 +75,8 @@ module JoobQUI::Api
 
     private def sample_forever : Nil
       loop do
-        @sampler.tick
+        sample("throughput") { @sampler.tick }
+        sample("latency") { @latency.tick }
         @hub.broadcast("metrics.tick", tick_payload)
         sleep SAMPLE_EVERY
       rescue ex
@@ -82,8 +85,15 @@ module JoobQUI::Api
       end
     end
 
+    # One failing source (a Redis error, an unreadable field) must not silence the others or the live stream.
+    private def sample(what : String, & : ->) : Nil
+      yield
+    rescue ex
+      Handler::Log.warn(exception: ex) { "Sampling #{what} failed" }
+    end
+
     private def tick_payload : String
-      {ts: Time.utc.to_unix_ms, kpis: @telemetry.kpis, latency: {p50: nil, p95: nil, p99: nil}}.to_json
+      {ts: Time.utc.to_unix_ms, kpis: @telemetry.kpis, latency: @telemetry.latest_latency}.to_json
     end
   end
 end

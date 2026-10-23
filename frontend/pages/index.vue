@@ -31,6 +31,7 @@ const latency = computed(() => [
   { label: 'p99', points: summary.value?.latency.p99 ?? [], color: '--danger' },
 ])
 const hasLatency = computed(() => (summary.value?.latency.p99.length ?? 0) > 0)
+const { supports } = useCapabilities()
 
 const busy = ref<string | null>(null)
 async function action(name: string, run: () => Promise<unknown>, message: string) {
@@ -80,6 +81,7 @@ const trigger = () => action('test', async () => router.push(`/workflows/${encod
       <CardContent>
         <Skeleton v-if="!telemetry.loaded" class="h-60" />
         <TimeSeriesChart v-else-if="hasLatency" :series="latency" unit="ms" />
+        <p v-else-if="supports('latency_percentiles')" class="py-16 text-center text-sm text-muted-foreground">No job has run in this window, so there are no latency percentiles yet.</p>
         <p v-else class="py-16 text-center text-sm text-muted-foreground">The server does not report latency percentiles.</p>
       </CardContent>
     </Card>

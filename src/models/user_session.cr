@@ -3,8 +3,15 @@ module JoobQUI
     DEFAULT_SIZE = 64
 
     property username : String? = ""
-    property user_id : Int64? = nil
+    getter user_id : Int64? = nil
+    # When this browser proved who it is (unix ms); 0 for cookies from before it was recorded.
+    getter signed_in_at : Int64 = 0_i64
     property email : String = ""
+
+    def user_id=(id : Int64?) : Int64?
+      @signed_in_at = id ? Time.utc.to_unix_ms : 0_i64
+      @user_id = id
+    end
 
     def authenticated? : Bool
       !user_id.nil?

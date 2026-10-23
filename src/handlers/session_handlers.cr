@@ -36,7 +36,7 @@ module JoobQUI
       # False when that could not be checked.
       private def sign_out_revoked : Bool
         current = @session.current_session
-        @session.create if current.authenticated? && SessionRevocations.revoked?(current.session_id)
+        @session.create if current.authenticated? && SessionRevocations.revoked?(current.session_id, current.user_id, current.signed_in_at)
         true
       rescue ex : Redis::Error
         Log.error(exception: ex) { "Could not check whether the session was signed out" }

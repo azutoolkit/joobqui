@@ -82,8 +82,14 @@ everything after it first. If the history needed was trimmed, the stream was del
 (every 5 s) carries KPIs and is not stored. The client may send `ping` (answered `pong`) to keep proxies from closing an idle socket.
 
 **Telemetry.** Throughput and queue depth come from counters sampled every 5 s in memory (so they restart with
-the process and a fresh server shows a short history). Latency percentiles are not measured yet:
-`features.latency_percentiles` is `false` and the console hides the chart instead of showing zeros.
+the process and a fresh server shows a short history). Latency percentiles are the run time of each job's
+`perform` (failures included; queue wait, throttling and retry bookkeeping are not), all queues together, in
+milliseconds. Workers add each run to a histogram in Redis (`joobq:stats:latency`, logarithmic buckets, 8 per decade,
+1 ms to about 12 min); every 5 s the server subtracts the previous reading, and long windows merge those
+histograms before taking percentiles. A percentile is the middle of its bucket, so between 1 ms and about 12 minutes
+it is within about 15 % of the true value (faster jobs report as 1 ms, slower ones as the last bound). An interval or window in which no job ran has no point (a gap, not a zero), and `kpis.p99_ms` is `null`
+when no job ran in the last minute. Workers that predate the histogram contribute nothing.
+`features.latency_percentiles` is `false` only on servers built without it; the console then hides the chart.
 
 **Capabilities** gate the UI: a missing feature shows an empty state naming what it needs, never a broken page.
 
