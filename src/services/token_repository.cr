@@ -37,7 +37,7 @@ module JoobQUI
       end
     end
 
-    def find_active(hash : String) : Api::ApiToken?
+    def find_active(hash : String) : Api::ActiveToken?
       JOOBQ_DB.exec_query do |db|
         token = one(db, "WHERE token_hash = $1", hash) || return
         return unless token.status == "active"
@@ -46,7 +46,7 @@ module JoobQUI
         stale = token.last_used_at.nil? || now.to_unix_ms - token.last_used_at.not_nil! >= TOUCH_EVERY.total_milliseconds
         # Conditional, so two instances seeing the same token at once write once.
         db.exec("UPDATE tokens SET last_used_at = $2 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <= $3)", token.id, now, now - TOUCH_EVERY) if stale
-        token
+        Api::ActiveToken.new(token, db.query_one("SELECT created_by_account_id FROM tokens WHERE id = $1", token.id) { |rs| rs.read(Int64?) })
       end
     end
 

@@ -72,7 +72,9 @@ module JoobQUI::Api::Resources
       after = req.query["after_seq"]?.try { |text| text.to_i64? || raise Invalid.new("after_seq must be a number") } || 0_i64
       raise Invalid.new("after_seq must be between 0 and #{MAX_SEQ}") unless (0_i64..MAX_SEQ).includes?(after)
       events = @client.history(id, after, req.int("limit", 200))
-      Response.ok(Views::Items(HistoryEvent).new(events))
+      # Inputs, outputs and errors travel in the events: they are masked like job payloads.
+      shown = events.map { |e| HistoryEvent.new(e.type, JobPayload.redact(e.data), e.step_id, e.attempt, e.ts, e.seq) }
+      Response.ok(Views::Items(HistoryEvent).new(shown))
     end
 
     private def signal(req : Request) : Response

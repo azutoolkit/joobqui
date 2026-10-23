@@ -18,6 +18,10 @@ module JoobQUI::Api
     end
   end
 
+  # A token that checks out, with the account at the root of the chain that made it (nil when an environment token
+  # started the chain). Tokens it creates carry the same owner, so revoking the owner's tokens revokes the chain.
+  record ActiveToken, token : ApiToken, owner : Int64?
+
   # What creating a token answers: the token's details and, this one time, the token itself.
   record CreatedToken, token : ApiToken, secret : String do
     include JSON::Serializable
@@ -32,8 +36,8 @@ module JoobQUI::Api
       end
     end
 
-    # `created_by` is the creator's name; `created_by_id` their account, when they are one (the tokens an account made
-    # are revoked when it is demoted or deactivated).
+    # `created_by` is the creator's name; `created_by_id` the account at the root of the chain that made it (a token's
+    # children inherit its owner), so a demoted or deactivated account's whole chain of tokens can be revoked.
     abstract def create(name : String, hash : String, role : Role, created_by : String, created_by_id : Int64?, expires_at : Time?) : ApiToken
     abstract def list(offset : Int32, limit : Int32) : Array(ApiToken)
     # One token by id, without noting a use; nil when there is none.
@@ -41,7 +45,7 @@ module JoobQUI::Api
     # Revokes the token (revoking twice keeps the first time); nil when there is no such token.
     abstract def revoke(id : Int64) : ApiToken?
     # The token with this hash if it is neither revoked nor expired. Using a token notes the time, at most once a minute.
-    abstract def find_active(hash : String) : ApiToken?
+    abstract def find_active(hash : String) : ActiveToken?
   end
 
   # Keeps tokens in memory; for specs.
@@ -82,7 +86,7 @@ module JoobQUI::Api
       with_status(@tokens[index])
     end
 
-    def find_active(hash : String) : ApiToken?
+    def find_active(hash : String) : ActiveToken?
       raise "token store down" if @fail
 
       @lookups += 1
@@ -96,7 +100,7 @@ module JoobQUI::Api
         @writes += 1
         @tokens[index] = ApiToken.new(token.id, token.name, token.role, token.created_by, token.created_at, token.expires_at, now, nil, "active")
       end
-      with_status(@tokens[index])
+      ActiveToken.new(with_status(@tokens[index]), @creators[id]?)
     end
 
     # Lets a spec say a token was last used a while ago, or expires at another time.
@@ -123,10 +127,12 @@ module JoobQUI::Api
     MISS_MAX  = 1_000
     LOG_EVERY = 30.seconds
 
-    def initialize(@store : TokenStore)
+    # `throttle` counts the well-formed guesses a client makes that match no token (distinct ones: a repeat is answered
+    # from the miss cache); past its limit that client's bearer tokens are not looked up at all until the window passes.
+    def initialize(@store : TokenStore, @throttle : LoginThrottle = LoginThrottle.new(limit: 30, window: 1.minute))
       @misses = {} of String => Time::Instant
       @logged_at = nil.as(Time::Instant?)
-      @mutex = Mutex.new
+      @mutex = Sync::Mutex.new
     end
 
     def authenticate(context : HTTP::Server::Context) : Principal?
@@ -139,14 +145,19 @@ module JoobQUI::Api
       hash = BearerTokens.hash(presented)
       return if missed?(hash)
 
-      token = @store.find_active(hash)
-      unless token
+      client = Api.client_network(Request.new(context, {} of String => String).client)
+      return if @throttle.retry_after(client)
+
+      found = @store.find_active(hash)
+      unless found
         miss(hash)
+        @throttle.failed(client)
         return
       end
 
+      token = found.token
       role = Role.from_wire?(token.role) || Role::Viewer
-      Principal.new("token:#{token.name}", cookie: false, role: role, alive: -> { still_valid?(token.id, role) })
+      Principal.new("token:#{token.name}", cookie: false, role: role, alive: -> { still_valid?(token.id, role) }, account_id: found.owner)
     rescue ex
       log_down(ex)
       nil
@@ -201,7 +212,8 @@ module JoobQUI::Api
 
   # What a change to an account did: the account now, how many tokens it had made that were revoked with it, and whether
   # its sessions could be ended (false: they may stay open until they expire).
-  record Changed, member : Member, revoked_tokens : Int32 = 0, sessions_ended : Bool = true
+  # `previous` is the role (or `active`/`inactive`) the account had under the lock, for the audit text.
+  record Changed, member : Member, revoked_tokens : Int32 = 0, sessions_ended : Bool = true, previous : String = ""
 
   # The accounts an admin manages.
   abstract class Directory
@@ -250,7 +262,7 @@ module JoobQUI::Api
       update(id) do |m|
         raise LastAdmin.new if m.role == "admin" && role != Role::Admin && m.active && last_admin?(m)
 
-        {m.copy_with(role: role.wire), (Role.from_wire?(m.role) || Role::Viewer).value > role.value}
+        {m.copy_with(role: role.wire), (Role.from_wire?(m.role) || Role::Viewer).value > role.value, m.role}
       end
     end
 
@@ -258,7 +270,7 @@ module JoobQUI::Api
       update(id) do |m|
         raise LastAdmin.new if !active && m.role == "admin" && m.active && last_admin?(m)
 
-        {m.copy_with(active: active), !active}
+        {m.copy_with(active: active), !active, m.active ? "active" : "inactive"}
       end
     end
 
@@ -266,12 +278,12 @@ module JoobQUI::Api
       @members.none? { |m| m.id != member.id && m.role == "admin" && m.active }
     end
 
-    private def update(id : Int64, & : Member -> {Member, Bool}) : Changed
+    private def update(id : Int64, & : Member -> {Member, Bool, String}) : Changed
       index = @members.index { |m| m.id == id } || raise NotFound.new("No such account")
-      changed, demoted = yield @members[index]
+      changed, demoted, previous = yield @members[index]
       @members[index] = changed
       @ended << id
-      Changed.new(changed, demoted ? (@tokens.delete(id) || 0) : 0)
+      Changed.new(changed, demoted ? (@tokens.delete(id) || 0) : 0, previous: previous)
     end
   end
 end

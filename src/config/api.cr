@@ -41,10 +41,13 @@ module JoobQUI
   def self.signed_in_principal : Api::Principal?
     current = session.current_session
     return unless current.valid? && current.authenticated?
+    # A cookie carries the role it was issued with. If ending an account's sessions failed (Redis down) when it was
+    # demoted or deactivated, the account's current state still wins, within `AccountStanding::TTL`.
+    return unless AccountStanding.current?(current.user_id, current.role)
 
     name = current.email.presence || current.username.presence || return
-    id, user, since, expires = current.session_id, current.user_id, current.signed_in_at, current.expires_at
-    Api::Principal.new(name, cookie: true, role: Api::Role.from_wire?(current.role) || Api::Role::Viewer, account_id: user, alive: -> { Time.local < expires && !signed_out?(id, user, since) })
+    id, user, since, expires, role_name = current.session_id, current.user_id, current.signed_in_at, current.expires_at, current.role
+    Api::Principal.new(name, cookie: true, role: Api::Role.from_wire?(current.role) || Api::Role::Viewer, account_id: user, alive: -> { Time.local < expires && !signed_out?(id, user, since) && AccountStanding.current?(user, role_name) })
   end
 
   # Whether the session was signed out. When Redis cannot say, assume not: a blip must not sign everyone out

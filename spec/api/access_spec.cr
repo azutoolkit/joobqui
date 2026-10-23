@@ -259,7 +259,7 @@ describe "the audit log, tokens and users on the API" do
       AccessSpec.send("PUT", "/api/v1/users/#{vera.id}", {active: false}, headers)["active"].as_bool.should be_false
       AccessSpec.send("PUT", "/api/v1/users/#{vera.id}", {active: true}, headers)["active"].as_bool.should be_true
 
-      AccessSpec.audit.events.map(&.action).should eq(%w[user.deactivate user.deactivate user.activate])
+      AccessSpec.audit.events.map(&.action).should eq(%w[user.deactivate user.deactivate user.activate user.activate])
     end
 
     it "refuses to demote or deactivate the last active admin, and allows it once there is another" do

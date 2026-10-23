@@ -3,10 +3,39 @@ require "json"
 require "log"
 
 module JoobQUI::Api
-  # Text for a log line or an audit row: control characters (a NUL, a newline that forges a second log line, a
-  # terminal escape) and bidirectional overrides are dropped, and it is cut to `max` characters.
+  # Text for a log line or an audit row. Invalid UTF-8 is replaced first (the pattern would raise on it), then control
+  # characters (a NUL, a newline that forges a second log line, a terminal escape), line and paragraph separators,
+  # bidirectional marks and overrides and zero-width characters are dropped, and it is cut to `max` characters.
+  INVISIBLE = /[\p{Cc}\x{061C}\x{200B}-\x{200F}\x{2028}-\x{202E}\x{2060}\x{2066}-\x{2069}\x{FEFF}]/
+
   def self.clean(text : String, max : Int32) : String
-    text.gsub(/[\p{Cc}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/, "").scrub[0, max]
+    text.scrub.gsub(INVISIBLE, "")[0, max]
+  end
+
+  # What identifies a client for counting: an IPv4 address as it is, an IPv6 address as its /64 (a customer is handed a
+  # whole /64, so counting single addresses would let one machine use as many as it likes).
+  def self.client_network(client : String) : String
+    return client unless client.includes?(':')
+
+    head, gap, tail = client.partition("::")
+    front = head.split(':', remove_empty: true)
+    back = gap.empty? ? [] of String : tail.split(':', remove_empty: true)
+    return client if front.size + back.size > 8 || !(front + back).all? { |group| group.size <= 4 && group.each_char.all?(&.hex?) }
+
+    groups = front + ["0"] * (gap.empty? ? 0 : 8 - front.size - back.size) + back
+    return client unless groups.size == 8
+
+    "#{groups.first(4).map { |g| g.to_i(16).to_s(16) }.join(':')}::/64"
+  end
+
+  # An environment token (`JOOBQUI_API_TOKENS`) belongs to no account, so what it creates could not be revoked with
+  # an account. It may therefore not create tokens or change users, unless it is an admin token and
+  # `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true` says that is wanted (the default is off).
+  def self.refuse_env_token_admin(principal : Principal) : Nil
+    return unless principal.env
+    return if principal.role.admin? && ENV["JOOBQUI_ALLOW_ENV_TOKEN_ADMIN"]?.try(&.strip.downcase) == "true"
+
+    raise Forbidden.new("Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token.", "env_token_admin")
   end
 
   # One thing somebody did, or tried to do. Never holds a request body, a password or a token: only who, what, where
@@ -153,8 +182,9 @@ module JoobQUI::Api
     end
   end
 
-  # One atomic counter per client and minute in Redis. If Redis cannot say, the event is let through: the log matters
-  # more than the cap, and the request already depends on Redis elsewhere.
+  # One atomic counter per client network (an IPv4 address, or an IPv6 /64) and minute in Redis. Fails open: if Redis
+  # cannot answer, the event is let through, because losing the record matters more than the cap and the requests that
+  # reach this point mostly depend on Redis anyway. During a Redis outage the cap is therefore off.
   class RedisAuditThrottle < AuditThrottle
     COUNT = <<-LUA
       local n = redis.call('INCR', KEYS[1])
@@ -166,7 +196,7 @@ module JoobQUI::Api
     end
 
     def admit(client : String) : Verdict
-      count = @redis.eval(COUNT, ["joobqui:audit-rate:#{client}"], [WINDOW.total_milliseconds.to_i.to_s]).as(Int64)
+      count = @redis.eval(COUNT, ["joobqui:audit-rate:#{Api.client_network(client)}"], [WINDOW.total_milliseconds.to_i.to_s]).as(Int64)
       count <= LIMIT ? Verdict::Allow : (count == LIMIT + 1 ? Verdict::Over : Verdict::Drop)
     rescue ex : Redis::Error
       Verdict::Allow

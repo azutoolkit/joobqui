@@ -72,8 +72,8 @@ describe "audit hardening" do
       AccessSpec.send("PUT", "/api/v1/users/#{second.id}", {active: false}, headers).status.should eq(503)
       AccessSpec.directory.find(second.id).not_nil!.role.should eq("admin")
 
-      # promoting and re-activating are not critical: they go ahead, and are logged loudly if unrecorded
-      AccessSpec.send("PUT", "/api/v1/users/#{second.id}", {active: true}, headers).status.should eq(200)
+      # promoting or reactivating an account needs its intent recorded too
+      AccessSpec.send("PUT", "/api/v1/users/#{second.id}", {active: true}, headers).status.should eq(503)
     end
   end
 

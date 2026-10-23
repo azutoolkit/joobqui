@@ -53,6 +53,7 @@ module JoobQUI
       end
 
       validate_and_save(account).tap do |saved|
+        AccountStanding.forget(id)
         # Whoever knew the old password, or held a session opened with it, is signed out everywhere.
         # The same when the account is switched off: its open sessions must not outlive it.
         SessionRevocations.revoke_all(id) if revoke_sessions && (params[:password]? || params[:role]? || params[:active]? == "false")

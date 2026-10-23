@@ -29,7 +29,7 @@ module JoobQUI::Api::Resources
       who = req.principal
       @log.record(who.name, who.role.wire, req.client, "audit.export", format, "#{events.size} events", "success", req.context.response.headers["X-Request-Id"]? || "")
       name = "audit-#{Time.utc.to_s("%Y%m%d-%H%M%S")}.#{format}"
-      format == "csv" ? Response.file(AuditCsv.render(events), "text/csv; charset=utf-8", name) : Response.file({items: events}.to_json, "application/json", name)
+      format == "csv" ? Response.download(AuditCsv.render(events), "text/csv; charset=utf-8", name) : Response.download({items: events}.to_json, "application/json", name)
     end
 
     private def filter(req : Request) : AuditFilter

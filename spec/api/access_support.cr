@@ -12,8 +12,9 @@ module AccessSpec
   def self.server : Server
     authenticator = Authenticators.new([
       BearerTokens.new([BearerTokens.hash(ApiSpec::TOKEN)]),
+      BearerTokens.parse("#{BearerTokens.hash(ENV_ADMIN)}:admin"),
       StoredTokens.new(tokens),
-      SessionCookie.new(-> { ApiSpec.browser.user.try { |name| Principal.new(name, cookie: true, role: ApiSpec.browser.role) } }),
+      SessionCookie.new(-> { ApiSpec.browser.user.try { |name| Principal.new(name, cookie: true, role: ApiSpec.browser.role, account_id: account_id) } }),
     ] of Authenticator)
     Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, StaticQueues.new({"default" => 4}), ApiSpec.store,
       sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory)
@@ -21,8 +22,15 @@ module AccessSpec
 
   class_getter api : Server { server }
 
+  # An environment token that is an admin (`JOOBQUI_API_TOKENS=<hash>:admin`).
+  ENV_ADMIN = "spec-env-admin-token"
+
+  # The account the signed-in browser belongs to (what a session's principal carries).
+  class_property account_id : Int64? = nil
+
   def self.reset : Nil
     ApiSpec.reset
+    @@account_id = nil
     @@audit = MemoryAuditLog.new
     @@tokens = MemoryTokenStore.new
     @@directory = MemoryDirectory.new

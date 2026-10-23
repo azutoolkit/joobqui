@@ -13,12 +13,13 @@ module JoobQUI::Api
     getter content_type : String
     getter headers : Hash(String, String)
 
-    def initialize(@status : Int32, @body : String? = nil, @content_type : String = "application/json", @headers : Hash(String, String) = {} of String => String)
+    def initialize(@status : Int32, @body : String? = nil, @content_type : String = "application/json",
+                   @headers : Hash(String, String) = {} of String => String)
     end
 
-    # A file the browser should save, e.g. an export.
-    def self.file(body : String, content_type : String, name : String) : Response
-      new(200, body, content_type, {"Content-Disposition" => %(attachment; filename="#{name}")})
+    # A body the browser saves as `filename` instead of showing.
+    def self.download(body : String, content_type : String, filename : String, headers : Hash(String, String) = {} of String => String) : Response
+      new(200, body, content_type, headers.merge({"Content-Disposition" => %(attachment; filename="#{filename}"), "X-Content-Type-Options" => "nosniff"}))
     end
 
     def self.ok(data) : Response

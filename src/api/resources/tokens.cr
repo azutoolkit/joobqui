@@ -25,6 +25,7 @@ module JoobQUI::Api::Resources
 
     # `{name, role, expires_in_days?}`.
     private def create(req : Request) : Response
+      Api.refuse_env_token_admin(req.principal)
       name = req.string("name").strip
       raise Invalid.new("name must be 1 to #{MAX_NAME} letters, digits, spaces, dots, @ or hyphens") unless NAME.matches?(name)
       raise Invalid.new("name must not look like an environment token's (8 hex digits)") if name.matches?(/\A[0-9a-fA-F]{8}\z/)

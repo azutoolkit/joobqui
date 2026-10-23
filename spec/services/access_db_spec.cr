@@ -81,7 +81,7 @@ describe "access, in the database" do
       JOOBQ_DB.exec_query { |db| db.scalar("SELECT COUNT(*) FROM tokens WHERE token_hash = $1", hash).as(Int64) }.should eq(1)
 
       repo.find_active("nope").should be_nil
-      first = repo.find_active(hash).not_nil!
+      first = repo.find_active(hash).not_nil!.token
       first.role.should eq("operator")
       used = repo.list(0, 10).first.last_used_at.not_nil!
       repo.find_active(hash)
@@ -195,6 +195,56 @@ describe "access, in the database" do
       ensure
         {boss, olga}.each(&.delete!)
         admins.each { |id| run_sql("UPDATE accounts SET role = 'admin' WHERE id = $1", id) }
+      end
+    end
+  end
+
+  describe "the tokens migration" do
+    it "renames later tokens whose names clash ignoring case, guesses the creating account, and can run twice" do
+      tag = Random.rand(1_000_000)
+      tokens, accounts = "tok_mig_#{tag}", "acc_mig_#{tag}"
+      run_sql("CREATE TABLE #{accounts} (id BIGSERIAL PRIMARY KEY, email TEXT, username TEXT)")
+      run_sql("CREATE TABLE #{tokens} (id BIGSERIAL PRIMARY KEY, name VARCHAR(100) NOT NULL, created_by VARCHAR(255) NOT NULL)")
+      begin
+        run_sql("INSERT INTO #{accounts} (email, username) VALUES ('ann@example.com', 'ann'), ('bob@example.com', 'bobby')")
+        run_sql("INSERT INTO #{tokens} (name, created_by) VALUES ('Deploy', 'ann@example.com'), ('deploy', 'bobby'), ('DEPLOY', 'token:abcd1234'), ('other', 'Ann@Example.com')")
+
+        2.times { JoobQUI::Migrations.tokens_creator_and_unique_names(tokens, accounts).each { |sql| run_sql(sql) } }
+
+        rows = JOOBQ_DB.exec_query do |db|
+          found = [] of {String, Int64?}
+          db.query_each("SELECT name, created_by_account_id FROM #{tokens} ORDER BY id") { |rs| found << {rs.read(String), rs.read(Int64?)} }
+          found
+        end
+        rows.map(&.[0]).should eq(["Deploy", "deploy #2", "DEPLOY #3", "other"])
+        rows.map { |_, owner| owner.nil? }.should eq([false, false, true, false])
+        rows[0][1].should eq(rows[3][1]) # ann, by email in either case
+        expect_raises(Exception) { run_sql("INSERT INTO #{tokens} (name, created_by) VALUES ('OTHER', 'x')") }
+      ensure
+        run_sql("DROP TABLE #{tokens}")
+        run_sql("DROP TABLE #{accounts}")
+      end
+    end
+  end
+
+  describe JoobQUI::AccountStanding do
+    it "turns a cookie down once the account is deactivated or has another role, and forgets at once what this process changes" do
+      service = JoobQUI::AccountService.new
+      tag = Random.rand(1_000_000)
+      account = service.create("stand-#{tag}@example.com", "stand#{tag}", "Passw0rd!sta1", JoobQUI::Api::Role::Operator)
+      id = account.id.not_nil!
+      begin
+        JoobQUI::AccountStanding.current?(id, "operator").should be_true
+        JoobQUI::AccountStanding.current?(id, "admin").should be_false
+
+        run_sql("UPDATE accounts SET role = 'viewer' WHERE id = $1", id) # changed behind this process's back: the cache still says operator
+        JoobQUI::AccountStanding.current?(id, "operator").should be_true
+
+        service.update(id, {:active => "false"}) # changed through the service: forgotten at once
+        JoobQUI::AccountStanding.current?(id, "viewer").should be_false
+        JoobQUI::AccountStanding.current?(nil, "viewer").should be_true
+      ensure
+        account.delete!
       end
     end
   end

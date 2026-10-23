@@ -109,6 +109,11 @@ module JoobQUI
       audit("account.role", email.to_s.strip.downcase, ex.message, outcome: "failure")
       stderr.puts "Not changed: #{ex.message}"
       1
+    rescue ex
+      # Anything else (the database, Redis): the intent row is already there, so say how it ended.
+      audit("account.role", email.to_s.strip.downcase, "error: #{ex.class}: #{ex.message}", outcome: "failure")
+      stderr.puts "Not changed, or not completely: #{ex.message}. Check the account's role before running it again."
+      1
     end
 
     private def self.create_invite(args : Array(String), role : Api::Role?, stdout : IO, stderr : IO) : Int32

@@ -36,11 +36,10 @@ module JoobQUI::Api
       started = Time.instant
       route = Matched.new
       serve(context, path[PREFIX.size..], request_id, route)
+      # The live stream is one long connection, not a request: it would only skew the durations. The duration is taken
+      # before the audit write, which is not part of what the caller waited for in the action.
+      @requests.observe(context.request.method, route.pattern, context.response.status_code, (Time.instant - started).total_seconds) unless route.stream?
       audit(context, path[PREFIX.size..], request_id, route)
-      # The live stream is one long connection, not a request: it would only skew the durations.
-      return if route.stream?
-
-      @requests.observe(context.request.method, route.pattern, context.response.status_code, (Time.instant - started).total_seconds)
     end
 
     # What `serve` learned about the route, for the metrics labels. A call refused before routing (no credentials)

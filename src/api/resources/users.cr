@@ -17,8 +17,9 @@ module JoobQUI::Api::Resources
     end
 
     # `{role}` or `{active}`: one change per call, so a refusal never leaves the other half done. Demoting and
-    # deactivating write an intent row first and are refused (503) if it cannot be written.
+    # deactivating, and changing a role either way, write an intent row first and are refused (503) if it cannot be written.
     private def update(req : Request) : Response
+      Api.refuse_env_token_admin(req.principal)
       id = req.params["id"].to_i64? || raise NotFound.new("No such account")
       member = @directory.find(id) || raise NotFound.new("No such account")
       body = req.object
@@ -28,14 +29,15 @@ module JoobQUI::Api::Resources
 
       if role
         wanted = Role.from_wire?(role.as_s?) || raise Invalid.new("role must be viewer, operator or admin")
-        demotion = (Role.from_wire?(member.role) || Role::Viewer).value > wanted.value
-        note = req.audit("user.role", member.email, "#{member.role} -> #{wanted.wire}", critical: demotion)
-        report(note, guarded { @directory.change_role(id, wanted) })
+        note = req.audit("user.role", member.email, "-> #{wanted.wire}", critical: true)
+        changed = guarded { @directory.change_role(id, wanted) }
+        note.detail = "#{changed.previous} -> #{wanted.wire}" # what it was under the lock, not when we looked
+        report(note, changed)
       else
         on = active.try(&.as_bool?)
         raise Invalid.new("active must be true or false") if on.nil?
 
-        note = req.audit(on ? "user.activate" : "user.deactivate", member.email, critical: !on)
+        note = req.audit(on ? "user.activate" : "user.deactivate", member.email, critical: true)
         report(note, guarded { @directory.set_active(id, on) })
       end
     end

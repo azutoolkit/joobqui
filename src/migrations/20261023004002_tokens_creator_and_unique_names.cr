@@ -1,9 +1,20 @@
 module JoobQUI::Migrations
-  # A token remembers the account that made it (so demoting or deactivating the account can revoke it), and a name
+  # A token remembers the account behind it (so demoting or deactivating the account can revoke what it made), and a name
   # belongs to one token, compared without regard to case. `config/database.cr` has the column for new installs; the
   # unique index lives only here, because the schema DSL has no expression indexes.
-  register(20261023004002_i64, "tokens_creator_and_unique_names", [
-    "ALTER TABLE tokens ADD COLUMN IF NOT EXISTS created_by_account_id BIGINT",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_tokens_name_lower ON tokens (lower(name))",
-  ])
+  #
+  # Tokens made before this may already share a name ignoring case, which would make the index fail and with it the
+  # start of the app: the later ones are renamed first (`name #id`). The account is guessed for existing tokens from the
+  # name stored in `created_by`: an email first, then a username.
+  def self.tokens_creator_and_unique_names(table : String, accounts : String) : Array(String)
+    [
+      "ALTER TABLE #{table} ADD COLUMN IF NOT EXISTS created_by_account_id BIGINT",
+      "UPDATE #{table} SET name = left(name, 90) || ' #' || id WHERE id NOT IN (SELECT MIN(id) FROM #{table} GROUP BY lower(name))",
+      "UPDATE #{table} t SET created_by_account_id = a.id FROM #{accounts} a WHERE t.created_by_account_id IS NULL AND lower(t.created_by) = lower(a.email)",
+      "UPDATE #{table} t SET created_by_account_id = a.id FROM #{accounts} a WHERE t.created_by_account_id IS NULL AND lower(t.created_by) = lower(a.username)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_#{table}_name_lower ON #{table} (lower(name))",
+    ]
+  end
+
+  register(20261023004002_i64, "tokens_creator_and_unique_names", tokens_creator_and_unique_names("tokens", "accounts"))
 end

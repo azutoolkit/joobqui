@@ -1,10 +1,12 @@
 import type { ApiToken, AuditEvent, AuditFilter, CreatedToken, ExportFormat, Member, NewToken } from '~/types/admin'
 import type { Capabilities, Page, Role, SessionInfo } from '~/types/api'
 import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
+import type { JobInfo, JobListQuery, JobOutcome, JobPage, JobTarget } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { HistoryEvent, StartWorkflowRequest, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
+import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 
 export interface WorkflowListQuery {
   status?: WorkflowStatus
@@ -73,6 +75,24 @@ export interface AdminApi {
   }
 }
 
+export interface JobsApi {
+  list(query: JobListQuery): Promise<JobPage>
+  /** Looks a job up by jid wherever it is; rejects with `not_found` (details say whether the whole search finished). */
+  get(jid: string): Promise<JobInfo>
+  /** Delayed and retrying jobs run now; dead ones are re-driven; waiting and processing ones come back as `unsupported`. */
+  retry(target: JobTarget, jids: string[]): Promise<JobOutcome>
+  delete(target: JobTarget, jids: string[]): Promise<JobOutcome>
+}
+
+export interface SchedulesApi {
+  list(): Promise<Schedule[]>
+  /** A paused schedule skips its runs (they are not made up on resume). */
+  pause(id: string): Promise<Schedule>
+  resume(id: string): Promise<Schedule>
+  /** Enqueues one job of the schedule now (rate limited: a refused call is `429 rate_limited`). */
+  run(id: string): Promise<ScheduleRunResult>
+}
+
 /** A live feed of events. Drivers own reconnecting; callers only subscribe. */
 export interface RealtimeTransport {
   readonly status: ConnectionStatus
@@ -98,8 +118,10 @@ export interface JoobqApi {
   workflows: WorkflowsApi
   queues: QueuesApi
   dlq: DlqApi
+  jobs: JobsApi
   workers: { list(): Promise<WorkerNode[]> }
   admin: AdminApi
+  schedules: SchedulesApi
   telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport
   /** Enqueues a small test job so an operator can see the system react (live: POST /api/v1/test-job). */
