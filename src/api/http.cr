@@ -152,6 +152,14 @@ module JoobQUI::Api
       raise NotFound.new("No such endpoint: #{method} #{raw_path}")
     end
 
+    # The pattern of the route a call would take (`/queues/:name/pause`), for labels that must not grow with the
+    # ids in the path; "unmatched" when there is none.
+    def pattern(method : String, raw_path : String) : String
+      parts = raw_path.split('/', remove_empty: true)
+      found = @routes.find { |route| route.method == method && extract(route.segments, parts) }
+      found ? "/#{found.segments.join('/')}" : "unmatched"
+    end
+
     def match(method : String, raw_path : String) : {Action, Hash(String, String)}
       action, params, _ = route(method, raw_path)
       {action, params}

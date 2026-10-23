@@ -16,7 +16,8 @@ module JoobQUI::Api
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 
-    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil)
+    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil,
+                   @requests : Metrics::Requests = Metrics::Requests.new)
     end
 
     def call(context : HTTP::Server::Context) : Nil
@@ -26,7 +27,17 @@ module JoobQUI::Api
       request_id = context.request.headers["X-Request-Id"]?.presence || UUID.random.to_s
       context.response.headers["X-Request-Id"] = request_id
       context.response.headers["Cache-Control"] = "no-store"
+      started = Time.instant
       serve(context, path[PREFIX.size..], request_id)
+      count(context, path[PREFIX.size..], started)
+    end
+
+    # The live stream is one long connection, not a request: it would only skew the durations.
+    private def count(context : HTTP::Server::Context, path : String, started : Time::Instant) : Nil
+      method = context.request.method
+      return if path == "/stream" && method == "GET"
+
+      @requests.observe(method, @router.pattern(method, path), context.response.status_code, (Time.instant - started).total_seconds)
     end
 
     private def serve(context : HTTP::Server::Context, path : String, request_id : String) : Nil

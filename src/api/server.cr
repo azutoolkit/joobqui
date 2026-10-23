@@ -15,6 +15,7 @@ module JoobQUI::Api
     getter sampler : Telemetry::Sampler
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
+    getter metrics : Metrics::Handler
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
@@ -39,14 +40,20 @@ module JoobQUI::Api
       Resources::Capabilities.new(FEATURES, versions, sign_up).routes(router)
       Resources::Session.new(credentials).routes(router)
       Resources::Accounts.new(credentials, sign_up, Invites.new(redis)).routes(router)
-      Resources::Queues.new(@store, catalog, dead, workers, @sampler).routes(router)
+      queues = Resources::Queues.new(@store, catalog, dead, workers, @sampler)
+      queues.routes(router)
       Resources::DeadLetters.new(dead, catalog).routes(router)
       Resources::Workers.new(workers).routes(router)
       @telemetry.routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
-      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams))
+      requests = Metrics::Requests.new
+      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams), requests)
+      @metrics = Metrics::Handler.new(authenticator, Metrics::Collector.new(-> { queues.list }, -> { Server.processed(redis) },
+        -> { JoobQ::Latency.read(redis) }, -> { workers.call.size },
+        -> { JoobQPro::Workflows::WorkflowStatus.values.to_h { |status| {status.to_s.underscore, workflows.count(status)} } },
+        requests, versions))
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).
