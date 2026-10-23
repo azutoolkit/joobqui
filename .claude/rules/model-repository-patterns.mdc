@@ -49,7 +49,7 @@ end
 
 ## Database Schema Definition
 
-The schema is in `src/config/database.cr` (`JOOBQ_DB`). `src/app.cr` calls `JOOBQ_DB.build` at start, which runs `CREATE TABLE IF NOT EXISTS` for each table: it creates what is missing and never alters a table that exists.
+The `accounts` table is in `src/config/database.cr` (`JOOBQ_DB`); Only `accounts` is defined there (the model needs it before the first migration); `notification_channels`, `audit_events`, `tokens` and `mfa_recovery_codes` are created by migrations in `src/migrations`, so a new install and an upgraded database get identical definitions (the schema DSL has no `TIMESTAMPTZ DEFAULT now()`, no foreign keys and no index names). `src/app.cr` calls `JoobQUI.migrate!` at start, which, under the migrations' advisory lock, runs `JOOBQ_DB.build`, which runs `CREATE TABLE IF NOT EXISTS` for each table: it creates what is missing and never alters a table that exists.
 
 ```crystal
 JOOBQ_DB = CQL::Schema.define(
@@ -87,7 +87,7 @@ bigint :ref_id, index: true
 
 ## Changing an Existing Table
 
-`JOOBQ_DB.build` does not alter a table that exists. A change to one is a migration in `src/migrations/<YYYYMMDDNNNNNN>_<what>.cr`, registered with `JoobQUI::Migrations.register(version_i64, "what", [sql, ...])`: it runs once, in version order, in one transaction under an advisory lock, at the start of the web process and of every command-line task, and is recorded in `joobqui_migrations`. Use idempotent SQL, a version later than every existing one, add the same column to `src/config/database.cr` for new installs, never edit a shipped migration, and test it like `spec/services/migrations_spec.cr`. There are no down migrations.
+`JOOBQ_DB.build` does not alter a table that exists. A change to one is a migration in `src/migrations/<YYYYMMDDNNNNNN>_<what>.cr`, registered with `JoobQUI::Migrations.register(version_i64, "what", [sql, ...])`: it runs once, in version order, in one transaction under an advisory lock, at the start of the web process and of every command-line task, and is recorded in `joobqui_migrations`. Use idempotent SQL, a version later than every existing one, for `accounts` add the same column to `src/config/database.cr` (the model reads it; any other table is migrations only), never edit a shipped migration, and test it like `spec/services/migrations_spec.cr`. There are no down migrations.
 
 ## Specs
 

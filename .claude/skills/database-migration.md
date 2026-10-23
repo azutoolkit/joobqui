@@ -10,13 +10,15 @@ Change the PostgreSQL schema of JoobQUI. PostgreSQL holds `accounts` (the one CQ
 
 ## Schema Location
 
-The schema is defined in `src/config/database.cr` (`JOOBQ_DB`). The `subscriptions` and `feedback` tables of the old app are no longer in it; databases that already have them keep them, and nothing reads them.
+The `accounts` table is defined in `src/config/database.cr` (`JOOBQ_DB`). Only `accounts` is defined there (the model needs it before the first migration); `notification_channels`, `audit_events`, `tokens` and `mfa_recovery_codes` are created by migrations in `src/migrations`, so a new install and an upgraded database get identical definitions (the schema DSL has no `TIMESTAMPTZ DEFAULT now()`, no foreign keys and no index names). The `subscriptions` and `feedback` tables of the old app are no longer in it; databases that already have them keep them, and nothing reads them.
 
 ## How Tables Get Created
 
-`src/app.cr` calls `JoobQUI.migrate!` at start (before the server or a command-line task): `JOOBQ_DB.build` runs `CREATE TABLE IF NOT EXISTS` for each table in the schema (it creates what is missing and never alters an existing table), and then the pending migrations are applied. The database itself must already exist (`createdb joobqui_db`). Queue workers (`--worker`) do neither.
+`src/app.cr` calls `JoobQUI.migrate!` at start (before the server or a command-line task): under the migrations' advisory lock, `JOOBQ_DB.build` runs `CREATE TABLE IF NOT EXISTS` for each table in the schema (it creates what is missing and never alters an existing table), and then the pending migrations are applied; while PostgreSQL does not answer, the start retries for `JOOBQUI_BOOT_WAIT_SECONDS` (60) and then exits 1. The database itself must already exist (`createdb joobqui_db`). Queue workers (`--worker`) do neither.
 
 ## Add New Table
+
+A new table other than `accounts` is a migration (`CREATE TABLE IF NOT EXISTS ...` in `src/migrations`, like `create_tokens`), not an entry in the schema below; the schema block only illustrates the DSL for a table the model must have before the first migration runs.
 
 ### 1. Update Schema
 
@@ -94,7 +96,7 @@ bigint :ref_id, index: true               # index
 
 ```crystal
 module JoobQUI::Migrations
-  # Why this change, in a sentence. `config/database.cr` has the column for new installs.
+  # Why this change, in a sentence. For a column of `accounts`, `config/database.cr` has it for the model.
   register(20261101001001_i64, "add_phone_to_accounts", [
     "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS phone VARCHAR(20)",
   ])
@@ -105,7 +107,7 @@ end
 
 Rules:
 - Idempotent SQL (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`): a database restored from an older dump, or one built by `JOOBQ_DB.build` from the new schema, must pass through it unharmed
-- Put the same change in the table definition in `src/config/database.cr` and the model, so fresh databases get the same shape
+- For `accounts`, put the same column in the table definition in `src/config/database.cr` and the model; any other table is changed by migrations alone
 - Never edit a migration that has shipped; add another
 - No down migrations: rolling back means restoring a dump (`OPERATIONS.md`)
 - Data fixes belong in the migration too (see `20261023000001_add_role_to_accounts.cr` and `..004002_tokens_creator_and_unique_names.cr`); write the SQL so a row that already satisfies it is left alone

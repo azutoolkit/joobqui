@@ -49,7 +49,7 @@ DATABASE_URL=postgres://localhost:5432/joobqui_dev SESSION_SECRET=$(openssl rand
 ./bin/joobqui accounts:create EMAIL USERNAME [--role ROLE]  # password from JOOBQUI_ACCOUNT_PASSWORD, or asked for twice; first account is admin, later ones operator
 ./bin/joobqui accounts:role EMAIL ROLE                      # change a role; ends the account's sessions
 ./bin/joobqui accounts:erase EMAIL --yes                    # erase an account for good (--yes required)
-./bin/joobqui accounts:mfa:reset EMAIL                      # remove an account's two-factor authentication
+./bin/joobqui accounts:mfa:reset EMAIL                      # remove an account's two-factor authentication; ends its sessions and revokes its tokens
 ./bin/joobqui invites:create [DAYS] [--role ROLE]           # a one-use sign-up invite code, 1 to 365 days (default 7), role default viewer
 # Any first argument shaped like task:name that is not one of these is refused (usage, exit 1) instead of starting the server
 
@@ -102,14 +102,15 @@ src/
 │   ├── api.cr          # AccountCredentials, API authenticators, security warnings, Api::Server construction
 │   ├── boot_checks.cr  # Production start-up refusals and warnings
 │   ├── secret_check.cr # SESSION_SECRET rules (production)
-│   ├── database.cr     # CQL schema definition (JOOBQ_DB): accounts, notification_channels, audit_events, tokens, mfa_recovery_codes
+│   ├── boot.cr         # Boot.retry: waits (JOOBQUI_BOOT_WAIT_SECONDS) for PostgreSQL and Redis at start, then exits 1 with one line
+│   ├── database.cr     # CQL schema definition (JOOBQ_DB): the accounts table only, and the DATABASE_URL pool limits
 │   ├── sessions.cr     # Session configuration (JOOBQUI_SESSION_TTL_MINUTES)
 │   └── joobq.cr        # JoobQ integration (loads config/joobq.production.yml, registers job types, --worker mode)
 ├── crypto/fields.cr    # Field-level encryption for job arguments (JOOBQUI_PAYLOAD_KEY)
 ├── redis/              # RedisConfig (REDIS_URL, user, TLS) and the JoobQ store that uses it
 ├── endpoints/          # Azu endpoints: only the redirects GET / -> /ui/ and GET /accounts/new -> /ui/signup
 ├── handlers/           # stack.cr (the pipeline), session_handlers.cr, security_headers_handler.cr, joobq_guard.cr
-├── services/           # AccountService, AccountDirectory, AccountGovernance, AccountRecovery, SessionsService, AccountStanding, MfaGate, AuditStore, ChannelStore, TokenRepository, EmailService, SmtpClient, SsoAccounts, BaseService
+├── services/           # AccountService, AccountDirectory, AccountGovernance, AccountRecovery, SessionsService, AccountStanding, MfaGate, SecurityReset, AuditStore, ChannelStore, TokenRepository, EmailService, SmtpClient, SsoAccounts, BaseService
 ├── models/             # CQL model (struct): AccountRecord; UserSession
 ├── utils/              # SessionRevocations, AccountTokens
 ├── workflows/          # smoke_test.cr: the workflow the API can start
@@ -163,12 +164,18 @@ A new or changed call must also be added to `frontend/docs/api-contract.md` and 
 
 Who may call `POST /api/v1/accounts` is the `Api::SignUp` policy (`src/api/signup.cr`), read from `JOOBQUI_SIGNUP` when `Api::Server` is built: `closed` (the default; an unknown value also means closed) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code in the body (`403 invite_required`; `Api::Invites` keeps a SHA-256 hash of each code in Redis under `joobqui:invites:` with an expiry and the role the account gets, claims it atomically, and, if the sign-up is then refused, gives the code back with the lifetime it had left); `open` lets anyone in (as a viewer). Under `open` and `invite` each client is limited to 10 attempts per 10 minutes, checked and recorded in one step (`LoginThrottle#attempt`); behind a reverse proxy set `JOOBQUI_CLIENT_IP_HEADER` or every visitor counts as one client (`Api::Request#client`). `bin/joobqui accounts:create` goes straight to `AccountService` and ignores the policy.
 
+**Credential resets.** `SecurityReset.run(account_id)` (`src/services/security_reset.cr`) is the one path for "this account's credentials can no longer be trusted": it revokes the API tokens the account made, ends its sessions (retried once) and drops the `AccountStanding` and `MfaGate` caches, and returns an `Outcome` whose `complete` is false when the tokens or the sessions could not be dealt with. A password reset (`AccountRecovery`), an admin's or the command line's removal of a second factor, and the linking of an existing account to a single sign-on identity (`SsoAccounts#link_existing`, which also replaces the password and drops the factor and recovery codes) all go through it. The command line is another process, so its cache resets reach a running server only when that server's 30 s cache entries expire.
+
+**Account management is session-only.** Creating or revoking tokens, changing, erasing or MFA-resetting users, and changing notification channels call `Api.require_admin_session(principal)`: a stored API token, even an admin's, gets `403 session_required`; only a console session (or an admin environment token with `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN`) passes. A token made by nobody (an environment token) may not be given a role in `JOOBQUI_MFA_REQUIRED_ROLES` (`403 mfa_owner_required`). A role set by an admin through `PUT /users/:id` sets `accounts.role_locked`, and single sign-on no longer changes it from the provider's groups; a token with no groups claim never changes a role.
+
+**Job data is redacted by name.** `JobPayload::SECRET_KEYS` is the one list of secret-looking argument names (job payloads, schedule arguments, stream events, workflow query results). Matching is a case-insensitive substring after turning `-` and spaces into `_`, so an argument named `author` is masked because it contains `auth`.
+
 ### 3. Service Layer Pattern
 
 Services contain business logic and are called from `src/config/api.cr`, the API resources and the command-line tasks:
 - `AccountService` raises `AccountService::Error` with the reasons joined by `", "`. A change of role or activity never goes through `AccountService#update` directly: it goes through `AccountDirectory` (the last-admin guard under a PostgreSQL advisory lock, revoking the tokens the account made, ending its sessions)
 - The API depends on abstract classes (`Api::AuditLog`, `Api::TokenStore`, `Api::Directory`, `Api::Governance`, `Api::Mfa::Store`, `Api::Sso::Accounts`, `Notifications::ChannelStore`) with a memory implementation for specs and the database one in `src/services/`
-- `BaseService` (`success_response`, `failure_response`, `handle_service_error`, `execute_operation`) is extended by `EmailService`, which `jobs/email_job.cr` needs
+- `BaseService` (`success_response`, `failure_response`, `handle_service_error`, `execute_operation`) is extended by `EmailService`, which `jobs/email_job.cr` needs (`EmailService.ready?(host, username)` is the single predicate for "mail can be sent")
 - Work that must not fail the request or make the caller wait (a mail) goes through `Api::Background.run`
 
 ```crystal
@@ -218,11 +225,11 @@ Passwords need 8+ characters (at most 72 bytes, bcrypt's limit) with upper and l
 
 ### 6. Migrations
 
-`JOOBQ_DB.build` (called by `JoobQUI.migrate!` at start, before a task or the server) creates missing tables and never alters one that exists. A change to an existing table is a migration: a file `src/migrations/<YYYYMMDDNNNNNN>_<what>.cr` that calls `JoobQUI::Migrations.register(<version>_i64, "<what>", [sql, ...])`; `src/joobqui.cr` requires `./migrations/*`. Pending migrations run in version order in one transaction under an advisory lock (`joobqui_migrations` records them), so two instances starting together are safe. Use idempotent SQL (`IF NOT EXISTS`), a version later than every existing one, put the same change in `src/config/database.cr` for new installs, never edit a migration that has shipped, and add a spec like `spec/services/migrations_spec.cr`. No down migrations.
+`JoobQUI.migrate!` (at start, before a task or the server; retried by `Boot.retry` while PostgreSQL does not answer) takes the advisory lock first and then runs `JOOBQ_DB.build` and the migrations under it. `build` creates only the `accounts` table (`src/config/database.cr`) and never alters a table that exists; `notification_channels`, `audit_events`, `tokens` and `mfa_recovery_codes` are created by migrations only, so a new install and an upgraded one get the same definitions (the schema DSL has no `TIMESTAMPTZ DEFAULT now()`, no foreign keys and no index names). A change to an existing table is a migration: a file `src/migrations/<YYYYMMDDNNNNNN>_<what>.cr` that calls `JoobQUI::Migrations.register(<version>_i64, "<what>", [sql, ...])`; `src/joobqui.cr` requires `./migrations/*`. Pending migrations run in version order in one transaction under an advisory lock (`joobqui_migrations` records them), so two instances starting together are safe. Use idempotent SQL (`IF NOT EXISTS`), a version later than every existing one, for a column of `accounts` put the same change in `src/config/database.cr` (the model needs it; a column of any other table is the migration alone), never edit a migration that has shipped (`add_role_to_accounts` now makes the oldest *active* account the admin, or the oldest of all when none is active; that only affects databases that have not run it yet), and add a spec like `spec/services/migrations_spec.cr`. No down migrations.
 
 ### 7. Leader leases and several instances
 
-Code that must run on one instance of the web process asks `Leaders.start(role, redis)` (`src/lease.cr`) and checks `Leaders.leader?(role)` / `leader.leader?` before acting; `alerts` (sending notifications) and `retention` (audit purge) use it, and `Api::Retention` (dead letters) takes its own short lease per pass. A `Lease` is `SET NX PX` with a random owner token, extended and released only by the owner; a `Leader` stops claiming leadership once its lease can have passed to someone else. State that must be shared goes in Redis with the `joobqui:` prefix (throttles, revocations, schedule state) or PostgreSQL, not in a process variable; what is deliberately per instance is listed in `OPERATIONS.md`. Shared mutable state in a process (caches, counters, memo tables) is guarded by `Sync::Mutex`.
+Code that must run on one instance of the web process asks `Leaders.start(role, redis)` (`src/lease.cr`) and checks `Leaders.leader?(role)` / `leader.leader?` before acting; `alerts` (sending notifications) and `retention` (audit purge) use it, and `Api::Retention` (dead letters) runs in every instance and takes its own short lease (`joobqui:retention:lease`, 5 minutes) for each pass and gives it back when the pass ends, so passes never overlap and the later one finds nothing left. On SIGINT or SIGTERM `src/app.cr` calls `api.stop` and `Leaders.stop_all`, which releases the leases so another instance takes over at once (a crash or kill leaves them to expire, up to 30 s). A `Lease` is `SET NX PX` with a random owner token, extended and released only by the owner; a `Leader` stops claiming leadership once its lease can have passed to someone else. State that must be shared goes in Redis with the `joobqui:` prefix (throttles, revocations, schedule state) or PostgreSQL, not in a process variable; what is deliberately per instance is listed in `OPERATIONS.md`. Shared mutable state in a process (caches, counters, memo tables) is guarded by `Sync::Mutex`.
 
 ## Coding Conventions
 
@@ -290,13 +297,15 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `HOST`, `PORT` | 0.0.0.0, 4000 | Address and port Azu binds to (`fly.toml` sets 8080) |
 | `CRYSTAL_ENV` | development | `production` loads `config/joobq.production.yml` (any other value starts JoobQ with its defaults), adds HSTS, turns on the production start-up checks and requires `JOOBQUI_SECRETS_KEY` before a second factor can be enrolled |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASS` | localhost, 6379, none | JoobQ's Redis (override `config/joobq.production.yml`) |
-| `REDIS_URL`, `REDIS_USER`, `REDIS_TLS`, `REDIS_TLS_VERIFY`, `REDIS_CA_FILE` | none, none, false, true, none | Redis URL, ACL user, TLS, chain check (not the server name), CA file. When any of user, database, TLS or a unix socket is asked for, `ConfiguredRedisStore` replaces JoobQ's store. No Sentinel or Cluster |
-| `REDIS_POOL_SIZE`, `REDIS_POOL_TIMEOUT` | 200 / 2.0 (YAML, production, no extended Redis option), else 500 / 2.0 | Connection pool |
+| `REDIS_URL`, `REDIS_USER`, `REDIS_TLS`, `REDIS_TLS_VERIFY`, `REDIS_CA_FILE` | none, none, false, true, none | Redis URL, ACL user, TLS, chain check (not the server name), CA file. When a URL, a user, a database, TLS or a unix socket is given, `ConfiguredRedisStore` replaces JoobQ's store (and JoobQ's delayed-job scheduler is rebuilt on it). No Sentinel or Cluster |
+| `REDIS_POOL_SIZE`, `REDIS_POOL_TIMEOUT` | the YAML file's values (200 / 2.0 in `config/joobq.production.yml`, production), else 500 / 2.0 | Connection pool; also for `ConfiguredRedisStore`, which takes the YAML values rather than a default of its own |
+| `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE`, `JOOBQUI_DB_CHECKOUT_TIMEOUT` | 20 (min 2, max 500), `min(pool size, 10)`, 5.0 seconds | PostgreSQL pool. Added to `DATABASE_URL` as `max_pool_size`, `max_idle_pool_size`, `checkout_timeout` (and `initial_pool_size=1`) unless its query string already sets them: a value in the URL wins. crystal-db's own default is an unbounded pool |
+| `JOOBQUI_BOOT_WAIT_SECONDS` | 60 (0 to 3600) | How long start-up retries the migrations and the event stream while PostgreSQL or Redis does not answer (pauses grow from 1 to 8 s); after that it prints one line naming what failed and exits 1 |
 | `JOOBQUI_SIGNUP` | closed | `open`, `invite` or `closed` (anything else is `closed`) |
 | `JOOBQUI_ACCOUNT_PASSWORD` | none | Password for `accounts:create` |
 | `JOOBQUI_CLIENT_IP_HEADER` | none | Header a trusted proxy sets to the caller's address (`Fly-Client-IP`); used by every rate limit. Production warns when unset |
 | `JOOBQUI_PUBLIC_URL` | none | Base of mailed links and the single sign-on redirect URI |
-| `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | false | Open sign-ups stay inactive until the mailed link is followed; production refuses to start with it on and `SMTP_HOST` or `JOOBQUI_PUBLIC_URL` unset |
+| `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | false | Open sign-ups stay inactive until the mailed link is followed; production refuses to start with it on unless mail is ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL` is set |
 | `JOOBQUI_SESSION_TTL_MINUTES` | 60 | Session lifetime, 5 to 1440 (`JOOBQUI_SESSION_IDLE` is not supported and only warns) |
 | `JOOBQUI_UI_DIR` | public/ui | Where the built console is served from |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes, each optionally `:viewer`, `:operator` (default) or `:admin` |
@@ -312,7 +321,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_AUDIT_RETENTION_DAYS` | 365 | Audit events kept |
 | `JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | kept for ever, 500, 60 | Dead-letter expiry and its pacing |
 | `LOG_LEVEL` | INFO | Logging level, via `Log.setup_from_env` in JoobQ |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | smtp.example.com, 587, "", "", noreply@joobq.dev, JoobQ | Mail (`EmailService`); "configured" needs a real host and a user name; STARTTLS only |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | smtp.example.com, 587, "", "", noreply@joobq.dev, JoobQ | Mail (`EmailService`); `EmailService.ready?(host, username)` is the one test for "can mail be sent" (a real host and a user name), used by the sender and the start-up checks; STARTTLS only |
 | `JOOBQ_ENV` | | `test` lets the specs run (they flush Redis) |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: another YAML file |
 | `CRYSTAL_WORKERS` | | Crystal runtime worker threads; CI runs the specs with 1 and 4 |
@@ -333,10 +342,10 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 9. **Do not name an exception property `status`**: Azu's error logger treats it as an HTTP error (`Api::Error` uses `http_status`)
 10. **`crystal spec` flushes Redis**: run it only with `JOOBQ_ENV=test` against a throwaway Redis and database
 11. **Sign-up is closed by default**: a new deployment has no way in until an account is made with `bin/joobqui accounts:create` or `JOOBQUI_SIGNUP` is opened
-12. **Public paths** are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`): `/`, `/accounts/new`, `/joobq/health/check*`, `/metrics`, `/api/v1/*`, `/ui/*`. Anything else sends a signed-out visitor to `/ui/login`. `/metrics` and `/api/v1` check credentials themselves
+12. **Public paths** are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`): `/`, `/accounts/new`, `/joobq/health/check*` (the only `/joobq` path served; `JoobQGuard` answers 404 to the rest), `/metrics`, `/api/v1/*`, `/ui/*`. Anything else sends a signed-out visitor to `/ui/login`. `/metrics` and `/api/v1` check credentials themselves
 13. **A new route's role is operator unless it is a `get`**: say `role:` when that is not what you mean, and give it a `summary:`, or the OpenAPI spec fails
 14. **A state change that is not audited is a bug**: use `req.audit`, and `critical: true` for access-changing actions; never log a secret
-15. **A change to an existing table needs a migration**, not just an edit of `src/config/database.cr`
+15. **A change to an existing table needs a migration**, not just an edit of `src/config/database.cr`; a table other than `accounts` is defined in a migration only
 16. **`JOOBQUI_SECRETS_KEY` changes break stored secrets**: the bindings `"mfa:<account id>"` and `"<channel id>:<column>"` passed to `SecretBox#seal` are part of the stored value, so do not change them
 17. **Redis keys written by this app start with `joobqui:`**: a key without the prefix may collide with JoobQ's
 
@@ -352,8 +361,8 @@ The application uses this middleware order (defined in `src/handlers/stack.cr`, 
 6. `Handlers::Authentication` - Sends signed-out visitors of non-whitelisted paths to `/ui/login`
 7. `Api::Metrics::Handler` (`api.metrics`) - `GET /metrics`, Prometheus text, viewer or above
 8. `Api::Handler` (`api.handler`) - The `/api/v1` API (JSON, WebSocket stream): authentication, roles, CSRF, audit
-9. `Handlers::JoobQGuard` - For `/joobq/*`: refuses a session that still has to enrol a second factor, and any change by a non-operator or without the CSRF header
-10. `JoobQ::APIHandler` - JoobQ's own REST endpoints under `/joobq/` (including the public `/joobq/health/check` that Fly checks)
+9. `Handlers::JoobQGuard` - Answers `404` (`not_found`) to everything under `/joobq` except `GET` and `HEAD /joobq/health/check`: JoobQ's own REST endpoints bypassed the audit, the account-standing check and the redaction of `/api/v1`, and the console does not use them
+10. `JoobQ::APIHandler` - Only reached by that health check, which is public (Fly checks it); every other `/joobq/*` request stopped at 9
 
 Requests that none of these answer reach the Azu router, which has only the two redirects; an error there is rendered from `public/templates/error.html` for callers that accept HTML.
 

@@ -60,7 +60,7 @@ The Alerts page shows firing alerts, rules and their history. Operators create, 
 
 - **Accounts**: Sign in with your email and password (accounts live in PostgreSQL, passwords are bcrypt hashed). New accounts come from the command line, from the console's sign-up page where `JOOBQUI_SIGNUP` allows it, or through single sign-on
 - **Roles**: `viewer` reads, `operator` also changes queues, jobs, dead letters, workflows, schedules and alert rules, `admin` also manages accounts, API tokens and notification channels and reads the audit log (table below)
-- **Sessions**: Encrypted, signed cookies valid for `JOOBQUI_SESSION_TTL_MINUTES` after sign-in (one hour by default, 5 minutes to 24 hours; no idle timeout); signing out, a password change or reset, a role change, a deactivation or an erasure revokes the sessions on the server (the revocation is kept in Redis)
+- **Sessions**: Encrypted, signed cookies valid for `JOOBQUI_SESSION_TTL_MINUTES` after sign-in (one hour by default, 5 minutes to 24 hours; no idle timeout); signing out, a password change or reset, a role change, a deactivation or an erasure revokes the sessions on the server (the revocation is kept in Redis); a password reset, a second-factor reset and the linking of an account to single sign-on also revoke the API tokens the account made
 - **Throttling**: Failed sign-ins (per user and client), sign-up, password-reset and confirmation requests, second-factor guesses and single sign-on starts are rate limited; the counts are kept in Redis, so every instance shares them
 - **API tokens**: Bearer tokens for scripts, in two kinds. Admins create them in the console (Access page): the token is shown once, only its SHA-256 hash is stored, it has a role and an optional expiry, and revoking it takes effect at once. Tokens from `JOOBQUI_API_TOKENS` (SHA-256 hashes, optionally `hash:role`) belong to no account and cannot create tokens or change users unless `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true` and the token is an admin one
 - **Audit log**: Every state-changing call, sign-in, sign-out and sign-up is recorded (who, role, client address, what, outcome, request id; never bodies or secrets); critical changes write an intent row first and are refused if it cannot be written. Admins search it on the Audit page and export up to 10,000 events as CSV or JSON. `JOOBQUI_AUDIT_RETENTION_DAYS` (365) says how long it is kept
@@ -288,7 +288,7 @@ special character (one of `!@#$%^&*()_+-=[]{}|;:,.<>?`); a username is 3 to 30 l
 ./bin/joobqui accounts:create EMAIL USERNAME [--role ROLE]   # password from JOOBQUI_ACCOUNT_PASSWORD, or asked for twice (no echo); the first account is an admin, later ones operators unless --role
 ./bin/joobqui accounts:role EMAIL ROLE                       # change a role (viewer, operator, admin); ends the account's sessions
 ./bin/joobqui accounts:erase EMAIL --yes                     # erase an account for good (--yes is required); refuses the last active admin
-./bin/joobqui accounts:mfa:reset EMAIL                       # remove an account's two-factor authentication (lost phone) and end its sessions
+./bin/joobqui accounts:mfa:reset EMAIL                       # remove an account's two-factor authentication (lost phone), end its sessions and revoke its tokens
 ./bin/joobqui invites:create [DAYS] [--role ROLE]            # a one-use sign-up invite code, 1 to 365 days (default 7), for ROLE (default viewer)
 ```
 
@@ -323,8 +323,8 @@ Worker processes (`./joobqui --worker`) fire them: each worker runs a fiber per 
 
 Set `JOOBQUI_OIDC_ISSUER`, `JOOBQUI_OIDC_CLIENT_ID`, `JOOBQUI_OIDC_CLIENT_SECRET` and `JOOBQUI_PUBLIC_URL` (all four, or the server stops with a message naming the missing one) and register `JOOBQUI_PUBLIC_URL/api/v1/auth/oidc/callback` as the redirect URI at the provider. The provider's ID token must be signed RS256 or ES256 and carry a true `email_verified`.
 
-- **Roles** come from the groups claim (`JOOBQUI_OIDC_GROUPS_CLAIM`, default `groups`) through `JOOBQUI_OIDC_ROLE_MAP`, for example `admins=admin,ops=operator,*=viewer`: the highest role of the groups wins, `*` is everyone else, and with no match and no `*` the person is refused. The role is re-read at every sign-in and changes the account's role (its sessions end)
-- **First sign-in**: a new account is made (`JOOBQUI_OIDC_AUTO_CREATE`, on by default). An existing account with the same email is **not** taken over unless `JOOBQUI_OIDC_LINK_BY_EMAIL=true`; turn that on only for a provider that verifies addresses and that you trust, because whoever controls that address there then becomes that account
+- **Roles** come from the groups claim (`JOOBQUI_OIDC_GROUPS_CLAIM`, default `groups`) through `JOOBQUI_OIDC_ROLE_MAP`, for example `admins=admin,ops=operator,*=viewer`: the highest role of the groups wins, `*` is everyone else, and with no match and no `*` the person is refused. The role is re-read at every sign-in and changes the account's role (its sessions end), except when an admin set the role by hand (it is then locked) or the ID token has no groups claim
+- **First sign-in**: a new account is made (`JOOBQUI_OIDC_AUTO_CREATE`, on by default). An existing account with the same email is **not** taken over unless `JOOBQUI_OIDC_LINK_BY_EMAIL=true`; turn that on only for a provider that verifies addresses and that you trust, because whoever controls that address there then becomes that account. Even then the account's own address must have been confirmed, and the link replaces its password, drops its second factor and revokes its tokens and sessions
 - **Only mode**: `JOOBQUI_OIDC_ONLY=true` closes password sign-in to everyone but admins (the way back in when the provider is down)
 - `JOOBQUI_OIDC_ALLOWED_DOMAINS` limits email domains; `JOOBQUI_OIDC_NAME` is the button's label; `JOOBQUI_OIDC_SCOPES` must include `openid`
 - Two-factor authentication: single sign-on skips the local code step; a role in `JOOBQUI_MFA_REQUIRED_ROLES` must still enrol a local factor unless `JOOBQUI_MFA_SSO_EXEMPT=true`
@@ -363,9 +363,9 @@ JoobQUI is built with:
 - **Redis**: Job storage, the event stream, session revocations, throttles, invites, schedule state, leader leases
 - **PostgreSQL**: Accounts, API tokens, the audit log, notification channels, and the applied migrations (`joobqui_migrations`)
 
-A request goes through (see `src/handlers/stack.cr`): error rescue, request logging, security headers, the static console (`/ui/`), the session loader, the sign-in check, `/metrics`, the `/api/v1` handler, JoobQ's role guard for `/joobq/*` (reads for any role, changes need an operator and the CSRF header), and JoobQ's own REST handler (`/joobq/*`); what is left reaches the Azu router, which has only the two redirects. An unknown path gets an error response; Azu renders `public/templates/error.html` (path set in `src/joobqui.cr`, relative to the working directory) for callers that accept HTML.
+A request goes through (see `src/handlers/stack.cr`): error rescue, request logging, security headers, the static console (`/ui/`), the session loader, the sign-in check, `/metrics`, the `/api/v1` handler, `JoobQGuard`, which answers `404` to everything under `/joobq/` except `GET` and `HEAD /joobq/health/check`, and JoobQ's own handler behind it (reached only by that health check); what is left reaches the Azu router, which has only the two redirects. An unknown path gets an error response; Azu renders `public/templates/error.html` (path set in `src/joobqui.cr`, relative to the working directory) for callers that accept HTML.
 
-Several web instances can run behind a load balancer: sessions are cookies, and everything else shared is in Redis and PostgreSQL. Two jobs run on one instance only, chosen by a lease in Redis: sending alert notifications and purging the audit log. Alert state and the telemetry history are per instance. Details in [`OPERATIONS.md`](OPERATIONS.md).
+Several web instances can run behind a load balancer: sessions are cookies, and everything else shared is in Redis and PostgreSQL. Two jobs run on one instance only, chosen by a lease in Redis: sending alert notifications and purging the audit log (an orderly shutdown gives the leases back at once). Alert state and the telemetry history are per instance. Details in [`OPERATIONS.md`](OPERATIONS.md).
 
 ---
 
@@ -451,9 +451,9 @@ Please ensure your PR:
 
 ## 📝 API Integration
 
-JoobQUI exposes a JSON + WebSocket API under `/api/v1` (capabilities, session, accounts, password reset, two-factor, single sign-on, workflows, queues, jobs, dead letters, workers, schedules, alerts, notification channels, telemetry, exports, users, tokens, audit, live stream, OpenAPI). The calls, payloads, roles and error codes are in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md).
+JoobQUI exposes a JSON + WebSocket API under `/api/v1` (capabilities, session, accounts, password reset, two-factor, single sign-on, workflows, queues, jobs, dead letters, workers, schedules, alerts, notification channels, telemetry, exports, users, tokens, audit, live stream, OpenAPI). The calls, payloads, roles and error codes are in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). Account management (creating or revoking tokens, changing, erasing or resetting users, alert channels) needs a signed-in console session: a stored API token, even an admin's, gets `403 session_required`. `GET /jobs/:jid` is limited to 60 lookups a minute per client. Argument names that look like secrets are masked everywhere jobs are shown, by substring (an argument named `author` is masked, because it contains `auth`).
 
-The JoobQ library's own REST endpoints are also mounted under `/joobq/` (enqueue a job, the job registry, error statistics, pipeline statistics, retrying and dead jobs). Apart from `GET /joobq/health/check`, which is public, they need a signed-in browser session (bearer tokens do not work there): any role may read, changes need an operator and the `X-Requested-With: joobqui` header, and a session that still has to enrol a second factor is refused.
+The JoobQ library's own REST endpoints under `/joobq/` are not served: they bypassed the audit trail, the check of the account's current standing and the redaction of payloads, and the console does not use them. Every path under `/joobq` answers `404` except `GET` and `HEAD /joobq/health/check`, which is public (Fly checks it). What the console and scripts need is under `/api/v1`.
 
 ---
 
@@ -479,7 +479,7 @@ Queues come from `config/joobq.production.yml`, and each queue's `job_class` mus
 
 ### Redis Options
 
-`REDIS_URL` (`redis://[user:password@]host[:port][/db]`, `rediss://` for TLS, `unix:///path.sock[?db=N]`), `REDIS_USER` (ACL user), `REDIS_TLS`, `REDIS_TLS_VERIFY` and `REDIS_CA_FILE` are supported. TLS checks the certificate chain, not the server name. Sentinel and Cluster are not supported. A bad value stops the start with a message that names the variable and never shows the value. If a URL names only a host, port and password, JoobQ's own store does not use it: set `REDIS_HOST`, `REDIS_PORT` and `REDIS_PASS` too (see `.env.example`).
+`REDIS_URL` (`redis://[user:password@]host[:port][/db]`, `rediss://` for TLS, `unix:///path.sock[?db=N]`), `REDIS_USER` (ACL user), `REDIS_TLS`, `REDIS_TLS_VERIFY` and `REDIS_CA_FILE` are supported. TLS checks the certificate chain, not the server name. Sentinel and Cluster are not supported. A bad value stops the start with a message that names the variable and never shows the value. Any `REDIS_URL` is applied to JoobQ's own store as well (JoobQUI installs a store for it and rebuilds JoobQ's delayed-job scheduler on it).
 
 ---
 
@@ -504,12 +504,14 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Redis (override `config/joobq.production.yml`) |
 | `REDIS_PASS` | none | Redis password (not in the YAML file) |
 | `REDIS_URL`, `REDIS_USER`, `REDIS_TLS`, `REDIS_TLS_VERIFY`, `REDIS_CA_FILE` | none, none, `false`, `true`, none | Redis URL, ACL user, TLS, certificate-chain check, CA file (see "Redis Options") |
-| `REDIS_POOL_SIZE`, `REDIS_POOL_TIMEOUT` | `200`, `2.0` from the YAML file when it is loaded and no extended Redis option is used; `500`, `2.0` otherwise | JoobQ's Redis pool |
+| `REDIS_POOL_SIZE`, `REDIS_POOL_TIMEOUT` | the YAML file's values when it is loaded (`200`, `2.0` in `config/joobq.production.yml`); `500`, `2.0` otherwise | JoobQ's Redis pool (also when an extended Redis option installs JoobQUI's own store) |
+| `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE`, `JOOBQUI_DB_CHECKOUT_TIMEOUT` | `20` (2 to 500), `10` (or the pool size when smaller), `5.0` seconds | PostgreSQL pool, added to `DATABASE_URL` as `max_pool_size`, `max_idle_pool_size`, `checkout_timeout` unless its query string already sets them (a value in the URL wins) |
+| `JOOBQUI_BOOT_WAIT_SECONDS` | `60` (0 to 3600) | How long start-up retries while PostgreSQL or Redis does not answer, before it prints one line naming what failed and exits with status 1 |
 | `JOOBQUI_SIGNUP` | `closed` | Who may sign up through the API: `open`, `invite` (needs an invite code) or `closed`; any other value is read as `closed` |
 | `JOOBQUI_ACCOUNT_PASSWORD` | | The password for `accounts:create` (it asks for one when this is unset) |
 | `JOOBQUI_CLIENT_IP_HEADER` | none | The header a trusted reverse proxy sets to the caller's address (`Fly-Client-IP` on Fly), used for the rate limits. Without it every request behind a proxy counts as one client. Set it only when clients cannot forge the header |
 | `JOOBQUI_PUBLIC_URL` | none | How people reach the console (`https://queues.example.com`): the base of mailed links and of the single sign-on redirect URI |
-| `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | `false` | `true`: open sign-ups stay inactive until the mailed link is followed; production refuses to start with it on and `SMTP_HOST` or `JOOBQUI_PUBLIC_URL` unset |
+| `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | `false` | `true`: open sign-ups stay inactive until the mailed link is followed; production refuses to start with it on unless mail is ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL` is set |
 | `JOOBQUI_SESSION_TTL_MINUTES` | `60` | Session lifetime from sign-in, 5 to 1440 (clamped); not a number: 60 |
 | `JOOBQUI_UI_DIR` | `public/ui` | Where the built console is served from, under `/ui/` |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens for scripts, each optionally `:viewer`, `:operator` (the default) or `:admin` |
