@@ -89,6 +89,29 @@ describe "workflows API" do
       detail["compensating"].as_bool.should be_false
     end
 
+    it "tells a timeout from an operator's cancel, and the first request decides" do
+      request = ->(id : String, store : JoobQPro::Workflows::Store, trigger : String) do
+        state, seq = store.load(id).not_nil!
+        event = JoobQPro::Workflows::HistoryEvent.build(JoobQPro::Workflows::EventType::WorkflowCancelRequested, reason: "spec", trigger: trigger)
+        store.commit(id, state, seq, JoobQPro::Workflows::Store::Change.new([event])).ok?.should be_true
+      end
+      store = JoobQPro::Workflows::Store.new(ApiSpec.store.redis)
+
+      timing_out = start["id"].as_s
+      request.call(timing_out, store, "timeout")
+      detail = ApiSpec.get("/api/v1/workflows/#{timing_out}")
+      detail["cancel_requested"].as_bool.should be_true
+      detail["cancel_trigger"].as_s.should eq("timeout")
+      request.call(timing_out, store, "cancel") # an operator cancelling a run that is already timing out changes nothing
+      ApiSpec.get("/api/v1/workflows/#{timing_out}")["cancel_trigger"].as_s.should eq("timeout")
+      ApiSpec.get("/api/v1/workflows/#{timing_out}/history")["items"].as_a.count { |e| e["type"].as_s == "workflow_cancel_requested" }.should eq(2)
+
+      cancelled = start["id"].as_s
+      request.call(cancelled, store, "cancel")
+      request.call(cancelled, store, "timeout") # and the other way round
+      ApiSpec.get("/api/v1/workflows/#{cancelled}")["cancel_trigger"].as_s.should eq("cancel")
+    end
+
     it "validates the history position" do
       id = start["id"].as_s
 

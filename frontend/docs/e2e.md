@@ -52,6 +52,7 @@ the overview with the real worker, and then, from the console, against the real 
 - a `smoke-test` run started from the "Start workflow" dialog finishes, and the console agrees with `GET /api/v1/workflows/:id`;
 - `order-fulfilment`: a payment failure is retried, a signal approves, the run completes;
 - a failing run undoes its earlier steps (compensations in reverse order) and can be re-driven (one re-drive per run, id `<id>-redrive`);
+- `ledger-close` (a demo run that outlasts its 2 s limit): the console says "timing out" (not "cancelling") until the run ends `timed_out`;
 - terminating a run that waits for a signal;
 - pausing and resuming a queue from the console, checked in Redis (`joobq:queue:<name>:paused`);
 - bulk re-drive of dead-lettered jobs puts each back on its queue exactly once;

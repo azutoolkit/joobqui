@@ -200,6 +200,26 @@ test.describe('real stack', () => {
     await expect(row.getByText('trimmed')).toHaveCount(0)
   })
 
+  test('timeout: a run that outlasts its limit says "timing out" while it undoes its steps, then ends timed out', async ({ page, request }) => {
+    await signIn(page)
+    const id = await startFromConsole(page, 'ledger-close', {})
+
+    // The limit is 2 s and the reconciler checks deadlines every second; the run then stays open until the
+    // reconcile activity (8 s) returns, so the badge is up for several seconds.
+    await expect.poll(async () => (await api(request, `/workflows/${id}`)).cancel_trigger, { timeout: 15_000 }).toBe('timeout')
+    await expect(page.getByText('timing out', { exact: true })).toBeVisible()
+    await expect(page.getByText('cancelling', { exact: true })).toHaveCount(0)
+
+    await expect(page.getByRole('main').getByText('Timed Out', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    const detail = await api(request, `/workflows/${id}`)
+    expect(detail.status).toBe('timed_out')
+    expect(detail.cancel_trigger).toBe('timeout')
+    const history = (await api(request, `/workflows/${id}/history`)).items.map((e: any) => e.type)
+    expect(history).toContain('workflow_cancel_requested')
+    expect(history.at(-1)).toBe('workflow_timed_out')
+    await expect(page.getByText('timing out', { exact: true })).toHaveCount(0)
+  })
+
   test('terminate stops a run that is waiting for a signal', async ({ page, request }) => {
     await signIn(page)
     const id = await startFromConsole(page, 'order-fulfilment', { order: 'C-3' })
