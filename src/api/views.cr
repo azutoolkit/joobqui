@@ -18,7 +18,7 @@ module JoobQUI::Api::Views
     include JSON::Serializable
 
     def self.from(entry : JoobQ::DeadLetterQueue::Entry) : DeadLetter
-      new(entry.jid, entry.queue, entry.failed_at, entry.error, entry.job, entry.redrivable?)
+      new(entry.jid, entry.queue, entry.failed_at, entry.error, JobPayload.redact(entry.job), entry.redrivable?)
     end
   end
 

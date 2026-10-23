@@ -39,9 +39,12 @@ module JoobQUI::Api
       Resources::Capabilities.new(FEATURES, versions, sign_up).routes(router)
       Resources::Session.new(credentials).routes(router)
       Resources::Accounts.new(credentials, sign_up, Invites.new(redis)).routes(router)
-      Resources::Queues.new(@store, catalog, dead, workers, @sampler).routes(router)
+      queues = Resources::Queues.new(@store, catalog, dead, workers, @sampler)
+      queues.routes(router)
       Resources::DeadLetters.new(dead, catalog).routes(router)
       Resources::Workers.new(workers).routes(router)
+      Resources::Jobs.new(JobBrowser.new(redis, catalog, dead), catalog).routes(router)
+      Resources::Exports.new(-> { queues.list }, dead, catalog).routes(router)
       @telemetry.routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
 

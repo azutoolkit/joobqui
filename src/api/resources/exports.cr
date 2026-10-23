@@ -1,0 +1,68 @@
+module JoobQUI::Api::Resources
+  # Queues and dead letters as a file, `format=csv` (the default) or `format=json`. A dead-letter export holds
+  # at most `MAX_ROWS` entries, newest first; `X-Export-Truncated: true` (and `truncated` in JSON) says there were more.
+  class Exports
+    MAX_ROWS = 10_000
+
+    QUEUE_COLUMNS = %w[name size processing dead workers_total workers_running concurrency paused throughput
+      throttle_limit throttle_period_ms]
+    DEAD_COLUMNS = %w[jid queue failed_at failed_at_iso error redrivable retries max_retries]
+
+    def initialize(@queues : -> Array(Views::Queue), @dead : JoobQ::DeadLetterQueue, @catalog : QueueCatalog)
+    end
+
+    def routes(router : Router) : Nil
+      router.get("/export/queues") { |req| queues(req) }
+      router.get("/export/dlq") { |req| dead_letters(req) }
+    end
+
+    private def queues(req : Request) : Response
+      format = format(req)
+      items = @queues.call
+      return file("queues", format, {items: items}.to_json, false) if format == "json"
+
+      rows = items.map do |q|
+        [q.name, q.size, q.processing, q.dead, q.workers_total, q.workers_running, q.concurrency, q.paused, q.throughput,
+         q.throttle.try(&.limit), q.throttle.try(&.period_ms)] of Csv::Cell
+      end
+      file("queues", format, Csv.build(QUEUE_COLUMNS, rows), false)
+    end
+
+    private def dead_letters(req : Request) : Response
+      format = format(req)
+      queue = req.text("queue")
+      raise NotFound.new("Queue #{queue.inspect} does not exist") if queue && !@catalog.includes?(queue)
+
+      limit = req.int("limit", MAX_ROWS, MAX_ROWS)
+      entries = @dead.page(0, limit + 1, queue)
+      truncated = entries.size > limit
+      entries = entries.first(limit)
+
+      if format == "json"
+        items = entries.map { |entry| Views::DeadLetter.from(entry) }
+        return file("dead-letters", format, {items: items, truncated: truncated}.to_json, truncated)
+      end
+
+      # No payloads in a spreadsheet: they can be large and are the likeliest place for secrets.
+      rows = entries.map do |e|
+        [e.jid, e.queue, e.failed_at, Time.unix_ms(e.failed_at).to_utc.to_rfc3339, e.error, e.redrivable?,
+         e.job["retries"]?.try(&.as_i?), e.job["max_retries"]?.try(&.as_i?)] of Csv::Cell
+      end
+      file("dead-letters", format, Csv.build(DEAD_COLUMNS, rows), truncated)
+    end
+
+    private def format(req : Request) : String
+      format = req.text("format") || "csv"
+      raise Invalid.new("format must be csv or json") unless {"csv", "json"}.includes?(format)
+
+      format
+    end
+
+    private def file(name : String, format : String, body : String, truncated : Bool) : Response
+      stamp = Time.utc.to_s("%Y%m%dT%H%M%SZ")
+      type = format == "csv" ? "text/csv; charset=utf-8" : "application/json"
+      headers = {"X-Export-Truncated" => truncated.to_s}
+      Response.download(body, type, "joobqui-#{name}-#{stamp}.#{format}", headers)
+    end
+  end
+end
