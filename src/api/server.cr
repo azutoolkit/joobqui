@@ -15,6 +15,7 @@ module JoobQUI::Api
     getter sampler : Telemetry::Sampler
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
+    getter metrics : Metrics::Handler
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
@@ -31,7 +32,8 @@ module JoobQUI::Api
       connect ||= -> { Server.connect(store) }
       dead = JoobQ::DeadLetterQueue.new(redis)
       workers = -> { JoobQ::WorkerRegistry.all(redis) }
-      catalog = ObservedQueues.new(catalog, redis, workers)
+      configured = catalog
+      catalog = ObservedQueues.new(configured, redis, workers)
       @sampler = Telemetry::Sampler.new(-> { Server.processed(redis) })
       @latency = Telemetry::LatencySampler.new(-> { JoobQ::Latency.read(redis) })
       @client = JoobQPro::Workflows::Client.new(workflows)
@@ -54,7 +56,16 @@ module JoobQUI::Api
       Resources::NotificationChannels.new(channels, @dispatcher).routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
-      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams))
+      requests = Metrics::Requests.new
+      # A scrape reads the registered workers for the queue list and for their count: read them once.
+      memo = Metrics::Memo.new(1.second) { workers.call }
+      scrape_workers = -> { memo.call }
+      scrape_queues = Resources::Queues.new(@store, ObservedQueues.new(configured, redis, scrape_workers), dead, scrape_workers, @sampler)
+      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams), requests)
+      @metrics = Metrics::Handler.new(authenticator, Metrics::Collector.new(->(limit : Int32) { scrape_queues.list(limit) }, -> { Server.processed(redis) },
+        -> { JoobQ::Latency.read(redis) }, -> { memo.call.size },
+        -> { JoobQPro::Workflows::WorkflowStatus.values.to_h { |status| {status.to_s.underscore, workflows.count(status)} } },
+        requests, versions))
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).

@@ -136,24 +136,27 @@ module JoobQUI::Api
       end
     {% end %}
 
-    # The action for a call, its path parameters, and the least role that may make it.
-    def route(method : String, raw_path : String) : {Action, Hash(String, String), Role}
+    # The action for a call, its path parameters, the least role that may make it, and the route's pattern
+    # (`/queues/:name/pause`), which metrics label by because it does not grow with the ids in the path.
+    def route(method : String, raw_path : String) : {Action, Hash(String, String), Role, String}
       parts = raw_path.split('/', remove_empty: true)
       allowed = [] of String
+      known = nil.as(String?)
 
       @routes.each do |route|
         params = extract(route.segments, parts) || next
-        return {route.action, params, route.role} if route.method == method
+        return {route.action, params, route.role, "/#{route.segments.join('/')}"} if route.method == method
 
         allowed << route.method
+        known ||= "/#{route.segments.join('/')}"
       end
-      raise MethodNotAllowed.new(allowed.uniq) unless allowed.empty?
+      raise MethodNotAllowed.new(allowed.uniq, known) unless allowed.empty?
 
       raise NotFound.new("No such endpoint: #{method} #{raw_path}")
     end
 
     def match(method : String, raw_path : String) : {Action, Hash(String, String)}
-      action, params, _ = route(method, raw_path)
+      action, params, _, _ = route(method, raw_path)
       {action, params}
     end
 
