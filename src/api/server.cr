@@ -2,7 +2,7 @@ module JoobQUI::Api
   FEATURES = {
     "workflows" => true, "signals" => true, "queries" => true, "time_travel" => true, "queue_pause" => true,
     "queue_concurrency" => true, "dlq_bulk" => true, "worker_registry" => true,
-    "latency_percentiles" => true, "latency_by_queue" => true, "realtime_stream" => true,
+    "latency_percentiles" => true, "latency_by_queue" => true, "realtime_stream" => true, "schedules" => true,
   }
 
   # Wires the API together: resources on a router, the handler in front of them, the live stream and
@@ -22,7 +22,8 @@ module JoobQUI::Api
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
                    workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil,
                    ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
-                   sign_up : SignUp = SignUp.from_env, alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
+                   sign_up : SignUp = SignUp.from_env, schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config,
+                   alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
                    channels : Notifications::ChannelStore = Notifications::MemoryChannelStore.new,
                    mailer : Notifications::Dispatcher::Mailer = Notifications::Dispatcher.no_mailer,
                    egress : Notifications::Egress = Notifications::Egress.new)
@@ -47,10 +48,15 @@ module JoobQUI::Api
       Resources::Capabilities.new(FEATURES, versions, sign_up).routes(router)
       Resources::Session.new(credentials).routes(router)
       Resources::Accounts.new(credentials, sign_up, Invites.new(redis)).routes(router)
-      Resources::Queues.new(@store, catalog, dead, workers, @sampler).routes(router)
+      queues = Resources::Queues.new(@store, catalog, dead, workers, @sampler)
+      queues.routes(router)
       Resources::DeadLetters.new(dead, catalog).routes(router)
       Resources::Workers.new(workers).routes(router)
+      Resources::Jobs.new(JobBrowser.new(redis, catalog, dead), catalog).routes(router)
+      Resources::Exports.new(-> { queues.list }, dead, catalog).routes(router)
       @telemetry.routes(router)
+      schedule_state = JoobQUI::Schedules::State.new(redis)
+      Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
       Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
       @alert_rules.routes(router)
       Resources::NotificationChannels.new(channels, @dispatcher, redis).routes(router)

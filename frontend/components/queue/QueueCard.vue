@@ -18,7 +18,7 @@ const utilisation = computed(() => Math.min(100, (props.queue.processing / Math.
   <Card :data-testid="`queue-${queue.name}`">
     <CardHeader class="flex-row items-start justify-between gap-2 space-y-0">
       <div class="min-w-0">
-        <CardTitle class="truncate text-base">{{ queue.name }}</CardTitle>
+        <CardTitle class="truncate text-base"><NuxtLink :to="`/queues/${encodeURIComponent(queue.name)}`" class="underline-offset-2 hover:underline">{{ queue.name }}</NuxtLink></CardTitle>
         <CardDescription class="tabular-nums">{{ formatNumber(queue.throughput, 1) }} jobs/s</CardDescription>
       </div>
       <StatusBadge :status="queue.paused ? 'paused' : 'running'" />

@@ -10,8 +10,16 @@ module JoobQUI::Api
   struct Response
     getter status : Int32
     getter body : String?
+    getter content_type : String
+    getter headers : Hash(String, String)
 
-    def initialize(@status : Int32, @body : String? = nil)
+    def initialize(@status : Int32, @body : String? = nil, @content_type : String = "application/json",
+                   @headers : Hash(String, String) = {} of String => String)
+    end
+
+    # A body the browser saves as `filename` instead of showing.
+    def self.download(body : String, content_type : String, filename : String, headers : Hash(String, String) = {} of String => String) : Response
+      new(200, body, content_type, headers.merge({"Content-Disposition" => %(attachment; filename="#{filename}"), "X-Content-Type-Options" => "nosniff"}))
     end
 
     def self.ok(data) : Response
@@ -28,8 +36,9 @@ module JoobQUI::Api
 
     def write_to(context : HTTP::Server::Context) : Nil
       context.response.status_code = status
+      headers.each { |name, value| context.response.headers[name] = value }
       body.try do |json|
-        context.response.content_type = "application/json"
+        context.response.content_type = content_type
         context.response.print(json)
       end
     end

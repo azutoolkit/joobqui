@@ -257,4 +257,23 @@ describe "workflows API" do
       ApiSpec.post("/api/v1/workflows/a%2Fb/terminate").status.should eq(404) # decoded to "a/b", which does not exist
     end
   end
+
+  describe "secrets" do
+    it "masks secret-looking values in what a viewer reads" do
+      id = start({"password" => "hunter2", "api_key" => "k-9", "note" => "keep", "nested" => {"Token" => "t-1"}}, id: "sec-run")["id"].as_s
+      ApiSpec.browser.user = "vera@example.com"
+      ApiSpec.browser.role = JoobQUI::Api::Role::Viewer
+
+      detail = ApiSpec.get("/api/v1/workflows/#{id}", headers: {} of String => String)
+      history = ApiSpec.get("/api/v1/workflows/#{id}/history", headers: {} of String => String)
+
+      detail.status.should eq(200)
+      detail["input"]["note"].as_s.should eq("keep")
+      detail["input"]["password"].as_s.should eq("[redacted]")
+      [detail.body, history.body].each do |body|
+        %w[hunter2 k-9 t-1].each { |secret| body.should_not contain(secret) }
+      end
+      history.body.should contain("[redacted]")
+    end
+  end
 end
