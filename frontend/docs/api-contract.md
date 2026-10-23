@@ -9,6 +9,8 @@ Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` mea
 | `GET /capabilities` | `api_version`, `versions`, `features{…}`, `sign_up` (`"open"`, `"invite"` or `"closed"`: who may create an account), `limits` |
 | `GET/POST/DELETE /session` | current session `{user, expires_at, role}` / login `{user,password}` (answers the same shape; the console then calls `GET /session` so the role it shows is the one the server enforces) / logout. `role` is `"viewer"` (read only), `"operator"` (also changes queues, dead letters and workflows) or `"admin"` (also manages users, a later feature) |
 | `POST /accounts` `{email,username,password,invite?}` | create an account (`201 {user}`, the email it signs in as; `422` when refused, with the reasons in `message`); it signs in afterwards through `POST /session`. Governed by `JOOBQUI_SIGNUP`: `closed` (the default) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code (`403 invite_required` without a valid one; a code is kept when the sign-up it was used for is refused); `open` lets anyone in |
+| `POST /password/forgot` `{email}` · `POST /password/reset` `{token,password}` | public. Forgot always answers `202 {message}` (the same for every address); reset answers `204`, or `422` when the link is stale or the password too weak |
+| `POST /email/verify` `{token}` | public; activates an account made while `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on (`204`, or `422` for a stale link) |
 | `GET /workflows` `?status&name&search&cursor&limit` | list; `name` is exact, `search` is a case-insensitive substring of id or name |
 | `POST /workflows` `{name,input?,id?}` | start |
 | `GET /workflows/:id` · `GET /workflows/:id/history?after_seq` | detail (with steps) · events |

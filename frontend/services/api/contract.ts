@@ -1,4 +1,4 @@
-import type { Capabilities, Page, SessionInfo } from '~/types/api'
+import type { AccountCreated, Capabilities, Page, SessionInfo } from '~/types/api'
 import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
@@ -70,7 +70,16 @@ export interface JoobqApi {
   }
   accounts: {
     /** Creates an account; it signs in afterwards like any other. `invite` is needed where sign-up is by invitation. */
-    create(email: string, username: string, password: string, invite?: string): Promise<void>
+    create(email: string, username: string, password: string, invite?: string): Promise<AccountCreated>
+  }
+  /** For people who cannot sign in: all three are public. The links in the emails carry the token in the URL fragment (`#token=`). */
+  recovery: {
+    /** Always succeeds the same way, whether or not an account has this email (an email follows only when one does). */
+    requestReset(email: string): Promise<void>
+    /** Sets a new password with the token from the link; it works once. Rejects (422) when the link is stale or the password is too weak. */
+    resetPassword(token: string, password: string): Promise<void>
+    /** Activates an account made while email verification is required. */
+    verifyEmail(token: string): Promise<void>
   }
   workflows: WorkflowsApi
   queues: QueuesApi

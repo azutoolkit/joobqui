@@ -1,4 +1,4 @@
-import type { Capabilities, Page, SessionInfo } from '~/types/api'
+import type { AccountCreated, Capabilities, Page, SessionInfo } from '~/types/api'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { HistoryEvent, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
@@ -26,7 +26,12 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       logout: () => http<void>('DELETE', v1('/session')),
     },
     accounts: {
-      create: (email, username, password, invite) => post('/accounts', { email, username, password, ...(invite ? { invite } : {}) }),
+      create: (email, username, password, invite) => post<AccountCreated>('/accounts', { email, username, password, ...(invite ? { invite } : {}) }),
+    },
+    recovery: {
+      requestReset: (email) => post('/password/forgot', { email }),
+      resetPassword: (token, password) => post('/password/reset', { token, password }),
+      verifyEmail: (token) => post('/email/verify', { token }),
     },
     workflows: {
       list: (q = {}) => http<Page<WorkflowSummary>>('GET', v1('/workflows'), { query: { ...q } }),

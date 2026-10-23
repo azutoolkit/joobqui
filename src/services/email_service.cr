@@ -1,3 +1,4 @@
+require "html"
 require "socket"
 require "base64"
 require "openssl"
@@ -34,6 +35,23 @@ module JoobQUI
       end
     end
 
+    # Mails the link that lets someone choose a new password. Raises when the mail cannot be sent: the caller decides
+    # what that means (the person asking is never told).
+    def deliver_password_reset(email : String, username : String, link : String) : Nil
+      send_email(to: email, subject: "Reset your JoobQ password", html_body: build_link_body(username,
+        "Someone asked to reset the password of your JoobQ account. If that was you, choose a new password here. The link works once and expires in 30 minutes.",
+        "Choose a new password", link,
+        "If you did not ask for this, ignore this message: your password has not changed."))
+    end
+
+    # Mails the link that confirms the address of a new account.
+    def deliver_email_verification(email : String, username : String, link : String) : Nil
+      send_email(to: email, subject: "Confirm your JoobQ email address", html_body: build_link_body(username,
+        "Confirm this address to activate your JoobQ account. The link works once and expires in 24 hours.",
+        "Confirm email address", link,
+        "If you did not create an account, ignore this message."))
+    end
+
     def send_beta_invite_email(email : String, username : String) : Hash(String, String | Bool)
       execute_operation("send_beta_invite_email") do
         unless configured?
@@ -66,7 +84,7 @@ module JoobQUI
       end
     end
 
-    private def send_email(to : String, subject : String, html_body : String)
+    protected def send_email(to : String, subject : String, html_body : String)
       socket = TCPSocket.new(EmailService.smtp_host, EmailService.smtp_port)
 
       begin
@@ -149,6 +167,21 @@ module JoobQUI
         msg << "\r\n"
         msg << "--#{boundary}--"
       end
+    end
+
+    private def build_link_body(username : String, text : String, action : String, link : String, footer : String) : String
+      <<-HTML
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8"></head>
+      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
+        <p>Hi #{HTML.escape(username)},</p>
+        <p>#{text}</p>
+        <p style="text-align: center; padding: 20px 0;"><a href="#{HTML.escape(link)}" style="display: inline-block; background: #696cff; color: white; padding: 12px 30px; border-radius: 6px; text-decoration: none; font-weight: bold;">#{action}</a></p>
+        <p style="font-size: 12px; color: #999;">#{footer}</p>
+      </body>
+      </html>
+      HTML
     end
 
     private def build_welcome_body(username : String) : String

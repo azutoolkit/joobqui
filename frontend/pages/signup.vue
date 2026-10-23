@@ -10,6 +10,7 @@ const username = ref('')
 const password = ref('')
 const invite = ref('')
 const busy = ref(false)
+const checkEmail = ref(false) // the account exists but waits for the mailed link (email verification is on)
 const error = ref<string | null>(null)
 const router = useRouter()
 
@@ -27,7 +28,11 @@ async function submit() {
   busy.value = true
   error.value = null
   try {
-    await useJoobqApi().accounts.create(email.value, username.value, password.value, policy.value === 'invite' ? invite.value.trim() : undefined)
+    const created = await useJoobqApi().accounts.create(email.value, username.value, password.value, policy.value === 'invite' ? invite.value.trim() : undefined)
+    if (created.verification_required) {
+      checkEmail.value = true
+      return
+    }
     toast.success('Account created. Sign in to continue.')
     await router.replace('/login')
   } catch (e) {
@@ -43,10 +48,15 @@ async function submit() {
     <Card class="w-full max-w-sm">
       <CardHeader>
         <CardTitle class="text-lg">JoobQ Console</CardTitle>
-        <CardDescription>{{ policy === 'closed' ? 'Sign-up is closed.' : 'Create an account.' }}</CardDescription>
+        <CardDescription>{{ checkEmail ? 'Almost there.' : policy === 'closed' ? 'Sign-up is closed.' : 'Create an account.' }}</CardDescription>
       </CardHeader>
       <CardContent>
-        <p v-if="policy === 'loading'" class="text-sm text-muted-foreground">Loading…</p>
+        <div v-if="checkEmail" class="grid gap-4">
+          <p class="text-sm" role="status">Check your email. We sent a link to <strong>{{ email }}</strong>; the account is switched on when you follow it.</p>
+          <p class="text-xs text-muted-foreground">The link works once and expires in 24 hours.</p>
+          <NuxtLink to="/login" class="text-center text-sm text-foreground hover:underline">Back to sign in</NuxtLink>
+        </div>
+        <p v-else-if="policy === 'loading'" class="text-sm text-muted-foreground">Loading…</p>
         <div v-else-if="policy === 'closed' || policy === 'unknown'" class="grid gap-4">
           <p class="text-sm text-muted-foreground" role="status">
             {{ policy === 'closed' ? 'New accounts are made by an administrator. Ask for one, then sign in.' : 'Could not ask the server whether sign-up is open.' }}

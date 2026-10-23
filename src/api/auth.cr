@@ -91,6 +91,27 @@ module JoobQUI::Api
     def sign_up(email : String, username : String, password : String, role : Role = Role::Viewer) : Nil
       raise Forbidden.new("Creating accounts is not available here.", "sign_up_disabled")
     end
+
+    # Like `sign_up`, but the account stays inactive until the link mailed to it is followed (`verify_email`).
+    def sign_up_unverified(email : String, username : String, password : String, role : Role = Role::Viewer) : Nil
+      raise Forbidden.new("Creating accounts is not available here.", "sign_up_disabled")
+    end
+
+    # Mails a reset link to the account with this email, if there is one. Whether there is must not show: it answers
+    # (and takes as long) the same either way, and never raises for an unknown address.
+    def request_password_reset(email : String) : Nil
+    end
+
+    # Sets a new password with a token from a reset link, and ends the account's sessions. `Invalid` when the token is
+    # unknown, used or expired, or the password is refused.
+    def reset_password(token : String, password : String) : Nil
+      raise Forbidden.new("Resetting passwords is not available here.", "reset_disabled")
+    end
+
+    # Activates the account a verification link was mailed to. `Invalid` when the token is unknown, used or expired.
+    def verify_email(token : String) : Nil
+      raise Forbidden.new("Confirming email addresses is not available here.", "verify_disabled")
+    end
   end
 
   # No password login: only bearer tokens (or an existing session) work.

@@ -18,6 +18,33 @@ module JoobQUI
       raise Api::Invalid.new(ex.message.to_s)
     end
 
+    def sign_up_unverified(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer) : Nil
+      account = AccountService.new.create(email, username, password, role, verified: false)
+      Api::Background.run("email verification") { AccountRecovery.new.send_verification(account) } # mailing is slow and not the caller's business
+    rescue ex : AccountService::Error
+      raise Api::Invalid.new(ex.message.to_s)
+    end
+
+    # Answers at once and does the work (the lookup, the token, the mail) afterwards, so a known and an unknown address
+    # cost the caller the same time.
+    def request_password_reset(email : String) : Nil
+      Api::Background.run("password reset") { AccountRecovery.new.request_reset(email) }
+    end
+
+    def reset_password(token : String, password : String) : Nil
+      AccountRecovery.new.reset_password(token, password)
+    rescue ex : AccountService::Error
+      raise Api::Invalid.new(ex.message.to_s)
+    rescue AccountRecovery::InvalidToken
+      raise Api::Invalid.new(AccountRecovery::INVALID_LINK)
+    end
+
+    def verify_email(token : String) : Nil
+      AccountRecovery.new.verify_email(token)
+    rescue AccountRecovery::InvalidToken
+      raise Api::Invalid.new(AccountRecovery::INVALID_LINK)
+    end
+
     def sign_out(context : HTTP::Server::Context) : Nil
       JoobQUI.session.delete
       context.response.cookies.delete(JoobQUI.session.session_key)
@@ -61,6 +88,6 @@ module JoobQUI
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server : Api::Server
     Api::Server.new(api_authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
-      AccountCredentials.new, ping_every: stream_ping).register(Workflows.smoke_test)
+      AccountCredentials.new, ping_every: stream_ping, verify_email: AccountRecovery.verification_required?).register(Workflows.smoke_test)
   end
 end

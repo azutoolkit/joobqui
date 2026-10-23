@@ -51,7 +51,12 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       logout: () => read(() => undefined),
     },
     accounts: {
-      create: () => read(() => undefined),
+      create: (email) => read(() => ({ user: email.trim().toLowerCase(), verification_required: false })),
+    },
+    recovery: {
+      requestReset: () => read(() => undefined),
+      resetPassword: () => read(() => undefined),
+      verifyEmail: () => read(() => undefined),
     },
     workflows: {
       list: (query) => read(() => world.listWorkflows(query)),

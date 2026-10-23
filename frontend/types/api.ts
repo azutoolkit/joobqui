@@ -32,6 +32,12 @@ export interface Page<T> {
 /** Who may create an account: anyone, anyone with an invite code, or nobody (an administrator makes them). */
 export type SignUpPolicy = 'open' | 'invite' | 'closed'
 
+/** The answer to creating an account: with email verification on, the account stays inactive until the mailed link is followed. */
+export interface AccountCreated {
+  user: string
+  verification_required: boolean
+}
+
 /** What the server supports; the UI shows an explanation instead of a broken page for `false`. */
 export interface Capabilities {
   api_version: number

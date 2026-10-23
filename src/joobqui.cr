@@ -1,5 +1,6 @@
 require "azu"
 require "cql"
+require "./config/secret_check"
 require "./config/*"
 
 module JoobQUI

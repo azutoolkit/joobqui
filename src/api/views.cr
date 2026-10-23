@@ -36,8 +36,9 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
-  # The account just created, by the name it signs in as.
-  record Account, user : String do
+  # The account just created, by the name it signs in as. `verification_required` says the account stays inactive until
+  # the link mailed to it is followed.
+  record Account, user : String, verification_required : Bool = false do
     include JSON::Serializable
   end
 
