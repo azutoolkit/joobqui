@@ -22,6 +22,10 @@ primary_region = 'ewr'
 
 [processes]
   web = './joobqui'
+  # Nothing on Fly runs queue jobs or fires the schedules in config/joobq.production.yml until a worker process exists.
+  # Uncomment it (it adds a machine, so it is billed) and run `fly scale count worker=1`; the http_service and the
+  # health check below stay on `web`.
+  # worker = './joobqui --worker'
 
 [http_service]
 processes = [ "web" ]

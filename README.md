@@ -195,27 +195,26 @@ The Docker build also passes `--static`.
 ### Docker Deployment
 
 `azutoolkit/joobq-pro` is a private repository, so building needs a token that can read it. It is passed as a
-BuildKit secret and is never stored in the image. The image builds the console and the server; the demo worker is not part of it. It runs `./joobqui` as root in `/root`, sets `TZ=America/New_York` and does not set `CRYSTAL_ENV`.
+BuildKit secret and is never stored in the image. The image builds the console and the server; the demo worker is not part of it. It runs `./joobqui` as the unprivileged user `joobqui` in `/app`, sets `TZ=America/New_York` and `CRYSTAL_ENV=production` (so the production start-up checks apply), and listens on `PORT` (4000 unless you set it).
 
 ```bash
 # Build Docker image
 export GITHUB_TOKEN=...   # read access to azutoolkit/joobq-pro
 docker build --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
 
-# Run container (the server listens on PORT, 4000 unless you set it)
+# Run container (the server listens on PORT, 4000 unless you set it; production mode needs a SESSION_SECRET of 32+ characters)
 docker run -p 8080:8080 \
   -e PORT=8080 \
-  -e CRYSTAL_ENV=production \
   -e REDIS_HOST=redis \
   -e DATABASE_URL=postgresql://user:pass@db:5432/joobqui \
-  -e SESSION_SECRET=your-long-random-secret \
+  -e SESSION_SECRET="$(openssl rand -hex 32)" \
   joobqui
 
 # A queue worker from the same image
-docker run -e CRYSTAL_ENV=production -e REDIS_HOST=redis -e DATABASE_URL=... -e SESSION_SECRET=... joobqui ./joobqui --worker
+docker run -e REDIS_HOST=redis -e DATABASE_URL=... -e SESSION_SECRET=... joobqui ./joobqui --worker
 ```
 
-The image ships `config/` next to the binary (the working directory is `/root`), but JoobQ only picks up `config/joobq.production.yml` in a `production` environment: run the container with `-e CRYSTAL_ENV=production` (`fly.toml` already does), or point `JOOBQ_CONFIG_FILE` at another file. Without it the server still starts, with JoobQ's default settings and without the production checks.
+The image ships `config/` next to the binary (the working directory is `/app`) and runs in production mode, so JoobQ reads `config/joobq.production.yml` and the production checks apply: `SESSION_SECRET` of at least 32 characters, and `JOOBQUI_SECRETS_KEY` before anyone turns on two-factor authentication. To run the image with JoobQ's defaults instead, pass `-e CRYSTAL_ENV=development`, or point `JOOBQ_CONFIG_FILE` at another file.
 
 A new deployment has no accounts, and sign-up is closed by default, so nobody can sign in until you make one. Run the task inside the container, with the same environment (the binary is `./joobqui` in the image's working directory):
 
