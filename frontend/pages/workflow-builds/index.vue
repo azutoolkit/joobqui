@@ -4,7 +4,7 @@ import { toast } from 'vue-sonner'
 import type { BuildSet } from '~/types/workflowFeatures'
 import { toastFailure } from '~/utils/errors'
 import {
-  buildInUse, foldRepin, inUseText, NEEDS_ADMIN, repinText, SET_HEALTH_TEXT, setHealth, validateLimit, type InUse, type RepinProgress,
+  buildInUse, foldRepin, forceCannotOverride, inUseText, repinCanContinue, NEEDS_ADMIN, repinText, SET_HEALTH_TEXT, setHealth, validateLimit, type InUse, type RepinProgress,
 } from '~/utils/workflowOps'
 
 useHead({ title: 'Worker builds · JoobQ Console' })
@@ -42,7 +42,7 @@ const busy = computed(() => store.busy)
 const pickBuild = ref('')
 function open(kind: Kind, set: BuildSet) {
   dialog.value = { kind, set }
-  pickBuild.value = set.builds[set.builds.length - 1] ?? ''
+  pickBuild.value = set.builds[0] ?? ''
   if (kind === 'promote') promoteTarget.value = store.workflow
   if (kind === 'retire') {
     inUse.value = null
@@ -102,7 +102,7 @@ async function repin() {
   try {
     const result = await store.repin(pickBuild.value, { ...(repinTo.value !== DEFAULT ? { to: repinTo.value } : {}), limit: limit.value })
     progress.value = foldRepin(progress.value, result)
-    if (result.moved === 0 && result.remaining > 0) toast.warning('No run could be moved', { description: 'A run whose workflow has no default build stays where it is.' })
+    if (result.moved === 0 && result.remaining > 0) toast.warning('No run could be moved', { description: 'A run whose workflow has no default build stays where it is: choose a target build or promote a default.' })
   } catch (e) {
     toastFailure('Could not re-pin the runs', e)
   }
@@ -247,10 +247,10 @@ async function repin() {
             <li>Open runs pinned to its set: {{ inUse.pinned }}</li>
             <li>Default for: {{ inUse.workflow ?? 'no workflow' }}</li>
           </ul>
-          <label class="flex items-start gap-2"><Checkbox v-model="force" aria-label="Retire it anyway" data-testid="retire-force" /> <span>Retire it anyway (force).</span></label>
+          <label v-if="!forceCannotOverride(inUse)" class="flex items-start gap-2"><Checkbox v-model="force" aria-label="Retire it anyway" data-testid="retire-force" /> <span>Retire it anyway (force).</span></label>
         </div>
         <DialogFooter>
-          <Button type="submit" variant="destructive" :disabled="busy || !pickBuild || (!!inUse && !force)" data-testid="retire-submit">{{ inUse ? 'Retire anyway' : 'Retire' }}</Button>
+          <Button type="submit" variant="destructive" :disabled="busy || !pickBuild || (!!inUse && (forceCannotOverride(inUse) || !force))" data-testid="retire-submit">{{ inUse ? 'Retire anyway' : 'Retire' }}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -292,7 +292,7 @@ async function repin() {
           <span>{{ repinText(progress) }}</span>
         </p>
         <DialogFooter>
-          <Button v-if="progress?.remaining === 0" type="button" variant="outline" @click="close">Done</Button>
+          <Button v-if="progress && !repinCanContinue(progress)" type="button" variant="outline" @click="close">{{ progress.remaining === 0 ? 'Done' : 'Close' }}</Button>
           <Button v-else type="submit" :disabled="busy || !!limitProblem" data-testid="repin-submit">{{ progress ? 'Continue' : 'Re-pin runs' }}</Button>
         </DialogFooter>
       </form>

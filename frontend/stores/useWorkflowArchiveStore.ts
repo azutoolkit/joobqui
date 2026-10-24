@@ -53,6 +53,8 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
   const runError = ref<string | null>(null)
   /** 404: nothing archived under this id. */
   const missing = ref(false)
+  /** 503: the file cannot be read; asking again does not help. */
+  const unreadable = ref(false)
   let runToken = 0
 
   const hasMore = computed(() => nextAfter.value !== null)
@@ -65,6 +67,7 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
     nextAfter.value = null
     total.value = 0
     missing.value = false
+    unreadable.value = false
     runError.value = null
     try {
       const got = await getApi().workflowArchive.get(id, undefined, EVENT_PAGE)
@@ -76,6 +79,7 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
     } catch (e) {
       if (mine !== runToken) return
       if (e instanceof ApiError && e.status === 404) missing.value = true
+      else if (e instanceof ApiError && e.status === 503) unreadable.value = true
       else runError.value = e instanceof Error ? e.message : 'Could not load the archived run'
     } finally {
       if (mine === runToken) runLoading.value = false
@@ -111,5 +115,5 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
     nextAfter.value = null
   }
 
-  return { items, cursor, listLoading, listLoaded, listError, notConfigured, loadList, run, events, total, nextAfter, hasMore, runLoading, eventsLoading, runError, missing, open, loadMoreEvents, replay, close }
+  return { items, cursor, listLoading, listLoaded, listError, notConfigured, loadList, run, events, total, nextAfter, hasMore, runLoading, eventsLoading, runError, missing, unreadable, open, loadMoreEvents, replay, close }
 })

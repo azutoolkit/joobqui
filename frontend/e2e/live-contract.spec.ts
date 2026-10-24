@@ -239,3 +239,48 @@ test('live updates change node status without resetting zoom or pan; re-drive po
   await page.getByRole('button', { name: 'Re-drive' }).click()
   await expect.poll(() => calls(stub, 'POST', '/workflows/wf%2F1/redrive').length).toBe(1)
 })
+
+test('builds, scopes and the archive: calls match the contract and ids with a slash are encoded', async ({ page }) => {
+  const stub = await install(page)
+  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  const set = { set: 's1', builds: ['b2', 'b1'], default_for: ['*'], current: true, pinned: 2, workers: 1, backlog: 0, stalled: false }
+  // Registered after `install`, so these answer first (and must record what they see, as the stub does).
+  const rec = (r: Route) => {
+    const req = r.request()
+    stub.seen.push({ method: req.method(), path: new URL(req.url()).pathname.replace('/api/v1', ''), search: new URL(req.url()).search, headers: req.headers(), body: req.postData() ? JSON.parse(req.postData()!) : undefined })
+  }
+  await page.route('**/api/v1/capabilities', (r) => r.fulfill(json({ ...caps, features: { ...caps.features, workflow_build_ids: true, workflow_scopes: true, workflow_archive: true } })))
+  await page.route('**/api/v1/workflow-builds**', (r) => {
+    rec(r)
+    const path = new URL(r.request().url()).pathname
+    if (path.endsWith('/pinned')) return r.fulfill(json({ items: [{ set: 's1', pinned: 2 }] }))
+    if (path.endsWith('/repin')) return r.fulfill(json({ from: 'b2', to: null, moved: 2, skipped: 0, remaining: 0 }))
+    return r.fulfill(json({ items: [set], truncated: false }))
+  })
+  await page.route('**/api/v1/workflow-archive**', (r) => {
+    rec(r)
+    const path = new URL(r.request().url()).pathname
+    if (path.endsWith('/replay')) return r.fulfill(json({ error: { code: 'archive_redacted', message: 'redacted' } }, 409))
+    if (path.endsWith('/workflow-archive')) return r.fulfill(json({ items: [{ id: 'nightly/run/1', archived_at: NOW, bytes: 2048, unreadable: false }], next_cursor: null }))
+    return r.fulfill(json({ id: 'nightly/run/1', archived_at: NOW, redacted: false, summary: { name: 'etl', def_hash: 'abcdef123456', status: 'completed', run: 1, root_id: 'nightly/run/1', continued_from: null, continued_to: null, parent_id: null, started_at: NOW, closed_at: NOW, events: 1 }, detail: null, events: [{ seq: 1, ts: NOW, type: 'workflow_started', step_id: null, attempt: null, data: { $truncated: 600000 } }], events_total: 1, next_after_seq: null }))
+  })
+  await page.route('**/api/v1/workflow-retention', (r) => r.fulfill(json({ enabled: true, days: 30, batch: 100, interval_minutes: 60, last_run: null, total_removed: 0, archive: null })))
+
+  await page.goto('/workflow-builds')
+  await expect(page.getByTestId('set-s1')).toBeVisible()
+  await page.getByRole('button', { name: 'Re-pin the runs of s1' }).click()
+  await page.getByTestId('repin-submit').click()
+  await expect.poll(() => stub.seen.filter((s) => s.path.endsWith('/repin')).length).toBe(1)
+  const repin = stub.seen.find((s) => s.path.endsWith('/repin'))!
+  expect(repin.path).toBe('/workflow-builds/b2/repin')
+  expect(repin.body).toEqual({ limit: 100 })
+  expect(stub.seen.every((s) => s.headers['x-requested-with'] === 'joobqui')).toBe(true)
+
+  await page.goto('/workflow-archive/nightly%2Frun%2F1')
+  await expect(page.getByTestId('archive-meta')).toContainText('nightly/run/1')
+  expect(stub.seen.some((s) => s.path === '/workflow-archive/nightly%2Frun%2F1')).toBe(true)
+  await page.getByTestId('archived-event-1').getByRole('button', { name: /payload/i }).click()
+  await expect(page.getByTestId('too-large-1')).toBeVisible()
+  await page.getByTestId('replay-archive').click()
+  await expect(page.getByTestId('replay-failure')).toContainText('cannot be replayed')
+})

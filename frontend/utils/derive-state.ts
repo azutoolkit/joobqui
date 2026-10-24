@@ -75,7 +75,8 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
     scopes.set(id, created)
     return created
   }
-  let pinned: WorkflowBuild | null | undefined
+  // In a look into the past a run is unpinned until the history pins it; live, the server's detail stands unless the history says otherwise.
+  let pinned: WorkflowBuild | null | undefined = base.build !== undefined && Number.isFinite(upTo) ? null : undefined
   const trigger = (v: unknown): 'cancel' | 'timeout' => (v === 'timeout' ? 'timeout' : 'cancel')
 
   for (const event of events) {

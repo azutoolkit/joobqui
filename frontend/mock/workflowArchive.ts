@@ -46,7 +46,7 @@ export class MockArchive {
   status(): ArchiveStatus {
     const t = this.now()
     return {
-      enabled: true, redacted: false, max_runs: 5000, max_bytes: 52_428_800, runs: this.entries.length, archived_total: this.entries.length + 1_284, failures: 2,
+      enabled: true, configured_here: true, configured_cluster: true, skipped_passes: 0, redacted: false, max_runs: 5000, max_bytes: 52_428_800, runs: this.entries.length, archived_total: this.entries.length + 1_284, failures: 2,
       recent_failures: [
         { id: 'etl-pipeline-8e21aa', message: 'the run is larger than the archive allows (64.2 MB over 50 MB)', at: t - 3 * 60 * MIN },
         { id: 'ledger-close-19c04f', message: 'could not write the file: no space left on device', at: t - 25 * MIN },
@@ -58,7 +58,7 @@ export class MockArchive {
     const start = cursor ? Number(cursor) : 0
     if (!Number.isInteger(start) || start < 0) throw new ApiError('invalid', 'cursor is not valid', 422)
     const end = start + limit
-    return { items: this.entries.slice(start, end).map((e) => ({ id: e.id, archived_at: e.archivedAt, bytes: e.bytes })), next_cursor: end < this.entries.length ? String(end) : null }
+    return { items: this.entries.slice(start, end).map((e) => ({ id: e.index === 6 ? '?9f3a07c1' : e.id, archived_at: e.archivedAt, bytes: e.bytes, unreadable: e.index === 6 })), next_cursor: end < this.entries.length ? String(end) : null }
   }
 
   private eventsOf(e: Entry): HistoryEvent[] {

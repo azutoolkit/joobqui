@@ -26,10 +26,14 @@ const off = computed(() => !supports('workflow_archive') || store.notConfigured)
 
   <EmptyState v-if="off" :icon="Archive" :title="supports('workflow_archive') ? 'No archive is configured' : 'The workflow archive is not available on this server'" :description="ARCHIVE_OFF_TEXT" data-testid="archive-off" />
   <template v-else>
-    <section v-if="archive" class="grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-2 lg:grid-cols-4" aria-label="Archive status" data-testid="archive-status">
+    <p v-if="archive && archive.configured_cluster && !archive.configured_here" class="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm" role="alert" data-testid="archive-skipped">
+      <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+      <span>Another instance has an archive but this one has none, so retention passes on this instance are skipped: nothing is deleted here. Set JOOBQUI_WORKFLOW_ARCHIVE_DIR on this instance too ({{ archive.skipped_passes }} {{ archive.skipped_passes === 1 ? 'pass' : 'passes' }} skipped so far).</span>
+    </p>
+    <section v-if="archive && archive.configured_here" class="grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-2 lg:grid-cols-4" aria-label="Archive status" data-testid="archive-status">
       <div><p class="text-xs text-muted-foreground">Archived by retention</p><p class="text-lg font-semibold tabular-nums">{{ archive.archived_total }}</p></div>
-      <div><p class="text-xs text-muted-foreground">Files now</p><p class="text-lg font-semibold tabular-nums">{{ archive.runs ?? 'unknown' }}</p><p class="text-xs text-muted-foreground">at most {{ archive.max_runs }}; the oldest go first</p></div>
-      <div><p class="text-xs text-muted-foreground">Largest run kept</p><p class="text-lg font-semibold tabular-nums">{{ formatByteSize(archive.max_bytes) }}</p><p class="text-xs text-muted-foreground">a larger run stays in Redis</p></div>
+      <div><p class="text-xs text-muted-foreground">Files now</p><p class="text-lg font-semibold tabular-nums">{{ archive.runs ?? 'unknown' }}</p><p class="text-xs text-muted-foreground">at most {{ archive.max_runs ?? '?' }}; the oldest go first</p></div>
+      <div><p class="text-xs text-muted-foreground">Largest run kept</p><p class="text-lg font-semibold tabular-nums">{{ archive.max_bytes === null ? 'unknown' : formatByteSize(archive.max_bytes) }}</p><p class="text-xs text-muted-foreground">a larger run stays in Redis</p></div>
       <div>
         <p class="text-xs text-muted-foreground">New archives</p>
         <p class="text-lg font-semibold">{{ archive.redacted ? 'Redacted' : 'With payloads' }}</p>
@@ -57,8 +61,12 @@ const off = computed(() => !supports('workflow_archive') || store.notConfigured)
           <TableRow class="hover:bg-transparent"><TableHead>Run</TableHead><TableHead>Archived</TableHead><TableHead class="text-right">Size</TableHead></TableRow>
         </TableHeader>
         <TableBody>
-          <TableRow v-for="item in store.items" :key="item.id" class="cursor-pointer" :data-testid="`archived-${item.id}`" @click="open(item.id)">
-            <TableCell class="max-w-0 font-mono text-xs">
+          <TableRow v-for="item in store.items" :key="item.id" class="cursor-pointer" :class="item.unreadable && 'cursor-default'" :data-testid="`archived-${item.id}`" @click="!item.unreadable && open(item.id)">
+            <TableCell v-if="item.unreadable" class="max-w-0 font-mono text-xs" :data-testid="`damaged-${item.id}`">
+              <span class="block truncate text-danger" :title="item.id">{{ item.id }}</span>
+              <Badge variant="danger" class="mt-1">damaged</Badge> <span class="text-muted-foreground">its header cannot be read</span>
+            </TableCell>
+            <TableCell v-else class="max-w-0 font-mono text-xs">
               <NuxtLink :to="`/workflow-archive/${encodeURIComponent(item.id)}`" class="block truncate font-medium hover:underline" :title="item.id" @click.stop>{{ item.id }}</NuxtLink>
             </TableCell>
             <TableCell class="whitespace-nowrap text-muted-foreground" :title="formatDateTime(item.archived_at)">{{ formatRelative(item.archived_at, now) }}</TableCell>

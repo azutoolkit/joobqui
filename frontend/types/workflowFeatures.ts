@@ -274,6 +274,9 @@ export interface RepinResult {
   from: string
   to: string | null
   moved: number
+  /** Left where they are: their workflow has no default build to go to, or the run is gone. */
+  skipped: number
+  /** Still pinned to the set, skipped ones included. */
   remaining: number
 }
 
@@ -297,6 +300,8 @@ export interface ArchiveItem {
   id: string
   archived_at: number
   bytes: number
+  /** The file's header is damaged (its id is a digest): show it as damaged, do not link it. */
+  unreadable: boolean
 }
 
 export interface ArchiveSummary {
@@ -334,12 +339,19 @@ export interface ArchiveFailure {
 
 /** `GET /workflow-retention` `archive`: null when no archive is configured. */
 export interface ArchiveStatus {
-  enabled: true
-  redacted: boolean
-  max_runs: number
-  max_bytes: number
+  /** Same as `configured_here`. */
+  enabled: boolean
+  configured_here: boolean
+  /** Some instance has run a pass with an archive; when this one has none, its retention passes are skipped. */
+  configured_cluster: boolean
+  /** The next four are null when `configured_here` is false. */
+  redacted: boolean | null
+  max_runs: number | null
+  max_bytes: number | null
   runs: number | null
   archived_total: number
+  /** Runs currently unarchived and still in Redis. */
+  skipped_passes: number
   failures: number
   recent_failures: ArchiveFailure[]
 }

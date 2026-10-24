@@ -25,7 +25,7 @@ export const SET_HEALTH_TEXT: Record<SetHealth, { label: string; help: (s: Build
     label: 'Stalled',
     help: (s) => `${s.pinned} open ${s.pinned === 1 ? 'run is' : 'runs are'} pinned here, ${s.backlog} ${s.backlog === 1 ? 'activity is' : 'activities are'} waiting and no worker of this set is alive. The runs wait: no other build will run them. Start a worker of ${s.builds.join(' or ') || 'the set'}, or re-pin the runs.`,
   },
-  drained: { label: 'Drained', help: () => 'No open run is pinned here and no workflow starts on it: its workers can be stopped.' },
+  drained: { label: 'Drained', help: () => 'No open run is pinned here and no workflow starts on it: its workers can be stopped, or a build of it promoted.' },
   active: { label: 'Running', help: (s) => `${s.workers} ${s.workers === 1 ? 'worker is' : 'workers are'} alive.` },
   idle: { label: 'Idle', help: () => 'No worker and nothing waiting.' },
 }
@@ -68,11 +68,15 @@ export function buildInUse(error: unknown): InUse | null {
   return { pinned: typeof d.pinned === 'number' ? d.pinned : 0, workflow: typeof d.workflow === 'string' ? d.workflow : null }
 }
 
+/** A forced retirement is still refused (409) for a build that is a workflow's default. */
+export const forceCannotOverride = (use: InUse): boolean => use.workflow !== null
+
 export function inUseText(build: string, use: InUse): string {
   const parts: string[] = []
   if (use.workflow) parts.push(`it is the last build of its set and that set is where new runs of ${use.workflow === '*' ? 'every workflow without a default' : use.workflow} start`)
   if (use.pinned > 0) parts.push(`${use.pinned} open ${use.pinned === 1 ? 'run is' : 'runs are'} pinned to its set`)
   const why = parts.length ? parts.join(' and ') : 'it is still in use'
+  if (use.workflow !== null) return `Build ${build} is in use: ${why}. Forcing does not override a workflow's default: promote another build for ${use.workflow === '*' ? 'the * default' : use.workflow} first, then retire this one.`
   return `Build ${build} is in use: ${why}. Forcing the retirement leaves ${use.pinned > 0 ? 'those runs waiting for a worker until they are re-pinned' : 'new runs without a default build there'}.`
 }
 
@@ -81,20 +85,26 @@ export interface RepinProgress {
   from: string
   to: string | null
   moved: number
+  skipped: number
   remaining: number
   calls: number
+  /** What the last call moved: the loop goes on only while this is above 0. */
+  lastMoved: number
 }
 
 export function foldRepin(previous: RepinProgress | null, result: RepinResult): RepinProgress {
   const same = previous && previous.from === result.from && previous.to === result.to
-  return { from: result.from, to: result.to, moved: (same ? previous.moved : 0) + result.moved, remaining: result.remaining, calls: (same ? previous.calls : 0) + 1 }
+  return { from: result.from, to: result.to, moved: (same ? previous.moved : 0) + result.moved, skipped: result.skipped ?? 0, remaining: result.remaining, calls: (same ? previous.calls : 0) + 1, lastMoved: result.moved }
 }
+
+/** Asking again helps only while the last call moved something; `remaining` above 0 with nothing moved needs a target or a promoted default. */
+export const repinCanContinue = (p: RepinProgress): boolean => p.remaining > 0 && p.lastMoved > 0
 
 export function repinText(p: RepinProgress): string {
   const target = p.to ? `build ${p.to}` : "each workflow's default build"
   if (p.remaining === 0) return `Moved ${p.moved} ${p.moved === 1 ? 'run' : 'runs'} to ${target}. Nothing is pinned to ${p.from} any more: its workers can be stopped.`
-  if (p.moved === 0 && p.calls === 1) return `No run could be moved to ${target}; ${p.remaining} stay pinned (a run whose workflow has no default stays where it is).`
-  return `Moved ${p.moved} so far to ${target}; ${p.remaining} still pinned. Continue to move the next batch.`
+  if (p.lastMoved === 0) return `Moved ${p.moved} ${p.moved === 1 ? 'run' : 'runs'} to ${target}. ${p.remaining} stay pinned${p.skipped ? ` (${p.skipped} skipped: their workflow has no default build to go to, or the run is gone)` : ''}. Choose a target build, or promote a default for those workflows, then start again.`
+  return `Moved ${p.moved} so far to ${target}; ${p.remaining} still pinned${p.skipped ? `, ${p.skipped} skipped` : ''}. Continue to move the next batch.`
 }
 
 export function validateLimit(value: number): string | null {
@@ -233,6 +243,7 @@ export function archiveReplayFailure(error: unknown): { title: string; descripti
     if (error.code === 'archive_redacted') return { title: 'This copy cannot be replayed', description: 'It was archived with its payloads removed (JOOBQUI_WORKFLOW_ARCHIVE_REDACT), and a replay needs them.' }
     if (error.code === 'history_too_large') return { title: 'The history is too large to replay', description: error.message }
     if (error.status === 404) return { title: 'Nothing to replay against', description: 'There is no archived copy, or the workflow is not registered on this server any more.' }
+    if (error.status === 503) return { title: 'This archived run cannot be read', description: 'The file is damaged or unreadable. Trying again will not help.' }
     if (error.status === 429) return { title: 'Too busy', description: 'Two heavy calls are already running. Try again in a moment.' }
   }
   return { title: 'The replay could not run', description: error instanceof Error ? error.message : 'Unknown error' }

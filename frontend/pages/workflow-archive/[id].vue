@@ -50,6 +50,7 @@ async function replay() {
   <EmptyState v-else-if="store.missing" :icon="Archive" title="No archived copy of this run" :description="`Nothing is archived under ${id}. Retention archives a run just before it deletes it; a run still in Redis is on the Workflows page.`">
     <NuxtLink :to="`/workflows/${encodeURIComponent(id)}`"><Button variant="outline">Look among live workflows</Button></NuxtLink>
   </EmptyState>
+  <EmptyState v-else-if="store.unreadable" :icon="Archive" title="This archived run cannot be read" description="The file is damaged or unreadable. Trying again will not help; ask whoever runs the server to look at the archive directory." data-testid="unreadable" />
   <EmptyState v-else-if="store.runError && !run" title="Could not load this archived run" :description="store.runError"><Button variant="outline" @click="store.open(id)">Try again</Button></EmptyState>
   <div v-else-if="!run" class="space-y-4"><Skeleton class="h-10 w-72" /><Skeleton class="h-60" /></div>
 

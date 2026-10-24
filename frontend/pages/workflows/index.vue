@@ -252,7 +252,7 @@ async function startWorkflow() {
       Finished runs are deleted {{ attrs.retention.days }} days after they close, oldest first; open runs are never deleted.
       <template v-if="attrs.retention.last_run">The last pass removed {{ attrs.retention.last_run.removed }} ({{ attrs.retention.total_removed }} in all).</template>
       <template v-if="attrs.retention.archive">
-        Each run is exported to the <NuxtLink to="/workflow-archive" class="underline underline-offset-2">archive</NuxtLink> first{{ attrs.retention.archive.redacted ? ', without its payloads (those copies cannot be replayed)' : '' }}: {{ attrs.retention.archive.archived_total }} archived{{ attrs.retention.archive.runs !== null ? `, ${attrs.retention.archive.runs} files now (${attrs.retention.archive.max_runs} at most, ${formatByteSize(attrs.retention.archive.max_bytes)} each)` : '' }}.
+        Each run is exported to the <NuxtLink to="/workflow-archive" class="underline underline-offset-2">archive</NuxtLink> first{{ attrs.retention.archive.redacted ? ', without its payloads (those copies cannot be replayed)' : '' }}: {{ attrs.retention.archive.archived_total }} archived{{ attrs.retention.archive.runs !== null ? `, ${attrs.retention.archive.runs} files now (${attrs.retention.archive.max_runs} at most, ${attrs.retention.archive.max_bytes === null ? '?' : formatByteSize(attrs.retention.archive.max_bytes)} each)` : '' }}.
         <span v-if="attrs.retention.archive.failures > 0" class="text-warning" data-testid="archive-failures">{{ attrs.retention.archive.failures }} {{ attrs.retention.archive.failures === 1 ? 'run was' : 'runs were' }} left in place because archiving failed.</span>
       </template>
     </p>

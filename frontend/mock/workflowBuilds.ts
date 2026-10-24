@@ -51,7 +51,7 @@ export class MockBuilds {
 
   private view(s: SetState, current: string | undefined): BuildSet {
     return {
-      set: s.set, builds: [...s.builds], default_for: [...this.defaults].filter(([, set]) => set === s.set).map(([w]) => w).sort(),
+      set: s.set, builds: [...s.builds].reverse(), default_for: [...this.defaults].filter(([, set]) => set === s.set).map(([w]) => w).sort(),
       current: s.set === current, pinned: this.pinnedCount(s), workers: s.workers, backlog: s.backlog, stalled: s.backlog > 0 && s.workers === 0,
     }
   }
@@ -103,7 +103,8 @@ export class MockBuilds {
     if (!s) throw new ApiError('not_found', `Build "${build}" is not registered`, 404)
     const pinned = this.pinnedCount(s)
     const defaultFor = [...this.defaults].find(([, set]) => set === s.set)?.[0] ?? null
-    if (s.builds.length === 1 && (defaultFor !== null || pinned > 0) && !force) {
+    const isDefault = [...this.defaults.values()].includes(s.set)
+    if (s.builds.length === 1 && (isDefault || (pinned > 0 && !force))) {
       throw new ApiError('build_in_use', `Build "${build}" is the last of its set and the set is in use`, 409, { pinned, workflow: defaultFor })
     }
     s.builds = s.builds.filter((b) => b !== build)
@@ -123,6 +124,7 @@ export class MockBuilds {
       if (!toSet) throw new ApiError('invalid', `Build "${request.to}" is not registered`, 422)
     }
     let moved = 0
+    let skipped = 0
     const target = (name: string): WorkflowBuild | null => {
       const set = toSet ?? this.sets.find((s) => s.set === (this.defaults.get(name) ?? this.defaults.get('*')))
       return set && set.set !== from.set && set.builds.length ? { set: set.set, id: request.to ?? set.builds[set.builds.length - 1]! } : null
@@ -130,7 +132,10 @@ export class MockBuilds {
     for (const run of this.features.pinnedOpen().filter((r) => r.build.set === from.set)) {
       if (moved >= limit) break
       const next = target(run.name)
-      if (!next) continue
+      if (!next) {
+        skipped++
+        continue
+      }
       this.features.setBuild(run.id, next)
       moved++
     }
@@ -142,7 +147,7 @@ export class MockBuilds {
       to.extra += n
       moved += n
     }
-    return { from: build, to: request.to ?? null, moved, remaining: this.pinnedCount(from) }
+    return { from: build, to: request.to ?? null, moved, skipped, remaining: this.pinnedCount(from) }
   }
 
   repinRun(id: string, request: RunRepinRequest, role: Role): RunRepinResult {
