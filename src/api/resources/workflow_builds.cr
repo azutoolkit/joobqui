@@ -35,11 +35,11 @@ module JoobQUI::Api::Resources
       router.post("/workflow-builds/:build/promote", role: Role::Admin, summary: "Start new runs of a workflow on a build", returns: OpenApi.of(Views::BuildPromoted),
         errors: [404, 422], description: "Runs already open keep their pin. Upgrade every process before the first promote: older ones cannot read the re-pin event.",
         body: OpenApi.object({"workflow" => {type: "string", description: "A registered workflow name, or * for every workflow without a default"}}, required: ["workflow"])) { |req| promote(req) }
-      router.post("/workflow-builds/:build/retire", role: Role::Admin, summary: "Retire a build for good", status: 204, errors: [404, 409],
+      router.post("/workflow-builds/:build/retire", role: Role::Admin, summary: "Retire a build for good", status: 204, errors: [404, 409, 422],
         description: "Refused (409 build_in_use) while the build is the last of its set and the set is some workflow's default or has pinned runs, unless force. Cannot be undone.",
         body: OpenApi.object({"force" => {type: "boolean"}})) { |req| retire(req) }
       router.post("/workflow-builds/:build/repin", role: Role::Admin, summary: "Move the open runs pinned to a build set onto another build", returns: OpenApi.of(Views::BuildDrained),
-        errors: [422, 429], description: "Moves at most limit runs (up to #{MAX_DRAIN}); call again while remaining is above 0. Without to, each run goes to its workflow's default build.",
+        errors: [422, 429], description: "Moves at most limit runs (up to #{MAX_DRAIN}). skipped counts runs that stayed (their workflow has no default build); call again only while moved is above 0. Without to, each run goes to its workflow's default build.",
         body: OpenApi.object({"to" => {type: "string"}, "limit" => {type: "integer", minimum: 1, maximum: MAX_DRAIN}})) { |req| drain(req) }
       router.post("/workflows/:id/repin", role: Role::Admin, summary: "Pin an open run to another build", returns: OpenApi.of(Views::RunRepinned), errors: [404, 409, 422, 429],
         description: "The chain's open run is the one that moves. Without build, the workflow's default build; with cascade the children it waits for move too.",
@@ -51,8 +51,11 @@ module JoobQUI::Api::Resources
       workflow = req.text("workflow")
       raise Invalid.new("workflow must be a workflow name or *") if workflow && !(workflow == BuildIds::ANY || Definition.valid_id?(workflow))
 
+      # The engine reads every set (four reads of Redis each) before it answers: the work is bounded by the builds that were ever
+      # deployed and not yet drained, not by this cut. The workflow's current set comes first, then the newest builds.
       sets = EngineErrors.translate { @client.build_ids(workflow) }
-      items = sets.first(MAX_SETS).map do |info|
+      current, rest = sets.partition(&.current)
+      items = (current + rest.reverse).first(MAX_SETS).map do |info|
         Views::BuildSet.new(info.set, info.builds, info.default_for, info.current, info.pinned, info.workers, info.backlog, info.stalled?)
       end
       Response.ok(Views::BuildSets.new(items, sets.size > MAX_SETS))
@@ -68,7 +71,7 @@ module JoobQUI::Api::Resources
     private def promote(req : Request) : Response
       build = req.params["build"]
       workflow = req.string("workflow")
-      req.audit("workflow_build.promote", Api.clean(build, 80), "workflow #{Api.clean(workflow, 100)}")
+      req.audit("workflow_build.promote", shown(build, 80), "workflow #{shown(workflow, 100)}")
       unless workflow == BuildIds::ANY || (Definition.valid_id?(workflow) && @store.latest_definition(workflow))
         raise Invalid.new("Workflow #{Api.clean(workflow, 100).inspect} is not registered")
       end
@@ -80,7 +83,7 @@ module JoobQUI::Api::Resources
     private def retire(req : Request) : Response
       build = req.params["build"]
       force = flag(req.object, "force")
-      req.audit("workflow_build.retire", Api.clean(build, 80), force ? "force" : nil, critical: true)
+      req.audit("workflow_build.retire", shown(build, 80), force ? "force" : nil, critical: true)
       EngineErrors.translate { @client.retire_build(build, force) }
       Response.no_content
     end
@@ -90,23 +93,23 @@ module JoobQUI::Api::Resources
       raise Invalid.new("build is not a build id") unless BuildIds.valid?(from)
 
       body = req.object
-      to = req.optional_string("to")
+      to = WorkflowBuilds.text_of(body, "to")
       limit = limit_of(body["limit"]?)
-      note = req.audit("workflow_build.repin", Api.clean(from, 80), to ? "to #{Api.clean(to, 80)}" : "to each workflow's default")
+      note = req.audit("workflow_build.repin", shown(from, 80), to ? "to #{shown(to, 80)}" : "to each workflow's default")
       known(to)
-      moved = @draining.hold(5) { EngineErrors.translate { @client.repin_pinned(from, to, limit) } }
-      note.detail = "#{note.detail}, moved #{moved}"
+      moved, skipped = @draining.hold(5) { EngineErrors.translate { drain_set(from, to, limit) } }
+      note.detail = "#{note.detail}, moved #{moved}, skipped #{skipped}"
       set = @client.builds.set_of(from) || from
-      Response.ok(Views::BuildDrained.new(from, to, moved, EngineErrors.translate { @client.builds.pinned(set) }))
+      Response.ok(Views::BuildDrained.new(from, to, moved, skipped, EngineErrors.translate { @client.builds.pinned(set) }))
     end
 
     private def repin(req : Request) : Response
       id = req.params["id"]
       body = req.object
-      build = req.optional_string("build")
+      build = WorkflowBuilds.text_of(body, "build")
       cascade = flag(body, "cascade")
-      detail = "#{build ? "to #{Api.clean(build, 80)}" : "to default"}#{cascade ? ", cascade" : ""}"
-      req.audit("workflow.repin", Api.clean(id, 200), detail)
+      detail = "#{build ? "to #{shown(build, 80)}" : "to default"}#{cascade ? ", cascade" : ""}"
+      req.audit("workflow.repin", shown(id, 200), detail)
       run = EngineErrors.translate { @client.current_run(id) }
       state = EngineErrors.translate { @client.describe(run) }
       raise Conflict.new("The workflow has already finished") if state.closed?
@@ -118,6 +121,34 @@ module JoobQUI::Api::Resources
                 EngineErrors.translate { @client.repin(run, build, false) }
               end
       Response.ok(Views::RunRepinned.new(run, moved, @presenter.pin(EngineErrors.translate { @client.describe(run) })))
+    end
+
+    # `Client#repin_pinned` without its silence: re-pins up to `limit` of the runs pinned to the set of `from` and counts the ones
+    # that stayed (the workflow has no default build to go to, or the run is gone), which that method does not say.
+    private def drain_set(from : String, to : String?, limit : Int32) : {Int32, Int32}
+      set = @client.builds.set_of(from) || from
+      moved = skipped = 0
+      @client.builds.pinned_runs(set, limit).each do |run|
+        begin
+          moved += 1 if @client.repin(run, to)
+        rescue BuildError | WorkflowNotFound
+          skipped += 1
+        end
+      end
+      {moved, skipped}
+    end
+
+    # An optional text field of a body: absent or null is nil, anything but a non-empty string is a bad request (a mistyped value
+    # must not quietly mean "the default").
+    def self.text_of(body : Hash(String, JSON::Any), key : String) : String?
+      value = body[key]?
+      return if value.nil? || value.raw.nil?
+
+      value.as_s?.presence || raise Invalid.new("#{key} must be a non-empty string")
+    end
+
+    private def shown(text : String, max : Int32) : String
+      Api.clean(JobPayload.redact_text(text), max)
     end
 
     # A build named in a request body that is not registered is a bad request, not a missing resource.
@@ -150,7 +181,7 @@ module JoobQUI::Api::Resources
       value = body[key]?
       return false if value.nil? || value.raw.nil?
 
-      value.as_bool? || raise Invalid.new("#{key} must be true or false")
+      value.raw.as?(Bool).nil? ? raise(Invalid.new("#{key} must be true or false")) : value.raw.as(Bool) # an explicit false is a value
     end
   end
 end

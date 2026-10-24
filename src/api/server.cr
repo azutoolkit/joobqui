@@ -89,7 +89,7 @@ module JoobQUI::Api
       Resources::SearchAttributeRoutes.new(@client, presenter).routes(router)
       Resources::WorkflowLifecycle.new(@client, workflows, presenter).routes(router)
       Resources::WorkflowSchedules.new(engine_schedules, workflows, presenter, workflow_scheduler, retention_settings.workflows_after.try(&.total_days.to_i)).routes(router)
-      Resources::WorkflowRetention.new(retention_settings, redis, archive, -> { archive ? @client.archive_failures : [] of JoobQPro::Workflows::ArchiveFailure }).routes(router)
+      Resources::WorkflowRetention.new(retention_settings, redis, archive).routes(router)
       Resources::WorkflowBuilds.new(@client, workflows, presenter).routes(router)
       Resources::WorkflowScopes.new(@client, presenter).routes(router)
       Resources::WorkflowArchiveRoutes.new(archive.try(&.archive), workflows, presenter).routes(router)
@@ -103,7 +103,7 @@ module JoobQUI::Api
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
       @retention = retention.try do |settings|
         Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { @client.prune(before, limit) }, archive: !archive.nil?,
-          archive_failures: -> { @client.archive_failures.size })
+          archive_failures: -> { @client.archive_failures }, exists: ->(id : String) { workflows.exists?(id) }, archive_dir: archive.try(&.dir))
       end
 
       Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
@@ -119,8 +119,9 @@ module JoobQUI::Api
         -> { JoobQ::Latency.read(redis) }, -> { memo.call.size },
         -> { JoobQPro::Workflows::WorkflowStatus.values.to_h { |status| {status.to_s.underscore, workflows.count(status)} } },
         requests, versions, workflow_pruned: -> { Retention.workflow_pass(redis)[1] },
-        workflow_archived: archive ? -> { Retention.archive_pass(redis)[0] } : nil,
-        workflow_archive_failures: archive ? -> { Retention.archive_pass(redis)[1] } : nil))
+        workflow_archived: archive ? -> { Retention.archive_pass(redis).archived } : nil,
+        workflow_archive_failures: archive ? -> { Retention.archive_pass(redis).failures } : nil,
+        workflow_skipped: -> { Retention.archive_pass(redis).skipped }))
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).

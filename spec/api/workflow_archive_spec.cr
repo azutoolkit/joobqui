@@ -21,7 +21,7 @@ private def retention(audit : JoobQUI::Api::AuditLog = JoobQUI::Api::MemoryAudit
   client = AccessSpec.api.client
   settings = JoobQUI::Api::Retention::Settings.new(nil, 500, 1.hour, days.days)
   JoobQUI::Api::Retention.new(ApiSpec.store.redis, audit, settings, prune: ->(before : Time, limit : Int32) { client.prune(before, limit) }, archive: true,
-    archive_failures: -> { client.archive_failures.size })
+    archive_failures: -> { client.archive_failures }, exists: ->(id : String) { WfSpec.engine.exists?(id) }, archive_dir: AccessSpec.api.client.archive.try { |a| a.as(JoobQPro::Workflows::FileArchive).dir })
 end
 
 # Starts a run, ends it, and has retention archive and delete it.
@@ -94,6 +94,31 @@ describe "workflow archive" do
       end
     end
 
+    it "makes a new directory private and only reports one that exists with looser permissions" do
+      dir = File.tempname("joobqui-archive-env")
+      Dir.mkdir_p(dir, 0o755)
+      begin
+        JoobQUI::Api::WorkflowArchive.from_env(env.call({"JOOBQUI_WORKFLOW_ARCHIVE_DIR" => dir})).should_not be_nil
+        File.info(dir).permissions.value.should eq(0o755) # not ours to change
+      ensure
+        FileUtils.rm_rf(dir)
+      end
+    end
+
+    it "caps the sizes it will hold in memory" do
+      dir = File.tempname("joobqui-archive-env")
+      begin
+        archive = JoobQUI::Api::WorkflowArchive.from_env(env.call({"JOOBQUI_WORKFLOW_ARCHIVE_DIR" => dir, "JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS" => "200001",
+                                                                   "JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES" => "67108865"})).not_nil!
+        {archive.max_runs, archive.max_bytes}.should eq({50_000, 16_i64 * 1024 * 1024}) # out of range: the defaults
+        capped = JoobQUI::Api::WorkflowArchive.from_env(env.call({"JOOBQUI_WORKFLOW_ARCHIVE_DIR" => dir, "JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS" => "200000",
+                                                                  "JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES" => "67108864"})).not_nil!
+        {capped.max_runs, capped.max_bytes}.should eq({200_000, 64_i64 * 1024 * 1024})
+      ensure
+        FileUtils.rm_rf(dir)
+      end
+    end
+
     it "stops the start when the directory cannot be used, so retention never runs unarchived by mistake" do
       expect_raises(JoobQUI::Api::WorkflowArchive::ConfigError, /JOOBQUI_WORKFLOW_ARCHIVE_DIR/) do
         JoobQUI::Api::WorkflowArchive.from_env(env.call({"JOOBQUI_WORKFLOW_ARCHIVE_DIR" => "/dev/null/archive"}))
@@ -146,7 +171,7 @@ describe "workflow archive" do
     end
 
     it "leaves a run in Redis when it cannot be archived, and reports it with the secrets masked" do
-      with_archive(max_bytes: 4000_i64) do
+      with_archive(max_bytes: 4000_i64) do |held|
         WfSpec.start(id: "big-run", input: {blob: "x" * 20_000})
         WfSpec.post("/api/v1/workflows/big-run/terminate")
         audit = JoobQUI::Api::MemoryAuditLog.new
@@ -158,9 +183,56 @@ describe "workflow archive" do
         {archive["failures"].as_i, archive["archived_total"].as_i, archive["runs"].as_i}.should eq({1, 0, 0})
         failure = archive["recent_failures"].as_a.first
         {failure["id"].as_s, failure["message"].as_s.includes?("big-run"), failure["at"].as_i64 > 0}.should eq({"big-run", true, true})
+        {archive["configured_here"].as_bool, archive["configured_cluster"].as_bool}.should eq({true, true})
         metrics_body.should contain("joobqui_workflow_archive_failures 1")
-        audit.events.should be_empty
+        audit.events.map { |event| {event.action, event.detail, event.outcome} }.should eq([{"workflow.retention", "1 runs left in Redis because they could not be archived", "failure"}])
+        failure["message"].as_s.should_not contain(held.dir)
+
+        # Once the run is gone (deleted by hand) it is no longer unarchived.
+        AccessSpec.api.client.retire("big-run", archive: false).should be_true
+        retention.run_workflows_once(Time.utc + 40.days)
+        WfSpec.get("/api/v1/workflow-retention")["archive"]["failures"].as_i.should eq(0)
+        WfSpec.get("/api/v1/workflow-retention")["archive"]["recent_failures"].as_a.should be_empty
+        metrics_body.should contain("joobqui_workflow_archive_failures 0")
       end
+    end
+  end
+
+  describe "an instance without the archive" do
+    it "skips the workflow pass, with an error row and a metric, once another instance has archived" do
+      with_archive do
+        archived("first")
+        WfSpec.start(id: "keep-me")
+        WfSpec.post("/api/v1/workflows/keep-me/terminate")
+      end
+      AccessSpec.use_archive(nil)
+      audit = JoobQUI::Api::MemoryAuditLog.new
+      client = AccessSpec.api.client
+      settings = JoobQUI::Api::Retention::Settings.new(nil, 500, 1.hour, 30.days)
+      bare = JoobQUI::Api::Retention.new(ApiSpec.store.redis, audit, settings, prune: ->(before : Time, limit : Int32) { client.prune(before, limit) })
+
+      bare.run_workflows_once(Time.utc + 40.days).should eq(0)
+
+      WfSpec.get("/api/v1/workflows/keep-me").status.should eq(200)
+      audit.events.map { |event| {event.action, event.outcome} }.should eq([{"workflow.retention", "failure"}])
+      view = WfSpec.get("/api/v1/workflow-retention")["archive"]
+      {view["configured_here"].as_bool, view["configured_cluster"].as_bool, view["redacted"].raw, view["max_runs"].raw, view["runs"].raw, view["archived_total"].as_i, view["skipped_passes"].as_i}
+        .should eq({false, true, nil, nil, nil, 1, 1})
+      metrics_body.should contain("joobqui_workflow_retention_skipped_total 1")
+
+      ApiSpec.store.redis.del(JoobQUI::Api::Retention::ARCHIVE_KEY) # archiving switched off on purpose
+      bare.run_workflows_once(Time.utc + 40.days).should eq(1)
+      WfSpec.get("/api/v1/workflow-retention")["archive"].raw.should be_nil
+    end
+
+    it "does nothing special while no instance has ever archived" do
+      WfSpec.start(id: "plain-old")
+      WfSpec.post("/api/v1/workflows/plain-old/terminate")
+      client = AccessSpec.api.client
+      settings = JoobQUI::Api::Retention::Settings.new(nil, 500, 1.hour, 30.days)
+      bare = JoobQUI::Api::Retention.new(ApiSpec.store.redis, JoobQUI::Api::MemoryAuditLog.new, settings, prune: ->(before : Time, limit : Int32) { client.prune(before, limit) })
+
+      bare.run_workflows_once(Time.utc + 40.days).should eq(1)
     end
   end
 
@@ -180,6 +252,19 @@ describe "workflow archive" do
         item = first["items"].as_a.first
         {item["archived_at"].as_i64 > 0, item["bytes"].as_i64 > 0}.should eq({true, true})
         WfSpec.get("/api/v1/workflow-archive?cursor=junk").status.should eq(422)
+      end
+    end
+
+    it "marks an entry whose header cannot be read, which cannot be opened" do
+      with_archive do |archive|
+        archived("real")
+        file = Dir.glob(File.join(archive.dir, "**", "*.json.gz")).first
+        File.copy(file, File.join(File.dirname(file), "#{"0" * 64}.json.gz"))
+
+        items = WfSpec.get("/api/v1/workflow-archive")["items"].as_a
+
+        items.size.should eq(2)
+        items.map { |item| {item["id"].as_s.starts_with?('?'), item["unreadable"].as_bool} }.sort_by!(&.to_s).should eq([{false, false}, {true, true}])
       end
     end
 
@@ -273,7 +358,7 @@ describe "workflow archive" do
 
         broken = WfSpec.get("/api/v1/workflow-archive/parent%2Fstep%2F1")
 
-        {broken.status, broken["error"]["code"].as_s}.should eq({503, "unavailable"})
+        {broken.status, broken["error"]["code"].as_s, broken["error"]["message"].as_s}.should eq({503, "unavailable", "This archived run cannot be read"})
         broken.body.should_not contain("not gzip")
       end
     end

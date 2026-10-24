@@ -40,6 +40,8 @@ describe "worker build ids API" do
       reply.status.should eq(200)
       reply["truncated"].as_bool.should be_false
       sets_of(reply).should eq(["v2", "v1"])
+      engine_client.builds.register("v3")
+      sets_of(WfSpec.get("/api/v1/workflow-builds?workflow=ledger")).should eq(["v2", "v3", "v1"]) # the current set, then the newest
       v2, v1 = reply["items"].as_a
       {v2["current"].as_bool, v2["default_for"].as_a.map(&.as_s), v2["builds"].as_a.map(&.as_s), v2["pinned"].as_i, v2["workers"].as_i, v2["backlog"].as_i, v2["stalled"].as_bool}
         .should eq({true, ["ledger"], ["v2"], 0, 0, 0, false})
@@ -298,7 +300,7 @@ describe "worker build ids API" do
       {first.status, first["from"].as_s, first["to"].as_s, first["moved"].as_i, first["remaining"].as_i}.should eq({200, "v1", "v2", 2, 1})
       {second["moved"].as_i, second["remaining"].as_i}.should eq({1, 0})
       WfSpec.get("/api/v1/workflow-builds/pinned")["items"].as_a.map { |item| {item["set"].as_s, item["pinned"].as_i} }.should eq([{"v2", 3}])
-      WfSpec.audit.select { |row| row.first == "workflow_build.repin" }.map { |row| {row[1], row[2]} }.should eq([{"v1", "to v2, moved 2"}, {"v1", "to v2, moved 1"}])
+      WfSpec.audit.select { |row| row.first == "workflow_build.repin" }.map { |row| {row[1], row[2]} }.should eq([{"v1", "to v2, moved 2, skipped 0"}, {"v1", "to v2, moved 1, skipped 0"}])
     end
 
     it "sends each run to its workflow's default when no target is named, and leaves one whose workflow has none" do
@@ -308,8 +310,34 @@ describe "worker build ids API" do
 
       moved = WfSpec.post("/api/v1/workflow-builds/v1/repin", nil, ADMIN)
 
-      {moved["to"].raw, moved["moved"].as_i, moved["remaining"].as_i}.should eq({nil, 1, 0})
+      {moved["to"].raw, moved["moved"].as_i, moved["skipped"].as_i, moved["remaining"].as_i}.should eq({nil, 1, 0, 0})
       WfSpec.get("/api/v1/workflows/l-1")["build"]["set"].as_s.should eq("v2")
+    end
+
+    it "counts the runs it could not move because their workflow has no default, and does not claim they moved" do
+      promote("v1", "ledger").status.should eq(200)
+      WfSpec.start(id: "has-default")
+      WfSpec.post("/api/v1/workflows", {name: "charger", id: "stuck", build: "v1"})
+      promote("v2", "ledger").status.should eq(200)
+
+      first = WfSpec.post("/api/v1/workflow-builds/v1/repin", nil, ADMIN)
+      second = WfSpec.post("/api/v1/workflow-builds/v1/repin", nil, ADMIN)
+
+      {first["moved"].as_i, first["skipped"].as_i, first["remaining"].as_i}.should eq({1, 1, 1})
+      {second["moved"].as_i, second["skipped"].as_i, second["remaining"].as_i}.should eq({0, 1, 1})
+      WfSpec.audit.select { |row| row.first == "workflow_build.repin" }.last[2].should eq("to each workflow's default, moved 0, skipped 1")
+    end
+
+    it "refuses a mistyped to, build or limit instead of reading it as the default" do
+      promote("v1").status.should eq(200)
+      WfSpec.start(id: "typed")
+
+      [{to: 5}, {to: ["v2"]}, {to: ""}, {to: true}].each { |body| WfSpec.post("/api/v1/workflow-builds/v1/repin", body, ADMIN).status.should eq(422) }
+      [{build: ["x"]}, {build: 5}, {build: ""}].each { |body| WfSpec.post("/api/v1/workflows/typed/repin", body, ADMIN).status.should eq(422) }
+      WfSpec.post("/api/v1/workflows", {name: "ledger", id: "typed-start", build: 5}).status.should eq(422)
+      WfSpec.post("/api/v1/workflows/typed/repin", {build: nil, cascade: false}, ADMIN).status.should eq(200)
+
+      WfSpec.get("/api/v1/workflows/typed")["build"]["set"].as_s.should eq("v1")
     end
 
     it "refuses an unknown target, a limit out of range and a malformed build, and moves nothing" do
