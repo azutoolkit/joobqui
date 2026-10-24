@@ -192,7 +192,7 @@ module JoobQUI::Api::Resources
         when "max_runs"          then schedule.max_runs = optional_int(value, key)
         when "start_at"          then schedule.start_at = instant(value, key).try(&.to_unix_ms)
         when "end_at"            then schedule.end_at = instant(value, key).try(&.to_unix_ms)
-        when "paused"            then schedule.paused = value.as_bool? || raise Invalid.new("paused must be true or false")
+        when "paused"            then schedule.paused = Api.bool_value(value, "paused")
         when "search_attributes" then schedule.search_attributes = attributes(value)
         when "note"              then schedule.note = optional_string(value, key).try { |text| Api.clean(text, MAX_NOTE) }
         end
