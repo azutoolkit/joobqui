@@ -477,7 +477,8 @@ export class MockWorkflowFeatures {
   // ---- cancellation scopes -------------------------------------------------------------------------------------------
 
   /** Cancels a scope of an open synthetic run: its unfinished steps end `cancelled`, completed ones with a compensation are undone, newest first. */
-  cancelScope(id: string, scopeId: string, reason?: string): void {
+  cancelScope(id: string, scopeId: string, reason: string | undefined, role: string): void {
+    if (role === 'viewer') throw new ApiError('forbidden_role', 'This needs the operator role.', 403)
     const synth = this.synths.get(id)
     if (!synth) {
       this.world.getWorkflow(id) // 404 for an unknown run
@@ -486,7 +487,7 @@ export class MockWorkflowFeatures {
     const d = synth.detail
     const scope = d.scopes?.find((s) => s.id === scopeId)
     if (!scope) throw new ApiError('not_found', `workflow "${id}" has no scope "${scopeId}"`, 404)
-    if (reason !== undefined && reason.length > 500) throw new ApiError('invalid', 'reason is at most 500 characters', 422)
+    if (reason !== undefined && [...reason].length > 500) throw new ApiError('invalid', 'reason is at most 500 characters', 422)
     if (scope.non_cancellable) throw new ApiError('scope_not_cancellable', `scope "${scopeId}" is non-cancellable cleanup and cannot be cancelled`, 422)
     if (d.status !== 'running' || d.cancel_requested) throw new ApiError('conflict', 'the workflow has finished or is being cancelled; there is nothing to cancel', 409)
     if (scope.status === 'completed' || scope.status === 'cancelled' || scope.status === 'cancelling') throw new ApiError('conflict', `scope "${scopeId}" is ${scope.status}; there is nothing to cancel`, 409)

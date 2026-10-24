@@ -103,6 +103,7 @@ describe('pure logic', () => {
     const set = { set: 's', builds: ['b'], default_for: [], current: false, pinned: 0, workers: 0, backlog: 0, stalled: false }
     expect(setHealth({ ...set, stalled: true, pinned: 2, backlog: 1 }, true)).toBe('stalled')
     expect(setHealth(set, false)).toBe('drained')
+    expect(setHealth({ ...set, workers: 2 }, false)).toBe('ready') // a fresh deploy nobody promoted yet
     expect(setHealth(set, true)).toBe('idle')
     expect(setHealth({ ...set, default_for: ['*'] }, false)).toBe('idle')
     expect(setHealth({ ...set, workers: 1, pinned: 1 }, true)).toBe('active')
@@ -145,6 +146,8 @@ describe('pure logic', () => {
     expect(scopeCancelBlock(scope, { ...run, live: false }, true)).toContain('past')
     expect(validateReason('x'.repeat(501))).toContain('500')
     expect(validateReason('x'.repeat(500))).toBeNull()
+    expect(validateReason('😀'.repeat(500))).toBeNull() // characters, not UTF-16 units
+    expect(validateReason('😀'.repeat(501))).toContain('501 given')
   })
 
   it('words the scope cancel failures', () => {
@@ -170,9 +173,12 @@ describe('pure logic', () => {
   it('shows truncated values as too large', () => {
     expect(truncatedSize({ $truncated: 2048 })).toBe(2048)
     expect(truncatedSize({ $truncated: 1, other: 2 })).toBeNull()
-    const r = showTruncated({ a: { $truncated: 524_288 }, b: [1, { $truncated: 10 }], c: 'x' })
+    const r = showTruncated({ $truncated: 524_288 })
     expect(r.any).toBe(true)
-    expect(r.value).toEqual({ a: '[too large to show: 512 KB]', b: [1, '[too large to show: 10 B]'], c: 'x' })
+    expect(showTruncated({ $truncated: 524_288 })).toEqual({ value: '[too large to show: 512 KB]', any: true })
+    // only the marker that replaces a whole `data` is rewritten, never a value inside a payload
+    const nested = { a: { $truncated: 524_288 }, c: 'x' }
+    expect(showTruncated(nested)).toEqual({ value: nested, any: false })
     expect(showTruncated({ a: 1 }).any).toBe(false)
   })
 
@@ -220,7 +226,7 @@ describe('mock: builds', () => {
     const old = items.find((s) => s.set === 's-2026-09')!
     expect(old).toMatchObject({ stalled: true, workers: 0 })
     expect(old.pinned).toBeGreaterThan(200)
-    expect(items.find((s) => s.set === 's-2026-10')!.builds).toEqual(['2026-10-19.b', '2026-10-12.a'])
+    expect(items.find((s) => s.set === 's-2026-10')!.builds).toEqual(['2026-10-12.a', '2026-10-19.b']) // oldest first, as the server lists them
     expect((await api.workflows.get('reprice-batch-7f3a')).build_status).toMatchObject({ waiting: true })
   })
 
@@ -241,6 +247,7 @@ describe('mock: builds', () => {
     expect(buildInUse(e)!.pinned).toBeGreaterThan(200)
     await api.workflowBuilds.retire('2026-09-30.a', true)
     expect((await api.workflowBuilds.list()).items.find((s) => s.set === 's-2026-09')?.builds).toEqual([])
+    expect((await fails(api.workflowBuilds.retire(''))).status).toBe(404)
     await api.workflowBuilds.retire('2026-10-22.c') // not a default, nothing pinned: no conflict
     const def = await fails(api.workflowBuilds.retire('2026-10-12.a', true).then(() => api.workflowBuilds.retire('2026-10-19.b', true)))
     expect(def.code).toBe('build_in_use') // forced, but it is a workflow's default
@@ -278,6 +285,33 @@ describe('mock: builds', () => {
   })
 })
 
+describe('mock: a set whose builds were all retired', () => {
+  it('can still be re-pinned by its set id, and an empty id is refused', async () => {
+    const api = install()
+    await api.workflowBuilds.retire('2026-09-30.a', true)
+    const set = (await api.workflowBuilds.list()).items.find((s) => s.set === 's-2026-09')!
+    expect(set.builds).toEqual([])
+    expect(set.pinned).toBeGreaterThan(200)
+    expect((await fails(api.workflowBuilds.repin('', {}))).status).toBe(404)
+    // a build id of another set is not a set id, and a set id is no build for promote
+    expect((await fails(api.workflowBuilds.promote('s-2026-09', '*'))).status).toBe(404)
+    const r = await api.workflowBuilds.repin('s-2026-09', { limit: 200 })
+    expect(r.moved).toBeGreaterThan(0)
+    expect(r.from).toBe('s-2026-09')
+  })
+
+  it('the build store offers the set id as the re-pin source', async () => {
+    install()
+    const store = useWorkflowBuildStore()
+    await store.retire('2026-09-30.a', true)
+    await store.load()
+    expect(store.sets.find((s) => s.set === 's-2026-09')!.builds).toEqual([])
+    expect(store.builds.map((b) => b.id)).toEqual(['2026-10-19.b', '2026-10-12.a', '2026-10-22.c']) // newest first within a set
+    const r = await store.repin('s-2026-09', {})
+    expect(r.moved).toBeGreaterThan(0)
+  })
+})
+
 describe('mock: scopes', () => {
   it('cancels a scope and refuses the shielded one, twice, and a viewer-free unknown scope', async () => {
     const api = install()
@@ -292,6 +326,8 @@ describe('mock: scopes', () => {
     expect((await fails(api.workflows.cancelScope(id, 'cleanup'))).code).toBe('scope_not_cancellable')
     expect((await fails(api.workflows.cancelScope(id, 'ghost'))).status).toBe(404)
     expect((await fails(api.workflows.cancelScope(id, 'notify', 'x'.repeat(501)))).status).toBe(422)
+    await api.workflows.cancelScope(id, 'notify', '😀'.repeat(500)) // 500 characters is fine
+    expect((await fails(install('viewer').workflows.cancelScope('order-fulfilment-9a2e', 'checkout'))).forbiddenRole).toBe(true)
     const history = await api.workflows.history(id, 0, 500)
     expect(history.map((e) => e.type)).toEqual(expect.arrayContaining(['scope_cancel_requested', 'step_cancelled', 'scope_cancelled']))
   })
@@ -349,6 +385,8 @@ describe('stores', () => {
     expect(store.pinnedSets.has('s-2026-09')).toBe(true)
     await store.promote('2026-10-22.c', '*')
     expect(store.sets[0]!.set).toBe('s-2026-10c')
+    await store.load(true) // a poll reads the list only
+    expect(store.sets).toHaveLength(3)
     const r = await store.repin('2026-09-30.a', { limit: 200 })
     expect(r.moved).toBeGreaterThan(0)
     expect(store.busy).toBe(false)
@@ -361,6 +399,7 @@ describe('stores', () => {
     expect(store.items).toHaveLength(50)
     await store.loadList(false)
     expect(store.items).toHaveLength(100)
+    expect(new Set(store.items.map((i) => i.id)).size).toBe(100)
     await store.open(store.items[0]!.id)
     expect(store.events).toHaveLength(200)
     expect(store.hasMore).toBe(true)

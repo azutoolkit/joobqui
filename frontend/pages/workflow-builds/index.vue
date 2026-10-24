@@ -15,13 +15,18 @@ const adminTitle = computed(() => (isAdmin.value ? undefined : NEEDS_ADMIN))
 
 onMounted(() => supports('workflow_build_ids') && void store.load())
 // Workers report every 3 s and count as alive for 10 s, so the page asks again now and then.
-useIntervalFn(() => supports('workflow_build_ids') && !store.busy && void store.load(true), 15_000)
+// It stays quiet while the tab is hidden, while a dialog is open (the page under it is not being read) and for a minute after a 429.
+const visibility = useDocumentVisibility()
+useIntervalFn(() => {
+  if (!supports('workflow_build_ids') || store.busy || visibility.value === 'hidden' || dialog.value || Date.now() < store.backoffUntil) return
+  void store.load(true)
+}, 15_000)
 
 // ---- which workflow the "current" marker is for ----------------------------------------------------------------------
 const workflowInput = ref(store.workflow)
 const workflowProblem = computed(() => {
   const v = workflowInput.value.trim()
-  return v === '' || v === '*' || /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v) ? null : 'A workflow name, or * for every workflow without a default'
+  return v === '' || v === '*' || WORKFLOW_NAME.test(v) ? null : 'A workflow name, or * for every workflow without a default'
 })
 watchDebounced(workflowInput, (v) => {
   if (workflowProblem.value) return
@@ -31,7 +36,7 @@ watchDebounced(workflowInput, (v) => {
 
 const description = computed(() => `${store.sets.length} compatibility ${store.sets.length === 1 ? 'set' : 'sets'}. A run is pinned to a set when it starts and only that set's workers run it.`)
 const health = (s: BuildSet) => setHealth(s, store.pinnedSets.has(s.set))
-const HEALTH_TONE = { stalled: 'warning', drained: 'success', active: 'active', idle: 'muted' } as const
+const HEALTH_TONE = { stalled: 'warning', ready: 'default', drained: 'success', active: 'active', idle: 'muted' } as const
 const stalled = computed(() => store.sets.filter((s) => s.stalled))
 
 // ---- dialogs ----------------------------------------------------------------------------------------------------------------
@@ -42,7 +47,8 @@ const busy = computed(() => store.busy)
 const pickBuild = ref('')
 function open(kind: Kind, set: BuildSet) {
   dialog.value = { kind, set }
-  pickBuild.value = set.builds[0] ?? ''
+  // Retiring is for good: nothing is preselected. Promote and re-pin start from the newest build (or, for a set whose builds are all retired, the set id the server also accepts).
+  pickBuild.value = kind === 'retire' ? '' : (newestFirst(set.builds)[0] ?? (kind === 'repin' ? set.set : ''))
   if (kind === 'promote') promoteTarget.value = store.workflow
   if (kind === 'retire') {
     inUse.value = null
@@ -57,7 +63,7 @@ function open(kind: Kind, set: BuildSet) {
 
 // promote
 const promoteTarget = ref('*')
-const promoteProblem = computed(() => (/^(\*|[A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/.test(promoteTarget.value.trim()) ? null : 'A workflow name, or * for every workflow without a default'))
+const promoteProblem = computed(() => ((promoteTarget.value.trim() === '*' || WORKFLOW_NAME.test(promoteTarget.value.trim())) ? null : 'A workflow name, or * for every workflow without a default'))
 async function promote() {
   if (promoteProblem.value || !pickBuild.value) return
   const target = promoteTarget.value.trim()
@@ -96,9 +102,14 @@ const limit = ref(100)
 const progress = ref<RepinProgress | null>(null)
 const limitProblem = computed(() => validateLimit(limit.value))
 const targets = computed(() => store.builds.filter((b) => b.set !== dialog.value?.set.set))
+// While a batch can be followed by another the target stays fixed; once it cannot (done, or nothing moved) the choices open again.
+const locked = computed(() => !!progress.value && repinCanContinue(progress.value))
+watch([pickBuild, repinTo, limit], () => {
+  if (progress.value && !repinCanContinue(progress.value)) progress.value = null
+})
 async function repin() {
   const d = dialog.value
-  if (!d || limitProblem.value) return
+  if (!d || limitProblem.value || !pickBuild.value) return
   try {
     const result = await store.repin(pickBuild.value, { ...(repinTo.value !== DEFAULT ? { to: repinTo.value } : {}), limit: limit.value })
     progress.value = foldRepin(progress.value, result)
@@ -210,7 +221,7 @@ async function repin() {
           <Label for="promote-build">Build</Label>
           <Select v-model="pickBuild">
             <SelectTrigger id="promote-build" data-testid="promote-build"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem v-for="b in dialog?.set.builds ?? []" :key="b" :value="b">{{ b }}</SelectItem></SelectContent>
+            <SelectContent><SelectItem v-for="b in newestFirst(dialog?.set.builds ?? [])" :key="b" :value="b">{{ b }}</SelectItem></SelectContent>
           </Select>
         </div>
         <div class="grid gap-1.5">
@@ -236,8 +247,8 @@ async function repin() {
         <div class="grid gap-1.5">
           <Label for="retire-build">Build</Label>
           <Select v-model="pickBuild" @update:model-value="inUse = null">
-            <SelectTrigger id="retire-build" data-testid="retire-build"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem v-for="b in dialog?.set.builds ?? []" :key="b" :value="b">{{ b }}</SelectItem></SelectContent>
+            <SelectTrigger id="retire-build" data-testid="retire-build"><SelectValue placeholder="Choose the build to retire" /></SelectTrigger>
+            <SelectContent><SelectItem v-for="b in newestFirst(dialog?.set.builds ?? [])" :key="b" :value="b">{{ b }}</SelectItem></SelectContent>
           </Select>
         </div>
         <div v-if="inUse" class="space-y-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm" role="alert" data-testid="in-use">
@@ -267,14 +278,17 @@ async function repin() {
       <form class="grid gap-4" @submit.prevent="repin">
         <div class="grid gap-1.5">
           <Label for="repin-build">Runs pinned to</Label>
-          <Select v-model="pickBuild" :disabled="!!progress">
-            <SelectTrigger id="repin-build"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem v-for="b in dialog?.set.builds ?? []" :key="b" :value="b">{{ b }}</SelectItem></SelectContent>
+          <Select v-model="pickBuild" :disabled="locked">
+            <SelectTrigger id="repin-build" data-testid="repin-build"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="b in newestFirst(dialog?.set.builds ?? [])" :key="b" :value="b">{{ b }}</SelectItem>
+              <SelectItem v-if="dialog && dialog.set.builds.length === 0" :value="dialog.set.set">{{ dialog.set.set }} (the set: all its builds are retired)</SelectItem>
+            </SelectContent>
           </Select>
         </div>
         <div class="grid gap-1.5">
           <Label for="repin-to-build">Move them to</Label>
-          <Select v-model="repinTo" :disabled="!!progress">
+          <Select v-model="repinTo" :disabled="locked">
             <SelectTrigger id="repin-to-build" data-testid="repin-to"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem :value="DEFAULT">Each run's workflow default</SelectItem>
@@ -293,7 +307,7 @@ async function repin() {
         </p>
         <DialogFooter>
           <Button v-if="progress && !repinCanContinue(progress)" type="button" variant="outline" @click="close">{{ progress.remaining === 0 ? 'Done' : 'Close' }}</Button>
-          <Button v-else type="submit" :disabled="busy || !!limitProblem" data-testid="repin-submit">{{ progress ? 'Continue' : 'Re-pin runs' }}</Button>
+          <Button v-else type="submit" :disabled="busy || !!limitProblem || !pickBuild" data-testid="repin-submit">{{ progress ? 'Continue' : 'Re-pin runs' }}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

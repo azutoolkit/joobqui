@@ -17,7 +17,7 @@ const hasData = (e: HistoryEvent) => !!e.data && Object.keys(e.data).length > 0
 /** The whole payload was cut: the server sends `{"$truncated": <bytes>}` in its place. */
 const wholeSize = (e: HistoryEvent) => truncatedSize(e.data)
 const shown = (e: HistoryEvent) => showTruncated(e.data)
-const anyCut = (e: HistoryEvent) => wholeSize(e) !== null || shown(e).any
+const anyCut = (e: HistoryEvent) => wholeSize(e) !== null
 const summary = computed(() => `${props.events.length} of ${props.total} events`)
 </script>
 

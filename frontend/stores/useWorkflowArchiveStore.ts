@@ -27,7 +27,9 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
     try {
       const page = await getApi().workflowArchive.list(reset ? undefined : (cursor.value ?? undefined), LIST_PAGE)
       if (mine !== listToken) return
-      items.value = reset ? page.items : [...items.value, ...page.items]
+      // Paging is by position, so a run archived in between can shift a row onto two pages: keep each id once.
+      const seen = new Set(reset ? [] : items.value.map((i) => i.id))
+      items.value = reset ? page.items : [...items.value, ...page.items.filter((i) => !seen.has(i.id))]
       cursor.value = page.next_cursor
       notConfigured.value = false
       listError.value = null

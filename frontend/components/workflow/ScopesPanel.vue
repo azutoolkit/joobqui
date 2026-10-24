@@ -3,7 +3,7 @@ import { Ban, ShieldCheck, TriangleAlert } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { WorkflowDetail, WorkflowScope } from '~/types/workflow'
 import { formatDateTime } from '~/utils/format'
-import { REASON_MAX, SCOPE_STATUS, SHIELDED_TEXT, scopeCancelBlock, scopeCancelFailure, scopeTimeout, scopeTrigger, validateReason } from '~/utils/workflowOps'
+import { charCount, REASON_MAX, SCOPE_STATUS, SHIELDED_TEXT, scopeCancelBlock, scopeCancelFailure, scopeTimeout, scopeTrigger, validateReason } from '~/utils/workflowOps'
 
 /** The cancellation scopes of a run: where each stands, and (operator) a way to cancel one while the rest of the workflow goes on. */
 const props = defineProps<{ workflow: WorkflowDetail; open: boolean; live: boolean }>()
@@ -69,7 +69,7 @@ async function submit() {
           <li v-for="id in scope.steps" :key="id"><Badge variant="muted" class="font-mono">{{ id }} · {{ stepStatus(id).replace(/_/g, ' ') }}</Badge></li>
         </ul>
         <p v-if="scope.cancel_trigger" class="text-xs" :data-testid="`scope-reason-${scope.id}`">
-          Cancelled {{ scopeTrigger(scope) }}<template v-if="scope.cancel_reason">: <q class="break-words">{{ scope.cancel_reason }}</q></template><template v-else-if="scope.cancel_trigger === 'cancel'"> (no reason given)</template>.
+          {{ scope.status === 'cancelling' ? 'Being cancelled' : 'Cancelled' }} {{ scopeTrigger(scope) }}<template v-if="scope.cancel_reason">: <q class="break-words">{{ scope.cancel_reason }}</q></template><template v-else>: scope cancelled</template>.
         </p>
         <p v-if="scope.compensation_incomplete" class="flex items-start gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1.5 text-xs" role="status" :data-testid="`scope-failed-${scope.id}`">
           <TriangleAlert class="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
@@ -94,7 +94,7 @@ async function submit() {
           <Textarea id="scope-reason" v-model="reason" rows="3" :aria-invalid="!!problem" aria-describedby="scope-reason-help" data-testid="scope-reason-input" />
           <p id="scope-reason-help" class="text-xs" :class="problem ? 'text-danger' : 'text-muted-foreground'" :role="problem ? 'alert' : undefined">
             <template v-if="problem">{{ problem }}</template>
-            <template v-else>The reason is kept in the workflow history and the audit trail, where only obvious <span class="font-mono">key=value</span> secrets are masked. Do not enter passwords, tokens or other secrets. {{ reason.length }}/{{ REASON_MAX }}</template>
+            <template v-else>The reason is kept in the workflow history and the audit trail, where only obvious <span class="font-mono">key=value</span> secrets are masked. Do not enter passwords, tokens or other secrets. {{ charCount(reason) }}/{{ REASON_MAX }}</template>
           </p>
         </div>
         <DialogFooter><Button type="submit" :disabled="busy || !!problem" data-testid="scope-cancel-submit">Cancel scope</Button></DialogFooter>

@@ -34,7 +34,12 @@ const buildFromUrl = () => (typeof route.query.build === 'string' ? route.query.
 store.filters.build = buildFromUrl()
 const setBuild = (build: string) => router.replace({ query: { ...route.query, build: build || undefined } })
 watch(() => route.query.build, () => { if (buildFromUrl() !== store.filters.build) { store.filters.build = buildFromUrl(); reload() } })
-const buildOptions = computed(() => [...buildStore.sets.map((s) => ({ value: s.set, label: `set ${s.set}` })), ...buildStore.builds.map((b) => ({ value: b.id, label: `build ${b.id}` }))])
+// Build ids first (newest of each set first); a set id is listed only when it is not also a build id, since a single-build set often names itself after its build.
+const buildOptions = computed(() => {
+  const options = buildStore.builds.map((b) => ({ value: b.id, label: `build ${b.id}` }))
+  for (const set of buildStore.sets) if (!options.some((o) => o.value === set.set)) options.push({ value: set.set, label: `set ${set.set}` })
+  return options
+})
 
 // ---- search attributes: the conditions live in the URL as eq=name:value, prefix=name:value and range=name:from..to -----------
 const attrs = useWorkflowAttributeStore()

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { getApi } from '~/services/api/registry'
+import { ApiError } from '~/types/api'
 import type { BuildSet, PromoteResult, RepinRequest, RepinResult } from '~/types/workflowFeatures'
 import { allBuilds } from '~/utils/workflowOps'
 
@@ -21,14 +22,16 @@ export const useWorkflowBuildStore = defineStore('workflow-builds', () => {
   const builds = computed(() => allBuilds(sets.value))
   const stalledCount = computed(() => sets.value.filter((s) => s.stalled).length)
 
-  /** Loads the sets (and which still hold runs). The newest request wins; a failed refresh keeps what is on screen. */
+  /** Until when polling stays quiet after the server said it was asked too often (a 429 carries Retry-After; the console waits a minute). */
+  const backoffUntil = ref(0)
+  /** Loads the sets. A quiet refresh (a poll) reads the list only, so it costs one throttled call, not two; a full load also asks which sets still hold runs. The newest request wins; a failed refresh keeps what is on screen. */
   async function load(quiet = false): Promise<void> {
     const mine = ++token
     if (!quiet) loading.value = true
     try {
       const api = getApi().workflowBuilds
-      // The pinned list only refines the "drained" hint, so its failure (it is throttled like the list) does not fail the page.
-      const [list, pinned] = await Promise.all([api.list(workflow.value), api.pinned().catch(() => null)])
+      // The pinned list only refines the "drained" hint, so its failure does not fail the page.
+      const [list, pinned] = await Promise.all([api.list(workflow.value), quiet ? Promise.resolve(null) : api.pinned().catch(() => null)])
       if (mine !== token) return
       sets.value = list.items
       truncated.value = list.truncated
@@ -36,7 +39,10 @@ export const useWorkflowBuildStore = defineStore('workflow-builds', () => {
       error.value = null
       loaded.value = true
     } catch (e) {
-      if (mine === token) error.value = e instanceof Error ? e.message : 'Could not load the builds'
+      if (mine !== token) return
+      if (e instanceof ApiError && e.status === 429) backoffUntil.value = Date.now() + 60_000
+      // A poll that fails keeps the sets on screen and says nothing more than the next full load will.
+      if (!quiet || !loaded.value) error.value = e instanceof Error ? e.message : 'Could not load the builds'
     } finally {
       if (mine === token) loading.value = false
     }
@@ -69,5 +75,5 @@ export const useWorkflowBuildStore = defineStore('workflow-builds', () => {
     return result
   }
 
-  return { sets, truncated, pinnedSets, workflow, loading, loaded, error, busy, builds, stalledCount, load, promote, retire, repin }
+  return { sets, truncated, pinnedSets, workflow, loading, loaded, error, busy, builds, stalledCount, backoffUntil, load, promote, retire, repin }
 })

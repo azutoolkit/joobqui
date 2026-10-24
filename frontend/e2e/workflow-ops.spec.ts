@@ -31,7 +31,7 @@ test.describe('worker builds page', () => {
     await expect(page.getByTestId('health-s-2026-09')).toHaveText('Stalled')
     await expect(page.getByTestId('stalled-banner')).toContainText('s-2026-09')
     await expect(page.getByTestId('current-s-2026-10')).toContainText('the rest')
-    await expect(page.getByTestId('health-s-2026-10c')).toHaveText('Drained')
+    await expect(page.getByTestId('health-s-2026-10c')).toHaveText('Ready to promote')
     await page.getByLabel('New runs of workflow').fill('invoice-sync')
     await expect(page.getByTestId('current-s-2026-10')).toContainText('starts invoice-sync')
   })
@@ -48,6 +48,9 @@ test.describe('worker builds page', () => {
   test('retire explains build_in_use with counts, then needs the force checkbox', async ({ page }) => {
     await ready(page, '/workflow-builds')
     await page.getByRole('button', { name: 'Retire a build of s-2026-09' }).click()
+    await expect(page.getByTestId('retire-submit')).toBeDisabled() // nothing is preselected: the admin chooses
+    await page.getByTestId('retire-build').click()
+    await page.getByRole('option', { name: '2026-09-30.a' }).click()
     await page.getByTestId('retire-submit').click()
     const inUse = page.getByTestId('in-use')
     await expect(inUse).toContainText('open runs are pinned')
@@ -59,9 +62,34 @@ test.describe('worker builds page', () => {
 
   test('a build that is a default cannot be forced', async ({ page }) => {
     await ready(page, '/workflow-builds')
-    await page.getByRole('button', { name: 'Retire a build of s-2026-10c' }).click() // no default, nothing pinned: retires at once
+    await page.getByRole('button', { name: 'Retire a build of s-2026-10', exact: true }).click()
+    await page.getByTestId('retire-build').click()
+    await page.getByRole('option', { name: '2026-10-19.b' }).click()
+    await page.getByTestId('retire-submit').click() // two builds in the set: the first retires fine
+    await expect(page.getByText('Retired 2026-10-19.b')).toBeVisible()
+    await page.getByRole('button', { name: 'Retire a build of s-2026-10', exact: true }).click()
+    await page.getByTestId('retire-build').click()
+    await page.getByRole('option', { name: '2026-10-12.a' }).click()
+    await page.getByTestId('retire-submit').click() // the last build of a set that is a default
+    await expect(page.getByTestId('in-use')).toContainText("Forcing does not override a workflow's default")
+    await expect(page.getByTestId('retire-force')).toHaveCount(0)
+    await expect(page.getByTestId('retire-submit')).toBeDisabled()
+  })
+
+  test('a set whose builds were all retired can still be re-pinned', async ({ page }) => {
+    await ready(page, '/workflow-builds')
+    await page.getByRole('button', { name: 'Retire a build of s-2026-09' }).click()
+    await page.getByTestId('retire-build').click()
+    await page.getByRole('option', { name: '2026-09-30.a' }).click()
     await page.getByTestId('retire-submit').click()
-    await expect(page.getByText('Retired 2026-10-22.c')).toBeVisible()
+    await page.getByTestId('retire-force').click()
+    await page.getByTestId('retire-submit').click()
+    await expect(page.getByText('Retired 2026-09-30.a')).toBeVisible()
+    await expect(page.getByTestId('set-s-2026-09')).toContainText('all builds retired')
+    await page.getByRole('button', { name: 'Re-pin the runs of s-2026-09' }).click()
+    await expect(page.getByTestId('repin-build')).toContainText('s-2026-09') // the set id stands in for the retired build
+    await page.getByTestId('repin-submit').click()
+    await expect(page.getByTestId('repin-progress')).toContainText('so far')
   })
 
   test('bulk re-pin goes on in batches and stops when nothing is left', async ({ page }) => {
@@ -256,31 +284,56 @@ test.describe('workflow archive', () => {
 })
 
 test.describe('accessibility', () => {
+  // The console is dark by default; light is chosen through the stored colour mode, which an emulated media query does not touch.
   for (const scheme of ['light', 'dark'] as const) {
-    test(`new pages in ${scheme} mode`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: scheme })
-      for (const url of ['/workflow-builds', '/workflow-archive', '/workflows/reprice-batch-7f3a', '/workflows/order-fulfilment-c4b7']) {
-        await ready(page, url)
-        await page.locator('main, [data-testid], table, section').first().waitFor()
-        await page.waitForLoadState('networkidle')
-        expect(await serious(page), url).toEqual([])
-      }
+    test.describe(`${scheme} mode`, () => {
+      test.beforeEach(async ({ page }) => {
+        await page.addInitScript((mode) => localStorage.setItem('nuxt-color-mode', mode), scheme)
+      })
+
+      test('the new pages', async ({ page }) => {
+        for (const url of ['/workflow-builds', '/workflow-archive', '/workflows/reprice-batch-7f3a', '/workflows/order-fulfilment-c4b7', '/workflows?build=s-2026-09']) {
+          await ready(page, url)
+          if (scheme === 'light') await expect(page.locator('html')).not.toHaveClass(/dark/)
+          else await expect(page.locator('html')).toHaveClass(/dark/)
+          await page.waitForLoadState('networkidle')
+          await settled(page)
+          expect(await serious(page), url).toEqual([])
+        }
+      })
+
+      test('the dialogs', async ({ page }) => {
+        await ready(page, '/workflow-builds')
+        await expect(page.getByTestId('set-s-2026-10')).toBeVisible()
+        await page.getByRole('button', { name: 'Re-pin the runs of s-2026-09' }).click()
+        await expect(page.getByTestId('rolling-deploy-note')).toBeVisible()
+        await settled(page)
+        expect(await serious(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await page.getByRole('button', { name: 'Retire a build of s-2026-09' }).click()
+        await page.getByTestId('retire-build').click()
+        await page.getByRole('option', { name: '2026-09-30.a' }).click()
+        await page.getByTestId('retire-submit').click()
+        await expect(page.getByTestId('in-use')).toBeVisible()
+        await settled(page)
+        expect(await serious(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await ready(page, '/workflows/order-fulfilment-9a2e')
+        await page.getByTestId('cancel-scope-notify').click()
+        await settled(page)
+        expect(await serious(page)).toEqual([])
+      })
+
+      test('an archived run', async ({ page }) => {
+        await ready(page, '/workflow-archive')
+        await page.locator('[data-testid^="archived-etl-pipeline"]').first().click()
+        await expect(page.getByTestId('archive-meta')).toBeVisible()
+        await page.getByRole('button', { name: /Show payload of event 2/ }).first().click()
+        await settled(page)
+        expect(await serious(page)).toEqual([])
+      })
     })
   }
-
-  test('the dialogs', async ({ page }) => {
-    await ready(page, '/workflow-builds')
-    await expect(page.getByTestId('set-s-2026-10')).toBeVisible()
-    await page.getByRole('button', { name: 'Re-pin the runs of s-2026-09' }).click()
-    await expect(page.getByTestId('rolling-deploy-note')).toBeVisible()
-    await settled(page)
-    expect(await serious(page)).toEqual([])
-    await page.keyboard.press('Escape')
-    await ready(page, '/workflows/order-fulfilment-9a2e')
-    await page.getByTestId('cancel-scope-notify').click()
-    await settled(page)
-    expect(await serious(page)).toEqual([])
-  })
 
   test('mobile width: no horizontal page scroll on the new pages', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })

@@ -13,7 +13,7 @@ interface SetState {
 }
 
 const BUILD_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
-const WORKFLOW = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
+const WORKFLOW = /^[\w-]+$/
 
 const needAdmin = (role: Role) => {
   if (role !== 'admin') throw new ApiError('forbidden_role', 'This needs the admin role.', 403)
@@ -37,8 +37,10 @@ export class MockBuilds {
     features.builds = this
   }
 
-  private setOf(build: string): SetState | undefined {
-    return this.sets.find((s) => s.builds.includes(build) || s.set === build)
+  /** A set by one of its registered builds; a set id also works where the server accepts it (`allowSet`: draining a retired build's set). */
+  private setOf(build: string, allowSet = false): SetState | undefined {
+    if (build === '') return undefined
+    return this.sets.find((s) => s.builds.includes(build) || (allowSet && s.set === build))
   }
 
   private realPinned(set: string): number {
@@ -51,7 +53,7 @@ export class MockBuilds {
 
   private view(s: SetState, current: string | undefined): BuildSet {
     return {
-      set: s.set, builds: [...s.builds].reverse(), default_for: [...this.defaults].filter(([, set]) => set === s.set).map(([w]) => w).sort(),
+      set: s.set, builds: [...s.builds], default_for: [...this.defaults].filter(([, set]) => set === s.set).map(([w]) => w).sort(),
       current: s.set === current, pinned: this.pinnedCount(s), workers: s.workers, backlog: s.backlog, stalled: s.backlog > 0 && s.workers === 0,
     }
   }
@@ -114,13 +116,13 @@ export class MockBuilds {
   /** Moves up to `limit` open runs off the set of `build`. Real runs first, then the ones the mock only counts. */
   repin(build: string, request: RepinRequest, role: Role): RepinResult {
     needAdmin(role)
-    const from = this.setOf(build)
+    const from = this.setOf(build, true)
     if (!from) throw new ApiError('not_found', `Build "${build}" is not registered`, 404)
     const limit = request.limit ?? 100
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new ApiError('invalid', 'limit must be from 1 to 200', 422)
     let toSet: SetState | undefined
     if (request.to !== undefined) {
-      toSet = this.sets.find((s) => s.builds.includes(request.to!))
+      toSet = this.sets.find((s) => s.builds.includes(request.to!)) // a build, never a set id
       if (!toSet) throw new ApiError('invalid', `Build "${request.to}" is not registered`, 422)
     }
     let moved = 0

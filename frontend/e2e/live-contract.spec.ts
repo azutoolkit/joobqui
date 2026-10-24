@@ -243,7 +243,7 @@ test('live updates change node status without resetting zoom or pan; re-drive po
 test('builds, scopes and the archive: calls match the contract and ids with a slash are encoded', async ({ page }) => {
   const stub = await install(page)
   const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
-  const set = { set: 's1', builds: ['b2', 'b1'], default_for: ['*'], current: true, pinned: 2, workers: 1, backlog: 0, stalled: false }
+  const set = { set: 's1', builds: ['b1', 'b2'], default_for: ['*'], current: true, pinned: 2, workers: 1, backlog: 0, stalled: false }
   // Registered after `install`, so these answer first (and must record what they see, as the stub does).
   const rec = (r: Route) => {
     const req = r.request()

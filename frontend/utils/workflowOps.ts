@@ -12,11 +12,12 @@ export const ROLLING_DEPLOY_WARNING =
 export const NEEDS_ADMIN = 'Needs the admin role'
 
 /** The state of a set at a glance: what an operator should look at first. */
-export type SetHealth = 'stalled' | 'drained' | 'active' | 'idle'
+export type SetHealth = 'stalled' | 'ready' | 'drained' | 'active' | 'idle'
 
 export function setHealth(set: BuildSet, stillPinned: boolean): SetHealth {
   if (set.stalled) return 'stalled'
-  if (!stillPinned && set.pinned === 0 && set.default_for.length === 0) return 'drained'
+  // Nothing is pinned and no workflow starts here: with workers alive it is a fresh deploy waiting to be promoted, without it is drained.
+  if (!stillPinned && set.pinned === 0 && set.default_for.length === 0) return set.workers > 0 ? 'ready' : 'drained'
   return set.workers > 0 || set.pinned > 0 ? 'active' : 'idle'
 }
 
@@ -25,7 +26,8 @@ export const SET_HEALTH_TEXT: Record<SetHealth, { label: string; help: (s: Build
     label: 'Stalled',
     help: (s) => `${s.pinned} open ${s.pinned === 1 ? 'run is' : 'runs are'} pinned here, ${s.backlog} ${s.backlog === 1 ? 'activity is' : 'activities are'} waiting and no worker of this set is alive. The runs wait: no other build will run them. Start a worker of ${s.builds.join(' or ') || 'the set'}, or re-pin the runs.`,
   },
-  drained: { label: 'Drained', help: () => 'No open run is pinned here and no workflow starts on it: its workers can be stopped, or a build of it promoted.' },
+  ready: { label: 'Ready to promote', help: (s) => `${s.workers} ${s.workers === 1 ? 'worker is' : 'workers are'} alive and no run is pinned here, and no workflow starts on it. Promote a build of it to send new runs here, or stop its workers if it is not needed.` },
+  drained: { label: 'Drained', help: () => 'No open run is pinned here, no workflow starts on it and no worker is alive: nothing depends on it.' },
   active: { label: 'Running', help: (s) => `${s.workers} ${s.workers === 1 ? 'worker is' : 'workers are'} alive.` },
   idle: { label: 'Idle', help: () => 'No worker and nothing waiting.' },
 }
@@ -36,9 +38,12 @@ export const buildFilterNotice = (build: string): string =>
 
 export const BUILD_FILTER_CONFLICT = 'A build filter cannot be combined with attribute filters. Clear one of them first.'
 
-/** A re-pin or promote target: every registered build, oldest set first. */
+/** A re-pin or promote target: every registered build, newest of each set first. */
+/** The server lists a set's builds oldest first (no creation time is sent); the console shows the newest first. */
+export const newestFirst = (builds: string[]): string[] => [...builds].reverse()
+
 export function allBuilds(sets: BuildSet[]): { id: string; set: string }[] {
-  return sets.flatMap((s) => s.builds.map((id) => ({ id, set: s.set })))
+  return sets.flatMap((s) => newestFirst(s.builds).map((id) => ({ id, set: s.set })))
 }
 
 /** What a run's detail says about its pin, in words. */
@@ -113,6 +118,9 @@ export function validateLimit(value: number): string | null {
 
 // ---- cancellation scopes ------------------------------------------------------------------------------------------
 
+/** A workflow name as the server reads it. */
+export const WORKFLOW_NAME = /^[\w-]+$/
+
 export const SCOPE_STATUS: Record<ScopeStatus, { label: string; tone: 'muted' | 'active' | 'success' | 'warning' | 'danger' }> = {
   not_started: { label: 'Not started', tone: 'muted' },
   running: { label: 'Running', tone: 'active' },
@@ -125,8 +133,12 @@ export const SHIELDED_TEXT = 'Non-cancellable: this cleanup still runs when the 
 
 export const REASON_MAX = 500
 
+/** Characters, not UTF-16 units: the server counts characters. */
+export const charCount = (text: string): number => [...text].length
+
 export function validateReason(reason: string): string | null {
-  return reason.length > REASON_MAX ? `At most ${REASON_MAX} characters (${reason.length} given)` : null
+  const n = charCount(reason)
+  return n > REASON_MAX ? `At most ${REASON_MAX} characters (${n} given)` : null
 }
 
 /** Why the Cancel scope button is off, or null when it may be pressed. */
@@ -220,21 +232,10 @@ export function truncatedSize(value: unknown): number | null {
 
 export const tooLarge = (bytes: number): string => `[too large to show: ${formatByteSize(bytes)}]`
 
-/** Replaces every `{"$truncated": n}` inside a payload with a readable placeholder, and says whether any was found. */
+/** The server cuts an oversized event's `data` as a whole (`data: {"$truncated": n}`): only that top-level marker is rewritten, never a value inside a payload. */
 export function showTruncated(value: unknown): { value: unknown; any: boolean } {
-  let any = false
-  const walk = (v: unknown): unknown => {
-    const size = truncatedSize(v)
-    if (size !== null) {
-      any = true
-      return tooLarge(size)
-    }
-    if (Array.isArray(v)) return v.map(walk)
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
-    return v
-  }
-  const out = walk(value)
-  return { value: out, any }
+  const size = truncatedSize(value)
+  return size === null ? { value, any: false } : { value: tooLarge(size), any: true }
 }
 
 /** The words for a refused replay from the archive. */

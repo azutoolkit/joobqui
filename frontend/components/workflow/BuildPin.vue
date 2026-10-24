@@ -61,7 +61,7 @@ async function submit() {
       <p class="flex flex-wrap items-center gap-2 font-medium">
         {{ summary.title }}
         <Badge v-if="workflow.build" variant="muted" class="font-mono">set {{ workflow.build.set }}</Badge>
-        <Badge v-if="summary.waiting" variant="warning" data-testid="build-waiting">waiting for a worker</Badge>
+        <Badge v-if="summary.waiting" variant="warning" class="bg-background" data-testid="build-waiting">waiting for a worker</Badge>
       </p>
       <p v-if="summary.detail" class="text-muted-foreground" data-testid="build-detail">{{ summary.detail }}</p>
     </div>

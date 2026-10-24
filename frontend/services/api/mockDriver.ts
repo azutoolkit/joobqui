@@ -106,7 +106,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       migrate: (id, request) => command(() => features.migrate(id, request, role)),
       update: (id, name, request) => command(() => features.update(id, name, request)),
       updateStatus: (id, updateId) => read(() => features.updateStatus(id, updateId)),
-      cancelScope: (id, scope, reason) => command(() => features.cancelScope(id, scope, reason)),
+      cancelScope: (id, scope, reason) => command(() => features.cancelScope(id, scope, reason, role)),
       repin: (id, request) => command(() => builds.repinRun(id, request, role)),
     },
     workflowAttributes: {
