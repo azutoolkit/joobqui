@@ -230,3 +230,11 @@ Order matters: web refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is
 ## Worker on Fly
 
 The `worker` group is `./joobqui --worker`: it skips the start-up checks and the migrations (web owns the schema, so on a first deploy or one with a new migration the worker can start jobs before web has migrated; deploy web first or restart the worker afterwards), it needs the same secrets as web (`DATABASE_URL` is read at load), and it has no health check, so a hung worker is not detected (Fly restarts a crashed one). Each group opens its own Redis pool (`REDIS_POOL_SIZE`, 500 in `fly.toml`), so with both running the database sees up to twice that many connections: lower it if your Upstash plan limits connections.
+
+## Shutting down
+
+On SIGINT or SIGTERM the web process stops accepting requests, then `JoobQUI::Shutdown` (src/config/shutdown.cr) runs four steps in order and logs any that fail or time out without skipping the next: the API's background work, `JoobQPro.shutdown` (workflow workers resign the scheduler lease; the metrics, alert and percentile loops stop), `JoobQ.shutdown` (JoobQ's schedulers and queues; it waits for running jobs and puts back any still running at its deadline, so jobs must be safe to run twice) and finally the leader leases (alerts, retention), so no other instance takes over while this one finishes. The two library calls share one 20 s budget (each gets what is left, at least a second). The process exits 3 when a step failed or ran out of time. The Azu server owns the signals, so JoobQUI does not use `JoobQ.forge`'s trap; a `--worker` process does use it (it traps SIGTERM, SIGINT and SIGHUP, exits 0 after a clean shutdown, 3 when jobs were abandoned at the deadline). Give the platform a stop timeout above 20 s (`fly.toml` sets `kill_timeout = '25s'`).
+
+## Console routes with dots in run ids
+
+A deep link or reload of `/ui/workflow-archive/run.v2` (a run id with a dot) now gets the console shell. A missing file of a type the build emits (`.js`, `.css`, `.png`, `.json`, ...) still answers 404, so a run id that ends in one of those extensions cannot be opened by deep link (open it from the list).
