@@ -12,6 +12,7 @@ module JoobQUI::Api::Resources
   # like every other workflow payload, and the audit rows hold ids and names, never inputs.
   class WorkflowLifecycle
     include JoobQPro::Workflows
+    include ReplayPresentation
 
     MAX_REPLAY_EVENTS =     20_000
     MAX_RUNS          =        200
@@ -21,35 +22,6 @@ module JoobQUI::Api::Resources
     RUN_LOOKUPS       =         60 # a client may list chains this often a minute
     DEFAULT_WAIT      = 10_000_i64
     WAIT_RANGE        = 100_i64..30_000_i64
-
-    # A counter of things in progress, with a ceiling.
-    private class Gate
-      def initialize(@max : Int32)
-        @count = 0
-        @lock = Sync::Mutex.new
-      end
-
-      def enter(retry_after : Int32) : Nil
-        @lock.synchronize do
-          raise TooManyRequests.new(retry_after) if @count >= @max
-
-          @count += 1
-        end
-      end
-
-      def leave : Nil
-        @lock.synchronize { @count -= 1 }
-      end
-
-      def hold(retry_after : Int32, & : -> T) : T forall T
-        enter(retry_after)
-        begin
-          yield
-        ensure
-          leave
-        end
-      end
-    end
 
     def initialize(@client : Client, @store : Store, @presenter : WorkflowPresenter, max_waiting : Int32 = MAX_WAITING,
                    @max_events : Int32 = MAX_REPLAY_EVENTS, max_heavy : Int32 = MAX_HEAVY, @max_bytes : Int64 = MAX_REPLAY_BYTES.to_i64,
@@ -125,8 +97,8 @@ module JoobQUI::Api::Resources
     private def migrate(req : Request) : Response
       id = req.params["id"]
       body = req.object
-      force = flag(body, "force")
-      dry_run = flag(body, "dry_run")
+      force = (req.optional_bool("force") || false)
+      dry_run = (req.optional_bool("dry_run") || false)
       raise Forbidden.new("Forcing a migration needs the admin role.", "forbidden_role") if force && !req.principal.role.admin?
 
       note = req.audit("workflow.migrate", Api.clean(id, 200), force ? "force" : (dry_run ? "dry run" : nil))
@@ -148,38 +120,6 @@ module JoobQUI::Api::Resources
     # The engine refuses a history over the limits before loading it (HistoryTooLarge -> 422 history_too_large).
     private def replay_limits : {Int64, Int64}
       {@max_events.to_i64, @max_bytes}
-    end
-
-    private def replay_view(raw : ReplayResult) : Views::ReplayView
-      result = raw.redacted # the engine masks first; ours follows as a second layer
-      divergence = result.divergence.try do |d|
-        Views::ReplayDivergence.new(d.index, d.seq, d.kind.to_s.underscore, reason_of(d), masked(d.recorded), masked(d.expected))
-      end
-      Views::ReplayView.new(result.ok?, result.events, @presenter.wire(result.status), divergence)
-    end
-
-    # The library describes a mismatch with the first 120 characters of each event's data, which can end in the middle of a
-    # secret. That wording is not passed on: it is rebuilt from the two events' types and steps, and the data is in
-    # `recorded` and `expected`, masked by key. The other reasons name steps, workflows and update reasons only.
-    private def reason_of(d : Divergence) : String
-      text = if (d.kind.mismatch? && d.reason.starts_with?("history has ")) || d.kind.unexpected?
-               head = d.recorded.try { |e| label(e) } || "an event"
-               tail = d.expected.try { |e| "decides #{label(e)}" } || "decides nothing at this point"
-               same = d.recorded && d.expected && head == label(d.expected.not_nil!)
-               "history has #{head} but the code #{tail}#{same ? ", with other content" : ""}"
-             else
-               d.reason
-             end
-      Api.clean(JobPayload.redact_text(text), 300)
-    end
-
-    private def label(event : HistoryEvent) : String
-      step = event.step_id.try { |id| "(#{id}#{event.attempt.try { |n| "##{n}" }})" }
-      "#{event.type.to_s.underscore}#{step}"
-    end
-
-    private def masked(event : HistoryEvent?) : HistoryEvent?
-      event.try { |e| HistoryEvent.new(e.type, JobPayload.redact(e.data), e.step_id, e.attempt, e.ts, e.seq) }
     end
 
     # ---- updates --------------------------------------------------------------------------
@@ -219,13 +159,6 @@ module JoobQUI::Api::Resources
       raise Invalid.new("timeout_ms must be from #{WAIT_RANGE.begin} to #{WAIT_RANGE.end}") unless WAIT_RANGE.includes?(ms)
 
       ms
-    end
-
-    private def flag(body : Hash(String, JSON::Any), key : String) : Bool
-      value = body[key]?
-      return false if value.nil? || value.raw.nil?
-
-      value.as_bool? || raise Invalid.new("#{key} must be true or false")
     end
   end
 end

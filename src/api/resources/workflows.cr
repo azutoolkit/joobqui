@@ -23,11 +23,13 @@ module JoobQUI::Api::Resources
         query: {"status" => "running, completed, failed, continued_as_new, ...", "name" => "Exact workflow name (alias: workflow)", "search" => "Part of the id or name",
                 "eq" => "Attribute equals: name:value; repeat the parameter for several conditions", "prefix" => "Keyword attribute starts with: name:text; repeat for several",
                 "range" => "Attribute between: name:min..max, either end may be empty; repeat for several",
+                "build" => "Only runs pinned to this build id or build set (the newest #{SCAN_LIMIT} runs are examined; not with attribute filters)",
                 "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
-      router.post("/workflows", summary: "Start a workflow run (a known id is a no-op)", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [409],
+      router.post("/workflows", summary: "Start a workflow run (a known id is a no-op)", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [409, 422],
         description: "Answers 200 instead of 201 when the id was already started.",
         body: OpenApi.object({"name" => {type: "string"}, "id" => {type: "string"}, "input" => {description: "Any JSON value"},
-                              "search_attributes" => {type: "object", description: "Registered attribute name => value of its type"}}, required: ["name"])) { |req| start(req) }
+                              "search_attributes" => {type: "object", description: "Registered attribute name => value of its type"},
+                              "build" => {type: "string", description: "Pin the run to this registered worker build instead of the workflow's default"}}, required: ["name"])) { |req| start(req) }
       router.get("/workflows/:id", summary: "Show one run with its steps", returns: OpenApi.of(Views::WorkflowDetail)) { |req| Response.ok(@presenter.detail(describe(req.params["id"]))) }
       router.get("/workflows/:id/history", summary: "The events of a run", returns: OpenApi.of(Views::Items(HistoryEvent)),
         query: {"after_seq" => "Only events after this sequence number", "limit" => "At most this many events"}) { |req| history(req) }
@@ -48,15 +50,24 @@ module JoobQUI::Api::Resources
       limit = req.int("limit", 50)
       return searched(req, status, offset, limit) if WorkflowSearch.requested?(req)
 
-      filter = Filter.new(req.text("name") || req.text("workflow"), req.text("search"))
+      filter = Filter.new(req.text("name") || req.text("workflow"), req.text("search"), build_filter(req))
 
       page = filter.none? ? indexed(status, offset, limit) : Cursor.page(offset, limit, ->(from : Int32, count : Int32) { scanned(status, filter, from, count) })
       Response.ok(page)
     end
 
+    # A build id is 1 to 64 of `A-Za-z0-9_.-` (a set id is a build id too); anything else cannot match a run.
+    private def build_filter(req : Request) : String?
+      build = req.text("build") || return
+      raise Invalid.new("build is not a build id") unless BuildIds.valid?(build)
+
+      build
+    end
+
     # By attribute: the engine's index decides which runs match and says how many it found and whether it stopped looking.
     private def searched(req : Request, status : WorkflowStatus?, offset : Int32, limit : Int32) : Response
       raise Invalid.new("search cannot be combined with attribute filters") if req.text("search")
+      raise Invalid.new("build cannot be combined with attribute filters") if req.text("build")
 
       if wait = @searches.attempt(Api.client_network(req.client))
         raise TooManyRequests.new(wait)
@@ -90,16 +101,18 @@ module JoobQUI::Api::Resources
       raise Conflict.new("Run #{id.inspect} is a #{existing.name.inspect} run, not #{name.inspect}") if existing && existing.name != name
 
       attributes = req.object["search_attributes"]?
-      start_run(name, req.object["input"]?, id, attributes.try { |value| value.raw.nil? ? nil : value })
+      start_run(name, req.object["input"]?, id, attributes.try { |value| value.raw.nil? ? nil : value }, WorkflowBuilds.text_of(req.object, "build"))
       summary = @presenter.summary(describe(id))
       existing ? Response.ok(summary) : Response.created(summary)
     end
 
     # Starting a known id is a no-op in the engine, so a retried request is safe.
-    private def start_run(name : String, input : JSON::Any?, id : String, attributes : JSON::Any? = nil) : Nil
-      @client.start(name, input, id, search_attributes: attributes)
+    private def start_run(name : String, input : JSON::Any?, id : String, attributes : JSON::Any? = nil, build : String? = nil) : Nil
+      @client.start(name, input, id, search_attributes: attributes, build: build)
     rescue ex : KeyError
       raise NotFound.new("Workflow #{name.inspect} is not registered")
+    rescue ex : UnknownBuild
+      raise Invalid.new("Build #{Api.clean(build.to_s, 64).inspect} is not registered")
     rescue ex : AttributeError
       raise Invalid.new(EngineErrors.text_of(ex))
     rescue ex : ArgumentError
@@ -125,9 +138,10 @@ module JoobQUI::Api::Resources
     end
 
     private def query(req : Request) : Response
-      state = describe(req.params["id"])
+      id = req.params["id"]
+      describe(id)
       result = begin
-        Query.run(@presenter.definition(state), state, req.string("name"))
+        EngineErrors.translate { @client.query(id, req.string("name")) } # `build` asks Redis who runs the pinned build
       rescue ex : KeyError
         raise NotFound.new(ex.message || "Unknown query")
       end
@@ -185,15 +199,18 @@ module JoobQUI::Api::Resources
 
     # Name (exact) and text (substring of id or name) filters.
     struct Filter
-      def initialize(@name : String?, @search : String?)
+      def initialize(@name : String?, @search : String?, @build : String? = nil)
       end
 
       def none? : Bool
-        @name.nil? && @search.nil?
+        @name.nil? && @search.nil? && @build.nil?
       end
 
+      # The build filter takes a build id or the id of its set (a run is pinned to a set and remembers the build that was
+      # current then).
       def match?(state : State) : Bool
         return false if @name && state.name != @name
+        return false if @build && state.build_id != @build && state.build_set != @build
 
         @search.nil? || "#{state.workflow_id} #{state.name}".downcase.includes?(@search.not_nil!.downcase)
       end

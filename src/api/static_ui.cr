@@ -25,11 +25,25 @@ module JoobQUI::Api
       file = resolve(relative)
       if file
         send_file(context, file, immutable: file.starts_with?("#{@root}/_nuxt/")) # the real path, not the one asked for
-      elsif File.extname(relative).empty? || relative.empty?
+      elsif spa_route?(relative)
         fallback(context)
       else
         context.response.respond_with_status(404)
       end
+    end
+
+    # File types the build emits. A missing file of one of these answers 404 (not the app shell, which would be served as a
+    # script or a stylesheet and hide the mistake). Any other path with a dot, such as a run id like `run.v2` in
+    # `/ui/workflow-archive/run.v2`, is a client-side route and gets the shell.
+    ASSET_EXTENSIONS = %w[.js .mjs .css .map .json .png .jpg .jpeg .gif .webp .avif .svg .ico .woff .woff2 .ttf .otf .eot
+      .txt .xml .webmanifest .html .wasm .mp4 .webm .pdf .csv .zip .gz]
+
+    private def spa_route?(relative : String) : Bool
+      return true if relative.empty?
+      return false if relative.starts_with?("_nuxt/") # build output: a missing file there is a 404 whatever its extension
+
+      extension = File.extname(relative).downcase
+      extension.empty? || !ASSET_EXTENSIONS.includes?(extension)
     end
 
     # A real file inside the root, or nil. `..` and symlink escapes are rejected.

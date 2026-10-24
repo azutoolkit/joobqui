@@ -1,6 +1,9 @@
 import { ApiError } from '~/types/api'
 import type { WorkflowListQuery, WorkflowPage } from '~/services/api/contract'
-import type { AttributeValue, AttributeValues, StartWorkflowRequest, HistoryEvent, StepView, WorkflowDetail, WorkflowSummary, WorkflowUpdate } from '~/types/workflow'
+import type { AttributeValue, AttributeValues, StartWorkflowRequest, HistoryEvent, ScopeStatus, StepView, WorkflowBuild, WorkflowDetail, WorkflowScope, WorkflowSummary, WorkflowUpdate } from '~/types/workflow'
+import { maskReason } from '~/utils/workflowOps'
+import { SCENARIOS } from './scenarios'
+import type { MockBuilds } from './workflowBuilds'
 import {
   DEFAULT_ATTRIBUTE_LIMITS, type AttributeCatalog, type AttributeDef, type AttributeType, type MigrateRequest, type MigrateResult, type ReplayResult, type RunChain,
   type UpdateOutcome, type UpdateRequest, type UpsertAttributes, type UpsertResult, type WorkflowRetention,
@@ -52,6 +55,10 @@ export class MockWorkflowFeatures {
   private readonly synths = new Map<string, Synth>()
   private readonly registered: AttributeDef[] = CATALOG.map((d) => ({ ...d }))
   private readonly migrated = new Set<string>()
+  /** The pins of runs of the simulated world (a synthetic run keeps its own in its detail). */
+  private readonly pins = new Map<string, WorkflowBuild>()
+  /** Set by the mock driver: pinning needs to know the builds. */
+  builds: MockBuilds | null = null
 
   constructor(private readonly world: MockWorld, private readonly now: () => number) {
     this.seedSynthetics(now())
@@ -59,6 +66,55 @@ export class MockWorkflowFeatures {
 
   has(id: string): boolean {
     return this.synths.has(id)
+  }
+
+  // ---- builds and pins -----------------------------------------------------------------------------------
+
+  /** Every registered workflow name (the simulated ones and the synthetic ones). */
+  workflowNames(): string[] {
+    return [...new Set([...SCENARIOS.map((s) => s.name), ...[...this.synths.values()].map((s) => s.detail.name)])].sort()
+  }
+
+  buildOf(id: string): WorkflowBuild | null {
+    const synth = this.synths.get(id)
+    return synth ? (synth.detail.build ?? null) : (this.pins.get(id) ?? null)
+  }
+
+  /** The run a re-pin acts on (the open run of a chain), or null for an unknown id. */
+  runInfo(id: string): { id: string; name: string; open: boolean; build: WorkflowBuild | null } | null {
+    const synth = this.synths.get(id)
+    if (synth) {
+      const tail = this.synths.get(this.openTail(id)) ?? synth
+      return { id: tail.detail.id, name: tail.detail.name, open: tail.detail.status === 'running', build: tail.detail.build ?? null }
+    }
+    try {
+      const d = this.world.getWorkflow(id)
+      return { id, name: d.name, open: d.status === 'running' || d.status === 'pending', build: this.pins.get(id) ?? null }
+    } catch {
+      return null
+    }
+  }
+
+  /** The open runs that are pinned. */
+  pinnedOpen(): { id: string; name: string; build: WorkflowBuild }[] {
+    const out: { id: string; name: string; build: WorkflowBuild }[] = []
+    for (const s of this.synths.values()) if (s.detail.status === 'running' && s.detail.build) out.push({ id: s.detail.id, name: s.detail.name, build: s.detail.build })
+    for (const [id, build] of this.pins) {
+      const info = this.runInfo(id)
+      if (info?.open && !this.synths.has(id)) out.push({ id, name: info.name, build })
+    }
+    return out
+  }
+
+  /** Pins an open run (`null` unpins) and records `build_pinned`. */
+  setBuild(id: string, build: WorkflowBuild | null): void {
+    const synth = this.synths.get(id)
+    const previous = this.buildOf(id)
+    if (synth) {
+      synth.detail.build = build
+      this.append(synth, 'build_pinned', null, { build_set: build?.set ?? null, build_id: build?.id ?? null, previous_set: previous?.set ?? null })
+    } else if (build) this.pins.set(id, build)
+    else this.pins.delete(id)
   }
 
   // ---- attributes -----------------------------------------------------------------------------------------
@@ -84,6 +140,7 @@ export class MockWorkflowFeatures {
   startWith(request: StartWorkflowRequest, start: () => WorkflowSummary): WorkflowSummary {
     const given = request.search_attributes ?? {}
     const checked: AttributeValues = {}
+    const pin = this.builds ? this.builds.resolveStart(request.name, request.build) : null
     for (const [name, value] of Object.entries(given)) {
       const def = this.registered.find((d) => d.name === name)
       if (!def) throw new ApiError('invalid', `attribute "${name}" is not registered`, 422)
@@ -92,6 +149,7 @@ export class MockWorkflowFeatures {
     }
     const started = start()
     if (Object.keys(checked).length) this.attrs.set(started.id, { ...this.attributesOf(started.id, started), ...checked })
+    if (pin && !this.pins.has(started.id)) this.pins.set(started.id, pin)
     return this.decorate(started)
   }
 
@@ -163,12 +221,13 @@ export class MockWorkflowFeatures {
   decorate(summary: WorkflowSummary): WorkflowSummary {
     const synth = this.synths.get(summary.id)
     if (synth) return this.summaryOf(synth)
-    return { ...summary, attributes: this.attributesOf(summary.id, summary), run: 1, root_id: summary.id, continued_from: null, continued_to: null, schedule: null }
+    return { ...summary, attributes: this.attributesOf(summary.id, summary), run: 1, root_id: summary.id, continued_from: null, continued_to: null, schedule: null, build: this.pins.get(summary.id) ?? null }
   }
 
   list(query: WorkflowListQuery = {}): WorkflowPage {
     const { eq = [], range = [], prefix = [], cursor, limit = 50, ...rest } = query
     const conditions = eq.length + range.length + prefix.length
+    if (rest.build && conditions > 0) throw new ApiError('invalid', '"build" cannot be combined with attribute filters', 422)
     if (conditions > DEFAULT_ATTRIBUTE_LIMITS.max_conditions) throw new ApiError('invalid', 'at most 8 attribute conditions', 422)
     if (conditions > 0 && rest.search) throw new ApiError('invalid', '"search" cannot be combined with attribute filters', 422)
     const tests = [...eq.map((c) => this.condition('eq', c)), ...range.map((c) => this.condition('range', c)), ...prefix.map((c) => this.condition('prefix', c))]
@@ -177,7 +236,8 @@ export class MockWorkflowFeatures {
     const synthetic = [...this.synths.values()]
       .map((s) => this.summaryOf(s))
       .filter((w) => (!rest.status || w.status === rest.status) && (!rest.name || w.name === rest.name) && (!rest.search || `${w.id} ${w.name}`.toLowerCase().includes(rest.search.toLowerCase())))
-    const all = [...base, ...synthetic].sort((a, b) => b.started_at - a.started_at)
+    const wanted = rest.build
+    const all = [...base, ...synthetic].filter((w) => !wanted || w.build?.id === wanted || w.build?.set === wanted).sort((a, b) => b.started_at - a.started_at)
     const hits = tests.length ? all.filter((w) => tests.every((t) => t(w.attributes ?? {}))) : all
 
     const start = cursor ? Number(cursor) : 0
@@ -220,12 +280,13 @@ export class MockWorkflowFeatures {
 
   detail(id: string): WorkflowDetail {
     const synth = this.synths.get(id)
-    if (synth) return { ...synth.detail, updates: [...synth.updates.values()] }
+    if (synth) return { ...synth.detail, updates: [...synth.updates.values()], build_status: this.builds?.statusOf(synth.detail.build ?? null, synth.detail.status === 'running') ?? null }
     const base = this.world.getWorkflow(id)
     const h = hash(id)
+    const build = this.pins.get(id) ?? null
     return {
       ...base, attributes: this.attributesOf(id, base), run: 1, root_id: id, continued_from: null, continued_to: null, schedule: null,
-      updates: [], versions: h % 3 === 0 ? { 'add-fraud-check': 2 } : {},
+      updates: [], versions: h % 3 === 0 ? { 'add-fraud-check': 2 } : {}, build, scopes: [], build_status: this.builds?.statusOf(build, base.status === 'running' || base.status === 'pending') ?? null,
     }
   }
 
@@ -413,6 +474,44 @@ export class MockWorkflowFeatures {
     return { update_id: updateId, name, status, result, error, reason: null, message: null }
   }
 
+  // ---- cancellation scopes -------------------------------------------------------------------------------------------
+
+  /** Cancels a scope of an open synthetic run: its unfinished steps end `cancelled`, completed ones with a compensation are undone, newest first. */
+  cancelScope(id: string, scopeId: string, reason: string | undefined, role: string): void {
+    if (role === 'viewer') throw new ApiError('forbidden_role', 'This needs the operator role.', 403)
+    const synth = this.synths.get(id)
+    if (!synth) {
+      this.world.getWorkflow(id) // 404 for an unknown run
+      throw new ApiError('not_found', `workflow "${id}" has no scope "${scopeId}"`, 404)
+    }
+    const d = synth.detail
+    const scope = d.scopes?.find((s) => s.id === scopeId)
+    if (!scope) throw new ApiError('not_found', `workflow "${id}" has no scope "${scopeId}"`, 404)
+    if (reason !== undefined && [...reason].length > 500) throw new ApiError('invalid', 'reason is at most 500 characters', 422)
+    if (scope.non_cancellable) throw new ApiError('scope_not_cancellable', `scope "${scopeId}" is non-cancellable cleanup and cannot be cancelled`, 422)
+    if (d.status !== 'running' || d.cancel_requested) throw new ApiError('conflict', 'the workflow has finished or is being cancelled; there is nothing to cancel', 409)
+    if (scope.status === 'completed' || scope.status === 'cancelled' || scope.status === 'cancelling') throw new ApiError('conflict', `scope "${scopeId}" is ${scope.status}; there is nothing to cancel`, 409)
+    const masked = maskReason(reason ?? '')
+    this.append(synth, 'scope_cancel_requested', null, { scope_id: scopeId, reason: masked || null, trigger: 'cancel' })
+    for (const stepId of scope.steps) {
+      const step = d.steps.find((x) => x.id === stepId)
+      if (!step || ['completed', 'failed', 'skipped', 'cancelled'].includes(step.status)) continue
+      step.status = 'cancelled'
+      step.closed_at = this.now()
+      this.append(synth, 'step_cancelled', stepId, { scope_id: scopeId, reason: 'scope_cancelled' })
+    }
+    for (const stepId of [...scope.steps].reverse()) {
+      const step = d.steps.find((x) => x.id === stepId)
+      if (step?.status !== 'completed') continue
+      step.compensated = true
+      this.append(synth, 'step_scheduled', `compensate:${stepId}`, { activity: `Undo${stepId}`, kind: 'compensation' })
+      this.append(synth, 'step_completed', `compensate:${stepId}`, { output: null })
+    }
+    Object.assign(scope, { status: 'cancelled' as ScopeStatus, closed_at: this.now(), cancel_reason: masked || null, cancel_trigger: 'cancel' as const })
+    this.append(synth, 'scope_cancelled', null, { scope_id: scopeId, compensated: true, compensation_incomplete: false })
+    d.steps_done = d.steps.filter((x) => x.status === 'completed' || x.status === 'cancelled' || x.status === 'skipped').length
+  }
+
   retention(): WorkflowRetention {
     return { enabled: true, days: 30, batch: 500, interval_minutes: 60, last_run: { at: this.now() - 25 * MIN, removed: 128 }, total_removed: 4_310 }
   }
@@ -434,8 +533,8 @@ export class MockWorkflowFeatures {
 
   private summaryOf(s: Synth): WorkflowSummary {
     const summary: WorkflowSummary & Partial<WorkflowDetail> = { ...s.detail }
-    for (const key of ['input', 'output', 'failure', 'cancel_requested', 'cancel_trigger', 'compensating', 'compensation_incomplete', 'steps', 'compensations', 'queries', 'updates', 'versions'] as const) delete summary[key]
-    return { ...summary, steps_done: s.detail.steps.filter((x) => x.status === 'completed').length }
+    for (const key of ['input', 'output', 'failure', 'cancel_requested', 'cancel_trigger', 'compensating', 'compensation_incomplete', 'steps', 'compensations', 'queries', 'updates', 'versions', 'scopes', 'build_status'] as const) delete summary[key]
+    return { ...summary, steps_done: s.detail.steps.filter((x) => x.status === 'completed' || x.status === 'cancelled').length }
   }
 
   private append(s: Synth, type: HistoryEvent['type'], step_id: string | null, data: Record<string, unknown> | null): void {
@@ -483,6 +582,106 @@ export class MockWorkflowFeatures {
     return synth
   }
 
+  /** A bare run whose history is scripted by the caller (the scope demos). */
+  private scripted(id: string, name: string, started: number, steps: StepView[], scopes: WorkflowScope[], script: (push: (type: HistoryEvent['type'], stepId: string | null, data: Record<string, unknown> | null, minute: number, attempt?: number | null) => void) => void): Synth {
+    const detail: WorkflowDetail = {
+      id, name, status: 'running', started_at: started, closed_at: null, def_hash: 'c0ffee12ab34', seq: 0, parent_id: null, steps_total: steps.length, steps_done: 0,
+      input: { order: 'ord_4417', total: 129.9 }, output: null, failure: null, cancel_requested: false, cancel_trigger: 'cancel', compensating: false, compensation_incomplete: false,
+      steps, compensations: [], queries: ['status'], attributes: { customer: 'globex', region: 'us', priority: 2 }, run: 1, root_id: id, continued_from: null, continued_to: null,
+      schedule: null, updates: [], versions: {}, scopes, build: null,
+    }
+    const synth: Synth = { detail, events: [], updates: new Map(), pending: new Map(), latestHash: detail.def_hash }
+    const push = (type: HistoryEvent['type'], stepId: string | null, data: Record<string, unknown> | null, minute: number, attempt: number | null = null) => {
+      const seq = synth.events.length + 1
+      synth.events.push({ seq, ts: started + minute * MIN, type, step_id: stepId, attempt, data })
+      detail.seq = seq
+    }
+    push('workflow_started', null, { workflow_id: id, name, input: detail.input, search_attributes: detail.attributes }, 0)
+    script(push)
+    detail.steps_done = steps.filter((s) => ['completed', 'skipped', 'cancelled'].includes(s.status)).length
+    return synth
+  }
+
+  private buildScopedOpen(id: string, now: number): Synth {
+    const started = now - 14 * MIN
+    const at = (n: number) => started + n * MIN
+    const scoped = (stepId: string, status: StepView['status'], scope: string, deps: string[] = []): StepView => ({ ...step(stepId, status, 'activity', deps), scope })
+    const steps = [
+      { ...scoped('reserve_stock', 'completed', 'checkout'), started_at: at(1), closed_at: at(2), output: { reserved: 3 } },
+      { ...scoped('charge_card', 'running', 'checkout', ['reserve_stock']), started_at: at(3) },
+      { ...scoped('send_receipt', 'running', 'notify'), started_at: at(4) },
+      scoped('audit_log', 'pending', 'cleanup', ['charge_card']),
+    ]
+    const scopes: WorkflowScope[] = [
+      { id: 'checkout', non_cancellable: false, timeout_ms: null, status: 'running', steps: ['reserve_stock', 'charge_card'], started_at: at(1), closed_at: null, cancel_reason: null, cancel_trigger: null, compensation_incomplete: false, failed_compensation: null },
+      { id: 'notify', non_cancellable: false, timeout_ms: 30 * MIN, status: 'running', steps: ['send_receipt'], started_at: at(4), closed_at: null, cancel_reason: null, cancel_trigger: null, compensation_incomplete: false, failed_compensation: null },
+      { id: 'cleanup', non_cancellable: true, timeout_ms: null, status: 'not_started', steps: ['audit_log'], started_at: null, closed_at: null, cancel_reason: null, cancel_trigger: null, compensation_incomplete: false, failed_compensation: null },
+    ]
+    const synth = this.scripted(id, 'order-fulfilment', started, steps, scopes, (push) => {
+      push('scope_started', null, { scope_id: 'checkout' }, 1)
+      push('step_scheduled', 'reserve_stock', { activity: 'ReserveStock', input: { sku: 'sku-77', qty: 3 }, scope: 'checkout' }, 1, 1)
+      push('step_started', 'reserve_stock', null, 1, 1)
+      push('step_completed', 'reserve_stock', { output: { reserved: 3 } }, 2, 1)
+      push('step_scheduled', 'charge_card', { activity: 'ChargeCard', input: { amount: 129.9 }, scope: 'checkout' }, 3, 1)
+      push('step_started', 'charge_card', null, 3, 1)
+      push('scope_started', null, { scope_id: 'notify' }, 4)
+      push('step_scheduled', 'send_receipt', { activity: 'SendReceipt', input: { to: 'buyer@example.com' }, scope: 'notify' }, 4, 1)
+      push('step_started', 'send_receipt', null, 4, 1)
+    })
+    synth.detail.build = { set: 's-2026-10', id: '2026-10-19.b' }
+    Object.assign(synth.events[0]!.data!, { build_set: 's-2026-10', build_id: '2026-10-19.b' })
+    return synth
+  }
+
+  private buildScopedDone(id: string, now: number): Synth {
+    const started = now - 3 * HOUR
+    const at = (n: number) => started + n * MIN
+    const scoped = (stepId: string, status: StepView['status'], scope: string | null, deps: string[] = []): StepView => ({ ...step(stepId, status, 'activity', deps), scope })
+    const steps = [
+      { ...scoped('reserve_stock', 'completed', 'checkout'), compensated: true, started_at: at(1), closed_at: at(2), output: { reserved: 2 } },
+      { ...scoped('charge_card', 'cancelled', 'checkout', ['reserve_stock']), started_at: at(3), closed_at: at(5) },
+      { ...scoped('apply_coupon', 'cancelled', 'checkout', ['reserve_stock']), closed_at: at(5) },
+      { ...scoped('send_receipt', 'completed', 'notify'), started_at: at(7), closed_at: at(8), output: { sent: true } },
+      { ...scoped('audit_log', 'completed', 'cleanup'), started_at: at(11), closed_at: at(12), output: { logged: true } },
+    ]
+    const scopes: WorkflowScope[] = [
+      { id: 'checkout', non_cancellable: false, timeout_ms: null, status: 'cancelled', steps: ['reserve_stock', 'charge_card', 'apply_coupon'], started_at: at(1), closed_at: at(6), cancel_reason: 'customer cancelled the order (api_key=[redacted])', cancel_trigger: 'cancel', compensation_incomplete: false, failed_compensation: null },
+      { id: 'notify', non_cancellable: false, timeout_ms: 2 * MIN, status: 'cancelled', steps: ['send_receipt'], started_at: at(7), closed_at: at(10), cancel_reason: null, cancel_trigger: 'timeout', compensation_incomplete: true, failed_compensation: 'compensate:send_receipt' },
+      { id: 'cleanup', non_cancellable: true, timeout_ms: null, status: 'completed', steps: ['audit_log'], started_at: at(11), closed_at: at(12), cancel_reason: null, cancel_trigger: null, compensation_incomplete: false, failed_compensation: null },
+    ]
+    const synth = this.scripted(id, 'order-fulfilment', started, steps, scopes, (push) => {
+      push('scope_started', null, { scope_id: 'checkout' }, 1)
+      push('step_scheduled', 'reserve_stock', { activity: 'ReserveStock', input: { sku: 'sku-12', qty: 2 }, scope: 'checkout' }, 1, 1)
+      push('step_started', 'reserve_stock', null, 1, 1)
+      push('step_completed', 'reserve_stock', { output: { reserved: 2 } }, 2, 1)
+      push('step_scheduled', 'charge_card', { activity: 'ChargeCard', input: { amount: 64 }, scope: 'checkout' }, 3, 1)
+      push('step_started', 'charge_card', null, 3, 1)
+      push('scope_cancel_requested', null, { scope_id: 'checkout', reason: 'customer cancelled the order (api_key=[redacted])', trigger: 'cancel' }, 5)
+      push('step_cancelled', 'charge_card', { scope_id: 'checkout', reason: 'scope_cancelled' }, 5, 1)
+      push('step_cancelled', 'apply_coupon', { scope_id: 'checkout', reason: 'scope_cancelled' }, 5)
+      push('step_scheduled', 'compensate:reserve_stock', { activity: 'ReleaseStock', kind: 'compensation' }, 5, 1)
+      push('step_completed', 'compensate:reserve_stock', { output: null }, 6, 1)
+      push('scope_cancelled', null, { scope_id: 'checkout', compensated: true, compensation_incomplete: false }, 6)
+      push('scope_started', null, { scope_id: 'notify' }, 7)
+      push('step_scheduled', 'send_receipt', { activity: 'SendReceipt', input: { to: 'buyer@example.com' }, scope: 'notify' }, 7, 1)
+      push('step_started', 'send_receipt', null, 7, 1)
+      push('step_completed', 'send_receipt', { output: { sent: true } }, 8, 1)
+      push('scope_cancel_requested', null, { scope_id: 'notify', reason: null, trigger: 'timeout' }, 9)
+      push('step_scheduled', 'compensate:send_receipt', { activity: 'RecallReceipt', kind: 'compensation' }, 9, 1)
+      push('step_failed', 'compensate:send_receipt', { type: 'MailGatewayError', message: 'the mail gateway refused the recall', retryable: false }, 10, 1)
+      push('compensation_failed', 'compensate:send_receipt', { error: 'the mail gateway refused the recall' }, 10)
+      push('scope_cancelled', null, { scope_id: 'notify', compensated: false, compensation_incomplete: true, failed_compensation: 'compensate:send_receipt' }, 10)
+      push('scope_started', null, { scope_id: 'cleanup' }, 11)
+      push('step_scheduled', 'audit_log', { activity: 'AuditLog', input: { order: 'ord_4402' }, scope: 'cleanup', shielded: true }, 11, 1)
+      push('step_started', 'audit_log', null, 11, 1)
+      push('step_completed', 'audit_log', { output: { logged: true } }, 12, 1)
+      push('scope_completed', null, { scope_id: 'cleanup' }, 12)
+      push('workflow_completed', null, { output: { cancelled_scopes: ['checkout', 'notify'] } }, 13)
+    })
+    Object.assign(synth.detail, { status: 'completed', closed_at: at(13), output: { cancelled_scopes: ['checkout', 'notify'] }, compensation_incomplete: true })
+    return synth
+  }
+
   private seedSynthetics(now: number): void {
     // A continue-as-new chain: invoice-sync, run 1 of 3 and run 2 of 3 closed by moving on, run 3 open and rich in detail.
     const root = 'invoice-sync'
@@ -506,6 +705,8 @@ export class MockWorkflowFeatures {
     later(12, 'update_rejected', { update_id: 'upd-2', name: 'set_priority', input: { priority: 9 }, reason: 'validation_failed', message: 'priority must be a whole number from 1 to 5' })
     later(20, 'update_accepted', { update_id: 'upd-3', name: 'break_it', input: { force: true } })
     later(20, 'update_completed', { update_id: 'upd-3', name: 'break_it', status: 'failed', error: { type: 'PaymentGatewayError', message: 'gateway returned 502 while applying the update', retryable: true } })
+    later(30, 'build_pinned', { build_set: 's-2026-10', build_id: '2026-10-12.a', previous_set: 's-2026-09' })
+    r3.detail.build = { set: 's-2026-10', id: '2026-10-12.a' }
     r3.detail.seq = r3.events.length
     for (const u of [
       { id: 'upd-1', name: 'set_priority', status: 'completed', input: { priority: 3 }, result: { priority: 3, previous: 2 }, error: null, reason: null, message: null, accepted_at: t + 5 * MIN, closed_at: t + 5 * MIN },
@@ -519,7 +720,13 @@ export class MockWorkflowFeatures {
       status: 'running', started: now - 50 * MIN, input: { catalogue: 'spring', dry: false }, attributes: { customer: 'globex', region: 'us', total: 88.2, priority: 5, urgent: false }, run: 1, root: 'reprice-batch-7f3a', from: null, hash: '91ab04c77d10', latest: '5d2e8f0aa913',
     })
     reprice.diverges = reprice.events
+    // Pinned to the old build's set at start; nobody runs that set any more, so its activities wait (see the builds page).
+    reprice.detail.build = { set: 's-2026-09', id: '2026-09-30.a' }
+    Object.assign(reprice.events[0]!.data!, { build_set: 's-2026-09', build_id: '2026-09-30.a' })
     this.synths.set(reprice.detail.id, reprice)
+
+    // Cancellation scopes: one run still going, with a scope an operator may cancel and a shielded one, and one that finished with scopes cancelled.
+    for (const s of [this.buildScopedOpen('order-fulfilment-9a2e', now), this.buildScopedDone('order-fulfilment-c4b7', now)]) this.synths.set(s.detail.id, s)
 
     // Runs a schedule started.
     for (let i = 0; i < 3; i++) this.addScheduledRun('nightly-reconcile', 'etl-pipeline', Math.floor((now - (i + 1) * 24 * HOUR) / HOUR) * HOUR, { customer: 'internal', region: 'eu' }, 'schedule')

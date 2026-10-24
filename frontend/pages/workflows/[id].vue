@@ -105,6 +105,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <StatusBadge :status="view.status" />
       <Badge v-if="view.cancel_requested && stepIsOpen" variant="warning">{{ view.cancel_trigger === 'timeout' ? 'timing out' : 'cancelling' }}</Badge>
       <Badge v-if="view.compensating" variant="compensated">compensating</Badge>
+      <Badge v-if="supports('workflow_build_ids') && view.build" :variant="view.build_status?.waiting && stepIsOpen ? 'warning' : 'muted'" :title="`Pinned to build ${view.build.id}, set ${view.build.set}`" data-testid="build-badge">build {{ view.build.id }}<template v-if="view.build_status?.waiting && stepIsOpen"> · waiting</template></Badge>
       <Badge v-if="stepIsOpen" :variant="stream.following.value ? 'success' : 'muted'" :title="stream.following.value ? 'Receiving live updates' : 'Not following live updates'"><Radio />{{ stream.following.value ? 'Following' : 'Paused' }}</Badge>
     </PageHeader>
     <dl class="-mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4" data-testid="workflow-meta">
@@ -122,6 +123,8 @@ useEventListener('keydown', (e: KeyboardEvent) => {
 
     <RunsChain v-if="store.chain && supports('continue_as_new') && (store.chain.items.length > 1 || (view.run ?? 1) > 1)" :workflow="view" :chain="store.chain" />
 
+    <BuildPin v-if="supports('workflow_build_ids')" :workflow="view" :open="stepIsOpen && store.live" @changed="refreshQuietly" />
+
     <div v-if="view.failure" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm" role="alert">
       <span class="font-medium text-danger">{{ view.failure.type }}</span>: {{ view.failure.message }}
     </div>
@@ -134,6 +137,8 @@ useEventListener('keydown', (e: KeyboardEvent) => {
     <div v-if="supports('workflow_updates') || supports('workflow_replay') || supports('workflow_versioning') || supports('continue_as_new')">
       <WorkflowLifecycle :workflow="view" :open="stepIsOpen && store.live" @changed="refreshQuietly" />
     </div>
+
+    <ScopesPanel v-if="supports('workflow_scopes') && view.scopes?.length" :workflow="view" :open="stepIsOpen" :live="store.live" @changed="refreshQuietly" />
 
     <AttributesPanel v-if="supports('search_attributes') && view.attributes" :workflow="view" :open="stepIsOpen && store.live" @changed="refreshQuietly" />
 

@@ -5,6 +5,9 @@
 
 app = 'joobqui'
 primary_region = 'ewr'
+# Give an orderly shutdown (JoobQUI::Shutdown, up to 15 s for the workflow workers and JoobQ, see OPERATIONS.md) time to finish.
+kill_signal = 'SIGTERM'
+kill_timeout = '25s'
 
 [build]
 

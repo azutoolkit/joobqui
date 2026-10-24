@@ -10,7 +10,8 @@ import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkfl
 import type { WorkerNode } from '~/types/worker'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
-  AttributeCatalog, AttributeDef, AttributeType, AttributeQuery, BackfillRequest, BackfillResult, MigrateRequest, MigrateResult, ReplayResult, RunChain, SchedulerStatus,
+  ArchiveItem, ArchivedRun, AttributeCatalog, AttributeDef, AttributeType, AttributeQuery, BackfillRequest, BackfillResult, BuildSets, MigrateRequest, MigrateResult, PinnedSet,
+  PromoteResult, RepinRequest, RepinResult, ReplayResult, RunChain, RunRepinRequest, RunRepinResult, SchedulerStatus,
   TriggerResult, UpdateOutcome, UpdateRequest, UpsertAttributes, UpsertResult, WorkflowRetention, WorkflowSchedule, WorkflowScheduleInput,
 } from '~/types/workflowFeatures'
 
@@ -19,6 +20,8 @@ export interface WorkflowListQuery extends AttributeQuery {
   name?: string
   /** Case-insensitive substring of the workflow id or name. */
   search?: string
+  /** A build id or a set id: only runs pinned there. Like `search` it looks at the newest 1000 runs, and it cannot be combined with attribute filters (422). */
+  build?: string
   cursor?: string
   limit?: number
 }
@@ -64,6 +67,33 @@ export interface WorkflowsApi {
   /** Sends an update (operator). `accepted` means no answer came in time: ask again with `updateStatus`. */
   update(id: string, name: string, request: UpdateRequest): Promise<UpdateOutcome>
   updateStatus(id: string, updateId: string): Promise<UpdateOutcome>
+  /** Cancels one cancellation scope of an open run (operator). `reason` is at most 500 characters and is masked server side. 404, 409 (nothing to cancel) or 422 `scope_not_cancellable` otherwise. */
+  cancelScope(id: string, scope: string, reason?: string): Promise<void>
+  /** Pins the open run to `build` (default: its workflow's default); admin. `cascade` also moves the children it waits for. */
+  repin(id: string, request: RunRepinRequest): Promise<RunRepinResult>
+}
+
+/** Worker build ids: the compatibility sets, which build new runs start on, and moving pinned runs. */
+export interface WorkflowBuildsApi {
+  /** `workflow` is a workflow name or `*`; it decides which set is `current`. */
+  list(workflow?: string): Promise<BuildSets>
+  /** Only the sets that still hold open runs. */
+  pinned(): Promise<{ items: PinnedSet[] }>
+  /** Admin: new runs of `workflow` (or `*`) start on the set of `build`. */
+  promote(build: string, workflow: string): Promise<PromoteResult>
+  /** Admin, for good. `409 build_in_use` (details `{pinned, workflow}`) unless `force`. */
+  retire(build: string, force?: boolean): Promise<void>
+  /** Admin: moves up to `limit` open runs pinned to the build's set; call again while `remaining` is above 0. */
+  repin(build: string, request: RepinRequest): Promise<RepinResult>
+}
+
+/** Runs retention exported to the archive before it deleted them. */
+export interface WorkflowArchiveApi {
+  list(cursor?: string, limit?: number): Promise<Page<ArchiveItem>>
+  /** The final state and a page of events after `afterSeq`; `next_after_seq` continues. */
+  get(id: string, afterSeq?: number, limit?: number): Promise<ArchivedRun>
+  /** Operator. Like a live replay; `409 archive_redacted` for a redacted copy. */
+  replay(id: string): Promise<ReplayResult>
 }
 
 /** The registered search-attribute names. */
@@ -213,6 +243,8 @@ export interface JoobqApi {
   workflowAttributes: WorkflowAttributesApi
   workflowSchedules: WorkflowSchedulesApi
   workflowRetention: { get(): Promise<WorkflowRetention> }
+  workflowBuilds: WorkflowBuildsApi
+  workflowArchive: WorkflowArchiveApi
   queues: QueuesApi
   dlq: DlqApi
   jobs: JobsApi

@@ -50,6 +50,19 @@ describe JoobQUI::Api::StaticUi do
     serve(ui, "GET", "/ui/queues")[1].should eq("<html>spa</html>")
   end
 
+  it "gives the app shell to a client-side route whose last segment has a dot (a run id like run.v2)" do
+    status, body, _ = serve(ui, "GET", "/ui/workflow-archive/run.v2")
+    status.should eq(200)
+    body.should eq("<html>spa</html>")
+    serve(ui, "GET", "/ui/workflows/order-fulfilment.2026-10")[1].should eq("<html>spa</html>")
+  end
+
+  it "still answers 404 for a missing file of a type the build emits" do
+    serve(ui, "GET", "/ui/workflows/logo.png")[0].should eq(404)
+    serve(ui, "GET", "/ui/workflow-archive/run.json")[0].should eq(404)
+    serve(ui, "GET", "/ui/_nuxt/missing.br")[0].should eq(404) # build output: never the shell, whatever the extension
+  end
+
   it "answers 404 for a missing file with an extension (not the SPA shell)" do
     serve(ui, "GET", "/ui/_nuxt/missing.js")[0].should eq(404)
   end

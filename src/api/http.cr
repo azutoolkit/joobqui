@@ -3,6 +3,12 @@ require "json"
 require "uri"
 
 module JoobQUI::Api
+  # A JSON boolean; any other type is a 422 naming the field (`false` is accepted).
+  def self.bool_value(value : JSON::Any, name : String) : Bool
+    raw = value.raw
+    raw.is_a?(Bool) ? raw : raise Invalid.new("#{name} must be true or false")
+  end
+
   MAX_BODY_BYTES = 262_144
   MAX_PAGE       =     200
 
@@ -114,6 +120,15 @@ module JoobQUI::Api
       return {} of String => JSON::Any if parsed.raw.nil?
 
       parsed.as_h? || raise Invalid.new("Request body must be a JSON object")
+    end
+
+    # A boolean field: nil when absent or null, true or false otherwise. Anything that is not a boolean is a 422; an explicit
+    # `false` is a value, not a missing one.
+    def optional_bool(name : String) : Bool?
+      value = object[name]?
+      return if value.nil? || value.raw.nil?
+
+      Api.bool_value(value, name)
     end
 
     def string(name : String) : String

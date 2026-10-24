@@ -99,7 +99,7 @@ module JoobQUI::Api::Views
 
   @[JSON::Serializable::Options(emit_nulls: true)]
   record WorkflowRetention, enabled : Bool, days : Int32?, batch : Int32, interval_minutes : Int32, last_run : RetentionRun?,
-    total_removed : Int64 do
+    total_removed : Int64, archive : ArchiveStatus? = nil do
     include JSON::Serializable
   end
 end
