@@ -26,16 +26,22 @@ RUN --mount=type=secret,id=github_token \
 RUN shards build joobqui --release --static --ignore-crystal-version --verbose
 
 FROM alpine:latest
-RUN apk --no-cache add ca-certificates
-# Install tzdata
-RUN apk update
-RUN apk add --no-cache tzdata
+RUN apk --no-cache add ca-certificates tzdata
 # Set the timezone (optional, replace with your desired timezone)
 ENV TZ=America/New_York
-WORKDIR /root/
-COPY --from=builder /opt/app/bin .
-COPY --from=builder /opt/app/public ./public
-# JoobQ's queue settings, read relative to the working directory when CRYSTAL_ENV=production (fly.toml sets it)
-COPY --from=builder /opt/app/config ./config
-COPY --from=console /console/.output/public ./public/ui
+# The image runs in production mode: JoobQ's YAML settings, the session secret rules and the start-up checks apply.
+# Set CRYSTAL_ENV=development when you really want the defaults.
+ENV CRYSTAL_ENV=production
+# Not as root: the process only reads its own files and talks to Redis and Postgres.
+RUN addgroup -S joobqui && adduser -S -G joobqui -h /app joobqui
+WORKDIR /app
+COPY --from=builder --chown=joobqui:joobqui /opt/app/bin .
+COPY --from=builder --chown=joobqui:joobqui /opt/app/public ./public
+# JoobQ's queue settings, read relative to the working directory when CRYSTAL_ENV=production
+COPY --from=builder --chown=joobqui:joobqui /opt/app/config ./config
+COPY --from=console --chown=joobqui:joobqui /console/.output/public ./public/ui
+USER joobqui
+# Azu's default port; set PORT to change it. A worker (`./joobqui --worker`) serves no HTTP, so the image declares no
+# HEALTHCHECK: use the platform's check (Fly checks /joobq/health/check) for the web process.
+EXPOSE 4000
 CMD ["./joobqui"]

@@ -95,7 +95,7 @@ docker run -p 8080:8080 \
   joobqui
 ```
 
-The image's last stage copies `bin/`, `public/` and `config/` into `/root`. JoobQ only uses `config/joobq.production.yml` when `CRYSTAL_ENV=production`, which the Dockerfile does not set (`fly.toml` does): pass `-e CRYSTAL_ENV=production` to `docker run`, or the server starts with JoobQ's default settings and without the production start-up checks. In production set `SESSION_SECRET` to at least 32 random characters (the server refuses to start otherwise), `JOOBQUI_SECRETS_KEY` before anyone turns on two-factor authentication, and `JOOBQUI_CLIENT_IP_HEADER` behind a proxy. Jobs and schedules run in a separate worker process from the same image: `docker run ... joobqui ./joobqui --worker`.
+The image's last stage copies `bin/`, `public/` and `config/` into `/app` and runs as the user `joobqui`. The Dockerfile sets `CRYSTAL_ENV=production`, so JoobQ uses `config/joobq.production.yml` and the production start-up checks apply (pass `-e CRYSTAL_ENV=development` to opt out). In production set `SESSION_SECRET` to at least 32 random characters (the server refuses to start otherwise), `JOOBQUI_SECRETS_KEY` before anyone turns on two-factor authentication, and `JOOBQUI_CLIENT_IP_HEADER` behind a proxy. Jobs and schedules run in a separate worker process from the same image: `docker run ... joobqui ./joobqui --worker`.
 
 ## Deploy
 
