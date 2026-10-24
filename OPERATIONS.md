@@ -11,7 +11,7 @@ What to back up, what to do when something is lost, which secrets can be rotated
 | Workflow worker | `bin/joobqui-demo-worker` (a demo) or your own | Runs joobq-pro workflows and, unless built with `scheduler: false`, fires workflow schedules; not in the Docker image. |
 | Command-line task | `./joobqui accounts:create …` | Runs one task instead of the server (below). |
 
-`fly.toml` defines only the `web` process, so on Fly nothing runs jobs or fires schedules unless you add a worker process (`worker = './joobqui --worker'`) or run workers elsewhere against the same Redis.
+`fly.toml` defines two processes: `web` (`./joobqui`, the only one with the HTTP service and the health check) and `worker` (`./joobqui --worker`, queue jobs and the YAML schedules; a second, billed machine: `fly scale count web=1 worker=1`).
 
 ## What lives where
 
@@ -182,7 +182,7 @@ Mail (password reset, email confirmation, email channels) is sent only when `Ema
 ## Deployment state
 
 - **Dockerfile.** Three stages: Node 22 generates the console (`NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false`), `crystallang/crystal:1.22.0-alpine` builds `joobqui` (`--release --static`; joobq-pro is private, so the BuildKit secret `github_token` is needed), and an Alpine image holds the binary, `public/`, `config/` and the console (`public/ui`). It runs `./joobqui` as the unprivileged user `joobqui` in `/app`, sets `TZ=America/New_York` and `CRYSTAL_ENV=production` (so the YAML, the session secret rule and the start-up checks apply; set `CRYSTAL_ENV=development` to opt out), and declares port 4000 (Azu's default; `PORT` changes it). It has no `HEALTHCHECK`, because a worker (`./joobqui --worker`) serves no HTTP: use the platform's check on `/joobq/health/check`. The demo worker is not in it. A queue worker from this image: `./joobqui --worker`.
-- **fly.toml.** App `joobqui`, region `ewr`, one `web` process, port 8080, `CRYSTAL_ENV=production`, `CRYSTAL_WORKERS=1`, `REDIS_HOST` an Upstash host, `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`, `force_https`, an HTTP check on `/joobq/health/check`, 1 GB shared CPU, `min_machines_running = 1`. Secrets (`SESSION_SECRET`, `DATABASE_URL`, `REDIS_PASS`, and whichever of `JOOBQUI_SECRETS_KEY`, `SMTP_*`, `JOOBQUI_PUBLIC_URL`, `JOOBQUI_OIDC_*` you use) go in `fly secrets set`, not the file. It sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so the production start-up warns that reset mails cannot be sent. There is no worker process (see "Processes"), and no `REDIS_TLS`: I have not checked whether that Upstash endpoint needs TLS.
+- **fly.toml.** App `joobqui`, region `ewr`, a `web` and a `worker` process, port 8080, `CRYSTAL_ENV=production`, `CRYSTAL_WORKERS=1`, `REDIS_HOST` an Upstash host, `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`, `force_https`, an HTTP check on `/joobq/health/check`, 1 GB shared CPU, `min_machines_running = 1`. Secrets (`SESSION_SECRET`, `DATABASE_URL`, `REDIS_PASS`, and whichever of `JOOBQUI_SECRETS_KEY`, `SMTP_*`, `JOOBQUI_OIDC_*` you use) go in `fly secrets set`; `JOOBQUI_PUBLIC_URL` is not secret and goes in `[env]`, not the file. It sets no `JOOBQUI_PUBLIC_URL` (commented) or `SMTP_HOST`, so the production start-up warns that reset mails cannot be sent. The worker runs the YAML schedules and queue jobs (see "Processes"); workflow schedules need `JOOBQUI_WORKFLOW_SCHEDULER=true` on web or your own workflow worker. `fly.toml` sets no `REDIS_TLS`. The Upstash host in it does not resolve from outside Fly's network (checked 2026-10-23: the name was unknown), so whether that endpoint needs TLS is unverified: open the database in the Upstash console and, if its connection string starts with `rediss://`, set `REDIS_TLS=true` (and the port shown there) in `[env]`; if the host name no longer exists, create the database again and update `REDIS_HOST`, `REDIS_PORT` and the `REDIS_PASS` secret.
 - **Start-up checks** (`JoobQUI.boot_checks!`, production only): the server refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on without mail being ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL`, and (earlier, from `src/config/secret_check.cr`) when `SESSION_SECRET` is missing, shorter than 32 characters or one character repeated. In any environment it stops when `JOOBQUI_MFA_REQUIRED_ROLES` names something that is not a role, when `JOOBQUI_OIDC_ISSUER` is set without the client id, secret and `JOOBQUI_PUBLIC_URL` (or with a role map it cannot read), and when the Redis settings cannot work (an unreadable CA file, TLS asked for on a unix socket, a bad number). It warns, in production, when `JOOBQUI_CLIENT_IP_HEADER` is unset and when mail cannot be sent. With `CRYSTAL_ENV` unset it prints a warning if `FLY_APP_NAME` is set or `DATABASE_URL` is not local.
 
 ## Commands
@@ -194,3 +194,21 @@ Mail (password reset, email confirmation, email channels) is sent only when `Ema
     bin/joobqui invites:create [DAYS] [--role ROLE]            # a one-use invite code, 1 to 365 days (7), for the role (viewer)
 
 These run instead of the server, need `DATABASE_URL` and `SESSION_SECRET` (the application will not load without them) and Redis, apply the table creation and migrations first, and write audit rows with the actor `cli:<operating system user>` (from `USER` or `LOGNAME`). A mistyped `task:name` is refused with the usage and exit status 1. A task is a separate process: the 30-second caches of a running server (an account's standing and its second-factor duty) are not reset by it, so a role change, deactivation or second-factor reset made on the command line reaches the running server's decisions after up to 30 seconds. The sessions and tokens themselves are ended in Redis and the database at once.
+
+## Mail on Fly
+
+Password reset, email verification and invites by mail need three things: the console's public address, a mail server, and (to make verification mandatory) `JOOBQUI_REQUIRE_EMAIL_VERIFICATION`. `fly.toml` carries a commented `JOOBQUI_PUBLIC_URL`; the mail server's credentials are secrets and never go in the file:
+
+```bash
+fly secrets set SMTP_HOST=smtp.example.com SMTP_PORT=587 SMTP_USERNAME=... SMTP_PASSWORD=... \
+  SMTP_FROM=no-reply@your-domain SMTP_FROM_NAME="JoobQUI"
+# and, after uncommenting JOOBQUI_PUBLIC_URL in fly.toml with the real address: fly deploy
+```
+
+`SMTP_USERNAME` must not be empty and `SMTP_HOST` must not be `smtp.example.com`, or the mailer treats mail as not configured (anonymous relays are not supported). Without them the console starts, logs a warning, and the reset and verification pages say that mail cannot be sent.
+
+Order matters: web refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and `SMTP_HOST`, `SMTP_USERNAME` and `JOOBQUI_PUBLIC_URL` are not all set, and `fly secrets set` redeploys, so uncomment and set `JOOBQUI_PUBLIC_URL` before (or in the same deploy as) the SMTP secrets and the verification flag. Without `JOOBQUI_PUBLIC_URL` mail counts as not ready even when SMTP is configured. `SMTP_FROM` and `SMTP_FROM_NAME` default to `noreply@joobq.dev` and `JoobQ`.
+
+## Worker on Fly
+
+The `worker` group is `./joobqui --worker`: it skips the start-up checks and the migrations (web owns the schema, so on a first deploy or one with a new migration the worker can start jobs before web has migrated; deploy web first or restart the worker afterwards), it needs the same secrets as web (`DATABASE_URL` is read at load), and it has no health check, so a hung worker is not detected (Fly restarts a crashed one). Each group opens its own Redis pool (`REDIS_POOL_SIZE`, 500 in `fly.toml`), so with both running the database sees up to twice that many connections: lower it if your Upstash plan limits connections.
