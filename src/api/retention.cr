@@ -89,8 +89,13 @@ module JoobQUI::Api
 
     # `prune` deletes finished workflows older than the given time, at most the given number per call, and says how many
     # it deleted (the engine's `Client#prune`).
+    #
+    # With an `archive` (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`) the engine writes each run to it before deleting it, so every run `prune`
+    # removes was archived: the pass counts them, and `archive_failures` says how many runs it left in place because they could
+    # not be archived (this process's figure; the pass writes it where the other instances can read it).
     def initialize(@redis : Redis::PooledClient, @audit : AuditLog, @settings : Settings = Settings.new, @lease_for : Time::Span = LEASE_FOR,
-                   @max_batches : Int32 = MAX_BATCHES, @prune : Proc(Time, Int32, Int32)? = nil)
+                   @max_batches : Int32 = MAX_BATCHES, @prune : Proc(Time, Int32, Int32)? = nil, @archive : Bool = false,
+                   @archive_failures : Proc(Int32)? = nil)
       @owner = Random::Secure.hex(16)
       @lock = Sync::Mutex.new
       @stopping = Atomic(Bool).new(false)
@@ -134,7 +139,11 @@ module JoobQUI::Api
     private def record_workflow_pass(now : Time, keep : Time::Span, removed : Int64) : Nil
       @redis.hset(WORKFLOW_KEY, {"at" => now.to_unix_ms.to_s, "removed" => removed.to_s})
       @redis.hincrby(WORKFLOW_KEY, "total", removed)
-      @audit.record("system", "", "local", "workflow.retention", "older than #{keep.total_days.to_i} days", "#{removed} removed") if removed > 0
+      if @archive
+        @redis.hincrby(WORKFLOW_KEY, "archived", removed)
+        @redis.hset(WORKFLOW_KEY, {"archive_failures" => (@archive_failures.try(&.call) || 0).to_s})
+      end
+      @audit.record("system", "", "local", "workflow.retention", "older than #{keep.total_days.to_i} days", "#{removed} removed#{@archive ? ", archived" : ""}") if removed > 0
     rescue ex : Redis::Error
       LOG.error(exception: ex) { "Could not record the workflow retention pass (#{removed} removed)" }
     end
@@ -144,6 +153,12 @@ module JoobQUI::Api
       fields = redis.hgetall(WORKFLOW_KEY)
       at, removed = fields["at"]?.try(&.to_i64?), fields["removed"]?.try(&.to_i64?)
       {at && removed ? Views::RetentionRun.new(at, removed) : nil, fields["total"]?.try(&.to_i64?) || 0_i64}
+    end
+
+    # What the archive did, for the API and the metrics: `{runs archived by all passes, runs the last pass left in place}`.
+    def self.archive_pass(redis : Redis::PooledClient) : {Int64, Int64}
+      fields = redis.hgetall(WORKFLOW_KEY)
+      {fields["archived"]?.try(&.to_i64?) || 0_i64, fields["archive_failures"]?.try(&.to_i64?) || 0_i64}
     end
 
     # Starts the background fiber (a no-op when nothing is configured or it already runs): a pass now, then one per

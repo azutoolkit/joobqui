@@ -10,6 +10,8 @@ module JoobQUI::Api
     "continue_as_new" => {{ JoobQPro::Workflows.has_constant?("Continuations") }},
     "workflow_updates" => {{ JoobQPro::Workflows.has_constant?("Updates") }},
     "workflow_replay" => {{ JoobQPro::Workflows.has_constant?("Replay") }},
+    "workflow_build_ids" => {{ JoobQPro::Workflows.has_constant?("BuildIds") }},
+    "workflow_scopes" => {{ JoobQPro::Workflows.has_constant?("Scopes") }},
   }
 
   # Wires the API together: resources on a router, the handler in front of them, the live stream and
@@ -43,7 +45,7 @@ module JoobQUI::Api
                    mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil,
                    governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
                    @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
-                   workflow_scheduler : Bool = false)
+                   workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -54,7 +56,7 @@ module JoobQUI::Api
       catalog = ObservedQueues.new(configured, redis, workers)
       @sampler = Telemetry::Sampler.new(-> { Server.processed(redis) })
       @latency = Telemetry::LatencySampler.new(-> { JoobQ::Latency.read(redis) })
-      @client = JoobQPro::Workflows::Client.new(workflows)
+      @client = JoobQPro::Workflows::Client.new(workflows, archive: archive.try(&.archive))
       definitions = JoobQPro::Workflows::DefinitionCache.new(workflows)
       @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
       @alerts = alerts
@@ -64,7 +66,7 @@ module JoobQUI::Api
       router = Router.new
       @router = router
       retention_settings = retention || Retention::Settings.new
-      features = FEATURES.merge({"workflow_retention" => !retention_settings.workflows_after.nil?})
+      features = FEATURES.merge({"workflow_retention" => !retention_settings.workflows_after.nil?, "workflow_archive" => !archive.nil?})
       Resources::Capabilities.new(features, versions, sign_up, sso.try(&.config.info) || Sso::Info.off).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
@@ -80,14 +82,17 @@ module JoobQUI::Api
       @telemetry.routes(router)
       schedule_state = JoobQUI::Schedules::State.new(redis)
       Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
-      presenter = Resources::WorkflowPresenter.new(definitions)
+      presenter = Resources::WorkflowPresenter.new(definitions, @client.builds)
       engine_schedules = JoobQPro::Workflows::Schedules.new(workflows, @client)
       @workflow_scheduler = WorkflowScheduler.new(engine_schedules) if workflow_scheduler
       Resources::Workflows.new(@client, workflows, presenter).routes(router)
       Resources::SearchAttributeRoutes.new(@client, presenter).routes(router)
       Resources::WorkflowLifecycle.new(@client, workflows, presenter).routes(router)
       Resources::WorkflowSchedules.new(engine_schedules, workflows, presenter, workflow_scheduler, retention_settings.workflows_after.try(&.total_days.to_i)).routes(router)
-      Resources::WorkflowRetention.new(retention_settings, redis).routes(router)
+      Resources::WorkflowRetention.new(retention_settings, redis, archive, -> { archive ? @client.archive_failures : [] of JoobQPro::Workflows::ArchiveFailure }).routes(router)
+      Resources::WorkflowBuilds.new(@client, workflows, presenter).routes(router)
+      Resources::WorkflowScopes.new(@client, presenter).routes(router)
+      Resources::WorkflowArchiveRoutes.new(archive.try(&.archive), workflows, presenter).routes(router)
       @alert_rules.routes(router)
       Resources::NotificationChannels.new(channels, @dispatcher, redis).routes(router)
       Resources::WorkflowBulk.new(@client, workflows).routes(router)
@@ -96,7 +101,10 @@ module JoobQUI::Api
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
-      @retention = retention.try { |settings| Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { @client.prune(before, limit) }) }
+      @retention = retention.try do |settings|
+        Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { @client.prune(before, limit) }, archive: !archive.nil?,
+          archive_failures: -> { @client.archive_failures.size })
+      end
 
       Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
 
@@ -110,7 +118,9 @@ module JoobQUI::Api
       @metrics = Metrics::Handler.new(authenticator, Metrics::Collector.new(->(limit : Int32) { scrape_queues.list(limit) }, -> { Server.processed(redis) },
         -> { JoobQ::Latency.read(redis) }, -> { memo.call.size },
         -> { JoobQPro::Workflows::WorkflowStatus.values.to_h { |status| {status.to_s.underscore, workflows.count(status)} } },
-        requests, versions, workflow_pruned: -> { Retention.workflow_pass(redis)[1] }))
+        requests, versions, workflow_pruned: -> { Retention.workflow_pass(redis)[1] },
+        workflow_archived: archive ? -> { Retention.archive_pass(redis)[0] } : nil,
+        workflow_archive_failures: archive ? -> { Retention.archive_pass(redis)[1] } : nil))
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).

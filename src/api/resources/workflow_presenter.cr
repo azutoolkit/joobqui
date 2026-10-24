@@ -7,7 +7,8 @@ module JoobQUI::Api::Resources
     # The library does not export the list, so it is kept here; a definition's own queries are added to it.
     BUILT_IN_QUERIES = ["state", "steps", "build"]
 
-    def initialize(@definitions : DefinitionCache)
+    # `builds` lets a detail say whether the workers of the run's build are there; without it the run's pin is still shown.
+    def initialize(@definitions : DefinitionCache, @builds : BuildIds? = nil)
     end
 
     def definition(state : State) : Definition?
@@ -19,7 +20,25 @@ module JoobQUI::Api::Resources
       Views::WorkflowSummary.new(state.workflow_id, state.name, wire(state.status), state.started_at || 0_i64,
         state.closed_at, state.def_hash, state.seq, state.parent_id, definition.try(&.steps.size) || state.steps.size,
         state.steps.values.count(&.terminal?), attributes(state), state.run, root(state), state.continued_from, state.continued_to,
-        origin(state))
+        origin(state), pin(state))
+    end
+
+    # The build the run is pinned to (nil: any worker runs it).
+    def pin(state : State) : Views::WorkflowBuild?
+      set = state.build_set || return
+      Views::WorkflowBuild.new(set, state.build_id || set)
+    end
+
+    # Whether the workers of the run's build are alive and what waits for them. Two reads of Redis, so only for one run;
+    # nil for a run that is not pinned, or when Redis cannot say (the detail is still worth showing).
+    private def build_status(state : State) : Views::BuildStatus?
+      builds = @builds || return
+      return unless state.build_set
+
+      answer = builds.status(state)
+      Views::BuildStatus.new(answer["workers"].as_i, answer["backlog"].as_i64, answer["waiting"].as_bool)
+    rescue Redis::Error
+      nil
     end
 
     # The run's search attributes with the values of secret-looking names masked.
@@ -54,7 +73,8 @@ module JoobQUI::Api::Resources
         outcome.error.try { |e| error(e) }, outcome.reason, outcome.message.try { |text| JobPayload.redact_text(text) })
     end
 
-    def detail(state : State) : Views::WorkflowDetail
+    # `live: false` for a state that is no longer in Redis (an archived run): nothing is asked about its build's workers.
+    def detail(state : State, live : Bool = true) : Views::WorkflowDetail
       definition = @definitions.for(state)
       steps = definition ? definition.steps.map { |step| step_view(step, state) } : state.steps.map { |id, s| loose_step(id, s) }
       Views::WorkflowDetail.new(state.workflow_id, state.name, wire(state.status), state.started_at || 0_i64,
@@ -63,7 +83,35 @@ module JoobQUI::Api::Resources
         state.cancel_requested, state.cancel_trigger, state.compensating && !state.closed?, state.compensation_incomplete, steps,
         state.compensations.map { |id, s| loose_step(id, s, "compensation") },
         (WorkflowPresenter::BUILT_IN_QUERIES + (definition.try(&.queries.keys) || [] of String)).uniq, attributes(state), state.run, root(state),
-        state.continued_from, state.continued_to, origin(state), state.updates.values.map { |u| update_view(u) }, state.versions)
+        state.continued_from, state.continued_to, origin(state), state.updates.values.map { |u| update_view(u) }, state.versions,
+        pin(state), live ? build_status(state) : nil, scopes(state, definition))
+    end
+
+    # The scopes the definition declares (a run whose definition is unknown shows the ones its history mentions), with what
+    # became of each.
+    def scopes(state : State, definition : Definition?) : Array(Views::WorkflowScope)
+      declared = definition.try(&.scopes) || [] of Scope
+      views = declared.map do |scope|
+        members = definition.not_nil!.steps.select { |step| step.scope == scope.id }.map(&.id)
+        scope_view(scope.id, scope.non_cancellable, scope.timeout_ms, members, state.scopes[scope.id]?)
+      end
+      known = declared.map(&.id)
+      state.scopes.each do |id, current|
+        next if known.includes?(id)
+
+        views << scope_view(id, false, nil, state.steps.select { |_, step| step.scope == id }.keys, current)
+      end
+      views
+    end
+
+    private def scope_view(id : String, shielded : Bool, timeout_ms : Int64?, members : Array(String), current : ScopeState?) : Views::WorkflowScope
+      return Views::WorkflowScope.new(id, shielded, timeout_ms, "not_started", members, nil, nil, nil, nil, false, nil) unless current
+
+      reason = current.cancel_reason.try { |text| Api.clean(JobPayload.redact_text(text), 500) }
+      stopped = current.cancelled_or_cancelling? && !reason.nil?
+      failed = current.failed_compensation.try(&.lchop(State::COMPENSATION_PREFIX))
+      Views::WorkflowScope.new(id, shielded, timeout_ms, wire(current.status), members, current.started_at, current.closed_at, reason,
+        stopped ? current.cancel_trigger : nil, current.compensation_incomplete, failed.try { |text| Api.clean(text, 200) })
     end
 
     private def step_view(step : Step, state : State) : Views::Step
@@ -72,14 +120,14 @@ module JoobQUI::Api::Resources
       Views::Step.new(step.id, wire(step.kind), wire(current.status), step.depends_on, current.attempt,
         step.activity || current.activity, step.signal || current.signal, current.child_id, JobPayload.redact(current.input),
         JobPayload.redact(current.output), current.error.try { |e| error(e) }, current.started_at, current.closed_at, compensated,
-        step.retry.max_attempts)
+        step.retry.max_attempts, step.scope)
     end
 
     # A step the definition no longer describes (or a compensation): shown from what the history recorded.
     private def loose_step(id : String, current : StepState, kind : String = "activity") : Views::Step
       Views::Step.new(id, current.kind || kind, wire(current.status), [] of String, current.attempt, current.activity,
         current.signal, current.child_id, JobPayload.redact(current.input), JobPayload.redact(current.output), current.error.try { |e| error(e) },
-        current.started_at, current.closed_at, false, 1)
+        current.started_at, current.closed_at, false, 1, current.scope)
     end
 
     def error(raw : JSON::Any) : Views::StepError
