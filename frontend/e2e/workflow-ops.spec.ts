@@ -215,6 +215,7 @@ test.describe('cancellation scopes', () => {
   test('without the capability the scopes panel is left out', async ({ page }) => {
     await visit(page, '/?without=workflow_scopes')
     await nav(page, 'Workflows', 'Workflows')
+    await page.getByRole('tab', { name: 'Runs' }).click() // the registered workflows are shown first
     await page.getByLabel('Search workflows by id or name').fill('order-fulfilment-c4b7')
     await page.locator('td[title="order-fulfilment-c4b7"]').click()
     await expect(page.getByTestId('workflow-meta')).toContainText('order-fulfilment-c4b7')
@@ -277,7 +278,7 @@ test.describe('workflow archive', () => {
   })
 
   test('the workflows page note carries the archive counts and failures', async ({ page }) => {
-    await ready(page, '/workflows')
+    await ready(page, '/workflows?tab=runs')
     await expect(page.getByTestId('retention-note')).toContainText('exported to the archive')
     await expect(page.getByTestId('archive-failures')).toContainText('2 runs were left in place')
   })

@@ -205,6 +205,27 @@ export interface DiffOp {
   old?: unknown
 }
 
+/** A workflow name a run can be started under: registered by the server or by a worker (`GET /workflow-definitions`). */
+export interface WorkflowDefinitionName {
+  name: string
+}
+
+/** There can be thousands of names, so they are searched (`q`, part of a name in any case) and read a page at a time. */
+export interface WorkflowDefinitionQuery {
+  q?: string
+  cursor?: string
+  limit?: number
+}
+
+export interface WorkflowDefinitionPage {
+  items: WorkflowDefinitionName[]
+  next_cursor: string | null
+  /** Every name that matches, not just this page. */
+  total: number
+  /** The server lists only the first names it found: narrow the search to see the others. */
+  truncated: boolean
+}
+
 export interface StartWorkflowRequest {
   name: string
   input?: unknown

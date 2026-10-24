@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { visit } from './support'
 
 test('workflow detail: graph, step panel, history drawer and time travel', async ({ page }) => {
-  await visit(page, '/workflows')
+  await visit(page, '/workflows?tab=runs')
   await page.locator('tbody tr').filter({ has: page.locator('a') }).first().click()
   await expect(page).toHaveURL(/\/workflows\/.+/)
 
@@ -123,7 +123,7 @@ test('mobile dlq with rows selected: bulk bar wraps and the confirm dialog fits'
 })
 
 test('graph chrome follows the theme (minimap is not white)', async ({ page }) => {
-  await visit(page, '/workflows')
+  await visit(page, '/workflows?tab=runs')
   await page.locator('tbody tr').filter({ has: page.locator('a') }).first().click()
   const minimap = page.locator('.vue-flow__minimap')
   await expect(minimap).toBeVisible()

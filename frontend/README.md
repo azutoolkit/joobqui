@@ -19,6 +19,7 @@ pnpm install && pnpm dev     # http://localhost:3000, mock mode: no backend need
 | `NUXT_PUBLIC_MOCK_MODE=false` | Talks to joobqui's `/api/v1` (+ WebSocket `/api/v1/stream`) |
 | `NUXT_PUBLIC_MOCK_ROLE=admin` | Role of the mock user (`viewer`, `operator`, `admin`); `?role=viewer` on the URL overrides it |
 | `?without=workflow_updates,workflow_schedules` (mock mode, on the first page load) | Reports those capability flags as false, to see the console without them; any of `search_attributes`, `workflow_schedules`, `workflow_versioning`, `continue_as_new`, `workflow_updates`, `workflow_replay`, `workflow_retention`, `workflow_build_ids`, `workflow_scopes`, `workflow_archive` |
+| `?definitions=2000` (mock mode, on the first page load) | Adds that many made-up registered workflows (at most 20,000) to the mock's, to try the Workflows page's list with thousands of names; starting one of them is not simulated |
 | `?scheduler=down` (mock mode, on the first page load) | The mock has no process that fires workflow schedules, so the schedules page shows its warning |
 | `NUXT_JOOBQ_UPSTREAM` | Where Nitro proxies `/api/v1` in dev / node-server builds (default `http://localhost:8080`; joobqui itself listens on `PORT`, 4000 unless set) |
 | `NUXT_APP_BASE_URL=/ui/` | Base path when joobqui serves the static build |

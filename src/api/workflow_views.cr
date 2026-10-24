@@ -97,6 +97,18 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
+  # A workflow name a run can be started under (`GET /workflow-definitions`).
+  record WorkflowDefinitionName, name : String do
+    include JSON::Serializable
+  end
+
+  # A page of the names that match: `total` counts all the matches, `truncated` says the engine holds more names than the
+  # server lists.
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record WorkflowDefinitionPage, items : Array(WorkflowDefinitionName), next_cursor : String?, total : Int32, truncated : Bool do
+    include JSON::Serializable
+  end
+
   @[JSON::Serializable::Options(emit_nulls: true)]
   record WorkflowRetention, enabled : Bool, days : Int32?, batch : Int32, interval_minutes : Int32, last_run : RetentionRun?,
     total_removed : Int64, archive : ArchiveStatus? = nil do

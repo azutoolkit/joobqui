@@ -86,6 +86,7 @@ module JoobQUI::Api
       engine_schedules = JoobQPro::Workflows::Schedules.new(workflows, @client)
       @workflow_scheduler = WorkflowScheduler.new(engine_schedules) if workflow_scheduler
       Resources::Workflows.new(@client, workflows, presenter).routes(router)
+      Resources::WorkflowDefinitions.new(workflows, redis).routes(router)
       Resources::SearchAttributeRoutes.new(@client, presenter).routes(router)
       Resources::WorkflowLifecycle.new(@client, workflows, presenter).routes(router)
       Resources::WorkflowSchedules.new(engine_schedules, workflows, presenter, workflow_scheduler, retention_settings.workflows_after.try(&.total_days.to_i)).routes(router)

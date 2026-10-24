@@ -6,7 +6,7 @@ import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
 import type { JobInfo, JobListQuery, JobOutcome, JobPage, JobTarget } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
-import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkflowRequest, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
+import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkflowRequest, WorkflowDefinitionPage, WorkflowDefinitionQuery, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
@@ -45,6 +45,8 @@ export interface WorkflowsApi {
   get(id: string): Promise<WorkflowDetail>
   history(id: string, afterSeq?: number, limit?: number): Promise<HistoryEvent[]>
   start(request: StartWorkflowRequest): Promise<WorkflowSummary>
+  /** The names `start` accepts (every workflow this server or a worker has registered), sorted: a search and a page of the matches. */
+  definitions(query?: WorkflowDefinitionQuery): Promise<WorkflowDefinitionPage>
   signal(id: string, name: string, payload?: unknown): Promise<void>
   query(id: string, name: string): Promise<unknown>
   terminate(id: string, reason?: string): Promise<void>

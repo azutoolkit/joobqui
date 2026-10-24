@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { visit } from './support'
 
 async function openFirst(page: Page, status?: string) {
-  await visit(page, status ? `/workflows?status=${status}` : '/workflows')
+  await visit(page, status ? `/workflows?status=${status}` : '/workflows?tab=runs')
   const row = page.locator('tbody tr').filter({ has: page.locator('a') }).first()
   await row.waitFor()
   await row.click()
@@ -144,7 +144,7 @@ test('graph keeps its zoom and pan across tab switches', async ({ page }) => {
 })
 
 test('the palette status shortcut re-filters the list that is already open', async ({ page }) => {
-  await visit(page, '/workflows')
+  await visit(page, '/workflows?tab=runs')
   await page.locator('tbody tr a').first().waitFor()
   await page.waitForLoadState('networkidle')
   await page.keyboard.press('Control+k')
@@ -189,4 +189,113 @@ test('a run that outlasts its timeout says "timing out" while it undoes its step
   await expect(page.getByText('cancelling', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('main').getByText('Timed Out', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText('timing out', { exact: true })).toHaveCount(0) // the run is closed
+})
+
+test('the registered workflows are listed by default, with no run needed, and Start opens the dialog with the name', async ({ page }) => {
+  await visit(page, '/workflows')
+  const section = page.getByTestId('registered-workflows')
+  await expect(section.getByTestId('registered-workflow').first()).toBeVisible()
+  const names = await section.getByTestId('registered-workflow').locator('span').allTextContents()
+  expect(names).toEqual(expect.arrayContaining(['order-fulfilment', 'ledger-close']))
+  expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)))
+
+  await section.getByRole('button', { name: 'Start order-fulfilment' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByLabel('Name')).toHaveValue('order-fulfilment')
+  await expect(dialog.getByRole('button', { name: 'order-fulfilment' })).toHaveAttribute('aria-pressed', 'true')
+  await dialog.getByLabel('Name').fill('') // the chips follow what is typed: empty, they offer the first names
+  await dialog.getByRole('button', { name: 'ledger-close' }).click()
+  await expect(dialog.getByLabel('Name')).toHaveValue('ledger-close')
+  await expect(dialog.getByRole('button', { name: 'order-fulfilment' })).toBeVisible() // choosing a name keeps the others on offer
+})
+
+test('a viewer sees the registered workflows but cannot start them', async ({ page }) => {
+  await visit(page, '/workflows?role=viewer')
+  const section = page.getByTestId('registered-workflows')
+  await expect(section.getByTestId('registered-workflow').first()).toBeVisible()
+  await expect(section.getByRole('button', { name: 'Start order-fulfilment' })).toBeDisabled()
+})
+
+test('with thousands of registered workflows the list stays small: it filters, pages, and the dialog offers only a few', async ({ page }) => {
+  await visit(page, '/workflows?definitions=2400')
+  const section = page.getByTestId('registered-workflows')
+  const rows = section.getByTestId('registered-workflow')
+  await expect(rows).toHaveCount(50)
+  await expect(section.getByTestId('registered-total')).toHaveText(/^2,4\d\d registered$/)
+  await expect(section.getByTestId('registered-showing')).toContainText('Showing 50 of 2,4')
+  await section.getByRole('button', { name: 'Load more' }).click()
+  await expect(rows).toHaveCount(100)
+
+  const filter = section.getByLabel('Filter the registered workflows')
+  await filter.fill('KYC-review-0099')
+  await expect(rows).toHaveCount(1)
+  await expect(section.getByTestId('registered-total')).toHaveText('1 match')
+  await expect(section.getByRole('button', { name: 'Load more' })).toHaveCount(0)
+  await section.getByRole('button', { name: 'Start kyc-review-0099' }).click()
+  await expect(page.getByRole('dialog').getByLabel('Name')).toHaveValue('kyc-review-0099')
+  await page.keyboard.press('Escape')
+
+  await filter.fill('no-such-thing')
+  await expect(section.getByText('No registered workflow matches')).toBeVisible()
+  await filter.fill('')
+  await expect(rows).toHaveCount(50)
+
+  await page.getByRole('button', { name: 'Start workflow' }).click()
+  const dialog = page.getByRole('dialog')
+  const chips = dialog.getByRole('group', { name: 'Registered workflows that match' }).getByRole('button')
+  await dialog.getByLabel('Name').fill('') // the dialog keeps the name last used
+  await expect(chips).toHaveCount(8)
+  await expect(dialog.getByTestId('suggestions-more')).toContainText('more match')
+  await dialog.getByLabel('Name').fill('tenant-sync-0001')
+  await expect(chips).toHaveCount(1)
+  await expect(dialog.getByTestId('suggestions-more')).toHaveCount(0)
+})
+
+test('a11y: the registered workflows list, with thousands of names, has no violations', async ({ page }) => {
+  await visit(page, '/workflows?definitions=2400')
+  await expect(page.getByTestId('registered-workflow').first()).toBeVisible()
+  const { violations } = await new AxeBuilder({ page }).include('[data-testid="registered-workflows"]').withTags(['wcag2a', 'wcag2aa']).analyze()
+  expect(violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([])
+})
+
+test('tabs: the registered workflows come first, the runs are one click away, and the choice is in the URL', async ({ page }) => {
+  await visit(page, '/workflows')
+  const registered = page.getByRole('tab', { name: /^Registered/ })
+  const runs = page.getByRole('tab', { name: 'Runs' })
+  await expect(registered).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByTestId('registered-workflows')).toBeVisible()
+  await expect(page.getByTestId('registered-count')).toHaveText(/^\d[\d,]*$/)
+  await expect(page.locator('tbody tr')).toHaveCount(0)
+
+  await runs.click()
+  await expect(page).toHaveURL(/tab=runs/)
+  await expect(page.locator('tbody tr a').first()).toBeVisible()
+  await expect(page.getByTestId('registered-workflows')).toHaveCount(0)
+
+  await registered.click()
+  await expect(page).not.toHaveURL(/tab=/)
+  await expect(page.getByTestId('registered-workflows')).toBeVisible()
+})
+
+test('tabs: a link with a status filter opens the runs, and a link can ask for either tab', async ({ page }) => {
+  await visit(page, '/workflows?status=failed')
+  await expect(page.getByRole('tab', { name: 'Runs' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'true')
+
+  await visit(page, '/workflows?tab=registered&status=failed')
+  await expect(page.getByRole('tab', { name: /^Registered/ })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('tab', { name: 'Runs' }).click()
+  await expect(page).toHaveURL(/status=failed/)
+  await expect(page.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('tabs: Start works from the registered tab and from the header whichever tab is open', async ({ page }) => {
+  await visit(page, '/workflows?tab=runs')
+  await page.getByRole('button', { name: 'Start workflow' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('tab', { name: /^Registered/ }).click()
+  await page.getByRole('button', { name: 'Start ledger-close' }).click()
+  await expect(page.getByRole('dialog').getByLabel('Name')).toHaveValue('ledger-close')
 })

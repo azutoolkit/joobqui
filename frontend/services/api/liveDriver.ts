@@ -6,7 +6,7 @@ import type { MfaReset, MfaSetup, MfaStatus } from '~/types/security'
 import type { JobInfo, JobOutcome, JobPage } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
-import type { BulkWorkflowResult, HistoryEvent, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
+import type { BulkWorkflowResult, HistoryEvent, WorkflowDefinitionPage, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
@@ -61,6 +61,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       history: (id, afterSeq = 0, limit = 500) =>
         http<{ items: HistoryEvent[] }>('GET', v1(`/workflows/${enc(id)}/history`), { query: { after_seq: afterSeq, limit } }).then((r) => r.items),
       start: (request) => post<WorkflowSummary>('/workflows', request),
+      definitions: (q = {}) => http<WorkflowDefinitionPage>('GET', v1('/workflow-definitions'), { query: { ...q } }),
       signal: (id, name, payload) => post(`/workflows/${enc(id)}/signal`, { name, payload }),
       query: (id, name) => post<{ result: unknown }>(`/workflows/${enc(id)}/query`, { name }).then((r) => r.result),
       terminate: (id, reason) => post(`/workflows/${enc(id)}/terminate`, { reason }),

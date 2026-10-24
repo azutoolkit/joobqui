@@ -25,6 +25,7 @@ async function goTo(page: Page, link: string, heading: string, start = '/') {
 /** Opens a run from the list (found by its id), so the page is reached by client navigation. */
 async function openRun(page: Page, id: string, start = '/') {
   await goTo(page, 'Workflows', 'Workflows', start)
+  await page.getByRole('tab', { name: 'Runs' }).click() // the registered workflows are shown first
   await page.getByLabel('Search workflows by id or name').fill(id)
   await page.locator(`td[title="${id}"]`).click()
   await expect(page.getByTestId('workflow-meta')).toContainText(id)
@@ -74,7 +75,7 @@ test.describe('search attributes', () => {
   })
 
   test('the builder follows the attribute type and refuses a bad value', async ({ page }) => {
-    await load(page, '/workflows')
+    await load(page, '/workflows?tab=runs')
     await page.getByRole('button', { name: /Attributes/ }).click()
     await page.getByRole('button', { name: 'Add condition' }).click()
     await page.getByRole('combobox', { name: 'Attribute of condition 1' }).click()
@@ -271,7 +272,7 @@ test.describe('capability gating', () => {
   })
 
   test('without search_attributes the list has no attribute column or filter', async ({ page }) => {
-    await page.goto('/workflows?without=search_attributes')
+    await page.goto('/workflows?tab=runs&without=search_attributes')
     await expect(page.locator('tbody tr a').first()).toBeVisible()
     await expect(page.getByRole('button', { name: /^Attributes/ })).toHaveCount(0)
     await expect(page.getByRole('columnheader', { name: 'Attributes' })).toHaveCount(0)
