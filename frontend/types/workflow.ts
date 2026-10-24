@@ -11,6 +11,7 @@ export type StepStatus =
   | 'completed'
   | 'failed'
   | 'skipped'
+  | 'cancelled' // its cancellation scope was cancelled before it finished (counts as finished)
 
 export type StepKind = 'activity' | 'signal' | 'timer' | 'child_workflow' | 'compensation'
 
@@ -40,6 +41,14 @@ export interface StepView {
   /** Set when this step's work was undone by a compensation. */
   compensated: boolean
   max_attempts: number
+  /** The cancellation scope the step belongs to (needs `workflow_scopes`). */
+  scope?: string | null
+}
+
+/** The build a run is pinned to: the compatibility set whose workers may run it, and the build that was current when it was pinned. */
+export interface WorkflowBuild {
+  set: string
+  id: string
 }
 
 export interface WorkflowSummary {
@@ -62,6 +71,8 @@ export interface WorkflowSummary {
   continued_to?: string | null
   /** Set on runs a workflow schedule started. */
   schedule?: RunSchedule | null
+  /** Null: not pinned, any worker runs it. Absent on servers without `workflow_build_ids`. */
+  build?: WorkflowBuild | null
 }
 
 export type AttributeValue = string | number | boolean
@@ -91,6 +102,36 @@ export interface WorkflowDetail extends WorkflowSummary {
   updates?: WorkflowUpdate[]
   /** The version each declared change was fixed at for this run. */
   versions?: Record<string, number>
+  /** The cancellation scopes in the definition's order (needs `workflow_scopes`). */
+  scopes?: WorkflowScope[]
+  /** Whether the workers of the pinned build are there; null when the run is not pinned or the store could not say. */
+  build_status?: BuildStatus | null
+}
+
+export interface BuildStatus {
+  workers: number
+  backlog: number
+  /** The run is open and no worker of its set is alive. */
+  waiting: boolean
+}
+
+export type ScopeStatus = 'not_started' | 'running' | 'completed' | 'cancelling' | 'cancelled'
+
+export interface WorkflowScope {
+  id: string
+  /** Shielded cleanup: it still runs when the workflow is cancelled, times out or fails, and cannot be cancelled by itself. */
+  non_cancellable: boolean
+  timeout_ms: number | null
+  status: ScopeStatus
+  steps: string[]
+  started_at: number | null
+  closed_at: number | null
+  /** Free text, masked by the server. */
+  cancel_reason: string | null
+  cancel_trigger: 'cancel' | 'timeout' | null
+  /** A compensation failed, so the scope ended without undoing everything. */
+  compensation_incomplete: boolean
+  failed_compensation: string | null
 }
 
 export type UpdateStatus = 'accepted' | 'rejected' | 'completed' | 'failed'
@@ -139,6 +180,12 @@ export type HistoryEventType =
   | 'update_accepted'
   | 'update_rejected'
   | 'update_completed'
+  | 'scope_started'
+  | 'scope_completed'
+  | 'scope_cancel_requested'
+  | 'scope_cancelled'
+  | 'step_cancelled'
+  | 'build_pinned'
 
 export interface HistoryEvent {
   seq: number
@@ -164,6 +211,8 @@ export interface StartWorkflowRequest {
   id?: string
   /** Every name must be registered and every value of its type (needs `search_attributes`). */
   search_attributes?: AttributeValues
+  /** A registered build id: the run is pinned to that build's set instead of the workflow's default (needs `workflow_build_ids`). */
+  build?: string
 }
 
 export type BulkWorkflowAction = 'terminate' | 'cancel' | 'signal' | 'redrive'

@@ -10,7 +10,8 @@ import type { BulkWorkflowResult, HistoryEvent, WorkflowDetail, WorkflowSummary 
 import type { WorkerNode } from '~/types/worker'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
-  AttributeCatalog, AttributeDef, BackfillResult, MigrateResult, ReplayResult, RunChain, SchedulerStatus, TriggerResult, UpdateOutcome, UpsertResult, WorkflowRetention, WorkflowSchedule,
+  ArchiveItem, ArchivedRun, AttributeCatalog, AttributeDef, BackfillResult, BuildSets, MigrateResult, PinnedSet, PromoteResult, RepinResult, ReplayResult, RunChain, RunRepinResult,
+  SchedulerStatus, TriggerResult, UpdateOutcome, UpsertResult, WorkflowRetention, WorkflowSchedule,
 } from '~/types/workflowFeatures'
 import type { JoobqApi, RealtimeTransport, WorkflowPage } from './contract'
 import type { Http } from './http'
@@ -74,6 +75,8 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       migrate: (id, request) => post<MigrateResult>(`/workflows/${enc(id)}/migrate`, request),
       update: (id, name, request) => post<UpdateOutcome>(`/workflows/${enc(id)}/updates/${enc(name)}`, request),
       updateStatus: (id, updateId) => http<UpdateOutcome>('GET', v1(`/workflows/${enc(id)}/updates/${enc(updateId)}`)),
+      cancelScope: (id, scope, reason) => post(`/workflows/${enc(id)}/scopes/${enc(scope)}/cancel`, reason ? { reason } : {}),
+      repin: (id, request) => post<RunRepinResult>(`/workflows/${enc(id)}/repin`, request),
     },
     workflowAttributes: {
       list: () => http<AttributeCatalog>('GET', v1('/workflow-attributes')),
@@ -92,6 +95,18 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       scheduler: () => http<SchedulerStatus>('GET', v1('/workflow-scheduler')),
     },
     workflowRetention: { get: () => http<WorkflowRetention>('GET', v1('/workflow-retention')) },
+    workflowBuilds: {
+      list: (workflow) => http<BuildSets>('GET', v1('/workflow-builds'), { query: { workflow } }),
+      pinned: () => http<{ items: PinnedSet[] }>('GET', v1('/workflow-builds/pinned')),
+      promote: (build, workflow) => post<PromoteResult>(`/workflow-builds/${enc(build)}/promote`, { workflow }),
+      retire: (build, force) => post(`/workflow-builds/${enc(build)}/retire`, force ? { force: true } : {}),
+      repin: (build, request) => post<RepinResult>(`/workflow-builds/${enc(build)}/repin`, request),
+    },
+    workflowArchive: {
+      list: (cursor, limit) => http<Page<ArchiveItem>>('GET', v1('/workflow-archive'), { query: { cursor, limit } }),
+      get: (id, afterSeq, limit) => http<ArchivedRun>('GET', v1(`/workflow-archive/${enc(id)}`), { query: { after_seq: afterSeq, limit } }),
+      replay: (id) => post<ReplayResult>(`/workflow-archive/${enc(id)}/replay`),
+    },
     queues: {
       list: () => http<{ items: QueueInfo[] }>('GET', v1('/queues')).then((r) => r.items),
       pause: (name) => post(`/queues/${enc(name)}/pause`),

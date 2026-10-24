@@ -8,6 +8,7 @@ import { MAX_BULK_IDS } from '~/types/workflow'
 import { conditionsToUrl, countConditions, describeCondition, matchedNotice, parseConditions, toAttributeQuery, validateCondition } from '~/utils/searchFilters'
 import type { AttributeCondition } from '~/types/workflowFeatures'
 import { toAttributeValue, validateValue } from '~/utils/attributes'
+import { BUILD_FILTER_CONFLICT, buildFilterNotice, formatByteSize } from '~/utils/workflowOps'
 
 useHead({ title: 'Workflows · JoobQ Console' })
 
@@ -26,6 +27,15 @@ const reload = () => void store.loadList(true)
 watch(() => route.query.status, () => { if (statusFromUrl() !== store.filters.status) { store.filters.status = statusFromUrl(); reload() } })
 const setStatus = (status: '' | WorkflowStatus) => router.replace({ query: { ...route.query, status: status || undefined } })
 
+// ---- build filter: ?build= is a build id or a set id; the server refuses it together with attribute filters ----------------
+const buildsOn = computed(() => supports('workflow_build_ids'))
+const buildStore = useWorkflowBuildStore()
+const buildFromUrl = () => (typeof route.query.build === 'string' ? route.query.build : '')
+store.filters.build = buildFromUrl()
+const setBuild = (build: string) => router.replace({ query: { ...route.query, build: build || undefined } })
+watch(() => route.query.build, () => { if (buildFromUrl() !== store.filters.build) { store.filters.build = buildFromUrl(); reload() } })
+const buildOptions = computed(() => [...buildStore.sets.map((s) => ({ value: s.set, label: `set ${s.set}` })), ...buildStore.builds.map((b) => ({ value: b.id, label: `build ${b.id}` }))])
+
 // ---- search attributes: the conditions live in the URL as eq=name:value, prefix=name:value and range=name:from..to -----------
 const attrs = useWorkflowAttributeStore()
 const attributesOn = computed(() => supports('search_attributes'))
@@ -38,6 +48,7 @@ const active = computed(() => countConditions(sendable.value))
 const invalid = computed(() => store.filters.conditions.map((c) => ({ c, why: validateCondition(c, attrs.byName(c.name)) })).filter((x) => x.why !== null))
 const isInvalid = (c: AttributeCondition) => invalid.value.find((x) => x.c === c)?.why ?? null
 const parseUrl = () => parseConditions(route.query as never, attrs.limits.max_conditions)
+const buildConflict = computed(() => !!store.filters.build && active.value > 0)
 const notice = computed(() => matchedNotice(store.matched ?? undefined, store.truncated, attrs.limits.max_scan))
 function applyConditions(conditions: AttributeCondition[]) {
   store.filters.conditions = conditions
@@ -53,6 +64,7 @@ watch(() => [route.query.eq, route.query.prefix, route.query.range], () => {
   }
 })
 onMounted(async () => {
+  if (buildsOn.value) void buildStore.load(true)
   if (attributesOn.value) {
     await attrs.load(true) // names may have been registered since the last visit
     void attrs.loadRetention()
@@ -88,7 +100,7 @@ const toggle = (id: string) => (selected.value = toggleSelected(selected.value, 
 const pageIds = computed(() => store.items.slice(0, MAX_BULK_IDS).map((w) => w.id))
 const allSelected = computed(() => pageIds.value.length > 0 && pageIds.value.every((id) => selected.value.has(id)))
 const selectAll = (on: boolean) => (selected.value = on ? new Set(pageIds.value) : new Set())
-watch(() => [store.filters.status, store.filters.search], () => (selected.value = new Set()))
+watch(() => [store.filters.status, store.filters.search, store.filters.build], () => (selected.value = new Set()))
 const bulkDone = () => {
   selected.value = new Set()
   reload()
@@ -98,6 +110,8 @@ const startName = ref('')
 const startInput = ref('{}')
 const starting = ref(false)
 const startAttrs = ref<{ name: string; value: string }[]>([])
+const DEFAULT_BUILD = '__default'
+const startBuild = ref(DEFAULT_BUILD)
 const startTried = ref(false)
 const startAttrType = (name: string) => attrs.byName(name)?.type ?? 'keyword'
 const startAttrError = (a: { name: string; value: string }) => validateValue(startAttrType(a.name), a.value, attrs.limits.max_keyword_bytes)
@@ -105,7 +119,13 @@ const addStartAttr = () => {
   const d = attrs.writable.find((w) => !w.masked && !startAttrs.value.some((a) => a.name === w.name))
   if (d) startAttrs.value.push({ name: d.name, value: d.type === 'bool' ? 'true' : '' })
 }
-watch(startOpen, (o) => o && ((startAttrs.value = []), (startTried.value = false)))
+watch(startOpen, (o) => {
+  if (!o) return
+  startAttrs.value = []
+  startTried.value = false
+  startBuild.value = DEFAULT_BUILD
+  if (buildsOn.value) void buildStore.load(true)
+})
 async function startWorkflow() {
   let input: unknown
   try {
@@ -118,7 +138,7 @@ async function startWorkflow() {
   starting.value = true
   try {
     const search_attributes = Object.fromEntries(startAttrs.value.map((a) => [a.name, toAttributeValue(startAttrType(a.name), a.value)]))
-    const w = await store.start({ name: startName.value.trim(), input, ...(startAttrs.value.length ? { search_attributes } : {}) })
+    const w = await store.start({ name: startName.value.trim(), input, ...(startAttrs.value.length ? { search_attributes } : {}), ...(buildsOn.value && startBuild.value !== DEFAULT_BUILD ? { build: startBuild.value } : {}) })
     startOpen.value = false
     toast.success(`Started ${w.name}`)
     await open(w.id)
@@ -155,7 +175,15 @@ async function startWorkflow() {
           <SelectItem v-for="s in STATUSES" :key="s" :value="s">{{ s.replace(/_/g, ' ') }}</SelectItem>
         </SelectContent>
       </Select>
-      <Button v-if="attributesOn" variant="outline" :aria-expanded="showFilters" aria-controls="attribute-filter-panel" @click="showFilters = !showFilters"><Filter /> Attributes<Badge v-if="active > 0" variant="default" class="ml-1">{{ active }}</Badge></Button>
+      <Select v-if="buildsOn" :model-value="store.filters.build || 'all'" :disabled="active > 0" @update:model-value="(v) => setBuild(v === 'all' ? '' : String(v))">
+        <SelectTrigger class="w-48" aria-label="Filter by build" :title="active > 0 ? BUILD_FILTER_CONFLICT : undefined" data-testid="build-filter"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">Any build</SelectItem>
+          <SelectItem v-for="o in buildOptions" :key="o.value" :value="o.value">{{ o.label }}</SelectItem>
+          <SelectItem v-if="store.filters.build && !buildOptions.some((o) => o.value === store.filters.build)" :value="store.filters.build">{{ store.filters.build }}</SelectItem>
+        </SelectContent>
+      </Select>
+      <Button v-if="attributesOn" variant="outline" :disabled="!!store.filters.build" :title="store.filters.build ? BUILD_FILTER_CONFLICT : undefined" :aria-expanded="showFilters" aria-controls="attribute-filter-panel" @click="showFilters = !showFilters"><Filter /> Attributes<Badge v-if="active > 0" variant="default" class="ml-1">{{ active }}</Badge></Button>
     </div>
     <div v-if="attributesOn && showFilters" id="attribute-filter-panel">
       <p v-if="attrs.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ attrs.error }}</p>
@@ -170,6 +198,9 @@ async function startWorkflow() {
  <p v-if="invalid.length" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert" data-testid="invalid-conditions">
       {{ invalid.length === 1 ? 'One condition cannot be applied' : `${invalid.length} conditions cannot be applied` }} and the list below is not filtered by {{ invalid.length === 1 ? 'it' : 'them' }}:
       {{ invalid.map((x) => `${describeCondition(x.c)} (${x.why})`).join('; ') }}. Bulk actions are off until they are fixed or removed.
+    </p>
+    <p v-if="buildsOn && store.filters.build" class="text-sm" :class="buildConflict ? 'text-danger' : 'text-muted-foreground'" :role="buildConflict ? 'alert' : 'status'" data-testid="build-notice">
+      <template v-if="buildConflict">{{ BUILD_FILTER_CONFLICT }} The attribute filters are applied and the build filter is ignored.</template><template v-else>{{ buildFilterNotice(store.filters.build) }}</template>
     </p>
     <p v-if="newResults" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
       Runs changed since this search. <Button variant="outline" size="sm" @click="reload">Search again</Button>
@@ -201,6 +232,7 @@ async function startWorkflow() {
               <NuxtLink :to="`/workflows/${encodeURIComponent(w.id)}`" class="hover:underline" @click.stop>{{ w.name }}</NuxtLink>
               <Badge v-if="(w.run ?? 1) > 1" variant="muted" class="ml-2" :title="`Run ${w.run} of a continue-as-new chain`">run {{ w.run }}</Badge>
               <Badge v-if="w.schedule" variant="muted" class="ml-2" :title="`Started by schedule ${w.schedule.schedule_id}`">scheduled</Badge>
+              <Badge v-if="buildsOn && w.build" variant="muted" class="ml-2" :title="`Pinned to build ${w.build.id} (set ${w.build.set})`" :data-testid="`build-${w.id}`">build {{ w.build.id }}</Badge>
             </TableCell>
             <TableCell class="font-mono text-xs text-muted-foreground" :title="w.id">{{ shortId(w.id, 14) }}</TableCell>
             <TableCell v-if="attributesOn" class="hidden max-w-80 lg:table-cell"><AttributeChips :attributes="w.attributes" /></TableCell>
@@ -219,6 +251,10 @@ async function startWorkflow() {
     <p v-if="supports('workflow_retention') && attrs.retention?.enabled" class="text-xs text-muted-foreground" data-testid="retention-note">
       Finished runs are deleted {{ attrs.retention.days }} days after they close, oldest first; open runs are never deleted.
       <template v-if="attrs.retention.last_run">The last pass removed {{ attrs.retention.last_run.removed }} ({{ attrs.retention.total_removed }} in all).</template>
+      <template v-if="attrs.retention.archive">
+        Each run is exported to the <NuxtLink to="/workflow-archive" class="underline underline-offset-2">archive</NuxtLink> first{{ attrs.retention.archive.redacted ? ', without its payloads (those copies cannot be replayed)' : '' }}: {{ attrs.retention.archive.archived_total }} archived{{ attrs.retention.archive.runs !== null ? `, ${attrs.retention.archive.runs} files now (${attrs.retention.archive.max_runs} at most, ${formatByteSize(attrs.retention.archive.max_bytes)} each)` : '' }}.
+        <span v-if="attrs.retention.archive.failures > 0" class="text-warning" data-testid="archive-failures">{{ attrs.retention.archive.failures }} {{ attrs.retention.archive.failures === 1 ? 'run was' : 'runs were' }} left in place because archiving failed.</span>
+      </template>
     </p>
   </template>
 
@@ -228,6 +264,17 @@ async function startWorkflow() {
       <form class="grid gap-4" @submit.prevent="startWorkflow">
         <div class="grid gap-1.5"><Label for="wf-name">Name</Label><Input id="wf-name" v-model="startName" placeholder="order" required /></div>
         <div class="grid gap-1.5"><Label for="wf-input">Input (JSON)</Label><Textarea id="wf-input" v-model="startInput" class="font-mono text-xs" rows="5" /></div>
+        <div v-if="buildsOn" class="grid gap-1.5">
+          <Label for="wf-build">Build (optional)</Label>
+          <Select v-model="startBuild">
+            <SelectTrigger id="wf-build" data-testid="start-build"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem :value="DEFAULT_BUILD">The workflow's default build</SelectItem>
+              <SelectItem v-for="b in buildStore.builds" :key="b.id" :value="b.id">{{ b.id }} (set {{ b.set }})</SelectItem>
+            </SelectContent>
+          </Select>
+          <p class="text-xs text-muted-foreground">Pins this run to the build's set: only workers of that set run it. A run with no worker alive in its set waits.</p>
+        </div>
         <fieldset v-if="attributesOn" class="grid gap-2">
           <legend class="text-sm font-medium">Search attributes (optional)</legend>
           <div v-for="(a, i) in startAttrs" :key="i" class="grid grid-cols-[9rem_minmax(0,1fr)_auto] items-start gap-2">

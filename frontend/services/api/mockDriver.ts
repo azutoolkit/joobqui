@@ -11,6 +11,8 @@ import { bulkWorkflows } from '~/mock/bulkWorkflows'
 import { MockSchedules } from '~/mock/schedules'
 import { MockWorkflowFeatures } from '~/mock/workflowFeatures'
 import { MockWorkflowSchedules } from '~/mock/workflowSchedules'
+import { MockBuilds } from '~/mock/workflowBuilds'
+import { MockArchive } from '~/mock/workflowArchive'
 import type { JoobqApi } from './contract'
 
 export interface MockOptions {
@@ -48,6 +50,8 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
   const workflowSchedules = new MockWorkflowSchedules(
     now, features, scheduler === 'alive' ? { in_process: false, leader_alive: true, lease_ms_left: 21_000 } : { in_process: false, leader_alive: false, lease_ms_left: null }, () => features.catalog().items,
   )
+  const builds = new MockBuilds(features, now)
+  const archive = new MockArchive(now)
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 
   const second = createMockMfa(() => jitter(), () => false)
@@ -102,6 +106,8 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       migrate: (id, request) => command(() => features.migrate(id, request, role)),
       update: (id, name, request) => command(() => features.update(id, name, request)),
       updateStatus: (id, updateId) => read(() => features.updateStatus(id, updateId)),
+      cancelScope: (id, scope, reason) => command(() => features.cancelScope(id, scope, reason)),
+      repin: (id, request) => command(() => builds.repinRun(id, request, role)),
     },
     workflowAttributes: {
       list: () => read(() => features.catalog()),
@@ -119,7 +125,19 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       backfill: (id, request) => command(() => workflowSchedules.backfill(id, request)),
       scheduler: () => read(() => workflowSchedules.scheduler()),
     },
-    workflowRetention: { get: () => read(() => features.retention()) },
+    workflowRetention: { get: () => read(() => ({ ...features.retention(), archive: archive.status() })) },
+    workflowBuilds: {
+      list: (workflow) => read(() => builds.list(workflow)),
+      pinned: () => read(() => builds.pinned()),
+      promote: (build, workflow) => command(() => builds.promote(build, workflow, role)),
+      retire: (build, force) => command(() => builds.retire(build, force === true, role)),
+      repin: (build, request) => command(() => builds.repin(build, request, role)),
+    },
+    workflowArchive: {
+      list: (cursor, limit) => read(() => archive.list(cursor, limit)),
+      get: (id, afterSeq, limit) => read(() => archive.get(id, afterSeq, limit)),
+      replay: (id) => command(() => archive.replay(id, role)),
+    },
     queues: {
       list: () => read(() => world.listQueues()),
       pause: (name) => command(() => world.setPaused(name, true, now())),

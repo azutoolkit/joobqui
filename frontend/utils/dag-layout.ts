@@ -13,7 +13,7 @@ export interface LayoutEdge {
 }
 
 export const NODE_WIDTH = 224
-export const NODE_HEIGHT = 84
+export const NODE_HEIGHT = 100
 
 /** Left-to-right layered layout. Only topology matters, so call it when the graph changes shape. */
 export function layoutDag(steps: { id: string; depends_on: string[] }[]): { nodes: LayoutNode[]; edges: LayoutEdge[] } {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Search } from 'lucide-vue-next'
 import type { HistoryEvent } from '~/types/workflow'
-import { formatDateTime, titleCase } from '~/utils/format'
+import { formatDateTime } from '~/utils/format'
+import { eventLabel, eventNote } from '~/utils/workflowOps'
 
 const props = defineProps<{ events: HistoryEvent[]; activeSeq: number | null; stepFilter: string | null }>()
 const emit = defineEmits<{ select: [seq: number]; 'update:stepFilter': [value: string | null] }>()
@@ -36,10 +37,11 @@ const toggle = (seq: number) => {
     <ol class="space-y-2 sm:hidden" aria-label="Events">
       <li v-for="e in visible" :key="`m-${e.seq}-${e.data?.optimistic ? 'p' : 'r'}`" class="rounded-lg border p-3" :class="activeSeq === e.seq && 'bg-accent'">
         <div class="flex items-start justify-between gap-2">
-          <button type="button" class="text-left text-sm font-medium underline-offset-2 hover:underline" @click="emit('select', e.seq)"><span class="mr-1.5 font-mono text-xs text-muted-foreground tabular-nums">#{{ e.seq }}</span>{{ titleCase(e.type) }}</button>
+          <button type="button" class="text-left text-sm font-medium underline-offset-2 hover:underline" @click="emit('select', e.seq)"><span class="mr-1.5 font-mono text-xs text-muted-foreground tabular-nums">#{{ e.seq }}</span>{{ eventLabel(e.type) }}</button>
           <Button v-if="e.data && Object.keys(e.data).length" variant="ghost" size="sm" :aria-expanded="open.has(e.seq)" :aria-label="`${open.has(e.seq) ? 'Hide' : 'Show'} payload of event ${e.seq}`" @click="toggle(e.seq)">{{ open.has(e.seq) ? 'Hide' : 'Payload' }}</Button>
         </div>
         <Badge v-if="isTrimmed(e)" variant="muted" class="mt-1" aria-label="payload shortened, loading the full one">trimmed</Badge>
+        <p v-if="eventNote(e)" class="mt-1 text-xs text-muted-foreground">{{ eventNote(e) }}</p>
         <p class="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-xs text-muted-foreground"><span v-if="e.step_id">{{ e.step_id }}<template v-if="e.attempt"> · {{ e.attempt }}</template></span><time :datetime="new Date(e.ts).toISOString()">{{ formatDateTime(e.ts) }}</time></p>
         <JsonViewer v-if="open.has(e.seq)" class="mt-2" :value="e.data" max-height="14rem" />
       </li>
@@ -53,9 +55,10 @@ const toggle = (seq: number) => {
             <TableRow :data-state="activeSeq === e.seq ? 'selected' : undefined">
               <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">{{ e.seq }}</TableCell>
               <TableCell>
-                <button type="button" class="font-medium underline-offset-2 hover:underline" :title="`Show the workflow as of event ${e.seq}`" @click="emit('select', e.seq)">{{ titleCase(e.type) }}</button>
+                <button type="button" class="font-medium underline-offset-2 hover:underline" :title="`Show the workflow as of event ${e.seq}`" @click="emit('select', e.seq)">{{ eventLabel(e.type) }}</button>
                 <Badge v-if="e.data?.optimistic" variant="warning" class="ml-2">pending</Badge>
                 <Badge v-if="isTrimmed(e)" variant="muted" class="ml-2" title="This payload was shortened on the live stream; the full one is being loaded" aria-label="payload shortened, loading the full one">trimmed</Badge>
+                <div v-if="eventNote(e)" class="text-xs text-muted-foreground">{{ eventNote(e) }}</div>
               </TableCell>
               <TableCell class="font-mono text-xs">{{ e.step_id ?? '—' }}<span v-if="e.attempt" class="text-muted-foreground"> · {{ e.attempt }}</span></TableCell>
               <TableCell class="hidden font-mono text-xs text-muted-foreground sm:table-cell">{{ formatDateTime(e.ts) }}</TableCell>

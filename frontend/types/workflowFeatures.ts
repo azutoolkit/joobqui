@@ -1,4 +1,4 @@
-import type { AttributeValue, AttributeValues, HistoryEvent, StepError, WorkflowStatus } from './workflow'
+import type { AttributeValue, AttributeValues, HistoryEvent, StepError, WorkflowBuild, WorkflowDetail, WorkflowStatus } from './workflow'
 
 // ---- search attributes ------------------------------------------------------------------------------------
 
@@ -221,4 +221,125 @@ export interface WorkflowRetention {
   interval_minutes: number
   last_run: { at: number; removed: number } | null
   total_removed: number
+  /** Null (or absent on an older server) when no archive is configured. */
+  archive?: ArchiveStatus | null
+}
+
+// ---- worker build ids -----------------------------------------------------------------------------------------
+
+/** A compatibility set of builds: runs pinned to it are run only by its workers. */
+export interface BuildSet {
+  set: string
+  /** Build ids registered in the set. */
+  builds: string[]
+  /** Workflows whose new runs start on the set; `*` stands for every workflow without a default of its own. */
+  default_for: string[]
+  /** True for the set the `workflow` of the request starts on. */
+  current: boolean
+  /** Open runs pinned to the set. */
+  pinned: number
+  /** Workers alive (they reported in the last 10 s). */
+  workers: number
+  /** Activities waiting on the set's queue. */
+  backlog: number
+  /** Backlog above 0 and no worker alive: runs pinned to the set wait. */
+  stalled: boolean
+}
+
+export interface BuildSets {
+  items: BuildSet[]
+  /** At most 100 sets are listed. */
+  truncated: boolean
+}
+
+export interface PinnedSet {
+  set: string
+  pinned: number
+}
+
+export interface PromoteResult {
+  build: string
+  set: string
+  workflow: string
+}
+
+export interface RepinRequest {
+  /** The build to move the runs to; left out: each run's own workflow default. */
+  to?: string
+  /** 1 to 200 (default 100). */
+  limit?: number
+}
+
+export interface RepinResult {
+  from: string
+  to: string | null
+  moved: number
+  remaining: number
+}
+
+export interface RunRepinRequest {
+  build?: string
+  cascade?: boolean
+}
+
+export interface RunRepinResult {
+  /** The run that was re-pinned (the chain's open run). */
+  id: string
+  /** False: it was already there. */
+  moved: boolean
+  build: WorkflowBuild | null
+}
+
+// ---- history archive -------------------------------------------------------------------------------------------
+
+export interface ArchiveItem {
+  /** The run id. */
+  id: string
+  archived_at: number
+  bytes: number
+}
+
+export interface ArchiveSummary {
+  name: string
+  def_hash: string
+  status: WorkflowStatus
+  run: number
+  root_id: string
+  continued_from: string | null
+  continued_to: string | null
+  parent_id: string | null
+  started_at: number | null
+  closed_at: number | null
+  events: number
+}
+
+export interface ArchivedRun {
+  id: string
+  archived_at: number
+  /** Payloads were stripped when it was archived: it cannot be replayed. */
+  redacted: boolean
+  summary: ArchiveSummary
+  /** The final state without payloads; null when no state was kept. */
+  detail: WorkflowDetail | null
+  events: HistoryEvent[]
+  events_total: number
+  next_after_seq: number | null
+}
+
+export interface ArchiveFailure {
+  id: string
+  message: string
+  at: number
+}
+
+/** `GET /workflow-retention` `archive`: null when no archive is configured. */
+export interface ArchiveStatus {
+  enabled: true
+  redacted: boolean
+  max_runs: number
+  max_bytes: number
+  runs: number | null
+  archived_total: number
+  failures: number
+  recent_failures: ArchiveFailure[]
 }

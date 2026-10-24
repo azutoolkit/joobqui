@@ -1,4 +1,4 @@
-import type { AttributeValues, HistoryEvent, StepError, StepView, UpdateStatus, WorkflowDetail, WorkflowUpdate } from '~/types/workflow'
+import type { AttributeValues, HistoryEvent, ScopeStatus, StepError, StepView, UpdateStatus, WorkflowBuild, WorkflowDetail, WorkflowScope, WorkflowUpdate } from '~/types/workflow'
 
 const COMPENSATION_PREFIX = 'compensate:'
 
@@ -65,15 +65,57 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
     return created
   }
 
+  // Scopes start from the definition (not started) and follow the scope events; a scope only a history mentions is added.
+  const scopes = new Map<string, WorkflowScope>((base.scopes ?? []).map((s) => [s.id, { ...s, status: 'not_started' as ScopeStatus, started_at: null, closed_at: null, cancel_reason: null, cancel_trigger: null, compensation_incomplete: false, failed_compensation: null }]))
+  let sawScope = false
+  const scopeOf = (id: string): WorkflowScope => {
+    const existing = scopes.get(id)
+    if (existing) return existing
+    const created: WorkflowScope = { id, non_cancellable: false, timeout_ms: null, status: 'not_started', steps: [], started_at: null, closed_at: null, cancel_reason: null, cancel_trigger: null, compensation_incomplete: false, failed_compensation: null }
+    scopes.set(id, created)
+    return created
+  }
+  let pinned: WorkflowBuild | null | undefined
+  const trigger = (v: unknown): 'cancel' | 'timeout' => (v === 'timeout' ? 'timeout' : 'cancel')
+
   for (const event of events) {
     if (event.seq > upTo) break
     const data = event.data
     state.seq = event.seq
     switch (event.type) {
+      case 'scope_started': {
+        const s = scopeOf(String(data?.scope_id))
+        sawScope = true
+        if (s.status === 'not_started') Object.assign(s, { status: 'running', started_at: event.ts })
+        break
+      }
+      case 'scope_completed':
+        sawScope = true
+        Object.assign(scopeOf(String(data?.scope_id)), { status: 'completed', closed_at: event.ts })
+        break
+      case 'scope_cancel_requested': {
+        const s = scopeOf(String(data?.scope_id))
+        sawScope = true
+        Object.assign(s, { status: 'cancelling', cancel_reason: typeof data?.reason === 'string' ? data.reason : null, cancel_trigger: trigger(data?.trigger) })
+        break
+      }
+      case 'scope_cancelled': {
+        const s = scopeOf(String(data?.scope_id))
+        sawScope = true
+        Object.assign(s, { status: 'cancelled', closed_at: event.ts, compensation_incomplete: data?.compensation_incomplete === true, failed_compensation: typeof data?.failed_compensation === 'string' ? data.failed_compensation : null })
+        break
+      }
+      case 'step_cancelled':
+        Object.assign(step(event.step_id!), { status: 'cancelled', closed_at: event.ts })
+        break
+      case 'build_pinned':
+        pinned = data?.build_id ? { set: String(data.build_set), id: String(data.build_id) } : null
+        break
       case 'workflow_started':
         state.status = 'running'
         state.started_at = event.ts
         state.input = data?.input ?? null
+        if (data?.build_id) pinned = { set: String(data.build_set), id: String(data.build_id) }
         if (data?.search_attributes && typeof data.search_attributes === 'object') attributes = { ...(data.search_attributes as AttributeValues) }
         break
       case 'search_attributes_upserted': {
@@ -205,10 +247,17 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
     if (attributes) state.attributes = attributes
     if (sawVersion) state.versions = versions
     if (updates.size > 0) state.updates = [...updates.values()]
+    if (base.scopes || sawScope) {
+      // A scope still cancelling when the workflow ended reads cancelled.
+      const ended = state.closed_at !== null
+      state.scopes = [...scopes.values()].map((s) => (ended && s.status === 'cancelling' ? { ...s, status: 'cancelled' as ScopeStatus, closed_at: state.closed_at } : s))
+    }
   }
+  if (pinned !== undefined) state.build = pinned // the history is authoritative for the pin, live too: a re-pin arrives as an event
   state.compensating &&= state.closed_at === null // a closed run is no longer undoing anything
   state.steps = [...steps.values()]
   state.compensations = [...compensations.values()]
-  state.steps_done = state.steps.filter((s) => s.status === 'completed' || s.status === 'skipped').length
+  // A cancelled step counts as finished.
+  state.steps_done = state.steps.filter((s) => s.status === 'completed' || s.status === 'skipped' || s.status === 'cancelled').length
   return state
 }

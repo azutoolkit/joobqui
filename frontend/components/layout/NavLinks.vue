@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, Bell, CalendarClock, CalendarCheck, Cpu, GitBranch, KeyRound, Layers, LayoutDashboard, ListChecks, ScrollText, Settings, ShieldCheck } from 'lucide-vue-next'
+import { AlertTriangle, Archive, Bell, Boxes, CalendarClock, CalendarCheck, Cpu, GitBranch, KeyRound, Layers, LayoutDashboard, ListChecks, ScrollText, Settings, ShieldCheck } from 'lucide-vue-next'
 
 defineProps<{ collapsed?: boolean }>()
 const emit = defineEmits<{ navigate: [] }>()
@@ -11,6 +11,8 @@ const items = computed(() =>
   [
     { to: '/', label: 'Overview', icon: LayoutDashboard },
     { to: '/workflows', label: 'Workflows', icon: GitBranch },
+    { to: '/workflow-builds', label: 'Worker builds', icon: Boxes },
+    { to: '/workflow-archive', label: 'Workflow archive', icon: Archive },
     { to: '/queues', label: 'Queues', icon: Layers },
     { to: '/jobs', label: 'Jobs', icon: ListChecks },
     { to: '/dlq', label: 'Dead letters', icon: AlertTriangle },
