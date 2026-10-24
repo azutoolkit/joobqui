@@ -97,8 +97,8 @@ module JoobQUI::Api::Resources
     private def migrate(req : Request) : Response
       id = req.params["id"]
       body = req.object
-      force = flag(body, "force")
-      dry_run = flag(body, "dry_run")
+      force = (req.optional_bool("force") || false)
+      dry_run = (req.optional_bool("dry_run") || false)
       raise Forbidden.new("Forcing a migration needs the admin role.", "forbidden_role") if force && !req.principal.role.admin?
 
       note = req.audit("workflow.migrate", Api.clean(id, 200), force ? "force" : (dry_run ? "dry run" : nil))
@@ -159,13 +159,6 @@ module JoobQUI::Api::Resources
       raise Invalid.new("timeout_ms must be from #{WAIT_RANGE.begin} to #{WAIT_RANGE.end}") unless WAIT_RANGE.includes?(ms)
 
       ms
-    end
-
-    private def flag(body : Hash(String, JSON::Any), key : String) : Bool
-      value = body[key]?
-      return false if value.nil? || value.raw.nil?
-
-      value.as_bool? || raise Invalid.new("#{key} must be true or false")
     end
   end
 end

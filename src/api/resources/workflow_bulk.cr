@@ -72,8 +72,8 @@ module JoobQUI::Api::Resources
       action = body["action"]?.try(&.as_s?) || raise Invalid.new("action must be one of #{ACTIONS.join(", ")}")
       raise Invalid.new("action must be one of #{ACTIONS.join(", ")}") unless ACTIONS.includes?(action)
 
-      dry_run = flag(body, "dry_run")
-      matching = flag(body, "all_matching")
+      dry_run = (req.optional_bool("dry_run") || false)
+      matching = (req.optional_bool("all_matching") || false)
       note = req.audit("workflow.bulk_#{action}", Api.clean(target_text(body, matching), 400))
       act = operation(action, req) # a bad request fails before anything is selected, dry run or not
       selection = matching ? matched(body) : named(body)
@@ -237,13 +237,6 @@ module JoobQUI::Api::Resources
       return if value.nil? || value.raw.nil?
 
       value.as_s?.presence || raise Invalid.new("#{key} must be a non-empty string")
-    end
-
-    private def flag(body : Hash(String, JSON::Any), key : String) : Bool
-      value = body[key]?
-      return false if value.nil? || value.raw.nil?
-
-      value.as_bool? || raise Invalid.new("#{key} must be true or false")
     end
 
     private def exists?(id : String) : Bool

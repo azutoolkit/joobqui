@@ -82,7 +82,7 @@ module JoobQUI::Api::Resources
 
     private def retire(req : Request) : Response
       build = req.params["build"]
-      force = flag(req.object, "force")
+      force = (req.optional_bool("force") || false)
       req.audit("workflow_build.retire", shown(build, 80), force ? "force" : nil, critical: true)
       EngineErrors.translate { @client.retire_build(build, force) }
       Response.no_content
@@ -107,7 +107,7 @@ module JoobQUI::Api::Resources
       id = req.params["id"]
       body = req.object
       build = WorkflowBuilds.text_of(body, "build")
-      cascade = flag(body, "cascade")
+      cascade = (req.optional_bool("cascade") || false)
       detail = "#{build ? "to #{shown(build, 80)}" : "to default"}#{cascade ? ", cascade" : ""}"
       req.audit("workflow.repin", shown(id, 200), detail)
       run = EngineErrors.translate { @client.current_run(id) }
@@ -175,13 +175,6 @@ module JoobQUI::Api::Resources
       if wait = @lookups.attempt(Api.client_network(req.client))
         raise TooManyRequests.new(wait)
       end
-    end
-
-    private def flag(body : Hash(String, JSON::Any), key : String) : Bool
-      value = body[key]?
-      return false if value.nil? || value.raw.nil?
-
-      value.raw.as?(Bool).nil? ? raise(Invalid.new("#{key} must be true or false")) : value.raw.as(Bool) # an explicit false is a value
     end
   end
 end
