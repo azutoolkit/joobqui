@@ -537,7 +537,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_DLQ_RETENTION_DAYS` | kept for ever | Days to keep dead letters (1 to 36500; `0` or unset keeps them) |
 | `JOOBQUI_WORKFLOW_RETENTION_DAYS` | kept for ever | Days to keep finished workflows (1 to 36500; `0` or unset keeps them). Deleting cannot be undone |
 | `JOOBQUI_WORKFLOW_ARCHIVE_DIR` | none (no archive) | Directory (a persistent volume) retention writes each finished run to before deleting it; a run that cannot be archived stays in Redis. The start stops if it is not writable |
-| `JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS`, `JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES` | `50000`, `16777216` | Archived runs kept (oldest dropped beyond it; 1 to 1,000,000) and the largest run archived, in bytes of JSON (65,536 to 536,870,912; a bigger run stays in Redis) |
+| `JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS`, `JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES` | `50000`, `16777216` | Archived runs kept (oldest dropped beyond it; 1 to 200,000) and the largest run archived, in bytes of JSON (65,536 to 67,108,864; a bigger run stays in Redis) |
 | `JOOBQUI_WORKFLOW_ARCHIVE_REDACT` | `true` | Mask secret-looking keys and error texts in archived events and keep no payloads in the stored state. A redacted archive cannot be replayed. `false` archives payloads as they were (the API still masks what it returns) |
 | `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | `500`, `60` | Dead letters or workflows removed per step (1 to 5000), minutes between passes (1 to 1440) |
 | `JOOBQUI_WORKFLOW_SCHEDULER` | `false` | `true`: the web process fires workflow schedules too (the engine's scheduler; one process leads at a time) |

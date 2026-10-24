@@ -101,7 +101,7 @@ module JoobQUI::Api::Resources
       raise Conflict.new("Run #{id.inspect} is a #{existing.name.inspect} run, not #{name.inspect}") if existing && existing.name != name
 
       attributes = req.object["search_attributes"]?
-      start_run(name, req.object["input"]?, id, attributes.try { |value| value.raw.nil? ? nil : value }, req.optional_string("build"))
+      start_run(name, req.object["input"]?, id, attributes.try { |value| value.raw.nil? ? nil : value }, WorkflowBuilds.text_of(req.object, "build"))
       summary = @presenter.summary(describe(id))
       existing ? Response.ok(summary) : Response.created(summary)
     end

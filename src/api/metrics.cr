@@ -127,7 +127,8 @@ module JoobQUI::Api::Metrics
                    @workflows : -> Hash(String, Int64), @requests : Requests, @versions : Hash(String, String),
                    @started_at : Time = Time.utc, @leaders : -> Hash(String, Bool) = -> { Leaders.states },
                    @workflow_pruned : -> Int64 = -> { 0_i64 },
-                   @workflow_archived : (-> Int64)? = nil, @workflow_archive_failures : (-> Int64)? = nil)
+                   @workflow_archived : (-> Int64)? = nil, @workflow_archive_failures : (-> Int64)? = nil,
+                   @workflow_skipped : -> Int64 = -> { 0_i64 })
     end
 
     def render : String
@@ -154,13 +155,16 @@ module JoobQUI::Api::Metrics
           text.sample("joobqui_workflow_pruned_total", @workflow_pruned.call)
         end
         # Only where an archive is configured (JOOBQUI_WORKFLOW_ARCHIVE_DIR).
+        text.family("joobqui_workflow_retention_skipped_total", "counter", "Workflow retention passes skipped because other instances archive and the instance holding the lease has no archive; nothing was deleted.") do
+          text.sample("joobqui_workflow_retention_skipped_total", @workflow_skipped.call)
+        end
         @workflow_archived.try do |archived|
           text.family("joobqui_workflow_archived_total", "counter", "Finished workflows written to the archive by retention before they were deleted, all instances together.") do
             text.sample("joobqui_workflow_archived_total", archived.call)
           end
         end
         @workflow_archive_failures.try do |failures|
-          text.family("joobqui_workflow_archive_failures", "gauge", "Workflows the last retention pass left in place because archiving them failed.") do
+          text.family("joobqui_workflow_archive_failures", "gauge", "Finished workflows currently unarchived (and so kept in Redis), as seen by the last instance to run a retention pass.") do
             text.sample("joobqui_workflow_archive_failures", failures.call)
           end
         end

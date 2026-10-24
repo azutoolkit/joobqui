@@ -2,14 +2,14 @@ module JoobQUI::Api::Resources
   # Whether and how finished workflows are pruned (`JOOBQUI_WORKFLOW_RETENTION_DAYS`), what the last pass did and, with an
   # archive (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`), what became of the runs that were to be archived first. Read only: the settings
   # belong to the deployment, not to a request.
+  #
+  # The archive figures and the list of runs left unarchived are what the instance that last held the retention lease wrote to
+  # Redis, so every instance answers the same; the settings and the file count are this instance's own.
   class WorkflowRetention
-    # The recent failures are this process's (the engine keeps them in memory); the counts are shared through Redis.
-    NO_FAILURES = -> { [] of JoobQPro::Workflows::ArchiveFailure }
     # The number of files is a directory listing, so it is read at most this often.
     COUNT_EVERY = 15.seconds
 
-    def initialize(@settings : Retention::Settings, @redis : Redis::PooledClient, @archive : WorkflowArchive? = nil,
-                   @failures : -> Array(JoobQPro::Workflows::ArchiveFailure) = NO_FAILURES)
+    def initialize(@settings : Retention::Settings, @redis : Redis::PooledClient, @archive : WorkflowArchive? = nil)
       @files = Metrics::Memo(Int32?).new(COUNT_EVERY) { @archive.try { |archive| files(archive) } }
     end
 
@@ -23,14 +23,14 @@ module JoobQUI::Api::Resources
       Views::WorkflowRetention.new(!keep.nil?, keep.try(&.total_days.to_i), @settings.batch, @settings.every.total_minutes.to_i, last, total, archive_status)
     end
 
+    # Present when this instance has an archive or any instance has said it has one.
     private def archive_status : Views::ArchiveStatus?
-      archive = @archive || return
-      archived, failed = Retention.archive_pass(@redis)
-      recent = @failures.call.map do |failure|
-        # The engine's wording can quote the file it could not write: the server's directory is not for the browser.
-        Views::ArchiveFailure.new(Api.clean(failure.run_id, 512), Api.clean(JobPayload.redact_text(failure.message.gsub(archive.dir, "<archive>")), 300), failure.at)
-      end
-      Views::ArchiveStatus.new(true, archive.redacted?, archive.max_runs, archive.max_bytes, @files.call, archived, failed, recent)
+      pass = Retention.archive_pass(@redis)
+      archive = @archive
+      return unless archive || pass.cluster
+
+      Views::ArchiveStatus.new(!archive.nil?, !archive.nil?, pass.cluster || !archive.nil?, archive.try(&.redacted?), archive.try(&.max_runs),
+        archive.try(&.max_bytes), archive.try { @files.call }, pass.archived, pass.failures, pass.recent, pass.skipped)
     end
 
     # nil when the directory cannot be listed (the page is still worth showing).

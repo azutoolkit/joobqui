@@ -38,7 +38,7 @@ module JoobQUI::Api::Views
 
   # What draining a build did: `moved` runs were re-pinned, `remaining` are still pinned to the set.
   @[JSON::Serializable::Options(emit_nulls: true)]
-  record BuildDrained, from : String, to : String?, moved : Int32, remaining : Int64 do
+  record BuildDrained, from : String, to : String?, moved : Int32, skipped : Int32, remaining : Int64 do
     include JSON::Serializable
   end
 
@@ -48,7 +48,8 @@ module JoobQUI::Api::Views
   end
 
   # An archived run in the list: no payloads.
-  record ArchiveItem, id : String, archived_at : Int64, bytes : Int64 do
+  # `unreadable`: the file's header could not be read, so `id` is only a digest and the run cannot be opened.
+  record ArchiveItem, id : String, archived_at : Int64, bytes : Int64, unreadable : Bool = false do
     include JSON::Serializable
   end
 
@@ -74,8 +75,11 @@ module JoobQUI::Api::Views
 
   # The archive as `GET /workflow-retention` reports it. `runs` is the number of files (null when the backend cannot say).
   @[JSON::Serializable::Options(emit_nulls: true)]
-  record ArchiveStatus, enabled : Bool, redacted : Bool, max_runs : Int32, max_bytes : Int64, runs : Int32?, archived_total : Int64,
-    failures : Int64, recent_failures : Array(ArchiveFailure) do
+  # `configured_here`: this instance has the archive (`enabled` says the same); `configured_cluster`: some instance has recorded
+  # that it archives. The settings and `runs` are null when this instance has no archive.
+  record ArchiveStatus, enabled : Bool, configured_here : Bool, configured_cluster : Bool, redacted : Bool?, max_runs : Int32?,
+    max_bytes : Int64?, runs : Int32?, archived_total : Int64, failures : Int64, recent_failures : Array(ArchiveFailure),
+    skipped_passes : Int64 do
     include JSON::Serializable
   end
 end
