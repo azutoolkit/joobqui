@@ -28,6 +28,8 @@ export function useCommandPalette() {
     { id: 'go-overview', label: 'Overview', icon: LayoutDashboard, group: 'Navigate', run: go('/') },
     { id: 'go-workflows', label: 'Workflows', icon: GitBranch, group: 'Navigate', run: go('/workflows') },
     { id: 'go-workflow-schedules', label: 'Workflow schedules', icon: GitBranch, group: 'Navigate', run: go('/workflow-schedules') },
+    { id: 'go-workflow-builds', label: 'Worker builds', icon: GitBranch, group: 'Navigate', run: go('/workflow-builds') },
+    { id: 'go-workflow-archive', label: 'Workflow archive', icon: GitBranch, group: 'Navigate', run: go('/workflow-archive') },
     { id: 'go-queues', label: 'Queues', icon: Layers, group: 'Navigate', run: go('/queues') },
     { id: 'go-dlq', label: 'Dead letter queue', icon: AlertTriangle, group: 'Navigate', run: go('/dlq') },
     { id: 'go-workers', label: 'Workers', icon: Cpu, group: 'Navigate', run: go('/workers') },

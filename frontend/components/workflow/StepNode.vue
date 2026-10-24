@@ -19,6 +19,7 @@ const TONE: Record<StepDisplayStatus, string> = {
   completed: 'border-success/60',
   failed: 'border-danger',
   skipped: 'border-border border-dashed text-muted-foreground',
+  cancelled: 'border-muted-foreground border-dotted text-muted-foreground',
   compensated: 'border-danger border-dashed',
   timed_out: 'border-danger border-dashed',
 }
@@ -49,6 +50,7 @@ const display = computed<StepDisplayStatus>(() => {
     </div>
     <p v-if="data.step.activity" class="mt-1 truncate font-mono text-[11px] text-muted-foreground">{{ data.step.activity }}</p>
     <p v-else class="mt-1 text-[11px] text-muted-foreground">{{ titleCase(data.step.kind) }}</p>
+    <p v-if="data.step.scope" class="truncate text-[11px] text-muted-foreground" :title="`Cancellation scope ${data.step.scope}`" data-testid="step-scope">scope {{ data.step.scope }}</p>
     <Handle type="source" :position="Position.Right" class="!size-2 !border-0 !bg-muted-foreground" />
   </div>
 </template>

@@ -3,7 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { getApi } from '~/services/api/registry'
 import type { RealtimeEvent } from '~/types/events'
 import type { HistoryEvent, HistoryEventType, StartWorkflowRequest, StepView, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
-import type { AttributeCondition, MigrateRequest, MigrateResult, ReplayResult, RunChain, UpdateOutcome, UpdateRequest, UpsertAttributes, UpsertResult } from '~/types/workflowFeatures'
+import type { AttributeCondition, MigrateRequest, MigrateResult, ReplayResult, RunChain, RunRepinRequest, RunRepinResult, UpdateOutcome, UpdateRequest, UpsertAttributes, UpsertResult } from '~/types/workflowFeatures'
 import { deriveStateAt } from '~/utils/derive-state'
 import { hasAttributeFilter, toAttributeQuery } from '~/utils/searchFilters'
 import { useWorkflowAttributeStore } from '~/stores/useWorkflowAttributeStore'
@@ -16,6 +16,8 @@ export interface WorkflowFilters {
   search: string
   /** Search-attribute conditions (all must hold); only the valid ones are sent. */
   conditions: AttributeCondition[]
+  /** Only runs pinned to this build or set id (needs `workflow_build_ids`); the server refuses it together with attribute filters, so those win. */
+  build: string
 }
 
 const HISTORY_PAGE = 200
@@ -27,7 +29,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
   // ---- list -----------------------------------------------------------------------------------
   const items = ref<WorkflowSummary[]>([])
   const cursor = ref<string | null>(null)
-  const filters = ref<WorkflowFilters>({ status: '', name: '', search: '', conditions: [] })
+  const filters = ref<WorkflowFilters>({ status: '', name: '', search: '', conditions: [], build: '' })
   /** With attribute filters: how many runs the engine found among the candidates it looked at, and whether there may be more. */
   const matched = ref<number | null>(null)
   const truncated = ref(false)
@@ -49,6 +51,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
         status: f.status || undefined, name: f.name || undefined,
         // The server refuses a text search together with attribute filters, so the attribute filters win.
         search: hasAttributeFilter(attributes) ? undefined : f.search || undefined,
+        build: hasAttributeFilter(attributes) ? undefined : f.build || undefined,
         ...attributes, cursor: reset ? undefined : (cursor.value ?? undefined), limit: 50,
       })
       if (!fresh()) return
@@ -221,6 +224,17 @@ export const useWorkflowStore = defineStore('workflows', () => {
   const sendUpdate = (id: string, name: string, request: UpdateRequest): Promise<UpdateOutcome> => getApi().workflows.update(id, name, request)
   const updateStatus = (id: string, updateId: string): Promise<UpdateOutcome> => getApi().workflows.updateStatus(id, updateId)
 
+  // ---- scopes and builds ----------------------------------------------------------------------------------------
+
+  /** Cancels a scope of an open run; the page reads the run again afterwards (the history says what happened). */
+  const cancelScope = (id: string, scope: string, reason?: string): Promise<void> => getApi().workflows.cancelScope(id, scope, reason)
+
+  async function repin(id: string, request: RunRepinRequest): Promise<RunRepinResult> {
+    const result = await getApi().workflows.repin(id, request)
+    listStale.value = true
+    return result
+  }
+
   // ---- realtime ------------------------------------------------------------------------------------------------
 
   function applyEvent(event: RealtimeEvent): void {
@@ -281,7 +295,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
 
   return {
     items, cursor, filters, matched, truncated, listLoading, listLoaded, listStale, error, counts, loadList,
-    chain, chainEnabled, upsertAttributes, continueAsNew, replay, migrate, sendUpdate, updateStatus,
+    chain, chainEnabled, upsertAttributes, continueAsNew, replay, migrate, sendUpdate, updateStatus, cancelScope, repin,
     current, events, detailLoading, detailError, selectedStepId, scrubSeq, maxSeq, live, view, selectedStep, isOpen,
     open, close, terminate, cancel, retryStep, redrive, signal, query, start, applyEvent,
   }

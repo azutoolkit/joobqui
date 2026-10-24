@@ -106,6 +106,7 @@ export function buildTimeline(events: HistoryEvent[], now: number): Timeline {
         if (id) begin(id, e.data?.next_attempt as number ?? (e.attempt ?? 1) + 1, 'backoff', e.ts)
         break
       case 'step_skipped':
+      case 'step_cancelled':
         if (id) closeAll(id, e.ts, 'aborted')
         break
       case 'workflow_completed':
