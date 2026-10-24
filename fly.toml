@@ -19,13 +19,17 @@ primary_region = 'ewr'
   REDIS_POOL_TIMEOUT='2.0'
   # Fly's proxy sets this header to the caller's address, so the sign-in and sign-up limits count real clients.
   JOOBQUI_CLIENT_IP_HEADER = 'Fly-Client-IP'
+  # The address people reach the console at: password-reset and verification mail link to it. Uncomment and correct it
+  # (a custom domain, if you use one) together with the SMTP secrets; see OPERATIONS.md, "Mail on Fly".
+  # JOOBQUI_PUBLIC_URL = 'https://joobqui.fly.dev'
 
 [processes]
   web = './joobqui'
-  # Nothing on Fly runs queue jobs or fires the schedules in config/joobq.production.yml until a worker process exists.
-  # Uncomment it (it adds a machine, so it is billed) and run `fly scale count worker=1`; the http_service and the
-  # health check below stay on `web`.
-  # worker = './joobqui --worker'
+  # Queue jobs and the schedules in config/joobq.production.yml run in this process, not in `web`: it serves no HTTP, so
+  # the http_service and the health check below stay on `web`. It is a second machine (billed): `fly deploy` creates it,
+  # `fly scale count web=1 worker=1` sets the counts. To switch it off, comment this line out and run
+  # `fly scale count worker=0`, or the next deploy brings it back.
+  worker = './joobqui --worker'
 
 [http_service]
 processes = [ "web" ]

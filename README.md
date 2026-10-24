@@ -239,7 +239,7 @@ fly secrets set SESSION_SECRET=$(openssl rand -hex 32) JOOBQUI_SECRETS_KEY=$(ope
 fly deploy --build-secret github_token="$GITHUB_TOKEN"
 ```
 
-`fly.toml` defines no worker process, so nothing runs jobs or fires schedules on Fly until you add one (for example `worker = './joobqui --worker'` under `[processes]`) or run workers elsewhere against the same Redis. It also sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them.
+`fly.toml` defines a `web` and a `worker` process (`./joobqui --worker`, which runs queue jobs and the YAML schedules; it is a second, billed machine: `fly scale count web=1 worker=1`). It sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them (see OPERATIONS.md, "Mail on Fly").
 
 The first account has to be made from inside a running machine (`./joobqui accounts:create EMAIL USERNAME`, with the app's environment), unless you deploy with `JOOBQUI_SIGNUP` set to `open` or `invite`.
 
