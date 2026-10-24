@@ -3,6 +3,10 @@ module JoobQUI::Api::Resources
   class WorkflowPresenter
     include JoobQPro::Workflows
 
+    # The questions every run answers (`JoobQPro::Workflows::Query.run`): `state`, `steps` and, with worker build ids, `build`.
+    # The library does not export the list, so it is kept here; a definition's own queries are added to it.
+    BUILT_IN_QUERIES = ["state", "steps", "build"]
+
     def initialize(@definitions : DefinitionCache)
     end
 
@@ -58,7 +62,7 @@ module JoobQUI::Api::Resources
         JobPayload.redact(state.input), JobPayload.redact(state.output || JSON::Any.new(nil)), state.failure.try { |f| error(f) },
         state.cancel_requested, state.cancel_trigger, state.compensating && !state.closed?, state.compensation_incomplete, steps,
         state.compensations.map { |id, s| loose_step(id, s, "compensation") },
-        (Query::BUILT_IN + (definition.try(&.queries.keys) || [] of String)).uniq, attributes(state), state.run, root(state),
+        (WorkflowPresenter::BUILT_IN_QUERIES + (definition.try(&.queries.keys) || [] of String)).uniq, attributes(state), state.run, root(state),
         state.continued_from, state.continued_to, origin(state), state.updates.values.map { |u| update_view(u) }, state.versions)
     end
 
