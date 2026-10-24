@@ -2,51 +2,115 @@ module JoobQUI::Api
   FEATURES = {
     "workflows" => true, "signals" => true, "queries" => true, "time_travel" => true, "queue_pause" => true,
     "queue_concurrency" => true, "dlq_bulk" => true, "worker_registry" => true,
-    "latency_percentiles" => true, "latency_by_queue" => true, "realtime_stream" => true,
+    "latency_percentiles" => true, "latency_by_queue" => true, "realtime_stream" => true, "schedules" => true,
+    # What the workflow engine in this build can do (the routes behind each need it).
+    "search_attributes" => {{ JoobQPro::Workflows.has_constant?("Visibility") }},
+    "workflow_schedules" => {{ JoobQPro::Workflows.has_constant?("Schedules") }},
+    "workflow_versioning" => {{ JoobQPro::Workflows.has_constant?("Change") }},
+    "continue_as_new" => {{ JoobQPro::Workflows.has_constant?("Continuations") }},
+    "workflow_updates" => {{ JoobQPro::Workflows.has_constant?("Updates") }},
+    "workflow_replay" => {{ JoobQPro::Workflows.has_constant?("Replay") }},
   }
 
   # Wires the API together: resources on a router, the handler in front of them, the live stream and
   # the sampler behind them. `handler` goes into the HTTP stack; `start` launches the background fibers.
   class Server
     SAMPLE_EVERY = 5.seconds
+    PURGE_POLL   = 1.minute
 
     getter handler : Handler
     getter hub : Stream::Hub
     getter sampler : Telemetry::Sampler
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
+    getter metrics : Metrics::Handler
+    @retention : Retention?
+    @workflow_scheduler : WorkflowScheduler?
+    getter router : Router
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
                    workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil,
                    ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
-                   sign_up : SignUp = SignUp.from_env)
+                   sign_up : SignUp = SignUp.from_env, schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config,
+                   alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
+                   channels : Notifications::ChannelStore = Notifications::MemoryChannelStore.new,
+                   mailer : Notifications::Dispatcher::Mailer = Notifications::Dispatcher.no_mailer,
+                   egress : Notifications::Egress = Notifications::Egress.new,
+                   @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
+                   @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil, verify_email : Bool = false,
+                   mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil,
+                   governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
+                   @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
+                   workflow_scheduler : Bool = false)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
       connect ||= -> { Server.connect(store) }
       dead = JoobQ::DeadLetterQueue.new(redis)
       workers = -> { JoobQ::WorkerRegistry.all(redis) }
-      catalog = ObservedQueues.new(catalog, redis, workers)
+      configured = catalog
+      catalog = ObservedQueues.new(configured, redis, workers)
       @sampler = Telemetry::Sampler.new(-> { Server.processed(redis) })
       @latency = Telemetry::LatencySampler.new(-> { JoobQ::Latency.read(redis) })
       @client = JoobQPro::Workflows::Client.new(workflows)
       definitions = JoobQPro::Workflows::DefinitionCache.new(workflows)
       @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
+      @alerts = alerts
+      @alert_rules = Resources::Alerts.new(alerts, redis)
+      @dispatcher = Notifications::Dispatcher.new(channels, egress, mailer, redis: redis, leader: -> { Leaders.leader?("alerts") })
 
       router = Router.new
-      Resources::Capabilities.new(FEATURES, versions, sign_up).routes(router)
-      Resources::Session.new(credentials).routes(router)
-      Resources::Accounts.new(credentials, sign_up, Invites.new(redis)).routes(router)
-      Resources::Queues.new(@store, catalog, dead, workers, @sampler).routes(router)
+      @router = router
+      retention_settings = retention || Retention::Settings.new
+      features = FEATURES.merge({"workflow_retention" => !retention_settings.workflows_after.nil?})
+      Resources::Capabilities.new(features, versions, sign_up, sso.try(&.config.info) || Sso::Info.off).routes(router)
+      Resources::Session.new(credentials, mfa: mfa).routes(router)
+      sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
+      mfa.try { |service| Resources::TwoFactor.new(service, credentials).routes(router) }
+      Resources::Accounts.new(credentials, sign_up, Invites.new(redis), verify_email: verify_email).routes(router)
+      Resources::Recovery.new(credentials).routes(router)
+      queues = Resources::Queues.new(@store, catalog, dead, workers, @sampler)
+      queues.routes(router)
       Resources::DeadLetters.new(dead, catalog).routes(router)
       Resources::Workers.new(workers).routes(router)
+      Resources::Jobs.new(JobBrowser.new(redis, catalog, dead), catalog).routes(router)
+      Resources::Exports.new(-> { queues.list }, dead, catalog).routes(router)
       @telemetry.routes(router)
-      Resources::Workflows.new(@client, workflows, Resources::WorkflowPresenter.new(definitions)).routes(router)
+      schedule_state = JoobQUI::Schedules::State.new(redis)
+      Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
+      presenter = Resources::WorkflowPresenter.new(definitions)
+      engine_schedules = JoobQPro::Workflows::Schedules.new(workflows, @client)
+      @workflow_scheduler = WorkflowScheduler.new(engine_schedules) if workflow_scheduler
+      Resources::Workflows.new(@client, workflows, presenter).routes(router)
+      Resources::SearchAttributeRoutes.new(@client, presenter).routes(router)
+      Resources::WorkflowLifecycle.new(@client, workflows, presenter).routes(router)
+      Resources::WorkflowSchedules.new(engine_schedules, workflows, presenter, workflow_scheduler, retention_settings.workflows_after.try(&.total_days.to_i)).routes(router)
+      Resources::WorkflowRetention.new(retention_settings, redis).routes(router)
+      @alert_rules.routes(router)
+      Resources::NotificationChannels.new(channels, @dispatcher, redis).routes(router)
+      Resources::WorkflowBulk.new(@client, workflows).routes(router)
+
+      Resources::AuditTrail.new(@audit).routes(router)
+      tokens.try { |known| Resources::Tokens.new(known).routes(router) }
+      directory.try { |known| Resources::Users.new(known).routes(router) }
+      governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
+      @retention = retention.try { |settings| Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { @client.prune(before, limit) }) }
+
+      Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
-      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams))
+      requests = Metrics::Requests.new
+      # A scrape reads the registered workers for the queue list and for their count: read them once.
+      memo = Metrics::Memo.new(1.second) { workers.call }
+      scrape_workers = -> { memo.call }
+      scrape_queues = Resources::Queues.new(@store, ObservedQueues.new(configured, redis, scrape_workers), dead, scrape_workers, @sampler)
+      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams), requests, @audit, audit_throttle || RedisAuditThrottle.new(redis))
+      @metrics = Metrics::Handler.new(authenticator, Metrics::Collector.new(->(limit : Int32) { scrape_queues.list(limit) }, -> { Server.processed(redis) },
+        -> { JoobQ::Latency.read(redis) }, -> { memo.call.size },
+        -> { JoobQPro::Workflows::WorkflowStatus.values.to_h { |status| {status.to_s.underscore, workflows.count(status)} } },
+        requests, versions, workflow_pruned: -> { Retention.workflow_pass(redis)[1] }))
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).
@@ -55,11 +119,56 @@ module JoobQUI::Api
       self
     end
 
+    # `JOOBQUI_ALERT_NOTIFICATIONS=off` (also false, 0, no, disabled) keeps this instance from sending alert notifications.
+    def self.notifications_off?(value : String? = ENV["JOOBQUI_ALERT_NOTIFICATIONS"]?) : Bool
+      {"off", "false", "0", "no", "disabled"}.includes?(value.try(&.strip.downcase))
+    end
+
     def start : self
       JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
-      @hub.start
+      ::JoobQUI::Boot.retry("reading the event stream") { @hub.start }
       spawn(name: "api-sampler") { sample_forever }
+      # The alert manager calls its handlers when an alert fires or resolves, so notifications need no polling fiber.
+      @alert_rules.sync
+      @alert_rules.watch
+      unless Server.notifications_off?
+        # Every instance evaluates the rules, but only the holder of the "alerts" lease sends (the dispatcher asks).
+        Leaders.start("alerts", @store.redis)
+        @alerts.add_handler(Notifications::AlertNotifier.new(@dispatcher))
+      end
+      # Every instance has the retention, but one purges: the holder of the "retention" lease.
+      @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep, Leaders.start("retention", @store.redis)) } }
+      @retention.try(&.start)
+      register_workflow_attributes
+      @workflow_scheduler.try(&.start)
       self
+    end
+
+    # Stops the retention fiber, waiting for a pass in progress. (The other fibers run until the process ends.)
+    def stop : Nil
+      @retention.try(&.stop)
+      @workflow_scheduler.try(&.stop)
+    end
+
+    # Registers the search attribute names the deployment declared. Registering needs Redis: a failure is logged, and
+    # the server goes on (the same names are tried again at the next start, or by an admin through the API).
+    def register_workflow_attributes : Nil
+      return if @workflow_attributes.empty?
+
+      known = @client.visibility.schema
+      DeclaredAttributes.register(@client.visibility, @workflow_attributes)
+      now = @client.visibility.schema
+      # Names this start added, as the system did them (the audit log should show who made the schema grow).
+      (now.keys - known.keys).sort!.each { |name| @audit.record("system", "", "local", "workflow.attribute_register", name, "#{now[name].wire} (JOOBQUI_WORKFLOW_ATTRIBUTES)") }
+    rescue ex : Redis::Error
+      Handler::Log.error(exception: ex) { "Could not register the search attributes of JOOBQUI_WORKFLOW_ATTRIBUTES" }
+    end
+
+    # Removes audit events older than the retention at startup and then daily, and says so in the log it keeps.
+    def purge_audit(keep : Time::Span) : Int64
+      removed = @audit.purge(Time.utc - keep)
+      @audit.record("system", "", "local", "audit.purge", "older than #{keep.total_days.to_i} days", "#{removed} removed") if removed > 0
+      removed
     end
 
     # Cumulative jobs processed per queue, as JoobQ's workers count them.
@@ -71,8 +180,7 @@ module JoobQUI::Api
     # `RedisStore`, which connects to database 0 with these same settings. The command timeout outlasts
     # the reader's `XREAD BLOCK`, so a half-open connection fails and is replaced instead of hanging.
     def self.connect(store : JoobQ::RedisStore) : Redis
-      Redis.new(host: ENV.fetch("REDIS_HOST", "localhost"), port: ENV.fetch("REDIS_PORT", "6379").to_i,
-        password: ENV["REDIS_PASS"]?.presence, connect_timeout: 5.seconds, command_timeout: Stream::Hub::BLOCK_MS.milliseconds + 8.seconds)
+      RedisConfig.current.client(connect_timeout: 5.seconds, command_timeout: Stream::Hub::BLOCK_MS.milliseconds + 8.seconds)
     end
 
     # The `metrics.tick` event: headline numbers, the newest percentiles of all queues together and of each queue.
@@ -90,6 +198,28 @@ module JoobQUI::Api
       rescue ex
         Handler::Log.warn(exception: ex) { "Sampling failed" }
         sleep SAMPLE_EVERY
+      end
+    end
+
+    # Purges only while `leader` says this instance leads; nil when it does not.
+    def purge_audit_as_leader(keep : Time::Span, leader : -> Bool) : Int64?
+      purge_audit(keep) if leader.call
+    end
+
+    # Looks every minute and purges when this instance leads and a day has passed since it last did (a new leader
+    # purges at once, which does no harm: the purge only removes what is already past the retention).
+    private def purge_audit_forever(keep : Time::Span, leader : Leader) : Nil
+      last = nil
+      loop do
+        if leader.leader? && (last.nil? || Time.instant - last >= 1.day)
+          last = Time.instant
+          begin
+            purge_audit_as_leader(keep, -> { leader.leader? })
+          rescue ex
+            AuditLog::LOG.error(exception: ex) { "Audit retention purge failed; will try again in a day" }
+          end
+        end
+        sleep PURGE_POLL
       end
     end
 

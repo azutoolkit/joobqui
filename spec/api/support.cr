@@ -23,14 +23,17 @@ module ApiSpec
     getter signed_out = false
     getter signed_up = [] of String
 
-    def sign_in(user : String, password : String) : String?
-      "ada@example.com" if user.downcase.strip == "ada" && password == "lovelace"
+    def sign_in(user : String, password : String) : JoobQUI::Api::SignedIn?
+      JoobQUI::Api::SignedIn.new("ada@example.com", JoobQUI::Api::Role::Operator) if user.downcase.strip == "ada" && password == "lovelace"
     end
 
-    def sign_up(email : String, username : String, password : String) : Nil
+    getter signed_up_roles = [] of JoobQUI::Api::Role
+
+    def sign_up(email : String, username : String, password : String, role : JoobQUI::Api::Role = JoobQUI::Api::Role::Viewer) : Nil
       raise JoobQUI::Api::Invalid.new("Email is already registered") if email.downcase.strip == "ada@example.com"
 
       signed_up << "#{email}|#{username}|#{password}"
+      signed_up_roles << role
     end
 
     def sign_out(context : HTTP::Server::Context) : Nil
@@ -41,6 +44,7 @@ module ApiSpec
   # The signed-in browser, controllable from specs.
   class Browser
     property user : String?
+    property role = JoobQUI::Api::Role::Operator
   end
 
   class_getter browser = Browser.new
@@ -51,7 +55,7 @@ module ApiSpec
   def self.build_server(sign_up : JoobQUI::Api::SignUp) : JoobQUI::Api::Server
     authenticator = JoobQUI::Api::Authenticators.new([
       JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash(TOKEN)]),
-      JoobQUI::Api::SessionCookie.new(-> { browser.user.try { |name| JoobQUI::Api::Principal.new(name, cookie: true) } }),
+      JoobQUI::Api::SessionCookie.new(-> { browser.user.try { |name| JoobQUI::Api::Principal.new(name, cookie: true, role: browser.role) } }),
     ] of JoobQUI::Api::Authenticator)
     catalog = JoobQUI::Api::StaticQueues.new({"default" => 4, "mailers" => 2})
     JoobQUI::Api::Server.new(authenticator, {"joobqui" => "spec"}, credentials, catalog, store, sign_up: sign_up)
@@ -71,6 +75,7 @@ module ApiSpec
     store.redis.flushdb
     server.latency.clear
     browser.user = nil
+    browser.role = JoobQUI::Api::Role::Operator
   end
 
   record Reply, status : Int32, headers : HTTP::Headers, body : String do

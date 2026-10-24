@@ -1,6 +1,6 @@
 // Mirrors the JSON of joobq-pro's workflow engine (Crystal enums serialize as snake_case).
 
-export type WorkflowStatus = 'pending' | 'running' | 'completed' | 'failed' | 'terminated' | 'cancelled' | 'timed_out'
+export type WorkflowStatus = 'pending' | 'running' | 'completed' | 'failed' | 'terminated' | 'cancelled' | 'timed_out' | 'continued_as_new'
 
 export type StepStatus =
   | 'pending'
@@ -53,6 +53,25 @@ export interface WorkflowSummary {
   parent_id: string | null
   steps_total: number
   steps_done: number
+  /** Search attributes as stored; values of names that look secret are `[redacted]`, sealed ones `[encrypted]`. Absent on servers without `search_attributes`. */
+  attributes?: AttributeValues
+  /** Position in the continue-as-new chain (1 for a run that never continued). */
+  run?: number
+  root_id?: string
+  continued_from?: string | null
+  continued_to?: string | null
+  /** Set on runs a workflow schedule started. */
+  schedule?: RunSchedule | null
+}
+
+export type AttributeValue = string | number | boolean
+export type AttributeValues = Record<string, AttributeValue>
+
+export interface RunSchedule {
+  schedule_id: string
+  /** The nominal fire time, Unix ms (null when the engine did not record one). */
+  scheduled_at: number | null
+  trigger: 'schedule' | 'buffered' | 'manual' | 'backfill' | null
 }
 
 export interface WorkflowDetail extends WorkflowSummary {
@@ -68,6 +87,26 @@ export interface WorkflowDetail extends WorkflowSummary {
   compensations: StepView[]
   /** Named queries the definition exposes. */
   queries: string[]
+  /** The run's own updates, oldest first. */
+  updates?: WorkflowUpdate[]
+  /** The version each declared change was fixed at for this run. */
+  versions?: Record<string, number>
+}
+
+export type UpdateStatus = 'accepted' | 'rejected' | 'completed' | 'failed'
+
+export interface WorkflowUpdate {
+  id: string
+  name: string
+  status: UpdateStatus
+  input: unknown
+  result: unknown
+  error: StepError | null
+  /** For a rejection: validation_failed, unknown_update, workflow_closed, workflow_unwinding or unknown_validator. */
+  reason: string | null
+  message: string | null
+  accepted_at: number | null
+  closed_at: number | null
 }
 
 export type HistoryEventType =
@@ -93,6 +132,13 @@ export type HistoryEventType =
   | 'child_workflow_completed'
   | 'compensation_started'
   | 'compensation_failed'
+  | 'search_attributes_upserted'
+  | 'version_marked'
+  | 'definition_changed'
+  | 'workflow_continued_as_new'
+  | 'update_accepted'
+  | 'update_rejected'
+  | 'update_completed'
 
 export interface HistoryEvent {
   seq: number
@@ -116,4 +162,46 @@ export interface StartWorkflowRequest {
   name: string
   input?: unknown
   id?: string
+  /** Every name must be registered and every value of its type (needs `search_attributes`). */
+  search_attributes?: AttributeValues
 }
+
+export type BulkWorkflowAction = 'terminate' | 'cancel' | 'signal' | 'redrive'
+
+/** Name the runs (`ids`, at most 200), or select by filter with `all_matching` and a `limit` (at most 500). */
+export interface BulkWorkflowRequest {
+  action: BulkWorkflowAction
+  ids?: string[]
+  all_matching?: boolean
+  limit?: number
+  status?: WorkflowStatus
+  name?: string
+  search?: string
+  dry_run?: boolean
+  /** For terminate and cancel. */
+  reason?: string
+  /** The signal's name and payload, for the signal action. */
+  signal?: string
+  payload?: unknown
+}
+
+export interface BulkProblem {
+  id: string
+  reason: string
+}
+
+/** What a bulk call did; in a dry run `ids` are the runs it would act on and nothing was done. */
+export interface BulkWorkflowResult {
+  action: BulkWorkflowAction
+  dry_run: boolean
+  matched: number
+  truncated: boolean
+  ids: string[]
+  succeeded: number
+  missing: string[]
+  conflicted: BulkProblem[]
+  failed: BulkProblem[]
+  unattempted: string[]
+}
+
+export const MAX_BULK_IDS = 200

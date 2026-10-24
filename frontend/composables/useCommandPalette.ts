@@ -8,6 +8,8 @@ export interface Command {
   hint?: string
   icon: Component
   group: 'Navigate' | 'Actions' | 'Workflows'
+  /** Changes state on the server: disabled for viewers. */
+  needsOperator?: boolean
   run: () => void | Promise<void>
 }
 
@@ -25,6 +27,7 @@ export function useCommandPalette() {
   const commands: Command[] = [
     { id: 'go-overview', label: 'Overview', icon: LayoutDashboard, group: 'Navigate', run: go('/') },
     { id: 'go-workflows', label: 'Workflows', icon: GitBranch, group: 'Navigate', run: go('/workflows') },
+    { id: 'go-workflow-schedules', label: 'Workflow schedules', icon: GitBranch, group: 'Navigate', run: go('/workflow-schedules') },
     { id: 'go-queues', label: 'Queues', icon: Layers, group: 'Navigate', run: go('/queues') },
     { id: 'go-dlq', label: 'Dead letter queue', icon: AlertTriangle, group: 'Navigate', run: go('/dlq') },
     { id: 'go-workers', label: 'Workers', icon: Cpu, group: 'Navigate', run: go('/workers') },
@@ -32,9 +35,9 @@ export function useCommandPalette() {
     ...(['running', 'failed', 'completed'] as const).map((status) => ({
       id: `filter-${status}`, label: `Show ${status} workflows`, icon: GitBranch, group: 'Workflows' as const, run: go(`/workflows?status=${status}`),
     })),
-    { id: 'pause-all', label: 'Pause all queues', hint: 'stops new jobs being picked up', icon: Activity, group: 'Actions', run: () => setAll(true) },
-    { id: 'resume-all', label: 'Resume all queues', icon: Activity, group: 'Actions', run: () => setAll(false) },
-    { id: 'test-workflow', label: 'Trigger test workflow', icon: GitBranch, group: 'Actions', run: async () => void router.push(`/workflows/${encodeURIComponent((await useJoobqApi().triggerTestWorkflow()).id)}`) },
+    { id: 'pause-all', label: 'Pause all queues', hint: 'stops new jobs being picked up', icon: Activity, group: 'Actions', needsOperator: true, run: () => setAll(true) },
+    { id: 'resume-all', label: 'Resume all queues', icon: Activity, group: 'Actions', needsOperator: true, run: () => setAll(false) },
+    { id: 'test-workflow', label: 'Trigger test workflow', icon: GitBranch, group: 'Actions', needsOperator: true, run: async () => void router.push(`/workflows/${encodeURIComponent((await useJoobqApi().triggerTestWorkflow()).id)}`) },
   ]
 
   /** Finds workflows by id or name on the server (as the user types in the palette). Activity parameters are not searchable through the contract yet. */

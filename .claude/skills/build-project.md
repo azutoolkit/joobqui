@@ -65,7 +65,7 @@ crystal tool format
 
 ## Run After Build
 
-`DATABASE_URL` and `SESSION_SECRET` are required; run from the repository root (JoobQ's settings are read from `config/joobq.production.yml` relative to the working directory).
+`DATABASE_URL` and `SESSION_SECRET` are required; run from the repository root (JoobQ's settings are read from `config/joobq.production.yml` relative to the working directory). The web process does not run job workers or fire schedules: start `./bin/joobqui --worker` for those (and `bin/joobqui-demo-worker` for the demo workflows). `.env.example` lists every variable.
 
 ### Development
 
@@ -80,7 +80,7 @@ DATABASE_URL=postgres://localhost:5432/joobqui_dev SESSION_SECRET=$(openssl rand
 Sign-up through the API is closed by default (`JOOBQUI_SIGNUP`), so make the first account from the command line, with the same environment:
 
 ```bash
-./bin/joobqui accounts:create you@example.com yourname     # asks for the password, or reads JOOBQUI_ACCOUNT_PASSWORD
+./bin/joobqui accounts:create you@example.com yourname     # asks for the password, or reads JOOBQUI_ACCOUNT_PASSWORD; the first account is an admin
 ```
 
 ### Docker Run
@@ -95,7 +95,7 @@ docker run -p 8080:8080 \
   joobqui
 ```
 
-The image's last stage copies only `bin/` and `public/`, so it has no `config/joobq.production.yml`: the server still starts, with JoobQ's default settings. To use the file, mount it at `/root/config/joobq.production.yml` and set `CRYSTAL_ENV=production` (or point `JOOBQ_CONFIG_FILE` at it).
+The image's last stage copies `bin/`, `public/` and `config/` into `/root`. JoobQ only uses `config/joobq.production.yml` when `CRYSTAL_ENV=production`, which the Dockerfile does not set (`fly.toml` does): pass `-e CRYSTAL_ENV=production` to `docker run`, or the server starts with JoobQ's default settings and without the production start-up checks. In production set `SESSION_SECRET` to at least 32 random characters (the server refuses to start otherwise), `JOOBQUI_SECRETS_KEY` before anyone turns on two-factor authentication, and `JOOBQUI_CLIENT_IP_HEADER` behind a proxy. Jobs and schedules run in a separate worker process from the same image: `docker run ... joobqui ./joobqui --worker`.
 
 ## Deploy
 
@@ -134,6 +134,7 @@ Error: undefined method 'xxx' for YYY
 1. Correct require statements in `src/joobqui.cr` and `src/api.cr`
 2. Models use `struct` not `class`
 3. A new API resource is created in `Api::Server#initialize` (`src/api/server.cr`)
+4. A new route has a `summary:` (the OpenAPI spec needs it) and the right `role:`
 
 ### Linking Errors (macOS)
 

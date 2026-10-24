@@ -17,11 +17,20 @@ module JoobQUI
     property password_hash : String
     property username : String
     property active : Bool = true
+    # Whether the address was confirmed; an account made with `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is inactive until it is.
+    property email_verified : Bool = true
+    property role : String = "viewer"
     property created_at : Time = Time.utc
     property updated_at : Time = Time.utc
 
-    def initialize(@email : String, @username : String, password : String)
-      @password_hash = Crypto::Bcrypt::Password.create(password).to_s
+    def initialize(@email : String, @username : String, password : String, role : Api::Role = Api::Role::Viewer)
+      @password_hash = ::Crypto::Bcrypt::Password.create(password).to_s
+      @role = role.wire
+    end
+
+    # What this account may do; a role the app does not know is the least.
+    def access : Api::Role
+      Api::Role.from_wire?(role) || Api::Role::Viewer
     end
 
     # Validates password strength before creating account
@@ -74,7 +83,7 @@ module JoobQUI
     end
 
     def authenticate(password : String) : Bool
-      bcrypt_password = Crypto::Bcrypt::Password.new(password_hash)
+      bcrypt_password = ::Crypto::Bcrypt::Password.new(password_hash)
       bcrypt_password.verify(password)
     end
 

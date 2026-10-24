@@ -19,6 +19,12 @@ joobq:
       job_class: "TestJob"
       workers: 3
 
+    # SealedEmailJob keeps its address and note encrypted in Redis. Uncomment it once JOOBQUI_PAYLOAD_KEYS is set
+    # on the web and worker processes: a worker refuses to start this queue without a key.
+    # sealed_email:
+    #   job_class: "SealedEmailJob"
+    #   workers: 1
+
   middlewares:
     - type: "throttle"
     - type: "retry"

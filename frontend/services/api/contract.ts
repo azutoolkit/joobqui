@@ -1,17 +1,32 @@
-import type { Capabilities, Page, SessionInfo } from '~/types/api'
+import type { AlertItem, AlertOptions, AlertOverview, AlertRule, ChannelInput, ChannelTestResult, NewAlertRule, NotificationChannel } from '~/types/alert'
+import type { ApiToken, AuditEvent, AuditFilter, CreatedToken, ExportFormat, Member, NewToken } from '~/types/admin'
+import type { AccountCreated, Capabilities, Page, Role, SessionInfo } from '~/types/api'
+import type { MfaReset, MfaSetup, MfaStatus } from '~/types/security'
 import type { ConnectionStatus, RealtimeEvent } from '~/types/events'
+import type { JobInfo, JobListQuery, JobOutcome, JobPage, JobTarget } from '~/types/job'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
-import type { HistoryEvent, StartWorkflowRequest, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
+import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkflowRequest, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
+import type { Schedule, ScheduleRunResult } from '~/types/schedule'
+import type {
+  AttributeCatalog, AttributeDef, AttributeType, AttributeQuery, BackfillRequest, BackfillResult, MigrateRequest, MigrateResult, ReplayResult, RunChain, SchedulerStatus,
+  TriggerResult, UpdateOutcome, UpdateRequest, UpsertAttributes, UpsertResult, WorkflowRetention, WorkflowSchedule, WorkflowScheduleInput,
+} from '~/types/workflowFeatures'
 
-export interface WorkflowListQuery {
+export interface WorkflowListQuery extends AttributeQuery {
   status?: WorkflowStatus
   name?: string
   /** Case-insensitive substring of the workflow id or name. */
   search?: string
   cursor?: string
   limit?: number
+}
+
+/** A page of runs; `matched` and `truncated` come only with attribute filters (the engine looks at most at `max_scan` candidates). */
+export interface WorkflowPage extends Page<WorkflowSummary> {
+  matched?: number
+  truncated?: boolean
 }
 
 export interface DlqListQuery {
@@ -23,7 +38,7 @@ export interface DlqListQuery {
 export type PurgeTarget = { jids: string[] } | { queue: string | null; all: true }
 
 export interface WorkflowsApi {
-  list(query?: WorkflowListQuery): Promise<Page<WorkflowSummary>>
+  list(query?: WorkflowListQuery): Promise<WorkflowPage>
   get(id: string): Promise<WorkflowDetail>
   history(id: string, afterSeq?: number, limit?: number): Promise<HistoryEvent[]>
   start(request: StartWorkflowRequest): Promise<WorkflowSummary>
@@ -34,6 +49,43 @@ export interface WorkflowsApi {
   retryStep(id: string, stepId: string): Promise<void>
   /** Starts a new run with the same name and input as an unsuccessful one; returns the new run. */
   redrive(id: string): Promise<WorkflowSummary>
+  /** Terminates, cancels, signals or re-drives many runs in one call (operator); `dry_run` only says which. */
+  bulk(request: BulkWorkflowRequest): Promise<BulkWorkflowResult>
+  /** Sets and removes search attributes of an open run (operator); after a continue-as-new the open run changes, `id` says which. */
+  upsertAttributes(id: string, change: UpsertAttributes): Promise<UpsertResult>
+  /** The chain the run belongs to, oldest first. */
+  runs(id: string): Promise<RunChain>
+  /** Closes the open run and starts the next with `input` (default: the current input); returns the new run (operator). */
+  continueAsNew(id: string, input?: unknown): Promise<WorkflowSummary>
+  /** Replays the history against the registered definition; changes nothing (operator). A divergence is `ok: false`, not an error. */
+  replay(id: string): Promise<ReplayResult>
+  /** Moves an open run to the latest definition after a clean replay (operator; `force` admin). */
+  migrate(id: string, request: MigrateRequest): Promise<MigrateResult>
+  /** Sends an update (operator). `accepted` means no answer came in time: ask again with `updateStatus`. */
+  update(id: string, name: string, request: UpdateRequest): Promise<UpdateOutcome>
+  updateStatus(id: string, updateId: string): Promise<UpdateOutcome>
+}
+
+/** The registered search-attribute names. */
+export interface WorkflowAttributesApi {
+  list(): Promise<AttributeCatalog>
+  /** Admin. The type is final and there is no removal; the same name and type again is fine. */
+  register(name: string, type: AttributeType): Promise<AttributeDef>
+}
+
+/** Recurring starts of a workflow (not the JoobQ schedules of SchedulesApi). */
+export interface WorkflowSchedulesApi {
+  list(cursor?: string): Promise<Page<WorkflowSchedule>>
+  get(id: string): Promise<WorkflowSchedule>
+  create(input: WorkflowScheduleInput): Promise<WorkflowSchedule>
+  update(id: string, input: WorkflowScheduleInput): Promise<WorkflowSchedule>
+  remove(id: string): Promise<void>
+  pause(id: string): Promise<WorkflowSchedule>
+  resume(id: string): Promise<WorkflowSchedule>
+  trigger(id: string, overlap?: WorkflowSchedule['overlap']): Promise<TriggerResult>
+  backfill(id: string, request: BackfillRequest): Promise<BackfillResult>
+  /** Whether anything is firing schedules. */
+  scheduler(): Promise<SchedulerStatus>
 }
 
 export interface QueuesApi {
@@ -48,6 +100,68 @@ export interface DlqApi {
   list(query?: DlqListQuery): Promise<Page<DlqEntry>>
   redrive(jids: string[]): Promise<BulkOutcome>
   purge(target: PurgeTarget): Promise<BulkOutcome>
+}
+
+export interface AlertsApi {
+  overview(): Promise<AlertOverview>
+  options(): Promise<AlertOptions>
+  rules(): Promise<AlertRule[]>
+  createRule(rule: NewAlertRule): Promise<AlertRule>
+  setRuleEnabled(id: string, enabled: boolean): Promise<AlertRule>
+  deleteRule(id: string): Promise<void>
+  acknowledge(alertId: string): Promise<AlertItem>
+}
+
+/** Where alerts are sent. Admin only; no call ever returns a URL or key. */
+export interface NotificationChannelsApi {
+  list(): Promise<NotificationChannel[]>
+  create(input: ChannelInput & { name: string; kind: NotificationChannel['kind'] }): Promise<NotificationChannel>
+  update(id: number, input: ChannelInput): Promise<NotificationChannel>
+  remove(id: number): Promise<void>
+  /** Sends a sample alert once and reports how it went (a failed send is `ok: false`, not an error). */
+  test(id: number): Promise<ChannelTestResult>
+}
+
+/** What only admins may use: the audit log, the people with accounts, and managed API tokens (the server answers 403 to anyone else). */
+export interface AdminApi {
+  audit: {
+    list(filter?: AuditFilter): Promise<Page<AuditEvent>>
+    /** A link that downloads everything the filter selects (up to the server's export limit). */
+    exportUrl(filter: AuditFilter, format: ExportFormat): string
+  }
+  users: {
+    list(cursor?: string): Promise<Page<Member>>
+    /** Ends the account's sessions. Refused (409) for the last active admin. */
+    setRole(id: number, role: Role): Promise<Member>
+    /** Deactivating ends the account's sessions. Refused (409) for the last active admin. */
+    setActive(id: number, active: boolean): Promise<Member>
+    /** Removes the account's two-factor authentication (a lost phone) and ends its sessions; recorded as a critical action. */
+    resetMfa(id: number): Promise<MfaReset>
+  }
+  tokens: {
+    list(cursor?: string): Promise<Page<ApiToken>>
+    /** The answer carries the token itself, once. */
+    create(token: NewToken): Promise<CreatedToken>
+    revoke(id: number): Promise<ApiToken>
+  }
+}
+
+export interface JobsApi {
+  list(query: JobListQuery): Promise<JobPage>
+  /** Looks a job up by jid wherever it is; rejects with `not_found` (details say whether the whole search finished). */
+  get(jid: string): Promise<JobInfo>
+  /** Delayed and retrying jobs run now; dead ones are re-driven; waiting and processing ones come back as `unsupported`. */
+  retry(target: JobTarget, jids: string[]): Promise<JobOutcome>
+  delete(target: JobTarget, jids: string[]): Promise<JobOutcome>
+}
+
+export interface SchedulesApi {
+  list(): Promise<Schedule[]>
+  /** A paused schedule skips its runs (they are not made up on resume). */
+  pause(id: string): Promise<Schedule>
+  resume(id: string): Promise<Schedule>
+  /** Enqueues one job of the schedule now (rate limited: a refused call is `429 rate_limited`). */
+  run(id: string): Promise<ScheduleRunResult>
 }
 
 /** A live feed of events. Drivers own reconnecting; callers only subscribe. */
@@ -67,15 +181,46 @@ export interface JoobqApi {
     current(): Promise<SessionInfo>
     login(user: string, password: string): Promise<SessionInfo>
     logout(): Promise<void>
+    /** The second step of a sign-in: `login` rejected with `mfaRequired`; send its challenge with a code from the app or a recovery code. */
+    completeMfa(challenge: string, code: string): Promise<SessionInfo>
+  }
+  /** Two-factor authentication (TOTP) of the signed-in account. Recovery codes are shown once, by `enable` and `regenerateRecoveryCodes`. */
+  mfa: {
+    status(): Promise<MfaStatus>
+    /** A new secret to put into an authenticator app; does nothing until `enable` is given a code from the app. */
+    setup(): Promise<MfaSetup>
+    enable(code: string): Promise<string[]>
+    /** Needs the password and a code (or a recovery code). Refused for a role that must have it. */
+    disable(code: string, password: string): Promise<void>
+    regenerateRecoveryCodes(code: string): Promise<string[]>
   }
   accounts: {
     /** Creates an account; it signs in afterwards like any other. `invite` is needed where sign-up is by invitation. */
-    create(email: string, username: string, password: string, invite?: string): Promise<void>
+    create(email: string, username: string, password: string, invite?: string): Promise<AccountCreated>
+  }
+  /** For people who cannot sign in: all three are public. The links in the emails carry the token in the URL fragment (`#token=`). */
+  recovery: {
+    /** Always succeeds the same way, whether or not an account has this email (an email follows only when one does). */
+    requestReset(email: string): Promise<void>
+    /** Sets a new password with the token from the link; it works once. Rejects (422) when the link is stale or the password is too weak. */
+    resetPassword(token: string, password: string): Promise<void>
+    /** Activates an account made while email verification is required. */
+    verifyEmail(token: string): Promise<void>
+    /** Mails a new confirmation link to an account that still waits for one; answers the same whether or not one does. */
+    resendVerification(email: string): Promise<void>
   }
   workflows: WorkflowsApi
+  workflowAttributes: WorkflowAttributesApi
+  workflowSchedules: WorkflowSchedulesApi
+  workflowRetention: { get(): Promise<WorkflowRetention> }
   queues: QueuesApi
   dlq: DlqApi
+  jobs: JobsApi
   workers: { list(): Promise<WorkerNode[]> }
+  alerts: AlertsApi
+  notificationChannels: NotificationChannelsApi
+  admin: AdminApi
+  schedules: SchedulesApi
   telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport
   /** Enqueues a small test job so an operator can see the system react (live: POST /api/v1/test-job). */

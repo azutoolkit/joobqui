@@ -1,60 +1,112 @@
 # Console ⇄ server contract (`/api/v1`)
 
-Same origin; session cookie or `Authorization: Bearer`. Mutations need `X-Requested-With: joobqui`.
+Same origin; session cookie or `Authorization: Bearer`. Mutations made with the cookie need `X-Requested-With: joobqui`.
 Errors: `{ "error": { "code", "message", "details", "request_id" } }`; `401` means sign in. Lists:
-`{ "items": [...], "next_cursor": string|null }`, `limit ≤ 200`.
+`{ "items": [...], "next_cursor": string|null }`, `limit ≤ 200`. Every route has a least role (`viewer`, `operator`, `admin`; see
+"Roles" below), and `GET /openapi.json` lists them all (`x-required-role`).
 
 | Method & path | Purpose |
 |---|---|
 | `GET /capabilities` | `api_version`, `versions`, `features{…}`, `sign_up` (`"open"`, `"invite"` or `"closed"`: who may create an account), `limits` |
-| `GET/POST/DELETE /session` | current user / login `{user,password}` / logout |
-| `POST /accounts` `{email,username,password,invite?}` | create an account (`201 {user}`, the email it signs in as; `422` when refused, with the reasons in `message`); it signs in afterwards through `POST /session`. Governed by `JOOBQUI_SIGNUP`: `closed` (the default) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code (`403 invite_required` without a valid one; a code is kept when the sign-up it was used for is refused); `open` lets anyone in |
+| `GET/POST/DELETE /session` | current session `{user, expires_at, role, mfa_enrolling}` (`expires_at` is `null`: the cookie carries it) / login `{user,password}` (answers the same shape; the console then calls `GET /session` so the role it shows is the one the server enforces) / logout. `role` is `"viewer"` (read only), `"operator"` (also changes queues, jobs, dead letters, workflows, schedules and alert rules) or `"admin"` (also manages users, tokens, notification channels and reads the audit log). `mfa_enrolling` is `true` while the account still has to set up a second factor (see `POST /session/mfa`) |
+| `POST /accounts` `{email,username,password,invite?}` | create an account (`201 {user, verification_required}`: the email it signs in as, and whether the account stays inactive until the mailed link is followed; `422` when refused, with the reasons in `message`). The account is a viewer, or has the role the invite carried; it signs in afterwards through `POST /session`. Governed by `JOOBQUI_SIGNUP`: `closed` (the default) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code (`403 invite_required` without a valid one; a code is kept when the sign-up it was used for is refused); `open` lets anyone in |
+| `POST /password/forgot` `{email}` · `POST /password/reset` `{token,password}` | public. Forgot always answers `202 {message}` (the same for every address); reset answers `204`, or `422` when the link is stale or the password too weak |
+| `POST /email/resend` `{email}` | public; mails a new confirmation link to an account that still waits for one. Always `202 {message}`, the same for every address |
+| `POST /email/verify` `{token}` | public; activates an account made while `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on (`204`, or `422` for a stale link) |
 | `GET /workflows` `?status&name&search&cursor&limit` | list; `name` is exact, `search` is a case-insensitive substring of id or name |
+| `POST /workflows/bulk` | operator. Terminate, cancel, signal or re-drive many runs at once; see "Bulk workflow operations" |
 | `POST /workflows` `{name,input?,id?}` | start |
 | `GET /workflows/:id` · `GET /workflows/:id/history?after_seq` | detail (with steps) · events |
 | `POST /workflows/:id/signal` `{name,payload?}` · `…/query` `{name}` | signal · read-only query |
 | `POST /workflows/:id/terminate` · `…/cancel` `{reason?}` | end now · cancel with compensation |
 | `POST /workflows/:id/steps/:step/retry` | re-run a failed activity step |
 | `POST /workflows/:id/redrive` | start a new run with the same name and input as a failed/terminated/cancelled/timed-out one; returns the new run (`409` otherwise) |
+| `GET/POST /workflow-attributes` · `POST /workflows/:id/attributes` | search attributes: the registered names and types (admin registers one) · set and remove attributes of an open run (operator). `GET /workflows` takes `eq`, `range` and `prefix` filters. See "Workflow search attributes, schedules and lifecycle" |
+| `GET/POST /workflow-schedules` · `GET/PUT/DELETE /workflow-schedules/:id` · `POST …/:id/pause\|resume\|trigger\|backfill` · `GET /workflow-scheduler` | recurring starts of a workflow (not the JoobQ `/schedules` above) and whether anything is firing them |
+| `GET /workflows/:id/runs` · `POST /workflows/:id/replay\|migrate\|continue-as-new` · `POST/GET /workflows/:id/updates/:name\|:update_id` | continue-as-new chains, replay against the deployed definition, migration of an open run, validated updates |
+| `GET /workflow-retention` | whether and how finished workflows are pruned |
 | `GET /queues` · `POST /queues/:n/pause\|resume\|clear` · `PUT /queues/:n/concurrency` `{concurrency}` | queues |
 | `GET /dlq` `?queue&cursor&limit` · `POST /dlq/redrive` `{jids}` · `POST /dlq/purge` `{jids}\|{queue,all:true}` | dead letters; bulk calls return `{succeeded,missing,unredrivable,conflicted}` |
 | `GET /workers` | registered worker nodes |
+| `GET /schedules` · `GET /schedules/:id` · `POST /schedules/:id/pause\|resume` · `POST /schedules/:id/run` | configured cron and interval schedules `{id,name,kind,expression,timezone,job_class,queue,args,paused,paused_by,next_runs,last_run,problem}`; pause and resume answer the schedule, `run` answers `202 {job_id,queue,schedule}` (`429` + `Retry-After` when limited, `422` for a schedule that cannot run). Needs `features.schedules` |
 | `GET /telemetry/summary?window=1m\|15m\|1h\|24h\|7d` `&queue=` | KPIs + series; with `queue`, `latency` and `kpis.p99_ms` are that queue's (empty / null when it ran no job in the window or does not exist) while throughput and the other numbers stay system-wide; the reply lists `queues` that have run jobs since the server started (at most 20, then `(other)`) and echoes `queue`. Needs `features.latency_by_queue`. The `metrics.tick` event carries `latency` (all queues together) and `latency_by_queue` (`{queue: {p50,p95,p99}}` for each queue that ran a job in the last minute, `(other)` included once more than 20 queues are in use); a chart of one queue takes its live points from there, and a queue missing from it ran nothing lately. Older servers send no `latency_by_queue`. |
+| `GET /alerts` · `GET /alerts/active` · `GET /alerts/history?limit` · `GET /alerts/options` | alert overview `{summary, active[], pending[], recent[]}` · firing/acknowledged alerts · resolved ones, newest first · the metrics, operators and severities a rule may use. Times are Unix ms. Rules are checked every 30 s by the server; there is no event for alerts, so the console polls every 15 s |
+| `GET /alerts/rules` · `POST /alerts/rules` `{name,metric,operator,threshold,severity?,duration_seconds?,description?}` · `PUT /alerts/rules/:id` `{enabled}` · `DELETE /alerts/rules/:id` | rules (operator to change; `422` for an unknown metric or a `queue`, since rules apply to the whole system; `builtin` marks the library's own rules, which come back as defined after a restart) |
+| `POST /alerts/:id/acknowledge` | operator; `404` unless the alert is active |
+| `GET/POST /notification-channels` · `GET/PUT/DELETE /notification-channels/:id` · `POST …/:id/test` | **admin only, reads included.** Channels `{name, kind: email\|slack\|pagerduty\|webhook, enabled, min_severity, email?, url?, secret?}`. Answers carry `url_host` and `has_secret` only: the URL and key are never returned, and an update that leaves them out keeps them (`secret: null` clears the key). `url` must be https and may not resolve to a private, loopback or link-local address (`422`). `test` sends a sample alert once and answers `{ok, attempts, status, error}` (a failed send is `200 ok:false`; a channel can be tested once every 5 s, else `429`). **Webhook deliveries** are JSON `{event: fired\|resolved\|test, sent_at, alert}` with `X-JoobQUI-Delivery: <event>:<alert id>` (use it to drop repeats) and, when a secret is set, `X-JoobQUI-Timestamp` and `X-JoobQUI-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>" keyed by the secret>`. A receiver must recompute the HMAC over the raw body, compare in constant time, and reject a timestamp more than about 5 minutes from its clock. Slack text has `& < >` escaped; PagerDuty events use the alert's rule as `dedup_key` so a resolve closes its trigger |
 | `GET /stream` (WebSocket, `?since=<id>`) | envelope `{v:1,id,ts,type,data}`; types in `types/events.ts` |
+| `GET /jobs?state=waiting\|delayed\|retrying\|processing` `&queue&cursor&limit` · `GET /queues/:n/jobs` | jobs as `{items,next_cursor,total,truncated}`; `waiting` needs `queue` (next to run first), `processing` takes it as a filter, `delayed`/`retrying` are one set for every queue, so `queue` with them is `400`. `retrying` is picked out while reading the delayed set from a position: its cursor is that position, a page reads at most 5 000 entries (`truncated: true` when that ended it early, the cursor carries on), and `total` is `null`. Each item has `state`, `status`, `retries`, `scheduled_at`, `error`, `size`, `truncated` and the stored `job` as JSON, shortened to its small top-level fields when over 16 KB. Values of keys that look secret (password, passwd, secret, token, api_key, apikey, authorization, cookie, credential, private_key; any case, any depth) and `key=value` pairs of those names inside error text are `"[redacted]"`, as is the password in a `scheme://user:password@host` address, here and in `/dlq`, the exports and the schedules' `args`; a value sealed by JoobQ's `encrypted_property` (text starting `jqe1:`, in a payload at any depth or inside an error text) shows as `"[encrypted]"` and is never decrypted by the API, which holds no key. A job over 16 KB (`MAX_BYTES` 16384) is returned with its top-level fields over 512 bytes replaced by `"[<n> bytes omitted]"` (`truncated: true`). Dead jobs stay at `/dlq`. |
+| `GET /jobs/:jid` | the job wherever it is (searches delayed and dead jobs, then each queue's processing and waiting lists from the tail, at most 20 000 entries in all; `404` with `details.searched_all=false` when it stopped before reading everything) |
+| `POST /jobs/retry` · `POST /jobs/delete` `{state,queue?,jids}` (≤ 500) · `POST /jobs/:jid/retry` · `DELETE /jobs/:jid` | operator. Retry runs delayed/retrying jobs now and re-drives dead ones; waiting and processing jobs come back as `unsupported`. Delete refuses processing jobs (`unsupported`: a worker would put them back). A queue the console does not know is `unsupported` for run-now. Bulk calls return `{succeeded,missing,unsupported,conflicted,unsearched}`; `unsearched` are jids the search gave up on at its limit (not `missing`: they may exist); the single-job forms find the job first and return the same shape |
+| `GET /export/queues` · `GET /export/dlq` `?format=csv\|json&queue&limit` | file download. Dead-letter exports hold at most 10 000 entries and 10 MB of JSON, newest first, and say so with `X-Export-Truncated: true` (JSON: `truncated`). The entries are read 200 at a time and reading stops once about 10 MB were read, so a truncated answer may be one where nothing more would have followed. CSV has no payloads, and texts starting with `=` `+` `-` `@` (or tab/CR) get a leading apostrophe |
+| `POST /session/mfa` `{challenge,code}` | public. The second step of a sign-in for an account with two-factor authentication: `POST /session` answered `401` with code `mfa_required` and `details {challenge, expires_in: 300}`; send that challenge with a six-digit code from the app, or a recovery code. A challenge works once and survives five wrong codes (`401 mfa_challenge_invalid` after that: enter the password again); `401 mfa_code_invalid` for a wrong or reused code; `429` + `Retry-After` when the account or client has tried too often. Answers like `POST /session`. A session of an account whose role must have a second factor (`JOOBQUI_MFA_REQUIRED_ROLES`) and has none carries `mfa_enrolling: true` in `GET /session`, and every route but `GET /session`, `DELETE /session`, `GET /mfa`, `POST /mfa/setup` and `POST /mfa/enable` answers `403 mfa_enrolment_required` |
+| `GET /mfa` · `POST /mfa/setup` · `POST /mfa/enable` `{code}` · `POST /mfa/disable` `{code,password}` · `POST /mfa/recovery-codes` `{code}` | the signed-in account's two-factor authentication (a session, not a token: `403 mfa_needs_session`). Status `{enabled, recovery_codes, required, pending_setup}`. `setup` answers `{secret, uri}` (base32 secret and `otpauth://` address, shown once; `409` while it is on). `enable` takes a code from the app and answers `{recovery_codes: [10 codes]}`, shown once. `disable` needs the password and a code or recovery code (`403 mfa_required_for_role` where the role must have it). `recovery-codes` replaces all ten after a valid code. Wrong codes are `401 mfa_code_invalid`; too many are `429` |
+| `POST /users/:id/mfa/reset` | admin. Removes the account's second factor and recovery codes and ends its sessions; answers `{reset, sessions_ended}`. Recorded as a critical action (`mfa.reset`) |
+| `GET /auth/oidc/start` · `GET /auth/oidc/callback` `?code&state` | public, for browsers: `start` redirects to the identity provider (authorization-code flow with PKCE) and sets a short-lived cookie that ties the flow to the browser; the provider sends the browser to `callback`, which signs the person in and redirects to `/ui/`, or to `/ui/login?sso_error=<denied\|unverified\|unavailable\|failed>`. `GET /capabilities` carries `sso: {enabled, name, only}`: the sign-in page shows "Sign in with `name`" when enabled, and `only` means passwords work for admins only |
 
 Types for every payload live in `types/`; the mock driver is the executable reference.
 
 ## Server semantics
 
-**Authentication.** Two ways in: `Authorization: Bearer <token>` (the server keeps only SHA-256 hashes, in
-`JOOBQUI_API_TOKENS`, compared in constant time), or the console's signed-in session cookie. Only
-`GET /capabilities`, `POST /session` and `POST /accounts` are public (unless sign-up is closed, every attempt to create an account counts against
-the client: after ten in ten minutes it gets `429 rate_limited`). A cookie (or a login) must send `X-Requested-With: joobqui` on every
-state-changing request (a cross-site form cannot set it); bearer tokens are exempt. Sign in with `POST /session`
-`{user, password}`, where `user` is the email of an account (the accounts `POST /accounts` creates). `401` always means "sign in", never a redirect. After five
+**Roles.** Each route needs a least role: `viewer` < `operator` < `admin`, each including the ones before. A route that names no role
+needs `viewer` for a `GET` and `operator` for anything else that changes state (`POST`, `PUT`, `DELETE`), so a new write route is
+operator-only until it says otherwise. Too low a role is `403 forbidden_role`, whatever the credential. The authority is the route table in
+`src/api/resources/*` (the role of each route is also `x-required-role` in `GET /openapi.json`; a spec compares the two).
+
+- **No sign-in** (`Api::Handler::PUBLIC`): `GET /capabilities`, `GET /openapi.json`, `POST /session`, `POST /session/mfa`, `POST /accounts`, `POST /password/forgot`, `POST /password/reset`, `POST /email/verify`, `POST /email/resend`, and, when single sign-on is configured, `GET /auth/oidc/start` and `GET /auth/oidc/callback`. Every other path, existing or not, answers `401` to a stranger before any routing happens.
+- **viewer**: every other `GET` (queues, jobs and their payloads with secret-looking values masked, dead letters, workers, telemetry, workflows, schedules, alerts, the exports, `/stream`), `GET /session`, `DELETE /session`, and the account's own two-factor calls (`/mfa*`, which need a session, not a token).
+- **operator**: queue pause/resume/clear/concurrency; `/jobs/retry`, `/jobs/delete`, `/jobs/:jid/retry`, `DELETE /jobs/:jid`; `/dlq/redrive` and `/dlq/purge`; starting, signalling, cancelling, terminating, retrying and re-driving workflows, and `POST /workflows/bulk`; setting search attributes, continue-as-new, replay, migrate (not `force`) and updates of a workflow; workflow schedule pause/resume/trigger/backfill; schedule pause/resume/run; alert rules (create, enable/disable, delete) and `POST /alerts/:id/acknowledge`.
+- **admin**: workflow schedule create/update/delete, `POST /workflow-attributes`, `POST /workflows/:id/migrate` with `force`; `GET /audit`; `GET /users`, `PUT /users/:id`, `GET /users/:id/export`, `POST /users/:id/erase`, `POST /users/:id/mfa/reset`; `GET/POST/DELETE /tokens`; every `/notification-channels` route, reads included.
+
+`/metrics` (outside `/api/v1`) needs `viewer`; see "Metrics". JoobQ's own `/joobq/*` REST endpoints are not served: everything under `/joobq` answers `404` except `GET` and `HEAD /joobq/health/check`, which is public.
+
+**Authentication.** Three ways in, tried in this order: `Authorization: Bearer <token>` where the token's SHA-256 is in
+`JOOBQUI_API_TOKENS` (compared in constant time; a `hash:role` entry gives it a role, no role means `operator`, an unknown word `viewer`); then
+`Authorization: Bearer jq_…`, a token an admin created (kept as a hash in the database and looked up on every request, so revoking it
+works at once; a token that does not look like one of ours never reaches the database, one the database did not know is remembered for 5 s, and a
+client network that guesses 30 well-formed unknown tokens a minute (counted in memory, per process) is not looked up at all until the minute is over); then the console's signed-in session
+cookie. A stored token whose owner must enrol a second factor (`JOOBQUI_MFA_REQUIRED_ROLES`) and has not is treated as no token.
+A cookie (or a login) must send `X-Requested-With: joobqui` on every state-changing request (a cross-site form cannot set it);
+bearer tokens are exempt. Tokens from `JOOBQUI_API_TOKENS` belong to no account: they cannot create tokens, change or erase users or
+reset another account's second factor (`403 env_token_admin`), unless the token is an admin one and `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true`.
+Sign in with `POST /session` `{user, password}`, where `user` is the email of an account. `401` always means "sign in", never a redirect. After five
 failed attempts for one user from one client, further attempts get `429 rate_limited` with `Retry-After` (seconds) until
-the oldest failure is five minutes old. Browser sessions are the app's signed cookies: they stop working an hour
-after sign-in, and signing out revokes the session on the server, so a cookie someone copied
+the oldest failure is five minutes old. These counts (and the sign-up, recovery, two-factor and single sign-on limits below) live in Redis, so
+every instance shares them; if Redis cannot be asked a throttle counts in the memory of that process until it can, and says so in the log.
+Browser sessions are the app's encrypted, signed cookies: they stop working `JOOBQUI_SESSION_TTL_MINUTES` after sign-in (60 by default, 5 to 1440;
+there is no idle timeout, because the live stream keeps the expiry it saw), and signing out revokes the session on the server, so a cookie someone copied
 stops working too. `POST /session` answers with the name the account signs in as, the same one `GET /session` reports.
-Callers who are not signed in get `401` for every path, existing or not, before any routing happens. Revocations
-live in Redis (`joobqui:revoked:<session id>`, kept until the session would have expired anyway). If Redis cannot be asked,
+Revocations live in Redis (`joobqui:revoked:<session id>`, kept until the session would have expired anyway; and `joobqui:sessions-ended:<account id>`,
+the moment all of an account's sessions ended). Ending all of an account's sessions happens when its password changes or is reset, its role changes, it is
+deactivated or erased, or an admin resets its second factor; a session that signed in at or before that moment no longer holds. If Redis cannot be asked,
 a request that carries a session is answered `503` and the session is left as it is (it is not signed out by an outage); a
-sign-out that cannot be recorded is an error, not a success. Revocation is per session; changing an account's password (`AccountService#update`) also ends every session that signed in at or before that moment (no API call or console page changes passwords yet). A Redis that evicts keys under memory pressure can forget a revocation (use a `noeviction` or
-`volatile-*` policy for it).
+sign-out that cannot be recorded is an error, not a success. Besides, the account's current role and `active` flag are compared with the cookie's
+(cached for 30 s per process), so a demotion or a deactivation holds even if the revocation could not be written. A Redis that evicts keys under memory pressure
+can forget a revocation (use a `noeviction` or `volatile-*` policy for it).
 
 **Accounts.** `POST /accounts` `{email, username, password}` needs no sign-in, but a browser must send the `X-Requested-With`
 header. The email is stored trimmed and lower-cased, and is what the account signs in with and what `201 {user}` reports. A
 password needs 8 or more characters (at most 72 bytes, bcrypt's limit; a longer one is a `422`) with upper and lower case letters, a digit and a special character; a username is 3 to 30 letters,
 digits or underscores. A refusal (a weak password, a taken email, a missing field) is `422 invalid_request` with the reasons in `message`.
-Where sign-up is not closed, every attempt counts against the client, whatever the answer (a refusal says whether an email is taken); the limit is kept in memory, per process, and checked and recorded in one step. A client is the address the connection comes from, so behind a reverse proxy the server must be told which header carries the real one (`JOOBQUI_CLIENT_IP_HEADER`, e.g. `Fly-Client-IP`), or every visitor counts as one client, for sign-in attempts too.
-New accounts are active; they sign in afterwards through `POST /session`.
+Where sign-up is not closed, every attempt counts against the client, whatever the answer (a refusal says whether an email is taken): ten in ten minutes, then `429 rate_limited`;
+the count is shared through Redis and checked and recorded in one step. A client is the address the connection comes from, so behind a reverse proxy the server must be
+told which header carries the real one (`JOOBQUI_CLIENT_IP_HEADER`, e.g. `Fly-Client-IP`), or every visitor counts as one client, for sign-in attempts too.
+New accounts are active, unless `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and the sign-up was open (see "Password reset and email confirmation"); they sign in afterwards through `POST /session`.
+An account made by sign-up is a `viewer`; an invite carries the role it was made with (`invites:create --role`), `viewer` by default. Accounts with other roles are made by an admin
+from the command line (`accounts:create --role`) or by single sign-on (the role comes from the provider's groups), and changed with `PUT /users/:id`.
 
-**Errors** are `{error:{code,message,details,request_id}}` and `X-Request-Id` is echoed on every response.
-`401 unauthenticated` · `403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `404 not_found` (including a step that is not in the workflow) · `405 method_not_allowed`
+**Errors** are `{error:{code,message,details,request_id}}` and `X-Request-Id` is echoed on every response (a caller's own id is kept only if it is 1 to 64 of `A-Za-z0-9_.-`).
+`400 bad_request` (a parameter that does not apply, e.g. `queue` for `delayed` jobs) ·
+`401 unauthenticated` · `401 mfa_required` (right password, second factor needed; `details.challenge`) · `401 mfa_challenge_invalid` · `401 mfa_code_invalid` ·
+`403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `403 forbidden_role` (the role is too low for the route; the console disables those controls and, if one is still refused, toasts "You need the operator role for that") ·
+`403 env_token_admin` · `403 mfa_enrolment_required` (the account must set up a second factor first) · `403 mfa_needs_session` (a token called `/mfa`) · `403 mfa_required_for_role` (the role must keep its second factor) ·
+`403 sign_up_closed` · `403 invite_required` · `404 not_found` (including a step that is not in the workflow) · `405 method_not_allowed`
 (`Allow` lists the methods) · `409 conflict` (a command that no longer applies: the run already finished, the step is
-not failed, the run cannot be re-driven; starting an id that belongs to another workflow) · `426 upgrade_required` (`/stream` without a WebSocket) · `429 rate_limited` (sign-in, sign-up) · `503 unavailable` (too many live connections) · `413 payload_too_large` (bodies are capped; see
-`limits.max_payload_bytes`) · `422 invalid_request` (the message names the field) · `500 internal_error` for anything
-unexpected (logged with the request id; no internals in the response).
+not failed, the run cannot be re-driven; starting an id that belongs to another workflow; the last active admin; a token name that exists) · `426 upgrade_required` (`/stream` without a WebSocket) ·
+`429 rate_limited` (sign-in, sign-up, recovery, two-factor, single sign-on, run-now, channel test; always with `Retry-After`) · `503 unavailable` (too many live connections, Redis or the audit log not answering, single sign-on's provider not answering) ·
+`503 sessions_not_ended` (a password was reset but the account's sessions could not be ended) · `503 secrets_key_required` (production without `JOOBQUI_SECRETS_KEY`: the second factor cannot be turned on) ·
+`413 payload_too_large` (bodies are capped at `limits.max_payload_bytes`, 256 KiB) · `422 invalid_request` (the message names the field) · `500 internal_error` for anything
+unexpected (logged with the request id; no internals in the response). The single sign-on callback answers a refusal with a redirect to `/ui/login?sso_error=…`, not with this envelope.
 
 **Pagination.** `cursor` is opaque; send back `next_cursor` unchanged. `limit` is clamped to `limits.max_page`.
 A malformed cursor is a `422`, not an empty page.
@@ -78,6 +130,35 @@ otherwise). `concurrency` is the operator's request only while some worker would
 started); after a redeploy it shows the configured count again. A queue is listed if it is configured, has counters, or a live worker
 serves it. Bulk dead-letter calls are idempotent per job: a job is `succeeded` only by the call that removed it, so
 two operators racing see each id succeed once and `missing` for the other.
+
+**Schedules.** The list is the `schedulers:` section of JoobQ's YAML configuration, which the API server and the workers read alike,
+so the console can show what a separate worker process runs. Each entry's `id` is derived from its job class, pattern or interval, zone and arguments
+(`emailjob-3f9a1c20`): editing a schedule gives it a new id and starts it unpaused. Cron patterns are read as wall-clock time in the schedule's
+`timezone`; `next_runs` (five, RFC 3339 with that zone's offset) shift a time that does not exist at a daylight-saving change forward by the gap and
+fire a time that happens twice once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`, `0 * * * *`) is read as elapsed time and fires at both occurrences (other hour steps such as `*/6` behave like pinned hours: once). `args` hides the values of secret-looking keys (password, passwd, pwd, secret, token, api_key, private_key, auth, bearer, cookie, credential, dsn) as `[redacted]`, and the user and password in URL values (`scheme://[redacted]@host`). `problem` also covers unknown argument names, arguments that do not fit the job, and a `queue` that is not among the configured queues (checked only where the queue configuration is loaded). Interval schedules fire on multiples of the interval since the Unix epoch. Pausing is stored in Redis and honoured by each worker's schedule
+runner, which skips a paused schedule's runs (they are not made up on resume); `next_runs` are still listed while paused. `run` enqueues one job now, even for a paused
+schedule, and is limited to one call per schedule per 10 s and 12 per caller per minute. `last_run` is when the runner or an operator last enqueued the schedule (`trigger`: `schedule` or `manual`).
+A schedule that cannot run is still listed, with `problem` (invalid pattern, unknown zone, job class not registered) and no `next_runs`.
+Schedules registered in code with `JoobQ.config.scheduler { ... }` live inside the process that registered them and are not listed.
+A schedule is defined under `joobq:` in the YAML file (`config/joobq.production.yml`, loaded only when `CRYSTAL_ENV=production`):
+
+```yaml
+joobq:
+  schedulers:
+    - timezone: "Europe/Madrid"          # IANA zone; JoobQ's default when left out is America/New_York
+      cron_jobs:
+        - pattern: "0 8 * * 1-5"         # 5 fields (or 6, with leading seconds)
+          job: "EmailJob"                # a class registered with JoobQUI::Schedules::JobTypes.register (src/config/joobq.cr)
+          args: {queue: "email", email: "ops@example.com"}   # the job's own fields; jid, status and error cannot be set
+      recurring_jobs:
+        - interval: "90 seconds"
+          job: "TestJob"
+```
+
+The schedules are fired by worker processes (`bin/joobqui --worker`, which also runs the queue workers and serves no HTTP): each
+worker runs a fiber per schedule, and of several workers the first to claim a tick in Redis (`joobqui:schedules:tick:<id>:<unix time>`, kept 2 h) enqueues it, so adding workers never doubles a job.
+A tick whose job cannot be enqueued (three retries, 0.2 s, 1 s, 3 s) is given back so another worker may take it. The API server only lists, pauses and runs on request. A web process with no worker process
+alongside it lists the schedules but nothing fires them.
 
 **Live stream** (`GET /stream`, WebSocket, same authentication; a handshake without it is `401`; with a cookie session the
 `Origin` must be the console's own, otherwise `403 origin`; bearer tokens have no such restriction). Authentication is checked
@@ -110,3 +191,253 @@ when no job ran in the last minute. Workers that predate the histogram contribut
 
 **Capabilities** gate the UI: a missing feature shows an empty state naming what it needs, never a broken page.
 
+**Admin routes** (role `admin`; anyone else gets `403 forbidden_role`).
+`GET /audit?actor=&action=&outcome=success|failure|denied|pending&from=&to=&cursor=&limit=` lists audit events newest first
+(`{id, at, actor, role, client, action, target, detail, outcome, request_id}`; `actor` and `action` match a substring, case-insensitively; `from`/`to` are unix ms, RFC 3339 or `YYYY-MM-DD`, a date `to` covering that day;
+pages are offset-based, so very deep pages get slower).
+`format=csv|json` answers the whole selection (at most 10,000 events) as a file download instead of a page; an export is itself recorded (`audit.export`). CSV cells that start with `=` `+` `-` `@` (or tab/CR) get a leading apostrophe.
+`GET /users` lists accounts; `PUT /users/:id` with `{role}` or `{active}` (one per call) changes one and ends that account's sessions; demoting or deactivating an account also revokes the API tokens it made (and, through their chain, the ones those made);
+the last active admin cannot be demoted, deactivated or erased (`409 conflict`; checked under a database lock, so two admins cannot demote each other at once).
+`GET /users/:id/export` (admin) answers `{account: {id, email, username, role, active, created_at, updated_at, oidc_issuer, oidc_subject, mfa_enabled}, audit_events: [...], audit_events_truncated, exported_at}`: the account without its password hash or second-factor secret and up to 5000 audit events naming it (audited as `user.export`; `404` for an unknown id). `POST /users/:id/erase` (admin, no body) answers `{id, tombstone, revoked_tokens, audit_rows, sessions_ended}` after deactivating the account, ending its sessions, revoking its tokens, removing its single sign-on link and second factor, and replacing its email and username with `erased-<id>@invalid`; it cannot be undone. `409 conflict` for the last active admin, an account already erased, or your own account; `404` for an unknown id.
+`GET /tokens`, `POST /tokens {name, role, expires_in_days?}` (answers `201 {token, secret}`: `secret` appears only in this answer, as `jq_` + 64 hex digits; the name is 1 to 64 letters, digits, spaces, dots, `@`, `_` or hyphens, unique without regard to case, and may not be 8 hex digits; `expires_in_days` 1 to 3650, none means no expiry), `DELETE /tokens/:id` revokes (`200` with the token, `status: "revoked"`). A token is `active`, `expired` or `revoked`; `last_used_at` is updated at most once a minute.
+Tokens an admin creates carry the owner account, and tokens made with those too.
+
+**The audit log.** Every state-changing call, sign-in (including failures), sign-out and sign-up is recorded; reads are not (except the exports, `user.export` and the single sign-on callback), and bodies, passwords, tokens, codes and URLs never are.
+An event is `METHOD /path` unless the route names itself; the named ones are `session.sign_in|sign_out|mfa`, `account.sign_up|create|role|erase|sso_link`, `user.role|activate|deactivate|erase|export`, `token.create|revoke|refused`,
+`channel.create|update|delete|test`, `alert.rule.create|enable|disable|delete`, `alert.acknowledge`, `mfa.setup|enable|disable|recovery_codes|reset`, `password.forgot|reset`, `email.resend|verify`, `sso.start|sign_in`,
+`workflow.bulk_<action>`, `workflow.attribute_register|attributes|continue_as_new|replay|migrate|update|retention`, `workflow_schedule.create|update|delete|pause|resume|trigger|backfill`, `jobs.retry|delete`, `dlq.redrive|purge`, `queue.clear`, `invite.create` (command line), `audit.export`, `audit.purge`, `dlq.retention`, `audit.rate_limited`. Queue pause, resume and concurrency, workflow and schedule changes are `POST /queues/default/pause` and the like. Job, dead-letter and queue-clear actions name themselves, with the number of jids and how many were done in the detail.
+`actor` is the account's email (or the name tried at sign-in, prefixed `attempt:` until the password is proved), `token:<name>` for a stored token, `token:` + the first 8 characters of the hash for an environment token, `sso:<email>`, `cli:<operating system user>` for a command-line task,
+`system` or `anonymous`. `outcome` is `success`, `failure`, `denied` (403, or a policy refusal) or `pending`. **Critical** actions (creating or revoking a token, changing a role, activating, deactivating or erasing an account, a second factor turned off or reset,
+changing or deleting a channel, the command-line `accounts:role`, `accounts:erase` and `accounts:mfa:reset`) first write a `pending` row and are refused with `503 unavailable` (the task refuses too) if it cannot be written, so a change is never made unrecorded; the action's own row follows.
+A call from nobody that does not succeed (failed sign-ins, sign-ups) is recorded at most 20 a minute per client network, then one `audit.rate_limited` row; throttled (`429`) attempts and a sign-up against a closed policy are not recorded.
+Events older than `JOOBQUI_AUDIT_RETENTION_DAYS` (365) are deleted at start and then daily, by the instance holding the `retention` lease (itself recorded as `audit.purge`).
+
+**Password reset and email confirmation.** (Mail goes out only when `SMTP_HOST` is set to something other than `smtp.example.com`, `SMTP_USERNAME` is not empty and `JOOBQUI_PUBLIC_URL` is set; otherwise a request is accepted and the log says nothing was sent. STARTTLS is the only transport.) `POST /password/forgot` and `POST /email/resend` answer `202` with the same words and
+headers for every address, and send the mail (or not) after answering, so neither the reply nor its timing says whether an account
+exists. Each client gets ten requests in ten minutes across `/password/forgot`, `/password/reset`, `/email/verify` and
+`/email/resend` (`429` with `Retry-After`, the same for everyone), and each address three reset mails and three confirmation mails an
+hour; beyond that the answer is still `202` and nothing is sent. The trade-off: anyone who knows an address can use up its quota, so the
+owner's own request within that hour may send nothing (a link already mailed stays good for 30 minutes; every request is in the audit
+log). Reset and confirmation tokens are 256 random bits, kept in Redis only as a hash, single-use (claimed atomically) and bound to the
+account (a reset token dies when the password changes); a reset link expires after 30 minutes, a confirmation link after 24 hours. Links carry the
+token in the URL fragment (`/ui/reset#token=…`). `POST /password/reset` checks the password rules before it uses the token up. If the
+password was changed but Redis could not end the account's sessions (after one retry) the answer is `503 sessions_not_ended`: ask for a
+new reset. Redis 5 or newer is needed (the sign-in/sign-up/recovery throttles are one Lua script that reads the clock with `TIME` and
+writes). With `JOOBQUI_REQUIRE_EMAIL_VERIFICATION=true`, open sign-up (not an invite) creates an inactive account; a fresh sign-up with the
+email of an account that never confirmed and whose link has expired replaces it (never a confirmed or switched-off account).
+
+**Bulk workflow operations.** `POST /workflows/bulk` (operator) with `{action: terminate|cancel|signal|redrive, ...}` acts on many runs:
+name them with `ids` (at most 200), or select with `all_matching: true`, a required `limit` (1 to 500) and at least one of
+`status`, `name`, `search` (the list's filters). `dry_run: true` returns the selected `ids` and `matched` count and changes nothing.
+`reason` (terminate, cancel) and `signal` + `payload` (signal) are the single-run fields. The answer is
+`{action, dry_run, matched, truncated, ids, succeeded, missing, conflicted: [{id, reason}], failed: [{id, reason}], unattempted}`:
+`conflicted` is a finished run (or one not re-drivable, or already re-driven), `failed` an unexpected error, `unattempted` what the
+20-second budget left unstarted. The whole call is one audit event (`workflow.bulk_<action>`) holding the filter and the counts.
+
+**OpenAPI and a typed client.** `GET /api/v1/openapi.json` (public) is the OpenAPI 3.1 description, generated from the server's
+route table (`Router#entries`), so it always matches it: `x-required-role` on each operation says the role needed (`none` for the public routes), and each route's `summary`, `tag`, `body`, `returns`, `status`, `query` and `errors`
+are what its resource passed to `router.get|post|put|delete` (`src/api/openapi.cr`; schemas of `Views` records are derived from their fields). A spec fails when a registered route has no summary or the document and the router disagree. To get TypeScript types without
+adding a dependency to the project, run a generator on demand:
+`npx openapi-typescript http://localhost:8080/api/v1/openapi.json -o types/api.generated.d.ts` (or `curl` the file first). Use the
+result with `fetch` or any client; the console's hand-written `contract.ts` stays the source of the UI's own types.
+
+**Account management needs a session.** Creating or revoking an API token, changing or erasing a user, resetting a user's second
+factor, and creating, changing or deleting a notification channel answer `403 session_required` to a stored API token, even an
+admin's: only a signed-in console session (which went through sign-in and, where required, the second factor) may do them. Reads
+are unchanged. An admin environment token is still allowed when `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true`, and where
+`JOOBQUI_MFA_REQUIRED_ROLES` names a role it may not mint a token with that role (`403 mfa_owner_required`).
+A password reset, a reset of a second factor (admin or command line) and the linking of an account to single sign-on all end the
+account's sessions and revoke the API tokens it made.
+
+**Single sign-on roles.** If the ID token has no groups claim the account's role is never changed (a new account then gets the `*`
+role, or is refused when there is none). A role changed by an admin with `PUT /users/:id` is locked (`accounts.role_locked`) and the
+provider's groups no longer change it. Linking an existing account by email (`JOOBQUI_OIDC_LINK_BY_EMAIL`) needs that account's own
+address to be confirmed, and replaces its password, removes its second factor and recovery codes, and revokes its tokens.
+
+**Redaction.** Events on `/stream` (including `?since=` replays), the result of `POST /workflows/:id/query` and job lookups pass
+through the same masking of secret-looking keys (one shared list, `JobPayload::SECRET_KEYS`, matched as a substring after lower-casing: an argument named `author` is masked because it contains `auth`) and of secrets in error texts. `/joobq/*` answers 404 except the public health
+check. `GET /jobs/:jid` is limited to 60 lookups a minute per client (`429`).
+
+**Two-factor authentication.** TOTP (RFC 6238: HMAC-SHA-1, six digits, 30 s steps, one step early or late accepted) with ten single-use recovery codes
+(80 bits each, kept as hashes). A code is used once: the newest accepted step is recorded, so replaying it fails. Guessing is limited three ways: a sign-in challenge takes 5 tries, an account 10 tries in 15 minutes
+(whichever route the guesses come by), a client network 30 in 5 minutes (`429` + `Retry-After`); turning it off also asks the password, 5 tries in 5 minutes. The secret is sealed (AES-256-GCM, bound to the account)
+with `JOOBQUI_SECRETS_KEY`; in production `POST /mfa/setup` answers `503 secrets_key_required` until that key is set, and a key that changed since enrolment makes `503 unavailable` ("ask an admin to reset it").
+`JOOBQUI_MFA_REQUIRED_ROLES` (e.g. `admin`) makes those roles enrol: their session after sign-in is limited to the routes in `Handler::ENROLMENT` (`mfa_enrolling: true`) until `POST /mfa/enable` succeeds, and a role that must have the factor cannot turn it off
+(an admin's `POST /users/:id/mfa/reset` is the way out: the account enrols again at its next sign-in). Stored API tokens of an account that owes its factor do not work until it has one; tokens from `JOOBQUI_API_TOKENS` belong to no account, so the factor cannot reach them (a start-up warning says so).
+Single sign-on skips the local second step; a role that must have a local factor is still limited to enrolling, unless `JOOBQUI_MFA_SSO_EXEMPT=true` says the provider's own factor is enough. The console draws the QR code in the browser (the secret is not sent to anyone else).
+
+**Single sign-on (OpenID Connect).** Set `JOOBQUI_OIDC_ISSUER` (and the client id and secret, and `JOOBQUI_PUBLIC_URL`) to turn it on; `GET /capabilities` then carries `sso.enabled`. Register `JOOBQUI_PUBLIC_URL` + `/api/v1/auth/oidc/callback` as the redirect URI.
+The flow is authorization code with PKCE (S256) and a nonce: `start` keeps the state, nonce and verifier in Redis for 10 minutes (usable once) and binds them to the browser with a `joobqui.oidc` cookie (`HttpOnly`, `SameSite=Lax`, path `/api/v1/auth/oidc`);
+the token endpoint is called with Basic client authentication (the secret goes in the body only when the provider offers no Basic). The ID token must be signed RS256 or ES256 (keys from the provider's JWKS, kept an hour, an old copy stands in for up to a day), and its issuer, audience, expiry, nonce, `at_hash` and a true `email_verified` are checked (a minute of clock skew is allowed).
+The provider's addresses are fetched like webhooks (https only, internal addresses refused, no redirects) unless `JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS=true`. The person's role comes from `JOOBQUI_OIDC_ROLE_MAP` (`group=role,…,*=role`; the highest of their groups' roles, `*` for the rest, no match and no `*` is refused) and is re-read at every
+sign-in: a different role changes the account's role and ends its sessions (the last active admin cannot be demoted this way). A subject seen for the first time is matched to an existing account by email only with `JOOBQUI_OIDC_LINK_BY_EMAIL=true` (anyone who controls that address at the provider then takes over the account, so leave it off unless the
+provider verifies addresses and you trust it), else gets a new account when `JOOBQUI_OIDC_AUTO_CREATE` is on (the default), else is refused. `JOOBQUI_OIDC_ALLOWED_DOMAINS` limits email domains. With `JOOBQUI_OIDC_ONLY=true` passwords work for admins only (`GET /capabilities` `sso.only`).
+Start is limited to 60 and the callback to 120 a client network every 10 minutes.
+
+**Metrics.** `GET /metrics` (and `HEAD`), outside `/api/v1`, is Prometheus text format 0.0.4. It needs a bearer token or a session with at least the `viewer` role; anyone else gets a bare `401` (`WWW-Authenticate: Bearer realm="joobqui"`), a session still enrolling a second factor `403`, other methods `405`, a failure `503`.
+Scrape it with a viewer token (a stored one from the Access page, or a `JOOBQUI_API_TOKENS` entry `HASH:viewer`):
+
+```yaml
+scrape_configs:
+  - job_name: joobqui
+    metrics_path: /metrics
+    scheme: https
+    authorization: { type: Bearer, credentials: jq_… }     # or credentials_file
+    static_configs: [{ targets: ["queues.example.com"] }]
+```
+
+Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui_jobs_processed_total{queue}` (counter), `joobqui_job_duration_seconds{queue}` (histogram, JoobQ's buckets, no `_sum`),
+`joobqui_workers_registered`, `joobqui_leader{role}` (1 on the instance holding the `alerts` or `retention` lease), `joobqui_workflows{status}`, `joobqui_workflow_pruned_total`, `joobqui_api_requests_total{method,route,status_class}` and
+`joobqui_api_request_duration_seconds{…}` (the live stream and `/metrics` itself are not counted; `route` is the pattern, `unmatched` for calls refused before routing), `joobqui_metrics_truncated`, `joobqui_build_info`, `joobqui_process_start_time_seconds`.
+Everything is bounded: at most 200 queues are listed per scrape (sorted by name; `joobqui_metrics_truncated` is 1 and a warning is logged when more exist), the registered workers are read once per scrape, and no job is read.
+The request counters live in the memory of each instance and restart with it (use `rate()`); scrape every instance.
+
+**Retention and governance.** Audit events: `JOOBQUI_AUDIT_RETENTION_DAYS` (365). Dead letters: `JOOBQUI_DLQ_RETENTION_DAYS` (kept for ever by default), removed oldest first in batches of `JOOBQUI_RETENTION_BATCH` (500), at most 20 batches per pass, one pass every `JOOBQUI_RETENTION_INTERVAL_MINUTES` (60) in every instance, each pass under a short lease
+(`joobqui:retention:lease` in Redis, given back when the pass ends) so passes never overlap (the later one finds nothing left); each pass that removed something records `dlq.retention`. Finished workflow history is pruned only with `JOOBQUI_WORKFLOW_RETENTION_DAYS` (see "Retention of finished workflows" at the end). Personal data of an account: `GET /users/:id/export` and `POST /users/:id/erase` above.
+`JOOBQUI_PAYLOAD_KEYS` (or `JOOBQUI_PAYLOAD_KEY`) holds the keys of the fields a job class declares with `encrypted_property`: they are unreadable in Redis, backups, dead letters and exports and show as `"[encrypted]"` in every view that renders a payload (jobs, `/dlq`, the JSON export, workflow input/output/history, `/stream` events); it protects those fields at rest only, not jobs in general, not while a job runs, nor your logs. A job a worker could not open is dead-lettered as itself, and its `error` is the library's message (`Job payload could not be decrypted: Class.field was sealed with key "id", which is not configured`), shown as it is; `redrivable` stays true so it can be retried once the key is back.
+
+**Several instances.** Behind a load balancer every instance serves the same API. Shared through Redis: sign-in, sign-up, recovery, two-factor and single sign-on throttles, session revocations, invites, reset and confirmation tokens, schedule state, alert rules (written to Redis, re-read every 10 s),
+and two leases (`joobqui:lease:alerts`, `joobqui:lease:retention`, 30 s, renewed by a fiber every 10 s; an orderly shutdown (SIGINT or SIGTERM) gives them back so another instance takes over at once, a crash or kill leaves them to expire within 30 s): only the `alerts` holder sends alert notifications (`JOOBQUI_ALERT_NOTIFICATIONS=off` stops an instance from sending at all), only the `retention` holder purges the audit log.
+Per instance: the telemetry history (5 s samples in memory), the request counters of `/metrics`, the state of alerts (what is firing and who acknowledged it: an acknowledgement sent to another instance answers `404`), the 30 s caches of an account's standing and its second-factor duty (a reset from the command line, which is another process, reaches a running server only when its cache entry expires: up to 30 s), and the stored-token guess throttle.
+A leader that loses Redis stops acting as leader no later than its lease can have passed to someone else.
+
+## Workflow search attributes, schedules and lifecycle
+
+These need the joobq-pro workflow engine with search attributes, schedules, versioning, continue-as-new, updates and replay. Each part has
+its own flag in `GET /capabilities` `features`: `search_attributes`, `workflow_schedules`, `workflow_versioning` (migrate), `continue_as_new`,
+`workflow_updates`, `workflow_replay`, and `workflow_retention` (true only while `JOOBQUI_WORKFLOW_RETENTION_DAYS` is set on the server
+that answers). The other flags are decided when the server is built, from whether the library it was built with has the feature: they say what *this* server can do, not what every worker in a rolling deploy runs, so an older worker may still lack a feature a newer server offers. A page whose flag is `false` shows an explanation. Times are Unix ms. Roles are in each heading; `403 forbidden_role` otherwise.
+Library errors become: a bad value, name, type, cron or limit `422 invalid`; an unknown run, schedule or update `404 not_found`; a run that
+has already finished, a name or id taken, or a type that does not match the registered one `409 conflict`.
+
+### Changes to workflow shapes
+
+`status` of a workflow (`WorkflowSummary.status`, the `workflow.updated` event, `?status=`, bulk filters) gains `"continued_as_new"`: the run
+closed by moving on to a fresh run (see "Runs"); it is finished, never active, and its `closed_at` is set. `WorkflowSummary` and
+`WorkflowDetail` gain these fields (always present; null or empty when not applicable):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `attributes` | `{ [name]: string \| number \| boolean }` | the run's search attributes as stored (a `time` attribute is epoch ms). Values of names that look secret (password, token, secret, ...) are `"[redacted]"` |
+| `run` | number | position in the continue-as-new chain, 1 for a run that never continued |
+| `root_id` | string | id of the chain's first run (the run's own id for run 1) |
+| `continued_from` | string \| null | the previous run's id |
+| `continued_to` | string \| null | the next run's id once this run has continued as new |
+| `schedule` | `{ schedule_id, scheduled_at, trigger } \| null` | set on runs a workflow schedule started; `trigger` is `schedule`, `buffered`, `manual` or `backfill`; `scheduled_at` is the nominal fire time |
+
+`WorkflowDetail` also gains `updates: WorkflowUpdate[]` (oldest first, the run's own updates) and `versions: { [change_id]: number }` (the
+version each declared change was fixed at for this run). A `WorkflowUpdate` is
+`{ id, name, status: "accepted"|"rejected"|"completed"|"failed", input, result, error: {type,message,retryable}|null, reason: string|null, message: string|null, accepted_at: number|null, closed_at: number|null }`
+(`accepted` means still running; `reason` and `message` belong to `rejected`; `input` and `result` are masked like any payload).
+
+History events (`GET /workflows/:id/history`, `history.appended`) have these new `type` values and `data`; every payload goes through the usual
+masking, which matches keys, and the keys here are the attribute names, so the value of an attribute called `api_token` shows as `"[redacted]"`:
+
+| `type` | `data` |
+|---|---|
+| `search_attributes_upserted` | `{ set: {name: value}, remove: [name] }` |
+| `version_marked` | `{ change_id, version }` |
+| `definition_changed` | `{ def_hash, previous }` (a migration) |
+| `workflow_continued_as_new` | `{ new_run_id, name, input, signals: [{name,payload}], run, root_id, updates }` |
+| `update_accepted` | `{ update_id, name, input }` |
+| `update_rejected` | `{ update_id, name, input, reason, message }` |
+| `update_completed` | `{ update_id, name, status: "completed"\|"failed", result?, error? }` |
+
+`workflow_started` data may now carry `search_attributes` and `schedule`. `step_skipped` may carry `reason: "version"`.
+
+### Search attributes
+
+**`GET /workflow-attributes`** (viewer) answers
+`{ items: [{ name, type: "keyword"|"int"|"float"|"bool"|"time", system: boolean, masked: boolean }], limits: { max_per_workflow: 20, max_registered: 100, max_keyword_bytes: 256, max_conditions: 8, max_scan: 5000 } }`
+sorted by name. `system` attributes (`schedule_id` keyword, `scheduled_at` time) are set by the engine only and cannot be written. `masked`
+means the name looks secret: its values are hidden in every answer and it cannot be used in a filter (`422`).
+
+**`POST /workflow-attributes`** `{name, type}` (admin; audit `workflow.attribute_register`) registers a name for every process. The type is
+final and there is no removal. `201` with the item; `200` when the same name and type exist; `409` when the name exists with another type;
+`422` for a bad name (`[a-z][a-z0-9_]{0,47}`), a reserved name or more than 100 names. The server also registers the names of
+`JOOBQUI_WORKFLOW_ATTRIBUTES` (`name:type,name:type`) at start.
+
+**Start with attributes.** `POST /workflows` takes `search_attributes: { name: value }` (every name registered, each value of its type: keyword
+text up to 256 bytes, int within +-2^53, float, bool, time as epoch ms or an RFC 3339 string; at most 20 per run). `422` otherwise.
+
+**`POST /workflows/:id/attributes`** `{ set?: {name: value}, remove?: [name] }` (operator; audit `workflow.attributes`, the detail lists names, never values)
+changes an open run, as one `search_attributes_upserted` event; a run that continued as new is followed to its open run. Answers
+`{ id, attributes }` where `id` is the run that changed (it differs from the path id after a continue-as-new) and `attributes` its attributes now. `409` when the run has finished, `422` for an unregistered name, a value
+of the wrong type, a system name or more than 20 attributes, `404` for an unknown run.
+
+**`GET /workflows`** with at least one of `eq`, `range`, `prefix` searches by attribute (all conditions must hold; at most 8 in all). Repeat the
+parameter for several: `eq=customer:acme`, `prefix=customer:ac`, `range=total:100..200` (either end may be left out, `range=due:2026-12-01T00:00:00Z..`;
+the name ends at the first `:`, the range splits at the first `..`). Values are read by the attribute's type. `status`, `name` (alias `workflow`), `cursor` and `limit`
+work as before; `search` cannot be combined with attribute filters (`422`). `eq` works for every type, `range` for int, float and time,
+`prefix` for keyword. Results are newest first and the answer is `{ items: WorkflowSummary[], next_cursor, matched: number, truncated: boolean }`:
+`matched` counts the runs found among the at most 5000 candidates the engine looks at, `truncated: true` says there may be more (narrow the filter;
+put the most selective condition first). A name that is not registered, a condition that does not suit the type, a value that does not fit, or a masked name is `422`; `429` with `Retry-After` beyond 120 searches a minute per client (the engine reads up to 5000 candidates each). Without those parameters the list is unchanged
+(no `matched`). Runs of one schedule: `eq=schedule_id:<id>`.
+
+### Runs of a workflow (continue-as-new)
+
+A run that continues as new closes as `continued_as_new` and a fresh run of the same workflow starts (ids `<root>--r<n>`). The chain is one
+logical workflow: signals, `result` and attribute upserts follow it to the open run.
+
+- **`GET /workflows/:id/runs`** (viewer; `429` with `Retry-After` beyond 60 calls a minute per client): `{ items: [{ id, run, status, started_at, closed_at, current: boolean }], truncated: boolean }`, oldest first, for the chain `id` belongs to; at most the newest 200 runs (`truncated`). `current` marks the open run (or the last one). `404` unknown run.
+- **`POST /workflows/:id/continue-as-new`** `{ input? }` (operator; audit `workflow.continue_as_new`, no input in the row): closes the open run now and starts the next with `input` (default: the run's current input). `201` with the new run's `WorkflowSummary`. `409` when it cannot be done: the run is finished, is a child, or has activities running (wait or cancel).
+- `terminate`, `cancel`, `redrive` and bulk operations act on one run: `terminate`, `cancel` and bulk terminate/cancel given any run of a chain act on the chain's open run, and answer `409` only when the whole chain has finished; re-drive of a `continued_as_new` run is refused (`409`). A bulk call counts it as `conflicted`.
+
+### Replay and migration
+
+- **`POST /workflows/:id/replay`** (operator; changes nothing; audit `workflow.replay`) replays the recorded history against the definition registered now and answers
+  `{ ok, events, status, divergence: null | { index, seq, kind, reason, recorded: HistoryEvent|null, expected: HistoryEvent|null } }` where `kind` is `mismatch`, `unexpected`, `unknown_step`,
+  `unsupported_version`, `definition_mismatch` or `invalid_event`. `ok: false` is `200`, not an error. Events in `recorded` and `expected` keep their type, step, attempt, time and position but carry no data (`data: null`; payloads may hold secrets), and `reason` is built by the server for a mismatch or an unexpected event (`history has <type>(<step>#<attempt>) but the code decides <type>(<step>#<attempt>)[, with other content]` or `... decides nothing at this point`), never copied from the engine, whose own wording quotes event data and can cut a secret in two. `422` with code `history_too_large` when the history is over 20000 events or about 8 MB (Redis's estimate; the engine refuses it before loading it); `404` when the run or its definition is unknown; `429` with `Retry-After` while 2 replays or migrations are already running (they are heavy: one reads the whole history).
+- **`POST /workflows/:id/migrate`** `{ force?: boolean, dry_run?: boolean }` (operator; `force` needs admin, `403 forbidden_role` otherwise; audit `workflow.migrate`, the detail says migrated or not):
+  moves an open run onto the latest registered definition of its workflow, after a clean replay. Answers `{ migrated, from, to, replay: <replay result> }` (`from` and `to` are definition hashes).
+  `migrated: false` with `replay.ok: false` means the new code would have decided differently, so nothing changed. `dry_run: true` only replays (`migrated` is always false, `from` is the run's hash, `to` the latest hash). A finished run, or one already on the latest definition, is `migrated: false` with `replay.ok: true`.
+  `force: true` migrates in spite of a divergence (admin; the run may then fail). `404` unknown run or a workflow that is not registered. The engine replays outside its write and moves the run only if the history has not grown since; after a few attempts a run that keeps changing answers `409` (try again). The same `422` and `429` as replay.
+
+### Updates
+
+An update is a validated request into a running workflow that returns an answer. Which updates a workflow takes is part of its definition.
+
+- **`POST /workflows/:id/updates/:name`** `{ input?, update_id?, timeout_ms? }` (operator; audit `workflow.update`, target `<id> <name>`, detail has the `update_id` and the outcome status, never the input). `update_id` (1-64 letters,
+  digits, `_`, `-`; default random, returned) makes the call idempotent across retries and runs of a chain: the first outcome is returned and the update never runs twice. `timeout_ms` is how long to wait for the answer, 100 to 30000 (default 10000).
+  Answers the outcome `{ update_id, name, status: "completed"|"rejected"|"failed"|"accepted", result, error: {type,message,retryable}|null, reason: string|null, message: string|null }`:
+  `200` with `completed` (the `result`), `rejected` (validation said no: `reason` is `validation_failed`, `unknown_update`, `workflow_closed`, `workflow_unwinding` or `unknown_validator` (the definition names a Crystal validator this server did not register), `message` is the handler's text) or `failed`
+  (its activity failed, or the run ended first: `error.type` such as `workflow_closed`). A rejection is an outcome, not an error. `202` with `status: "accepted"` when no answer came within the timeout: the update is recorded and keeps running; ask again with
+  the same `update_id` or read `GET …/updates/:update_id`. If no process runs the workflow engine the update stays `accepted`. `404` for an unknown run, `422` for a bad name or id. `result` and `error` are masked.
+- **`GET /workflows/:id/updates/:update_id`** (viewer): the same outcome object for a known update (in this run or carried from an earlier run of the chain, the last 100); `404` for an unknown one.
+
+### Workflow schedules
+
+Recurring starts of a workflow. They are not the JoobQ schedules of `/schedules` (cron or interval jobs on a queue): different routes, different
+engine. A schedule starts a run with the id `sched-<schedule>-<fire time ms>` (once per fire time, whatever the number of processes); the run has
+`schedule`, `schedule_id` and `scheduled_at` set. **A schedule fires only while some process runs the joobq-pro workflow `Worker`
+with its scheduler on, or the API server itself with `JOOBQUI_WORKFLOW_SCHEDULER=true`.** Creating schedules without such a process
+is allowed and they just wait; `GET /workflow-scheduler` says whether one is alive.
+
+`WorkflowSchedule`:
+`{ id, workflow, status: "active"|"paused"|"completed", cron: string|null, interval_ms: number|null, timezone, overlap: "skip"|"buffer_one"|"allow_all"|"cancel_previous", catchup_window_ms, jitter_ms, max_runs: number|null, start_at: number|null, end_at: number|null, paused, input, search_attributes: {name: value}, note: string|null, created_at, updated_at,`
+`next_run: number|null (null while paused or completed), upcoming: number[] (next fire times, at most 5, empty while paused or completed), last_run: number|null (nominal time of the last fire time handled), last_started_at: number|null, last_workflow_id: string|null, last_outcome: "started"|"skipped"|"buffered"|"missed"|"triggered"|null, running_workflow_id: string|null, runs: number (started), skipped: number, missed: number, buffered: number|null (the fire time held), completed: boolean }`.
+`input` and `search_attributes` are masked like payloads. Exactly one of `cron` (five fields, month and weekday names, `@daily` and the like; evaluated in `timezone`, an IANA name, default `UTC`) and `interval_ms` (1000 to 366 days; counts from `start_at` or creation).
+`overlap` says what a due run does while the previous is open: `skip` (default), `buffer_one`, `allow_all`, `cancel_previous`. `catchup_window_ms` (default 60000): fire times missed during downtime that are younger are still run, older ones are counted in `missed`. `jitter_ms` delays starts by a fixed amount below it.
+`max_runs` stops it after that many started runs (then `completed`). `start_at` and `end_at` bound the fire times (epoch ms or RFC 3339 in requests, epoch ms in answers).
+
+| Route | Role | Audit action | Notes |
+|---|---|---|---|
+| `GET /workflow-schedules` `?cursor&limit` | viewer | | `{ items: WorkflowSchedule[], next_cursor }`, in creation order |
+| `GET /workflow-schedules/:id` | viewer | | `404` unknown |
+| `POST /workflow-schedules` | admin | `workflow_schedule.create` | body `{ id, workflow, cron \| interval_ms, timezone?, input?, overlap?, catchup_window_ms?, jitter_ms?, max_runs?, start_at?, end_at?, paused?, search_attributes?, note? }`; `201` with the schedule. `409` id taken, `422` bad cron, zone, id (`[A-Za-z0-9_-]{1,64}`), a workflow that is not registered, an unregistered attribute, or 1000 schedules reached |
+| `PUT /workflow-schedules/:id` | admin | `workflow_schedule.update` | the same fields except `id`; fields left out keep their value, `null` clears an optional one (`cron: null` with `interval_ms: 60000` switches kinds). A change to timing recomputes the next fire time from now. Answers the schedule |
+| `DELETE /workflow-schedules/:id` | admin | `workflow_schedule.delete` | `204`; runs already started are left alone; `404` unknown |
+| `POST /workflow-schedules/:id/pause` | operator | `workflow_schedule.pause` | answers the schedule; idempotent |
+| `POST /workflow-schedules/:id/resume` | operator | `workflow_schedule.resume` | continues from now: fire times during the pause are not run |
+| `POST /workflow-schedules/:id/trigger` `{ overlap? }` | operator | `workflow_schedule.trigger` | starts a run now, obeying the overlap policy; does not move the next fire time. `{ outcome: "started"\|"skipped"\|"buffered", workflow_id: string\|null }`, `201` when started, else `200`. `409` while the schedule is paused or completed: a schedule that is switched off starts nothing, by hand either (the engine's `force` is never offered to callers); resume it first |
+| `POST /workflow-schedules/:id/backfill` `{ from, to, overlap? }` | operator | `workflow_schedule.backfill` | starts a run for each fire time in the range (inclusive). `overlap` is `allow_all` unless given (`skip` and `buffer_one` start fewer when runs are open; `cancel_previous` is refused with `422`, since a backfill must not cancel live runs). A fire time whose run already exists is not started again. `{ from, to, count, runs: string[], existing, skipped }`: `count` and `runs` are the runs *this call* started, `existing` the fire times that already had a run, `skipped` those the overlap policy left out (the audit detail says the same). `to` may not be in the future, the range is at most 366 days and at most 1000 fire times, and with `JOOBQUI_WORKFLOW_RETENTION_DAYS` set `from` may not be older than that many days (a deleted run would be started again) (`422`). `409` while the schedule is paused or completed |
+| `GET /workflow-scheduler` | viewer | | `{ in_process: boolean (this API server runs a scheduler), leader_alive: boolean (some process holds the scheduler lease), lease_ms_left: number\|null }`. `leader_alive: false` means nothing is firing schedules |
+
+Create, update and delete are admin because a schedule keeps starting runs with no one present; pause, resume, trigger and backfill are operator
+like starting a workflow. Audit rows hold the schedule id and the changed field names, never the input.
+
+### Retention of finished workflows
+
+`GET /workflow-retention` (viewer): `{ enabled, days: number|null, batch, interval_minutes, last_run: { at, removed } | null, total_removed }`. With `JOOBQUI_WORKFLOW_RETENTION_DAYS`
+set, the instance holding the retention lease deletes runs that finished before that many days ago, with their history and search indexes, oldest first, in batches (`JOOBQUI_RETENTION_BATCH`) every `JOOBQUI_RETENTION_INTERVAL_MINUTES`.
+Open runs are never deleted. Only ended chains are: a run, or a continue-as-new chain whose last run has finished, goes whole once that last run is old enough. In a chain that is still open, runs it has moved on from go once they are old enough, except the run a workflow schedule still follows (the engine keeps that pointer on the newest run of the chain, so the schedule's overlap check keeps working). A pass that removed something records the audit event `workflow.retention` (actor `system`). `last_run` and `total_removed` are shared by all instances. Deletion cannot be undone; the default is off.

@@ -2,13 +2,13 @@
 
 **An Operator Console for JoobQ Job Queues and Workflows**
 
-JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) – live queue and worker state, dead letters and the durable workflows of [joobq-pro](https://github.com/azutoolkit/joobq-pro), behind a sign-in.
+JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) – live queue and worker state, jobs, dead letters, schedules, alerts and the durable workflows of [joobq-pro](https://github.com/azutoolkit/joobq-pro), behind a sign-in with roles, an audit log and optional two-factor authentication and single sign-on.
 
 ---
 
 ## 🌟 Overview
 
-JoobQUI is a Crystal service built on the Azu web framework. Its only user interface is a Nuxt console (`frontend/`), which the service serves as static files under `/ui/`. The console talks to a JSON + WebSocket API at `/api/v1`, which the same service provides.
+JoobQUI is a Crystal service built on the Azu web framework. Its only user interface is a Nuxt console (`frontend/`), which the service serves as static files under `/ui/`. The console talks to a JSON + WebSocket API at `/api/v1` (described by an OpenAPI 3.1 document at `/api/v1/openapi.json`), which the same service provides, and Prometheus can scrape `/metrics`.
 
 The server-rendered HTML app that used to live in `src/` (Crinja page templates, the old dashboard, pricing and Stripe checkout, onboarding, legal and password pages) has been removed. `GET /` now redirects to `/ui/` and `GET /accounts/new` to `/ui/signup`.
 
@@ -16,10 +16,12 @@ The server-rendered HTML app that used to live in `src/` (Crinja page templates,
 
 - **Real-Time Monitoring**: Live updates over a WebSocket stream: lifecycle events, throughput and latency percentiles
 - **Queue Operations**: Pause, resume, clear and change the concurrency of a queue
-- **Dead Letters**: Inspect dead jobs, re-drive or purge them one by one or in bulk
-- **Durable Workflows**: A live graph per run, event history with time travel, signals, cancel, terminate, step retry and re-drive
+- **Jobs and Dead Letters**: Look at waiting, delayed, retrying and running jobs, retry or delete them, re-drive or purge dead letters one by one or in bulk, export queues and dead letters as CSV or JSON
+- **Durable Workflows**: A live graph per run, event history with time travel, signals, cancel, terminate, step retry and re-drive, and the same actions on many runs at once
+- **Schedules**: See the cron and interval schedules from JoobQ's configuration, pause and resume them, run one now
+- **Alerts**: Rules on the metrics the workers publish, acknowledgement, and notification channels (email, Slack, PagerDuty, signed webhooks)
+- **Access control**: Roles (viewer, operator, admin), admin-managed API tokens, an audit log, TOTP two-factor authentication, OpenID Connect single sign-on
 - **Workers**: See the registered worker nodes
-- **Secure Access**: Sign-in with accounts (sign-up is closed unless you open it), session cookies that can be revoked, and bearer tokens for scripts
 
 ---
 
@@ -37,21 +39,51 @@ The server-rendered HTML app that used to live in `src/` (Crinja page templates,
 - **Graph and timeline**: The steps of a run, drawn as a graph
 - **Event history**: Every event of a run, with time travel (the page folds the history up to the scrubbed position)
 - **Operator actions**: Start a registered workflow, signal, query, cancel (with compensation), terminate, retry a failed step, re-drive a finished run
+- **Bulk bar**: Tick runs in the list (or select by filter) to terminate, cancel, signal or re-drive up to 200 at once; a dry run shows what would be acted on
 
-### 📈 Queues, Dead Letters and Workers
+### 📈 Queues, Jobs, Dead Letters and Workers
 
-- **Queues**: Depth, throughput, pause / resume / clear, concurrency
-- **Dead letters**: Browse, re-drive and purge, in bulk, with the outcome of each job reported
+- **Queues**: Depth, throughput, pause / resume / clear, concurrency, CSV/JSON export
+- **Jobs**: Waiting, delayed, retrying and running jobs with their payload (values of keys that look like secrets are masked, sealed fields show as `[encrypted]`), a job page, retry ("run now") and delete
+- **Dead letters**: Browse, re-drive and purge, in bulk, with the outcome of each job reported; CSV/JSON export (at most 10,000 entries, no payloads in the CSV)
 - **Workers**: The registered worker nodes, and whether they are reporting
+
+### 🗓️ Schedules
+
+The Schedules page lists the `schedulers:` of `config/joobq.production.yml` (cron patterns read in their time zone, and intervals), with the next five runs and the last run. Operators pause, resume or run one now. The schedules are fired by **worker processes** (`./joobqui --worker`), not by the web process; see [Schedules](#schedules-1) below.
+
+### Workflow search, schedules and lifecycle
+
+With a joobq-pro that has them, the API (`/api/v1`, see [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md)) also exposes: **search attributes** (typed values on a run, registered by name; `GET /workflows?eq=customer:acme&range=total:100..`), **workflow schedules** (`/workflow-schedules`: cron or interval starts of a workflow with overlap policy, catch-up, trigger and backfill; not the JoobQ `schedulers:` above), **continue-as-new chains**, **replay** of a run against the deployed definition, **migration** of an open run onto new code, and **updates** (a validated request into a running workflow that returns an answer). Operators trigger, pause and resume schedules and send updates; admins create, change and delete schedules and register attribute names. Workflow schedules fire only in a joobq-pro workflow worker or, with `JOOBQUI_WORKFLOW_SCHEDULER=true`, in the web process; see [`OPERATIONS.md`](OPERATIONS.md).
+
+### 🔔 Alerts and notification channels
+
+The Alerts page shows firing alerts, rules and their history. Operators create, disable and delete rules (on queue size, error rate, throughput, running workers and the like) and acknowledge alerts. Admins add channels: email, Slack, PagerDuty or a webhook (JSON, signed with HMAC-SHA-256 when a secret is set). Webhook and Slack addresses are checked before every call: https only, and nothing that resolves to a private, loopback or link-local address. See [`OPERATIONS.md`](OPERATIONS.md) for the details and for what happens with several instances.
 
 ### 🔐 Security
 
-- **Accounts**: Sign in with your email and password (accounts live in PostgreSQL, passwords are bcrypt hashed). New accounts come from the command line, or from the console's sign-up page where `JOOBQUI_SIGNUP` allows it (see below)
-- **Sessions**: Encrypted, signed cookies valid for one hour; signing out revokes the session on the server (the revocation is kept in Redis)
-- **Throttling**: Repeated failed sign-ins (per user and client) and every sign-up attempt (per client, wherever sign-up is not closed) are rate limited
-- **API tokens**: Bearer tokens for scripts; the server stores only their SHA-256 hashes
+- **Accounts**: Sign in with your email and password (accounts live in PostgreSQL, passwords are bcrypt hashed). New accounts come from the command line, from the console's sign-up page where `JOOBQUI_SIGNUP` allows it, or through single sign-on
+- **Roles**: `viewer` reads, `operator` also changes queues, jobs, dead letters, workflows, schedules and alert rules, `admin` also manages accounts, API tokens and notification channels and reads the audit log (table below)
+- **Sessions**: Encrypted, signed cookies valid for `JOOBQUI_SESSION_TTL_MINUTES` after sign-in (one hour by default, 5 minutes to 24 hours; no idle timeout); signing out, a password change or reset, a role change, a deactivation or an erasure revokes the sessions on the server (the revocation is kept in Redis); a password reset, a second-factor reset and the linking of an account to single sign-on also revoke the API tokens the account made
+- **Throttling**: Failed sign-ins (per user and client), sign-up, password-reset and confirmation requests, second-factor guesses and single sign-on starts are rate limited; the counts are kept in Redis, so every instance shares them
+- **API tokens**: Bearer tokens for scripts, in two kinds. Admins create them in the console (Access page): the token is shown once, only its SHA-256 hash is stored, it has a role and an optional expiry, and revoking it takes effect at once. Tokens from `JOOBQUI_API_TOKENS` (SHA-256 hashes, optionally `hash:role`) belong to no account and cannot create tokens or change users unless `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true` and the token is an admin one
+- **Audit log**: Every state-changing call, sign-in, sign-out and sign-up is recorded (who, role, client address, what, outcome, request id; never bodies or secrets); critical changes write an intent row first and are refused if it cannot be written. Admins search it on the Audit page and export up to 10,000 events as CSV or JSON. `JOOBQUI_AUDIT_RETENTION_DAYS` (365) says how long it is kept
+- **Two-factor authentication (TOTP)**: Any account can turn it on from the Security page (QR code drawn in the browser, ten recovery codes shown once). `JOOBQUI_MFA_REQUIRED_ROLES` makes roles such as `admin` enrol at their next sign-in. A lost phone is fixed by an admin's Reset 2FA or `accounts:mfa:reset`
+- **Single sign-on (OpenID Connect)**: Authorization code with PKCE; the provider's groups decide the role (`JOOBQUI_OIDC_ROLE_MAP`); see [Single sign-on](#single-sign-on-openid-connect)
+- **Account recovery**: "Forgot password" mails a 30-minute single-use link; optional email confirmation of new accounts (`JOOBQUI_REQUIRE_EMAIL_VERIFICATION`). Both need SMTP and `JOOBQUI_PUBLIC_URL`
+- **Data governance**: Erase an account (`accounts:erase`, or `POST /api/v1/users/:id/erase`) or export what is held about it (`GET /api/v1/users/:id/export`); dead letters and finished workflows can expire (`JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_WORKFLOW_RETENTION_DAYS`); job classes can seal chosen fields at rest with `JOOBQUI_PAYLOAD_KEY` (see "What this is not" below)
 
-The full list of API calls is in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md).
+The full list of API calls, roles and error codes is in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). Back-up, recovery, secret rotation and incident steps are in [`OPERATIONS.md`](OPERATIONS.md).
+
+### What each role can do
+
+| Role | Can |
+|---|---|
+| `viewer` | Read everything the console shows: overview, queues, jobs and their payloads (masked), dead letters, workers, workflows, schedules, alerts; the exports; `/metrics`; manage their own two-factor authentication |
+| `operator` | Everything a viewer can, plus: pause/resume/clear/resize queues; retry or delete jobs; re-drive or purge dead letters; start, signal, cancel, terminate, retry and re-drive workflows (also in bulk); pause, resume and run schedules; create, disable and delete alert rules; acknowledge alerts |
+| `admin` | Everything an operator can, plus: list, re-role, activate/deactivate, erase and export accounts, reset another account's second factor; create and revoke API tokens; manage notification channels (reads included); read and export the audit log |
+
+A route that names no role needs `viewer` for a `GET` and `operator` for anything else that changes state. A new account made by sign-up is a viewer. The first account made by `accounts:create` is an admin; later ones are operators unless `--role` says otherwise.
 
 ---
 
@@ -60,8 +92,8 @@ The full list of API calls is in [`frontend/docs/api-contract.md`](frontend/docs
 ### Prerequisites
 
 - **Crystal**: 1.22.1 (see `.tool-versions`; the Dockerfile and CI use 1.22.0; `shard.yml` allows >= 1.14.0)
-- **Redis**: JoobQ's store, the live event stream and session revocations
-- **PostgreSQL**: The `accounts` table (the CI runs 16)
+- **Redis** 5 or newer: JoobQ's store, the live event stream, session revocations, rate limits, leases
+- **PostgreSQL**: accounts, API tokens, the audit log, notification channels (the CI runs 16)
 - **Node.js** 20.19+ or 22.12+ and **pnpm**: To build the console
 - **Read access to the private `azutoolkit/joobq-pro` repository**: `shards install` fetches it
 
@@ -93,18 +125,21 @@ The full list of API calls is in [`frontend/docs/api-contract.md`](frontend/docs
    (cd frontend && pnpm install && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
    ```
 
-5. **Configure your environment.** The database must exist; the `accounts` table is created when `bin/joobqui` starts (also for the tasks below). Run everything from the repository root: JoobQ's settings are read from `config/joobq.production.yml` relative to the working directory, and only when `CRYSTAL_ENV=production` (otherwise JoobQ starts with its defaults and logs "No JoobQ configuration file found").
+5. **Configure your environment.** The database must exist; the tables are created and pending migrations applied when `bin/joobqui` starts (also for the tasks below). Run everything from the repository root: JoobQ's settings are read from `config/joobq.production.yml` relative to the working directory, and only when `CRYSTAL_ENV=production` (otherwise JoobQ starts with its defaults and logs "No JoobQ configuration file found"). [`.env.example`](.env.example) lists every variable.
 
    ```bash
-   export CRYSTAL_ENV=production                                # so JoobQ loads config/joobq.production.yml; also adds HSTS
+   export CRYSTAL_ENV=production                                # so JoobQ loads config/joobq.production.yml; also adds HSTS and the production checks
    export DATABASE_URL=postgres://localhost:5432/joobqui_dev   # required
-   export SESSION_SECRET=$(openssl rand -hex 32)                # required
+   export SESSION_SECRET=$(openssl rand -hex 32)                # required; in production at least 32 characters, not one repeated
+   export JOOBQUI_SECRETS_KEY=$(openssl rand -hex 32)           # seals channel secrets and two-factor secrets; required to turn 2FA on in production
    export REDIS_HOST=localhost REDIS_PORT=6379                  # the defaults; REDIS_PASS if your Redis needs one
    export HOST=127.0.0.1 PORT=8080                              # local only; the defaults are 0.0.0.0 and 4000
    export JOOBQUI_UI_DIR=frontend/.output/public                # the default is public/ui
    ```
 
-6. **Create an account.** Sign-up in the console is closed by default (`JOOBQUI_SIGNUP`, see "Sign-up" below), so make the first account from the command line. It asks for the password twice, or reads `JOOBQUI_ACCOUNT_PASSWORD`:
+   Production also warns when `JOOBQUI_CLIENT_IP_HEADER` is unset (behind a proxy), and when mail cannot be sent (`SMTP_HOST`, `SMTP_USERNAME`, `JOOBQUI_PUBLIC_URL`).
+
+6. **Create an account.** Sign-up in the console is closed by default (`JOOBQUI_SIGNUP`), so make the first account from the command line. It asks for the password twice, or reads `JOOBQUI_ACCOUNT_PASSWORD`; the first account is an admin:
 
    ```bash
    ./bin/joobqui accounts:create you@example.com yourname
@@ -118,7 +153,14 @@ The full list of API calls is in [`frontend/docs/api-contract.md`](frontend/docs
 
 8. **Open the console:** go to `http://localhost:8080/`. It redirects to `/ui/`, and from there to the sign-in page. Sign in with the account's email.
 
-Without a workflow worker the console still shows queues and dead letters. `bin/joobqui-demo-worker` (built by `shards build`, source `src/demo_worker.cr`) is a worker you can run against the same Redis to see workflows live; it registers the `smoke-test`, `order-fulfilment` and `ledger-close` workflows.
+9. **Run workers** (to process jobs, fire schedules and run workflows). The web process does none of that:
+
+   ```bash
+   ./bin/joobqui --worker       # JoobQ's queue workers and the schedule runner; serves no HTTP
+   ./bin/joobqui-demo-worker    # a workflow worker that registers smoke-test, order-fulfilment and ledger-close
+   ```
+
+   Without a workflow worker the console still shows queues and dead letters. Both workers must use the same Redis as the web process. (`--worker` is handled in `src/config/joobq.cr`: it switches JoobQ's own REST server off, starts the schedule runner and calls `JoobQ.forge`, which does not return, so such a process never reaches the HTTP server, the migrations or the start-up checks.)
 
 ---
 
@@ -126,7 +168,7 @@ Without a workflow worker the console still shows queues and dead letters. `bin/
 
 ### Configuration
 
-Server settings come from environment variables (below). JoobQ's own settings (queues, middlewares, Redis pool, pipeline) are loaded from `config/joobq.production.yml` when `CRYSTAL_ENV=production`; see [`config/README.md`](config/README.md). The Redis password is not in that file: set `REDIS_PASS` when your Redis needs one (it overrides the file).
+Server settings come from environment variables ([table below](#environment-variables), and `.env.example`). JoobQ's own settings (queues, middlewares, Redis pool, pipeline, schedulers) are loaded from `config/joobq.production.yml` when `CRYSTAL_ENV=production`; see [`config/README.md`](config/README.md). The Redis password is not in that file: set `REDIS_PASS` when your Redis needs one (it overrides the file).
 
 ### Running in Development
 
@@ -144,13 +186,16 @@ cd frontend && pnpm install && pnpm dev     # http://localhost:3000, see fronten
 
 ```bash
 shards build joobqui --release
-./bin/joobqui    # with the environment variables below; the Docker build also passes --static
+./bin/joobqui            # the web process
+./bin/joobqui --worker   # one or more worker processes, with the same environment
 ```
+
+The Docker build also passes `--static`.
 
 ### Docker Deployment
 
 `azutoolkit/joobq-pro` is a private repository, so building needs a token that can read it. It is passed as a
-BuildKit secret and is never stored in the image. The image builds the console and the server; the demo worker is not part of it.
+BuildKit secret and is never stored in the image. The image builds the console and the server; the demo worker is not part of it. It runs `./joobqui` as root in `/root`, sets `TZ=America/New_York` and does not set `CRYSTAL_ENV`.
 
 ```bash
 # Build Docker image
@@ -160,82 +205,152 @@ docker build --secret id=github_token,env=GITHUB_TOKEN -t joobqui .
 # Run container (the server listens on PORT, 4000 unless you set it)
 docker run -p 8080:8080 \
   -e PORT=8080 \
+  -e CRYSTAL_ENV=production \
   -e REDIS_HOST=redis \
   -e DATABASE_URL=postgresql://user:pass@db:5432/joobqui \
   -e SESSION_SECRET=your-long-random-secret \
   joobqui
+
+# A queue worker from the same image
+docker run -e CRYSTAL_ENV=production -e REDIS_HOST=redis -e DATABASE_URL=... -e SESSION_SECRET=... joobqui ./joobqui --worker
 ```
 
-The Dockerfile's last stage copies only `bin/` and `public/`, so the image has no `config/joobq.production.yml`. The server still starts, with JoobQ's default settings. To use the file, mount it at `/root/config/joobq.production.yml` (the working directory is `/root`) and set `CRYSTAL_ENV=production`, or point `JOOBQ_CONFIG_FILE` at it; JoobQ only picks that file up in a `production` environment.
+The image ships `config/` next to the binary (the working directory is `/root`), but JoobQ only picks up `config/joobq.production.yml` in a `production` environment: run the container with `-e CRYSTAL_ENV=production` (`fly.toml` already does), or point `JOOBQ_CONFIG_FILE` at another file. Without it the server still starts, with JoobQ's default settings and without the production checks.
 
 A new deployment has no accounts, and sign-up is closed by default, so nobody can sign in until you make one. Run the task inside the container, with the same environment (the binary is `./joobqui` in the image's working directory):
 
 ```bash
-docker run --rm -it -e PORT=8080 -e REDIS_HOST=redis -e DATABASE_URL=... -e SESSION_SECRET=... joobqui ./joobqui accounts:create you@example.com yourname
+docker run --rm -it -e CRYSTAL_ENV=production -e REDIS_HOST=redis -e DATABASE_URL=... -e SESSION_SECRET=... joobqui ./joobqui accounts:create you@example.com yourname
 ```
 
 Or set `JOOBQUI_SIGNUP=invite` (and hand out `./joobqui invites:create` codes) or `JOOBQUI_SIGNUP=open`.
 
 ### Fly.io Deployment
 
-JoobQUI includes a `fly.toml` configuration for easy deployment (it sets `PORT=8080` and checks `GET /joobq/health/check`):
+JoobQUI includes a `fly.toml` (app `joobqui`, region `ewr`, one `web` process on port 8080, `CRYSTAL_ENV=production`, an HTTP check on `GET /joobq/health/check`):
 
 ```bash
 # Login to Fly.io
 fly auth login
 
+# Secrets are not in the file
+fly secrets set SESSION_SECRET=$(openssl rand -hex 32) JOOBQUI_SECRETS_KEY=$(openssl rand -hex 32) DATABASE_URL=... REDIS_PASS=...
+
 # Deploy (the build needs read access to the private joobq-pro repository)
 fly deploy --build-secret github_token="$GITHUB_TOKEN"
 ```
 
+`fly.toml` defines no worker process, so nothing runs jobs or fires schedules on Fly until you add one (for example `worker = './joobqui --worker'` under `[processes]`) or run workers elsewhere against the same Redis. It also sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them.
+
 The first account has to be made from inside a running machine (`./joobqui accounts:create EMAIL USERNAME`, with the app's environment), unless you deploy with `JOOBQUI_SIGNUP` set to `open` or `invite`.
 
-Fly's proxy sits in front of the app, so for the sign-up and sign-in limits to count real clients, set `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`. `fly.toml` does not set it yet.
+Fly's proxy sits in front of the app, so for the sign-up and sign-in limits to count real clients, set `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`. `fly.toml` sets it.
 
 ---
 
 ## 🧭 Operator console and API
 
-The console (`frontend/`) covers queues, dead letters, workers and durable
+The console (`frontend/`, pages below) covers queues, jobs, dead letters, workers, schedules, alerts and durable
 [joobq-pro workflows](https://github.com/azutoolkit/joobq-pro): a live workflow graph, event history with time
 travel, and operator actions. It talks to a JSON + WebSocket API at `/api/v1`, defined in
 [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md).
 
+| Page | Path (under `/ui`) | Needs |
+|---|---|---|
+| Overview, Workflows, Queues, Jobs (and a job page), Dead letters, Workers, Alerts, Schedules, Security, Settings | `/`, `/workflows`, `/queues`, `/jobs`, `/dlq`, `/workers`, `/alerts`, `/schedules`, `/security`, `/settings` | viewer (changing things needs operator; the controls are disabled for viewers) |
+| Access (accounts and API tokens), Audit | `/access`, `/audit` | admin |
+| Sign in, Create account, Forgot password, Reset password, Confirm email | `/login`, `/signup`, `/forgot`, `/reset`, `/verify` | nobody (public) |
+
+The Alerts page's Channels tab is for admins. The sign-in page offers "Sign in with …" when single sign-on is configured and asks for the code when the account has two-factor authentication.
+
 ```bash
 # Scripts can use bearer tokens; the server stores only their SHA-256 hashes
-echo -n "$TOKEN" | shasum -a 256 | cut -d" " -f1        # put the hash in JOOBQUI_API_TOKENS (comma-separated)
+echo -n "$TOKEN" | shasum -a 256 | cut -d" " -f1        # put the hash in JOOBQUI_API_TOKENS (comma-separated, HASH or HASH:viewer|operator|admin)
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/queues
+# or create a token in the console (Access page): it is shown once, has a role and an expiry
 ```
+
+**OpenAPI.** `GET /api/v1/openapi.json` (no sign-in) is the OpenAPI 3.1 description of every route, generated from the router, with the role each needs (`x-required-role`). For a typed client without adding a dependency: `npx openapi-typescript http://localhost:8080/api/v1/openapi.json -o api.d.ts`.
 
 **Sign-up.** Who may create an account through the API is set by `JOOBQUI_SIGNUP`:
 
 - `closed` (the default, and what any other value means): `POST /api/v1/accounts` answers `403 sign_up_closed`. Accounts are made from the command line
-- `invite`: the request must carry an `invite` code (`403 invite_required` otherwise). A code works once and expires (7 days by default); Redis keeps only a hash of it, and a code whose sign-up is refused is given back with the lifetime it had left. An administrator makes one with `./bin/joobqui invites:create [DAYS]`
-- `open`: anyone may sign up
+- `invite`: the request must carry an `invite` code (`403 invite_required` otherwise). A code works once and expires (7 days by default); Redis keeps only a hash of it, and a code whose sign-up is refused is given back with the lifetime it had left. An administrator makes one with `./bin/joobqui invites:create [DAYS] [--role ROLE]`; the account made with it gets that role (viewer by default)
+- `open`: anyone may sign up, as a viewer
 
 `GET /api/v1/capabilities` reports the setting as `sign_up`, and the console shows its sign-up link and form accordingly.
 
 `POST /api/v1/accounts` with `{email, username, password}` (plus `invite` in `invite` mode) needs no sign-in, but does need the
-`X-Requested-With: joobqui` header. It answers `201 {user}` (the email the account signs in with), or `422` with the reasons in
-`message`. Where sign-up is not closed, every client may make at most 10 attempts in 10 minutes (`429 rate_limited` after that; the check and the count are one step, so a burst of parallel requests cannot all get through). Behind a reverse proxy, set `JOOBQUI_CLIENT_IP_HEADER`, or every visitor counts as one client. Emails are stored trimmed and
+`X-Requested-With: joobqui` header. It answers `201 {user, verification_required}`, or `422` with the reasons in
+`message`. Where sign-up is not closed, every client may make at most 10 attempts in 10 minutes (`429 rate_limited` after that; the count is shared by all instances through Redis, and the check and the count are one step). Behind a reverse proxy, set `JOOBQUI_CLIENT_IP_HEADER`, or every visitor counts as one client. Emails are stored trimmed and
 lower-cased, and sign-in is by email: `POST /api/v1/session` with `{user, password}`, where `user` is the email. A password needs 8 or more characters (at most 72 bytes, bcrypt's limit; a longer one is a `422`) with upper and lower case letters, a digit and a
-special character (one of `!@#$%^&*()_+-=[]{}|;:,.<>?`); a username is 3 to 30 letters, digits or underscores. New accounts are active.
+special character (one of `!@#$%^&*()_+-=[]{}|;:,.<>?`); a username is 3 to 30 letters, digits or underscores. New accounts are active, unless `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and the sign-up was open: then the account waits for the mailed link.
 
-**Command-line tasks.** `bin/joobqui` runs one task instead of the server when its first argument names one (they need the same `DATABASE_URL` and `SESSION_SECRET`, and Redis for invites, and work whatever `JOOBQUI_SIGNUP` says):
+**Command-line tasks.** `bin/joobqui` runs one task instead of the server when its first argument names one (they need the same `DATABASE_URL` and `SESSION_SECRET`, and Redis, apply pending migrations first, work whatever `JOOBQUI_SIGNUP` says, and are recorded in the audit log as `cli:<operating system user>`):
 
 ```bash
-./bin/joobqui accounts:create EMAIL USERNAME   # the password comes from JOOBQUI_ACCOUNT_PASSWORD, or is asked for twice (no echo)
-./bin/joobqui invites:create [DAYS]            # prints a one-use sign-up invite code, valid for DAYS (1 to 365, default 7)
+./bin/joobqui accounts:create EMAIL USERNAME [--role ROLE]   # password from JOOBQUI_ACCOUNT_PASSWORD, or asked for twice (no echo); the first account is an admin, later ones operators unless --role
+./bin/joobqui accounts:role EMAIL ROLE                       # change a role (viewer, operator, admin); ends the account's sessions
+./bin/joobqui accounts:erase EMAIL --yes                     # erase an account for good (--yes is required); refuses the last active admin
+./bin/joobqui accounts:mfa:reset EMAIL                       # remove an account's two-factor authentication (lost phone), end its sessions and revoke its tokens
+./bin/joobqui invites:create [DAYS] [--role ROLE]            # a one-use sign-up invite code, 1 to 365 days (default 7), for ROLE (default viewer)
 ```
 
 Any first argument shaped like `task:name` that is not one of these is refused with the usage and exit status 1; it does not start the server.
 
 **Redirects.** `GET /` redirects (302) to `/ui/` and `GET /accounts/new` to `/ui/signup`. A signed-out visitor of any other path
-outside the public ones (`/`, `/accounts/new`, `/joobq/health/check*`, `/api/v1/*`, `/ui/*`) is sent to `/ui/login?redirect_to=<path>`.
+outside the public ones (`/`, `/accounts/new`, `/joobq/health/check*`, `/metrics`, `/api/v1/*`, `/ui/*`) is sent to `/ui/login?redirect_to=<path>`. (`/metrics` and `/api/v1` answer `401` themselves.)
 
-A workflow worker (`bin/joobqui-demo-worker` shows one) runs the engine and publishes live events; without one the console still shows queues and dead letters.
 `script/e2e` runs the whole stack under a real browser ([`frontend/docs/e2e.md`](frontend/docs/e2e.md)); `frontend/README.md` covers
 the console's own development and mock mode.
+
+### Schedules
+
+Schedules are defined in `config/joobq.production.yml`, under `joobq:` (a job class named there must be registered in `src/config/joobq.cr` with `JoobQUI::Schedules::JobTypes.register`, next to `QueueFactory.register_job_type`; `EmailJob`, `FailJob` and `TestJob` are):
+
+```yaml
+joobq:
+  schedulers:
+    - timezone: "Europe/Madrid"
+      cron_jobs:
+        - pattern: "0 8 * * 1-5"
+          job: "EmailJob"
+          args: {queue: "email", email: "ops@example.com"}
+      recurring_jobs:
+        - interval: "90 seconds"
+          job: "TestJob"
+```
+
+Worker processes (`./joobqui --worker`) fire them: each worker runs a fiber per schedule, and the first to claim a tick in Redis enqueues it, so more workers never double a job. The web process only lists them. Pausing is kept in Redis and skips ticks (they are not made up on resume). A cron pattern is read as wall-clock time in the schedule's zone; at a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`) is read as elapsed time and fires at both. Intervals fire on multiples of the interval since the Unix epoch. A schedule that cannot run (bad pattern, unknown zone or class, unknown argument names) is still listed, with the problem.
+
+### Single sign-on (OpenID Connect)
+
+Set `JOOBQUI_OIDC_ISSUER`, `JOOBQUI_OIDC_CLIENT_ID`, `JOOBQUI_OIDC_CLIENT_SECRET` and `JOOBQUI_PUBLIC_URL` (all four, or the server stops with a message naming the missing one) and register `JOOBQUI_PUBLIC_URL/api/v1/auth/oidc/callback` as the redirect URI at the provider. The provider's ID token must be signed RS256 or ES256 and carry a true `email_verified`.
+
+- **Roles** come from the groups claim (`JOOBQUI_OIDC_GROUPS_CLAIM`, default `groups`) through `JOOBQUI_OIDC_ROLE_MAP`, for example `admins=admin,ops=operator,*=viewer`: the highest role of the groups wins, `*` is everyone else, and with no match and no `*` the person is refused. The role is re-read at every sign-in and changes the account's role (its sessions end), except when an admin set the role by hand (it is then locked) or the ID token has no groups claim
+- **First sign-in**: a new account is made (`JOOBQUI_OIDC_AUTO_CREATE`, on by default). An existing account with the same email is **not** taken over unless `JOOBQUI_OIDC_LINK_BY_EMAIL=true`; turn that on only for a provider that verifies addresses and that you trust, because whoever controls that address there then becomes that account. Even then the account's own address must have been confirmed, and the link replaces its password, drops its second factor and revokes its tokens and sessions
+- **Only mode**: `JOOBQUI_OIDC_ONLY=true` closes password sign-in to everyone but admins (the way back in when the provider is down)
+- `JOOBQUI_OIDC_ALLOWED_DOMAINS` limits email domains; `JOOBQUI_OIDC_NAME` is the button's label; `JOOBQUI_OIDC_SCOPES` must include `openid`
+- Two-factor authentication: single sign-on skips the local code step; a role in `JOOBQUI_MFA_REQUIRED_ROLES` must still enrol a local factor unless `JOOBQUI_MFA_SSO_EXEMPT=true`
+
+### Metrics
+
+`GET /metrics` is Prometheus text format; it needs a bearer token or session with at least the `viewer` role (anyone else gets a bare 401). Give Prometheus a viewer token (created on the Access page, or `HASH:viewer` in `JOOBQUI_API_TOKENS`):
+
+```yaml
+scrape_configs:
+  - job_name: joobqui
+    metrics_path: /metrics
+    scheme: https
+    authorization: { type: Bearer, credentials: jq_… }
+    static_configs: [{ targets: ["queues.example.com"] }]
+```
+
+Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui_jobs_processed_total{queue}`, `joobqui_job_duration_seconds{queue}`, `joobqui_workers_registered`, `joobqui_leader{role}`, `joobqui_workflows{status}`, `joobqui_api_requests_total`, `joobqui_api_request_duration_seconds`, `joobqui_metrics_truncated`, `joobqui_build_info`, `joobqui_process_start_time_seconds`. At most 200 queues are listed per scrape. The request counters are per instance.
+
+### Payload encryption (what it is and is not)
+
+A job class can declare chosen properties encrypted with JoobQ's `encrypted_property` (example `jobs/sealed_email_job.cr`, with its queue `sealed_email` commented out in `config/joobq.production.yml`): they are stored in Redis as AES-256-GCM text under the keys of `JOOBQUI_PAYLOAD_KEYS` (`id:key,id2:key2`; the first seals, all open; `JOOBQUI_PAYLOAD_KEY` is still read) and read back in plain text by the worker. A worker refuses to start a queue of such a class without a key. This protects those fields **at rest** in Redis, backups, dead letters and the console, which shows `[encrypted]`. It is **not** encryption of jobs in general, it does not protect a job while it runs or what your code logs, and it does not hide how long a value is. Renaming the class or the field makes existing values unreadable. To rotate, add the new key first and drop the old one when no job sealed with it can still exist.
 
 ---
 
@@ -245,14 +360,16 @@ JoobQUI is built with:
 
 - **[Crystal](https://crystal-lang.org/)**: High-performance, type-safe language
 - **[Azu Framework](https://azutoolkit.com/)**: Web framework: the HTTP server, the router for the two redirects, and the handler pipeline
-- **[CQL](https://github.com/azutoolkit/cql)**: Type-safe ORM for Crystal (the `accounts` table)
+- **[CQL](https://github.com/azutoolkit/cql)**: Type-safe ORM for Crystal (the `accounts` table; the other tables are written with SQL)
 - **[JoobQ](https://github.com/azutoolkit/joobq)** and **[joobq-pro](https://github.com/azutoolkit/joobq-pro)**: Job queues, workers and durable workflows
 - **[Nuxt](https://nuxt.com/)** console in `frontend/`: Vue, Pinia, Tailwind, built with `nuxt generate` into static files
 - **WebSockets**: `GET /api/v1/stream`, the live feed
-- **Redis**: Job storage, the event stream, session revocations
-- **PostgreSQL**: Accounts
+- **Redis**: Job storage, the event stream, session revocations, throttles, invites, schedule state, leader leases
+- **PostgreSQL**: Accounts, API tokens, the audit log, notification channels, and the applied migrations (`joobqui_migrations`)
 
-A request goes through (see `src/handlers/stack.cr`): error rescue, request logging, security headers, the static console (`/ui/`), the session loader, the sign-in check, the `/api/v1` handler, and JoobQ's own REST handler (`/joobq/*`); what is left reaches the Azu router, which has only the two redirects. An unknown path gets an error response; Azu renders `public/templates/error.html` (path set in `src/joobqui.cr`, relative to the working directory) for callers that accept HTML.
+A request goes through (see `src/handlers/stack.cr`): error rescue, request logging, security headers, the static console (`/ui/`), the session loader, the sign-in check, `/metrics`, the `/api/v1` handler, `JoobQGuard`, which answers `404` to everything under `/joobq/` except `GET` and `HEAD /joobq/health/check`, and JoobQ's own handler behind it (reached only by that health check); what is left reaches the Azu router, which has only the two redirects. An unknown path gets an error response; Azu renders `public/templates/error.html` (path set in `src/joobqui.cr`, relative to the working directory) for callers that accept HTML.
+
+Several web instances can run behind a load balancer: sessions are cookies, and everything else shared is in Redis and PostgreSQL. Two jobs run on one instance only, chosen by a lease in Redis: sending alert notifications and purging the audit log (an orderly shutdown gives the leases back at once). Alert state and the telemetry history are per instance. Details in [`OPERATIONS.md`](OPERATIONS.md).
 
 ---
 
@@ -263,29 +380,35 @@ A request goes through (see `src/handlers/stack.cr`): error rescue, request logg
 ```
 joobqui/
 ├── src/
-│   ├── app.cr              # Entry point: builds the schema, runs a command-line task or starts the server
-│   ├── cli.cr              # The tasks accounts:create and invites:create
+│   ├── app.cr              # Entry point: builds the schema, applies migrations, runs a command-line task or starts the server
+│   ├── cli.cr              # The tasks accounts:create|role|erase|mfa:reset and invites:create
 │   ├── joobqui.cr          # Main module: includes Azu, the sign-in whitelist
-│   ├── api.cr, api/        # The /api/v1 server: handler, router, auth, sign-up policy and invites, static console, live stream, resources/
-│   ├── config/             # api, database (accounts table), joobq, sessions
+│   ├── migrations.cr, migrations/  # The migration runner and one file per migration
+│   ├── lease.cr            # Redis leases and leaders (alerts, retention)
+│   ├── schedules.cr, schedules/    # Schedules: catalog from the YAML, timing, state, the runner worker processes use
+│   ├── api.cr, api/        # The /api/v1 server: handler, router, roles, audit, tokens, metrics, OpenAPI, sign-up policy and invites, live stream, resources/, notifications/, mfa/, sso/
+│   ├── config/             # api (credentials, authenticators, server), database, joobq, sessions, secret_check, boot_checks
+│   ├── crypto/             # Field-level encryption for job arguments
+│   ├── redis/              # Redis settings (URL, TLS, ACL user) and the store that uses them
 │   ├── endpoints/          # The two redirects: / and /accounts/new
-│   ├── handlers/           # Request pipeline (stack), session handlers, security headers
+│   ├── handlers/           # Request pipeline (stack), session handlers, security headers, JoobQ guard
 │   ├── models/             # AccountRecord, UserSession
-│   ├── services/           # AccountService, SessionsService, BaseService, EmailService
-│   ├── utils/              # SessionRevocations
+│   ├── services/           # Accounts, sessions, recovery, directory, governance, audit store, channel store, mail, MFA and SSO storage
+│   ├── utils/              # SessionRevocations, AccountTokens
 │   ├── workflows/          # The smoke-test workflow the API can start
 │   ├── demo/, demo_worker.cr  # Demo workflows and a worker for them (not part of the Docker image)
 ├── frontend/               # The Nuxt console (see frontend/README.md)
 ├── config/                 # JoobQ YAML configuration (joobq.production.yml)
-├── jobs/                   # Job definitions behind the email, fail and test queues
+├── jobs/                   # Job definitions (email, fail, test, and a sealed-field example)
 ├── public/                 # templates/error.html (Azu's error page); build-config.js and fonts/ are leftovers that nothing references; the Docker image adds public/ui (the built console)
 ├── script/e2e              # The end to end run against the real stack
+├── OPERATIONS.md           # Runbook: backup, recovery, secrets, retention, incidents, leases, metrics
 └── spec/                   # Crystal specs
 ```
 
 ### Running Tests
 
-The Crystal specs **flush the Redis database they use**, so the ones that touch Redis only run when `JOOBQ_ENV=test` is set (without it they are marked pending). Loading the app also needs `DATABASE_URL` and `SESSION_SECRET`, and `AccountService`'s spec creates the `accounts` table in that database. Point them at a throwaway Redis and a throwaway database, never one you care about:
+The Crystal specs **flush the Redis database they use**, so the ones that touch Redis only run when `JOOBQ_ENV=test` is set (without it they are marked pending). Loading the app also needs `DATABASE_URL` and `SESSION_SECRET`, and several specs create the tables (and apply the migrations) in that database. Point them at a throwaway Redis and a throwaway database, never one you care about:
 
 ```bash
 export JOOBQ_ENV=test
@@ -297,7 +420,7 @@ crystal spec
 
 On macOS, four examples in `spec/api/static_ui_spec.cr` fail because the temp directory is a symlink; run with `TMPDIR=/private/tmp` to avoid it.
 
-`.github/workflows/ci.yml` sets this up with service containers, and also runs the console checks (`pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` in `frontend/`).
+`.github/workflows/ci.yml` sets this up with service containers (once with `CRYSTAL_WORKERS=1` and once with `4`), runs `crystal tool format --check src spec`, and also runs the console checks (`pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e` in `frontend/`).
 
 `script/e2e` builds everything and drives the built console in a real browser against a real joobqui, Redis, Postgres and a workflow worker. It starts its own Redis (port 6390 by default) and refuses to run against one that is not empty; see [`frontend/docs/e2e.md`](frontend/docs/e2e.md).
 
@@ -324,17 +447,17 @@ We welcome contributions! Please follow these steps:
 Please ensure your PR:
 
 - Includes tests for new functionality
-- Updates documentation as needed
-- Follows Crystal coding conventions
+- Updates documentation as needed (`frontend/docs/api-contract.md` for a changed route; `.env.example`, this file and `CLAUDE.md` for a new variable)
+- Follows the conventions in `CLAUDE.md`: a role and an OpenAPI summary on every route, audit every state change, a migration for every change to an existing table
 - Includes a clear description of changes
 
 ---
 
 ## 📝 API Integration
 
-JoobQUI exposes a JSON + WebSocket API under `/api/v1` (capabilities, session, accounts, workflows, queues, dead letters, workers, telemetry, live stream). The calls, payloads and error codes are in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md).
+JoobQUI exposes a JSON + WebSocket API under `/api/v1` (capabilities, session, accounts, password reset, two-factor, single sign-on, workflows, queues, jobs, dead letters, workers, schedules, alerts, notification channels, telemetry, exports, users, tokens, audit, live stream, OpenAPI). The calls, payloads, roles and error codes are in [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). Account management (creating or revoking tokens, changing, erasing or resetting users, alert channels) needs a signed-in console session: a stored API token, even an admin's, gets `403 session_required`. `GET /jobs/:jid` is limited to 60 lookups a minute per client. Argument names that look like secrets are masked everywhere jobs are shown, by substring (an argument named `author` is masked, because it contains `auth`).
 
-The JoobQ library's own REST endpoints are also mounted under `/joobq/` (enqueue a job, the job registry, error statistics, pipeline statistics, retrying and dead jobs). Apart from `GET /joobq/health/check`, which is public, they need a signed-in browser session.
+The JoobQ library's own REST endpoints under `/joobq/` are not served: they bypassed the audit trail, the check of the account's current standing and the redaction of payloads, and the console does not use them. Every path under `/joobq` answers `404` except `GET` and `HEAD /joobq/health/check`, which is public (Fly checks it). What the console and scripts need is under `/api/v1`.
 
 ---
 
@@ -346,17 +469,21 @@ Sessions are encrypted, signed cookies (`src/config/sessions.cr`, excerpt):
 
 ```crystal
 Session.configure do |c|
-  c.timeout = 1.hour
+  c.timeout = JoobQUI.session_timeout   # JOOBQUI_SESSION_TTL_MINUTES, 60 minutes by default, 5 to 1440
   c.secret = ENV["SESSION_SECRET"]
   c.session_key = "joobqui.session"
 end
 ```
 
-Signing out records the session in Redis (`joobqui:revoked:<session id>`), so a copied cookie stops working.
+Signing out records the session in Redis (`joobqui:revoked:<session id>`), so a copied cookie stops working. `JOOBQUI_SESSION_IDLE` (an idle timeout) is not supported and is ignored with a warning: the live stream keeps the expiry it saw when it opened.
 
 ### JoobQ Configuration
 
 Queues come from `config/joobq.production.yml`, and each queue's `job_class` must be registered in `src/config/joobq.cr` (`EmailJob`, `FailJob` and `TestJob`, defined in `jobs/`). See [`config/README.md`](config/README.md).
+
+### Redis Options
+
+`REDIS_URL` (`redis://[user:password@]host[:port][/db]`, `rediss://` for TLS, `unix:///path.sock[?db=N]`), `REDIS_USER` (ACL user), `REDIS_TLS`, `REDIS_TLS_VERIFY` and `REDIS_CA_FILE` are supported. TLS checks the certificate chain, not the server name. Sentinel and Cluster are not supported. A bad value stops the start with a message that names the variable and never shows the value. Any `REDIS_URL` is applied to JoobQ's own store as well (JoobQUI installs a store for it and rebuilds JoobQ's delayed-job scheduler on it).
 
 ---
 
@@ -368,39 +495,66 @@ Required environment variables:
 
 ```bash
 DATABASE_URL=postgresql://user:pass@host:5432/dbname
-SESSION_SECRET=your-long-random-secret
+SESSION_SECRET=your-long-random-secret       # production: at least 32 characters, not one repeated
 ```
 
-Optional ones:
+Optional ones (every variable the code reads; `.env.example` has the same list with comments):
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `HOST` | `0.0.0.0` | Address the server binds to (use `127.0.0.1` for local only) |
 | `PORT` | `4000` | HTTP port (`fly.toml` sets 8080) |
-| `CRYSTAL_ENV` | `development` | `production` loads `config/joobq.production.yml` (any other value starts JoobQ with its defaults), adds HSTS and makes the session refuse the default secret |
+| `CRYSTAL_ENV` | `development` | `production` loads `config/joobq.production.yml` (any other value starts JoobQ with its defaults), adds HSTS, and turns on the `SESSION_SECRET` rules and the start-up checks |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Redis (override `config/joobq.production.yml`) |
-| `REDIS_PASS` | none | Redis password. The console's live-stream connection reads only this variable, `REDIS_HOST` and `REDIS_PORT` |
-| `REDIS_POOL_SIZE`, `REDIS_POOL_TIMEOUT` | `200`, `2.0` from the YAML file when it is loaded (`production`); `500`, `2.0` otherwise | JoobQ's Redis pool |
+| `REDIS_PASS` | none | Redis password (not in the YAML file) |
+| `REDIS_URL`, `REDIS_USER`, `REDIS_TLS`, `REDIS_TLS_VERIFY`, `REDIS_CA_FILE` | none, none, `false`, `true`, none | Redis URL, ACL user, TLS, certificate-chain check, CA file (see "Redis Options") |
+| `REDIS_POOL_SIZE`, `REDIS_POOL_TIMEOUT` | the YAML file's values when it is loaded (`200`, `2.0` in `config/joobq.production.yml`); `500`, `2.0` otherwise | JoobQ's Redis pool (also when an extended Redis option installs JoobQUI's own store) |
+| `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE`, `JOOBQUI_DB_CHECKOUT_TIMEOUT` | `20` (2 to 500), `10` (or the pool size when smaller), `5.0` seconds | PostgreSQL pool, added to `DATABASE_URL` as `max_pool_size`, `max_idle_pool_size`, `checkout_timeout` unless its query string already sets them (a value in the URL wins) |
+| `JOOBQUI_BOOT_WAIT_SECONDS` | `60` (0 to 3600) | How long start-up retries while PostgreSQL or Redis does not answer, before it prints one line naming what failed and exits with status 1 |
 | `JOOBQUI_SIGNUP` | `closed` | Who may sign up through the API: `open`, `invite` (needs an invite code) or `closed`; any other value is read as `closed` |
-| `JOOBQUI_ACCOUNT_PASSWORD` | | The password for `bin/joobqui accounts:create` (it asks for one when this is unset) |
-| `JOOBQUI_CLIENT_IP_HEADER` | none | The header a trusted reverse proxy sets to the caller's address (`Fly-Client-IP` on Fly), used for the sign-up and sign-in limits. Without it every request behind a proxy counts as one client. Set it only when clients cannot forge the header |
+| `JOOBQUI_ACCOUNT_PASSWORD` | | The password for `accounts:create` (it asks for one when this is unset) |
+| `JOOBQUI_CLIENT_IP_HEADER` | none | The header a trusted reverse proxy sets to the caller's address (`Fly-Client-IP` on Fly), used for the rate limits. Without it every request behind a proxy counts as one client. Set it only when clients cannot forge the header |
+| `JOOBQUI_PUBLIC_URL` | none | How people reach the console (`https://queues.example.com`): the base of mailed links and of the single sign-on redirect URI |
+| `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | `false` | `true`: open sign-ups stay inactive until the mailed link is followed; production refuses to start with it on unless mail is ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL` is set |
+| `JOOBQUI_SESSION_TTL_MINUTES` | `60` | Session lifetime from sign-in, 5 to 1440 (clamped); not a number: 60 |
 | `JOOBQUI_UI_DIR` | `public/ui` | Where the built console is served from, under `/ui/` |
-| `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens for scripts |
+| `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens for scripts, each optionally `:viewer`, `:operator` (the default) or `:admin` |
+| `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | `false` | `true`: an admin token from `JOOBQUI_API_TOKENS` may create tokens and change or erase users |
 | `JOOBQUI_STREAM_PING_SECONDS` | `25` | How often (1 to 3600) the live stream checks that a connection's session is still valid |
+| `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` (a warning is logged) | Seals notification-channel URLs and keys and two-factor secrets; production needs it to turn 2FA on. Changing it makes them unreadable |
+| `JOOBQUI_PAYLOAD_KEYS` | none | `id:key` entries (64 hex or base64 of 32 bytes; first seals, all open) for `encrypted_property` job fields |
+| `JOOBQUI_PAYLOAD_KEY` | none | Same format; read when `JOOBQUI_PAYLOAD_KEYS` is unset |
+| `JOOBQUI_MFA_REQUIRED_ROLES` | none | Roles that must have two-factor authentication, e.g. `admin,operator`; a word that is not a role stops the start |
+| `JOOBQUI_MFA_SSO_EXEMPT` | `false` | `true`: single sign-on sessions need no local second factor |
+| `JOOBQUI_OIDC_ISSUER` | none (single sign-on off) | The provider's issuer URL (https) |
+| `JOOBQUI_OIDC_CLIENT_ID`, `JOOBQUI_OIDC_CLIENT_SECRET` | none | Required when the issuer is set |
+| `JOOBQUI_OIDC_NAME`, `JOOBQUI_OIDC_SCOPES`, `JOOBQUI_OIDC_GROUPS_CLAIM` | `Single sign-on`, `openid email profile`, `groups` | Button label (40 characters), scopes (must include `openid`), the groups claim |
+| `JOOBQUI_OIDC_ROLE_MAP` | none | `group=role,…,*=role`; empty refuses every sign-in |
+| `JOOBQUI_OIDC_ALLOWED_DOMAINS` | none (any) | Email domains that may sign in |
+| `JOOBQUI_OIDC_AUTO_CREATE`, `JOOBQUI_OIDC_LINK_BY_EMAIL`, `JOOBQUI_OIDC_ONLY`, `JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS` | `true`, `false`, `false`, `false` | Make accounts on first sign-in; link by verified email (risky); passwords for admins only; plain http / internal provider (development) |
+| `JOOBQUI_ALERT_NOTIFICATIONS` | on | `off` (also `false`, `0`, `no`, `disabled`) stops this instance from sending alert notifications |
+| `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS` | `false` | `true`: webhook channels may use http and internal addresses (development) |
+| `JOOBQUI_AUDIT_RETENTION_DAYS` | `365` | Days to keep audit events (a whole number from 1) |
+| `JOOBQUI_DLQ_RETENTION_DAYS` | kept for ever | Days to keep dead letters (1 to 36500; `0` or unset keeps them) |
+| `JOOBQUI_WORKFLOW_RETENTION_DAYS` | kept for ever | Days to keep finished workflows (1 to 36500; `0` or unset keeps them). Deleting cannot be undone |
+| `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | `500`, `60` | Dead letters or workflows removed per step (1 to 5000), minutes between passes (1 to 1440) |
+| `JOOBQUI_WORKFLOW_SCHEDULER` | `false` | `true`: the web process fires workflow schedules too (the engine's scheduler; one process leads at a time) |
+| `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | Search attribute names to register at start, `name:type,name:type` (keyword, int, float, bool, time) |
 | `LOG_LEVEL` | `INFO` | Read through Crystal's `Log.setup_from_env`, which JoobQ calls |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | | Used by `EmailService`, which `jobs/email_job.cr` needs |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | `smtp.example.com`, `587`, empty, empty, `noreply@joobq.dev`, `JoobQ` | Mail. It is configured only when the host is not `smtp.example.com` and the user name is not empty; STARTTLS only |
 | `CRYSTAL_WORKERS` | | Read by the Crystal runtime (worker thread count); CI runs the specs with 1 and 4 |
 | `JOOBQ_PRO_LICENSE` | | Read by joobq-pro (`JoobQPro::License`) |
+| `JOOBQ_CONFIG_FILE` | | Read by JoobQ: names another YAML file |
 | `JOOBQ_ENV` | | Set to `test` to let the specs run (and flush Redis) |
 
-Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more (CI and `script/e2e` still export dummy `STRIPE_*` values, which do nothing).
+`FLY_APP_NAME` is only looked at to warn when `CRYSTAL_ENV` is unset. `JOOBQUI_SESSION_IDLE` is read only to say it is not supported. Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more. If you set Stripe secrets on Fly, `fly secrets unset` removes them.
 
 ### Performance Tuning
 
 For high-traffic deployments:
 
 - Increase Redis pool size (`REDIS_POOL_SIZE`)
-- Deploy multiple instances behind a load balancer (the sign-in throttle is kept in memory, per process)
+- Deploy multiple instances behind a load balancer (the rate limits, revocations and schedule state are shared through Redis)
 - Give Redis a `noeviction` or `volatile-*` memory policy, so a session revocation is not evicted and forgotten
 
 ---
@@ -409,8 +563,10 @@ For high-traffic deployments:
 
 JoobQUI itself can be monitored through:
 
+- `GET /metrics` for Prometheus (see above)
 - Health check endpoint: `GET /joobq/health/check` (served by the JoobQ library, public)
 - The `X-Request-Id` header, echoed on every `/api/v1` response and included in its error bodies
+- The audit log (Audit page, `GET /api/v1/audit`)
 - Application logs on standard output
 - Redis monitoring tools
 - PostgreSQL query performance
@@ -449,16 +605,16 @@ JoobQUI is released under the [MIT License](LICENSE).
 
 ## 🗺️ Roadmap
 
+- [x] Email/Slack notifications for critical events (alert channels)
+- [x] API rate limiting and authentication (throttles, roles, tokens, MFA, SSO)
+- [x] Batch operations (bulk dead-letter, job and workflow actions)
 - [ ] Advanced filtering and search capabilities
 - [ ] Job comparison and diff views
 - [ ] Custom dashboard widgets
-- [ ] Email/Slack notifications for critical events
 - [ ] Job execution timeline visualization
-- [ ] API rate limiting and authentication
 - [ ] Multi-tenancy support
-- [ ] Enhanced metrics and analytics
 - [ ] Job dependency graphs
-- [ ] Batch operations interface
+- [ ] A way to change your own password while signed in (only "Forgot password" exists)
 
 ---
 

@@ -35,5 +35,7 @@ ENV TZ=America/New_York
 WORKDIR /root/
 COPY --from=builder /opt/app/bin .
 COPY --from=builder /opt/app/public ./public
+# JoobQ's queue settings, read relative to the working directory when CRYSTAL_ENV=production (fly.toml sets it)
+COPY --from=builder /opt/app/config ./config
 COPY --from=console /console/.output/public ./public/ui
 CMD ["./joobqui"]

@@ -1,4 +1,4 @@
-import type { HistoryEvent, StepError, StepView, WorkflowDetail } from '~/types/workflow'
+import type { AttributeValues, HistoryEvent, StepError, StepView, UpdateStatus, WorkflowDetail, WorkflowUpdate } from '~/types/workflow'
 
 const COMPENSATION_PREFIX = 'compensate:'
 
@@ -40,6 +40,7 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
     cancel_trigger: 'cancel',
     compensating: false,
     compensation_incomplete: false,
+    continued_to: null,
   }
 
   const step = (id: string): StepView => {
@@ -47,6 +48,20 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
     if (existing) return existing
     const created: StepView = { ...blank(base.steps[0] ?? ({} as StepView)), id, kind: 'compensation', depends_on: [], activity: null, signal: null, max_attempts: 1 }
     compensations.set(id, created)
+    return created
+  }
+
+  // Attributes, versions and updates are folded only when the history speaks of them; otherwise the server's detail stands.
+  let attributes: AttributeValues | null = null
+  const versions: Record<string, number> = {}
+  let sawVersion = false
+  const updates = new Map<string, WorkflowUpdate>()
+  const updateOf = (data: Record<string, unknown> | null, ts: number): WorkflowUpdate => {
+    const id = String(data?.update_id ?? '')
+    const existing = updates.get(id)
+    if (existing) return existing
+    const created: WorkflowUpdate = { id, name: String(data?.name ?? ''), status: 'accepted', input: data?.input ?? null, result: null, error: null, reason: null, message: null, accepted_at: ts, closed_at: null }
+    updates.set(id, created)
     return created
   }
 
@@ -59,7 +74,36 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
         state.status = 'running'
         state.started_at = event.ts
         state.input = data?.input ?? null
+        if (data?.search_attributes && typeof data.search_attributes === 'object') attributes = { ...(data.search_attributes as AttributeValues) }
         break
+      case 'search_attributes_upserted': {
+        attributes = { ...(attributes ?? {}), ...((data?.set as AttributeValues | undefined) ?? {}) }
+        for (const name of (data?.remove as string[] | undefined) ?? []) delete attributes[name]
+        break
+      }
+      case 'version_marked':
+        versions[String(data?.change_id)] = Number(data?.version)
+        sawVersion = true
+        break
+      case 'definition_changed':
+        if (typeof data?.def_hash === 'string') state.def_hash = data.def_hash
+        break
+      case 'workflow_continued_as_new':
+        Object.assign(state, { status: 'continued_as_new', closed_at: event.ts, continued_to: String(data?.new_run_id ?? state.continued_to ?? '') || null })
+        break
+      case 'update_accepted':
+        updateOf(data, event.ts)
+        break
+      case 'update_rejected': {
+        const u = updateOf(data, event.ts)
+        Object.assign(u, { status: 'rejected' as UpdateStatus, reason: (data?.reason as string) ?? null, message: (data?.message as string) ?? null, accepted_at: null, closed_at: event.ts })
+        break
+      }
+      case 'update_completed': {
+        const u = updateOf(data, event.ts)
+        Object.assign(u, { status: (data?.status === 'failed' ? 'failed' : 'completed') as UpdateStatus, result: data?.result ?? null, error: data?.error ? asError(data.error as Record<string, unknown>) : null, closed_at: event.ts })
+        break
+      }
       case 'step_scheduled': {
         const s = step(event.step_id!)
         s.attempt = event.attempt ?? 1
@@ -156,6 +200,12 @@ export function deriveStateAt(base: WorkflowDetail, events: HistoryEvent[], upTo
     }
   }
 
+  // Live, the server's detail stands; only a look into the past is rebuilt from the history.
+  if (Number.isFinite(upTo)) {
+    if (attributes) state.attributes = attributes
+    if (sawVersion) state.versions = versions
+    if (updates.size > 0) state.updates = [...updates.values()]
+  }
   state.compensating &&= state.closed_at === null // a closed run is no longer undoing anything
   state.steps = [...steps.values()]
   state.compensations = [...compensations.values()]

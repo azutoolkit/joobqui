@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { Search } from 'lucide-vue-next'
-import { toast } from 'vue-sonner'
 import type { Command } from '~/composables/useCommandPalette'
 import { createLatest } from '~/utils/latest'
 
 const { open, commands, findWorkflows } = useCommandPalette()
+const { canOperate } = useRole()
+const blocked = (c: Command) => !!c.needsOperator && !canOperate.value
 const found = ref<{ query: string; items: Command[] }>({ query: '', items: [] })
 const beginSearch = createLatest()
 const query = ref('')
@@ -35,13 +36,13 @@ watch(index, async () => {
 
 async function run(i: number) {
   const command = results.value[i]
-  if (!command) return
+  if (!command || blocked(command)) return
   open.value = false
   query.value = ''
   try {
     await command.run()
   } catch (e) {
-    toast.error(`${command.label} failed`, { description: e instanceof Error ? e.message : undefined })
+    toastFailure(`${command.label} failed`, e)
   }
 }
 
@@ -78,7 +79,9 @@ useEventListener('keydown', (e: KeyboardEvent) => {
           :key="c.id"
           role="option"
           :aria-selected="i === index"
-          class="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm aria-selected:bg-accent"
+          :aria-disabled="blocked(c) || undefined"
+          :title="blocked(c) ? NEEDS_OPERATOR : undefined"
+          class="flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm aria-selected:bg-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           @mousemove="index = i"
           @click="run(i)"
         >

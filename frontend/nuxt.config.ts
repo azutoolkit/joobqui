@@ -26,6 +26,8 @@ export default defineNuxtConfig({
       mockMode: true,
       // Share of mock commands that fail on purpose, to show optimistic updates rolling back (NUXT_PUBLIC_MOCK_FAILURE_RATE)
       mockFailureRate: 0.03,
+      // Role of the mock user: viewer | operator | admin; ?role=viewer on the URL overrides it (NUXT_PUBLIC_MOCK_ROLE)
+      mockRole: 'admin',
       // '' = same origin as the console (served by joobqui, or proxied by Nitro)
       apiBase: '',
     },
@@ -34,5 +36,6 @@ export default defineNuxtConfig({
     strict: true,
     tsConfig: { compilerOptions: { noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: false } },
   },
-  nitro: { compressPublicAssets: true },
+  // The export links (`/api/v1/export/...`) are served by joobqui, not prerendered: the crawler must not follow them.
+  nitro: { compressPublicAssets: true, prerender: { ignore: ['/api/'] } },
 })

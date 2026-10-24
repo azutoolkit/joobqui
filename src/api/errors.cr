@@ -33,7 +33,10 @@ module JoobQUI::Api
   end
 
   class MethodNotAllowed < Error
-    def initialize(allowed : Array(String))
+    # The pattern of the route the path matched under another method (for metrics labels).
+    getter pattern : String?
+
+    def initialize(allowed : Array(String), @pattern : String? = nil)
       super(405, "method_not_allowed", "Allowed: #{allowed.join(", ")}")
     end
   end
@@ -67,7 +70,7 @@ module JoobQUI::Api
     getter retry_after : Int32
 
     def initialize(@retry_after : Int32)
-      super(429, "rate_limited", "Too many attempts. Try again in #{@retry_after} seconds.")
+      super(429, "rate_limited", "Too many attempts. Try again in #{@retry_after} second#{@retry_after == 1 ? "" : "s"}.")
     end
   end
 

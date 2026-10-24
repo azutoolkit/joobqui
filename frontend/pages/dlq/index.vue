@@ -7,6 +7,7 @@ import { formatRelative, shortId } from '~/utils/format'
 useHead({ title: 'Dead letters · JoobQ Console' })
 const store = useQueueStore()
 const now = useClock()
+const { canOperate, operatorTitle } = useRole()
 const inspected = ref<DlqEntry | null>(null)
 
 onMounted(() => Promise.all([store.load(), store.loadDlq(true)]))
@@ -27,7 +28,7 @@ async function run(verb: string, action: () => Promise<BulkOutcome>) {
   try {
     report(verb, await action())
   } catch (e) {
-    toast.error(`Could not finish: ${verb}`, { description: e instanceof Error ? e.message : undefined })
+    toastFailure(`Could not finish: ${verb}`, e)
   }
 }
 const purgeOpen = ref(false)
@@ -39,7 +40,8 @@ const purgeOpen = ref(false)
       <SelectTrigger class="w-44" aria-label="Filter by queue"><SelectValue /></SelectTrigger>
       <SelectContent><SelectItem value="all">All queues</SelectItem><SelectItem v-for="q in store.queues" :key="q.name" :value="q.name">{{ q.name }}</SelectItem></SelectContent>
     </Select>
-    <Button variant="outline" :disabled="store.dlq.length === 0 || store.bulk !== null" @click="purgeOpen = true"><Trash2 /> Purge all</Button>
+    <ExportLinks kind="dlq" :queue="store.dlqQueue" />
+    <Button variant="outline" :disabled="store.dlq.length === 0 || store.bulk !== null || !canOperate" :title="operatorTitle" @click="purgeOpen = true"><Trash2 /> Purge all</Button>
   </PageHeader>
 
   <div v-if="store.bulk" class="space-y-1.5 rounded-xl border p-4" role="status" aria-live="polite">
@@ -49,9 +51,9 @@ const purgeOpen = ref(false)
 
   <div v-if="store.selected.size > 0" class="flex flex-wrap items-center gap-2 rounded-xl border bg-accent/40 px-4 py-2" role="region" aria-label="Bulk actions">
     <span class="text-sm font-medium">{{ store.selected.size }} selected</span>
-    <Button size="sm" :disabled="store.bulk !== null" @click="run('re-driven', () => store.redrive(ids))"><RotateCcw /> Re-drive</Button>
+    <Button size="sm" :disabled="store.bulk !== null || !canOperate" :title="operatorTitle" @click="run('re-driven', () => store.redrive(ids))"><RotateCcw /> Re-drive</Button>
     <AlertDialog>
-      <AlertDialogTrigger as-child><Button size="sm" variant="outline" :disabled="store.bulk !== null"><Trash2 /> Purge</Button></AlertDialogTrigger>
+      <AlertDialogTrigger as-child><Button size="sm" variant="outline" :disabled="store.bulk !== null || !canOperate" :title="operatorTitle"><Trash2 /> Purge</Button></AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>Purge {{ store.selected.size }} jobs?</AlertDialogTitle><AlertDialogDescription>They are deleted for good and cannot be re-driven afterwards.</AlertDialogDescription></AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel>Keep them</AlertDialogCancel><AlertDialogAction @click="run('purged', () => store.purge(ids))">Purge</AlertDialogAction></AlertDialogFooter>
@@ -89,7 +91,7 @@ const purgeOpen = ref(false)
       <div v-if="inspected" class="flex-1 space-y-3 overflow-auto px-4 pb-4">
         <p v-if="inspected.error" class="rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm">{{ inspected.error }}</p>
         <JsonViewer :value="inspected.job" max-height="60vh" />
-        <Button :disabled="!inspected.redrivable" @click="run('re-driven', () => store.redrive([inspected!.jid])).then(() => (inspected = null))"><RotateCcw /> Re-drive</Button>
+        <Button :disabled="!inspected.redrivable || !canOperate" :title="operatorTitle" @click="run('re-driven', () => store.redrive([inspected!.jid])).then(() => (inspected = null))"><RotateCcw /> Re-drive</Button>
       </div>
     </SheetContent>
   </Sheet>

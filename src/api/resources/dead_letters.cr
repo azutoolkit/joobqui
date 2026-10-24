@@ -7,9 +7,14 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/dlq") { |req| list(req) }
-      router.post("/dlq/redrive") { |req| Response.ok(@dead.redrive(jids(req))) }
-      router.post("/dlq/purge") { |req| purge(req) }
+      router.get("/dlq", summary: "Page through the dead letters, newest first", returns: OpenApi.of(Views::Page(Views::DeadLetter)),
+        query: {"queue" => "Only this queue's dead letters", "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
+      router.post("/dlq/redrive", summary: "Re-drive dead letters back onto their queues", returns: OpenApi.of(JoobQ::DeadLetterQueue::Outcome),
+        body: OpenApi.object({"jids" => {type: "array", items: {type: "string"}, minItems: 1, maxItems: MAX_BULK}}, required: ["jids"])) { |req| redrive(req) }
+      router.post("/dlq/purge", summary: "Delete dead letters by jid, or all of them (optionally one queue's)", returns: OpenApi.of(JoobQ::DeadLetterQueue::Outcome),
+        body: OpenApi.object({"jids"  => {type: "array", items: {type: "string"}, maxItems: MAX_BULK},
+                              "all"   => {type: "boolean", description: "Purge everything matching instead of listed jids"},
+                              "queue" => {type: ["string", "null"]}})) { |req| purge(req) }
     end
 
     private def list(req : Request) : Response
@@ -21,15 +26,31 @@ module JoobQUI::Api::Resources
       Response.ok(page)
     end
 
+    private def redrive(req : Request) : Response
+      list = jids(req)
+      note = req.audit("dlq.redrive", "dlq", "#{list.size} jid#{"s" unless list.size == 1}")
+      outcome = @dead.redrive(list)
+      note.detail = "#{list.size} jid#{"s" unless list.size == 1}, #{outcome.succeeded} re-driven"
+      Response.ok(outcome)
+    end
+
     # `{jids: [...]}` removes those entries; `{all: true, queue: name|null}` removes everything matching.
     private def purge(req : Request) : Response
       body = req.object
-      return Response.ok(@dead.purge(jids(req))) unless body["all"]?.try(&.as_bool?)
+      unless body["all"]?.try(&.as_bool?)
+        list = jids(req)
+        note = req.audit("dlq.purge", "dlq", "#{list.size} jid#{"s" unless list.size == 1}")
+        outcome = @dead.purge(list)
+        note.detail = "#{list.size} jid#{"s" unless list.size == 1}, #{outcome.succeeded} removed"
+        return Response.ok(outcome)
+      end
 
       queue = body["queue"]?.try { |q| q.raw.nil? ? nil : (q.as_s? || raise Invalid.new("queue must be a string or null")) }
       raise NotFound.new("Queue #{queue.inspect} does not exist") if queue && !@catalog.includes?(queue)
 
+      note = req.audit("dlq.purge", queue ? "queue #{Api.clean(queue, 80)}" : "dlq", "all")
       removed = @dead.purge_all(queue)
+      note.detail = "all, #{removed} removed"
       Response.ok(JoobQ::DeadLetterQueue::Outcome.new(removed))
     end
 

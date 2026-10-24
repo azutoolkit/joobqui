@@ -10,9 +10,14 @@ alwaysApply: false
 
 | Class | File | Purpose |
 |-------|------|---------|
-| `AccountService` | `src/services/account_service.cr` | Creates, updates and deactivates accounts |
+| `AccountService` | `src/services/account_service.cr` | Creates accounts (with a role, verified or not) and updates their fields |
+| `AccountDirectory` | `src/services/account_directory.cr` | Role and activity changes: last-admin guard under an advisory lock, revoking the tokens the account made, ending its sessions (implements `Api::Directory`) |
+| `AccountGovernance` | `src/services/account_governance.cr` | Erasing an account and exporting what is held about it (`Api::Governance`) |
+| `AccountRecovery` | `src/services/account_recovery.cr` | Password reset and email confirmation tokens (`src/utils/account_tokens.cr`), links built from `JOOBQUI_PUBLIC_URL` |
+| `AccountStanding`, `MfaGate` | `src/services/` | 30-second caches of an account's role/active state and of whether it owes a second factor |
 | `SessionsService` | `src/services/sessions_service.cr` | Checks email and password and fills the current session |
-| `EmailService` | `src/services/email_service.cr` | SMTP mail for `EmailJob` (`jobs/email_job.cr`) |
+| `AuditStore`, `TokenRepository`, `ChannelStore`, `PgMfaStore`, `SsoAccounts` | `src/services/` | The database implementations of the API's abstract stores (`Api::AuditLog`, `TokenStore`, `Notifications::ChannelStore`, `Mfa::Store`, `Sso::Accounts`) |
+| `EmailService`, `SmtpClient` | `src/services/email_service.cr`, `smtp_client.cr` | SMTP (STARTTLS) mail for `EmailJob`, recovery mails and email channels |
 | `BaseService` | `src/services/base_service.cr` | Response helpers; the parent of `EmailService` |
 
 ## Plain Services With Their Own Error
@@ -40,11 +45,11 @@ Emails are stored trimmed and lower-cased, because `SessionsService` looks them 
 
 ## Credentials: Connecting a Service to the API
 
-`Api::Credentials` (`src/api/auth.cr`) is the API's view of the account system: `sign_in`, `sign_out`, `sign_up`. `AccountCredentials` (`src/config/api.cr`) implements it with the services above and is handed to `Api::Server`. A service error becomes an API error there:
+`Api::Credentials` (`src/api/auth.cr`) is the API's view of the account system: `begin_sign_in`/`sign_in`, `finish_mfa_sign_in`, `sign_in_sso`, `sign_out`, `sign_up`, `sign_up_unverified`, `request_password_reset`, `reset_password`, `verify_email`, `password_matches?`. `AccountCredentials` (`src/config/api.cr`) implements it with the services above and is handed to `Api::Server`. A service error becomes an API error there:
 
 ```crystal
-def sign_up(email : String, username : String, password : String) : Nil
-  AccountService.new.create(email, username, password)
+def sign_up(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer) : Nil
+  AccountService.new.create(email, username, password, role)
 rescue ex : AccountService::Error
   raise Api::Invalid.new(ex.message.to_s)
 end
@@ -54,7 +59,7 @@ end
 
 ## Command-Line Tasks
 
-`src/cli.cr` (`JoobQUI::Cli`) holds the tasks `accounts:create EMAIL USERNAME` (the password comes from `JOOBQUI_ACCOUNT_PASSWORD` or is asked for twice, without echo) and `invites:create [DAYS]` (prints a one-use sign-up invite code; DAYS is 1 to 365, default 7). `src/app.cr` runs a task instead of the server when the first argument contains a `:` (`Cli.task?`), after `JOOBQ_DB.build`; `Cli.run` refuses an unknown one with the usage and exit status 1, so a typo never starts the server. They call `AccountService` and `Api::Invites` directly, so they work whatever `JOOBQUI_SIGNUP` says. A new task is another `when` branch in `Cli.run` (and a line in `USAGE`); `spec/cli_spec.cr` shows how to test one.
+`src/cli.cr` (`JoobQUI::Cli`) holds the tasks `accounts:create EMAIL USERNAME [--role ROLE]` (the password comes from `JOOBQUI_ACCOUNT_PASSWORD` or is asked for twice, without echo; the first account is an admin, later ones operators), `accounts:role EMAIL ROLE`, `accounts:erase EMAIL --yes`, `accounts:mfa:reset EMAIL` and `invites:create [DAYS] [--role ROLE]` (prints a one-use sign-up invite code; DAYS is 1 to 365, default 7; role default viewer). `src/app.cr` runs a task instead of the server when the first argument contains a `:` (`Cli.task?`), after the start-up checks and `JoobQUI.migrate!`; `Cli.run` refuses an unknown one with the usage and exit status 1, so a typo never starts the server. They call the services (`AccountService`, `AccountDirectory`, `AccountGovernance`, `PgMfaStore`) and `Api::Invites` directly, so they work whatever `JOOBQUI_SIGNUP` says, and every one writes an audit row with the actor `cli:<operating system user>` (`Cli.audit`); the destructive ones (`role`, `erase`, `mfa:reset`) write a `pending` intent row first and do nothing if it cannot be written. A new task is another `when` branch in `Cli.run` (and a line in `USAGE`); `spec/cli_spec.cr` shows how to test one.
 
 ## BaseService
 
@@ -62,7 +67,9 @@ end
 
 ## Redis From a Service
 
-Use JoobQ's store: `JoobQ::RedisStore.instance.redis` (a pooled client), as `SessionRevocations` does. Session revocations live under `joobqui:revoked:<session id>` and `joobqui:sessions-ended:<user id>`; `AccountService#update` ends every session of an account when its password changes.
+Use JoobQ's store: `JoobQ::RedisStore.instance.redis` (a pooled client), as `SessionRevocations` does. Prefix keys with `joobqui:`. Session revocations live under `joobqui:revoked:<session id>` and `joobqui:sessions-ended:<user id>`; `AccountService#update` ends every session of an account when its password changes, and `AccountDirectory` when its role or activity changes. A rate limit is a `LoginThrottle.shared(name, limit, window)` (Redis, with an in-memory fallback). Code that must run on one instance only uses a leader lease (`Leaders.start(role, redis)`, `src/lease.cr`).
+
+Shared mutable state in a process (caches, memo tables, counters) is guarded by `Sync::Mutex`; durations use `Time.instant`. Work to do after the response (a mail) goes through `Api::Background.run`, which logs a failure and caps the fibers. Secrets stored in the database are sealed with `Api::Notifications::SecretBox` (key `JOOBQUI_SECRETS_KEY`) bound to where they live (`"mfa:<id>"`, `"<channel id>:<column>"`); never change a binding.
 
 ## Logging
 

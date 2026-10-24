@@ -5,7 +5,7 @@ describe JoobQUI::AccountService do
   before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
     ApiSpec.reset
-    JOOBQ_DB.build # the tables; the application does this at startup (it only creates what is missing)
+    JoobQUI.migrate! # the tables and migrations; the application does this at startup
   end
 
   it "signs the account out everywhere when its password changes, and not for other edits" do

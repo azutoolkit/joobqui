@@ -3,7 +3,10 @@ import { computed, ref, shallowRef } from 'vue'
 import { getApi } from '~/services/api/registry'
 import type { RealtimeEvent } from '~/types/events'
 import type { HistoryEvent, HistoryEventType, StartWorkflowRequest, StepView, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
+import type { AttributeCondition, MigrateRequest, MigrateResult, ReplayResult, RunChain, UpdateOutcome, UpdateRequest, UpsertAttributes, UpsertResult } from '~/types/workflowFeatures'
 import { deriveStateAt } from '~/utils/derive-state'
+import { hasAttributeFilter, toAttributeQuery } from '~/utils/searchFilters'
+import { useWorkflowAttributeStore } from '~/stores/useWorkflowAttributeStore'
 import { createLatest } from '~/utils/latest'
 import { isTrimmed } from '~/utils/trimmed'
 
@@ -11,6 +14,8 @@ export interface WorkflowFilters {
   status: '' | WorkflowStatus
   name: string
   search: string
+  /** Search-attribute conditions (all must hold); only the valid ones are sent. */
+  conditions: AttributeCondition[]
 }
 
 const HISTORY_PAGE = 200
@@ -22,7 +27,10 @@ export const useWorkflowStore = defineStore('workflows', () => {
   // ---- list -----------------------------------------------------------------------------------
   const items = ref<WorkflowSummary[]>([])
   const cursor = ref<string | null>(null)
-  const filters = ref<WorkflowFilters>({ status: '', name: '', search: '' })
+  const filters = ref<WorkflowFilters>({ status: '', name: '', search: '', conditions: [] })
+  /** With attribute filters: how many runs the engine found among the candidates it looked at, and whether there may be more. */
+  const matched = ref<number | null>(null)
+  const truncated = ref(false)
   const listLoading = ref(false)
   const listLoaded = ref(false)
   const listStale = ref(false)
@@ -36,13 +44,18 @@ export const useWorkflowStore = defineStore('workflows', () => {
     const fresh = beginList()
     try {
       const f = filters.value
+      const attributes = f.conditions.length ? toAttributeQuery(f.conditions, useWorkflowAttributeStore().items) : {}
       const page = await getApi().workflows.list({
-        status: f.status || undefined, name: f.name || undefined, search: f.search || undefined,
-        cursor: reset ? undefined : (cursor.value ?? undefined), limit: 50,
+        status: f.status || undefined, name: f.name || undefined,
+        // The server refuses a text search together with attribute filters, so the attribute filters win.
+        search: hasAttributeFilter(attributes) ? undefined : f.search || undefined,
+        ...attributes, cursor: reset ? undefined : (cursor.value ?? undefined), limit: 50,
       })
       if (!fresh()) return
       items.value = reset ? page.items : [...items.value, ...page.items]
       cursor.value = page.next_cursor
+      matched.value = hasAttributeFilter(attributes) ? (page.matched ?? null) : null
+      truncated.value = hasAttributeFilter(attributes) && page.truncated === true
       listLoaded.value = true
       listStale.value = false
       error.value = null
@@ -66,6 +79,10 @@ export const useWorkflowStore = defineStore('workflows', () => {
   const detailLoading = ref(false)
   const detailError = ref<string | null>(null)
   const selectedStepId = ref<string | null>(null)
+  /** The continue-as-new chain of the open workflow (null until loaded, or when the server has no such feature). */
+  const chain = ref<RunChain | null>(null)
+  /** Whether to ask for the chain at all: false on a server without `continue_as_new` (set by the page, which knows the capabilities). */
+  const chainEnabled = ref(true)
   /** null = follow the live state; a number = show the workflow as it was after that event. */
   const scrubSeq = ref<number | null>(null)
 
@@ -87,15 +104,18 @@ export const useWorkflowStore = defineStore('workflows', () => {
       detailLoading.value = true
       current.value = null
       events.value = []
+      chain.value = null
       scrubSeq.value = null
       selectedStepId.value = null
     }
     const fresh = beginOpen()
     try {
-      const [detail, history] = await Promise.all([getApi().workflows.get(id), fullHistory(id)])
+      const [detail, history, runs] = await Promise.all([getApi().workflows.get(id), fullHistory(id), loadChain(id)])
       if (!fresh()) return false
       current.value = detail
       events.value = history
+      // A failed read of the chain (a 429 or a 5xx) keeps the one on screen during a background refresh.
+      chain.value = runs === undefined ? (silent ? chain.value : null) : runs
       detailError.value = null
       return true
     } catch (e) {
@@ -104,6 +124,16 @@ export const useWorkflowStore = defineStore('workflows', () => {
       return false
     } finally {
       if (fresh()) detailLoading.value = false
+    }
+  }
+
+  /** The chain of runs; a server without the feature, or a failure, simply leaves the chain out. */
+  async function loadChain(id: string): Promise<RunChain | null | undefined> {
+    if (!chainEnabled.value) return null
+    try {
+      return await getApi().workflows.runs(id)
+    } catch {
+      return undefined
     }
   }
 
@@ -121,6 +151,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
     beginOpen() // invalidates any request still in flight
     current.value = null
     events.value = []
+    chain.value = null
     scrubSeq.value = null
     selectedStepId.value = null
     detailError.value = null
@@ -163,6 +194,32 @@ export const useWorkflowStore = defineStore('workflows', () => {
     listStale.value = true
     return started
   }
+
+  // ---- lifecycle: attributes, continue-as-new, replay, migration, updates ---------------------------------------
+
+  /** Changes the open run's attributes; the answer names the run that changed, which differs from `id` after a continue-as-new. */
+  async function upsertAttributes(id: string, change: UpsertAttributes): Promise<UpsertResult> {
+    const result = await getApi().workflows.upsertAttributes(id, change)
+    listStale.value = true
+    return result
+  }
+
+  async function continueAsNew(id: string, input?: unknown): Promise<WorkflowSummary> {
+    const next = await getApi().workflows.continueAsNew(id, input)
+    listStale.value = true
+    return next
+  }
+
+  const replay = (id: string): Promise<ReplayResult> => getApi().workflows.replay(id)
+
+  async function migrate(id: string, request: MigrateRequest): Promise<MigrateResult> {
+    const result = await getApi().workflows.migrate(id, request)
+    if (result.migrated) listStale.value = true
+    return result
+  }
+
+  const sendUpdate = (id: string, name: string, request: UpdateRequest): Promise<UpdateOutcome> => getApi().workflows.update(id, name, request)
+  const updateStatus = (id: string, updateId: string): Promise<UpdateOutcome> => getApi().workflows.updateStatus(id, updateId)
 
   // ---- realtime ------------------------------------------------------------------------------------------------
 
@@ -223,7 +280,8 @@ export const useWorkflowStore = defineStore('workflows', () => {
   }
 
   return {
-    items, cursor, filters, listLoading, listLoaded, listStale, error, counts, loadList,
+    items, cursor, filters, matched, truncated, listLoading, listLoaded, listStale, error, counts, loadList,
+    chain, chainEnabled, upsertAttributes, continueAsNew, replay, migrate, sendUpdate, updateStatus,
     current, events, detailLoading, detailError, selectedStepId, scrubSeq, maxSeq, live, view, selectedStep, isOpen,
     open, close, terminate, cancel, retryStep, redrive, signal, query, start, applyEvent,
   }

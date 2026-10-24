@@ -1,8 +1,16 @@
-import { ALL_FEATURES_ON, ApiError, type Capabilities } from '~/types/api'
+import { ALL_FEATURES_ON, ApiError, type Capabilities, type Role } from '~/types/api'
 import type { RangeKey } from '~/types/telemetry'
+import { MockAlerts } from '~/mock/alerts'
+import { createMockAdmin } from '~/mock/admin'
+import { createMockMfa } from '~/mock/mfa'
 import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
+import { MockJobs } from '~/mock/jobs'
 import { MockWorld } from '~/mock/world'
+import { bulkWorkflows } from '~/mock/bulkWorkflows'
+import { MockSchedules } from '~/mock/schedules'
+import { MockWorkflowFeatures } from '~/mock/workflowFeatures'
+import { MockWorkflowSchedules } from '~/mock/workflowSchedules'
 import type { JoobqApi } from './contract'
 
 export interface MockOptions {
@@ -11,22 +19,38 @@ export interface MockOptions {
   latencyMs?: [number, number]
   /** Probability that a command (not a read) fails, to exercise rollback paths. */
   failureRate?: number
+  /** The role the signed-in mock user has (default admin), to try the read-only console. */
+  role?: Role
   now?: () => number
+  /** `down` means no process fires workflow schedules (`?scheduler=down` on the URL). */
+  scheduler?: 'alive' | 'down'
+  /** Capability flags to report as false, to see the console without them (`?without=workflow_updates,workflow_schedules` on the URL). */
+  without?: string[]
 }
 
-const CAPABILITIES: Capabilities = {
+const capabilitiesWithout = (without: string[]): Capabilities => ({
   api_version: 1,
   versions: { joobq: '0.4.2', joobq_pro: '0.2.0', joobqui: 'mock' },
   sign_up: 'open',
-  features: ALL_FEATURES_ON,
+  features: { ...ALL_FEATURES_ON, ...Object.fromEntries(without.map((f) => [f, false])) },
   limits: { max_page: 200, max_payload_bytes: 262_144 },
-}
+})
 
 /** A complete in-browser backend: the console runs against it with no server at all. */
 export function createMockDriver(options: MockOptions = {}): JoobqApi & { world: MockWorld } {
-  const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, now = Date.now } = options
+  const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now, scheduler = 'alive', without = [] } = options
+  const capabilities = capabilitiesWithout(without)
   const world = new MockWorld(seed, now())
+  const alerts = new MockAlerts(now())
+  const jobs = new MockJobs(world, seed)
+  const schedules = new MockSchedules(now)
+  const features = new MockWorkflowFeatures(world, now)
+  const workflowSchedules = new MockWorkflowSchedules(
+    now, features, scheduler === 'alive' ? { in_process: false, leader_alive: true, lease_ms_left: 21_000 } : { in_process: false, leader_alive: false, lease_ms_left: null }, () => features.catalog().items,
+  )
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
+
+  const second = createMockMfa(() => jitter(), () => false)
 
   async function read<T>(fn: () => T): Promise<T> {
     await jitter()
@@ -42,27 +66,60 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
   return {
     mode: 'mock',
     world,
-    capabilities: () => read(() => CAPABILITIES),
+    capabilities: () => read(() => capabilities),
     session: {
-      current: () => read(() => ({ user: 'demo', expires_at: null })),
-      login: (user) => read(() => ({ user, expires_at: null })),
+      current: () => read(() => ({ user: 'demo', expires_at: null, role })),
+      login: (user) => read(() => (second.challenge(user), { user, expires_at: null, role })),
       logout: () => read(() => undefined),
+      completeMfa: async (challenge, code) => (await second.complete(challenge, code), { user: 'mfa', expires_at: null, role }),
     },
+    mfa: second.mfa,
     accounts: {
-      create: () => read(() => undefined),
+      create: (email) => read(() => ({ user: email.trim().toLowerCase(), verification_required: false })),
+    },
+    recovery: {
+      requestReset: () => read(() => undefined),
+      resetPassword: () => read(() => undefined),
+      verifyEmail: () => read(() => undefined),
+      resendVerification: () => read(() => undefined),
     },
     workflows: {
-      list: (query) => read(() => world.listWorkflows(query)),
-      get: (id) => read(() => world.getWorkflow(id)),
-      history: (id, afterSeq, limit) => read(() => world.history(id, afterSeq, limit)),
-      start: (request) => command(() => world.startWorkflow(request, now())),
-      signal: (id, name, payload) => command(() => world.signal(id, name, payload, now())),
-      query: (id, name) => read(() => (name === 'steps' ? Object.fromEntries(world.getWorkflow(id).steps.map((s) => [s.id, s.status])) : { workflow: world.getWorkflow(id).status })),
-      terminate: (id, reason) => command(() => world.terminate(id, reason, now())),
-      cancel: (id, reason) => command(() => world.cancel(id, reason, now())),
+      list: (query) => read(() => features.list(query)),
+      get: (id) => read(() => features.detail(id)),
+      history: (id, afterSeq, limit) => read(() => features.history(id, afterSeq, limit) ?? world.history(id, afterSeq, limit)),
+      start: (request) => command(() => features.startWith(request, () => world.startWorkflow(request, now()))),
+      signal: (id, name, payload) => command(() => (features.signalSynthetic(id, name, payload) ? undefined : world.signal(id, name, payload, now()))),
+      query: (id, name) => read(() => (features.has(id) ? { workflow: features.detail(id).status } : name === 'steps' ? Object.fromEntries(world.getWorkflow(id).steps.map((s) => [s.id, s.status])) : { workflow: world.getWorkflow(id).status })),
+      terminate: (id, reason) => command(() => (features.closeSynthetic(id, 'terminate') ? undefined : world.terminate(id, reason, now()))),
+      cancel: (id, reason) => command(() => (features.closeSynthetic(id, 'cancel') ? undefined : world.cancel(id, reason, now()))),
       retryStep: (id, stepId) => command(() => world.retryStep(id, stepId, now())),
-      redrive: (id) => command(() => world.redriveWorkflow(id, now())),
+      redrive: (id) => command(() => (features.has(id) ? features.redrive(id) : world.redriveWorkflow(id, now()))),
+      bulk: (request) => command(() => bulkWorkflows(world, request, now())),
+      upsertAttributes: (id, change) => command(() => features.upsert(id, change)),
+      runs: (id) => read(() => features.runs(id)),
+      continueAsNew: (id, input) => command(() => features.continueAsNew(id, input)),
+      replay: (id) => command(() => features.replay(id)),
+      migrate: (id, request) => command(() => features.migrate(id, request, role)),
+      update: (id, name, request) => command(() => features.update(id, name, request)),
+      updateStatus: (id, updateId) => read(() => features.updateStatus(id, updateId)),
     },
+    workflowAttributes: {
+      list: () => read(() => features.catalog()),
+      register: (name, type) => command(() => features.register(name, type)),
+    },
+    workflowSchedules: {
+      list: () => read(() => workflowSchedules.list()),
+      get: (id) => read(() => workflowSchedules.get(id)),
+      create: (input) => command(() => workflowSchedules.create(input)),
+      update: (id, input) => command(() => workflowSchedules.update(id, input)),
+      remove: (id) => command(() => workflowSchedules.remove(id)),
+      pause: (id) => command(() => workflowSchedules.setPaused(id, true)),
+      resume: (id) => command(() => workflowSchedules.setPaused(id, false)),
+      trigger: (id, overlap) => command(() => workflowSchedules.trigger(id, overlap)),
+      backfill: (id, request) => command(() => workflowSchedules.backfill(id, request)),
+      scheduler: () => read(() => workflowSchedules.scheduler()),
+    },
+    workflowRetention: { get: () => read(() => features.retention()) },
     queues: {
       list: () => read(() => world.listQueues()),
       pause: (name) => command(() => world.setPaused(name, true, now())),
@@ -75,7 +132,36 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       redrive: (jids) => command(() => world.redrive(jids, now())),
       purge: (target) => command(() => world.purge(target)),
     },
+    jobs: {
+      list: (query) => read(() => jobs.list(query)),
+      get: (jid) => read(() => jobs.get(jid)),
+      retry: (target, jids) => command(() => jobs.retry(target, jids)),
+      delete: (target, jids) => command(() => jobs.delete(target, jids)),
+    },
     workers: { list: () => read(() => world.listWorkers()) },
+    alerts: {
+      overview: () => read(() => alerts.overview(now())),
+      options: () => read(() => alerts.options()),
+      rules: () => read(() => alerts.listRules()),
+      createRule: (rule) => command(() => alerts.createRule(rule, now())),
+      setRuleEnabled: (id, enabled) => command(() => alerts.setRuleEnabled(id, enabled)),
+      deleteRule: (id) => command(() => alerts.deleteRule(id)),
+      acknowledge: (alertId) => command(() => alerts.acknowledge(alertId, 'demo', now())),
+    },
+    notificationChannels: {
+      list: () => read(() => alerts.listChannels()),
+      create: (input) => command(() => alerts.createChannel(input)),
+      update: (id, input) => command(() => alerts.updateChannel(id, input)),
+      remove: (id) => command(() => alerts.removeChannel(id)),
+      test: (id) => command(() => alerts.testChannel(id)),
+    },
+    admin: createMockAdmin(now, jitter),
+    schedules: {
+      list: () => read(() => schedules.list()),
+      pause: (id) => command(() => schedules.pause(id)),
+      resume: (id) => command(() => schedules.resume(id)),
+      run: (id) => command(() => schedules.run(id)),
+    },
     telemetry: { summary: (window: RangeKey, queue?: string) => read(() => summary(window, now(), world.kpis(now()), queue, world.listQueues().map((q) => q.name))) },
     stream: () => new MockTransport(world),
     triggerTestWorkflow: () => command(() => world.startWorkflow({ name: 'user-onboarding', input: { source: 'quick-action' } }, now())),

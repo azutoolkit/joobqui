@@ -12,7 +12,9 @@ module JoobQUI
       Api::StaticUi.new(ENV.fetch("JOOBQUI_UI_DIR", "public/ui")),
       Handlers::SessionManager.new(session),
       Handlers::Authentication.new(session: session, signin_path: "/ui/login", whitelist: SESSION_WHITELIST_REGEX),
+      api.metrics,
       api.handler,
+      Handlers::JoobQGuard.new,
       JoobQ::APIHandler.new,
     ] of HTTP::Handler
   end

@@ -7,12 +7,19 @@ import { formatDateTime, formatDuration, shortId } from '~/utils/format'
 const route = useRoute()
 const router = useRouter()
 const store = useWorkflowStore()
+const attrStore = useWorkflowAttributeStore()
+const { supports } = useCapabilities()
 const stream = useWorkflowStream()
 const now = useClock()
 const id = computed(() => String(route.params.id)) // vue-router has already decoded it
 useHead(() => ({ title: `${shortId(id.value, 12)} · Workflows · JoobQ Console` }))
 
-onMounted(() => store.open(id.value))
+store.chainEnabled = supports('continue_as_new')
+watch(() => supports('continue_as_new'), (on) => (store.chainEnabled = on))
+onMounted(() => {
+  if (supports('search_attributes')) void attrStore.load(true)
+  return store.open(id.value)
+})
 onBeforeUnmount(() => store.close())
 watch(id, (next) => {
   drawer.value = false // belonged to the previous workflow
@@ -25,8 +32,9 @@ const stepIsOpen = computed(() => store.isOpen)
 const stepBusy = ref(false)
 
 // ---- tabs (kept in the URL so a view can be shared) ---------------------------------------------------
-const TABS = ['graph', 'timeline', 'history', 'payloads'] as const
-const tab = ref<(typeof TABS)[number]>(TABS.find((t) => t === route.query.tab) ?? 'graph')
+const TABS = ['graph', 'timeline', 'history', 'payloads', 'updates', 'versions'] as const
+const tabEnabled = (t: (typeof TABS)[number]) => (t === 'updates' ? supports('workflow_updates') : t === 'versions' ? supports('workflow_versioning') : true)
+const tab = ref<(typeof TABS)[number]>(TABS.find((t) => t === route.query.tab && tabEnabled(t)) ?? 'graph')
 // Graph and timeline stay mounted once visited, so their zoom, pan and scroll survive a tab switch.
 const visited = ref(new Set<string>([tab.value]))
 watch(tab, (t) => (visited.value = new Set(visited.value).add(t)))
@@ -46,13 +54,16 @@ function selectStep(stepId: string) {
 }
 const stepEvents = computed(() => store.events.filter((e) => e.step_id === store.selectedStepId))
 
+const { canOperate } = useRole()
+const refreshQuietly = () => void store.open(id.value, true)
 async function retry(stepId: string) {
+  if (!canOperate.value) return
   stepBusy.value = true
   try {
     await store.retryStep(id.value, stepId)
     toast.success(`Retrying ${stepId}`)
   } catch (e) {
-    toast.error(`Could not retry ${stepId}`, { description: e instanceof Error ? e.message : undefined })
+    toastFailure(`Could not retry ${stepId}`, e)
   } finally {
     stepBusy.value = false
   }
@@ -103,6 +114,14 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <div><dt class="text-muted-foreground">Duration</dt><dd class="tabular-nums">{{ formatDuration((view.closed_at ?? asOf) - view.started_at) }}</dd></div>
     </dl>
 
+    <p v-if="view.schedule?.schedule_id" class="-mt-2 text-sm text-muted-foreground" data-testid="schedule-origin">
+      Started by the schedule
+      <NuxtLink :to="`/workflow-schedules?id=${encodeURIComponent(view.schedule.schedule_id)}`" class="font-medium text-foreground underline underline-offset-2">{{ view.schedule.schedule_id }}</NuxtLink>
+      <template v-if="view.schedule.trigger">({{ view.schedule.trigger }})</template><template v-if="typeof view.schedule.scheduled_at === 'number'"> for {{ formatDateTime(view.schedule.scheduled_at) }}</template>.
+    </p>
+
+    <RunsChain v-if="store.chain && supports('continue_as_new') && (store.chain.items.length > 1 || (view.run ?? 1) > 1)" :workflow="view" :chain="store.chain" />
+
     <div v-if="view.failure" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm" role="alert">
       <span class="font-medium text-danger">{{ view.failure.type }}</span>: {{ view.failure.message }}
     </div>
@@ -112,16 +131,26 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <p class="hidden text-xs text-muted-foreground lg:block"><kbd class="rounded border px-1">R</kbd> refresh · <kbd class="rounded border px-1">S</kbd> signal · <kbd class="rounded border px-1">⇧R</kbd> retry step · <kbd class="rounded border px-1">Esc</kbd> close</p>
     </div>
 
+    <div v-if="supports('workflow_updates') || supports('workflow_replay') || supports('workflow_versioning') || supports('continue_as_new')">
+      <WorkflowLifecycle :workflow="view" :open="stepIsOpen && store.live" @changed="refreshQuietly" />
+    </div>
+
+    <AttributesPanel v-if="supports('search_attributes') && view.attributes" :workflow="view" :open="stepIsOpen && store.live" @changed="refreshQuietly" />
+
     <TimeScrubber v-model="store.scrubSeq" :max="store.maxSeq" />
     <p v-if="!store.live" class="text-sm text-warning" role="status">Viewing the past: the workflow as it was after event {{ store.scrubSeq }}. Actions are disabled until you return to live.</p>
 
     <Tabs v-model="tab">
-      <TabsList aria-label="Workflow views">
-        <TabsTrigger value="graph">Graph</TabsTrigger>
-        <TabsTrigger value="timeline">Timeline</TabsTrigger>
-        <TabsTrigger value="history">History <Badge variant="muted" class="ml-1.5">{{ store.events.length }}</Badge></TabsTrigger>
-        <TabsTrigger value="payloads">Payloads</TabsTrigger>
-      </TabsList>
+      <div class="max-w-full overflow-x-auto pb-1">
+        <TabsList aria-label="Workflow views">
+          <TabsTrigger value="graph">Graph</TabsTrigger>
+          <TabsTrigger value="timeline">Timeline</TabsTrigger>
+          <TabsTrigger value="history">History <Badge variant="muted" class="ml-1.5">{{ store.events.length }}</Badge></TabsTrigger>
+          <TabsTrigger value="payloads">Payloads</TabsTrigger>
+          <TabsTrigger v-if="supports('workflow_updates')" value="updates">Updates <Badge variant="muted" class="ml-1.5">{{ view.updates?.length ?? 0 }}</Badge></TabsTrigger>
+          <TabsTrigger v-if="supports('workflow_versioning')" value="versions">Versions <Badge variant="muted" class="ml-1.5">{{ Object.keys(view.versions ?? {}).length }}</Badge></TabsTrigger>
+        </TabsList>
+      </div>
       <TabsContent value="graph" class="mt-4 data-[state=inactive]:hidden" force-mount>
         <GraphViewer v-if="visited.has('graph')" :steps="view.steps" :compensations="view.compensations" :selected-id="store.selectedStepId" @select="selectStep" />
       </TabsContent>
@@ -133,6 +162,12 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       </TabsContent>
       <TabsContent value="payloads" class="mt-4">
         <PayloadInspector :workflow="view" :step="store.selectedStep" />
+      </TabsContent>
+      <TabsContent v-if="supports('workflow_updates')" value="updates" class="mt-4">
+        <UpdatesList :updates="view.updates ?? []" />
+      </TabsContent>
+      <TabsContent v-if="supports('workflow_versioning')" value="versions" class="mt-4">
+        <VersionsList :versions="view.versions ?? {}" :def-hash="view.def_hash" />
       </TabsContent>
     </Tabs>
 

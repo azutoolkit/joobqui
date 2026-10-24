@@ -3,7 +3,8 @@ import { ApiError, type ApiErrorBody } from '~/types/api'
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
 export interface RequestOptions {
-  query?: Record<string, string | number | undefined | null>
+  /** An array repeats the parameter (`eq=a&eq=b`). */
+  query?: Record<string, string | number | string[] | undefined | null>
   body?: unknown
 }
 
@@ -39,7 +40,7 @@ export function createHttp(baseURL: string, token?: () => string | null | undefi
       return await $fetch<T>(path, {
         baseURL,
         method,
-        query: options.query ? Object.fromEntries(Object.entries(options.query).filter(([, v]) => v !== undefined && v !== null)) : undefined,
+        query: options.query ? Object.fromEntries(Object.entries(options.query).filter(([, v]) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0))) : undefined,
         body: options.body as Record<string, unknown> | undefined,
         credentials: 'include',
         responseType: 'json',

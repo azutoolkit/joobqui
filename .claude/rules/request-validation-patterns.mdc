@@ -27,7 +27,7 @@ wanted = req.object["concurrency"]?.try(&.as_i64?) || raise Invalid.new("concurr
 raise Invalid.new("concurrency must be between 1 and #{MAX_CONCURRENCY}") unless (1_i64..MAX_CONCURRENCY.to_i64).includes?(wanted)
 ```
 
-A bad cursor is `Invalid.new("Bad cursor")` (`Api::Cursor`). The console's types in `frontend/types/` and the key names the drivers send (`frontend/services/api/liveDriver.ts`) must match the keys the action reads.
+A bad cursor is `Invalid.new("Bad cursor")` (`Api::Cursor`). Other checks live next to the route that needs them: a role word is `Role.from_wire?(text) || raise Invalid.new("role must be viewer, operator or admin")`; a token name must match `Resources::Tokens::NAME`; `expires_in_days` is 1 to 3650; an alert rule's metric and operator come from `Resources::Alerts::METRICS` and `OPERATORS`; a channel URL is checked by `Notifications::Egress#check` (https, no credentials in the URL, nothing that resolves to an internal address). Text that came from a caller and goes into a log line or an audit row is cut and cleaned with `Api.clean(text, max)`; text that must not hold control or invisible characters at all (rule names and descriptions) is refused with `Api::INVISIBLE`. The console's types in `frontend/types/` and the key names the drivers send (`frontend/services/api/liveDriver.ts`) must match the keys the action reads.
 
 ## In the Account Model and Service
 
@@ -36,6 +36,10 @@ Account rules live on `AccountRecord` and are applied by `AccountService#create`
 - `AccountRecord.validate_password(password)`: 8+ characters (at most 72 bytes, bcrypt's limit, so a longer password is a 422, not a 500), an upper case letter, a lower case letter, a digit, and a special character from `!@#$%^&*()_+-=[]{}|;:,.<>?`
 - `AccountRecord#validate`: the email is present, at most 254 characters and shaped like an email; the username is present, 3 to 30 characters, and only letters, digits and underscores
 - Both return an array of messages. `AccountService#create` also refuses an email that is already registered, and raises `AccountService::Error` with the messages joined by `", "`. `AccountCredentials#sign_up` (`src/config/api.cr`) turns that into `Api::Invalid`, so the console shows the reasons
+
+## Request Bodies Are Described Too
+
+A route with a body says so for the OpenAPI document: `body: OpenApi.object({"name" => {type: "string", maxLength: 64}, "role" => {type: "string", enum: %w[viewer operator admin]}}, required: ["name", "role"])`. Keep it in step with what the action reads (the schema is documentation; the action's checks are the authority).
 
 ## Sign-Up Policy
 

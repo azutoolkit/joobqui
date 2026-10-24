@@ -4,7 +4,7 @@ Run the Crystal specs (and the console's tests) for JoobQUI.
 
 ## Read This First: the Specs Flush Redis
 
-`ApiSpec.reset` (`spec/api/support.cr`) runs `FLUSHDB` on the Redis the specs use, and `spec/services/account_service_spec.cr` writes to the PostgreSQL database named by `DATABASE_URL`. The specs that touch Redis are marked pending unless `JOOBQ_ENV=test`. Only ever run them against a throwaway Redis and a throwaway database. Loading the app also needs `DATABASE_URL` and `SESSION_SECRET` to be set.
+`ApiSpec.reset` (`spec/api/support.cr`) runs `FLUSHDB` on the Redis the specs use, and the specs under `spec/services/` write to the PostgreSQL database named by `DATABASE_URL`. The specs that touch Redis are marked pending unless `JOOBQ_ENV=test`. Only ever run them against a throwaway Redis and a throwaway database. Loading the app also needs `DATABASE_URL` and `SESSION_SECRET` to be set.
 
 ## Usage
 
@@ -46,15 +46,23 @@ crystal spec --verbose
 spec/
 ├── spec_helper.cr
 ├── joobqui_spec.cr
-├── cli_spec.cr                # the command-line tasks (accounts:create, invites:create)
+├── cli_spec.cr                # the command-line tasks (accounts:create|role|erase|mfa:reset, invites:create)
+├── config_spec.cr, lease_spec.cr, redis_config_spec.cr, redis_connection_spec.cr
 ├── api/                       # the /api/v1 server, one file per area
 │   ├── support.cr             # ApiSpec: a server without a socket, helpers, reset
-│   ├── accounts_spec.cr, handler_spec.cr, queues_spec.cr, dead_letters_spec.cr, workflows_spec.cr,
-│   ├── telemetry_spec.cr, stream_spec.cr, socket_spec.cr, static_ui_spec.cr, login_throttle_spec.cr, signup_spec.cr
+│   ├── access_support.cr      # AccessSpec: in-memory audit log, token store and directory, login as a role
+│   ├── roles_spec.cr, access_*_spec.cr, alerts*_spec.cr, notification*_spec.cr, egress_spec.cr  # roles, audit, tokens, users, alerts, channels
+│   ├── mfa_spec.cr, sso_spec.cr, recovery_spec.cr, accounts_spec.cr, signup_spec.cr, login_throttle*_spec.cr
+│   ├── metrics_spec.cr, openapi_spec.cr, exports_spec.cr, jobs_spec.cr, schedules_spec.cr, retention_spec.cr, leader_spec.cr
+│   ├── workflow_bulk_spec.cr, workflows_spec.cr, queues_spec.cr, dead_letters_spec.cr, telemetry_spec.cr
+│   └── handler_spec.cr, stream_spec.cr, socket_spec.cr, static_ui_spec.cr
 ├── handlers/                  # the request pipeline and the session handlers
 │   ├── stack_spec.cr, session_manager_spec.cr, session_revocation_spec.cr
-└── services/
-    └── account_service_spec.cr
+├── schedules/timing_spec.cr   # cron and daylight-saving rules
+├── crypto/fields_spec.cr      # sealed job fields
+└── services/                  # the database-backed services and the migrations
+    ├── account_service_spec.cr, account_governance_spec.cr, account_recovery_spec.cr, last_admin_spec.cr
+    ├── access_db_spec.cr, channel_store_spec.cr, mfa_sso_db_spec.cr, migrations_spec.cr, smtp_client_spec.cr
 ```
 
 ## Writing a Spec
