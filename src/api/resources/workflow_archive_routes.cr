@@ -3,8 +3,9 @@ module JoobQUI::Api::Resources
   # of its events) and replay it against the code deployed now. Without an archive every route answers 404.
   #
   # Reading is for viewers, with every payload masked once more on the way out whatever the archive was told to do (a
-  # file written with `JOOBQUI_WORKFLOW_ARCHIVE_REDACT=false` holds plain payloads). Replay is an operator's, like replaying a
-  # live run, and changes nothing; a redacted copy cannot be replayed.
+  # file written with `JOOBQUI_WORKFLOW_ARCHIVE_REDACT=false` holds plain payloads), and the final state shown without payloads
+  # (they are in the events). Replay is an operator's, like replaying a live run, and changes nothing; a redacted copy cannot be
+  # replayed.
   #
   # Reading a copy decompresses the whole file (at most the archive's `max_bytes`), so at most `MAX_HEAVY` reads, listings and
   # replays run at once (429 beyond that), each client may read `LOOKUPS` times a minute, and a page of events is cut at
@@ -17,7 +18,7 @@ module JoobQUI::Api::Resources
     LOOKUPS         =             60
     MAX_EVENTS      =            500
     MAX_PAGE_BYTES  =      2_000_000
-    MAX_EVENT_BYTES =        262_144 # one event's data above this is announced by its size, as the live stream does
+    MAX_EVENT_BYTES =        131_072 # one event's data above this is announced by its size, as the live stream does
     MAX_SEQ         = 10_000_000_i64 # the engine caps histories far below this
 
     def initialize(@archive : Archive?, @store : Store, @presenter : WorkflowPresenter, @max_events : Int32 = WorkflowLifecycle::MAX_REPLAY_EVENTS,
@@ -55,7 +56,7 @@ module JoobQUI::Api::Resources
       limit = req.int("limit", 200, MAX_EVENTS)
       run = @heavy.hold(2) { read(archive, id) }
       page, next_after = events_page(run.events, after, limit)
-      Response.ok(Views::ArchivedRun.new(run.run_id, run.archived_at, run.redacted, summary(run.summary), run.final_state.try { |state| @presenter.detail(state, live: false) },
+      Response.ok(Views::ArchivedRun.new(run.run_id, run.archived_at, run.redacted, summary(run.summary), run.final_state.try { |state| @presenter.detail(cleared(run, state), live: false) },
         page, run.events.size, next_after))
     end
 
@@ -109,6 +110,12 @@ module JoobQUI::Api::Resources
         bytes += size
       end
       {page, more ? page.last.seq : nil}
+    end
+
+    # The final state without its payloads, whatever the archive kept: the detail is one answer and could be as large as the
+    # archive allows a run to be; the events (paged, cut by size, masked) are where an archived run's data is read.
+    private def cleared(run : ArchivedRun, state : State) : State
+      run.redacted ? state : Redaction.strip_state.call(State.from_json(state.to_json))
     end
 
     private def shown(event : HistoryEvent) : HistoryEvent

@@ -54,7 +54,7 @@ The Schedules page lists the `schedulers:` of `config/joobq.production.yml` (cro
 
 ### Workflow search, schedules and lifecycle
 
-With a joobq-pro that has them, the API (`/api/v1`, see [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md)) also exposes: **search attributes** (typed values on a run, registered by name; `GET /workflows?eq=customer:acme&range=total:100..`), **workflow schedules** (`/workflow-schedules`: cron or interval starts of a workflow with overlap policy, catch-up, trigger and backfill; not the JoobQ `schedulers:` above), **continue-as-new chains**, **replay** of a run against the deployed definition, **migration** of an open run onto new code, and **updates** (a validated request into a running workflow that returns an answer). Operators trigger, pause and resume schedules and send updates; admins create, change and delete schedules and register attribute names. Workflow schedules fire only in a joobq-pro workflow worker or, with `JOOBQUI_WORKFLOW_SCHEDULER=true`, in the web process; see [`OPERATIONS.md`](OPERATIONS.md).
+With a joobq-pro that has them, the API (`/api/v1`, see [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md)) also exposes: **search attributes** (typed values on a run, registered by name; `GET /workflows?eq=customer:acme&range=total:100..`), **workflow schedules** (`/workflow-schedules`: cron or interval starts of a workflow with overlap policy, catch-up, trigger and backfill; not the JoobQ `schedulers:` above), **continue-as-new chains**, **replay** of a run against the deployed definition, **migration** of an open run onto new code, and **updates** (a validated request into a running workflow that returns an answer), **worker build ids** (`/workflow-builds`: the compatibility sets with their workers and backlog, promoting a build for new runs, retiring one, moving runs between builds), **cancellation scopes** (the scopes and each step's scope in a run's detail, and cancelling one scope while the rest goes on) and the **history archive** (`/workflow-archive`, with `JOOBQUI_WORKFLOW_ARCHIVE_DIR`: retention exports finished runs before it deletes them). Operators trigger, pause and resume schedules, send updates, cancel scopes and replay archived runs; admins create, change and delete schedules, register attribute names, and promote, retire and re-pin builds. Workflow schedules fire only in a joobq-pro workflow worker or, with `JOOBQUI_WORKFLOW_SCHEDULER=true`, in the web process; see [`OPERATIONS.md`](OPERATIONS.md).
 
 ### 🔔 Alerts and notification channels
 
@@ -80,8 +80,8 @@ The full list of API calls, roles and error codes is in [`frontend/docs/api-cont
 | Role | Can |
 |---|---|
 | `viewer` | Read everything the console shows: overview, queues, jobs and their payloads (masked), dead letters, workers, workflows, schedules, alerts; the exports; `/metrics`; manage their own two-factor authentication |
-| `operator` | Everything a viewer can, plus: pause/resume/clear/resize queues; retry or delete jobs; re-drive or purge dead letters; start, signal, cancel, terminate, retry and re-drive workflows (also in bulk); pause, resume and run schedules; create, disable and delete alert rules; acknowledge alerts |
-| `admin` | Everything an operator can, plus: list, re-role, activate/deactivate, erase and export accounts, reset another account's second factor; create and revoke API tokens; manage notification channels (reads included); read and export the audit log |
+| `operator` | Everything a viewer can, plus: pause/resume/clear/resize queues; retry or delete jobs; re-drive or purge dead letters; start (also on a chosen worker build), signal, cancel, terminate, retry and re-drive workflows (also in bulk); cancel one cancellation scope of a run; replay an archived run; pause, resume and run schedules; create, disable and delete alert rules; acknowledge alerts |
+| `admin` | Everything an operator can, plus: list, re-role, activate/deactivate, erase and export accounts, reset another account's second factor; create and revoke API tokens; promote, retire and re-pin worker builds; manage notification channels (reads included); read and export the audit log |
 
 A route that names no role needs `viewer` for a `GET` and `operator` for anything else that changes state. A new account made by sign-up is a viewer. The first account made by `accounts:create` is an admin; later ones are operators unless `--role` says otherwise.
 
@@ -345,7 +345,7 @@ scrape_configs:
     static_configs: [{ targets: ["queues.example.com"] }]
 ```
 
-Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui_jobs_processed_total{queue}`, `joobqui_job_duration_seconds{queue}`, `joobqui_workers_registered`, `joobqui_leader{role}`, `joobqui_workflows{status}`, `joobqui_api_requests_total`, `joobqui_api_request_duration_seconds`, `joobqui_metrics_truncated`, `joobqui_build_info`, `joobqui_process_start_time_seconds`. At most 200 queues are listed per scrape. The request counters are per instance.
+Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui_jobs_processed_total{queue}`, `joobqui_job_duration_seconds{queue}`, `joobqui_workers_registered`, `joobqui_leader{role}`, `joobqui_workflows{status}`, `joobqui_workflow_archived_total` and `joobqui_workflow_archive_failures` (only with an archive), `joobqui_api_requests_total`, `joobqui_api_request_duration_seconds`, `joobqui_metrics_truncated`, `joobqui_build_info`, `joobqui_process_start_time_seconds`. At most 200 queues are listed per scrape. The request counters are per instance.
 
 ### Payload encryption (what it is and is not)
 
@@ -536,6 +536,9 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_AUDIT_RETENTION_DAYS` | `365` | Days to keep audit events (a whole number from 1) |
 | `JOOBQUI_DLQ_RETENTION_DAYS` | kept for ever | Days to keep dead letters (1 to 36500; `0` or unset keeps them) |
 | `JOOBQUI_WORKFLOW_RETENTION_DAYS` | kept for ever | Days to keep finished workflows (1 to 36500; `0` or unset keeps them). Deleting cannot be undone |
+| `JOOBQUI_WORKFLOW_ARCHIVE_DIR` | none (no archive) | Directory (a persistent volume) retention writes each finished run to before deleting it; a run that cannot be archived stays in Redis. The start stops if it is not writable |
+| `JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS`, `JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES` | `50000`, `16777216` | Archived runs kept (oldest dropped beyond it; 1 to 1,000,000) and the largest run archived, in bytes of JSON (65,536 to 536,870,912; a bigger run stays in Redis) |
+| `JOOBQUI_WORKFLOW_ARCHIVE_REDACT` | `true` | Mask secret-looking keys and error texts in archived events and keep no payloads in the stored state. A redacted archive cannot be replayed. `false` archives payloads as they were (the API still masks what it returns) |
 | `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | `500`, `60` | Dead letters or workflows removed per step (1 to 5000), minutes between passes (1 to 1440) |
 | `JOOBQUI_WORKFLOW_SCHEDULER` | `false` | `true`: the web process fires workflow schedules too (the engine's scheduler; one process leads at a time) |
 | `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | Search attribute names to register at start, `name:type,name:type` (keyword, int, float, bool, time) |
@@ -543,6 +546,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | `smtp.example.com`, `587`, empty, empty, `noreply@joobq.dev`, `JoobQ` | Mail. It is configured only when the host is not `smtp.example.com` and the user name is not empty; STARTTLS only |
 | `CRYSTAL_WORKERS` | | Read by the Crystal runtime (worker thread count); CI runs the specs with 1 and 4 |
 | `JOOBQ_PRO_LICENSE` | | Read by joobq-pro (`JoobQPro::License`) |
+| `JOOBQ_PRO_BUILD_ID` | | The build id of a joobq-pro workflow worker (read by the worker): runs are pinned to a build set when they start; see "Worker build ids" in `OPERATIONS.md` |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: names another YAML file |
 | `JOOBQ_ENV` | | Set to `test` to let the specs run (and flush Redis) |
 

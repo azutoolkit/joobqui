@@ -90,11 +90,12 @@ src/
 │   ├── signup.cr       # SignUp policy (JOOBQUI_SIGNUP) and one-use Invites
 │   ├── login_throttle.cr  # Redis-backed rate limits (in-memory fallback)
 │   ├── retention.cr    # Dead-letter and finished-workflow retention (a lease in Redis; workflows via the engine's Client#prune)
-│   ├── workflow_views.cr, declared_attributes.cr, workflow_scheduler.cr  # Wire shapes of the workflow features; JOOBQUI_WORKFLOW_ATTRIBUTES; the optional in-process schedule scheduler (JOOBQUI_WORKFLOW_SCHEDULER)
+│   ├── workflow_views.cr, workflow_build_views.cr, declared_attributes.cr, workflow_scheduler.cr  # Wire shapes of the workflow features (build ids, scopes, archive in the second); JOOBQUI_WORKFLOW_ATTRIBUTES; the optional in-process schedule scheduler (JOOBQUI_WORKFLOW_SCHEDULER)
+│   ├── workflow_archive.cr  # The optional FileArchive (JOOBQUI_WORKFLOW_ARCHIVE_*): redacting hooks, limits, start-up checks
 │   ├── job_browser.cr, job_payload.cr, job_views.cr  # Job reads/actions with search caps, and payload redaction
 │   ├── static_ui.cr    # Serves the built console under /ui/
 │   ├── stream.cr       # WebSocket live stream (GET /api/v1/stream)
-│   ├── resources/      # One class per resource (queues, jobs, dead_letters, workflows, workflow_bulk, search_attribute_routes, workflow_lifecycle (runs, replay, migrate, updates), workflow_schedules (`/workflow-schedules`, not the JoobQ `schedules`), workflow_retention, engine_errors, workflow_search, schedules, alerts, notification_channels, session, two_factor, single_sign_on, recovery, accounts, users, tokens, audit_trail, governance, exports, telemetry, capabilities, api_description, ...)
+│   ├── resources/      # One class per resource (queues, jobs, dead_letters, workflows, workflow_bulk, search_attribute_routes, workflow_lifecycle (runs, replay, migrate, updates), workflow_schedules (`/workflow-schedules`, not the JoobQ `schedules`), workflow_retention, workflow_builds (build sets, promote/retire/re-pin), workflow_scopes (cancel a scope), workflow_archive_routes (list/read/replay archived runs), gate (a ceiling on heavy calls), replay_presentation, engine_errors, workflow_search, schedules, alerts, notification_channels, session, two_factor, single_sign_on, recovery, accounts, users, tokens, audit_trail, governance, exports, telemetry, capabilities, api_description, ...)
 │   ├── notifications/  # Egress (SSRF-safe HTTP), SecretBox, Dispatcher, channel destinations
 │   ├── mfa/            # TOTP, the second-factor Service and its Store
 │   ├── sso/            # OpenID Connect: Config, Provider, Jose (RS256/ES256), Flow, Accounts
@@ -329,6 +330,10 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQ_ENV` | | `test` lets the specs run (they flush Redis) |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: another YAML file |
 | `CRYSTAL_WORKERS` | | Crystal runtime worker threads; CI runs the specs with 1 and 4 |
+| `JOOBQUI_WORKFLOW_ARCHIVE_DIR` | none | Directory for the workflow archive: retention writes each finished run there before deleting it (a run that cannot be archived stays in Redis); the start stops if it is not writable |
+| `JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS`, `JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES` | 50000, 16777216 | Archived runs kept; the largest run archived (JSON bytes) |
+| `JOOBQUI_WORKFLOW_ARCHIVE_REDACT` | true | Mask secrets in archived events and keep no payloads in the stored state (then the archive cannot be replayed); `false` keeps payloads |
+| `JOOBQ_PRO_BUILD_ID` | | Build id of a joobq-pro workflow worker (read by the worker): runs are pinned to its set when they start |
 | `JOOBQ_PRO_LICENSE` | | Read by joobq-pro |
 
 Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (a start-up warning only). Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more. If you set Stripe secrets on Fly, `fly secrets unset` removes them.
@@ -355,6 +360,9 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 18. **Workflow routes wrap engine calls in `Resources::EngineErrors.translate`**: it turns `AttributeError`/`ScheduleError` into 422 (409 for "already exists" and "already registered as"), `WorkflowNotFound`/`ScheduleNotFound` into 404. Workflow schedules are `/workflow-schedules` (engine) and have nothing to do with `/schedules` (JoobQ cron); a workflow schedule fires only in a process running the engine's scheduler (a joobq-pro `Worker`, or this server with `JOOBQUI_WORKFLOW_SCHEDULER=true`)
 19. **Attribute values and update payloads are masked by key** (`JobPayload.redact`); a name that looks secret (`JobPayload.secret_key?`) cannot be searched, and audit rows for attributes and updates hold names and ids, never values or inputs. `WorkflowPresenter#attributes`/`#outcome` are the one place that masks them
 20. **The `continued_as_new` status is a finished run**: `terminate`, `cancel` and `redrive` refuse it (409 naming the successor); the run to act on is `Client#current_run`. Retention is the engine's `Client#prune` (it keeps the run a workflow schedule follows)
+21. **Worker build ids move work, so they are admin**: promote, retire and re-pin (`Resources::WorkflowBuilds`) are admin; a re-pin is the operator's claim that the target build can carry the run's history, which the engine does not check. Starting one run on a chosen build (`POST /workflows` with `build`) is operator. A `build_pinned` event is unreadable to processes from before build ids: upgrade every process before the first promote or re-pin. The `build` query goes through `Client#query` (it asks Redis about workers), not `Query.run`
+22. **Archive reads are heavy and payload-bearing**: `Resources::WorkflowArchiveRoutes` holds a `Gate` (at most 2 reads/replays), a per-client throttle, a page cap (events by count and about 2 MB, one event's data cut at 128 KiB) and always shows the final state without payloads. The archive's own hooks (`Api::WorkflowArchive`, redacting by default) apply at write time; `JobPayload.redact` applies again at read time, whatever the archive holds. A redacted archive cannot be replayed (`409 archive_redacted`). The archive directory is local to the instance that runs retention
+23. **Scope cancellation is audited with masked text**: `Resources::WorkflowScopes` masks and cuts the reason (`JobPayload.redact_text`, `Api.clean`) before it reaches the engine's history, the audit row or the detail; a `non_cancellable` scope is refused (`422 scope_not_cancellable`) before the engine is asked
 
 ## Middleware Stack
 

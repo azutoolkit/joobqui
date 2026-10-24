@@ -27,7 +27,8 @@ module JoobQUI::Api::Resources
       archive = @archive || return
       archived, failed = Retention.archive_pass(@redis)
       recent = @failures.call.map do |failure|
-        Views::ArchiveFailure.new(Api.clean(failure.run_id, 512), Api.clean(JobPayload.redact_text(failure.message), 300), failure.at)
+        # The engine's wording can quote the file it could not write: the server's directory is not for the browser.
+        Views::ArchiveFailure.new(Api.clean(failure.run_id, 512), Api.clean(JobPayload.redact_text(failure.message.gsub(archive.dir, "<archive>")), 300), failure.at)
       end
       Views::ArchiveStatus.new(true, archive.redacted?, archive.max_runs, archive.max_bytes, @files.call, archived, failed, recent)
     end

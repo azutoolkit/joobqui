@@ -2,26 +2,36 @@ require "./workflow_support"
 
 # The role every route of the workflow features needs, written out: a change here is a decision, not an accident.
 private ROUTES = {
-  "GET /workflow-attributes"              => "viewer",
-  "POST /workflow-attributes"             => "admin",
-  "POST /workflows/:id/attributes"        => "operator",
-  "GET /workflows/:id/runs"               => "viewer",
-  "POST /workflows/:id/continue-as-new"   => "operator",
-  "POST /workflows/:id/replay"            => "operator",
-  "POST /workflows/:id/migrate"           => "operator", # force is checked in the action: admin
-  "POST /workflows/:id/updates/:name"     => "operator",
-  "GET /workflows/:id/updates/:update_id" => "viewer",
-  "GET /workflow-schedules"               => "viewer",
-  "GET /workflow-schedules/:id"           => "viewer",
-  "POST /workflow-schedules"              => "admin",
-  "PUT /workflow-schedules/:id"           => "admin",
-  "DELETE /workflow-schedules/:id"        => "admin",
-  "POST /workflow-schedules/:id/pause"    => "operator",
-  "POST /workflow-schedules/:id/resume"   => "operator",
-  "POST /workflow-schedules/:id/trigger"  => "operator",
-  "POST /workflow-schedules/:id/backfill" => "operator",
-  "GET /workflow-scheduler"               => "viewer",
-  "GET /workflow-retention"               => "viewer",
+  "GET /workflow-attributes"                 => "viewer",
+  "POST /workflow-attributes"                => "admin",
+  "POST /workflows/:id/attributes"           => "operator",
+  "GET /workflows/:id/runs"                  => "viewer",
+  "POST /workflows/:id/continue-as-new"      => "operator",
+  "POST /workflows/:id/replay"               => "operator",
+  "POST /workflows/:id/migrate"              => "operator", # force is checked in the action: admin
+  "POST /workflows/:id/updates/:name"        => "operator",
+  "GET /workflows/:id/updates/:update_id"    => "viewer",
+  "GET /workflow-schedules"                  => "viewer",
+  "GET /workflow-schedules/:id"              => "viewer",
+  "POST /workflow-schedules"                 => "admin",
+  "PUT /workflow-schedules/:id"              => "admin",
+  "DELETE /workflow-schedules/:id"           => "admin",
+  "POST /workflow-schedules/:id/pause"       => "operator",
+  "POST /workflow-schedules/:id/resume"      => "operator",
+  "POST /workflow-schedules/:id/trigger"     => "operator",
+  "POST /workflow-schedules/:id/backfill"    => "operator",
+  "GET /workflow-scheduler"                  => "viewer",
+  "GET /workflow-retention"                  => "viewer",
+  "GET /workflow-builds"                     => "viewer",
+  "GET /workflow-builds/pinned"              => "viewer",
+  "POST /workflow-builds/:build/promote"     => "admin",
+  "POST /workflow-builds/:build/retire"      => "admin",
+  "POST /workflow-builds/:build/repin"       => "admin",
+  "POST /workflows/:id/repin"                => "admin",
+  "POST /workflows/:id/scopes/:scope/cancel" => "operator",
+  "GET /workflow-archive"                    => "viewer",
+  "GET /workflow-archive/:id"                => "viewer",
+  "POST /workflow-archive/:id/replay"        => "operator",
 }
 
 describe "roles of the workflow features" do
@@ -36,7 +46,7 @@ describe "roles of the workflow features" do
   end
 
   it "has no other route under the new paths" do
-    new_paths = %w[/workflow-attributes /workflow-schedules /workflow-scheduler /workflow-retention]
+    new_paths = %w[/workflow-attributes /workflow-schedules /workflow-scheduler /workflow-retention /workflow-builds /workflow-archive]
     extra = AccessSpec.server.router.entries.select { |entry| new_paths.any? { |path| entry.pattern.starts_with?(path) } }.map { |entry| "#{entry.method} #{entry.pattern}" }
 
     (extra - ROUTES.keys).should eq([] of String)
