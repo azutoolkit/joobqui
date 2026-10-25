@@ -1,4 +1,5 @@
-/docs/
+/docs/*
+!/docs/local-development.md
 /lib/
 /bin/
 /joobqui
@@ -6,6 +7,7 @@
 /dump.rdb
 /.shards/
 /logs/
+/config/joobq.local.yml
 *.dwarf
 /.kanbn/
 ./.kanbn/*.md

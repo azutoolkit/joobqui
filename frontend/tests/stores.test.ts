@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMockDriver } from '~/services/api/mockDriver'
+import { SCENARIOS } from '~/mock/scenarios'
+import type { WorkflowDefinitionPage } from '~/types/workflow'
 import { getApi, setApi } from '~/services/api/registry'
 import { useQueueStore } from '~/stores/useQueueStore'
 import { useTelemetryStore } from '~/stores/useTelemetryStore'
@@ -112,6 +114,153 @@ describe('queue store', () => {
 })
 
 describe('workflow store', () => {
+  describe('registered workflows', () => {
+    const withNames = (extra = 0) => setApi(createMockDriver({ latencyMs: [0, 0], failureRate: 0, now: () => NOW, definitions: extra }))
+    const workflowsApi = async () => (await import('~/services/api/registry')).getApi().workflows
+
+    it('lists the names without any run existing for them, sorted', async () => {
+      withNames()
+      const store = useWorkflowStore()
+      expect(store.definitionsLoaded).toBe(false)
+      await store.loadDefinitions()
+      const names = store.definitions.map((d) => d.name)
+      expect(store.definitionsLoaded).toBe(true)
+      expect(names).toEqual([...names].sort())
+      expect(names).toEqual(expect.arrayContaining(['order-fulfilment', 'ledger-close', 'user-onboarding']))
+    })
+
+    it('reads thousands of names a page at a time, and adds the next page to the ones shown', async () => {
+      withNames(1500)
+      const store = useWorkflowStore()
+      await store.loadDefinitions()
+      const total = SCENARIOS.length + 1500
+      expect(store.definitions).toHaveLength(50)
+      expect(store.definitionsTotal).toBe(total)
+      expect(store.definitionsCursor).not.toBeNull()
+
+      await store.loadDefinitions(false)
+      expect(store.definitions).toHaveLength(100)
+      const names = store.definitions.map((d) => d.name)
+      expect(new Set(names).size).toBe(100)
+      expect(names).toEqual([...names].sort())
+    })
+
+    it('stops at the last page, and ignores a request for more when there is no more', async () => {
+      withNames(60)
+      const store = useWorkflowStore()
+      await store.loadDefinitions()
+      await store.loadDefinitions(false)
+      expect(store.definitions).toHaveLength(SCENARIOS.length + 60)
+      expect(store.definitionsCursor).toBeNull()
+      const spy = vi.spyOn(await workflowsApi(), 'definitions')
+      await store.loadDefinitions(false)
+      expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('narrows to the names that match a search, in any case, and starts again from the first page', async () => {
+      withNames(1500)
+      const store = useWorkflowStore()
+      await store.loadDefinitions()
+      await store.loadDefinitions(false)
+
+      store.definitionsQuery = '  ORDER-FUL '
+      await store.loadDefinitions()
+      expect(store.definitions.map((d) => d.name)).toEqual(['order-fulfilment'])
+      expect(store.definitionsTotal).toBe(1)
+      expect(store.definitionsCursor).toBeNull()
+
+      store.definitionsQuery = 'invoice-run-'
+      await store.loadDefinitions()
+      expect(store.definitionsTotal).toBe(250)
+      expect(store.definitions).toHaveLength(50)
+    })
+
+    it('keeps the names it already has when a refresh fails, and says so', async () => {
+      withNames()
+      const store = useWorkflowStore()
+      await store.loadDefinitions()
+      const before = store.definitions.length
+      vi.spyOn(await workflowsApi(), 'definitions').mockRejectedValueOnce(new Error('down'))
+      await store.loadDefinitions()
+      expect(store.definitionsFailed).toBe(true)
+      expect(store.definitions).toHaveLength(before)
+      await store.loadDefinitions()
+      expect(store.definitionsFailed).toBe(false)
+    })
+
+    it('drops an answer to a search that has since been replaced by another', async () => {
+      withNames()
+      const store = useWorkflowStore()
+      let release!: (page: WorkflowDefinitionPage) => void
+      vi.spyOn(await workflowsApi(), 'definitions').mockReturnValueOnce(new Promise((resolve) => (release = resolve)))
+
+      store.definitionsQuery = 'zzz'
+      const slow = store.loadDefinitions()
+      store.definitionsQuery = 'order'
+      await store.loadDefinitions()
+      release({ items: [{ name: 'zzz-late' }], next_cursor: null, total: 1, truncated: false })
+      await slow
+
+      expect(store.definitions.map((d) => d.name)).toEqual(['order-fulfilment'])
+    })
+
+    it('suggests a few names for the dialog without touching the list, and only for the latest text', async () => {
+      withNames(300)
+      const store = useWorkflowStore()
+      await store.loadDefinitions()
+      const shown = store.definitions.length
+
+      const stale = store.suggestDefinitions('o')
+      const latest = store.suggestDefinitions('kyc-review-00', 5)
+      expect(await stale).toBeNull()
+      const page = await latest
+      expect(page?.items).toHaveLength(5)
+      expect(page?.total).toBe(17) // kyc-review-0003, -0009, ... -0099
+      expect(store.definitions).toHaveLength(shown)
+    })
+
+    it('shows the search an answer belongs to, not what is typed, and keeps the overall count', async () => {
+      withNames(300)
+      const store = useWorkflowStore()
+      await store.loadDefinitions()
+      const overall = store.definitionsTotal
+      expect(store.definitionsOverall).toBe(overall)
+
+      store.definitionsQuery = 'kyc'
+      expect(store.definitionsApplied).toBe('') // typed, not answered yet
+      await store.loadDefinitions()
+      expect(store.definitionsApplied).toBe('kyc')
+      expect(store.definitionsTotal).toBeLessThan(overall)
+      expect(store.definitionsOverall).toBe(overall) // the tab's count does not follow the search
+    })
+
+    it('continues the search that was answered when more is asked for, whatever has been typed since', async () => {
+      withNames(600)
+      const store = useWorkflowStore()
+      store.definitionsQuery = 'invoice-run'
+      await store.loadDefinitions()
+      expect(store.definitions).toHaveLength(50)
+      expect(store.definitionsTotal).toBe(100)
+
+      store.definitionsQuery = 'zzz'
+      await store.loadDefinitions(false)
+      expect(store.definitions).toHaveLength(100)
+      expect(store.definitions.every((d) => d.name.startsWith('invoice-run-'))).toBe(true)
+      expect(store.definitionsApplied).toBe('invoice-run')
+    })
+
+    it('does not show a name twice when a page overlaps the one before it', async () => {
+      withNames()
+      const store = useWorkflowStore()
+      vi.spyOn(await workflowsApi(), 'definitions')
+        .mockResolvedValueOnce({ items: [{ name: 'a' }, { name: 'b' }], next_cursor: '2', total: 4, truncated: false })
+        .mockResolvedValueOnce({ items: [{ name: 'b' }, { name: 'c' }], next_cursor: null, total: 4, truncated: false })
+      await store.loadDefinitions()
+      await store.loadDefinitions(false)
+      expect(store.definitions.map((d) => d.name)).toEqual(['a', 'b', 'c'])
+    })
+  })
+
   it('lists with filters and opens a workflow with its history', async () => {
     install()
     const store = useWorkflowStore()

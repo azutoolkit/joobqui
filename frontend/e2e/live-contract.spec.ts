@@ -137,7 +137,7 @@ test('DLQ: bulk re-drive and purge send the selected jids', async ({ page }) => 
 
 test('workflow: retry step, signal and cancel payloads; ids with a slash are encoded', async ({ page }) => {
   const stub = await install(page)
-  await page.goto('/workflows')
+  await page.goto('/workflows?tab=runs')
   await page.getByRole('link', { name: 'order' }).click()
   await page.locator('[data-testid="step-charge"]').click()
   await page.getByRole('button', { name: 'Retry step' }).click()

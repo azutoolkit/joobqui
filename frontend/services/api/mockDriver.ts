@@ -7,6 +7,8 @@ import { MockTransport } from '~/mock/transport'
 import { summary } from '~/mock/telemetry'
 import { MockJobs } from '~/mock/jobs'
 import { MockWorld } from '~/mock/world'
+import { SCENARIOS } from '~/mock/scenarios'
+import { mockDefinitionNames, pageDefinitions } from '~/utils/definitions'
 import { bulkWorkflows } from '~/mock/bulkWorkflows'
 import { MockSchedules } from '~/mock/schedules'
 import { MockWorkflowFeatures } from '~/mock/workflowFeatures'
@@ -28,6 +30,8 @@ export interface MockOptions {
   scheduler?: 'alive' | 'down'
   /** Capability flags to report as false, to see the console without them (`?without=workflow_updates,workflow_schedules` on the URL). */
   without?: string[]
+  /** Made-up registered workflows on top of the scenarios, to see the list with thousands of names (`?definitions=1500` on the URL); starting one is not simulated. */
+  definitions?: number
 }
 
 const capabilitiesWithout = (without: string[]): Capabilities => ({
@@ -40,8 +44,9 @@ const capabilitiesWithout = (without: string[]): Capabilities => ({
 
 /** A complete in-browser backend: the console runs against it with no server at all. */
 export function createMockDriver(options: MockOptions = {}): JoobqApi & { world: MockWorld } {
-  const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now, scheduler = 'alive', without = [] } = options
+  const { seed = 42, latencyMs = [60, 220], failureRate = 0.03, role = 'admin', now = Date.now, scheduler = 'alive', without = [], definitions = 0 } = options
   const capabilities = capabilitiesWithout(without)
+  const definitionNames = mockDefinitionNames(SCENARIOS.map((s) => s.name), definitions)
   const world = new MockWorld(seed, now())
   const alerts = new MockAlerts(now())
   const jobs = new MockJobs(world, seed)
@@ -92,6 +97,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       get: (id) => read(() => features.detail(id)),
       history: (id, afterSeq, limit) => read(() => features.history(id, afterSeq, limit) ?? world.history(id, afterSeq, limit)),
       start: (request) => command(() => features.startWith(request, () => world.startWorkflow(request, now()))),
+      definitions: (query) => read(() => pageDefinitions(definitionNames, query)),
       signal: (id, name, payload) => command(() => (features.signalSynthetic(id, name, payload) ? undefined : world.signal(id, name, payload, now()))),
       query: (id, name) => read(() => (features.has(id) ? { workflow: features.detail(id).status } : name === 'steps' ? Object.fromEntries(world.getWorkflow(id).steps.map((s) => [s.id, s.status])) : { workflow: world.getWorkflow(id).status })),
       terminate: (id, reason) => command(() => (features.closeSynthetic(id, 'terminate') ? undefined : world.terminate(id, reason, now()))),

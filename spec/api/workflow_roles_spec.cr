@@ -32,6 +32,7 @@ private ROUTES = {
   "GET /workflow-archive"                    => "viewer",
   "GET /workflow-archive/:id"                => "viewer",
   "POST /workflow-archive/:id/replay"        => "operator",
+  "GET /workflow-definitions"                => "viewer",
 }
 
 describe "roles of the workflow features" do
@@ -46,7 +47,7 @@ describe "roles of the workflow features" do
   end
 
   it "has no other route under the new paths" do
-    new_paths = %w[/workflow-attributes /workflow-schedules /workflow-scheduler /workflow-retention /workflow-builds /workflow-archive]
+    new_paths = %w[/workflow-attributes /workflow-schedules /workflow-scheduler /workflow-retention /workflow-builds /workflow-archive /workflow-definitions]
     extra = AccessSpec.server.router.entries.select { |entry| new_paths.any? { |path| entry.pattern.starts_with?(path) } }.map { |entry| "#{entry.method} #{entry.pattern}" }
 
     (extra - ROUTES.keys).should eq([] of String)

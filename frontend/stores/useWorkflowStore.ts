@@ -2,12 +2,13 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import { getApi } from '~/services/api/registry'
 import type { RealtimeEvent } from '~/types/events'
-import type { HistoryEvent, HistoryEventType, StartWorkflowRequest, StepView, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
+import type { HistoryEvent, HistoryEventType, StartWorkflowRequest, StepView, WorkflowDefinitionName, WorkflowDefinitionPage, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { AttributeCondition, MigrateRequest, MigrateResult, ReplayResult, RunChain, RunRepinRequest, RunRepinResult, UpdateOutcome, UpdateRequest, UpsertAttributes, UpsertResult } from '~/types/workflowFeatures'
 import { deriveStateAt } from '~/utils/derive-state'
 import { hasAttributeFilter, toAttributeQuery } from '~/utils/searchFilters'
 import { useWorkflowAttributeStore } from '~/stores/useWorkflowAttributeStore'
 import { createLatest } from '~/utils/latest'
+import { DEFINITIONS_PAGE } from '~/utils/definitions'
 import { isTrimmed } from '~/utils/trimmed'
 
 export interface WorkflowFilters {
@@ -198,6 +199,64 @@ export const useWorkflowStore = defineStore('workflows', () => {
     return started
   }
 
+  // ---- registered workflows: the names a run can be started under -----------------------------------------------
+  // There can be thousands of names, so the list is a search (`definitionsQuery`) read a page at a time.
+  const definitions = ref<WorkflowDefinitionName[]>([])
+  /** Every name that matches the search, not only the ones loaded. */
+  const definitionsTotal = ref(0)
+  const definitionsCursor = ref<string | null>(null)
+  /** The server lists only the first names it found. */
+  const definitionsTruncated = ref(false)
+  /** What is typed in the filter box. */
+  const definitionsQuery = ref('')
+  /** The search the names shown answer: it follows `definitionsQuery` only once the answer has arrived, and "Load more" continues it. */
+  const definitionsApplied = ref('')
+  /** How many names are registered, whatever the search (the last unfiltered answer). */
+  const definitionsOverall = ref(0)
+  const definitionsLoaded = ref(false)
+  const definitionsLoading = ref(false)
+  /** The last load failed; the names already shown are kept. */
+  const definitionsFailed = ref(false)
+  const beginDefinitions = createLatest()
+  const beginSuggest = createLatest()
+
+  /** The first page of the names that match `definitionsQuery`, or with `reset` false the next page, added to the ones shown. */
+  async function loadDefinitions(reset = true): Promise<void> {
+    if (!reset && !definitionsCursor.value) return
+    const current = beginDefinitions()
+    definitionsLoading.value = true
+    try {
+      const asked = reset ? definitionsQuery.value.trim() : definitionsApplied.value
+      const page = await getApi().workflows.definitions({ q: asked || undefined, cursor: reset ? undefined : (definitionsCursor.value ?? undefined), limit: DEFINITIONS_PAGE })
+      if (!current()) return
+      // The server pages through a list it rebuilds every few seconds, so a name registered in between can show up on two pages.
+      const shown = new Set(definitions.value.map((d) => d.name))
+      definitions.value = reset ? page.items : [...definitions.value, ...page.items.filter((d) => !shown.has(d.name))]
+      definitionsApplied.value = asked
+      if (!asked) definitionsOverall.value = page.total
+      definitionsTotal.value = page.total
+      definitionsCursor.value = page.next_cursor
+      definitionsTruncated.value = page.truncated
+      definitionsFailed.value = false
+      definitionsLoaded.value = true
+    } catch {
+      if (current()) definitionsFailed.value = true
+    } finally {
+      if (current()) definitionsLoading.value = false
+    }
+  }
+
+  /** A few names that match what is being typed, for the Start dialog; null when the answer is out of date or the call failed. */
+  async function suggestDefinitions(q: string, limit = 8): Promise<WorkflowDefinitionPage | null> {
+    const current = beginSuggest()
+    try {
+      const page = await getApi().workflows.definitions({ q: q.trim() || undefined, limit })
+      return current() ? page : null
+    } catch {
+      return null
+    }
+  }
+
   // ---- lifecycle: attributes, continue-as-new, replay, migration, updates ---------------------------------------
 
   /** Changes the open run's attributes; the answer names the run that changed, which differs from `id` after a continue-as-new. */
@@ -298,5 +357,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
     chain, chainEnabled, upsertAttributes, continueAsNew, replay, migrate, sendUpdate, updateStatus, cancelScope, repin,
     current, events, detailLoading, detailError, selectedStepId, scrubSeq, maxSeq, live, view, selectedStep, isOpen,
     open, close, terminate, cancel, retryStep, redrive, signal, query, start, applyEvent,
+    definitions, definitionsTotal, definitionsCursor, definitionsTruncated, definitionsQuery, definitionsApplied, definitionsOverall, definitionsLoaded, definitionsLoading, definitionsFailed,
+    loadDefinitions, suggestDefinitions,
   }
 })

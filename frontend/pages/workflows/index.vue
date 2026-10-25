@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Filter, GitBranch, Plus, Search, X } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
-import type { WorkflowStatus } from '~/types/workflow'
+import type { WorkflowDefinitionName, WorkflowStatus } from '~/types/workflow'
 import { formatDuration, formatRelative, shortId } from '~/utils/format'
 import { toggleSelected } from '~/utils/bulkWorkflows'
 import { MAX_BULK_IDS } from '~/types/workflow'
@@ -41,6 +41,25 @@ const buildOptions = computed(() => {
   return options
 })
 
+// ---- tabs, kept in the URL: the registered workflows first, then the runs -----------------------------------------------
+const TABS = ['registered', 'runs'] as const
+type Tab = (typeof TABS)[number]
+/** A status, build or attribute condition in the link means the runs were asked for (the palette's status shortcuts, shared searches). */
+const wantsRuns = (q: Record<string, unknown>) => ['status', 'build', 'eq', 'prefix', 'range'].some((key) => q[key] !== undefined)
+const tabFromUrl = (): Tab => TABS.find((t) => t === route.query.tab) ?? (wantsRuns(route.query) ? 'runs' : 'registered')
+const tab = ref<Tab>(tabFromUrl())
+// "registered" alone is the default, so it needs no mark in the link; every other case writes the tab down.
+watch(tab, (t) => void router.replace({ query: { ...route.query, tab: t === 'registered' && !wantsRuns(route.query) ? undefined : t } }))
+// Back and forward, or a link, changed the tab; and filters that arrive by a link or the palette ask for the runs. Filters that go away
+// (the last chip removed) must not switch the tab, so that case is not a reason to look at the URL again.
+watch(() => route.query.tab, () => {
+  const next = tabFromUrl()
+  if (next !== tab.value) tab.value = next
+})
+watch(() => wantsRuns(route.query), (wants) => {
+  if (wants && route.query.tab === undefined) tab.value = 'runs'
+})
+
 // ---- search attributes: the conditions live in the URL as eq=name:value, prefix=name:value and range=name:from..to -----------
 const attrs = useWorkflowAttributeStore()
 const attributesOn = computed(() => supports('search_attributes'))
@@ -76,6 +95,7 @@ onMounted(async () => {
     store.filters.conditions = parseUrl()
   } else store.filters.conditions = []
   reload()
+  void store.loadDefinitions() // the tab's count shows whichever tab is open; after the above, which a request in front would delay
 })
 watchDebounced(search, (v) => { store.filters.search = v; reload() }, { debounce: 300 })
 // Capabilities can arrive after the page: a server that turns out not to search by attribute must not be sent the conditions.
@@ -131,6 +151,29 @@ watch(startOpen, (o) => {
   startBuild.value = DEFAULT_BUILD
   if (buildsOn.value) void buildStore.load(true)
 })
+// The dialog suggests a few registered names that match what is typed (the whole list can be thousands: the Registered tab has it).
+const suggestions = ref<WorkflowDefinitionName[]>([])
+const suggestionsTotal = ref(0)
+const suggestionsLoaded = ref(false)
+let pickedFromChip = false
+const pick = (name: string) => {
+  if (startName.value === name) return
+  pickedFromChip = true // choosing a name should not narrow the chips to that one name
+  startName.value = name
+}
+watchDebounced([startOpen, startName], async ([open, name]) => {
+  if (!open) return void ((suggestions.value = []), (suggestionsTotal.value = 0), (suggestionsLoaded.value = false)) // no stale chips when it opens again
+  if (pickedFromChip) return void (pickedFromChip = false)
+  const page = await store.suggestDefinitions(name, 8)
+  if (!page) return
+  suggestions.value = page.items
+  suggestionsTotal.value = page.total
+  suggestionsLoaded.value = true
+}, { debounce: 150 })
+const startFrom = (name: string) => {
+  startName.value = name
+  startOpen.value = true
+}
 async function startWorkflow() {
   let input: unknown
   try {
@@ -162,112 +205,141 @@ async function startWorkflow() {
 
   <UnsupportedState v-if="!supports('workflows')" feature="the workflow engine" />
   <template v-else>
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Status summary of the loaded workflows">
-      <button v-for="s in (['running', 'completed', 'failed'] as const)" :key="s" type="button" class="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" :class="store.filters.status === s && 'bg-accent'" :aria-pressed="store.filters.status === s" @click="setStatus(store.filters.status === s ? '' : s)">
-        <StatusBadge :status="s" /><span class="font-mono tabular-nums">{{ store.counts[s] ?? 0 }}</span>
-      </button>
-      <span class="self-center text-xs text-muted-foreground">of {{ store.items.length }} loaded</span>
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <div class="relative">
-        <Search class="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
-        <Input v-model="search" class="w-64 pl-8" placeholder="Search by id or name" aria-label="Search workflows by id or name" :disabled="active > 0" :title="active > 0 ? 'A text search cannot be combined with attribute filters' : undefined" />
+    <Tabs v-model="tab">
+      <div class="overflow-x-auto">
+        <TabsList aria-label="Workflow views">
+          <TabsTrigger value="registered">Registered<Badge v-if="store.definitionsLoaded" variant="muted" class="ml-1.5" data-testid="registered-count">{{ store.definitionsOverall.toLocaleString('en-US') }}</Badge></TabsTrigger>
+          <TabsTrigger value="runs">Runs</TabsTrigger>
+        </TabsList>
       </div>
-      <Select :model-value="store.filters.status || 'all'" @update:model-value="(v) => setStatus(v === 'all' ? '' : (v as WorkflowStatus))">
-        <SelectTrigger class="w-40" aria-label="Filter by status"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">All statuses</SelectItem>
-          <SelectItem v-for="s in STATUSES" :key="s" :value="s">{{ s.replace(/_/g, ' ') }}</SelectItem>
-        </SelectContent>
-      </Select>
-      <Select v-if="buildsOn" :model-value="store.filters.build || 'all'" :disabled="active > 0" @update:model-value="(v) => setBuild(v === 'all' ? '' : String(v))">
-        <SelectTrigger class="w-48" aria-label="Filter by build" :title="active > 0 ? BUILD_FILTER_CONFLICT : undefined" data-testid="build-filter"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">Any build</SelectItem>
-          <SelectItem v-for="o in buildOptions" :key="o.value" :value="o.value">{{ o.label }}</SelectItem>
-          <SelectItem v-if="store.filters.build && !buildOptions.some((o) => o.value === store.filters.build)" :value="store.filters.build">{{ store.filters.build }}</SelectItem>
-        </SelectContent>
-      </Select>
-      <Button v-if="attributesOn" variant="outline" :disabled="!!store.filters.build" :title="store.filters.build ? BUILD_FILTER_CONFLICT : undefined" :aria-expanded="showFilters" aria-controls="attribute-filter-panel" @click="showFilters = !showFilters"><Filter /> Attributes<Badge v-if="active > 0" variant="default" class="ml-1">{{ active }}</Badge></Button>
-    </div>
-    <div v-if="attributesOn && showFilters" id="attribute-filter-panel">
-      <p v-if="attrs.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ attrs.error }}</p>
-      <AttributeFilterBuilder v-else :catalog="attrs.searchable" :applied="store.filters.conditions" :max-conditions="attrs.limits.max_conditions" @apply="applyConditions" />
-    </div>
-    <ul v-if="attributesOn && store.filters.conditions.length" class="flex flex-wrap items-center gap-2" aria-label="Applied attribute filters" data-testid="applied-filters">
-      <li v-for="(c, i) in store.filters.conditions" :key="describeCondition(c) + i" class="inline-flex items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-1 text-xs" :class="isInvalid(c) ? 'border-danger/50 bg-danger/10 text-danger' : 'bg-muted/40'" :data-invalid="isInvalid(c) ? 'true' : undefined">
-        {{ describeCondition(c) }}<span v-if="isInvalid(c)" class="sr-only"> (not applied: {{ isInvalid(c) }})</span>
-        <Button variant="ghost" size="icon-sm" class="size-5" :aria-label="`Remove filter ${describeCondition(c)}`" @click="removeCondition(i)"><X class="size-3" /></Button>
-      </li>
-    </ul>
- <p v-if="invalid.length" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert" data-testid="invalid-conditions">
-      {{ invalid.length === 1 ? 'One condition cannot be applied' : `${invalid.length} conditions cannot be applied` }} and the list below is not filtered by {{ invalid.length === 1 ? 'it' : 'them' }}:
-      {{ invalid.map((x) => `${describeCondition(x.c)} (${x.why})`).join('; ') }}. Bulk actions are off until they are fixed or removed.
-    </p>
-    <p v-if="buildsOn && store.filters.build" class="text-sm" :class="buildConflict ? 'text-danger' : 'text-muted-foreground'" :role="buildConflict ? 'alert' : 'status'" data-testid="build-notice">
-      <template v-if="buildConflict">{{ BUILD_FILTER_CONFLICT }} The attribute filters are applied and the build filter is ignored.</template><template v-else>{{ buildFilterNotice(store.filters.build) }}</template>
-    </p>
-    <p v-if="newResults" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-      Runs changed since this search. <Button variant="outline" size="sm" @click="reload">Search again</Button>
-    </p>
-    <p v-if="notice && !store.error" class="text-sm" :class="store.truncated ? 'text-warning' : 'text-muted-foreground'" role="status" aria-live="polite" data-testid="matched-notice">{{ notice }}</p>
+      <TabsContent value="registered" class="mt-4">
+        <RegisteredWorkflows @start="startFrom" />
+      </TabsContent>
+      <TabsContent value="runs" class="mt-4 space-y-6">
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Status summary of the loaded workflows">
+          <button v-for="s in (['running', 'completed', 'failed'] as const)" :key="s" type="button" class="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" :class="store.filters.status === s && 'bg-accent'" :aria-pressed="store.filters.status === s" @click="setStatus(store.filters.status === s ? '' : s)">
+            <StatusBadge :status="s" /><span class="font-mono tabular-nums">{{ store.counts[s] ?? 0 }}</span>
+          </button>
+          <span class="self-center text-xs text-muted-foreground">of {{ store.items.length }} loaded</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative">
+            <Search class="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+            <Input v-model="search" class="w-64 pl-8" placeholder="Search by id or name" aria-label="Search workflows by id or name" :disabled="active > 0" :title="active > 0 ? 'A text search cannot be combined with attribute filters' : undefined" />
+          </div>
+          <Select :model-value="store.filters.status || 'all'" @update:model-value="(v) => setStatus(v === 'all' ? '' : (v as WorkflowStatus))">
+            <SelectTrigger class="w-40" aria-label="Filter by status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem v-for="s in STATUSES" :key="s" :value="s">{{ s.replace(/_/g, ' ') }}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select v-if="buildsOn" :model-value="store.filters.build || 'all'" :disabled="active > 0" @update:model-value="(v) => setBuild(v === 'all' ? '' : String(v))">
+            <SelectTrigger class="w-48" aria-label="Filter by build" :title="active > 0 ? BUILD_FILTER_CONFLICT : undefined" data-testid="build-filter"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Any build</SelectItem>
+              <SelectItem v-for="o in buildOptions" :key="o.value" :value="o.value">{{ o.label }}</SelectItem>
+              <SelectItem v-if="store.filters.build && !buildOptions.some((o) => o.value === store.filters.build)" :value="store.filters.build">{{ store.filters.build }}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button v-if="attributesOn" variant="outline" :disabled="!!store.filters.build" :title="store.filters.build ? BUILD_FILTER_CONFLICT : undefined" :aria-expanded="showFilters" aria-controls="attribute-filter-panel" @click="showFilters = !showFilters"><Filter /> Attributes<Badge v-if="active > 0" variant="default" class="ml-1">{{ active }}</Badge></Button>
+        </div>
+        <div v-if="attributesOn && showFilters" id="attribute-filter-panel">
+          <p v-if="attrs.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ attrs.error }}</p>
+          <AttributeFilterBuilder v-else :catalog="attrs.searchable" :applied="store.filters.conditions" :max-conditions="attrs.limits.max_conditions" @apply="applyConditions" />
+        </div>
+        <ul v-if="attributesOn && store.filters.conditions.length" class="flex flex-wrap items-center gap-2" aria-label="Applied attribute filters" data-testid="applied-filters">
+          <li v-for="(c, i) in store.filters.conditions" :key="describeCondition(c) + i" class="inline-flex items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-1 text-xs" :class="isInvalid(c) ? 'border-danger/50 bg-danger/10 text-danger' : 'bg-muted/40'" :data-invalid="isInvalid(c) ? 'true' : undefined">
+            {{ describeCondition(c) }}<span v-if="isInvalid(c)" class="sr-only"> (not applied: {{ isInvalid(c) }})</span>
+            <Button variant="ghost" size="icon-sm" class="size-5" :aria-label="`Remove filter ${describeCondition(c)}`" @click="removeCondition(i)"><X class="size-3" /></Button>
+          </li>
+        </ul>
+     <p v-if="invalid.length" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert" data-testid="invalid-conditions">
+          {{ invalid.length === 1 ? 'One condition cannot be applied' : `${invalid.length} conditions cannot be applied` }} and the list below is not filtered by {{ invalid.length === 1 ? 'it' : 'them' }}:
+          {{ invalid.map((x) => `${describeCondition(x.c)} (${x.why})`).join('; ') }}. Bulk actions are off until they are fixed or removed.
+        </p>
+        <p v-if="buildsOn && store.filters.build" class="text-sm" :class="buildConflict ? 'text-danger' : 'text-muted-foreground'" :role="buildConflict ? 'alert' : 'status'" data-testid="build-notice">
+          <template v-if="buildConflict">{{ BUILD_FILTER_CONFLICT }} The attribute filters are applied and the build filter is ignored.</template><template v-else>{{ buildFilterNotice(store.filters.build) }}</template>
+        </p>
+        <p v-if="newResults" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          Runs changed since this search. <Button variant="outline" size="sm" @click="reload">Search again</Button>
+        </p>
+        <p v-if="notice && !store.error" class="text-sm" :class="store.truncated ? 'text-warning' : 'text-muted-foreground'" role="status" aria-live="polite" data-testid="matched-notice">{{ notice }}</p>
 
-    <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
+        <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
 
-    <BulkActions v-if="invalid.length === 0" :ids="[...selected]" @done="bulkDone" @clear="selected = new Set()" />
+        <BulkActions v-if="invalid.length === 0" :ids="[...selected]" @done="bulkDone" @clear="selected = new Set()" />
 
-    <Card class="py-0">
-      <Table>
-        <TableHeader>
-          <TableRow class="hover:bg-transparent">
-            <TableHead class="w-10"><Checkbox :model-value="allSelected" :disabled="!canOperate || invalid.length > 0" :title="operatorTitle" aria-label="Select all loaded workflows" @update:model-value="(v) => selectAll(v === true)" /></TableHead>
-            <TableHead>Status</TableHead><TableHead>Workflow</TableHead><TableHead>Id</TableHead>
-            <TableHead v-if="attributesOn" class="hidden lg:table-cell">Attributes</TableHead>
-            <TableHead>Progress</TableHead><TableHead>Started</TableHead><TableHead class="text-right">Duration</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <template v-if="!store.listLoaded">
-            <TableRow v-for="i in 6" :key="i"><TableCell v-for="j in (attributesOn ? 8 : 7)" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow>
+        <Card class="py-0">
+          <Table>
+            <TableHeader>
+              <TableRow class="hover:bg-transparent">
+                <TableHead class="w-10"><Checkbox :model-value="allSelected" :disabled="!canOperate || invalid.length > 0" :title="operatorTitle" aria-label="Select all loaded workflows" @update:model-value="(v) => selectAll(v === true)" /></TableHead>
+                <TableHead>Status</TableHead><TableHead>Workflow</TableHead><TableHead>Id</TableHead>
+                <TableHead v-if="attributesOn" class="hidden lg:table-cell">Attributes</TableHead>
+                <TableHead>Progress</TableHead><TableHead>Started</TableHead><TableHead class="text-right">Duration</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <template v-if="!store.listLoaded">
+                <TableRow v-for="i in 6" :key="i"><TableCell v-for="j in (attributesOn ? 8 : 7)" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow>
+              </template>
+              <TableRow v-for="w in store.items" v-else :key="w.id" class="cursor-pointer" @click="open(w.id)">
+                <TableCell @click.stop><Checkbox :model-value="selected.has(w.id)" :disabled="!canOperate || invalid.length > 0" :title="operatorTitle" :aria-label="`Select ${w.id}`" @update:model-value="toggle(w.id)" /></TableCell>
+                <TableCell><StatusBadge :status="w.status" /></TableCell>
+                <TableCell class="font-medium">
+                  <NuxtLink :to="`/workflows/${encodeURIComponent(w.id)}`" class="hover:underline" @click.stop>{{ w.name }}</NuxtLink>
+                  <Badge v-if="(w.run ?? 1) > 1" variant="muted" class="ml-2" :title="`Run ${w.run} of a continue-as-new chain`">run {{ w.run }}</Badge>
+                  <Badge v-if="w.schedule" variant="muted" class="ml-2" :title="`Started by schedule ${w.schedule.schedule_id}`">scheduled</Badge>
+                  <Badge v-if="buildsOn && w.build" variant="muted" class="ml-2" :title="`Pinned to build ${w.build.id} (set ${w.build.set})`" :data-testid="`build-${w.id}`">build {{ w.build.id }}</Badge>
+                </TableCell>
+                <TableCell class="font-mono text-xs text-muted-foreground" :title="w.id">{{ shortId(w.id, 14) }}</TableCell>
+                <TableCell v-if="attributesOn" class="hidden max-w-80 lg:table-cell"><AttributeChips :attributes="w.attributes" /></TableCell>
+                <TableCell class="min-w-32"><Progress :model-value="(w.steps_done / Math.max(w.steps_total, 1)) * 100" :aria-label="`${w.steps_done} of ${w.steps_total} steps`" /></TableCell>
+                <TableCell class="text-muted-foreground">{{ formatRelative(w.started_at, now) }}</TableCell>
+                <TableCell class="text-right font-mono text-xs tabular-nums">{{ duration(w) }}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+          <EmptyState v-if="store.listLoaded && store.items.length === 0" class="m-4" :icon="GitBranch" title="No workflows match" :description="active > 0 ? 'No run has all of these attributes. Loosen a condition or clear the filters.' : 'Change the filters, or start one.'" />
+        </Card>
+
+        <div v-if="store.cursor" class="flex justify-center">
+          <Button variant="outline" :disabled="store.listLoading" @click="store.loadList(false)">Load more</Button>
+        </div>
+        <p v-if="supports('workflow_retention') && attrs.retention?.enabled" class="text-xs text-muted-foreground" data-testid="retention-note">
+          Finished runs are deleted {{ attrs.retention.days }} days after they close, oldest first; open runs are never deleted.
+          <template v-if="attrs.retention.last_run">The last pass removed {{ attrs.retention.last_run.removed }} ({{ attrs.retention.total_removed }} in all).</template>
+          <template v-if="attrs.retention.archive">
+            Each run is exported to the <NuxtLink to="/workflow-archive" class="underline underline-offset-2">archive</NuxtLink> first{{ attrs.retention.archive.redacted ? ', without its payloads (those copies cannot be replayed)' : '' }}: {{ attrs.retention.archive.archived_total }} archived{{ attrs.retention.archive.runs !== null ? `, ${attrs.retention.archive.runs} files now (${attrs.retention.archive.max_runs} at most, ${attrs.retention.archive.max_bytes === null ? '?' : formatByteSize(attrs.retention.archive.max_bytes)} each)` : '' }}.
+            <span v-if="attrs.retention.archive.failures > 0" class="text-warning" data-testid="archive-failures">{{ attrs.retention.archive.failures }} {{ attrs.retention.archive.failures === 1 ? 'run was' : 'runs were' }} left in place because archiving failed.</span>
           </template>
-          <TableRow v-for="w in store.items" v-else :key="w.id" class="cursor-pointer" @click="open(w.id)">
-            <TableCell @click.stop><Checkbox :model-value="selected.has(w.id)" :disabled="!canOperate || invalid.length > 0" :title="operatorTitle" :aria-label="`Select ${w.id}`" @update:model-value="toggle(w.id)" /></TableCell>
-            <TableCell><StatusBadge :status="w.status" /></TableCell>
-            <TableCell class="font-medium">
-              <NuxtLink :to="`/workflows/${encodeURIComponent(w.id)}`" class="hover:underline" @click.stop>{{ w.name }}</NuxtLink>
-              <Badge v-if="(w.run ?? 1) > 1" variant="muted" class="ml-2" :title="`Run ${w.run} of a continue-as-new chain`">run {{ w.run }}</Badge>
-              <Badge v-if="w.schedule" variant="muted" class="ml-2" :title="`Started by schedule ${w.schedule.schedule_id}`">scheduled</Badge>
-              <Badge v-if="buildsOn && w.build" variant="muted" class="ml-2" :title="`Pinned to build ${w.build.id} (set ${w.build.set})`" :data-testid="`build-${w.id}`">build {{ w.build.id }}</Badge>
-            </TableCell>
-            <TableCell class="font-mono text-xs text-muted-foreground" :title="w.id">{{ shortId(w.id, 14) }}</TableCell>
-            <TableCell v-if="attributesOn" class="hidden max-w-80 lg:table-cell"><AttributeChips :attributes="w.attributes" /></TableCell>
-            <TableCell class="min-w-32"><Progress :model-value="(w.steps_done / Math.max(w.steps_total, 1)) * 100" :aria-label="`${w.steps_done} of ${w.steps_total} steps`" /></TableCell>
-            <TableCell class="text-muted-foreground">{{ formatRelative(w.started_at, now) }}</TableCell>
-            <TableCell class="text-right font-mono text-xs tabular-nums">{{ duration(w) }}</TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
-      <EmptyState v-if="store.listLoaded && store.items.length === 0" class="m-4" :icon="GitBranch" title="No workflows match" :description="active > 0 ? 'No run has all of these attributes. Loosen a condition or clear the filters.' : 'Change the filters, or start one.'" />
-    </Card>
-
-    <div v-if="store.cursor" class="flex justify-center">
-      <Button variant="outline" :disabled="store.listLoading" @click="store.loadList(false)">Load more</Button>
-    </div>
-    <p v-if="supports('workflow_retention') && attrs.retention?.enabled" class="text-xs text-muted-foreground" data-testid="retention-note">
-      Finished runs are deleted {{ attrs.retention.days }} days after they close, oldest first; open runs are never deleted.
-      <template v-if="attrs.retention.last_run">The last pass removed {{ attrs.retention.last_run.removed }} ({{ attrs.retention.total_removed }} in all).</template>
-      <template v-if="attrs.retention.archive">
-        Each run is exported to the <NuxtLink to="/workflow-archive" class="underline underline-offset-2">archive</NuxtLink> first{{ attrs.retention.archive.redacted ? ', without its payloads (those copies cannot be replayed)' : '' }}: {{ attrs.retention.archive.archived_total }} archived{{ attrs.retention.archive.runs !== null ? `, ${attrs.retention.archive.runs} files now (${attrs.retention.archive.max_runs} at most, ${attrs.retention.archive.max_bytes === null ? '?' : formatByteSize(attrs.retention.archive.max_bytes)} each)` : '' }}.
-        <span v-if="attrs.retention.archive.failures > 0" class="text-warning" data-testid="archive-failures">{{ attrs.retention.archive.failures }} {{ attrs.retention.archive.failures === 1 ? 'run was' : 'runs were' }} left in place because archiving failed.</span>
-      </template>
-    </p>
+        </p>
+      </TabsContent>
+    </Tabs>
   </template>
 
   <Dialog v-model:open="startOpen">
     <DialogContent>
       <DialogHeader><DialogTitle>Start a workflow</DialogTitle><DialogDescription>It runs on the registered definition with this name.</DialogDescription></DialogHeader>
       <form class="grid gap-4" @submit.prevent="startWorkflow">
-        <div class="grid gap-1.5"><Label for="wf-name">Name</Label><Input id="wf-name" v-model="startName" placeholder="order" required /></div>
+        <div class="grid gap-1.5">
+          <Label for="wf-name">Name</Label>
+          <Input id="wf-name" v-model="startName" placeholder="order" required />
+          <div v-if="suggestions.length" class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Registered workflows that match">
+            <Button
+              v-for="d in suggestions"
+              :key="d.name"
+              type="button"
+              size="sm"
+              :variant="startName.trim() === d.name ? 'default' : 'outline'"
+              :aria-pressed="startName.trim() === d.name"
+              @click="pick(d.name)"
+            >{{ d.name }}</Button>
+          </div>
+          <p v-if="suggestionsTotal > suggestions.length" class="text-xs text-muted-foreground" aria-live="polite" data-testid="suggestions-more">{{ (suggestionsTotal - suggestions.length).toLocaleString('en-US') }} more match: keep typing to narrow the list.</p>
+          <p v-else-if="suggestionsLoaded && !suggestions.length && startName.trim()" class="text-xs text-muted-foreground" aria-live="polite">No registered workflow matches. A worker has to register a workflow before it can be started.</p>
+        </div>
         <div class="grid gap-1.5"><Label for="wf-input">Input (JSON)</Label><Textarea id="wf-input" v-model="startInput" class="font-mono text-xs" rows="5" /></div>
         <div v-if="buildsOn" class="grid gap-1.5">
           <Label for="wf-build">Build (optional)</Label>
