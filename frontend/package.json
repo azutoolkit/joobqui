@@ -35,7 +35,7 @@
     "date-fns": "^4.4.0",
     "lucide-vue-next": "^1.0.0",
     "motion-v": "^2.8.0",
-    "nuxt": "^4.6.2",
+    "nuxt": "^4.6.3",
     "pinia": "^3.0.4",
     "reka-ui": "^2.11.0",
     "tailwind-merge": "^3.7.0",
