@@ -267,6 +267,55 @@ a temporarily empty optimistic view. Changing organization/environment clears
 pending UI state and rejects late responses.
 
 Workflow **Execution list** reads actual metadata/history. **Dependency explorer**
-currently requires the explicit demo mode because live metadata has no published
-DAG definition. The demo graph is read-only, clearly labeled, and has an
+requires worker-published dependency observations; missing publication is explicit.
+The original demo remains available for evaluation. The demo graph is read-only, clearly labeled, and has an
 accessible step list plus node inspector; no synthetic graph replaces live data.
+
+### Live dependency observations (worker publisher v1)
+
+Live dependency inspection is now available when a customer worker publishes its
+exact pinned definition and current state. Include the versioned
+`src/joobqui/workflow_publisher.cr` helper in the worker build. After processing a
+run, pass the engine's current Definition and State to:
+
+```crystal
+require "joobqui/workflow_publisher"
+JoobQUI::WorkflowPublisher.publish(connection, definition, state)
+```
+
+Use the already materialized post-processing state; keep publication off the
+critical execution path and retry boundedly when it returns false (the engine
+sequence changed). Periodically refresh active/waiting runs, including quiet
+signal waits, at least once per minute. The customer controls this hook; deploying
+JoobQUI does not modify remote workers. Publication validates the definition,
+pins its hash, and exports only dependency IDs, kinds, step status, coarse duration,
+layout, event sequence and observation time. Inputs, outputs, errors, signal values,
+compensations and update payloads are excluded. Definitions with over 200 steps,
+1,000 dependencies or 20 dependencies per step are refused. The projection is
+limited to 128 KiB and expires after seven days without publication.
+
+Publisher ACLs require EVAL, HGET, STRLEN, GET and SET for
+`joobq_pro:wf:meta:*` and `joobqui:workflow:run:v1:*`. Console readers need EVAL,
+STRLEN, GET and HGET on these keys in addition to the existing operations ACLs.
+No keyspace scans or workflow replay occur in the control plane. The read-only
+`GET /v1/environments/{env}/workflow-graph?id={run}` endpoint uses the same
+membership/token/environment authorization, pool budgets and shared throttling
+as other operations. Missing publication is explicit; a changed definition is
+refused; an advanced engine sequence marks the observation stale.
+
+Select **Dependency explorer** and an execution to view the live graph and paged,
+redacted Redis history (25 events per page). Polling runs every 15 seconds while
+visible. An observation older than two minutes, an engine sequence mismatch, or
+a read failure is visibly stale/unverified. A failed read retains prior evidence;
+changing environment or execution clears old details and aborts pending requests.
+The read timestamps and worker timestamps refer to different observations, not
+a distributed atomic snapshot of graph and history. Archived/deleted runs and
+expired projections require republishing; optional durable customer PostgreSQL
+history remains outside this integration.
+
+Compatibility note: publication also checks the native run metadata's definition
+pin. If an SDK definition migration leaves that metadata pin behind the
+materialized state, publication is refused rather than displaying a guessed graph.
+Keep the prior observation visibly stale until the worker/SDK reconciles its pin.
+Conditional, gated and skipped steps remain part of the published topology;
+compensation and update subgraphs are not synthesized by this v1 projection.

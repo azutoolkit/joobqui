@@ -30,3 +30,7 @@ export function workflowGraph(workflow: Workflow | null): WorkflowGraph {
   if (visited !== workflow.nodes.length) return invalid()
   return { nodes: workflow.nodes.map(node => ({ id: node.id, type: 'activity', position: { x: node.x, y: node.y }, data: { ...node, dependsOn: [...node.dependsOn] } })), edges, error: '' }
 }
+export function workflowObservationStale(publication: string, observedAt: string, now: number, failed = false): boolean {
+  const at = Date.parse(observedAt)
+  return failed || publication !== 'current' || !Number.isFinite(at) || now - at > 120000 || at - now > 60000
+}

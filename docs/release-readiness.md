@@ -99,3 +99,63 @@ locally built `joobqui:tenant-pages` image includes the API and prebuilt SPA and
 is serving the local preview. No public image or Git release was published.
 See [screenshots](previews/README.md#eight-completed-tenant-pages) and
 [operating boundaries](tenant-operations.md#complete-saas-navigation).
+
+## Live workflow and release-candidate follow-up
+
+Live DAG support now consumes a versioned customer-side projection from
+`JoobQUI::WorkflowPublisher`, pinned to the engine definition hash and sequence.
+The customer installs the publication hook; existing workers are never changed
+remotely by the console. Live step inspection, paged redacted history, 15-second
+visible-page polling, stale evidence and environment/run cancellation replace the
+prior demo-only limitation. Deterministic demo mode stays explicitly labeled.
+See [worker integration and ACLs](tenant-operations.md#live-dependency-observations-worker-publisher-v1).
+
+Release validation now includes a CI backup/restore/key-recovery exercise through
+the isolated integration image. `scripts/rollback-smoke.py` verifies a supplied
+previous image and always restores the candidate. Neither script performs a down
+migration. Production still has only PostgreSQL as a mandatory service and
+contains no recovery executable, private-fixture routing or worker process.
+
+The paid self-hosted image was checked again: non-root/read-only execution,
+Node-free runtime, migrations, shared-login page, legacy credential refusal and
+issuer-outage refusal passed. PostgreSQL/TLS integration checks include exact
+publication pins, stale observations, malformed/cyclic graphs, membership changes,
+revocation, shared throttling, licensing and credential rotation.
+
+External release blockers remain explicit: real Stripe activation requires the
+operator's billing configuration and production vendor key trust; GitHub API
+requests in this workspace currently return Forbidden. No public release/tag or
+real payment verification is claimed by these local tests.
+
+Validated candidate: `joobqui:live-workflows-rc`, UID 10001, Node-free,
+approximately 49.7 MiB. Its immutable local image ID is:
+
+```
+sha256:ae6c4d0446c4dc1c5e1f514bf7d0f998b55feab69af0157d17b5548cfa56f7d3
+```
+
+- 306 frontend unit tests, type checking and static production generation passed.
+- All 31 final production-image browser scenarios passed, including live graph
+  contracts, history pagination, stale evidence, cancellation, dark/light/mobile
+  accessibility and the existing tenant operations.
+- 69 PostgreSQL/TLS examples passed both in the development toolchain and the
+  separately compiled Compose integration artifact (four Crystal workers).
+- Reference Compose passed bootstrap, two HTTP replicas, shared throttling and
+  revocation, TLS onboarding/admission/replay, credential rotation, restart and
+  readiness. Private fixtures were removed after the exercise.
+- The new CI recovery script passed custom-format backup/isolated restore,
+  retained-key recovery, credential-key rotation and missing-key refusal.
+- Application rollback to `joobqui:azu-grid-dag-preview` and forward deployment
+  to the candidate passed with a current schema and direct `/ui/workflows` access.
+- OpenAPI 3.1 validation passed all 51 documented operations; Crystal formatting,
+  Compose configuration, Python compilation and whitespace checks passed.
+
+No database migration is introduced by the live workflow projection. The
+workspace now runs this candidate on port 4000. The full legacy regression run
+uses a newly created database, separate from the control-plane integration
+fixtures; old shared fixture data must not be used for destructive legacy tests.
+
+The final clean-database legacy regression run passed **973 examples, zero
+failures/errors/pending**. Its temporary database was removed after completion.
+The 69 control-plane PostgreSQL/TLS examples run separately with explicit fixture
+configuration, rather than silently skipping those integrations.

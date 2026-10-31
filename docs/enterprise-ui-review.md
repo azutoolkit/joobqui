@@ -198,3 +198,14 @@ late-response isolation, graph validation/interaction and reduced motion. A fina
 focused grid/DAG run checks the graph-control hover contrast adjustment. The local
 preview image is `joobqui:azu-grid-dag-preview`; doctor reports valid configuration,
 reachable PostgreSQL and a current schema. This UI change needs no migration.
+
+## Live workflow follow-up
+
+The explorer now has a live execution selector, worker observation timestamps,
+stale/error evidence and paged redacted history. `useWorkflows` owns transport,
+polling, cancellation and clipboard lifetimes; `WorkflowObservationBar` and
+`WorkflowHistory` remain prop/event presenters. Exact-definition customer-side
+publication supplies the graph. Missing, expired or refused publication is
+explicit; a failed read never substitutes fixtures. The original demo screenshots
+remain labeled demo. See the current [worker contract](tenant-operations.md#live-dependency-observations-worker-publisher-v1)
+and [release record](release-readiness.md#live-workflow-and-release-candidate-follow-up).

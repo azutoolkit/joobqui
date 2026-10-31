@@ -27,10 +27,13 @@ RUN crystal build src/control.cr --release --static -o /app/joobqui && rm -rf /r
 # Separate test artifact: private fixture routing lives in specs, not production.
 FROM builder AS integration-builder
 COPY spec/ ./spec/
+COPY scripts/check-recovery.cr ./scripts/check-recovery.cr
+RUN crystal build scripts/check-recovery.cr --static -o /app/recovery-check
 RUN crystal build spec/compose_runner.cr -Dcompose_smoke --static -o /app/control-spec
 
 FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS integration
 COPY --from=integration-builder /app/control-spec /usr/local/bin/control-spec
+COPY --from=integration-builder /app/recovery-check /usr/local/bin/recovery-check
 COPY --from=integration-builder /usr/share/zoneinfo /usr/share/zoneinfo
 ENTRYPOINT ["control-spec"]
 CMD []

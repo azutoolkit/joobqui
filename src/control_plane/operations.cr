@@ -80,7 +80,7 @@ module JoobQUI::ControlPlane
   end
 
   class TenantOperations
-    RESOURCES = %w[queues jobs dlq workers schedules workflows workflow-builds workflow-archive workflow-schedules]
+    RESOURCES = %w[queues jobs dlq workers schedules workflows workflow-graph workflow-builds workflow-archive workflow-schedules]
 
     def initialize(@limiter : RateLimiter, @audit : JoobQPro::Tenancy::AuditStore, @idempotency : JoobQPro::Tenancy::IdempotencyStore); end
 
@@ -97,6 +97,7 @@ module JoobQUI::ControlPlane
       raise ApiFailure.new(422, "invalid_state") unless %w[waiting processing delayed].includes?(state)
       raise ApiFailure.new(422, "invalid_identifier") unless id.empty? || /\A[A-Za-z0-9_.:-]{1,200}\z/.matches?(id)
       raise ApiFailure.new(422, "invalid_identifier") if resource == "workflow-builds" && !id.empty? && !/\A[0-9]{1,20}\z/.matches?(id)
+      raise ApiFailure.new(422, "invalid_identifier") if resource == "workflow-graph" && id.empty?
       limit(tenant)
       data = tenant.store.operations.read(resource, offset, queue, state, id)
       data.as_h["observed_at"] = JSON::Any.new(Time.utc.to_rfc3339)

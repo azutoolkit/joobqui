@@ -30,3 +30,13 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
       tls-fixture: {condition: service_healthy}
+
+  recovery:
+    image: ${JOOBQUI_INTEGRATION_IMAGE:-joobqui:integration}
+    profiles: [test]
+    entrypoint: [recovery-check]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      JOOBQUI_ENCRYPTION_KEYS_FILE: /run/secrets/encryption_keys
+      JOOBQUI_METRICS_TOKEN_FILE: /run/secrets/metrics_token
+    secrets: [database_url, encryption_keys, metrics_token]

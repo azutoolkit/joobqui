@@ -125,6 +125,54 @@ elseif resource=='workflow-archive' then
       if entry then add(entry) end
     else skipped=skipped+1 end
   end
+elseif resource=='workflow-graph' then
+  -- Single run projection; never read a raw definition, payload or fold history.
+  local key='joobqui:workflow:run:v1:'..id
+  local meta='joobq_pro:wf:meta:'..id
+  local status=redis.call('HGET',meta,'status')
+  if status then
+    local row={id=id,status=status,publication_status='unpublished'}
+    local size=redis.call('STRLEN',key)
+    if size>131072 then return redis.error_reply('graph too large') end
+    local rawgraph=redis.call('GET',key)
+    if rawgraph then
+      local ok,g=pcall(cjson.decode,rawgraph)
+      if not ok or type(g)~='table' or g.version~=1 or g.id~=id or type(g.nodes)~='table' or #g.nodes<1 or #g.nodes>200 then return redis.error_reply('invalid graph') end
+      if g.definition_hash~=redis.call('HGET',meta,'def_hash') or g.name~=redis.call('HGET',meta,'name') then return redis.error_reply('definition mismatch') end
+      -- Whitelist fields even if a worker writes its own malformed projection.
+      local nodes, ids, edges={}, {}, 0
+      for _,n in ipairs(g.nodes) do
+        if not safe(n.id) or ids[n.id] or type(n.dependsOn)~='table' or #n.dependsOn>20 or type(n.kind)~='string' or #n.kind>200 or type(n.status)~='string' or #n.status>200 or type(n.duration)~='string' or #n.duration>200 or type(n.x)~='number' or type(n.y)~='number' or math.abs(n.x)>100000 or math.abs(n.y)>100000 then return redis.error_reply('invalid node') end
+        local fields=0; for k,_ in pairs(n.dependsOn) do if type(k)~='number' or k<1 or k>#n.dependsOn or k%1~=0 then return redis.error_reply('invalid dependencies') end; fields=fields+1 end
+        if fields~=#n.dependsOn then return redis.error_reply('invalid dependencies') end
+        ids[n.id]=true; edges=edges+#n.dependsOn
+        nodes[#nodes+1]={id=n.id,label=n.id,kind=n.kind,status=n.status,duration=n.duration,x=n.x,y=n.y,dependsOn=n.dependsOn}
+      end
+      if edges>1000 then return redis.error_reply('too many edges') end
+      for _,n in ipairs(nodes) do
+        local seen={}
+        for _,dep in ipairs(n.dependsOn) do if not ids[dep] or dep==n.id or seen[dep] then return redis.error_reply('invalid dependency') end; seen[dep]=true end
+      end
+      if type(g.observed_at)~='string' or #g.observed_at>40 or type(g.seq)~='string' or not string.match(g.seq,'^%d+$') or #g.seq>20 then return redis.error_reply('invalid observation') end
+      local done, count={},0
+      for pass=1,#nodes do
+        local progressed=false
+        for _,n in ipairs(nodes) do
+          if not done[n.id] then
+            local ready=true; for _,dep in ipairs(n.dependsOn) do if not done[dep] then ready=false end end
+            if ready then done[n.id]=true; count=count+1; progressed=true end
+          end
+        end
+        if count==#nodes then break end
+        if not progressed then return redis.error_reply('cyclic graph') end
+      end
+      if type(g.name)~='string' or #g.name>200 then return redis.error_reply('invalid name') end
+      row={id=id,name=g.name,status=status,definition_hash=g.definition_hash,seq=g.seq,observed_at=g.observed_at,nodes=nodes,description='Worker-published dependency observation',publication_status=g.seq==redis.call('HGET',meta,'seq') and 'current' or 'stale'}
+    end
+    -- Graphs have a separate bounded response budget from ordinary rows.
+    -- Redis cjson encodes an empty table as {}; preserve the public array type.
+    items[1]=string.gsub(cjson.encode(row),'"dependsOn":{}','"dependsOn":[]'); total=1; consumed=1
+  end
 elseif resource=='workflows' then
   total=redis.call('ZCARD','joobq_pro:wf:idx:all')
   local ids=id~='' and {id} or redis.call('ZREVRANGE','joobq_pro:wf:idx:all',offset,offset+24)
