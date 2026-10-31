@@ -12,7 +12,7 @@ What the service does beyond showing queues: roles (viewer, operator, admin) on 
 |-----------|------------|
 | Language | Crystal 1.22.1 (`.tool-versions`; the Dockerfile and CI use 1.22.0; `shard.yml` allows >= 1.14.0) |
 | Framework | Azu (NOT Kemal or Lucky) |
-| ORM | CQL (Crystal Query Language): the `accounts` table is a model; the other tables are read and written with SQL through `JOOBQ_DB` |
+| ORM | CQL ActiveRecord models and query DSL; versioned CQL migrations under `src/db/migrations/` |
 | Database | PostgreSQL: accounts, API tokens, audit log, notification channels, applied migrations |
 | Cache/Queue | Redis (JoobQ data, live event stream, session revocations, rate limits, invites, schedule state, leader leases) |
 | Console | Nuxt 4 / Vue 3 / Pinia / Tailwind in `frontend/`, built with `nuxt generate` |
@@ -73,8 +73,7 @@ src/
 ├── app.cr              # Entry point - start-up checks, builds the schema and applies migrations, runs a command-line task (cli.cr) or starts the server with the handler stack
 ├── cli.cr              # Tasks: accounts:create|role|erase|mfa:reset, invites:create
 ├── joobqui.cr          # Main module - includes Azu, SESSION_WHITELIST_REGEX
-├── migrations.cr       # JoobQUI::Migrations (register, run under an advisory lock) and JoobQUI.migrate!
-├── migrations/         # One file per migration: <YYYYMMDDNNNNNN>_<what>.cr
+├── db/                 # schema.cr, control_plane_schema.cr, CQL migration runner and timestamped migrations/
 ├── lease.cr            # Lease (Redis lock with an owner token), Leader (renewing fiber), Leaders (by role: alerts, retention)
 ├── schedules.cr, schedules/  # Catalog (from the YAML `schedulers:`), Definition, JobTypes, Timing (cron with DST rules), State (Redis), Runner (worker processes)
 ├── api.cr, api/        # The /api/v1 server (see "API Resource Pattern")
@@ -208,7 +207,7 @@ end
 
 ### 5. Model Pattern (CQL)
 
-Models are **structs** (not classes) with CQL integration. `AccountRecord` is the only one; it validates itself (`validate`, `AccountRecord.validate_password`) and checks passwords with bcrypt:
+Models are **structs** (not classes) with CQL integration. Self-hosted records and the control-plane records in `src/models/control_plane/` map the database tables. `AccountRecord` validates itself (`validate`, `AccountRecord.validate_password`) and checks passwords with bcrypt:
 
 ```crystal
 struct AccountRecord
@@ -226,7 +225,7 @@ Passwords need 8+ characters (at most 72 bytes, bcrypt's limit) with upper and l
 
 ### 6. Migrations
 
-`JoobQUI.migrate!` (at start, before a task or the server; retried by `Boot.retry` while PostgreSQL does not answer) takes the advisory lock first and then runs `JOOBQ_DB.build` and the migrations under it. `build` creates only the `accounts` table (`src/config/database.cr`) and never alters a table that exists; `notification_channels`, `audit_events`, `tokens` and `mfa_recovery_codes` are created by migrations only, so a new install and an upgraded one get the same definitions (the schema DSL has no `TIMESTAMPTZ DEFAULT now()`, no foreign keys and no index names). A change to an existing table is a migration: a file `src/migrations/<YYYYMMDDNNNNNN>_<what>.cr` that calls `JoobQUI::Migrations.register(<version>_i64, "<what>", [sql, ...])`; `src/joobqui.cr` requires `./migrations/*`. Pending migrations run in version order in one transaction under an advisory lock (`joobqui_migrations` records them), so two instances starting together are safe. Use idempotent SQL (`IF NOT EXISTS`), a version later than every existing one, for a column of `accounts` put the same change in `src/config/database.cr` (the model needs it; a column of any other table is the migration alone), never edit a migration that has shipped (`add_role_to_accounts` now makes the oldest *active* account the admin, or the oldest of all when none is active; that only affects databases that have not run it yet), and add a spec like `spec/services/migrations_spec.cr`. No down migrations.
+`JoobQUI.migrate!` applies native `CQL::Migration(version)` classes from `src/db/migrations/` using `CQL::Migrator` with `auto_sync: false`. Current self-hosted mappings live in `src/db/schema.cr`; control-plane mappings live in `src/db/control_plane_schema.cr` and its migrations in `src/db/migrations/control_plane/`. Use `schema.table`, `schema.<table>.create!`, and `schema.alter`; reserve `schema.exec` for PostgreSQL features and historical backfills the portable DSL cannot express. Both profiles import legacy applied versions into `cql_schema_migrations` under the original advisory lock and retain the old ledger for older binaries. Always use the application migration entrypoints to preserve history adoption and profile isolation. New classes must be in `JoobQUI::Migrations` or `JoobQUI::ControlPlane::Migrations`, implement `up` and `down`, and update the corresponding schema and model properties. Shipped historical versions explicitly refuse rollback. See OPERATIONS.md for commands and an example; `spec/db/migrations_spec.cr` covers fresh databases, upgrades, profile isolation and rollback on failure.
 
 ### 7. Leader leases and several instances
 
@@ -354,7 +353,7 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 12. **Public paths** are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`): `/`, `/accounts/new`, `/joobq/health/check*` (the only `/joobq` path served; `JoobQGuard` answers 404 to the rest), `/metrics`, `/api/v1/*`, `/ui/*`. Anything else sends a signed-out visitor to `/ui/login`. `/metrics` and `/api/v1` check credentials themselves
 13. **A new route's role is operator unless it is a `get`**: say `role:` when that is not what you mean, and give it a `summary:`, or the OpenAPI spec fails
 14. **A state change that is not audited is a bug**: use `req.audit`, and `critical: true` for access-changing actions; never log a secret
-15. **A change to an existing table needs a migration**, not just an edit of `src/config/database.cr`; a table other than `accounts` is defined in a migration only
+15. **A change to an existing table needs a CQL migration** in `src/db/migrations/`, plus the corresponding schema and model updates
 16. **`JOOBQUI_SECRETS_KEY` changes break stored secrets**: the bindings `"mfa:<account id>"` and `"<channel id>:<column>"` passed to `SecretBox#seal` are part of the stored value, so do not change them
 17. **Redis keys written by this app start with `joobqui:`**: a key without the prefix may collide with JoobQ's
 18. **Workflow routes wrap engine calls in `Resources::EngineErrors.translate`**: it turns `AttributeError`/`ScheduleError` into 422 (409 for "already exists" and "already registered as"), `WorkflowNotFound`/`ScheduleNotFound` into 404. Workflow schedules are `/workflow-schedules` (engine) and have nothing to do with `/schedules` (JoobQ cron); a workflow schedule fires only in a process running the engine's scheduler (a joobq-pro `Worker`, or this server with `JOOBQUI_WORKFLOW_SCHEDULER=true`)

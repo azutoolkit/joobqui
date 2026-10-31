@@ -1,6 +1,8 @@
+require "cql"
+
 module JoobQUI::Migrations
   # A token remembers the account behind it (so demoting or deactivating the account can revoke what it made), and a name
-  # belongs to one token, compared without regard to case. `config/database.cr` has the column for new installs; the
+  # belongs to one token, compared without regard to case. `db/schema.cr` declares the current mapping; the
   # unique index lives only here, because the schema DSL has no expression indexes.
   #
   # Tokens made before this may already share a name ignoring case, which would make the index fail and with it the
@@ -16,5 +18,13 @@ module JoobQUI::Migrations
     ]
   end
 
-  register(20261023004002_i64, "tokens_creator_and_unique_names", tokens_creator_and_unique_names("tokens", "accounts"))
+  class TokensCreatorAndUniqueNames < CQL::Migration(20261023004002_i64)
+    def up
+      Migrations.tokens_creator_and_unique_names("tokens", "accounts").each { |sql| schema.exec(sql) }
+    end
+
+    def down
+      raise CQL::Migrator::Error.new("Historical migration tokens_creator_and_unique_names is irreversible; restore a database backup")
+    end
+  end
 end

@@ -356,7 +356,7 @@ joobqui/
 │   ├── app.cr              # Entry point: builds the schema, applies migrations, runs a command-line task or starts the server
 │   ├── cli.cr              # The tasks accounts:create|role|erase|mfa:reset and invites:create
 │   ├── joobqui.cr          # Main module: includes Azu, the sign-in whitelist
-│   ├── migrations.cr, migrations/  # The migration runner and one file per migration
+│   ├── db/                 # CQL schema.cr, migration runner, migrations/ (control-plane profile in its own subdirectory)
 │   ├── lease.cr            # Redis leases and leaders (alerts, retention)
 │   ├── schedules.cr, schedules/    # Schedules: catalog from the YAML, timing, state, the runner worker processes use
 │   ├── api.cr, api/        # The /api/v1 server: handler, router, roles, audit, tokens, metrics, OpenAPI, sign-up policy and invites, live stream, resources/, notifications/, mfa/, sso/

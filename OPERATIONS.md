@@ -154,7 +154,41 @@ Closed accounts: `accounts:erase EMAIL --yes` (CLI) or `POST /api/v1/users/:id/e
 
 ## Migrations
 
-Tables are created when the web process (or any command-line task) starts, under the same PostgreSQL advisory lock as the migrations (so two instances starting together cannot race on either): `JOOBQ_DB.build` runs `CREATE TABLE IF NOT EXISTS` for the `accounts` table in `src/config/database.cr` and never alters a table that exists. `notification_channels`, `audit_events`, `tokens` and `mfa_recovery_codes` are created by migrations only, so a new install and an upgraded database end up with the same definitions. A start that finds PostgreSQL unreachable waits and retries (`JOOBQUI_BOOT_WAIT_SECONDS`) before it gives up. Changes to existing tables are migrations: files in `src/migrations/` named `<YYYYMMDDNNNNNN>_<what>.cr` that call `JoobQUI::Migrations.register(version, name, [sql, …])` (the version is the leading number as an `Int64`, e.g. `20261023014001_i64`). Pending ones run at start, in version order, in one transaction under a PostgreSQL advisory lock, so two instances starting together cannot both run them and a failing one is rolled back with the rest (and stops the start: read the error, fix it, start again). Applied versions are in `joobqui_migrations`. To add one: a new file with a version later than every existing one, idempotent SQL (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`), for a column of `accounts`, the same column added to `src/config/database.cr` (the model reads it), and a spec in the style of `spec/services/migrations_spec.cr`. Never edit one that has shipped. There is no down migration: rolling back means restoring a dump. Queue workers (`--worker`) do not migrate.
+Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration classes live in `src/db/migrations/`; each subclasses `CQL::Migration(<version>_i64)` and implements `up` and `down`. Use `schema.table` / `schema.<table>.create!` to create tables and `schema.alter` for column, index and foreign-key changes. Keep the schema declaration and model properties current. Use `check_constraint`, `unique_constraint` and `foreign_key` for constraints. PostgreSQL type refinements (`TEXT`/`TIMESTAMPTZ`), composite primary keys, expression defaults/indexes and historical data backfills use small `schema.exec` statements where the DSL cannot express the existing definition.
+
+`JoobQUI.migrate!` runs at self-hosted startup, before tasks or the server; queue workers do not migrate. To migrate separately without starting the server or connecting to Redis:
+
+```sh
+DATABASE_URL=postgres://localhost/joobqui crystal run src/db/migrate.cr
+```
+
+The control-plane schema is `src/db/control_plane_schema.cr`, and its migration classes are in `src/db/migrations/control_plane/`. Apply that profile with `./bin/joobqui migrate` before serving. The profiles load independently; the application runner filters CQL's global class registry so loading both profiles in a test process cannot run the wrong migrations.
+
+Both runners use `CQL::Migrator` with `auto_sync: false` and record versions in `cql_schema_migrations`. On adoption, the runner imports the existing `joobqui_migrations` versions without replaying their backfills. It keeps the old ledger for older binaries. Use these application entrypoints for upgrades rather than invoking an unconfigured AZU migrator that bypasses history adoption and profile selection. Pending DDL and history changes commit together under the legacy advisory lock and CQL's migration lock. A failure rolls back the run. Startup retains the existing PostgreSQL retry policy (`JOOBQUI_BOOT_WAIT_SECONDS`).
+
+For a new self-hosted migration, add `src/db/migrations/<YYYYMMDDHHMMSS>_<name>.cr` in the `JoobQUI::Migrations` namespace; use `JoobQUI::ControlPlane::Migrations` in the control-plane subdirectory. Choose a version later than the existing versions, update the corresponding schema and models, and test both fresh installs and upgrades. For example:
+
+```crystal
+require "cql"
+
+module JoobQUI::Migrations
+  class AddAccountLocale < CQL::Migration(20261101090000_i64)
+    def up
+      schema.alter :accounts do
+        add_column :locale, String, null: false, default: "en", size: 10
+      end
+    end
+
+    def down
+      schema.alter :accounts do
+        drop_column :locale
+      end
+    end
+  end
+end
+```
+
+Do not edit shipped migration behavior. The converted historical migrations retain their version numbers and explicitly refuse rollback, matching the previous forward-only policy; restoring them requires a backup. New migrations should implement a meaningful `down`. The application migration runner uses one transaction for the pending batch, so migrations that disable DDL transactions need a separate operational procedure. See the [AZU migration guide](https://azutopia.gitbook.io/azu/how-to-guides/run-migrations) and [CQL examples](https://github.com/azutoolkit/cql/tree/master/examples/migrations).
 
 Existing migrations: `add_role_to_accounts` (old accounts become operators, the oldest active one an admin, or the oldest of all when none is active; a database that already ran the earlier version keeps what it got), `create_audit_events`, `create_tokens`, `tokens_creator_and_unique_names` (renames later tokens whose names collide ignoring case, then adds the unique index), `add_email_verified_to_accounts`, `create_notification_channels`, `add_oidc_to_accounts`, `add_mfa_to_accounts` (also `mfa_recovery_codes`), `add_role_locked_to_accounts`.
 

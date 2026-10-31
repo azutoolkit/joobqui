@@ -1,4 +1,5 @@
-require "./schema"
+require "./persistence"
+require "../../db/control_plane_schema"
 
 module JoobQUI::ControlPlane::Records
   struct ControlAudit

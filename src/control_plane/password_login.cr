@@ -13,16 +13,16 @@ module JoobQUI::ControlPlane
       email = email.strip.downcase
       raise ApiFailure.new(401, "invalid_credentials") unless (1..254).includes?(email.bytesize) && (1..72).includes?(password.bytesize)
       raise ApiFailure.new(429, "rate_limited") unless @limiter.allow?("login:peer:#{Digest::SHA256.hexdigest(peer)}", 300, 300) && @limiter.allow?("login:email:#{Digest::SHA256.hexdigest(email)}", 5, 300)
-      row = @db.query_one?("SELECT id,password_hash,active,mfa_enabled,email_verified FROM accounts WHERE lower(email)=$1", email, as: {Int64, String, Bool, Bool, Bool})
-      hash = row ? row[1] : DUMMY
+      row = Records::Account.on(@db).where { CQL.raw("lower(email) = ?", email) }.first
+      hash = row ? row.password_hash : DUMMY
       verified = begin
         Crypto::Bcrypt::Password.new(hash).verify(password)
       rescue
         Crypto::Bcrypt::Password.new(DUMMY).verify(password)
         false
       end
-      raise ApiFailure.new(401, "invalid_credentials") unless row && verified && row[2] && !row[3] && row[4]
-      account = row[0]
+      raise ApiFailure.new(401, "invalid_credentials") unless row && verified && row.active && !row.mfa_enabled && row.email_verified
+      account = row.id!
       org = organization.presence.try { |id| UUID.new(id) }
       membership = if org
                      @db.query_one?("SELECT organization_id,role FROM organization_memberships WHERE account_id=$1 AND organization_id=$2", account, org, as: {UUID, String})

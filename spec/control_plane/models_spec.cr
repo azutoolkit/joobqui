@@ -33,6 +33,11 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       db.transaction do |tx|
         c = tx.connection
         org, env, account = ControlModelSpec.seed(c)
+        identity = ControlModelSpec::R::Account.on(c).where(id: account).first!
+        identity.username.should eq("cql")
+        identity.active.should be_true
+        identity.email_verified.should be_true
+        identity.mfa_enabled.should be_false
         org_record = ControlModelSpec::R::Organization.on(c).where(id: org.to_s).first!
         org_record.id!.should eq(org)
         org_record.settings_revision.should eq(1)

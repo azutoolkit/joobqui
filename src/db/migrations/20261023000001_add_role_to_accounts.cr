@@ -1,3 +1,5 @@
+require "cql"
+
 module JoobQUI::Migrations
   # Accounts made before roles could do everything except manage users, so they become operators, and the oldest one
   # (whoever set the app up) becomes the admin: the oldest active one, or the oldest of all when none is active. Accounts
@@ -10,5 +12,13 @@ module JoobQUI::Migrations
     ]
   end
 
-  register(20261023000001_i64, "add_role_to_accounts", add_role("accounts"))
+  class AddRoleToAccounts < CQL::Migration(20261023000001_i64)
+    def up
+      Migrations.add_role("accounts").each { |sql| schema.exec(sql) }
+    end
+
+    def down
+      raise CQL::Migrator::Error.new("Historical migration add_role_to_accounts is irreversible; restore a database backup")
+    end
+  end
 end

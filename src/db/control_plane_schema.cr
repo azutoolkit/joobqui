@@ -1,0 +1,221 @@
+require "./connection_sources"
+
+module JoobQUI::ControlPlane::Records
+  # Current CQL declarations. PostgreSQL type refinements, composite primary keys
+  # and expression defaults/indexes are recorded explicitly in the migrations.
+  SCHEMA = CQL::Schema.define(:control_plane, uri: "postgres://localhost/joobqui",
+    adapter: CQL::Adapter::Postgres, source: JoobQUI::Database::UnboundSource.new) do
+    table :organizations do
+      primary :id, UUID, auto_increment: false
+      text :slug, unique: true
+      text :name
+      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      check_constraint "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "organizations_slug_check"
+      check_constraint "length(name) BETWEEN 1 AND 200", name: "organizations_name_check"
+      bigint :settings_revision, default: 1
+    end
+
+    table :accounts do
+      primary :id, Int64
+      varchar :email, size: 255, unique: true
+      varchar :password_hash, size: 255
+      varchar :username, size: 100
+      boolean :active, default: true
+      varchar :role, size: 20, default: "viewer"
+      timestamps
+      boolean :mfa_enabled, default: false
+      boolean :email_verified, default: true
+    end
+
+    table :organization_memberships do
+      column :organization_id, UUID
+      bigint :account_id
+      text :role
+      foreign_key :organization_id, references: :organizations, name: "organization_memberships_organization_id_fkey"
+      foreign_key :account_id, references: :accounts, name: "organization_memberships_account_id_fkey"
+      check_constraint "role IN ('viewer','operator','admin')", name: "organization_memberships_role_check"
+    end
+
+    table :environments do
+      primary :id, UUID, auto_increment: false
+      column :organization_id, UUID
+      text :slug
+      text :name
+      text :sealed_credentials
+      bigint :credential_revision, default: 1
+      text :status, default: "pending"
+      json :probe_summary, default: "{}"
+      timestamps
+      foreign_key :organization_id, references: :organizations, name: "environments_organization_id_fkey"
+      unique_constraint [:organization_id, :slug], name: "environments_organization_id_slug_key"
+      unique_constraint [:organization_id, :id], name: "environments_organization_id_id_key"
+      check_constraint "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "environments_slug_check"
+      check_constraint "length(name) BETWEEN 1 AND 200", name: "environments_name_check"
+      check_constraint "credential_revision > 0", name: "environments_credential_revision_check"
+      check_constraint "status IN ('pending','connected','disconnected','disabled')", name: "environments_status_check"
+      bigint :settings_revision, default: 1
+    end
+
+    table :idempotency_keys do
+      primary :id, UUID, auto_increment: false
+      column :organization_id, UUID
+      column :environment_id, UUID
+      text :operation
+      text :key
+      text :fingerprint
+      column :lease_token, UUID
+      text :state, default: "processing"
+      timestamp :lease_until
+      timestamp :expires_at
+      integer :response_status, null: true
+      text :response_body, null: true
+      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "idempotency_keys_organization_id_environment_id_fkey"
+      unique_constraint [:organization_id, :environment_id, :operation, :key], name: "idempotency_keys_organization_id_environment_id_operation_k_key"
+      check_constraint "length(operation) BETWEEN 1 AND 100", name: "idempotency_keys_operation_check"
+      check_constraint "length(key) BETWEEN 1 AND 200", name: "idempotency_keys_key_check"
+      check_constraint "length(fingerprint) = 64", name: "idempotency_keys_fingerprint_check"
+      check_constraint "state IN ('processing','completed')", name: "idempotency_keys_state_check"
+      check_constraint "response_status BETWEEN 100 AND 599", name: "idempotency_keys_response_status_check"
+      check_constraint "(state = 'completed') = (response_status IS NOT NULL AND response_body IS NOT NULL)", name: "idempotency_keys_check"
+      index [:expires_at], name: "idempotency_expiry"
+    end
+
+    table :control_sessions do
+      primary :token_hash, String, auto_increment: false
+      bigint :account_id
+      timestamp :expires_at
+      timestamp :revoked_at, null: true
+      foreign_key :account_id, references: :accounts, name: "control_sessions_account_id_fkey"
+      check_constraint "length(token_hash) = 64", name: "control_sessions_token_hash_check"
+      index [:expires_at], name: "control_sessions_expiry"
+      index [:account_id], name: "control_sessions_account"
+    end
+
+    table :control_rate_limits do
+      primary :bucket, String, auto_increment: false
+      timestamp :starts_at
+      bigint :requests
+      check_constraint "requests > 0", name: "control_rate_limits_requests_check"
+      index [:starts_at], name: "control_rate_limits_expiry"
+    end
+
+    table :control_audit do
+      primary :id, Int64
+      column :organization_id, UUID
+      text :actor
+      text :action
+      text :outcome
+      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      foreign_key :organization_id, references: :organizations, name: "control_audit_organization_id_fkey"
+      column :environment_id, UUID, null: true
+      column :job_id, UUID, null: true
+      index [:organization_id, :environment_id, :created_at], name: "control_audit_environment"
+    end
+
+    table :control_alert_rules do
+      primary :id, UUID, auto_increment: false
+      column :organization_id, UUID
+      column :environment_id, UUID
+      json :definition
+      foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_alert_rules_organization_id_environment_id_fkey"
+      bigint :revision, default: 1
+      json :observation, default: "{}"
+      timestamp :observed_at, null: true
+      index [:organization_id, :environment_id, :id], name: "control_alert_rules_scope"
+    end
+
+    table :control_tokens do
+      primary :token_hash, String, auto_increment: false
+      column :organization_id, UUID
+      bigint :account_id
+      column :environment_id, UUID, null: true
+      timestamp :expires_at, null: true
+      timestamp :revoked_at, null: true
+      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], name: "control_tokens_organization_id_account_id_fkey"
+      foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_tokens_organization_id_environment_id_fkey"
+      check_constraint "length(token_hash) = 64", name: "control_tokens_token_hash_check"
+      index [:account_id], name: "control_tokens_account"
+      column :id, UUID
+      index [:id], unique: true, name: "control_tokens_identity"
+    end
+
+    table :control_browser_sessions do
+      primary :token_hash, String, auto_increment: false
+      text :source_token_hash
+      bigint :account_id
+      column :organization_id, UUID, null: true
+      column :environment_id, UUID, null: true
+      timestamp :expires_at
+      timestamp :revoked_at, null: true
+      foreign_key :account_id, references: :accounts, name: "control_browser_sessions_account_id_fkey"
+      foreign_key :organization_id, references: :organizations, name: "control_browser_sessions_organization_id_fkey"
+      foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_browser_sessions_organization_id_environment_id_fkey"
+      check_constraint "length(token_hash) = 64", name: "control_browser_sessions_token_hash_check"
+      check_constraint "length(source_token_hash) = 64", name: "control_browser_sessions_source_token_hash_check"
+      check_constraint "environment_id IS NULL OR organization_id IS NOT NULL", name: "control_browser_sessions_check"
+      index [:expires_at], name: "browser_session_expiry"
+    end
+
+    table :billing_accounts do
+      primary :organization_id, UUID, auto_increment: false
+      text :customer_id, unique: true
+      text :subscription_id, null: true, unique: true
+      text :state, default: "unverified"
+      timestamp :paid_until, null: true
+      timestamp :verified_at, null: true
+      boolean :financial_hold, default: false
+      foreign_key :organization_id, references: :organizations, name: "billing_accounts_organization_id_fkey"
+    end
+
+    table :billing_events do
+      primary :event_id, String, auto_increment: false
+      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+    end
+
+    table :licensed_deployments do
+      primary :id, UUID, auto_increment: false
+      column :organization_id, UUID
+      text :origin
+      text :secret_hash
+      timestamp :disabled_at, null: true
+      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      foreign_key :organization_id, references: :organizations, name: "licensed_deployments_organization_id_fkey"
+      unique_constraint [:organization_id, :origin], name: "licensed_deployments_organization_id_origin_key"
+      unique_constraint [:organization_id, :id], name: "licensed_deployments_organization_id_id_key"
+      check_constraint "length(secret_hash) = 64", name: "licensed_deployments_secret_hash_check"
+    end
+
+    table :licensed_oauth_codes do
+      primary :code_hash, String, auto_increment: false
+      column :organization_id, UUID
+      column :deployment_id, UUID
+      bigint :account_id
+      text :browser_hash
+      text :challenge
+      timestamp :expires_at
+      foreign_key :browser_hash, references: :control_browser_sessions, references_columns: :token_hash, on_delete: :cascade, name: "licensed_oauth_codes_browser_hash_fkey"
+      foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], name: "licensed_oauth_codes_organization_id_deployment_id_fkey"
+      foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], on_delete: :cascade, name: "licensed_oauth_codes_organization_id_account_id_fkey"
+      check_constraint "length(code_hash) = 64", name: "licensed_oauth_codes_code_hash_check"
+      check_constraint "length(challenge) = 43", name: "licensed_oauth_codes_challenge_check"
+      index [:expires_at], name: "licensed_codes_expiry"
+    end
+
+    table :licensed_access_tokens do
+      primary :token_hash, String, auto_increment: false
+      column :organization_id, UUID
+      column :deployment_id, UUID
+      bigint :account_id
+      text :browser_hash
+      timestamp :expires_at
+      timestamp :revoked_at, null: true
+      foreign_key :browser_hash, references: :control_browser_sessions, references_columns: :token_hash, on_delete: :cascade, name: "licensed_access_tokens_browser_hash_fkey"
+      foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], name: "licensed_access_tokens_organization_id_deployment_id_fkey"
+      foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], on_delete: :cascade, name: "licensed_access_tokens_organization_id_account_id_fkey"
+      check_constraint "length(token_hash) = 64", name: "licensed_access_tokens_token_hash_check"
+      index [:expires_at], name: "licensed_access_expiry"
+    end
+  end
+end
