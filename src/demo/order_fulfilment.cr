@@ -71,16 +71,16 @@ module JoobQUI::Demo
 
   def self.order_fulfilment : JoobQPro::Workflows::Definition
     order = JSON.parse(%({"order":"${input.order}","amount":"${input.amount}","fault":"${input.fault}"}))
-    WF::Definition.new("order-fulfilment", [
-      WF::Step.activity("reserve_inventory", "ReserveInventory", input: order,
-        compensate: WF::Compensation.new("ReleaseInventory")),
-      WF::Step.activity("charge_card", "ChargeCard", ["reserve_inventory"], input: order,
-        retry: WF::RetryPolicy.new(max_attempts: 3, initial_ms: 1_500_i64),
-        compensate: WF::Compensation.new("RefundCard")),
-      WF::Step.signal("manager_approval", "approve", ["charge_card"], timeout_ms: 600_000_i64),
-      WF::Step.activity("pack_items", "PackItems", ["manager_approval"], input: order),
-      WF::Step.timer("cool_down", 2_000_i64, ["pack_items"]),
-      WF::Step.activity("notify_customer", "NotifyCustomer", ["cool_down"], input: order),
-    ], queries: {"progress" => "${steps}"}).validate!
+
+    wf = workflow "order-fulfilment" do
+      step "reserve_inventory", ReserveInventory, input: order, compensate: ReleaseInventory
+      step "charge_card", ChargeCard, after: output(:reserve_inventory), input: order, retry: {max_attempts: 3, initial_ms: 1_500_i64}, compensate: RefundCard
+      step "manager_approval", Timer, input: output(:charge_card), timeout: 600_000_i64
+      step "pack_items", PackItems, after: output(:manager_approval), input: order
+      step "cool_down", Timer, input: output(:pack_items), duration: 2_000_i64
+      step "notify_customer", NotifyCustomer, after: output(:cool_down), input: order
+    end
+
+    wf.validate!
   end
 end

@@ -32,9 +32,9 @@ module JoobQUI::Demo
   {% end %}
 
   def self.ledger_close : JoobQPro::Workflows::Definition
-    JoobQPro::Workflows::Definition.new("ledger-close", [
-      JoobQPro::Workflows::Step.activity("open_books", "OpenBooks", compensate: JoobQPro::Workflows::Compensation.new("ReopenBooks")),
-      JoobQPro::Workflows::Step.activity("reconcile_accounts", "ReconcileAccounts", ["open_books"]),
-    ], timeout_ms: 2_000_i64).validate!
+    workflow "ledger-close" do
+      step "open_books", OpenBooks, compensate: ReopenBooks
+      step "reconcile_accounts", ReconcileAccounts, after: output(:open_books)
+    end.validate!
   end
 end

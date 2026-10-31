@@ -22,6 +22,7 @@ api = JoobQUI.api_server(license_auth, shared_saas_identity: true).start
 licensed_stack = JoobQUI.handler_stack(api)
 licensed_stack[1] = JoobQUI::Licensing::SafeRequestLog.new
 licensed_stack.insert(3, JoobQUI::Licensing::LicensedGate.new(license_settings, license_identity, license_auth))
+
 JoobQUI.start licensed_stack
 # The server has stopped (SIGINT or SIGTERM): stop the API's background work, the workflow workers, JoobQ's schedulers and
 # queues, then give the leases back so another instance takes over (see JoobQUI::Shutdown). Exit 3 when a step failed or

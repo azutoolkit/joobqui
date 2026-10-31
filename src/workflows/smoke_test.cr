@@ -12,10 +12,10 @@ module JoobQUI::Workflows
   JoobQPro::Workflows.register_activity JoobQUI::Workflows::SmokeEcho
 
   def self.smoke_test : JoobQPro::Workflows::Definition
-    JoobQPro::Workflows::Definition.new("smoke-test", [
-      JoobQPro::Workflows::Step.activity("hello", "SmokeEcho", input: JSON.parse(%({"from":"${input.source}"}))),
-      JoobQPro::Workflows::Step.timer("settle", 1_000_i64, ["hello"]),
-      JoobQPro::Workflows::Step.activity("done", "SmokeEcho", ["settle"], input: JSON.parse(%({"after":"${steps.hello.output}"}))),
-    ]).validate!
+    workflow "smoke-test" do
+      step "hello", SmokeEcho
+      step "settle", Timer, input: output(:hello)
+      step "done", SmokeEcho, after: output(:settle)
+    end.validate!
   end
 end
