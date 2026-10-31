@@ -1,4 +1,5 @@
 require "pg"
+require "../models/control_plane"
 require "digest/sha256"
 require "base64"
 require "crypto/subtle"
@@ -8,6 +9,7 @@ module JoobQUI::Licensing
   # One bounded control-plane pool. All ownership predicates are explicit;
   # the customer Redis connection never participates in identity or billing.
   class Ledger < LicenseStore
+    alias Records = JoobQUI::ControlPlane::Records
     SESSION_VALID = <<-SQL
       EXISTS(SELECT 1 FROM control_browser_sessions b WHERE b.token_hash=$1 AND b.account_id=$2
       AND b.revoked_at IS NULL AND b.expires_at>now() AND b.environment_id IS NULL
@@ -22,16 +24,16 @@ module JoobQUI::Licensing
     end
 
     def customer(org : UUID) : String?
-      @db.query_one?("SELECT customer_id FROM billing_accounts WHERE organization_id=$1", org, as: String)
+      Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.customer_id)
     end
 
     def attach_customer(org : UUID, customer : String) : String
-      @db.exec("INSERT INTO billing_accounts(organization_id,customer_id) VALUES ($1,$2) ON CONFLICT(organization_id) DO NOTHING", org, customer)
+      Records::BillingAccount.insert(@db).values(organization_id: org.to_s, customer_id: customer).on_conflict(:organization_id).do_nothing.commit
       self.customer(org).not_nil!
     end
 
     def subscription_id(org : UUID) : String?
-      @db.query_one?("SELECT subscription_id FROM billing_accounts WHERE organization_id=$1", org, as: String?)
+      Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.subscription_id)
     end
 
     def stale?(org : UUID, sql : DB::Database | DB::Connection = @db) : Bool
@@ -57,19 +59,19 @@ module JoobQUI::Licensing
     end
 
     def status(org : UUID) : String
-      @db.query_one?("SELECT state FROM billing_accounts WHERE organization_id=$1", org, as: String) || "unlicensed"
+      Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.state) || "unlicensed"
     end
 
     def customer_subscription(customer : String, sql : DB::Database | DB::Connection = @db) : String?
-      sql.query_one?("SELECT subscription_id FROM billing_accounts WHERE customer_id=$1", customer, as: String?)
+      Records::BillingAccount.on(sql).where(customer_id: customer).first.try(&.subscription_id)
     end
 
     def financial_hold(customer : String) : Nil
-      @db.exec("UPDATE billing_accounts SET financial_hold=true,verified_at=now() WHERE customer_id=$1", customer)
+      Records::BillingAccount.update(@db).set(financial_hold: true, verified_at: Records.database_time(@db)).where(customer_id: customer).commit
     end
 
     def event_seen?(id : String) : Bool
-      !@db.query_one?("SELECT event_id FROM billing_events WHERE event_id=$1", id, as: String).nil?
+      !Records::BillingEvent.on(@db).where(event_id: id).first.nil?
     end
 
     def reconcile(org : UUID, &block : String -> Subscription) : Nil
@@ -94,7 +96,7 @@ module JoobQUI::Licensing
         c = tx.connection
         c.exec("SET LOCAL statement_timeout='8s'")
         c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 74821))", id)
-        unless c.query_one?("SELECT event_id FROM billing_events WHERE event_id=$1", id, as: String)
+        unless Records::BillingEvent.on(c).where(event_id: id).first
           if customer
             row = c.query_one?("SELECT organization_id,subscription_id FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", customer, as: {UUID, String?})
             if row
@@ -117,7 +119,7 @@ module JoobQUI::Licensing
               end
             end
           end
-          c.exec("INSERT INTO billing_events(event_id) VALUES ($1)", id) unless failure
+          Records::BillingEvent.insert(c).values(event_id: id).commit unless failure
         end
       end
       raise failure.not_nil! if failure
@@ -135,11 +137,11 @@ module JoobQUI::Licensing
         previous = c.query_one?("SELECT id FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 AND disabled_at IS NOT NULL", actor.organization_id, normalized, as: UUID)
         if previous
           id = previous
-          c.exec("DELETE FROM licensed_oauth_codes WHERE deployment_id=$1", id)
-          c.exec("UPDATE licensed_access_tokens SET revoked_at=now() WHERE deployment_id=$1 AND revoked_at IS NULL", id)
+          Records::LicensedOauthCode.delete(c).where(deployment_id: id.to_s).commit
+          Records::LicensedAccessToken.update(c).set(revoked_at: Records.database_time(c)).where(deployment_id: id.to_s, revoked_at: nil).commit
           c.exec("UPDATE licensed_deployments SET secret_hash=$2,disabled_at=NULL,created_at=now() WHERE id=$1", id, sha(secret))
         else
-          c.exec("INSERT INTO licensed_deployments(id,organization_id,origin,secret_hash) VALUES ($1,$2,$3,$4)", id, actor.organization_id, normalized, sha(secret))
+          Records::LicensedDeployment.insert(c).values(id: id.to_s, organization_id: actor.organization_id.to_s, origin: normalized, secret_hash: sha(secret)).commit
         end
         audit(c, actor, "license.deployment.register", id.to_s)
       end
@@ -150,28 +152,30 @@ module JoobQUI::Licensing
     end
 
     def deployments(org : UUID) : Array(Deployment)
-      @db.query_all("SELECT id,organization_id,origin,disabled_at IS NOT NULL FROM licensed_deployments WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 25", org, as: {UUID, UUID, String, Bool}).map { |r| Deployment.new(*r) }
+      Records::LicensedDeployment.on(@db).where(organization_id: org.to_s).order(created_at: :desc).limit(25).all.map do |record|
+        Deployment.new(record.id!, record.organization_id, record.origin, !record.disabled_at.nil?)
+      end
     end
 
     def disable(actor : Actor, id : UUID) : Nil
       admin(actor)
       @db.transaction do |tx|
-        tx.connection.exec("UPDATE licensed_deployments SET disabled_at=now() WHERE organization_id=$1 AND id=$2", actor.organization_id, id)
+        Records::LicensedDeployment.update(tx.connection).set(disabled_at: Records.database_time(tx.connection)).where(organization_id: actor.organization_id.to_s, id: id.to_s).commit
         audit(tx.connection, actor, "license.deployment.disable", id.to_s)
       end
     end
 
     def deployment(actor : Actor, id : UUID) : Deployment
       raise Failure.new(403, "organization_credential_required") if actor.restricted
-      row = @db.query_one?("SELECT id,organization_id,origin FROM licensed_deployments WHERE organization_id=$1 AND id=$2 AND disabled_at IS NULL", actor.organization_id, id, as: {UUID, UUID, String}) || raise Failure.new(404, "deployment_not_found")
-      Deployment.new(*row)
+      record = Records::LicensedDeployment.on(@db).where(organization_id: actor.organization_id.to_s, id: id.to_s, disabled_at: nil).first || raise Failure.new(404, "deployment_not_found")
+      Deployment.new(record.id!, record.organization_id, record.origin)
     end
 
     def client(id : UUID, secret : String) : Deployment
       raise Failure.new(401, "invalid_client") unless /\A[0-9a-f]{64}\z/.matches?(secret)
-      row = @db.query_one?("SELECT organization_id,origin,secret_hash FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL", id, as: {UUID, String, String}) || raise Failure.new(401, "invalid_client")
-      raise Failure.new(401, "invalid_client") unless Crypto::Subtle.constant_time_compare(row[2], sha(secret))
-      Deployment.new(id, row[0], row[1])
+      record = Records::LicensedDeployment.on(@db).where(id: id.to_s, disabled_at: nil).first || raise Failure.new(401, "invalid_client")
+      raise Failure.new(401, "invalid_client") unless Crypto::Subtle.constant_time_compare(record.secret_hash, sha(secret))
+      Deployment.new(id, record.organization_id, record.origin)
     end
 
     def authorize(actor : Actor, id : UUID, browser : String, challenge : String, state : String, redirect : String) : String
@@ -181,7 +185,7 @@ module JoobQUI::Licensing
       raise Failure.new(401, "browser_session_required") unless session_valid?(sha(browser), actor.account_id, actor.organization_id)
       code = Random::Secure.hex(32)
       @db.transaction do |tx|
-        tx.connection.exec("INSERT INTO licensed_oauth_codes(code_hash,organization_id,deployment_id,account_id,browser_hash,challenge,expires_at) VALUES ($1,$2,$3,$4,$5,$6,now()+interval '60 seconds')", sha(code), actor.organization_id, id, actor.account_id, sha(browser), challenge)
+        Records::LicensedOauthCode.insert(tx.connection).values(code_hash: sha(code), organization_id: actor.organization_id.to_s, deployment_id: id.to_s, account_id: actor.account_id, browser_hash: sha(browser), challenge: challenge, expires_at: Records.database_time(tx.connection) + 60.seconds).commit
         audit(tx.connection, actor, "license.login.authorize", id.to_s)
       end
       target.callback + "?" + URI::Params{"code" => code, "state" => state}.to_s
@@ -197,7 +201,7 @@ module JoobQUI::Licensing
         challenge = Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)
         raise Failure.new(400, "invalid_grant") unless Crypto::Subtle.constant_time_compare(row[2], challenge)
         raise Failure.new(401, "session_revoked") unless session_valid?(row[1], row[0], target.organization_id)
-        c.exec("INSERT INTO licensed_access_tokens(token_hash,organization_id,deployment_id,account_id,browser_hash,expires_at) VALUES ($1,$2,$3,$4,$5,now()+interval '1 hour')", sha(token), target.organization_id, target.id, row[0], row[1])
+        Records::LicensedAccessToken.insert(c).values(token_hash: sha(token), organization_id: target.organization_id.to_s, deployment_id: target.id.to_s, account_id: row[0], browser_hash: row[1], expires_at: Records.database_time(c) + 1.hour).commit
       end
       token
     end
@@ -210,7 +214,7 @@ module JoobQUI::Licensing
     end
 
     def revoke(target : Deployment, token : String) : Nil
-      @db.exec("UPDATE licensed_access_tokens SET revoked_at=now() WHERE token_hash=$1 AND deployment_id=$2 AND organization_id=$3", sha(token), target.id, target.organization_id)
+      Records::LicensedAccessToken.update(@db).set(revoked_at: Records.database_time(@db)).where(token_hash: sha(token), deployment_id: target.id.to_s, organization_id: target.organization_id.to_s).commit
     end
 
     def admin(actor : Actor) : Nil

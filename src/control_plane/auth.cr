@@ -33,7 +33,7 @@ module JoobQUI::ControlPlane
 
     def issue(organization_id : UUID, account_id : Int64, environment_id : UUID? = nil) : String
       token = Random::Secure.hex(32)
-      @db.exec("INSERT INTO control_tokens(token_hash,organization_id,account_id,environment_id,expires_at) VALUES ($1,$2,$3,$4,now()+interval '30 days')", Digest::SHA256.hexdigest(token), organization_id, account_id, environment_id)
+      Records::ControlToken.insert(@db).values(token_hash: Digest::SHA256.hexdigest(token), organization_id: organization_id.to_s, account_id: account_id, environment_id: environment_id.try(&.to_s), expires_at: Records.database_time(@db) + 30.days).commit
       token
     end
 

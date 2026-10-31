@@ -775,3 +775,43 @@ Crystal development toolchain and explicit `RECOVERY_MODE`, `RESTORE_DATABASE`,
 `RECOVERY_ORGANIZATION` and `RECOVERY_ENVIRONMENT` settings; it is not an operator
 installation command or part of the production image. Standard operator backup/
 restore commands remain in the earlier recovery section.
+
+### CQL persistence models
+
+The control-plane and licensing tables are mapped in `src/models/control_plane/`
+under `JoobQUI::ControlPlane::Records`. The models use `CQL::Model` with the
+existing PostgreSQL key types: UUIDs, text keys, and `Int64` audit IDs. Memberships
+retain their `(organization_id, account_id)` composite key. The table named
+`control_rate_limits` maps to `Records::ControlRateLimit`.
+
+Models borrow the database or transaction connection supplied by their caller:
+
+```crystal
+Records::Environment.on(db)
+  .where { organization_id == tenant_id }
+  .order(:slug).all
+
+Records::OrganizationMembership.update(tx.connection)
+  .set(role: "operator")
+  .where(organization_id: tenant_id.to_s, account_id: account_id).commit
+```
+
+Use `Record.on(db)` for queries and `Record.insert(db)`, `Record.update(db)`, or
+`Record.delete(db)` for writes. Within a transaction, pass `tx.connection` to
+keep every operation on that transaction. These entrypoints reuse the existing
+pool; the schema metadata does not connect to a database. Unbound Active Record
+operations such as `Record.create!` or instance `save!` are not the persistence
+interface for these records. Explicit inserts preserve supplied token hashes,
+billing event IDs, and UUIDs instead of generating replacement keys.
+
+Always include both membership key columns when updating or deleting a single
+membership. For control tokens, `id!` is the token hash primary key;
+`management_id` is the separate public UUID stored in the `id` column. Other
+natural keys are exposed by their column names as well as the CQL `id!` alias.
+
+SQL migrations remain authoritative for defaults, checks, indexes, and foreign
+keys. The CQL schema is mapping metadata and must not be used to rebuild tables.
+PostgreSQL-specific locking, fenced updates, and atomic rate-limit expressions
+remain SQL. Database-clock expiration and verification timestamps continue to
+use PostgreSQL time. Model integration coverage lives in
+`spec/control_plane/models_spec.cr` and runs with `CONTROL_TEST_DATABASE_URL`.

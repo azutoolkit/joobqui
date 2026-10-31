@@ -62,8 +62,8 @@ module JoobQUI::ControlPlane
     def initialize(@db : DB::Database); end
 
     def targets(after : UUID) : Array(AlertTarget)
-      @db.query_all("SELECT id,organization_id,environment_id,revision,definition::text FROM control_alert_rules WHERE id>$1 ORDER BY id LIMIT 8", after) do |r|
-        AlertTarget.new(r.read(UUID), r.read(UUID), r.read(UUID), r.read(Int64), r.read(String))
+      Records::ControlAlertRule.on(@db).where { id > after }.order(:id).limit(8).all.map do |record|
+        AlertTarget.new(record.id!, record.organization_id, record.environment_id, record.revision, record.definition.to_json)
       end
     end
 

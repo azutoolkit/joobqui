@@ -1,4 +1,5 @@
 require "pg"
+require "../models/control_plane"
 require "digest/sha256"
 require "./tenancy"
 require "./job_ports"
@@ -13,19 +14,20 @@ module JoobQUI::ControlPlane
     def initialize(@db : DB::Database); end
 
     def create(slug : String, name : String) : T::Organization
-      @db.query_one("INSERT INTO organizations(id,slug,name) VALUES ($1,$2,$3) RETURNING id,slug,name", UUID.random, slug, name) do |r|
-        T::Organization.new(r.read(UUID), r.read(String), r.read(String))
-      end
+      record = Records::Organization.insert(@db).values(id: UUID.random.to_s, slug: slug, name: name)
+        .back(Records::Organization.table_columns.keys).get!(Records::Organization)
+      T::Organization.new(record.id!, record.slug, record.name)
     end
 
     def grant(organization_id : UUID, account_id : Int64, role : T::Role) : T::Membership
-      @db.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,$3) ON CONFLICT (organization_id,account_id) DO UPDATE SET role=EXCLUDED.role", organization_id, account_id, role.to_s.downcase)
+      Records::OrganizationMembership.insert(@db).values(organization_id: organization_id.to_s, account_id: account_id, role: role.to_s.downcase)
+        .on_conflict(:organization_id, :account_id).do_update(:role).commit
       T::Membership.new(organization_id, account_id, role)
     end
 
     def membership(organization_id : UUID, account_id : Int64) : T::Membership?
-      role = @db.query_one?("SELECT role FROM organization_memberships WHERE organization_id=$1 AND account_id=$2", organization_id, account_id, as: String)
-      role ? T::Membership.new(organization_id, account_id, T::Role.parse(role)) : nil
+      record = Records::OrganizationMembership.on(@db).where(organization_id: organization_id.to_s, account_id: account_id).first
+      record.try { |membership| T::Membership.new(membership.organization_id, membership.account_id, T::Role.parse(membership.role)) }
     end
   end
 
@@ -36,23 +38,29 @@ module JoobQUI::ControlPlane
 
     def create(organization_id : UUID, slug : String, name : String, credentials : String) : T::Environment
       scope = T::Scope.new(organization_id, UUID.random)
-      @db.query_one("INSERT INTO environments(id,organization_id,slug,name,sealed_credentials) VALUES ($1,$2,$3,$4,$5) RETURNING #{COLUMNS}", scope.environment_id, organization_id, slug, name, @box.seal(credentials, scope)) { |r| decode(r) }
+      record = Records::Environment.insert(@db).values(id: scope.environment_id.to_s, organization_id: organization_id.to_s, slug: slug, name: name, sealed_credentials: @box.seal(credentials, scope))
+        .back(Records::Environment.table_columns.keys).get!(Records::Environment)
+      decode(record)
     end
 
     def find(scope : T::Scope) : T::Environment?
-      @db.query_one?("SELECT #{COLUMNS} FROM environments WHERE organization_id=$1 AND id=$2", scope.organization_id, scope.environment_id) { |r| decode(r) }
+      Records::Environment.on(@db).where(organization_id: scope.organization_id.to_s, id: scope.environment_id.to_s).first.try { |record| decode(record) }
     end
 
     def list(organization_id : UUID) : Array(T::Environment)
-      @db.query_all("SELECT #{COLUMNS} FROM environments WHERE organization_id=$1 ORDER BY slug", organization_id) { |r| decode(r) }
+      Records::Environment.on(@db).where(organization_id: organization_id.to_s).order(:slug).all.map { |record| decode(record) }
     end
 
     def page(organization_id : UUID, limit : Int32, offset : Int32) : Array(T::Environment)
-      @db.query_all("SELECT #{COLUMNS} FROM environments WHERE organization_id=$1 ORDER BY slug LIMIT $2 OFFSET $3", organization_id, limit, offset) { |r| decode(r) }
+      Records::Environment.on(@db).where(organization_id: organization_id.to_s).order(:slug).limit(limit).offset(offset).all.map { |record| decode(record) }
     end
 
     def rotate(scope : T::Scope, credentials : String, expected_revision : Int64) : T::Environment
       @db.query_one?("UPDATE environments SET sealed_credentials=$1, credential_revision=credential_revision+1, status='pending', probe_summary='{}', updated_at=now() WHERE organization_id=$2 AND id=$3 AND credential_revision=$4 RETURNING #{COLUMNS}", @box.seal(credentials, scope), scope.organization_id, scope.environment_id, expected_revision) { |r| decode(r) } || raise T::Conflict.new("Environment changed or is unavailable")
+    end
+
+    private def decode(record : Records::Environment) : T::Environment
+      T::Environment.new(record.id!, record.organization_id, record.slug, record.name, record.sealed_credentials, record.credential_revision, record.status, record.probe_summary.to_json)
     end
 
     private def decode(r : DB::ResultSet) : T::Environment
@@ -67,7 +75,8 @@ module JoobQUI::ControlPlane
       id, token = UUID.random, UUID.random
       result = @db.transaction do |tx|
         c = tx.connection
-        inserted = c.exec("INSERT INTO idempotency_keys(id,organization_id,environment_id,operation,key,fingerprint,lease_token) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (organization_id,environment_id,operation,key) DO NOTHING", id, request.scope.organization_id, request.scope.environment_id, request.operation, request.key, request.fingerprint, token)
+        inserted = Records::IdempotencyKey.insert(c).values(id: id.to_s, organization_id: request.scope.organization_id.to_s, environment_id: request.scope.environment_id.to_s, operation: request.operation, key: request.key, fingerprint: request.fingerprint, lease_token: token.to_s)
+          .on_conflict(:organization_id, :environment_id, :operation, :key).do_nothing.commit
         next T::Claim.new(id, token, "acquired") if inserted.rows_affected == 1
         existing_id, lease, fingerprint, state, status, body, expired, lease_expired = c.query_one(
           "SELECT id,lease_token,fingerprint,state,response_status,response_body,expires_at <= now(),lease_until <= now() FROM idempotency_keys WHERE organization_id=$1 AND environment_id=$2 AND operation=$3 AND key=$4 FOR UPDATE",
@@ -102,7 +111,7 @@ module JoobQUI::ControlPlane
     def initialize(@db : DB::Database); end
 
     def rules(scope : T::Scope) : Array(String)
-      @db.query_all("SELECT definition::text FROM control_alert_rules WHERE organization_id=$1 AND environment_id=$2 ORDER BY id", scope.organization_id, scope.environment_id, as: String)
+      Records::ControlAlertRule.on(@db).where(organization_id: scope.organization_id.to_s, environment_id: scope.environment_id.to_s).order(:id).all.map(&.definition.to_json)
     end
   end
 
@@ -110,7 +119,7 @@ module JoobQUI::ControlPlane
     def initialize(@db : DB::Database); end
 
     def append(organization_id : UUID, actor : String, action : String, outcome : String, environment_id : UUID? = nil, job_id : UUID? = nil) : Nil
-      @db.exec("INSERT INTO control_audit(organization_id,actor,action,outcome,environment_id,job_id) VALUES ($1,$2,$3,$4,$5,$6)", organization_id, actor, action, outcome, environment_id, job_id)
+      Records::ControlAudit.insert(@db).values(organization_id: organization_id.to_s, actor: actor, action: action, outcome: outcome, environment_id: environment_id.try(&.to_s), job_id: job_id.try(&.to_s)).commit
     end
   end
 
@@ -152,7 +161,7 @@ module JoobQUI::ControlPlane
     def issue(account_id : Int64, ttl : Time::Span = 1.hour) : String
       raise ArgumentError.new("Invalid session lifetime") unless ttl > Time::Span.zero && ttl <= 24.hours
       token = Random::Secure.hex(32)
-      @db.exec("INSERT INTO control_sessions(token_hash,account_id,expires_at) VALUES ($1,$2,$3)", Digest::SHA256.hexdigest(token), account_id, Time.utc + ttl)
+      Records::ControlSession.insert(@db).values(token_hash: Digest::SHA256.hexdigest(token), account_id: account_id, expires_at: Time.utc + ttl).commit
       token
     end
 
@@ -161,11 +170,11 @@ module JoobQUI::ControlPlane
     end
 
     def revoke(token : String) : Nil
-      @db.exec("UPDATE control_sessions SET revoked_at=now() WHERE token_hash=$1", Digest::SHA256.hexdigest(token))
+      Records::ControlSession.update(@db).set(revoked_at: Records.database_time(@db)).where(token_hash: Digest::SHA256.hexdigest(token)).commit
     end
 
     def revoke_account(account_id : Int64) : Nil
-      @db.exec("UPDATE control_sessions SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL", account_id)
+      Records::ControlSession.update(@db).set(revoked_at: Records.database_time(@db)).where(account_id: account_id, revoked_at: nil).commit
     end
   end
 
@@ -175,7 +184,7 @@ module JoobQUI::ControlPlane
     # Fixed windows, using the database clock so replicas cannot disagree.
     def allow?(bucket : String, limit : Int32, seconds : Int32 = 60) : Bool
       raise ArgumentError.new("Invalid rate limit") unless limit > 0 && seconds > 0 && bucket.bytesize <= 512
-      @db.query_one("INSERT INTO control_rate_limits(bucket,starts_at,requests) VALUES ($1,now(),1) ON CONFLICT (bucket) DO UPDATE SET starts_at=CASE WHEN control_rate_limits.starts_at<=now()-($2 * interval '1 second') THEN now() ELSE control_rate_limits.starts_at END, requests=CASE WHEN control_rate_limits.starts_at<=now()-($2 * interval '1 second') THEN 1 ELSE control_rate_limits.requests+1 END RETURNING requests <= $3", bucket, seconds, limit, as: Bool)
+      Records::ControlRateLimit.allow?(@db, bucket, limit, seconds)
     end
   end
 end

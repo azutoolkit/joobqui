@@ -20,7 +20,7 @@ module JoobQUI::ControlPlane
       token = Random::Secure.hex(32)
       org = principal.organization_locked ? principal.organization_id : nil
       @db.transaction do |tx|
-        tx.connection.exec("INSERT INTO control_browser_sessions(token_hash,source_token_hash,account_id,organization_id,environment_id,expires_at) VALUES ($1,$2,$3,$4,$5,$6)", Digest::SHA256.hexdigest(token), hash, principal.account_id, org, principal.environment_id, Math.min(expires, Time.utc + 1.hour))
+        Records::ControlBrowserSession.insert(tx.connection).values(token_hash: Digest::SHA256.hexdigest(token), source_token_hash: hash, account_id: principal.account_id, organization_id: org.try(&.to_s), environment_id: principal.environment_id.try(&.to_s), expires_at: Math.min(expires, Time.utc + 1.hour)).commit
         tx.connection.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,$2,'session.open','success')", principal.organization_id, "account:#{principal.account_id}")
       end
       token

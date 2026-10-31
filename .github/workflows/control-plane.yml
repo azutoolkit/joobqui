@@ -31,7 +31,7 @@ jobs:
             git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
           fi
       - run: shards install --frozen
-      - run: crystal tool format --check src/control.cr src/control_plane spec/control_plane
+      - run: crystal tool format --check src/control.cr src/control_plane src/models/control_plane.cr src/models/control_plane spec/control_plane
       - name: Install real TLS Redis fixture tools
         run: apt-get update -qq && apt-get install -y -qq redis-server openssl python3 python3-venv
       - name: Validate OpenAPI 3.1
