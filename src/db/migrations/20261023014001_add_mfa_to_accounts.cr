@@ -6,7 +6,9 @@ module JoobQUI::Migrations
       schema.alter :accounts do
         add_column :mfa_secret, String, null: true
       end
-      Database.postgres_types(schema, :accounts, text: [:mfa_secret])
+      schema.alter :accounts do
+        change_column :mfa_secret, String, sql_type: :text
+      end
       schema.alter :accounts do
         add_column :mfa_enabled, Bool, null: false, default: false
       end
@@ -23,7 +25,10 @@ module JoobQUI::Migrations
         index [:account_id, :code_hash], unique: true, name: "mfa_recovery_codes_account_hash"
       end
       schema.mfa_recovery_codes.create!
-      Database.postgres_types(schema, :mfa_recovery_codes, timestamptz: [:used_at, :created_at])
+      schema.alter :mfa_recovery_codes do
+        change_column :used_at, Time, sql_type: :timestamptz
+        change_column :created_at, Time, sql_type: :timestamptz
+      end
     end
 
     def down

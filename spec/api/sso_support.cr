@@ -7,8 +7,7 @@ require "./support"
 # Test-only OpenSSL calls for signing: the application only ever verifies.
 lib LibCrypto
   fun spec_bio_mem = BIO_new_mem_buf(buf : Void*, len : Int32) : Bio*
-  fun spec_pem_key = PEM_read_bio_PrivateKey(bio : Bio*, x : Void**, cb : Void*, u : Void*) : Void*
-  fun spec_sign_init = EVP_DigestSignInit(ctx : EVP_MD_CTX, pctx : Void**, type : EVP_MD, e : Void*, pkey : Void*) : Int32
+  fun spec_sign_init = EVP_DigestSignInit(ctx : EVP_MD_CTX, pctx : Void**, type : EVP_MD, e : Void*, pkey : EvpPKey*) : Int32
   fun spec_sign = EVP_DigestSign(ctx : EVP_MD_CTX, sig : UInt8*, siglen : LibC::SizeT*, tbs : UInt8*, tbslen : LibC::SizeT) : Int32
 end
 
@@ -111,7 +110,7 @@ module SsoSpec
   def self.sign(key : Symbol, input : String) : Bytes
     pem = pem(key)
     bio = LibCrypto.spec_bio_mem(pem.to_unsafe, pem.bytesize)
-    pkey = LibCrypto.spec_pem_key(bio, nil, nil, nil)
+    pkey = LibCrypto.pem_read_bio_private_key(bio, nil, nil, nil)
     raise "spec key unreadable" if pkey.null?
 
     context = LibCrypto.evp_md_ctx_new
@@ -121,7 +120,7 @@ module SsoSpec
     buffer = Bytes.new(size)
     raise "sign" unless LibCrypto.spec_sign(context, buffer.to_unsafe, pointerof(size), input.to_unsafe, input.bytesize) == 1
     LibCrypto.evp_md_ctx_free(context)
-    LibCrypto.jose_pkey_free(pkey)
+    LibCrypto.evp_pkey_free(pkey)
     signature = buffer[0, size]
     key == :ec1 ? der_to_raw(signature) : signature
   end

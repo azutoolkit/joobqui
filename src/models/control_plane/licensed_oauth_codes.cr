@@ -4,7 +4,6 @@ module JoobQUI::ControlPlane::Records
   struct LicensedOauthCode
     include CQL::Model(String)
     db_context schema: SCHEMA, table: :licensed_oauth_codes, primary_key: :code_hash
-    include Persistence
 
     struct Columns
       def code_hash

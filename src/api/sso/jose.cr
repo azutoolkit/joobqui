@@ -2,14 +2,13 @@ require "base64"
 require "crypto/subtle"
 require "digest/sha256"
 require "json"
-require "openssl"
+require "openssl_ext"
 
-# The few OpenSSL calls needed to check a signature against a public key. Crystal's standard library has no public-key
-# API, and a new dependency is not worth it for verifying (never signing) RS256 and ES256.
+# Reuse the OpenSSL bindings supplied by Authly; these additional calls verify
+# external-provider RS256 and ES256 signatures without changing their trust policy.
 lib LibCrypto
-  fun jose_d2i_pubkey = d2i_PUBKEY(a : Void**, pp : UInt8**, length : Long) : Void*
-  fun jose_pkey_free = EVP_PKEY_free(pkey : Void*)
-  fun jose_verify_init = EVP_DigestVerifyInit(ctx : EVP_MD_CTX, pctx : Void**, type : EVP_MD, e : Void*, pkey : Void*) : Int32
+  fun jose_d2i_pubkey = d2i_PUBKEY(a : EvpPKey**, pp : UInt8**, length : Long) : EvpPKey*
+  fun jose_verify_init = EVP_DigestVerifyInit(ctx : EVP_MD_CTX, pctx : Void**, type : EVP_MD, e : Void*, pkey : EvpPKey*) : Int32
   fun jose_verify = EVP_DigestVerify(ctx : EVP_MD_CTX, sig : UInt8*, siglen : LibC::SizeT, tbs : UInt8*, tbslen : LibC::SizeT) : Int32
   fun jose_clear_errors = ERR_clear_error
 end
@@ -171,7 +170,7 @@ module JoobQUI::Api::Sso
           end
         ensure
           # A failed verification leaves an entry in OpenSSL's per-thread error queue, on every path out, including a key that did not load.
-          LibCrypto.jose_pkey_free(pkey) unless pkey.null?
+          LibCrypto.evp_pkey_free(pkey) unless pkey.null?
           LibCrypto.jose_clear_errors
         end
       end

@@ -31,7 +31,7 @@ jobs:
             git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
           fi
       - run: shards install --frozen
-      - run: crystal tool format --check src/db spec/db src/control.cr src/control_plane src/models/control_plane.cr src/models/control_plane spec/control_plane
+      - run: crystal tool format --check src spec
       - name: Verify CQL migration upgrades and profile isolation
         run: DATABASE_URL="$CONTROL_TEST_DATABASE_URL" crystal spec spec/db
       - name: Install real TLS Redis fixture tools
@@ -43,6 +43,8 @@ jobs:
           /tmp/openapi/bin/python scripts/validate-openapi.py
       - run: python3 scripts/test-control-plane-tls.py
       - run: CRYSTAL_WORKERS=4 python3 scripts/test-control-plane-tls.py
+      - name: Verify Authly identity against PostgreSQL
+        run: crystal spec spec/identity
       - run: crystal build src/control.cr -o /tmp/joobqui
       - run: /tmp/joobqui version
       - name: Verify official tooling
@@ -67,7 +69,9 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: NUXT_CONTROL_PLANE=true pnpm typecheck
+      - run: NUXT_CONTROL_PLANE=false pnpm typecheck
       - run: pnpm test
+      - run: NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ pnpm generate
       - run: NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ pnpm generate
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec playwright test -c playwright.console.config.ts

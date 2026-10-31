@@ -6,7 +6,6 @@ module JoobQUI::ControlPlane::Records
   struct Account
     include CQL::Model(Int64)
     db_context schema: SCHEMA, table: :accounts
-    include Persistence
 
     getter email : String
     getter username : String

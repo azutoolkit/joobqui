@@ -21,7 +21,9 @@ module JoobQUI::ControlPlane::Migrations
       schema.alter :control_alert_rules do
         add_column :observed_at, Time, null: true
       end
-      Database.postgres_types(schema, :control_alert_rules, timestamptz: [:observed_at])
+      schema.alter :control_alert_rules do
+        change_column :observed_at, Time, sql_type: :timestamptz
+      end
       schema.alter :control_alert_rules do
         create_index :control_alert_rules_scope, [:organization_id, :environment_id, :id]
       end

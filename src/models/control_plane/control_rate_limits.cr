@@ -4,7 +4,6 @@ module JoobQUI::ControlPlane::Records
   struct ControlRateLimit
     include CQL::Model(String)
     db_context schema: SCHEMA, table: :control_rate_limits, primary_key: :bucket
-    include Persistence
 
     struct Columns
       def bucket

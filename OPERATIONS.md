@@ -154,7 +154,7 @@ Closed accounts: `accounts:erase EMAIL --yes` (CLI) or `POST /api/v1/users/:id/e
 
 ## Migrations
 
-Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration classes live in `src/db/migrations/`; each subclasses `CQL::Migration(<version>_i64)` and implements `up` and `down`. Use `schema.table` / `schema.<table>.create!` to create tables and `schema.alter` for column, index and foreign-key changes. Keep the schema declaration and model properties current. Use `check_constraint`, `unique_constraint` and `foreign_key` for constraints. PostgreSQL type refinements (`TEXT`/`TIMESTAMPTZ`), composite primary keys and expression defaults/indexes use small `schema.exec` statements where the DSL cannot express the existing definition.
+Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration classes live in `src/db/migrations/`; each subclasses `CQL::Migration(<version>_i64)` and implements `up` and `down`. Use `schema.table` / `schema.<table>.create!` to create tables and `schema.alter` for column, index and foreign-key changes. Keep the schema declaration and model properties current. Use `check_constraint`, `unique_constraint` and `foreign_key` for constraints. Declare PostgreSQL `TEXT`/`TIMESTAMPTZ` with native `sql_type: :text` / `sql_type: :timestamptz` options. Composite primary keys and expression defaults/indexes retain small `schema.exec` statements where the DSL cannot express the existing definition.
 
 `JoobQUI.migrate!` runs at self-hosted startup, before tasks or the server; queue workers do not migrate. To migrate separately without starting the server or connecting to Redis:
 
@@ -162,9 +162,9 @@ Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration cla
 DATABASE_URL=postgres://localhost/joobqui crystal eval 'require "./src/db/schema"; JoobQUI.migrate!'
 ```
 
-The control-plane schema is `src/db/control_plane_schema.cr`, and its migration classes are in `src/db/migrations/control_plane/`. Apply that profile with `./bin/joobqui migrate` before serving. Shared database setup and migration runners live in `src/config/database.cr`; self-hosted pool initialization stays in `src/db/schema.cr`. The application runner filters CQL's global class registry so loading both profiles in a test process cannot run the wrong migrations.
+The control-plane schema is `src/db/control_plane_schema.cr`, and its migration classes are in `src/db/migrations/control_plane/`. Apply that profile with `./bin/joobqui migrate` before serving. Shared database setup and migration runners live in `src/config/database.cr`; self-hosted pool initialization stays in `src/db/schema.cr`. The runners configure CQL's native migration namespace selection so loading both profiles in a test process cannot run the wrong migrations.
 
-Both runners use `CQL::Migrator` with `auto_sync: false`. CQL owns `cql_schema_migrations`, the PostgreSQL advisory lock, and the transaction around each pending DDL batch. No second ledger or application migration lock is needed. The small application subclass selects the correct profile from CQL's global registry. Startup retains the existing PostgreSQL retry policy (`JOOBQUI_BOOT_WAIT_SECONDS`).
+Both runners use `CQL::Migrator` with `auto_sync: false`. CQL owns `cql_schema_migrations`, the PostgreSQL advisory lock, and the transaction around each pending DDL batch. No second ledger or application migration lock is needed. `migration_namespace` selects the correct profile from CQL's global registry; no migrator subclass is required. Startup retains the existing PostgreSQL retry policy (`JOOBQUI_BOOT_WAIT_SECONDS`).
 
 This application is pre-production. Migrations target databases created through CQL; there is no import of the former `joobqui_migrations` ledger, partial-schema repair, or old-account/token backfill. Recreate disposable development databases that only have the old ledger. No database reset runs automatically. PostgreSQL uses CQL's built-in driver, with no separate `pg` shard.
 
@@ -274,3 +274,61 @@ On SIGINT or SIGTERM the web process stops accepting requests, then `JoobQUI::Sh
 ## Console routes with dots in run ids
 
 A deep link or reload of `/ui/workflow-archive/run.v2` (a run id with a dot) now gets the console shell. A missing file of a type the build emits (`.js`, `.css`, `.png`, `.json`, ...) still answers 404, so a run id that ends in one of those extensions cannot be opened by deep link (open it from the list).
+
+## Authly identity migration
+
+This is a staged migration. Deploy this compatibility release everywhere before changing issuance. The Authly prerequisite patch is pinned to `a168ce5ae544f6682ac302e473492b008932a6fd` ([upstream PR 30](https://github.com/azutoolkit/authly/pull/30)); upstream review remains a production cutover gate. Do not remove migration history or imported password/factor records.
+
+1. Back up PostgreSQL and the original factor encryption key. Run `joobqui migrate` on SaaS, and upgrade/migrate each private agent. A database containing legacy encrypted factors must retain its original `JOOBQUI_SECRETS_KEY`; use that value in `JOOBQUI_SECRETS_KEY_FILE`, not a newly generated value. The additive migrations copy existing ciphertext and unused recovery-code hashes without resetting factors, and map external identities by issuer and subject. Independent self-hosted databases must not be joined by numeric account ID or email.
+2. Generate a distinct identity signing key with `scripts/init-authly-signing.py`. Configure `JOOBQUI_AUTH_ISSUER` as the central HTTPS origin, `JOOBQUI_AUTH_KEY_ID`, `JOOBQUI_AUTH_SIGNING_KEY_FILE`, and `JOOBQUI_AUTH_PUBLIC_KEYS_FILE` (JSON mapping key ID to PEM public key). `deploy/compose.authly.yml` provides the Compose overlay. Keep the separate license-proof signing and compiled public trust keys unchanged.
+3. Set SaaS `JOOBQUI_AUTH_MODE=dual` with `JOOBQUI_AUTH_ISSUE=false` to deploy compatibility readers to every replica. After readers and keys are deployed, set `JOOBQUI_AUTH_ISSUE=true` to switch issuance. The retirement clock starts at first new issuance, not reader preparation. The default `legacy` mode is the initial preparation configuration; `dual` reads existing and Authly credentials; issuance is controlled separately. Existing sessions keep their original expiry. Agents receive the same issuer/public ring, never the SaaS private key. Upgrade agents in `dual` mode with their existing HMAC secret, then set each gateway operations-service entry's `auth_protocol` to `authly`.
+4. Upgrade each paid console binary, then register its capability with `joobqui deployment-auth-protocol DEPLOYMENT_UUID authly`. Legacy deployments continue receiving opaque codes/tokens until this operator-controlled registration changes. New paid tokens use Authly code exchange, mandatory S256 PKCE and online introspection. Their expiration is capped by the browser session, parent source session and paid period. Positive introspection caches remain limited to five seconds. The signed license proof remains mandatory.
+5. Replace automation with `joobqui client-create NAME 'console:read console:write' ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]`. Client creation, rotation and revocation are also available to human organization admins at `/v1/tenant/security/clients`. Save the one-time secret in a secret manager. Token requests use `POST /oauth/token`, `grant_type=client_credentials`, and an explicit subset of registered scopes; HTTP Basic and form authentication are supported. Access tokens last five minutes, follow the owner's current membership/role and cannot create human browser sessions. `client-rotate CLIENT_UUID [ORGANIZATION_UUID]` immediately invalidates old secrets and access credentials; `client-revoke` disables the client.
+6. Provision a separate platform metrics client with `joobqui client-create prometheus metrics:read`. Put its secret in a mounted file and use `deploy/prometheus.authly.yml`. Prometheus obtains and renews the short-lived credential using its [OAuth configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#oauth2). Remove the static metrics token only after scrapers migrate.
+7. Target a 30-day transition. `authly_migration` records the transition start and most recent accepted legacy central credential or gateway HMAC issuance. Do not retire while registered integrations still use legacy credentials. `JOOBQUI_AUTH_MODE=authly` refuses startup before 30 days, before seven days without recorded legacy central usage, while an enabled paid deployment is registered as legacy, or while an unexpired legacy automation credential remains unrevoked. Gateway configuration also refuses legacy agent protocols. Retired mode refuses credential-paste browser exchange and static metrics credentials. Remove obsolete storage only in a later, separately reviewed migration after the rollback window.
+
+During the transition, roll back to this compatibility release with the same key ring and database migrations. Never roll back to a binary that cannot read Authly credentials. `retired_at` is durable: switching an already retired issuer back to `dual` does not silently re-enable old credentials. An explicit incident recovery procedure is required for that decision.
+
+Signing rotation: publish the new public key to all verifiers first, keeping the old public key. Switch the central active key ID/private key. Keep active and retiring public keys for at least the longest remaining issued credential lifetime (one hour), including clock/deployment rollout margin. Agents verify only the configured issuer and public ring; token-provided key URLs are never fetched. Unknown keys fail closed. The issuer publishes `/.well-known/jwks.json` for configured consumers.
+
+### Central account controls
+
+Passwords remain bcrypt. `POST /auth/login` returns the existing identity or a structured `mfa_required` challenge; complete it at `/auth/login/mfa`. Challenges expire after five minutes, allow five attempts, and are single use. TOTP steps and recovery codes cannot be replayed. Set `JOOBQUI_MFA_REQUIRED_ROLES=admin,operator` to enforce enrollment across all memberships, regardless of the currently selected organization. Restricted enrollment sessions can only inspect identity, enroll and sign out. Browser credentials remain in Secure HttpOnly cookies with CSRF checks; frontend storage contains no access tokens or passwords.
+
+Personal factor management lives at `/auth/mfa`, `/setup`, `/enable`, `/disable`, and `/recovery-codes`. It requires a human browser session. Tenant administrators cannot reset another person's global password or factor. Platform operators can reset passwords with `account-password` and reset a factor with `account-mfa-reset ACCOUNT_ID`; account changes revoke old/new sessions, licensed children and owned clients in the same database transaction. Password reset preserves the second factor.
+
+Optional SMTP settings (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME[_FILE]`, `SMTP_PASSWORD[_FILE]`, `SMTP_FROM`) enable `/auth/password/forgot`, `/auth/password/reset`, `/auth/email/resend`, and `/auth/email/verify`. Recovery links carry tokens in the URL fragment; tokens are stored only as hashes and consumed transactionally. Signup stays closed unless `JOOBQUI_SIGNUP_POLICY=open` is explicitly configured with SMTP. A newly verified account receives no organization membership automatically.
+
+Configure external providers in an operator-managed JSON file selected by `JOOBQUI_SSO_PROVIDERS_FILE`:
+
+```json
+[
+  {
+    "organization_id": "REPLACE_WITH_ORGANIZATION_UUID",
+    "issuer": "https://identity-provider.example",
+    "client_id": "joobqui",
+    "client_secret_file": "/run/secrets/oidc_client_secret",
+    "name": "Organization SSO",
+    "role_map": "operations=operator,*=viewer",
+    "auto_provision": false,
+    "link_by_email": false
+  }
+]
+```
+
+Register `https://CENTRAL_ORIGIN/auth/oidc/callback` at the provider. PKCE, nonce, browser-bound state, issuer/audience, verified email, JWKS signature and outbound-network checks are shared with the existing federation validator. Provisioning and email linking require explicit opt-in. Group mapping affects only the configured organization and preserves manually locked roles and the last active administrator. Required local MFA still applies after SSO.
+
+### Verification and operational gates
+
+Run `CONTROL_TEST_DATABASE_URL=... crystal spec spec/identity spec/control_plane` against a disposable control database. The full suite additionally needs its own disposable `DATABASE_URL` and Redis. Run both Nuxt modes and `frontend/console-e2e/identity.spec.ts` plus existing licensing/browser suites. CI explicitly includes the database-backed identity tests.
+
+Monitor credential-free request status logs for issuance/authentication failures, licensing failures and unavailable identity stores; inspect `authly_migration.legacy_last_used_at` during transition. Agent replay identifiers persist in `authly_request_replays` across replicas/restarts; datastore failure denies execution. Delegated JWTs bind organization, environment, caller, role, browser status, exact method/target/body digest and a maximum 30-second lifetime. WebSockets retain five-second reauthorization, and mutation requests are not automatically retried. Validate staged key rotation, secret rotation, revocation, metrics reacquisition and rollback in the deployment environment before production cutover.
+
+
+## Native CQL database integration
+
+Mappings use CQL's explicit binding APIs. `Record.on(db)` carries the database through reads and record persistence; `Record.insert(db)`, `.update(db)`, and `.delete(db)` provide callback-free statement builders and preserve supplied natural keys. Reuse a `CQL::Binding` across related models. When an operation needs nested transactions, pass the `DB::Transaction` object rather than its connection. CQL borrows these resources and does not close the caller's pool.
+
+Self-hosted and control-plane migrations select their own module namespace through `MigratorConfig#migration_namespace`, with `auto_sync: false`. Readiness uses `CQL::Migrator.ready?`, which does not create the ledger or acquire a migration lock. Historical migration versions, names, and operation order are retained; already-applied migrations remain skipped. The native TEXT/TIMESTAMPTZ declarations replace application type overrides without an upgrade-time data conversion.
+
+JoobQUI pins [CQL 1.1.0](https://github.com/azutoolkit/cql/releases/tag/v1.1.0), released from [CQL PR 67](https://github.com/azutoolkit/cql/pull/67). Tenant predicates, composite-key writes, advanced indexes, SQL default expressions, and application-specific atomic writes remain in JoobQUI.

@@ -28,7 +28,7 @@ module JoobQUI::ControlPlane
     def organizations(principal : Principal) : String
       rows = @organizations.list(principal.account_id)
       rows = rows.select { |row| row.id == principal.organization_id } if principal.organization_locked
-      {organizations: rows, organization_id: principal.organization_id.to_s, account_id: principal.account_id, role: principal.role.to_s.downcase, environment_id: principal.environment_id.try(&.to_s), organization_locked: principal.organization_locked}.to_json
+      {organizations: rows, organization_id: principal.organization_id.to_s, account_id: principal.account_id, role: principal.role.to_s.downcase, environment_id: principal.environment_id.try(&.to_s), organization_locked: principal.organization_locked, mfa_enrolling: principal.mfa_enrolling}.to_json
     end
 
     def environments(principal : Principal, offset : Int32 = 0) : Array(T::Environment)
@@ -151,6 +151,8 @@ module JoobQUI::ControlPlane
       response.content_type = "application/json"
       if @action == "session"
         if context.request.method == "POST"
+          raise ApiFailure.new(410, "credential_login_retired") if ENV["JOOBQUI_AUTH_MODE"]? == "authly"
+          raise ApiFailure.new(403, "human_session_required") if principal.kind != "human"
           begin
             body = context.request.body || raise ApiFailure.new(422, "invalid_session_request")
             raise ApiFailure.new(422, "invalid_session_request") unless JSON.parse(body.gets_to_end).as_h.empty?

@@ -5,79 +5,48 @@ require "crypto/subtle"
 require "./contracts"
 require "../control_plane/bounded_json"
 
-# Minimal OpenSSL 3 EVP interface, matching the pinned Crystal/Alpine images.
-lib LibCrypto
-  fun license_bio_new = BIO_new_mem_buf(buf : Void*, length : Int32) : Bio*
-  fun license_bio_free = BIO_free(bio : Bio*) : Int32
-  fun license_private = PEM_read_bio_PrivateKey(bio : Bio*, key : Void**, callback : Void*, argument : Void*) : Void*
-  fun license_public = PEM_read_bio_PUBKEY(bio : Bio*, key : Void**, callback : Void*, argument : Void*) : Void*
-  fun license_key_free = EVP_PKEY_free(key : Void*)
-  fun license_key_bits = EVP_PKEY_get_bits(key : Void*) : Int32
-  fun license_key_type = EVP_PKEY_get_base_id(key : Void*) : Int32
-  fun license_sign_init = EVP_DigestSignInit(ctx : EVP_MD_CTX, pctx : Void**, digest : EVP_MD, engine : Void*, key : Void*) : Int32
-  fun license_sign = EVP_DigestSign(ctx : EVP_MD_CTX, signature : UInt8*, size : LibC::SizeT*, input : UInt8*, length : LibC::SizeT) : Int32
-  fun license_verify_init = EVP_DigestVerifyInit(ctx : EVP_MD_CTX, pctx : Void**, digest : EVP_MD, engine : Void*, key : Void*) : Int32
-  fun license_verify = EVP_DigestVerify(ctx : EVP_MD_CTX, signature : UInt8*, size : LibC::SizeT, input : UInt8*, length : LibC::SizeT) : Int32
-  fun license_clear_errors = ERR_clear_error
-end
+require "authly"
 
 module JoobQUI::Licensing
+  # Share the JWT dependency's OpenSSL bindings without sharing license keys.
   class RSAKey
-    @key = Pointer(Void).null
+    @key : OpenSSL::PKey::RSA
 
     def initialize(pem : String, private_key : Bool = false)
+      @key = RSAKey.parse(pem, private_key)
+    end
+
+    def self.parse(pem : String, private_key : Bool) : OpenSSL::PKey::RSA
       raise Failure.new(503, "invalid_license_signing_key") unless (100..16384).includes?(pem.bytesize)
       raise Failure.new(503, "invalid_license_signing_key") if pem.includes?("ENCRYPTED")
       unless private_key
         raise Failure.new(503, "invalid_license_trust") unless /\A-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+\/=\r\n]+-----END PUBLIC KEY-----\s*\z/.matches?(pem)
       end
-      bio = LibCrypto.license_bio_new(pem.to_unsafe.as(Void*), pem.bytesize)
-      raise Failure.new(503, "invalid_license_signing_key") if bio.null?
-      begin
-        @key = private_key ? LibCrypto.license_private(bio, nil, nil, nil) : LibCrypto.license_public(bio, nil, nil, nil)
-        raise Failure.new(503, "invalid_license_signing_key") if @key.null?
-        raise Failure.new(503, "invalid_license_signing_key") unless LibCrypto.license_key_type(@key) == 6 && LibCrypto.license_key_bits(@key) >= 2048
-      ensure
-        LibCrypto.license_bio_free(bio)
-        LibCrypto.license_clear_errors
-      end
+      key = OpenSSL::PKey::RSA.new(pem)
+      raise Failure.new(503, "invalid_license_signing_key") if private_key && !key.private?
+      jwk = Authly::JWKS::PublicKey.parse(key.public_key.to_pem).to_jwk("RS256")
+      modulus = Base64.decode(jwk["n"])
+      bits = modulus.size * 8 - modulus.first.leading_zeros_count
+      raise Failure.new(503, "invalid_license_signing_key") unless bits >= 2048
+      key
+    rescue OpenSSL::Error | ArgumentError
+      raise Failure.new(503, "invalid_license_signing_key")
     end
 
     def inspect(io : IO) : Nil
       io << "Licensing::RSAKey([redacted])"
     end
 
-    def finalize
-      LibCrypto.license_key_free(@key) unless @key.null?
-    end
-
     def sign(input : String) : Bytes
-      ctx = LibCrypto.evp_md_ctx_new
-      raise Failure.new(503, "license_signing_failed") if ctx.null?
-      begin
-        raise Failure.new(503, "license_signing_failed") unless LibCrypto.license_sign_init(ctx, nil, LibCrypto.evp_sha256, nil, @key) == 1
-        size = LibC::SizeT.new(0)
-        raise Failure.new(503, "license_signing_failed") unless LibCrypto.license_sign(ctx, nil, pointerof(size), input.to_unsafe, input.bytesize) == 1
-        raise Failure.new(503, "license_signing_failed") unless size <= 2048
-        signature = Bytes.new(size.to_i)
-        raise Failure.new(503, "license_signing_failed") unless LibCrypto.license_sign(ctx, signature.to_unsafe, pointerof(size), input.to_unsafe, input.bytesize) == 1
-        signature[0, size.to_i]
-      ensure
-        LibCrypto.evp_md_ctx_free(ctx)
-        LibCrypto.license_clear_errors
-      end
+      @key.sign(OpenSSL::Digest.new("SHA256"), input)
+    rescue OpenSSL::Error
+      raise Failure.new(503, "license_signing_failed")
     end
 
     def verify(input : String, signature : Bytes) : Bool
-      ctx = LibCrypto.evp_md_ctx_new
-      return false if ctx.null?
-      begin
-        return false unless LibCrypto.license_verify_init(ctx, nil, LibCrypto.evp_sha256, nil, @key) == 1
-        LibCrypto.license_verify(ctx, signature.to_unsafe, signature.size, input.to_unsafe, input.bytesize) == 1
-      ensure
-        LibCrypto.evp_md_ctx_free(ctx)
-        LibCrypto.license_clear_errors
-      end
+      @key.verify(OpenSSL::Digest.new("SHA256"), signature, input)
+    rescue OpenSSL::Error
+      false
     end
   end
 

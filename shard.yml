@@ -23,12 +23,15 @@ crystal: ">= 1.22.2"
 license: MIT
 
 dependencies:
+  authly:
+    github: azutoolkit/authly
+    commit: a168ce5ae544f6682ac302e473492b008932a6fd
   azu:
     github: azutoolkit/azu
     version: "= 1.0.5"
   cql:
     github: azutoolkit/cql
-    version: "= 1.0.2"
+    version: "= 1.1.0"
   session:
     github: azutoolkit/session
     version: "= 1.0.32"

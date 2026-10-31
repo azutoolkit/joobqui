@@ -117,8 +117,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "keeps CQL reads and writes on the caller's transaction and rolls them back" do
       event = "rollback-#{UUID.random}"
       db.transaction do |tx|
-        ControlModelSpec::R::BillingEvent.insert(tx.connection).values(event_id: event).commit
-        ControlModelSpec::R::BillingEvent.on(tx.connection).where(event_id: event).first.should_not be_nil
+        ControlModelSpec::R::BillingEvent.insert(tx).values(event_id: event).commit
+        ControlModelSpec::R::BillingEvent.on(tx).where(event_id: event).first.should_not be_nil
         ControlModelSpec::R::BillingEvent.on(db).where(event_id: event).first.should be_nil
         tx.rollback
       end

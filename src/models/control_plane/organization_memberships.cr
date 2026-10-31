@@ -4,7 +4,6 @@ module JoobQUI::ControlPlane::Records
   struct OrganizationMembership
     include CQL::Model(Tuple(UUID, Int64))
     db_context schema: SCHEMA, table: :organization_memberships
-    include Persistence
 
     # CQL has no composite-key persistence API. Use both columns in every mutation.
     @[DB::Field(ignore: true)]

@@ -13,8 +13,12 @@ module JoobQUI::Migrations
         timestamps
       end
       schema.notification_channels.create!
-      Database.postgres_types(schema, :notification_channels,
-        text: [:url_sealed, :secret_sealed], timestamptz: [:created_at, :updated_at])
+      schema.alter :notification_channels do
+        change_column :url_sealed, String, sql_type: :text
+        change_column :secret_sealed, String, sql_type: :text
+        change_column :created_at, Time, sql_type: :timestamptz
+        change_column :updated_at, Time, sql_type: :timestamptz
+      end
       schema.exec("CREATE UNIQUE INDEX index_notification_channels_on_lower_name ON notification_channels (lower(name))")
     end
 

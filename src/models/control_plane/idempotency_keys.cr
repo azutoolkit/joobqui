@@ -4,9 +4,6 @@ module JoobQUI::ControlPlane::Records
   struct IdempotencyKey
     include CQL::Model(UUID)
     db_context schema: SCHEMA, table: :idempotency_keys
-    include Persistence
-    @[DB::Field(key: "id", converter: JoobQUI::ControlPlane::Records::UUIDStorage)]
-    @_id_storage : String? = nil
     getter organization_id : UUID
     getter environment_id : UUID
     getter operation : String

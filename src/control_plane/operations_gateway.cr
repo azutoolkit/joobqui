@@ -1,6 +1,6 @@
 require "http/client"
 require "http/web_socket"
-require "../operations/grant"
+require "../operations/authly_grant"
 require "./auth"
 require "./fleet_reader"
 
@@ -11,16 +11,17 @@ module JoobQUI::ControlPlane
     getter organization_id : UUID
     getter environment_id : UUID
     getter origin : String
-    getter grants : JoobQUI::Operations::Grants
+    getter grants : JoobQUI::Operations::GrantCodec
 
-    def initialize(@organization_id, @environment_id, @origin, secret : String)
+    def initialize(@organization_id, @environment_id, @origin, secret : String, codec : JoobQUI::Operations::GrantCodec? = nil, @identity : Identity::Runtime? = nil)
       uri = URI.parse(@origin)
       raise ArgumentError.new("Operations service requires an HTTPS origin") unless uri.scheme == "https" && uri.host && uri.user.nil? && uri.password.nil? && {"", "/"}.includes?(uri.path) && uri.query.nil? && uri.fragment.nil?
       @origin = @origin.rstrip('/')
-      @grants = JoobQUI::Operations::Grants.new(secret)
+      @grants = codec || JoobQUI::Operations::Grants.new(secret)
     end
 
     def headers(method : String, target : String, body : String, subject : String, role : String, browser : Bool) : HTTP::Headers
+      raise ApiFailure.new(401, "legacy_authentication_retired") if @identity && @grants.is_a?(JoobQUI::Operations::Grants) && !@identity.not_nil!.legacy!
       claims = JoobQUI::Operations::Claims.new(@organization_id, @environment_id, subject, role, browser, method, target, body)
       HTTP::Headers{JoobQUI::Operations::Grants::HEADER => @grants.sign(claims), "X-Requested-With" => "joobqui", "Content-Type" => "application/json"}
     end
@@ -37,7 +38,7 @@ module JoobQUI::ControlPlane
   class OperationsServices
     @services = {} of String => OperationsService
 
-    def initialize(path : String? = ENV["JOOBQUI_OPERATIONS_SERVICES_FILE"]?)
+    def initialize(path : String? = ENV["JOOBQUI_OPERATIONS_SERVICES_FILE"]?, db : DB::Database? = nil, identity : Identity::Runtime? = nil)
       return unless path
       data = File.read(path)
       raise ArgumentError.new("Operations services file is too large") if data.bytesize > 1_048_576
@@ -47,7 +48,12 @@ module JoobQUI::ControlPlane
         org, env = UUID.new(entry["organization_id"].as_s), UUID.new(entry["environment_id"].as_s)
         key = "#{org}:#{env}"
         raise ArgumentError.new("Duplicate operations service scope") if @services.has_key?(key)
-        @services[key] = OperationsService.new(org, env, entry["origin"].as_s, File.read(entry["secret_file"].as_s).strip)
+        protocol = entry["auth_protocol"]?.try(&.as_s?) || "legacy"
+        raise ArgumentError.new("Unknown operations authentication protocol") unless %w[legacy authly].includes?(protocol)
+        raise ArgumentError.new("All operations services must migrate before retiring legacy auth") if identity.try(&.settings.mode) == "authly" && protocol != "authly"
+        codec = protocol == "authly" ? JoobQUI::Operations::AuthlyGrants.new(db.not_nil!, identity.not_nil!.settings, identity) : nil
+        secret = codec ? "" : File.read(entry["secret_file"].as_s).strip
+        @services[key] = OperationsService.new(org, env, entry["origin"].as_s, secret, codec, identity)
       end
     rescue JSON::ParseException | TypeCastError | KeyError | IO::Error
       raise ArgumentError.new("Invalid operations services file")
@@ -109,10 +115,10 @@ module JoobQUI::ControlPlane
       body = IO::Memory.new
       context.request.body.try { |input| IO.copy(input, body, 1_048_577) }
       raise ApiFailure.new(413, "request_too_large") if body.size > 1_048_576
-      actor = "account:#{principal.account_id}"
+      actor = principal.kind == "machine" ? "client:#{principal.credential_id}" : "account:#{principal.account_id}"
       mutation = !%w[GET HEAD OPTIONS].includes?(context.request.method)
       @audit.append(principal.organization_id, actor, "operations.#{context.request.method}:#{path}", "pending", env) if mutation
-      headers = service.headers(context.request.method, target, body.to_s, actor, principal.role.to_s.downcase, context.request.headers["Authorization"]?.to_s.empty?)
+      headers = service.headers(context.request.method, target, body.to_s, actor, principal.role.to_s.downcase, principal.kind == "human" && context.request.headers["Authorization"]?.to_s.empty?)
       headers["Accept"] = context.request.headers["Accept"]? || "application/json"
       client = service.client
       client.exec(context.request.method, target, headers, body.to_s) do |response|
@@ -184,7 +190,7 @@ module JoobQUI::ControlPlane
             sleep 5.seconds
             break if downstream.closed? || upstream.closed?
             current = @auth.authenticate(token, principal.organization_id.to_s)
-            unless current && current.account_id == principal.account_id && current.role == principal.role && accessible?(current, env)
+            unless current && !current.mfa_enrolling && current.account_id == principal.account_id && current.role == principal.role && accessible?(current, env)
               downstream.close(HTTP::WebSocket::CloseCode::PolicyViolation)
               upstream.close
               break

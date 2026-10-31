@@ -31,7 +31,12 @@ module JoobQUI::Operations
     end
   end
 
-  class Grants
+  abstract class GrantCodec
+    abstract def sign(claims : Claims) : String
+    abstract def verify(token : String, org : UUID, env : UUID, method : String, target : String, body : String, now : Time = Time.utc) : Claims
+  end
+
+  class Grants < GrantCodec
     HEADER = "X-JoobQUI-Operations-Grant"
     @seen = {} of String => Int64
     @lock = Mutex.new

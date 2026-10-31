@@ -1337,6 +1337,16 @@
                 "description": "Separate Secure, HttpOnly, SameSite=Strict browser session. One-hour maximum, bounded by source expiry and revocation."
               }
             }
+          },
+          "410": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1354,7 +1364,9 @@
               }
             }
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Legacy bearer-to-browser exchange, disabled with 410 after retirement. Machine credentials cannot create browser sessions."
       },
       "delete": {
         "operationId": "closeConsoleSession",
@@ -3304,7 +3316,7 @@
             }
           },
           "401": {
-            "description": "Request denied or a dependency is unavailable",
+            "description": "Invalid credentials, or mfa_required with error.details.challenge and a five-minute expiry.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3408,7 +3420,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/Identity"
                 }
               }
             }
@@ -4632,6 +4644,12 @@
                   "redirect_uri": {
                     "type": "string",
                     "format": "uri"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -4648,8 +4666,8 @@
     },
     "/oauth/token": {
       "post": {
-        "operationId": "exchangeLicensedAuthorizationCode",
-        "description": "Confidential client authorization-code exchange with S256 PKCE and exact callback binding. Tokens are opaque, hashed in PostgreSQL and valid for at most one hour; session and license revocation remain authoritative.",
+        "operationId": "issueOAuthToken",
+        "description": "Authly authorization_code with mandatory S256 PKCE, or client_credentials with explicit registered scopes. RS256 access tokens last at most one hour for paid consoles, five minutes for automation/metrics. No refresh, implicit, password or device grants. Registered legacy deployments retain their existing response during transition.",
         "responses": {
           "400": {
             "description": "OAuth client/grant failure",
@@ -4866,7 +4884,6 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "properties": {
                     "access_token": {
                       "type": "string",
@@ -4876,10 +4893,24 @@
                       "const": "Bearer"
                     },
                     "expires_in": {
-                      "const": 3600
+                      "type": "integer",
+                      "maximum": 3600
                     },
                     "scope": {
-                      "const": "selfhost:operate"
+                      "type": "string"
+                    },
+                    "id_token": {
+                      "type": "string",
+                      "readOnly": true
+                    },
+                    "sub": {
+                      "type": "string"
+                    },
+                    "jti": {
+                      "type": "string"
+                    },
+                    "revoked": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -4887,7 +4918,8 @@
                     "token_type",
                     "expires_in",
                     "scope"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -4895,7 +4927,7 @@
         },
         "security": [
           {
-            "licenseClient": []
+            "oauthClient": []
           }
         ],
         "requestBody": {
@@ -4904,15 +4936,23 @@
             "application/x-www-form-urlencoded": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "properties": {
                   "grant_type": {
-                    "const": "authorization_code"
+                    "enum": [
+                      "authorization_code",
+                      "client_credentials"
+                    ]
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "type": "string",
+                    "writeOnly": true
                   },
                   "code": {
                     "type": "string",
-                    "minLength": 64,
-                    "maxLength": 64
+                    "maxLength": 4096
                   },
                   "code_verifier": {
                     "type": "string",
@@ -4922,14 +4962,15 @@
                   "redirect_uri": {
                     "type": "string",
                     "format": "uri"
+                  },
+                  "scope": {
+                    "type": "string"
                   }
                 },
                 "required": [
-                  "grant_type",
-                  "code",
-                  "code_verifier",
-                  "redirect_uri"
-                ]
+                  "grant_type"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -4939,7 +4980,7 @@
     "/oauth/introspect": {
       "post": {
         "operationId": "IntrospectLicensedToken",
-        "description": "Deployment-bound token operation. Introspection checks paid status, current organization membership, account standing and the originating SaaS browser/source session. Public OAuth errors use an error string. Positive responses include an RS256 proof bound to this nonce and token hash. Self-hosted binaries verify against their embedded vendor key ring; runtime issuer configuration cannot substitute a new trust anchor.",
+        "description": "Authenticated registered-client introspection. Paid deployments additionally require nonce and receive the separate signed license proof; machine clients receive RFC 7662 active/scopes/expiry.",
         "responses": {
           "400": {
             "description": "OAuth client/grant failure",
@@ -5163,7 +5204,7 @@
         },
         "security": [
           {
-            "licenseClient": []
+            "oauthClient": []
           }
         ],
         "requestBody": {
@@ -5176,16 +5217,22 @@
                 "properties": {
                   "token": {
                     "type": "string",
-                    "maxLength": 200
+                    "maxLength": 8192
                   },
                   "nonce": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{43}$"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "type": "string",
+                    "writeOnly": true
                   }
                 },
                 "required": [
-                  "token",
-                  "nonce"
+                  "token"
                 ]
               }
             }
@@ -5196,7 +5243,7 @@
     "/oauth/revoke": {
       "post": {
         "operationId": "RevokeLicensedToken",
-        "description": "Deployment-bound token operation. Introspection checks paid status, current organization membership, account standing and the originating SaaS browser/source session. Public OAuth errors use an error string.",
+        "description": "Authenticated registered-client revocation. A client can revoke only its own credentials.",
         "responses": {
           "400": {
             "description": "OAuth client/grant failure",
@@ -5420,7 +5467,7 @@
         },
         "security": [
           {
-            "licenseClient": []
+            "oauthClient": []
           }
         ],
         "requestBody": {
@@ -5433,7 +5480,14 @@
                 "properties": {
                   "token": {
                     "type": "string",
-                    "maxLength": 200
+                    "maxLength": 8192
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "type": "string",
+                    "writeOnly": true
                   }
                 },
                 "required": [
@@ -8232,7 +8286,9 @@
               }
             }
           }
-        }
+        },
+        "deprecated": true,
+        "description": "Legacy credential issuance; use registered clients once Authly is enabled."
       }
     },
     "/v1/tenant/security/tokens/{id}": {
@@ -8949,13 +9005,1310 @@
           }
         }
       }
+    },
+    "/auth/login/mfa": {
+      "post": {
+        "operationId": "completeLoginMfa",
+        "description": "Complete a five-minute single-use TOTP/recovery challenge. The browser sentinel reads the HttpOnly SSO challenge cookie. Sets the secure session cookie.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identity"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "challenge",
+                  "code"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/capabilities": {
+      "get": {
+        "operationId": "readAuthCapabilities",
+        "description": "Closed signup by default; advertises configured SSO, MFA, recovery and compatibility login capabilities.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mfa": {
+      "get": {
+        "operationId": "readMfa",
+        "description": "Human cookie session only. Read enrollment and recovery-code status.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mfa/setup": {
+      "post": {
+        "operationId": "mfaSetup",
+        "description": "Account-owner MFA action; secure browser cookie and CSRF header required. Recovery codes are shown once. Required MFA cannot be disabled.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/mfa/enable": {
+      "post": {
+        "operationId": "mfaEnable",
+        "description": "Account-owner MFA action; secure browser cookie and CSRF header required. Recovery codes are shown once. Required MFA cannot be disabled.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/mfa/disable": {
+      "post": {
+        "operationId": "mfaDisable",
+        "description": "Account-owner MFA action; secure browser cookie and CSRF header required. Recovery codes are shown once. Required MFA cannot be disabled.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password",
+                  "code"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/mfa/recovery-codes": {
+      "post": {
+        "operationId": "mfaRecoveryCodes",
+        "description": "Account-owner MFA action; secure browser cookie and CSRF header required. Recovery codes are shown once. Required MFA cannot be disabled.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/accounts": {
+      "post": {
+        "operationId": "identityAuthAccounts",
+        "description": "Policy-controlled account recovery/verification. SMTP is required. Signup is closed by default and grants no organization membership. Reset and verification credentials are single use.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "email",
+                  "username",
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/password/forgot": {
+      "post": {
+        "operationId": "identityAuthPasswordForgot",
+        "description": "Policy-controlled account recovery/verification. SMTP is required. Signup is closed by default and grants no organization membership. Reset and verification credentials are single use.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/password/reset": {
+      "post": {
+        "operationId": "identityAuthPasswordReset",
+        "description": "Policy-controlled account recovery/verification. SMTP is required. Signup is closed by default and grants no organization membership. Reset and verification credentials are single use.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "password": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "token",
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/email/resend": {
+      "post": {
+        "operationId": "identityAuthEmailResend",
+        "description": "Policy-controlled account recovery/verification. SMTP is required. Signup is closed by default and grants no organization membership. Reset and verification credentials are single use.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/email/verify": {
+      "post": {
+        "operationId": "identityAuthEmailVerify",
+        "description": "Policy-controlled account recovery/verification. SMTP is required. Signup is closed by default and grants no organization membership. Reset and verification credentials are single use.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/reset": {
+      "post": {
+        "operationId": "identityAuthPasswordResetAlias",
+        "description": "Policy-controlled account recovery/verification. SMTP is required. Signup is closed by default and grants no organization membership. Reset and verification credentials are single use.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "password": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "token",
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/verify": {
+      "post": {
+        "operationId": "identityAuthEmailVerifyAlias",
+        "description": "Policy-controlled account recovery/verification. SMTP is required. Signup is closed by default and grants no organization membership. Reset and verification credentials are single use.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/oidc/start": {
+      "get": {
+        "operationId": "AuthOidcStart",
+        "description": "GET: Start organization-configured SSO with browser-bound state, nonce and S256 PKCE.",
+        "security": [],
+        "responses": {
+          "303": {
+            "description": "Redirect to provider, consent, MFA or console"
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "continue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/oidc/callback": {
+      "get": {
+        "operationId": "AuthOidcCallback",
+        "description": "GET: Consume browser-bound state and verify the provider response. Required MFA applies after SSO.",
+        "security": [],
+        "responses": {
+          "303": {
+            "description": "Redirect to provider, consent, MFA or console"
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/oauth/authorize": {
+      "get": {
+        "operationId": "OauthAuthorize",
+        "description": "GET: Validate the registered deployment callback, requested scopes, S256 challenge and nonce, then render host consent.",
+        "security": [],
+        "responses": {
+          "303": {
+            "description": "Redirect to provider, consent, MFA or console"
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "response_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "const": "code"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "const": "S256"
+            }
+          },
+          {
+            "name": "nonce",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/oauth/userinfo": {
+      "get": {
+        "operationId": "readOidcUserinfo",
+        "description": "Subject-backed claims for a currently eligible paid deployment token with openid scope. profile/email claims require their scopes.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/openid-configuration": {
+      "get": {
+        "operationId": "discoveryOpenidConfiguration",
+        "description": "Configured issuer metadata or public active/retiring RS256 keys. Disabled grants are not advertised.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "operationId": "discoveryOauthAuthorizationServer",
+        "description": "Configured issuer metadata or public active/retiring RS256 keys. Disabled grants are not advertised.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/jwks.json": {
+      "get": {
+        "operationId": "discoveryJwksJson",
+        "description": "Configured issuer metadata or public active/retiring RS256 keys. Disabled grants are not advertised.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tenant/security/clients": {
+      "get": {
+        "operationId": "listOAuthClients",
+        "description": "Human organization admin only. Lists clients without secrets.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createOAuthClient",
+        "description": "Human organization admin only. Returns a client secret once; live owner membership and role constrain use.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "scopes": {
+                    "type": "string"
+                  },
+                  "environment_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "name",
+                  "scopes"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/tenant/security/clients/{id}": {
+      "delete": {
+        "operationId": "revokeOAuthClient",
+        "description": "Human organization admin only. Revokes the client and all its access credentials immediately.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/tenant/security/clients/{id}/rotate": {
+      "post": {
+        "operationId": "rotateOAuthClient",
+        "description": "Human organization admin only. Rotates the secret and immediately invalidates the old secret and credentials. Returns the new secret once.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Invalid credentials, denied policy, throttling, or unavailable identity store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "const": "joobqui"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
     "securitySchemes": {
       "bearer": {
         "type": "http",
-        "scheme": "bearer"
+        "scheme": "bearer",
+        "description": "Authly RS256 access token with explicit issuer, audience, purpose and live authority checks. Legacy credentials are accepted only during the migration window."
       },
       "sessionCookie": {
         "type": "apiKey",
@@ -8973,6 +10326,11 @@
         "in": "header",
         "name": "Stripe-Signature",
         "description": "Stripe HMAC-SHA256 signatures with a five-minute timestamp bound; not a bearer API key."
+      },
+      "oauthClient": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "Registered machine or deployment client. client_secret_post is also supported through form client_id and client_secret."
       }
     },
     "schemas": {
@@ -8990,6 +10348,18 @@
             "properties": {
               "code": {
                 "type": "string"
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "expires_in": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": true
               }
             }
           }
@@ -9117,6 +10487,10 @@
           },
           "organization_locked": {
             "type": "boolean"
+          },
+          "mfa_enrolling": {
+            "type": "boolean",
+            "description": "Restricted enrollment: only identity, sign-out and MFA setup/enable are permitted."
           }
         }
       },

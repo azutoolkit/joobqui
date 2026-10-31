@@ -1,13 +1,12 @@
 module JoobQUI::ControlPlane::Records
   # Current CQL declarations. PostgreSQL type refinements, composite primary keys
   # and expression defaults/indexes are recorded explicitly in the migrations.
-  SCHEMA = CQL::Schema.define(:control_plane, uri: "postgres://localhost/joobqui",
-    adapter: CQL::Adapter::Postgres, source: JoobQUI::Database::UnboundSource.new) do
+  SCHEMA = CQL::Schema.define(:control_plane, adapter: CQL::Adapter::Postgres) do
     table :organizations do
       primary :id, UUID, auto_increment: false
-      text :slug, unique: true
-      text :name
-      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      text :slug, unique: true, sql_type: :text
+      text :name, sql_type: :text
+      timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       check_constraint "slug ~ '^[a-z0-9][a-z0-9-]{0,62}$'", name: "organizations_slug_check"
       check_constraint "length(name) BETWEEN 1 AND 200", name: "organizations_name_check"
       bigint :settings_revision, default: 1
@@ -28,7 +27,8 @@ module JoobQUI::ControlPlane::Records
     table :organization_memberships do
       column :organization_id, UUID
       bigint :account_id
-      text :role
+      boolean :role_locked, default: true
+      text :role, sql_type: :text
       foreign_key :organization_id, references: :organizations, name: "organization_memberships_organization_id_fkey"
       foreign_key :account_id, references: :accounts, name: "organization_memberships_account_id_fkey"
       check_constraint "role IN ('viewer','operator','admin')", name: "organization_memberships_role_check"
@@ -37,13 +37,13 @@ module JoobQUI::ControlPlane::Records
     table :environments do
       primary :id, UUID, auto_increment: false
       column :organization_id, UUID
-      text :slug
-      text :name
-      text :sealed_credentials
+      text :slug, sql_type: :text
+      text :name, sql_type: :text
+      text :sealed_credentials, sql_type: :text
       bigint :credential_revision, default: 1
-      text :status, default: "pending"
+      text :status, default: "pending", sql_type: :text
       json :probe_summary, default: "{}"
-      timestamps
+      timestamps sql_type: :timestamptz
       foreign_key :organization_id, references: :organizations, name: "environments_organization_id_fkey"
       unique_constraint [:organization_id, :slug], name: "environments_organization_id_slug_key"
       unique_constraint [:organization_id, :id], name: "environments_organization_id_id_key"
@@ -58,16 +58,16 @@ module JoobQUI::ControlPlane::Records
       primary :id, UUID, auto_increment: false
       column :organization_id, UUID
       column :environment_id, UUID
-      text :operation
-      text :key
-      text :fingerprint
+      text :operation, sql_type: :text
+      text :key, sql_type: :text
+      text :fingerprint, sql_type: :text
       column :lease_token, UUID
-      text :state, default: "processing"
-      timestamp :lease_until
-      timestamp :expires_at
+      text :state, default: "processing", sql_type: :text
+      timestamp :lease_until, sql_type: :timestamptz
+      timestamp :expires_at, sql_type: :timestamptz
       integer :response_status, null: true
-      text :response_body, null: true
-      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      text :response_body, null: true, sql_type: :text
+      timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "idempotency_keys_organization_id_environment_id_fkey"
       unique_constraint [:organization_id, :environment_id, :operation, :key], name: "idempotency_keys_organization_id_environment_id_operation_k_key"
       check_constraint "length(operation) BETWEEN 1 AND 100", name: "idempotency_keys_operation_check"
@@ -80,10 +80,10 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :control_sessions do
-      primary :token_hash, String, auto_increment: false
+      primary :token_hash, String, auto_increment: false, sql_type: :text
       bigint :account_id
-      timestamp :expires_at
-      timestamp :revoked_at, null: true
+      timestamp :expires_at, sql_type: :timestamptz
+      timestamp :revoked_at, null: true, sql_type: :timestamptz
       foreign_key :account_id, references: :accounts, name: "control_sessions_account_id_fkey"
       check_constraint "length(token_hash) = 64", name: "control_sessions_token_hash_check"
       index [:expires_at], name: "control_sessions_expiry"
@@ -91,8 +91,8 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :control_rate_limits do
-      primary :bucket, String, auto_increment: false
-      timestamp :starts_at
+      primary :bucket, String, auto_increment: false, sql_type: :text
+      timestamp :starts_at, sql_type: :timestamptz
       bigint :requests
       check_constraint "requests > 0", name: "control_rate_limits_requests_check"
       index [:starts_at], name: "control_rate_limits_expiry"
@@ -101,10 +101,10 @@ module JoobQUI::ControlPlane::Records
     table :control_audit do
       primary :id, Int64
       column :organization_id, UUID
-      text :actor
-      text :action
-      text :outcome
-      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      text :actor, sql_type: :text
+      text :action, sql_type: :text
+      text :outcome, sql_type: :text
+      timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       foreign_key :organization_id, references: :organizations, name: "control_audit_organization_id_fkey"
       column :environment_id, UUID, null: true
       column :job_id, UUID, null: true
@@ -119,18 +119,18 @@ module JoobQUI::ControlPlane::Records
       foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_alert_rules_organization_id_environment_id_fkey"
       bigint :revision, default: 1
       json :observation, default: "{}"
-      timestamp :observed_at, null: true
+      timestamp :observed_at, null: true, sql_type: :timestamptz
       index [:organization_id, :environment_id, :id], name: "control_alert_rules_scope"
     end
 
     table :control_tokens do
-      primary :token_hash, String, auto_increment: false
+      primary :token_hash, String, auto_increment: false, sql_type: :text
       column :organization_id, UUID
       bigint :account_id
       column :environment_id, UUID, null: true
-      timestamp :expires_at, null: true
-      timestamp :revoked_at, null: true
-      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      timestamp :expires_at, null: true, sql_type: :timestamptz
+      timestamp :revoked_at, null: true, sql_type: :timestamptz
+      timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], name: "control_tokens_organization_id_account_id_fkey"
       foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_tokens_organization_id_environment_id_fkey"
       check_constraint "length(token_hash) = 64", name: "control_tokens_token_hash_check"
@@ -140,13 +140,13 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :control_browser_sessions do
-      primary :token_hash, String, auto_increment: false
-      text :source_token_hash
+      primary :token_hash, String, auto_increment: false, sql_type: :text
+      text :source_token_hash, sql_type: :text
       bigint :account_id
       column :organization_id, UUID, null: true
       column :environment_id, UUID, null: true
-      timestamp :expires_at
-      timestamp :revoked_at, null: true
+      timestamp :expires_at, sql_type: :timestamptz
+      timestamp :revoked_at, null: true, sql_type: :timestamptz
       foreign_key :account_id, references: :accounts, name: "control_browser_sessions_account_id_fkey"
       foreign_key :organization_id, references: :organizations, name: "control_browser_sessions_organization_id_fkey"
       foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_browser_sessions_organization_id_environment_id_fkey"
@@ -158,27 +158,28 @@ module JoobQUI::ControlPlane::Records
 
     table :billing_accounts do
       primary :organization_id, UUID, auto_increment: false
-      text :customer_id, unique: true
-      text :subscription_id, null: true, unique: true
-      text :state, default: "unverified"
-      timestamp :paid_until, null: true
-      timestamp :verified_at, null: true
+      text :customer_id, unique: true, sql_type: :text
+      text :subscription_id, null: true, unique: true, sql_type: :text
+      text :state, default: "unverified", sql_type: :text
+      timestamp :paid_until, null: true, sql_type: :timestamptz
+      timestamp :verified_at, null: true, sql_type: :timestamptz
       boolean :financial_hold, default: false
       foreign_key :organization_id, references: :organizations, name: "billing_accounts_organization_id_fkey"
     end
 
     table :billing_events do
-      primary :event_id, String, auto_increment: false
-      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      primary :event_id, String, auto_increment: false, sql_type: :text
+      timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
     end
 
     table :licensed_deployments do
       primary :id, UUID, auto_increment: false
       column :organization_id, UUID
-      text :origin
-      text :secret_hash
-      timestamp :disabled_at, null: true
-      timestamp :created_at, default: "CURRENT_TIMESTAMP"
+      text :origin, sql_type: :text
+      text :auth_protocol, default: "legacy"
+      text :secret_hash, sql_type: :text
+      timestamp :disabled_at, null: true, sql_type: :timestamptz
+      timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
       foreign_key :organization_id, references: :organizations, name: "licensed_deployments_organization_id_fkey"
       unique_constraint [:organization_id, :origin], name: "licensed_deployments_organization_id_origin_key"
       unique_constraint [:organization_id, :id], name: "licensed_deployments_organization_id_id_key"
@@ -186,13 +187,13 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :licensed_oauth_codes do
-      primary :code_hash, String, auto_increment: false
+      primary :code_hash, String, auto_increment: false, sql_type: :text
       column :organization_id, UUID
       column :deployment_id, UUID
       bigint :account_id
-      text :browser_hash
-      text :challenge
-      timestamp :expires_at
+      text :browser_hash, sql_type: :text
+      text :challenge, sql_type: :text
+      timestamp :expires_at, sql_type: :timestamptz
       foreign_key :browser_hash, references: :control_browser_sessions, references_columns: :token_hash, on_delete: :cascade, name: "licensed_oauth_codes_browser_hash_fkey"
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], name: "licensed_oauth_codes_organization_id_deployment_id_fkey"
       foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], on_delete: :cascade, name: "licensed_oauth_codes_organization_id_account_id_fkey"
@@ -202,13 +203,13 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :licensed_access_tokens do
-      primary :token_hash, String, auto_increment: false
+      primary :token_hash, String, auto_increment: false, sql_type: :text
       column :organization_id, UUID
       column :deployment_id, UUID
       bigint :account_id
-      text :browser_hash
-      timestamp :expires_at
-      timestamp :revoked_at, null: true
+      text :browser_hash, sql_type: :text
+      timestamp :expires_at, sql_type: :timestamptz
+      timestamp :revoked_at, null: true, sql_type: :timestamptz
       foreign_key :browser_hash, references: :control_browser_sessions, references_columns: :token_hash, on_delete: :cascade, name: "licensed_access_tokens_browser_hash_fkey"
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], name: "licensed_access_tokens_organization_id_deployment_id_fkey"
       foreign_key [:organization_id, :account_id], references: :organization_memberships, references_columns: [:organization_id, :account_id], on_delete: :cascade, name: "licensed_access_tokens_organization_id_account_id_fkey"
@@ -217,3 +218,8 @@ module JoobQUI::ControlPlane::Records
     end
   end
 end
+
+require "../identity/schema"
+JoobQUI::Identity.tables(JoobQUI::ControlPlane::Records::SCHEMA)
+require "../identity/factor_schema"
+JoobQUI::Identity.factor_tables(JoobQUI::ControlPlane::Records::SCHEMA)

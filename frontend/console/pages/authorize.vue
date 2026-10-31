@@ -3,7 +3,7 @@ import { useEnvironment } from '../composables/useEnvironment'
 import { consoleError } from '../utils/errors'
 const scope = useEnvironment(), route = useRoute()
 const target = ref<{ origin: string; callback_uri: string; eligible: boolean } | null>(null), error = ref(''), pending = ref(false)
-const request = computed(() => ({ client_id: String(route.query.client_id ?? ''), challenge: String(route.query.challenge ?? ''), state: String(route.query.state ?? ''), redirect_uri: String(route.query.redirect_uri ?? '') }))
+const request = computed(() => ({ client_id: String(route.query.client_id ?? ''), challenge: String(route.query.challenge ?? ''), state: String(route.query.state ?? ''), redirect_uri: String(route.query.redirect_uri ?? ''), ...(route.query.scope ? { scope: String(route.query.scope), nonce: String(route.query.nonce ?? '') } : {}) }))
 async function load() {
   if (scope.demo.value) { error.value = 'Shared login cannot authorize deployments in demo mode.'; return }
   const org = String(route.query.organization_id ?? '')

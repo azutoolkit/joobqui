@@ -1,0 +1,14 @@
+# Create a platform client: joobqui client-create prometheus metrics:read
+# Save client_secret as /run/secrets/joobqui_metrics_client_secret (no newline needed).
+# Replace the client UUID and HTTPS host. Do not add basic_auth or authorization.
+scrape_configs:
+  - job_name: joobqui
+    scheme: https
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['console.example.com']
+    oauth2:
+      client_id: REPLACE_WITH_REGISTERED_CLIENT_UUID
+      client_secret_file: /run/secrets/joobqui_metrics_client_secret
+      token_url: https://console.example.com/oauth/token
+      scopes: ['metrics:read']

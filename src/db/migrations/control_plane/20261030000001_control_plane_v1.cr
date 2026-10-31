@@ -22,7 +22,11 @@ module JoobQUI::ControlPlane::Migrations
         check_constraint "length(name) BETWEEN 1 AND 200", name: "organizations_name_check"
       end
       schema.organizations.create!
-      Database.postgres_types(schema, :organizations, text: [:slug, :name], timestamptz: [:created_at])
+      schema.alter :organizations do
+        change_column :slug, String, sql_type: :text
+        change_column :name, String, sql_type: :text
+        change_column :created_at, Time, sql_type: :timestamptz
+      end
     end
 
     private def create_accounts
@@ -48,7 +52,9 @@ module JoobQUI::ControlPlane::Migrations
         check_constraint "role IN ('viewer','operator','admin')", name: "organization_memberships_role_check"
       end
       schema.organization_memberships.create!
-      Database.postgres_types(schema, :organization_memberships, text: [:role])
+      schema.alter :organization_memberships do
+        change_column :role, String, sql_type: :text
+      end
       schema.exec("ALTER TABLE organization_memberships ADD PRIMARY KEY (organization_id, account_id)")
     end
 
@@ -72,7 +78,14 @@ module JoobQUI::ControlPlane::Migrations
         check_constraint "status IN ('pending','connected','disconnected','disabled')", name: "environments_status_check"
       end
       schema.environments.create!
-      Database.postgres_types(schema, :environments, text: [:slug, :name, :sealed_credentials, :status], timestamptz: [:created_at, :updated_at])
+      schema.alter :environments do
+        change_column :slug, String, sql_type: :text
+        change_column :name, String, sql_type: :text
+        change_column :sealed_credentials, String, sql_type: :text
+        change_column :status, String, sql_type: :text
+        change_column :created_at, Time, sql_type: :timestamptz
+        change_column :updated_at, Time, sql_type: :timestamptz
+      end
     end
 
     private def create_idempotency_keys
@@ -101,7 +114,16 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "idempotency_expiry"
       end
       schema.idempotency_keys.create!
-      Database.postgres_types(schema, :idempotency_keys, text: [:operation, :key, :fingerprint, :state, :response_body], timestamptz: [:lease_until, :expires_at, :created_at])
+      schema.alter :idempotency_keys do
+        change_column :operation, String, sql_type: :text
+        change_column :key, String, sql_type: :text
+        change_column :fingerprint, String, sql_type: :text
+        change_column :state, String, sql_type: :text
+        change_column :response_body, String, sql_type: :text
+        change_column :lease_until, Time, sql_type: :timestamptz
+        change_column :expires_at, Time, sql_type: :timestamptz
+        change_column :created_at, Time, sql_type: :timestamptz
+      end
       schema.exec("ALTER TABLE idempotency_keys ALTER COLUMN lease_until SET DEFAULT now() + interval '30 seconds', ALTER COLUMN expires_at SET DEFAULT now() + interval '24 hours'")
     end
 
@@ -116,7 +138,11 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "control_sessions_expiry"
       end
       schema.control_sessions.create!
-      Database.postgres_types(schema, :control_sessions, text: [:token_hash], timestamptz: [:expires_at, :revoked_at])
+      schema.alter :control_sessions do
+        change_column :token_hash, String, sql_type: :text
+        change_column :expires_at, Time, sql_type: :timestamptz
+        change_column :revoked_at, Time, sql_type: :timestamptz
+      end
     end
 
     private def create_control_rate_limits
@@ -128,7 +154,10 @@ module JoobQUI::ControlPlane::Migrations
         index [:starts_at], name: "control_rate_limits_expiry"
       end
       schema.control_rate_limits.create!
-      Database.postgres_types(schema, :control_rate_limits, text: [:bucket], timestamptz: [:starts_at])
+      schema.alter :control_rate_limits do
+        change_column :bucket, String, sql_type: :text
+        change_column :starts_at, Time, sql_type: :timestamptz
+      end
     end
 
     private def create_control_audit
@@ -142,7 +171,12 @@ module JoobQUI::ControlPlane::Migrations
         foreign_key :organization_id, references: :organizations, name: "control_audit_organization_id_fkey"
       end
       schema.control_audit.create!
-      Database.postgres_types(schema, :control_audit, text: [:actor, :action, :outcome], timestamptz: [:created_at])
+      schema.alter :control_audit do
+        change_column :actor, String, sql_type: :text
+        change_column :action, String, sql_type: :text
+        change_column :outcome, String, sql_type: :text
+        change_column :created_at, Time, sql_type: :timestamptz
+      end
     end
 
     private def create_control_alert_rules

@@ -9,7 +9,8 @@ export default defineNuxtConfig({
   srcDir: controlPlane ? 'console' : '.',
   alias: { '~': root, '@': root },
   compatibilityDate: '2025-07-15',
-  ssr: !controlPlane,
+  // Both consoles initialize session/API drivers in browser-only plugins.
+  ssr: false,
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vueuse/nuxt', '@nuxtjs/color-mode', 'shadcn-nuxt'],
   css: controlPlane ? [`${root}console/assets/main.css`, `${root}console/assets/operations.css`] : ['~/assets/css/main.css'],

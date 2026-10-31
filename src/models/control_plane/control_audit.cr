@@ -4,7 +4,6 @@ module JoobQUI::ControlPlane::Records
   struct ControlAudit
     include CQL::Model(Int64)
     db_context schema: SCHEMA, table: :control_audit
-    include Persistence
     getter organization_id : UUID
     getter actor : String
     getter action : String

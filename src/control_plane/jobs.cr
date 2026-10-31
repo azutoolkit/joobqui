@@ -146,18 +146,20 @@ module JoobQUI::ControlPlane
     def call(context : HTTP::Server::Context) : Nil
       call_next(context)
     rescue ex : ApiFailure
-      respond(context, ex.http_status, ex.code)
+      respond(context, ex.http_status, ex.code, ex.details)
     rescue
       respond(context, 503, "control_plane_unavailable")
     end
 
-    private def respond(context, status, code)
+    private def respond(context, status, code, details : JSON::Any? = nil)
       context.response.status_code = status
       context.response.content_type = "application/json"
       context.response.headers["Cache-Control"] = "no-store"
       context.response.headers["Retry-After"] = "60" if status == 429
       context.response.headers["WWW-Authenticate"] = "Bearer" if status == 401
-      context.response << {error: {code: code}}.to_json
+      error = {"code" => JSON::Any.new(code)}
+      error["details"] = details if details
+      context.response << {error: error}.to_json
     end
   end
 end

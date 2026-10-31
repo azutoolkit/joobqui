@@ -19,14 +19,13 @@ module JoobQUI::ControlPlane
         return context.response << "{}"
       end
       if @action.in?("token", "introspect", "revoke")
-        client = authenticate_client(context)
+        params = URI::Params.parse(bounded_body(context, 8192))
+        client, client_secret = authenticate_client(context, params)
         raise ApiFailure.new(429, "rate_limited") unless @limiter.allow?("license:client:#{client.id}", 6000)
         eligible = @billing.refresh(client.organization_id)
-        params = URI::Params.parse(bounded_body(context, 4096))
         if @action == "token"
           raise ApiFailure.new(400, "unsupported_grant_type") unless params["grant_type"]? == "authorization_code"
-          token = @ledger.exchange(client, params["code"]?.to_s, params["code_verifier"]?.to_s, params["redirect_uri"]?.to_s)
-          return context.response << {access_token: token, token_type: "Bearer", expires_in: 3600, scope: "selfhost:operate"}.to_json
+          return context.response << @ledger.exchange_response(client, params["code"]?.to_s, params["code_verifier"]?.to_s, params["redirect_uri"]?.to_s, client_secret)
         elsif @action == "revoke"
           @ledger.revoke(client, params["token"]?.to_s)
           return context.response << "{}"
@@ -69,10 +68,10 @@ module JoobQUI::ControlPlane
                  active = @billing.refresh(actor.organization_id)
                  {deployment_id: target.id, origin: target.origin, callback_uri: target.callback, eligible: active}.to_json
                when "authorize"
-                 raise ApiFailure.new(422, "invalid_authorization_request") unless body.as_h.keys.sort == %w[challenge client_id redirect_uri state]
+                 raise ApiFailure.new(422, "invalid_authorization_request") unless (body.as_h.keys - %w[challenge client_id redirect_uri state scope nonce]).empty? && %w[challenge client_id redirect_uri state].all? { |key| body.as_h.has_key?(key) }
                  @billing.refresh(actor.organization_id)
                  browser = context.request.cookies["joobqui.control_session"]?.try(&.value) || raise ApiFailure.new(401, "browser_session_required")
-                 url = @ledger.authorize(actor, UUID.new(body["client_id"].as_s), browser, body["challenge"].as_s, body["state"].as_s, body["redirect_uri"].as_s)
+                 url = @ledger.authorize_oidc(actor, UUID.new(body["client_id"].as_s), browser, body["challenge"].as_s, body["state"].as_s, body["redirect_uri"].as_s, body["scope"]?.try(&.as_s) || "selfhost:operate", body["nonce"]?.try(&.as_s) || "")
                  {redirect_uri: url}.to_json
                else
                  raise ApiFailure.new(404, "not_found")
@@ -97,12 +96,10 @@ module JoobQUI::ControlPlane
       end
     end
 
-    private def authenticate_client(context)
-      header = context.request.headers["Authorization"]?.to_s
-      raise ApiFailure.new(401, "invalid_client") unless header.starts_with?("Basic ") && header.bytesize <= 256
-      value = Base64.decode_string(header.byte_slice(6))
-      id, _, secret = value.partition(':')
-      @ledger.client(UUID.new(id), secret)
+    private def authenticate_client(context, params)
+      context.request.body = params.to_s
+      id, secret = Authly::ClientAuthentication.credentials(context)
+      {@ledger.client(UUID.new(id.to_s), secret.to_s), secret.to_s}
     rescue ArgumentError | Base64::Error
       raise ApiFailure.new(401, "invalid_client")
     end
@@ -125,11 +122,11 @@ module JoobQUI::ControlPlane
     end
   end
 
-  def self.register_licensing(app : Azu::App, db : DB::Database, limiter : RateLimiter) : Nil
+  def self.register_licensing(app : Azu::App, db : DB::Database, limiter : RateLimiter, identity : Identity::Runtime? = nil) : Nil
     paths = {"GET /v1/licensing" => "status", "POST /v1/licensing/checkout" => "checkout", "POST /v1/licensing/portal" => "portal", "POST /v1/licensing/deployments" => "register", "POST /v1/licensing/deployments/:id/disable" => "disable", "GET /v1/licensing/authorization" => "authorization", "POST /v1/licensing/authorizations" => "authorize", "POST /oauth/token" => "token", "POST /oauth/introspect" => "introspect", "POST /oauth/revoke" => "revoke", "POST /billing/stripe/webhook" => "webhook"}
     configured = %w[JOOBQUI_STRIPE_SECRET_KEY JOOBQUI_STRIPE_SECRET_KEY_FILE JOOBQUI_STRIPE_WEBHOOK_SECRET JOOBQUI_STRIPE_WEBHOOK_SECRET_FILE JOOBQUI_STRIPE_SELF_HOSTED_PRICE].any? { |key| ENV.has_key?(key) }
     if configured
-      ledger = JoobQUI::Licensing::Ledger.new(db, (ENV["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i)
+      ledger = JoobQUI::Licensing::Ledger.new(db, (ENV["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity)
       secret = Configuration.secret(ENV, "JOOBQUI_STRIPE_SECRET_KEY")
       webhook = Configuration.secret(ENV, "JOOBQUI_STRIPE_WEBHOOK_SECRET")
       origin = ENV["JOOBQUI_PUBLIC_ORIGIN"]? || raise ArgumentError.new("Missing JOOBQUI_PUBLIC_ORIGIN")

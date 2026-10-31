@@ -1,4 +1,6 @@
 require "./grant"
+require "authly"
+require "db"
 require "../api/auth"
 
 class HTTP::Server::Context
@@ -17,7 +19,7 @@ module JoobQUI::Operations
   class Gate
     include HTTP::Handler
 
-    def initialize(@grants : Grants, @org : UUID, @env : UUID); end
+    def initialize(@grants : GrantCodec, @org : UUID, @env : UUID); end
 
     def call(context : HTTP::Server::Context) : Nil
       request = context.request
@@ -46,6 +48,10 @@ module JoobQUI::Operations
       else
         call_next(context)
       end
+    rescue DB::Error | Authly::StoreUnavailable | Authly::VerificationUnavailable
+      context.response.status_code = 503
+      context.response.content_type = "application/json"
+      context.response << %({"error":{"code":"identity_unavailable"}})
     rescue InvalidGrant
       context.response.status_code = 401
       context.response.content_type = "application/json"

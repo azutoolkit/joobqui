@@ -1,4 +1,13 @@
 const messages: Record<string, string> = {
+  mfa_code_invalid: 'That code is invalid or has already been used. Try your next authenticator code or a recovery code.',
+  mfa_challenge_invalid: 'This sign-in challenge expired or was used. Sign in again.',
+  mfa_enrollment_required: 'Set up two-factor authentication before continuing.',
+  mfa_required_for_role: 'Your organization requires two-factor authentication.',
+  mfa_secret_unavailable: 'Your second factor could not be read. Contact the platform operator.',
+  invalid_recovery_token: 'This link expired or was used. Request a new link.',
+  invalid_password: 'Use a password between 12 and 72 bytes.',
+  insufficient_scope: 'This client does not have the required scope.',
+
   settings_changed: 'This record changed. Refresh and retry your changes.',
   self_membership_change: 'Your own membership is protected. Ask another administrator to change it.',
   last_admin_required: 'An organization must retain an active administrator.',

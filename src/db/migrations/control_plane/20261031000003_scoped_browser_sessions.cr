@@ -22,7 +22,12 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "browser_session_expiry"
       end
       schema.control_browser_sessions.create!
-      Database.postgres_types(schema, :control_browser_sessions, text: [:token_hash, :source_token_hash], timestamptz: [:expires_at, :revoked_at])
+      schema.alter :control_browser_sessions do
+        change_column :token_hash, String, sql_type: :text
+        change_column :source_token_hash, String, sql_type: :text
+        change_column :expires_at, Time, sql_type: :timestamptz
+        change_column :revoked_at, Time, sql_type: :timestamptz
+      end
     end
 
     def down

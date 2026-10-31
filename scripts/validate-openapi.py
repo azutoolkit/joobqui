@@ -15,5 +15,9 @@ required |= {'/v1/tenant/' + resource for resource in ['access','audit','securit
 required |= {'/v1/environments/{env}/' + resource for resource in ['workflow-builds','workflow-archive','workflow-schedules']}
 required |= {'/v1/tenant/access/{id}', '/v1/tenant/security/tokens', '/v1/tenant/security/tokens/{id}', '/v1/tenant/settings/environments/{id}', '/v1/tenant/alerts/{id}'}
 assert required <= document['paths'].keys(), 'Contract is missing an implemented route'
+identity_routes = {'/auth/login/mfa', '/auth/capabilities', '/auth/accounts', '/auth/mfa', '/auth/oidc/start', '/auth/oidc/callback', '/oauth/authorize', '/oauth/userinfo', '/v1/tenant/security/clients', '/v1/tenant/security/clients/{id}', '/v1/tenant/security/clients/{id}/rotate'}
+identity_routes |= {'/auth/mfa/' + action for action in ['setup', 'enable', 'disable', 'recovery-codes']}
+identity_routes |= {'/auth/' + action for action in ['password/forgot', 'password/reset', 'email/resend', 'email/verify']}
+assert identity_routes <= document['paths'].keys(), 'Contract is missing an identity route'
 count = sum(method in {'get','post','put','patch','delete','head','options'} for path in document['paths'].values() for method in path)
 print(f'OpenAPI 3.1 contract valid: {count} operations')

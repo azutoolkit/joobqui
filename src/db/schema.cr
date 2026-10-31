@@ -19,7 +19,7 @@ JOOBQ_DB = CQL::Schema.define(
     varchar :oidc_issuer, size: 500, null: true
     varchar :oidc_subject, size: 255, null: true
     # The second factor: the TOTP secret (sealed), whether it is on, the newest step accepted. Recovery codes are below.
-    text :mfa_secret, null: true
+    text :mfa_secret, null: true, sql_type: :text
     boolean :mfa_enabled, default: false
     bigint :mfa_last_step, null: true
     timestamps
@@ -44,8 +44,8 @@ JOOBQ_DB = CQL::Schema.define(
     primary :id, Int64
     bigint :account_id
     varchar :code_hash, size: 64
-    column :used_at, Time, null: true
-    column :created_at, Time
+    column :used_at, Time, null: true, sql_type: :timestamptz
+    column :created_at, Time, sql_type: :timestamptz
     foreign_key :account_id, references: :accounts, on_delete: :cascade
     index [:account_id, :code_hash], unique: true, name: "mfa_recovery_codes_account_hash"
   end
@@ -73,9 +73,12 @@ JOOBQ_DB = CQL::Schema.define(
     boolean :enabled, default: true
     varchar :min_severity, size: 20, default: "info"
     varchar :email, size: 254, null: true
-    text :url_sealed, null: true
-    text :secret_sealed, null: true
-    column :created_at, Time
-    column :updated_at, Time
+    text :url_sealed, null: true, sql_type: :text
+    text :secret_sealed, null: true, sql_type: :text
+    column :created_at, Time, sql_type: :timestamptz
+    column :updated_at, Time, sql_type: :timestamptz
   end
 end
+
+require "../identity/schema"
+JoobQUI::Identity.replay_table(JOOBQ_DB)

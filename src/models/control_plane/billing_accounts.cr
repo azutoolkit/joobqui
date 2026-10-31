@@ -4,16 +4,12 @@ module JoobQUI::ControlPlane::Records
   struct BillingAccount
     include CQL::Model(UUID)
     db_context schema: SCHEMA, table: :billing_accounts, primary_key: :organization_id
-    include Persistence
 
     struct Columns
       def organization_id
         id
       end
     end
-
-    @[DB::Field(key: "organization_id", converter: JoobQUI::ControlPlane::Records::UUIDStorage)]
-    @_id_storage : String? = nil
 
     def organization_id : UUID
       id!

@@ -21,7 +21,7 @@ describe "CQL migrations" do
   it "builds a fresh self-hosted database once and excludes control-plane migrations" do
     with_migration_database do |db|
       2.times { JoobQUI::Migrations.run(db) }
-      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(10)
+      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(11)
       db.query_one("SELECT to_regclass('joobqui_migrations')::text", as: String?).should be_nil
       db.query_one("SELECT to_regclass('organizations')::text", as: String?).should be_nil
       db.query_one("SELECT column_default FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='accounts' AND column_name='role'", as: String).should contain("viewer")
@@ -54,14 +54,14 @@ describe "CQL migrations" do
       db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(0)
       db.exec("DROP TABLE tokens")
       JoobQUI::Migrations.run(db)
-      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(10)
+      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(11)
     end
   end
 
   it "builds the control-plane profile without self-hosted tables" do
     with_migration_database do |db|
       2.times { JoobQUI::ControlPlane::Migrations.run(db) }
-      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(8)
+      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(13)
       db.query_one("SELECT to_regclass('tokens')::text", as: String?).should be_nil
       db.query_one("SELECT to_regclass('organization_memberships')::text", as: String?).should eq("organization_memberships")
     end
@@ -84,16 +84,16 @@ describe "CQL migrations" do
 
   it "rolls each profile down from a new migrator and reapplies it without changing model mappings" do
     profiles = {
-      {JOOBQ_DB, "JoobQUI::Migrations::", 10},
-      {JoobQUI::ControlPlane::Records::SCHEMA, "JoobQUI::ControlPlane::Migrations::", 8},
+      {JOOBQ_DB, "JoobQUI::Migrations::", 11},
+      {JoobQUI::ControlPlane::Records::SCHEMA, "JoobQUI::ControlPlane::Migrations::", 13},
     }
     profiles.each do |mapping, namespace, count|
       with_migration_database do |db|
-        schema = JoobQUI::Database.bind(mapping, db)
-        migrator = JoobQUI::Database.migrator(schema, namespace)
+        schema = mapping.bind(db)
+        migrator = CQL::Migrator.new(schema, CQL::MigratorConfig.new(auto_sync: false, migration_namespace: namespace))
         columns = mapping.tables.transform_values { |table| table.columns.keys }
         migrator.up
-        migrator = JoobQUI::Database.migrator(JoobQUI::Database.bind(mapping, db), namespace)
+        migrator = CQL::Migrator.new(mapping.bind(db), CQL::MigratorConfig.new(auto_sync: false, migration_namespace: namespace))
         migrator.down
         mapping.tables.transform_values { |table| table.columns.keys }.should eq(columns)
         db.query_all("SELECT tablename FROM pg_tables WHERE schemaname=current_schema()", as: String).should eq(["cql_schema_migrations"])
@@ -101,6 +101,21 @@ describe "CQL migrations" do
         migrator.up
         migrator.applied_migrations.size.should eq(count)
       end
+    end
+  end
+end
+
+describe "native transaction bindings" do
+  it "checks readiness and migrates inside the caller transaction without committing it" do
+    with_migration_database do |connection|
+      connection.transaction do |transaction|
+        JoobQUI::ControlPlane::Migrations.ready?(transaction).should be_false
+        connection.scalar("SELECT 1").should eq(1)
+        JoobQUI::ControlPlane::Migrations.run(transaction)
+        JoobQUI::ControlPlane::Migrations.ready?(transaction).should be_true
+        transaction.rollback
+      end
+      connection.query_one("SELECT to_regclass('cql_schema_migrations')::text", as: String?).should be_nil
     end
   end
 end

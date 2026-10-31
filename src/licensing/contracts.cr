@@ -58,7 +58,21 @@ module JoobQUI::Licensing
   module AuthorizationStore
     abstract def client(id : UUID, secret : String) : Deployment
     abstract def authorize(actor : Actor, id : UUID, browser : String, challenge : String, state : String, redirect : String) : String
+
+    def authorize_oidc(actor : Actor, id : UUID, browser : String, challenge : String, state : String, redirect : String, scope : String, nonce : String) : String
+      authorize(actor, id, browser, challenge, state, redirect)
+    end
+
+    def exchange_response(target : Deployment, code : String, verifier : String, redirect : String, client_secret : String) : String
+      {access_token: exchange(target, code, verifier, redirect, client_secret), token_type: "Bearer", expires_in: 3600, scope: "selfhost:operate"}.to_json
+    end
+
     abstract def exchange(target : Deployment, code : String, verifier : String, redirect : String) : String
+
+    def exchange(target : Deployment, code : String, verifier : String, redirect : String, client_secret : String) : String
+      exchange(target, code, verifier, redirect)
+    end
+
     abstract def identity(target : Deployment, token : String) : Identity?
     abstract def revoke(target : Deployment, token : String) : Nil
   end

@@ -20,7 +20,13 @@ module JoobQUI::ControlPlane::Migrations
         foreign_key :organization_id, references: :organizations, name: "billing_accounts_organization_id_fkey"
       end
       schema.billing_accounts.create!
-      Database.postgres_types(schema, :billing_accounts, text: [:customer_id, :subscription_id, :state], timestamptz: [:paid_until, :verified_at])
+      schema.alter :billing_accounts do
+        change_column :customer_id, String, sql_type: :text
+        change_column :subscription_id, String, sql_type: :text
+        change_column :state, String, sql_type: :text
+        change_column :paid_until, Time, sql_type: :timestamptz
+        change_column :verified_at, Time, sql_type: :timestamptz
+      end
     end
 
     private def create_billing_events
@@ -29,7 +35,10 @@ module JoobQUI::ControlPlane::Migrations
         timestamp :created_at, default: "CURRENT_TIMESTAMP"
       end
       schema.billing_events.create!
-      Database.postgres_types(schema, :billing_events, text: [:event_id], timestamptz: [:created_at])
+      schema.alter :billing_events do
+        change_column :event_id, String, sql_type: :text
+        change_column :created_at, Time, sql_type: :timestamptz
+      end
     end
 
     private def create_licensed_deployments
@@ -46,7 +55,12 @@ module JoobQUI::ControlPlane::Migrations
         check_constraint "length(secret_hash) = 64", name: "licensed_deployments_secret_hash_check"
       end
       schema.licensed_deployments.create!
-      Database.postgres_types(schema, :licensed_deployments, text: [:origin, :secret_hash], timestamptz: [:disabled_at, :created_at])
+      schema.alter :licensed_deployments do
+        change_column :origin, String, sql_type: :text
+        change_column :secret_hash, String, sql_type: :text
+        change_column :disabled_at, Time, sql_type: :timestamptz
+        change_column :created_at, Time, sql_type: :timestamptz
+      end
     end
 
     private def create_licensed_oauth_codes
@@ -66,7 +80,12 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "licensed_codes_expiry"
       end
       schema.licensed_oauth_codes.create!
-      Database.postgres_types(schema, :licensed_oauth_codes, text: [:code_hash, :browser_hash, :challenge], timestamptz: [:expires_at])
+      schema.alter :licensed_oauth_codes do
+        change_column :code_hash, String, sql_type: :text
+        change_column :browser_hash, String, sql_type: :text
+        change_column :challenge, String, sql_type: :text
+        change_column :expires_at, Time, sql_type: :timestamptz
+      end
     end
 
     private def create_licensed_access_tokens
@@ -85,7 +104,12 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "licensed_access_expiry"
       end
       schema.licensed_access_tokens.create!
-      Database.postgres_types(schema, :licensed_access_tokens, text: [:token_hash, :browser_hash], timestamptz: [:expires_at, :revoked_at])
+      schema.alter :licensed_access_tokens do
+        change_column :token_hash, String, sql_type: :text
+        change_column :browser_hash, String, sql_type: :text
+        change_column :expires_at, Time, sql_type: :timestamptz
+        change_column :revoked_at, Time, sql_type: :timestamptz
+      end
     end
 
     def down

@@ -105,15 +105,19 @@ module JoobQUI::Licensing
 
     def initialize(@settings : Settings, @http : LicenseHTTP, @clock : -> Time::Instant = -> { Time.instant }, @verifier : ProofVerifier = ProofVerifier.production); end
 
+    private def credential?(token : String) : Bool
+      /\A[0-9a-f]{64}\z/.matches?(token) || (token.bytesize <= 4096 && /\A[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\z/.matches?(token))
+    end
+
     def exchange(code : String, verifier : String) : String
       result = @http.post("/oauth/token", URI::Params{"grant_type" => "authorization_code", "code" => code, "code_verifier" => verifier, "redirect_uri" => @settings.callback})
       token = result["access_token"].as_s
-      raise Failure.new(503, "invalid_license_response") unless /\A[0-9a-f]{64}\z/.matches?(token)
+      raise Failure.new(503, "invalid_license_response") unless credential?(token)
       token
     end
 
     def identity(token : String) : Identity?
-      return nil unless /\A[0-9a-f]{64}\z/.matches?(token)
+      return nil unless credential?(token)
       hash = Digest::SHA256.hexdigest(token)
       cached = @lock.synchronize { @cache[hash]? }
       if cached && @clock.call - cached[1] < 5.seconds && cached[0].expires_at > Time.utc.to_unix

@@ -5,6 +5,10 @@ require "./redis_transport"
 require "./redis_runtime"
 require "../api/static_ui"
 
+class HTTP::Server::Context
+  property joobqui_metrics_authenticated : Bool = false
+end
+
 module JoobQUI::ControlPlane
   class OperationsHandler
     include HTTP::Handler
@@ -30,7 +34,7 @@ module JoobQUI::ControlPlane
         response << {status: ready ? "ready" : "unavailable"}.to_json unless context.request.method == "HEAD"
       when "/metrics"
         offered = context.request.headers["Authorization"]?.to_s
-        unless Crypto::Subtle.constant_time_compare(offered, "Bearer #{@metrics_token}")
+        unless context.joobqui_metrics_authenticated || (!@metrics_token.empty? && Crypto::Subtle.constant_time_compare(offered, "Bearer #{@metrics_token}"))
           response.status_code = 401
           response.headers["WWW-Authenticate"] = "Bearer"
           return

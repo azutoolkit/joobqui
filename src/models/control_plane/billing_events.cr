@@ -5,8 +5,6 @@ module JoobQUI::ControlPlane::Records
     include CQL::Model(String)
     db_context schema: SCHEMA, table: :billing_events, primary_key: :event_id
 
-    include Persistence
-
     struct Columns
       def event_id
         id

@@ -7,6 +7,8 @@ module JoobQUI::ControlPlane
 
     def ready? : Bool
       Migrations.ready?(@db)
+    rescue
+      false
     end
   end
 end

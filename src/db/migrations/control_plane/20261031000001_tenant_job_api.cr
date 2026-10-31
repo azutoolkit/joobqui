@@ -22,7 +22,12 @@ module JoobQUI::ControlPlane::Migrations
         index [:account_id], name: "control_tokens_account"
       end
       schema.control_tokens.create!
-      Database.postgres_types(schema, :control_tokens, text: [:token_hash], timestamptz: [:expires_at, :revoked_at, :created_at])
+      schema.alter :control_tokens do
+        change_column :token_hash, String, sql_type: :text
+        change_column :expires_at, Time, sql_type: :timestamptz
+        change_column :revoked_at, Time, sql_type: :timestamptz
+        change_column :created_at, Time, sql_type: :timestamptz
+      end
     end
 
     def down

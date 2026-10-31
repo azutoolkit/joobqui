@@ -60,7 +60,7 @@ module JoobQUI::ControlPlane
             raise ApiFailure.new(409, "last_admin_required") if count <= 1
           end
           if action == "save"
-            c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT(organization_id,account_id) DO UPDATE SET role=EXCLUDED.role", principal.organization_id, target, body["role"].as_s)
+            c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT(organization_id,account_id) DO UPDATE SET role=EXCLUDED.role,role_locked=true", principal.organization_id, target, body["role"].as_s)
           else
             raise ApiFailure.new(404, "member_not_found") unless old
             c.exec("DELETE FROM control_tokens WHERE organization_id=$1 AND account_id=$2", principal.organization_id, target)
@@ -79,6 +79,7 @@ module JoobQUI::ControlPlane
           raise ApiFailure.new(409, "settings_changed") if changed == 0
         when "security"
           if action == "create"
+            raise ApiFailure.new(410, "use_registered_clients") if Identity::Settings.enabled?
             env = body["environment_id"]?.try(&.as_s?).try { |v| UUID.new(v) }
             owned(c, principal.organization_id, env) if env
             token = Random::Secure.hex(32)

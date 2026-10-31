@@ -4,7 +4,6 @@ module JoobQUI::ControlPlane::Records
   struct LicensedAccessToken
     include CQL::Model(String)
     db_context schema: SCHEMA, table: :licensed_access_tokens, primary_key: :token_hash
-    include Persistence
 
     struct Columns
       def token_hash

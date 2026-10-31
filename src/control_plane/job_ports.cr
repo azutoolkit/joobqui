@@ -5,12 +5,14 @@ module JoobQUI::ControlPlane
     getter code : String
     getter http_status : Int32
 
-    def initialize(@http_status, @code)
+    getter details : JSON::Any?
+
+    def initialize(@http_status, @code, @details : JSON::Any? = nil)
       super(@code)
     end
   end
 
-  record Principal, organization_id : UUID, account_id : Int64, role : JoobQPro::Tenancy::Role, environment_id : UUID? = nil, organization_locked : Bool = true
+  record Principal, organization_id : UUID, account_id : Int64, role : JoobQPro::Tenancy::Role, environment_id : UUID? = nil, organization_locked : Bool = true, kind : String = "human", credential_id : String? = nil, scopes : Array(String) = [] of String, mfa_enrolling : Bool = false, mfa_verified : Bool = false
 
   abstract class Authenticator
     abstract def authenticate(token : String, organization : String?) : Principal?

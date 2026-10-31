@@ -29,8 +29,8 @@ module JoobQUI::ControlPlane
     def initialize(env = ENV)
       @redis_limits = RedisLimits.new(env)
       @box = SecretBox.new(Configuration.secret(env, "JOOBQUI_ENCRYPTION_KEYS"))
-      @metrics_token = Configuration.secret(env, "JOOBQUI_METRICS_TOKEN")
-      raise ArgumentError.new("Metrics token must contain at least 32 characters") if @metrics_token.size < 32
+      @metrics_token = env["JOOBQUI_AUTH_MODE"]? == "authly" ? "" : Configuration.secret(env, "JOOBQUI_METRICS_TOKEN")
+      raise ArgumentError.new("Metrics token must contain at least 32 characters") if env["JOOBQUI_AUTH_MODE"]? != "authly" && @metrics_token.size < 32
       uri = Configuration.database_uri(Configuration.secret(env, "DATABASE_URL"))
       raise ArgumentError.new("DATABASE_URL must be PostgreSQL") unless {"postgres", "postgresql"}.includes?(uri.scheme)
       params = uri.query_params

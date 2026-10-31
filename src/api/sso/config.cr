@@ -72,7 +72,7 @@ module JoobQUI::Api::Sso
     def initialize(@issuer : String, @client_id : String, @client_secret : String, @public_url : String,
                    @role_map : RoleMap = RoleMap.new, @scopes : String = DEFAULT_SCOPES, @groups_claim : String = "groups",
                    @allowed_domains : Array(String) = [] of String, @auto_create : Bool = true, @link_by_email : Bool = false,
-                   @only : Bool = false, @allow_private : Bool = false, @name : String = "Single sign-on")
+                   @only : Bool = false, @allow_private : Bool = false, @name : String = "Single sign-on", @callback_path : String = "/api/v1/auth/oidc/callback")
     end
 
     def self.truthy?(value : String?, default : Bool) : Bool
@@ -120,7 +120,7 @@ module JoobQUI::Api::Sso
     end
 
     def redirect_uri : String
-      "#{@public_url.rstrip('/')}/api/v1/auth/oidc/callback"
+      "#{@public_url.rstrip('/')}#{@callback_path}"
     end
 
     # Whether the cookie that ties a flow to the browser that began it must be marked Secure.
