@@ -159,6 +159,7 @@ test('hardware DAG cards use Bézier edges, accessible inspection, scoped select
 test('live workflow metadata never silently substitutes a synthetic dependency graph', async ({ page }) => {
   await setup(page, 'viewer')
   await page.route('**/v1/environments/*/workflows?*', route => route.fulfill({ json: result([{ id: 'live-run', name: 'Customer workflow', status: 'running', seq: '12' }]) }))
+  await page.route('**/v1/environments/*/workflow-graph?*', route => route.fulfill({ json: result([{ id: 'live-run', status: 'running', publication_status: 'unpublished' }]) }))
   await page.goto(`${base}workflows`)
   await expect(page.getByText('live-run', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Dependency explorer', exact: true }).click()
@@ -166,4 +167,33 @@ test('live workflow metadata never silently substitutes a synthetic dependency g
   await expect(page.locator('.workflow-hardware-node')).toHaveCount(0)
   await expect(page.getByRole('note')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Explore workflow demo' })).toBeVisible()
+})
+
+test('live dependency observations poll, retain stale evidence, page history and clear across environments', async ({ page }) => {
+  await setup(page, 'viewer')
+  const run = { id: 'customer-run', name: 'Customer workflow', status: 'running', seq: '28' }
+  await page.route('**/v1/environments/*/workflows?*', route => {
+    const query = new URL(route.request().url()).searchParams
+    const offset = Number(query.get('offset') ?? 0)
+    return route.fulfill({ json: result([{ ...run, ...(query.has('id') ? { history: [{ type: offset ? 'StepCompleted' : 'WorkflowStarted', data: { safe: 'customer-history' } }], history_total: 28 } : {}) }]) })
+  })
+  let failed = false
+  await page.route('**/v1/environments/*/workflow-graph?*', route => failed ? route.fulfill({ status: 503, json: { error: { code: 'operations_unavailable' } } }) : route.fulfill({ json: result([{ ...run, publication_status: 'current', observed_at: new Date().toISOString(), definition_hash: 'pinned-hash', description: 'Customer definition', nodes: [{ id: 'send', label: 'send', kind: 'Activity', status: 'completed', duration: '31 ms', x: 0, y: 0, dependsOn: [] }, { id: 'approve', label: 'approve', kind: 'Signal', status: 'waiting', duration: 'In progress', x: 280, y: 0, dependsOn: ['send'] }] }]) }))
+  await page.goto(`${base}workflows`)
+  await page.getByRole('button', { name: 'Dependency explorer', exact: true }).click()
+  await expect(page.locator('.workflow-hardware-node')).toHaveCount(2)
+  await expect(page.getByText('Current worker observation', { exact: true })).toBeVisible()
+  await expect(page.getByRole('note')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Inspect approve', exact: true }).click()
+  await expect(page.locator('aside').last()).toContainText('waiting')
+  await expect(page.getByRole('region', { name: 'Execution history' })).toContainText('WorkflowStarted')
+  await page.getByRole('button', { name: 'Next events', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Execution history' })).toContainText('StepCompleted')
+  failed = true
+  await page.getByRole('button', { name: 'Refresh workflow', exact: true }).click()
+  await expect(page.getByText('Stale or unverified observation', { exact: true })).toBeVisible()
+  await expect(page.locator('.workflow-hardware-node')).toHaveCount(2)
+  await page.getByLabel('Environment', { exact: true }).selectOption('env-1')
+  await expect(page.locator('.workflow-hardware-node')).toHaveCount(0)
+  await expect(page.locator('aside').last()).not.toContainText('approve')
 })

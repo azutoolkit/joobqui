@@ -110,3 +110,8 @@ production SPA with its visible **DEMO MODE** banner; mutations are disabled in 
 The graph is a deterministic demo definition. Live workflow execution/history
 remains available separately; live metadata does not yet provide DAG definitions.
 See [behavior and validation](../enterprise-ui-review.md#modern-operations-grid-and-dependency-explorer).
+
+Live workflow support was added after these demo captures. Customer workers can
+now publish exact-definition dependency observations; the explorer displays their
+status and timestamps alongside paged Redis history. Missing publication remains
+explicit. See [worker integration](../tenant-operations.md#live-dependency-observations-worker-publisher-v1).
