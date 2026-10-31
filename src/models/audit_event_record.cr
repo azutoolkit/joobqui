@@ -1,6 +1,9 @@
+require "./persistence/atomic_writes"
+
 module JoobQUI
   struct AuditEventRecord
     include CQL::ActiveRecord::Model(Int64)
+    include AtomicWrites
     db_context schema: JOOBQ_DB, table: :audit_events
 
     getter occurred_at : Time

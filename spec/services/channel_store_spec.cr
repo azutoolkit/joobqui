@@ -99,7 +99,7 @@ describe JoobQUI::PgChannelStore do
     two = store.create(named("m2"))
     created << one.id.not_nil! << two.id.not_nil!
     _, secret_one = sealed_columns(one.id.not_nil!)
-    JOOBQ_DB.update.table(:notification_channels).set(secret_sealed: secret_one).where(id: two.id).commit
+    JoobQUI::NotificationChannelRecord.update!(two.id.not_nil!, secret_sealed: secret_one)
 
     store.find(two.id.not_nil!).not_nil!.secret.should be_nil
     store.find(one.id.not_nil!).not_nil!.secret.should eq("routing-key-m1")
@@ -109,7 +109,7 @@ describe JoobQUI::PgChannelStore do
     saved = store.create(named("old"))
     id = saved.id.not_nil!
     created << id
-    JOOBQ_DB.update.table(:notification_channels).set(url_sealed: box.seal_legacy("https://events.pagerduty.com/v2/enqueue"), secret_sealed: box.seal_legacy("routing-key-old")).where(id: id).commit
+    JoobQUI::NotificationChannelRecord.update!(id.not_nil!, url_sealed: box.seal_legacy("https://events.pagerduty.com/v2/enqueue"), secret_sealed: box.seal_legacy("routing-key-old"))
 
     old = store.find(id).not_nil!
     old.secret.should eq("routing-key-old")

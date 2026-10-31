@@ -101,8 +101,9 @@ module JoobQUI
       claim = @tokens.claim(VERIFY, token) || raise InvalidToken.new
       begin
         id = claim.value.to_i64? || raise InvalidToken.new
-        changed = JOOBQ_DB.update.table(:accounts).set(active: true, email_verified: true, updated_at: Time.utc)
-          .where(id: id, email_verified: false, active: false).commit.rows_affected
+        changed = AccountRecord.update_by(
+          {:id => id, :email_verified => false, :active => false} of Symbol => DB::Any,
+          {:active => true, :email_verified => true, :updated_at => Time.utc} of Symbol => DB::Any).rows_affected
         raise InvalidToken.new if changed == 0
 
         AccountStanding.forget(id)

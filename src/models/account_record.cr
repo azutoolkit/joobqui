@@ -1,9 +1,12 @@
+require "./persistence/atomic_writes"
+
 require "cql"
 require "crypto/bcrypt/password"
 
 module JoobQUI
   struct AccountRecord
     include CQL::ActiveRecord::Model(Int64)
+    include AtomicWrites
     # Profile saves must not overwrite a concurrent MFA/SSO or role-lock change.
     include CQL::ActiveRecord::DirtyTracking
     db_context schema: JOOBQ_DB, table: :accounts

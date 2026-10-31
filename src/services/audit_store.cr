@@ -17,10 +17,11 @@ module JoobQUI
     end
 
     def write(event : Api::AuditEvent) : Nil
-      JOOBQ_DB.insert.into(:audit_events).values(
+      AuditEventRecord.insert_all([{
         occurred_at: Time.unix_ms(event.at).to_utc, actor: cut(event.actor, 255), role: cut(event.role, 20),
         client: cut(event.client, 64), action: cut(event.action, 100), target: cut(event.target, 500),
-        detail: event.detail.try { |text| cut(text, 255) }, outcome: cut(event.outcome, 20), request_id: cut(event.request_id, 64)).commit
+        detail: event.detail.try { |text| cut(text, 255) }, outcome: cut(event.outcome, 20), request_id: cut(event.request_id, 64),
+      }])
     end
 
     def search(filter : Api::AuditFilter, offset : Int32, limit : Int32) : Array(Api::AuditEvent)
@@ -34,7 +35,7 @@ module JoobQUI
     end
 
     def purge(before : Time) : Int64
-      JOOBQ_DB.delete.from(:audit_events).where { audit_events.occurred_at < before.to_utc }.commit.rows_affected
+      AuditEventRecord.delete_where { |row| row.occurred_at < before.to_utc }
     end
 
     # A typed `%` or `_` means itself in a filter.

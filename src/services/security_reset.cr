@@ -18,8 +18,9 @@ module JoobQUI
     end
 
     def self.revoke_tokens(account_id : Int64) : {Int32, Bool}
-      count = JOOBQ_DB.update.table(:tokens).set(revoked_at: Time.utc)
-        .where(created_by_account_id: account_id, revoked_at: nil).commit.rows_affected.to_i
+      count = TokenRecord.update_by(
+        {:created_by_account_id => account_id, :revoked_at => nil} of Symbol => DB::Any,
+        {:revoked_at => Time.utc} of Symbol => DB::Any).rows_affected.to_i
       {count, true}
     rescue ex
       JoobQUI.log.error { "Could not revoke the tokens of account #{account_id}: #{Api.clean(ex.message.to_s, 200)}" }

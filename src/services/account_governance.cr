@@ -26,7 +26,7 @@ module JoobQUI
       JOOBQ_DB.transaction do |tx|
         connection = tx.connection
         connection.exec("SELECT pg_advisory_xact_lock($1)", AccountDirectory::LOCK)
-        account = JOOBQ_DB.query.from(:accounts).where(id: id).lock.first(AccountRecord)
+        account = AccountRecord.where(id: id).with_query(&.lock).first
         raise Api::Directory::NotFound.new("No such account") unless account
 
         email, username = account.email.downcase, account.username.downcase
@@ -36,16 +36,18 @@ module JoobQUI
         end
 
         rewritten = rewrite_audit(tombstone, email, username)
-        revoked = JOOBQ_DB.update.table(:tokens).set(revoked_at: Time.utc)
-          .where(created_by_account_id: id, revoked_at: nil).commit.rows_affected.to_i
-        JOOBQ_DB.update.table(:tokens).set(created_by: tombstone)
-          .where("created_by_account_id = ? OR lower(created_by) = ? OR lower(created_by) = ?", id, email, username).commit
+        revoked = TokenRecord.update_by(
+          {:created_by_account_id => id, :revoked_at => nil} of Symbol => DB::Any,
+          {:revoked_at => Time.utc} of Symbol => DB::Any).rows_affected.to_i
+        TokenRecord.update_where(created_by: tombstone) do
+          CQL.raw("created_by_account_id = ? OR lower(created_by) = ? OR lower(created_by) = ?", id, email, username)
+        end
         # Provider identity and second factors must not outlive erasure. Mark the
         # address confirmed so an old verification link cannot reactivate it.
-        JOOBQ_DB.update.table(:accounts).set(email: tombstone, username: tombstone, active: false, email_verified: true,
+        AccountRecord.update!(id, email: tombstone, username: tombstone, active: false, email_verified: true,
           password_hash: ::Crypto::Bcrypt::Password.create(Random::Secure.hex(32)).to_s, updated_at: Time.utc,
-          oidc_issuer: nil, oidc_subject: nil, mfa_secret: nil, mfa_enabled: false, mfa_last_step: nil).where(id: id).commit
-        JOOBQ_DB.delete.from(:mfa_recovery_codes).where(account_id: id).commit
+          oidc_issuer: nil, oidc_subject: nil, mfa_secret: nil, mfa_enabled: false, mfa_last_step: nil)
+        MfaRecoveryCodeRecord.delete_by!(account_id: id)
       end
       AccountStanding.forget(id)
       Api::Erased.new(id, tombstone, revoked, rewritten, end_sessions(id))
@@ -64,10 +66,12 @@ module JoobQUI
 
     # Match complete identities only; usernames count as targets only for account/sign-in events.
     private def rewrite_audit(tombstone : String, email : String, username : String) : Int32
-      actors = JOOBQ_DB.update.table(:audit_events).set(actor: tombstone)
-        .where("lower(actor) IN (?, ?, ?, ?, ?)", email, username, "attempt:#{email}", "attempt:#{username}", "sso:#{email}").commit.rows_affected
-      targets = JOOBQ_DB.update.table(:audit_events).set(target: tombstone)
-        .where("lower(target) = ? OR (lower(target) = ? AND (action LIKE 'user.%' OR action LIKE 'account.%' OR action LIKE 'session.%'))", email, username).commit.rows_affected
+      actors = AuditEventRecord.update_where(actor: tombstone) do
+        CQL.raw("lower(actor) IN (?, ?, ?, ?, ?)", email, username, "attempt:#{email}", "attempt:#{username}", "sso:#{email}")
+      end
+      targets = AuditEventRecord.update_where(target: tombstone) do
+        CQL.raw("lower(target) = ? OR (lower(target) = ? AND (action LIKE 'user.%' OR action LIKE 'account.%' OR action LIKE 'session.%'))", email, username)
+      end
       (actors + targets).to_i
     end
 

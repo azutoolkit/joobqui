@@ -7,10 +7,10 @@ require "../api/support"
 private def alone_as_admin(*keep : JoobQUI::AccountRecord, &)
   others = JoobQUI::AccountRecord.where(role: "admin", active: true).pluck(:id, as: Int64)
   keeping = keep.map(&.id.not_nil!).to_a
-  (others - keeping).each { |id| JOOBQ_DB.update.table(:accounts).set(role: "operator").where(id: id).commit }
+  (others - keeping).each { |id| JoobQUI::AccountRecord.update!(id.not_nil!, role: "operator") }
   yield
 ensure
-  (others || [] of Int64).each { |id| JOOBQ_DB.update.table(:accounts).set(role: "admin").where(id: id).commit unless keeping.try(&.includes?(id)) }
+  (others || [] of Int64).each { |id| JoobQUI::AccountRecord.update!(id.not_nil!, role: "admin") unless keeping.try(&.includes?(id)) }
 end
 
 private def server_for(governance : JoobQUI::Api::Governance, account_id : Int64?) : JoobQUI::Api::Server
@@ -55,7 +55,7 @@ describe JoobQUI::AccountGovernance do
     JoobQUI::AuditEventRecord.where(action: "queue.pause").pluck(:actor, as: String).should eq(["someone-else"])
     JoobQUI::SsoAccounts.new.by_subject("https://idp.example", "subject-#{tag}").should be_nil
   ensure
-    JOOBQ_DB.delete.from(:accounts).where { (accounts.email == "gov-sso-#{tag}@example.com") | accounts.email.like("erased-%") }.commit if tag
+    JoobQUI::AccountRecord.delete_where { |row| (row.email == "gov-sso-#{tag}@example.com") | row.email.like("erased-%") } if tag
   end
 
   it "erases an account: tombstone, inactive, tokens revoked, sessions ended, audit text rewritten only as designed" do

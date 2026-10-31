@@ -4,10 +4,9 @@ module JoobQUI
     TOUCH_EVERY = 1.minute
 
     def create(name : String, hash : String, role : Api::Role, created_by : String, created_by_id : Int64?, expires_at : Time?) : Api::ApiToken
-      id = JOOBQ_DB.insert.into(:tokens).values(name: name, token_hash: hash, role: role.wire,
+      TokenRecord.create!(name: name, token_hash: hash, role: role.wire,
         created_by: Api.clean(created_by, 255), created_by_account_id: created_by_id,
-        created_at: Time.utc, expires_at: expires_at.try(&.to_utc)).last_insert_id
-      TokenRecord.find!(id).to_api
+        created_at: Time.utc, expires_at: expires_at.try(&.to_utc)).to_api
     rescue ex
       raise Api::TokenStore::NameTaken.new if AccountService.unique_violation?(ex) && ex.message.to_s.includes?("name")
       raise ex
@@ -22,7 +21,9 @@ module JoobQUI
     end
 
     def revoke(id : Int64) : Api::ApiToken?
-      JOOBQ_DB.update.table(:tokens).set(revoked_at: Time.utc).where(id: id, revoked_at: nil).commit
+      TokenRecord.update_by(
+        {:id => id, :revoked_at => nil} of Symbol => DB::Any,
+        {:revoked_at => Time.utc} of Symbol => DB::Any)
       get(id)
     end
 
@@ -35,8 +36,9 @@ module JoobQUI
       stale = record.last_used_at.nil? || record.last_used_at.not_nil! <= now - TOUCH_EVERY
       if stale
         # Conditional, so two instances seeing the same token at once write once.
-        JOOBQ_DB.update.table(:tokens).set(last_used_at: now).where(id: token.id)
-          .where { tokens.last_used_at.is_null | (tokens.last_used_at <= now - TOUCH_EVERY) }.commit
+        TokenRecord.update_where(last_used_at: now) do |row|
+          (row.id == token.id) & (row.last_used_at.null | (row.last_used_at <= now - TOUCH_EVERY))
+        end
       end
       Api::ActiveToken.new(token, record.created_by_account_id)
     end

@@ -13,8 +13,9 @@ module JoobQUI
     # account that already belongs to someone, is not overwritten. A subject that another account has is refused by the
     # unique index.
     def link(id : Int64, issuer : String, subject : String) : Bool
-      JOOBQ_DB.update.table(:accounts).set(oidc_issuer: issuer, oidc_subject: subject)
-        .where(id: id, oidc_subject: nil).commit.rows_affected == 1
+      AccountRecord.update_by(
+        {:id => id, :oidc_subject => nil} of Symbol => DB::Any,
+        {:oidc_issuer => issuer, :oidc_subject => subject} of Symbol => DB::Any).rows_affected == 1
     rescue ex
       return false if AccountService.unique_violation?(ex)
 
@@ -26,11 +27,12 @@ module JoobQUI
     def link_existing(id : Int64, issuer : String, subject : String) : Bool
       linked = false
       JOOBQ_DB.transaction do
-        linked = JOOBQ_DB.update.table(:accounts).set(oidc_issuer: issuer, oidc_subject: subject,
-          password_hash: ::Crypto::Bcrypt::Password.create(Random::Secure.hex(32)).to_s,
-          mfa_secret: nil, mfa_enabled: false, mfa_last_step: nil, updated_at: Time.utc)
-          .where(id: id, oidc_subject: nil).commit.rows_affected == 1
-        JOOBQ_DB.delete.from(:mfa_recovery_codes).where(account_id: id).commit if linked
+        linked = AccountRecord.update_by(
+          {:id => id, :oidc_subject => nil} of Symbol => DB::Any,
+          {:oidc_issuer => issuer, :oidc_subject => subject,
+           :password_hash => ::Crypto::Bcrypt::Password.create(Random::Secure.hex(32)).to_s,
+           :mfa_secret => nil, :mfa_enabled => false, :mfa_last_step => nil, :updated_at => Time.utc} of Symbol => DB::Any).rows_affected == 1
+        MfaRecoveryCodeRecord.delete_by!(account_id: id) if linked
       end
       return false unless linked
 
@@ -69,7 +71,7 @@ module JoobQUI
     end
 
     private def discard(id : Int64) : Nil
-      JOOBQ_DB.delete.from(:accounts).where(id: id, oidc_subject: nil).commit
+      AccountRecord.delete_by!(id: id, oidc_subject: nil)
     end
 
     # As an admin's change: the last-admin check, the tokens the account made, and its sessions (which end).

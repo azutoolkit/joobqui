@@ -241,7 +241,7 @@ describe "second factors and single sign-on, in the database" do
       session.role.should eq("operator")
       session.mfa_enrolling.should be_false # the provider is responsible for the second factor
 
-      JOOBQ_DB.update.table(:accounts).set(active: false).where(id: account.id).commit
+      JoobQUI::AccountRecord.update!(account.id!, active: false)
       expect_raises(Api::Forbidden) { credentials.sign_in_sso(person) }
     end
 

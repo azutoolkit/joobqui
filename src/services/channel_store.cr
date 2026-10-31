@@ -19,11 +19,11 @@ module JoobQUI
     def create(destination : Api::Notifications::Destination) : Api::Notifications::Destination
       now = Time.utc
       JOOBQ_DB.transaction do
-        id = JOOBQ_DB.insert.into(:notification_channels).values(name: destination.name, kind: destination.kind.wire,
+        id = NotificationChannelRecord.create!(name: destination.name, kind: destination.kind.wire,
           enabled: destination.enabled?, min_severity: destination.min_severity.to_s.underscore,
-          email: destination.email, created_at: now, updated_at: now).last_insert_id
-        JOOBQ_DB.update.table(:notification_channels).set(url_sealed: seal(destination.url, id, "url"),
-          secret_sealed: seal(destination.secret, id, "secret")).where(id: id).commit
+          email: destination.email, created_at: now, updated_at: now).id!
+        NotificationChannelRecord.update!(id, url_sealed: seal(destination.url, id, "url"),
+          secret_sealed: seal(destination.secret, id, "secret"))
         destination.id = id
       end
       destination
@@ -43,7 +43,7 @@ module JoobQUI
                 :updated_at => Time.utc} of Symbol => DB::Any
       fields[:url_sealed] = seal(destination.url, id, "url") unless keep_url
       fields[:secret_sealed] = seal(destination.secret, id, "secret") unless keep_secret
-      changed = JOOBQ_DB.update.table(:notification_channels).set(fields).where(id: id).commit.rows_affected
+      changed = NotificationChannelRecord.update_by({:id => id} of Symbol => DB::Any, fields).rows_affected
       raise Api::NotFound.new("No such channel") if changed.zero?
 
       destination
@@ -54,7 +54,7 @@ module JoobQUI
     end
 
     def delete(id : Int64) : Bool
-      JOOBQ_DB.delete.from(:notification_channels).where(id: id).commit.rows_affected > 0
+      NotificationChannelRecord.delete_by!(id: id).rows_affected > 0
     end
 
     private def seal(value : String?, id : Int64, column : String) : String?

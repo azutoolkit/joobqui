@@ -130,7 +130,7 @@ describe JoobQUI::SecurityReset do
 
     it "reads whether the account's address was confirmed" do
       id = service.create("unconfirmed-#{tag}@example.com", "unc#{tag}", "Passw0rd!adm1", verified: false).id.not_nil!
-      JOOBQ_DB.update.table(:accounts).set(active: true).where(id: id).commit
+      JoobQUI::AccountRecord.update!(id.not_nil!, active: true)
 
       JoobQUI::SsoAccounts.new.by_email("unconfirmed-#{tag}@example.com").not_nil!.email_verified.should be_false
     end

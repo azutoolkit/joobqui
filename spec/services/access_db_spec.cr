@@ -96,7 +96,7 @@ describe "access, in the database" do
       repo = JoobQUI::TokenRepository.new
       hash = JoobQUI::Api::BearerTokens.hash("jq_old")
       token = repo.create("old", hash, JoobQUI::Api::Role::Viewer, "admin", nil, Time.utc + 1.hour)
-      JOOBQ_DB.update.table(:tokens).set(expires_at: Time.utc - 1.minute).where(id: token.id).commit
+      JoobQUI::TokenRecord.update!(token.id, expires_at: Time.utc - 1.minute)
 
       repo.find_active(hash).should be_nil
       repo.list(0, 10).first.status.should eq("expired")
@@ -109,7 +109,7 @@ describe "access, in the database" do
       service = JoobQUI::AccountService.new
       tag = Random.rand(1_000_000)
       other_admins = JoobQUI::AccountRecord.where(role: "admin", active: true).pluck(:id, as: Int64)
-      other_admins.each { |id| JOOBQ_DB.update.table(:accounts).set(role: "operator").where(id: id).commit }
+      other_admins.each { |id| JoobQUI::AccountRecord.update!(id.not_nil!, role: "operator") }
       root = service.create("dir-root-#{tag}@example.com", "dirroot#{tag}", "Passw0rd!dir1", JoobQUI::Api::Role::Admin)
       vera = service.create("dir-vera-#{tag}@example.com", "dirvera#{tag}", "Passw0rd!dir2")
 
@@ -135,7 +135,7 @@ describe "access, in the database" do
         directory.change_role(root.id.not_nil!, JoobQUI::Api::Role::Viewer).member.role.should eq("viewer") # vera is an admin now
       ensure
         {root, vera}.each(&.delete!)
-        other_admins.each { |id| JOOBQ_DB.update.table(:accounts).set(role: "admin").where(id: id).commit }
+        other_admins.each { |id| JoobQUI::AccountRecord.update!(id.not_nil!, role: "admin") }
       end
     end
   end
@@ -147,7 +147,7 @@ describe "access, in the database" do
       service = JoobQUI::AccountService.new
       tag = Random.rand(1_000_000)
       admins = JoobQUI::AccountRecord.where(role: "admin", active: true).pluck(:id, as: Int64)
-      admins.each { |id| JOOBQ_DB.update.table(:accounts).set(role: "operator").where(id: id).commit }
+      admins.each { |id| JoobQUI::AccountRecord.update!(id.not_nil!, role: "operator") }
       boss = service.create("tok-boss-#{tag}@example.com", "tokboss#{tag}", "Passw0rd!tok1", JoobQUI::Api::Role::Admin)
       olga = service.create("tok-olga-#{tag}@example.com", "tokolga#{tag}", "Passw0rd!tok2", JoobQUI::Api::Role::Operator)
       begin
@@ -182,7 +182,7 @@ describe "access, in the database" do
         expect_raises(JoobQUI::Api::Directory::NotFound) { directory.change_role(-1_i64, JoobQUI::Api::Role::Viewer) }
       ensure
         {boss, olga}.each(&.delete!)
-        admins.each { |id| JOOBQ_DB.update.table(:accounts).set(role: "admin").where(id: id).commit }
+        admins.each { |id| JoobQUI::AccountRecord.update!(id.not_nil!, role: "admin") }
       end
     end
   end
@@ -225,7 +225,7 @@ describe "access, in the database" do
         JoobQUI::AccountStanding.current?(id, "operator").should be_true
         JoobQUI::AccountStanding.current?(id, "admin").should be_false
 
-        JOOBQ_DB.update.table(:accounts).set(role: "viewer").where(id: id).commit # changed behind this process's back: the cache still says operator
+        JoobQUI::AccountRecord.update!(id.not_nil!, role: "viewer") # changed behind this process's back: the cache still says operator
         JoobQUI::AccountStanding.current?(id, "operator").should be_true
 
         service.update(id, {:active => "false"}) # changed through the service: forgotten at once

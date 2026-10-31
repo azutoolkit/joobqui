@@ -48,10 +48,12 @@ module JoobQUI
         end
 
         saved = AccountService.new.update(id, params, revoke_sessions: false, within_guard: true, validate: validate)
-        JOOBQ_DB.update.table(:accounts).set(role_locked: true).where(id: id).commit if lock_role
+        AccountRecord.update!(id, role_locked: true) if lock_role
         if lowers
-          revoked = JOOBQ_DB.update.table(:tokens).set(revoked_at: now = Time.utc)
-            .where { (tokens.created_by_account_id == id) & tokens.revoked_at.is_null & (tokens.expires_at.is_null | (tokens.expires_at > now)) }.commit.rows_affected.to_i
+          now = Time.utc
+          revoked = TokenRecord.update_where(revoked_at: now) do |row|
+            (row.created_by_account_id == id) & row.revoked_at.null & (row.expires_at.null | (row.expires_at > now))
+          end.to_i
         end
       end }
       AccountStanding.forget(id)
