@@ -1,6 +1,6 @@
 /**
  * End to end against the REAL stack: joobqui (serving the built console under /ui/), Redis, Postgres,
- * and a workflow worker. No stubs. Run with `script/e2e` (see frontend/docs/e2e.md), or by hand:
+ * and a workflow worker. Only the remote SaaS identity provider is a test fixture. Run with `script/e2e` (see frontend/docs/e2e.md), or by hand:
  *
  *   E2E_STACK=1 E2E_BASE_URL=http://localhost:4000 E2E_USER=e2e@example.com E2E_PASSWORD=... \
  *   E2E_TOKEN=e2e-token E2E_REDIS_PORT=6390 pnpm exec playwright test e2e/live-stack.spec.ts --workers=1
@@ -22,19 +22,17 @@ const headers = { Authorization: `Bearer ${TOKEN}`, 'X-Requested-With': 'joobqui
 const api = async <T = any>(request: APIRequestContext, path: string): Promise<T> => (await request.get(`${BASE}/api/v1${path}`, { headers })).json()
 const redis = (...args: string[]) => execFileSync('redis-cli', ['-p', REDIS_PORT, ...args]).toString()
 
-/**
- * Signs in and returns once the server has answered and, if it accepted the password, the console has left the sign-in page.
- * A test that navigates right after the click would cancel the request in flight; the console files are served to anyone,
- * so the next page then loads signed out, its session read answers 401, and it bounces to /login with its role-gated
- * buttons disabled (slow runners only; a fast machine finished the sign-in first).
+/** Simulate completion at the test-only SaaS provider; engine HTTP and licensed guards remain real.
+ * PKCE and signed provider responses are covered by the dedicated licensing suites.
  */
 async function signIn(page: Page, user = USER, password = PASSWORD) {
   await page.goto(ui('/login'))
-  await page.getByLabel('Username').fill(user)
-  await page.getByLabel('Password').fill(password)
-  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/session')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  if ((await answered).ok()) await page.waitForURL((url) => !url.pathname.endsWith('/login'))
+  await expect(page.getByRole('link', { name: 'Sign in with JoobQUI SaaS' })).toBeVisible()
+  const response = await page.request.post(`${BASE}/__e2e/saas/session`, {
+    headers: { 'X-Requested-With': 'joobqui-e2e' }, data: { user, password },
+  })
+  if (response.ok()) await page.goto(ui('/'))
+  return response
 }
 
 /** Opens a console page and waits until the session has been read: role-gated controls are final from then on. */
@@ -57,9 +55,10 @@ async function startFromConsole(page: Page, name: string, input: unknown): Promi
 const stepStatus = (page: Page, id: string) => page.getByTestId(`step-${id}`)
 
 test.describe('real stack', () => {
-  test('signing in: wrong password is refused, the right one lands on a live overview', async ({ page, context }) => {
-    await signIn(page, USER, 'definitely-wrong')
-    await expect(page.getByRole('alert')).toContainText(/invalid credentials/i)
+  test('shared sign-in: local passwords are closed, the SaaS fixture refuses invalid credentials and grants a live session', async ({ page, context }) => {
+    const local = await page.request.post(`${BASE}/api/v1/session`, { data: { user: USER, password: PASSWORD } })
+    expect(local.status()).toBe(403)
+    expect((await signIn(page, USER, 'definitely-wrong')).status()).toBe(401)
     await expect(page).toHaveURL(/\/ui\/login/)
 
     await signIn(page)
@@ -299,12 +298,13 @@ test.describe('real stack', () => {
     redis('DEL', 'wf_activities_dead')
   })
 
-  test('the old front doors lead into the console: / asks a stranger to sign in, /accounts/new is the sign-up page', async ({ page }) => {
+  test('the old front doors lead to shared sign-in and never offer local signup', async ({ page }) => {
     await page.goto(`${BASE}/`)
     await expect(page).toHaveURL(/\/ui\/login$/)
 
     await page.goto(`${BASE}/accounts/new`)
-    await expect(page).toHaveURL(/\/ui\/signup$/)
+    await expect(page).toHaveURL(/\/ui\/login$/)
+    await expect(page.getByRole('link', { name: 'Sign in with JoobQUI SaaS' })).toBeVisible()
   })
 
   test('a page left open is sent to sign-in when its session is signed out somewhere else', async ({ page, context, request }) => {
