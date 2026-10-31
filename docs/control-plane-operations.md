@@ -131,8 +131,9 @@ docker compose up -d --no-build app
 docker compose exec app joobqui doctor
 ```
 
-For source builds, replace pull with `docker compose build`. Migrations are
-transactional and share an advisory lock with the legacy runner. A migration
+For source builds, replace pull with `docker compose build`. Migrations use native CQL versioned classes and `cql_schema_migrations`. They are
+transactional and retain the original advisory lock for old-image compatibility.
+See [CQL migration procedures](migrations.md) for history adoption and new changes. A migration
 failure exits nonzero. The server refuses an unmigrated database. New deployments
 must preserve expand/contract compatibility with the previous release; rollback
 by selecting its image, without running destructive down-migrations.

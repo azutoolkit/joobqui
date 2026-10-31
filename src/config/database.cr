@@ -10,7 +10,7 @@ module JoobQUI
     url = env["DATABASE_URL"]
     uri = URI.parse(url)
     params = uri.query_params
-    max = env["JOOBQUI_DB_POOL_SIZE"]?.try(&.to_i?).try { |n| n.clamp(2, 500) } || 20 # two: a migration holds one while building on another
+    max = env["JOOBQUI_DB_POOL_SIZE"]?.try(&.to_i?).try { |n| n.clamp(2, 500) } || 20 # reserve capacity for concurrent requests; migrations borrow one connection
     idle = env["JOOBQUI_DB_IDLE_POOL_SIZE"]?.try(&.to_i?).try { |n| n.clamp(1, 500) } || Math.min(max, 10)
     wait = env["JOOBQUI_DB_CHECKOUT_TIMEOUT"]?.try(&.to_f?).try { |n| n.clamp(0.1, 300.0) } || 5.0
     {"max_pool_size" => max.to_s, "max_idle_pool_size" => idle.to_s, "initial_pool_size" => "1", "checkout_timeout" => wait.to_s}.each do |name, value|
@@ -49,6 +49,6 @@ JOOBQ_DB = CQL::Schema.define(
   # The other tables (notification_channels, audit_events, tokens, mfa_recovery_codes) are made by the migrations in
   # src/migrations only, so a new install and an upgraded one get the same definitions: the schema DSL has no
   # TIMESTAMPTZ default now(), no foreign keys, and no names for its indexes, so a copy here drifted from (and duplicated
-  # the indexes of) the migrations. `accounts` stays here because the model needs it before the first migration; later
+  # the indexes of) the migrations. `accounts` is declared here for model metadata; CQL migrations create it too. Later
   # columns are added by migrations too, and kept here for the model's sake.
 end

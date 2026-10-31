@@ -145,6 +145,10 @@ docker compose up -d --wait postgres
 docker compose run --rm --no-deps migrate
 ```
 
+Schema changes use native CQL migrations. Existing application history is adopted
+without replay; the old ledger remains for compatible-image rollback. See the
+[CQL migration guide](migrations.md).
+
 A migration error stops this procedure. Resolve it before starting application
 replicas. Migration execution is advisory-locked and safe to repeat.
 

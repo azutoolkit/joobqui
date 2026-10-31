@@ -49,7 +49,7 @@ script/dev
 ```
 
 The launcher installs locked shards, builds **only the control-plane entrypoint**,
-runs idempotent migrations, and starts the API at **http://localhost:4000** on
+runs native CQL migrations, and starts the API at **http://localhost:4000** on
 loopback by default. PostgreSQL must already be running and the database must
 exist. It starts no worker and no Redis service. Local encryption/metrics secrets
 are generated once under ignored `tmp/control-plane-dev/`; retain that directory
@@ -175,3 +175,6 @@ its generated key ring across repeated commands. Nuxt's dev proxy returned the
 real API's JSON authentication contracts for `/v1/console/session` and
 `/auth/login`; SaaS frontend type checking and shell syntax checks passed. The
 licensed launcher refused missing issuer settings before process startup.
+
+See [CQL migrations](migrations.md) for adding versions, importing existing history,
+and the distinction between the SaaS and self-hosted migration profiles.

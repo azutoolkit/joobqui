@@ -7,7 +7,8 @@ The SaaS control-plane foundation is available through the default
 for installation, HTTPS, bootstrap, upgrades, backups and recovery. The
 [control-plane operations reference](docs/control-plane-operations.md) covers configuration details. The hosted console is for
 customer organization members; it is not a SaaS-owner administration portal.
-See [tenant operations and account boundaries](docs/tenant-operations.md).
+See [tenant operations and account boundaries](docs/tenant-operations.md) and
+[CQL migration procedures](docs/migrations.md).
 PostgreSQL is its only mandatory service. Tenant operations are available under
 `/v1`, and the DaisyUI console is served at `/ui/`. The existing self-hosted
 console uses `Dockerfile.selfhosted` and `deploy/selfhosted.env.example`.
@@ -378,7 +379,7 @@ JoobQUI is built with:
 - **[Nuxt](https://nuxt.com/)** console in `frontend/`: Vue, Pinia, Tailwind, built with `nuxt generate` into static files
 - **WebSockets**: `GET /api/v1/stream`, the live feed
 - **Redis**: Job storage, the event stream, session revocations, throttles, invites, schedule state, leader leases
-- **PostgreSQL**: Accounts, API tokens, the audit log, notification channels, and the applied migrations (`joobqui_migrations`)
+- **PostgreSQL**: Accounts, API tokens, the audit log, notification channels, and native CQL migration history (`cql_schema_migrations`) and its legacy compatibility mirror
 
 A request goes through (see `src/handlers/stack.cr`): error rescue, request logging, security headers, the static console (`/ui/`), the session loader, the sign-in check, `/metrics`, the `/api/v1` handler, `JoobQGuard`, which answers `404` to everything under `/joobq/` except `GET` and `HEAD /joobq/health/check`, and JoobQ's own handler behind it (reached only by that health check); what is left reaches the Azu router, which has only the two redirects. An unknown path gets an error response; Azu renders `public/templates/error.html` (path set in `src/joobqui.cr`, relative to the working directory) for callers that accept HTML.
 

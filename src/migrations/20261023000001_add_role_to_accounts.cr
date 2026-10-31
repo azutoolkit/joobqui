@@ -10,5 +10,11 @@ module JoobQUI::Migrations
     ]
   end
 
-  register(20261023000001_i64, "add_role_to_accounts", add_role("accounts"))
+  class AddRoleToAccounts < CQL::Migration(20261023000001)
+    include JoobQUI::DatabaseMigrations::ForwardOnly
+
+    def up
+      JoobQUI::Migrations.add_role("accounts").each { |sql| schema.exec(sql) }
+    end
+  end
 end

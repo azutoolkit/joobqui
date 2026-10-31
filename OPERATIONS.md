@@ -24,7 +24,8 @@ What to back up, what to do when something is lost, which secrets can be rotated
 | `tokens` | API tokens an admin created: only the SHA-256 hash, name, role, who made them, expiry, revocation |
 | `audit_events` | the audit trail (append-only; only retention removes rows) |
 | `notification_channels` | alert channels; webhook URLs and keys are sealed (AES-256-GCM) with `JOOBQUI_SECRETS_KEY` |
-| `joobqui_migrations` | which migrations ran (version, name, time) |
+| `cql_schema_migrations` | native CQL migration history |
+| `joobqui_migrations` | pre-CQL import and rollback compatibility mirror |
 
 The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_idle_pool_size=10` (or the pool size when smaller), `initial_pool_size=1` and `checkout_timeout=5` seconds unless its query string already sets them (a value in the URL wins). `JOOBQUI_DB_POOL_SIZE` (minimum 2, maximum 500), `JOOBQUI_DB_IDLE_POOL_SIZE` and `JOOBQUI_DB_CHECKOUT_TIMEOUT` (seconds) change the defaults. Size it for the instances you run: each holds up to that many connections, and the server's `max_connections` must cover all of them.
 
@@ -154,9 +155,17 @@ Closed accounts: `accounts:erase EMAIL --yes` (CLI) or `POST /api/v1/users/:id/e
 
 ## Migrations
 
-Tables are created when the web process (or any command-line task) starts, under the same PostgreSQL advisory lock as the migrations (so two instances starting together cannot race on either): `JOOBQ_DB.build` runs `CREATE TABLE IF NOT EXISTS` for the `accounts` table in `src/config/database.cr` and never alters a table that exists. `notification_channels`, `audit_events`, `tokens` and `mfa_recovery_codes` are created by migrations only, so a new install and an upgraded database end up with the same definitions. A start that finds PostgreSQL unreachable waits and retries (`JOOBQUI_BOOT_WAIT_SECONDS`) before it gives up. Changes to existing tables are migrations: files in `src/migrations/` named `<YYYYMMDDNNNNNN>_<what>.cr` that call `JoobQUI::Migrations.register(version, name, [sql, …])` (the version is the leading number as an `Int64`, e.g. `20261023014001_i64`). Pending ones run at start, in version order, in one transaction under a PostgreSQL advisory lock, so two instances starting together cannot both run them and a failing one is rolled back with the rest (and stops the start: read the error, fix it, start again). Applied versions are in `joobqui_migrations`. To add one: a new file with a version later than every existing one, idempotent SQL (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`), for a column of `accounts`, the same column added to `src/config/database.cr` (the model reads it), and a spec in the style of `spec/services/migrations_spec.cr`. Never edit one that has shipped. There is no down migration: rolling back means restoring a dump. Queue workers (`--worker`) do not migrate.
+Schema changes use versioned `CQL::Migration` classes and CQL's native migrator/ledger.
+Self-hosted files live in `src/migrations/`; SaaS files live in
+`src/control_plane/migrations/`. Existing history is adopted without replay and
+mirrored for compatible old-image rollback. Pending changes and the bridge are
+transactional and advisory-locked. Native model declarations no longer bootstrap
+tables with `JOOBQ_DB.build`. Queue workers do not migrate.
 
-Existing migrations: `add_role_to_accounts` (old accounts become operators, the oldest active one an admin, or the oldest of all when none is active; a database that already ran the earlier version keeps what it got), `create_audit_events`, `create_tokens`, `tokens_creator_and_unique_names` (renames later tokens whose names collide ignoring case, then adds the unique index), `add_email_verified_to_accounts`, `create_notification_channels`, `add_oidc_to_accounts`, `add_mfa_to_accounts` (also `mfa_recovery_codes`), `add_role_locked_to_accounts`.
+See [CQL migration procedures](docs/migrations.md) for commands, profile namespaces,
+new migration examples, compatibility and failure/recovery rules. SaaS release
+migrations run before replicas; the self-hosted entrypoint retains startup
+migration behavior. Application rollback does not run destructive down-migrations.
 
 ## Workflow schedules, search attributes and updates
 

@@ -42,3 +42,5 @@ __pycache__/
 !/docs/paid-self-hosted.md
 
 !/docs/deployment-guide.md
+
+!/docs/migrations.md

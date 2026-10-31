@@ -159,3 +159,19 @@ The final clean-database legacy regression run passed **973 examples, zero
 failures/errors/pending**. Its temporary database was removed after completion.
 The 69 control-plane PostgreSQL/TLS examples run separately with explicit fixture
 configuration, rather than silently skipping those integrations.
+
+## Native CQL migration transition
+
+SaaS and licensed self-hosted schema changes now use native CQL migration classes
+and `cql_schema_migrations`. The transition imports old versions without replay,
+keeps the original advisory-lock coordination and mirrors successful versions
+for compatible-image rollback. Schema bootstrap through `JOOBQ_DB.build` and the
+custom registration/SQL-script runners have been removed. See
+[CQL procedures and validation](migrations.md).
+
+Local checks passed: 974 legacy regression examples, 74 PostgreSQL/TLS examples,
+18 focused migration examples, native/production builds, read-only migration and
+doctor, existing-database identity/ciphertext preservation, and old/new image
+rollback/readiness. Historical SQL snapshots are test fixtures, not production
+migration sources. Release deployments must run the one-shot migration before
+new replicas because readiness now requires the complete CQL migration profile.

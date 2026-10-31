@@ -16,5 +16,11 @@ module JoobQUI::Migrations
     ]
   end
 
-  register(20261023004002_i64, "tokens_creator_and_unique_names", tokens_creator_and_unique_names("tokens", "accounts"))
+  class TokensCreatorAndUniqueNames < CQL::Migration(20261023004002)
+    include JoobQUI::DatabaseMigrations::ForwardOnly
+
+    def up
+      JoobQUI::Migrations.tokens_creator_and_unique_names("tokens", "accounts").each { |sql| schema.exec(sql) }
+    end
+  end
 end
