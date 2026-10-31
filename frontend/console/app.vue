@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { consoleError } from './utils/errors'
+import { provideConsoleActions } from './composables/useConsoleActions'
 import { useConsoleShell } from './composables/useConsoleShell'
 import { useEnvironment } from './composables/useEnvironment'
 import { Activity, ArrowRight, ShieldCheck } from 'lucide-vue-next'
@@ -10,8 +11,18 @@ const token = ref(''), email = ref(''), password = ref('')
 const signInMode = ref<'password' | 'credential'>('password')
 const org = ref('')
 const toggleTheme = () => { dark.value = !dark.value }
-const shell = useConsoleShell(toggleTheme)
-const theme = () => { document.documentElement.dataset.theme = dark.value ? 'joobqui-dark' : 'joobqui-light'; localStorage.setItem('joobqui.theme', dark.value ? 'dark' : 'light') }
+const actions = provideConsoleActions()
+const shell = useConsoleShell(toggleTheme, actions)
+let themeFrame = 0
+const theme = () => {
+  const html = document.documentElement
+  html.classList.add('console-theme-changing')
+  html.dataset.theme = dark.value ? 'joobqui-dark' : 'joobqui-light'
+  localStorage.setItem('joobqui.theme', dark.value ? 'dark' : 'light')
+  cancelAnimationFrame(themeFrame)
+  themeFrame = requestAnimationFrame(() => { themeFrame = requestAnimationFrame(() => html.classList.remove('console-theme-changing')) })
+}
+onScopeDispose(() => { cancelAnimationFrame(themeFrame); if (import.meta.client) document.documentElement.classList.remove('console-theme-changing') })
 onMounted(() => { dark.value = localStorage.getItem('joobqui.theme') !== 'light'; theme(); void scope.initialize(route.query.demo === '1') })
 watch(() => route.query.demo === '1', value => { void scope.initialize(value) })
 watch(dark, theme)
@@ -22,7 +33,7 @@ async function organization(id: string) { try { await scope.switchOrganization(i
 <template>
   <ConsoleShellSkeleton v-if="!scope.ready.value" :collapsed="shell.collapsed.value" :demo="route.query.demo === '1'" />
   <ConsoleShell v-else-if="scope.identity.value" :collapsed="shell.collapsed.value" :mobile-open="shell.mobileOpen.value" :profile-open="shell.profileOpen.value" :health="shell.health.value" :environments-loading="scope.environmentsLoading.value" :identity="scope.identity.value" :environments="scope.environments.value" :organization="scope.organization.value" :environment="scope.environment.value" :demo="scope.demo.value" :dark="dark" :path="route.path" @organization="organization" @environment="scope.switchEnvironment" @collapsed="shell.setCollapsed" @mobile="shell.mobileOpen.value = $event" @profile="shell.profileOpen.value = $event" @command="shell.commandOpen.value = true" @switcher="shell.focusSwitcher" @theme="toggleTheme" @logout="logout">
-    <p v-if="scope.error.value" class="alert alert-error mb-5 text-sm" role="alert">{{ scope.error.value }}</p>
+    <p v-if="scope.error.value && route.path !== '/'" class="console-scope-error alert alert-error mb-5 text-sm" role="alert">{{ scope.error.value }}</p>
     <NuxtPage />
     <template #command><ConsoleCommandPalette :open="shell.commandOpen.value" :query="shell.query.value" :active="shell.active.value" :items="shell.results.value" @close="shell.commandOpen.value = false" @query="shell.query.value = $event" @active="shell.active.value = $event" @select="shell.execute" /></template>
   </ConsoleShell>

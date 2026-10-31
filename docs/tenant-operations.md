@@ -249,3 +249,24 @@ Run the one-shot `migrate` command before rolling out replicas. Version
 rules without destructive changes. Existing tokens receive opaque metadata IDs;
 their hashes, expiry and validity remain unchanged. Application rollback retains
 the expanded schema. See the deployment guide for backup/restore commands.
+
+### Grid interaction and uncertain operations
+
+Use arrow keys to select rows; Enter opens payload details. The inline action
+column appears on hover/focus. Cmd/Ctrl+K exposes contextual actions for an
+operator/admin's selected queue, schedule or dead-letter member. `jobs <term>`
+filters the currently fetched Jobs page; use queue/state filters and pagination
+for other records. It is not a global Redis search.
+
+Pause/resume and redrive update the visible view while awaiting acknowledgment.
+A definite rejection restores the last observation. If the response is lost,
+**Unconfirmed** means the operation may have executed: refresh queue/schedule
+state to reconcile, or retry a DLQ request with **Retry same request**. Redrive
+retains the same idempotency key and member revision. Do not infer success from
+a temporarily empty optimistic view. Changing organization/environment clears
+pending UI state and rejects late responses.
+
+Workflow **Execution list** reads actual metadata/history. **Dependency explorer**
+currently requires the explicit demo mode because live metadata has no published
+DAG definition. The demo graph is read-only, clearly labeled, and has an
+accessible step list plus node inspector; no synthetic graph replaces live data.

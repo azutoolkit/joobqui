@@ -1,7 +1,9 @@
+import type { Ref } from 'vue'
+import type { ConsoleAction } from './useConsoleActions'
 import type { CommandItem, Tone } from '../types/presentation'
 import { operationalNavigation, licensingNavigation } from '../utils/navigation'
 import { useEnvironment } from './useEnvironment'
-export function useConsoleShell(toggleTheme: () => void) {
+export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<ConsoleAction[]>>) {
   const scope = useEnvironment()
   const collapsed = ref(false), mobileOpen = ref(false), profileOpen = ref(false)
   const commandOpen = ref(false), query = ref(''), active = ref(0), now = ref(Date.now())
@@ -13,9 +15,16 @@ export function useConsoleShell(toggleTheme: () => void) {
     ...(scope.identity.value?.role === 'admin' ? [{ id: 'licensing', title: licensingNavigation.label, detail: 'Paid self-hosted deployments', group: 'Navigate', kind: 'navigate', value: licensingNavigation.path } as CommandItem] : []),
     { id: 'all', title: 'All environments on this page', detail: 'View the fleet', group: 'Environments', kind: 'environment', value: '' },
     ...scope.environments.value.map(env => ({ id: env.id, title: env.name, detail: env.slug, group: 'Environments', kind: 'environment' as const, value: env.id })),
+    ...actions.value.map(action => ({ id: `action:${action.id}`, title: action.title, detail: action.detail, group: 'Actions', kind: 'action' as const, value: action.id })),
     { id: 'theme', title: 'Toggle color theme', detail: 'Switch light / dark', group: 'Appearance', kind: 'theme', value: '' },
   ])
-  const results = computed(() => commands.value.filter(item => `${item.title} ${item.detail}`.toLowerCase().includes(query.value.trim().toLowerCase())))
+  const results = computed<CommandItem[]>(() => {
+    const text = query.value.trim()
+    const matches = commands.value.filter(item => `${item.title} ${item.detail}`.toLowerCase().includes(text.toLowerCase()))
+    const jobs = /^jobs?\s+(.{1,200})$/i.exec(text)
+    if (jobs) matches.unshift({ id: 'job-search', title: `Search Jobs: ${jobs[1]}`, detail: 'Filter the fetched Jobs page in the selected environment', group: 'Search', kind: 'job-search', value: jobs[1]! })
+    return matches
+  })
   const health = computed<{ label: string; detail: string; tone: Tone }>(() => {
     const fleet = scope.lastFleet.value
     const matching = fleet && fleet.environments.every(row => row.environment.organization_id === scope.organization.value && (!scope.environment.value || row.environment.id === scope.environment.value))
@@ -34,6 +43,8 @@ export function useConsoleShell(toggleTheme: () => void) {
     commandOpen.value = false
     if (item.kind === 'environment') scope.switchEnvironment(item.value)
     else if (item.kind === 'theme') toggleTheme()
+    else if (item.kind === 'job-search') await navigateTo({ path: '/jobs', query: { ...(scope.demo.value ? { demo: '1' } : {}), q: item.value } })
+    else if (item.kind === 'action') await actions.value.find(action => action.id === item.value)?.run()
     else await navigateTo({ path: item.value, query: scope.demo.value ? { demo: '1' } : {} })
   }
   function outside(event: PointerEvent) {

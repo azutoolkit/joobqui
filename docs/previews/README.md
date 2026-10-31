@@ -62,3 +62,51 @@ payment activation evidence or customer production data.
 Every original navigation destination is now clickable. The active item scrolls
 into view on shorter screens. The archive and workflow-engine views have explicit
 read-only boundaries documented in the [tenant operations guide](../tenant-operations.md).
+
+## Azu-branded shell and dashboard
+
+Captured from the production SPA in explicit demo mode. The theme follows the
+owner's Azu docs screenshot and [extracted palette](azu-extracted-palette.css):
+charcoal selection pills, periwinkle links, indigo actions, neutral near-black
+surfaces and cyan/violet decorative accents. See the
+[theme mapping](../enterprise-ui-review.md#azu-branding-pass--shell-and-dashboard-only).
+
+- [Dark shell and dashboard](azu-shell-dark.png)
+- [Light shell and dashboard](azu-shell-light.png)
+- [Mobile dashboard](azu-shell-mobile.png)
+- [Command palette](azu-command-palette.png)
+
+The code changes stop at the shell/dashboard. Existing data-grid and workflow DAG
+components remain available for the next design phase.
+
+
+## Enterprise HUD bento dashboard
+
+The current local preview uses the viewport-fitted HUD shell/dashboard. All
+captures below come from the production SPA in explicit demo mode, retaining the
+Azu screenshot/palette theme. Earlier images document previous layout milestones.
+
+- [Desktop HUD — dark](hud-dashboard-dark.png)
+- [Desktop HUD — light](hud-dashboard-light.png)
+- [1280×720 compact HUD](hud-dashboard-compact.png)
+- [Spotlight refresh command](hud-spotlight.png)
+- [Mobile document-flow fallback](hud-dashboard-mobile.png)
+
+At desktop sizes >=1024×720, the page fits the viewport and fleet records scroll
+inside their tile. Smaller/shorter windows retain document scrolling for
+readability. Live queue/job optimistic actions and the new DAG design await the
+next phase. See [implementation and validation](../enterprise-ui-review.md#enterprise-hud-and-viewport-fitted-bento-dashboard).
+
+## Modern grid and workflow explorer
+
+The grid/DAG design phase follows the HUD milestone above. Captures below use the
+production SPA with its visible **DEMO MODE** banner; mutations are disabled in demo.
+
+- [Jobs with expanded JSON](modern-jobs-dark.png)
+- [Hardware-style workflow DAG](modern-workflow-dark.png)
+- [Workflow DAG — light](modern-workflow-light.png)
+- [Mobile jobs grid](modern-jobs-mobile.png)
+
+The graph is a deterministic demo definition. Live workflow execution/history
+remains available separately; live metadata does not yet provide DAG definitions.
+See [behavior and validation](../enterprise-ui-review.md#modern-operations-grid-and-dependency-explorer).
