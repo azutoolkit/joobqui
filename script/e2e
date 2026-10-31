@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End to end against the real stack: Redis, Postgres, the built joobqui (serving the built console under
+# End to end against Redis, Postgres and the test-only licensed harness (serving the built console under
 # /ui/), a workflow worker, and Playwright driving a browser. See frontend/docs/e2e.md.
 #
 #   script/e2e                      # all of frontend/e2e/live-stack.spec.ts
@@ -27,7 +27,11 @@ command -v redis-server >/dev/null || redis-cli -p "$E2E_REDIS_PORT" ping >/dev/
 
 wait_for() { # <description> <command...>
   local what=$1; shift
-  for _ in $(seq 1 60); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
+  for _ in $(seq 1 60); do
+    for pid in "${pids[@]:-}"; do [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null || die "a stack process exited while waiting for $what"; done
+    "$@" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
   die "timed out waiting for $what"
 }
 
@@ -43,37 +47,33 @@ if [ "$(redis-cli -p "$E2E_REDIS_PORT" dbsize)" != "0" ]; then
   redis-cli -p "$E2E_REDIS_PORT" flushall >/dev/null
 fi
 
-log "Postgres ($DATABASE_URL)"
+log "Checking the disposable Postgres database"
 if ! psql "$DATABASE_URL" -c 'select 1' >/dev/null 2>&1; then
   psql "${DATABASE_URL%/*}/postgres" -c "create database \"${DATABASE_URL##*/}\"" >/dev/null || die "cannot reach or create the database"
 fi
 
 log "Building joobqui, the demo worker and the console"
-shards install --ignore-crystal-version >/dev/null
+shards install --frozen >/dev/null
 shards build
-(cd frontend && pnpm install --frozen-lockfile >/dev/null && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate >/dev/null)
+crystal build spec/support/licensed_stack_app.cr -De2e_fixture -o bin/joobqui-e2e
+(cd frontend && pnpm install --frozen-lockfile >/dev/null && NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate >/dev/null)
 
 export DATABASE_URL JOOBQ_ENV=test PORT="$E2E_PORT" CRYSTAL_ENV=development
 export SESSION_SECRET="${SESSION_SECRET:-$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
 export REDIS_HOST="${REDIS_HOST:-localhost}" REDIS_PORT="$E2E_REDIS_PORT"
-export JOOBQUI_API_TOKENS="$(printf '%s' "$E2E_TOKEN" | sha256sum | cut -d' ' -f1)"
+export E2E_USER E2E_PASSWORD E2E_TOKEN
 export JOOBQUI_UI_DIR="$PWD/frontend/.output/public"
 export JOOBQUI_STREAM_PING_SECONDS=2 # so a signed-out page is noticed in seconds
 
 log "Starting joobqui on :$E2E_PORT and a workflow worker"
-./bin/joobqui >"$logs/joobqui.log" 2>&1 &
+./bin/joobqui-e2e >"$logs/joobqui.log" 2>&1 &
 pids+=($!)
 ./bin/joobqui-demo-worker >"$logs/worker.log" 2>&1 &
 pids+=($!)
 wait_for joobqui curl -sf "http://localhost:$E2E_PORT/api/v1/capabilities"
 
-log "Seeding the console account ($E2E_USER, an admin: a new account is a viewer, who cannot start or change anything)"
-hash=$(PW="$E2E_PASSWORD" crystal eval 'require "crypto/bcrypt/password"; puts Crypto::Bcrypt::Password.create(ENV["PW"]).to_s')
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v email="$E2E_USER" -v hash="$hash" <<'SQL'
-insert into accounts (email, username, password_hash, active, role) values (:'email', 'e2e', :'hash', true, 'admin')
-on conflict (email) do update set password_hash = excluded.password_hash, active = true, role = 'admin';
-SQL
-wait_for "the worker to register" bash -c "curl -sf -H 'Authorization: Bearer $E2E_TOKEN' http://localhost:$E2E_PORT/api/v1/workers | grep -q wf_activities"
+worker_registered() { curl -sf -H "Authorization: Bearer $E2E_TOKEN" "http://localhost:$E2E_PORT/api/v1/workers" | grep -q wf_activities; }
+wait_for "the worker to register" worker_registered
 
 log "Playwright"
 cd frontend
