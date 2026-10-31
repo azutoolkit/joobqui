@@ -66,3 +66,12 @@ describe('bounded dependency graph', () => {
     expect(workflowGraph(null)).toEqual({ nodes: [], edges: [], error: '' })
   })
 })
+
+import { workflowObservationStale } from '../console/utils/workflowGraph'
+it('marks old, invalid, future, mismatched and failed worker observations unverified', () => {
+  const now = Date.parse('2026-10-31T12:00:00Z')
+  expect(workflowObservationStale('current', '2026-10-31T11:59:30Z', now)).toBe(false)
+  for (const at of ['invalid', '2026-10-31T11:57:00Z', '2026-10-31T12:02:00Z']) expect(workflowObservationStale('current', at, now)).toBe(true)
+  expect(workflowObservationStale('stale', '2026-10-31T12:00:00Z', now)).toBe(true)
+  expect(workflowObservationStale('current', '2026-10-31T12:00:00Z', now, true)).toBe(true)
+})

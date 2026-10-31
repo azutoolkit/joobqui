@@ -86,7 +86,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
     it "allows viewers to read every operations page without granting mutations" do
       TO::CP::TenantOperations::RESOURCES.each do |resource|
-        response = client.get("/v1/environments/#{env.id}/#{resource}", headers: headers)
+        response = client.get("/v1/environments/#{env.id}/#{resource}#{resource == "workflow-graph" ? "?id=run" : ""}", headers: headers)
         response.status_code.should eq(200)
         JSON.parse(response.body)["items"][0]["id"].as_s.should eq(resource)
         response.headers["Cache-Control"].should eq("no-store")

@@ -775,3 +775,33 @@ Crystal development toolchain and explicit `RECOVERY_MODE`, `RESTORE_DATABASE`,
 `RECOVERY_ORGANIZATION` and `RECOVERY_ENVIRONMENT` settings; it is not an operator
 installation command or part of the production image. Standard operator backup/
 restore commands remain in the earlier recovery section.
+
+### Workflow observations and release exercises
+
+Live DAGs require the customer-side `WorkflowPublisher` projection hook. Installing
+or upgrading JoobQUI never runs customer worker code. See the
+[publication contract, ACLs and stale-data semantics](tenant-operations.md#live-dependency-observations-worker-publisher-v1).
+
+The CI integration target also contains `recovery-check`; it is absent from the
+production image. In a **disposable** reference Compose deployment:
+
+```sh
+JOOBQUI_IMAGE=joobqui:ci JOOBQUI_INTEGRATION_IMAGE=joobqui:integration \
+  python3 scripts/compose-smoke.py
+JOOBQUI_IMAGE=joobqui:ci JOOBQUI_INTEGRATION_IMAGE=joobqui:integration \
+  python3 scripts/recovery-smoke.py
+python3 scripts/rollback-smoke.py --candidate joobqui:ci --previous PREVIOUS_IMAGE
+```
+
+The recovery exercise seeds a non-customer sealed fixture, takes an unlinked
+custom-format backup, restores to a uniquely named temporary database, checks
+retained keys, rotates the fixture's key, verifies missing-key refusal, and drops
+the restored database. CI runs it before publishing tagged images. The rollback
+exercise starts the supplied previous image against the expanded schema and
+restores the candidate in a finally block; it performs no down-migration. Supply
+a retained, tested image, never a moving production tag.
+
+Paid self-hosted smoke checks remain separate: run
+`scripts/smoke-licensed-selfhost.py --help` against disposable database/Redis secret
+files. Test fixtures validate fail-closed licensing, shared sign-in and revocation;
+real Stripe billing and production vendor-key trust must be activated separately.

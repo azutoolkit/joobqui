@@ -105,6 +105,11 @@ jobs:
           JOOBQUI_IMAGE: joobqui:ci
           JOOBQUI_INTEGRATION_IMAGE: joobqui:integration
         run: python3 scripts/compose-smoke.py
+      - name: Verify backup, restore and encryption-key recovery
+        env:
+          JOOBQUI_IMAGE: joobqui:ci
+          JOOBQUI_INTEGRATION_IMAGE: joobqui:integration
+        run: python3 scripts/recovery-smoke.py
       - name: Publish release image
         if: startsWith(github.ref, 'refs/tags/v')
         env:
