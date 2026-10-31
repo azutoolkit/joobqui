@@ -1,9 +1,13 @@
 # JoobQUI control-plane foundation
 
-The SaaS binary serves the static console, operations endpoints and tenant job
-API. Environment onboarding, the new dashboard and SaaS sign-in UI arrive in
-subsequent gated phases. The existing console is served for packaging verification;
-its legacy APIs deliberately return 404.
+For a current installation procedure, use the [deployment guide](deployment-guide.md).
+It covers released images, HTTPS, organization bootstrap, paid self-hosted
+activation, upgrades and recovery. This document retains the configuration and
+engineering reference plus historical phase validation notes.
+
+The SaaS binary serves the tenant console under `/ui/` and authorized APIs under
+`/v1`. Customer Redis and worker code remain external. Legacy engine routes under
+`/api/v1` are disabled in SaaS mode; paid self-hosted uses its separate image.
 
 ## Verified toolchain
 

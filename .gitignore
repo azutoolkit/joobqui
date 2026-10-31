@@ -40,3 +40,5 @@ __pycache__/
 !/docs/tenant-operations.md
 
 !/docs/paid-self-hosted.md
+
+!/docs/deployment-guide.md

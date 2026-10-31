@@ -3,8 +3,9 @@
 **An Operator Console for JoobQ Job Queues and Workflows**
 
 The SaaS control-plane foundation is available through the default
-`Dockerfile` and `compose.yml`. Start with the [control-plane deployment and
-operations guide](docs/control-plane-operations.md). The hosted console is for
+`Dockerfile` and `compose.yml`. Start with the [deployment guide](docs/deployment-guide.md)
+for installation, HTTPS, bootstrap, upgrades, backups and recovery. The
+[control-plane operations reference](docs/control-plane-operations.md) covers configuration details. The hosted console is for
 customer organization members; it is not a SaaS-owner administration portal.
 See [tenant operations and account boundaries](docs/tenant-operations.md).
 PostgreSQL is its only mandatory service. Tenant operations are available under
