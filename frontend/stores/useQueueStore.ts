@@ -11,6 +11,7 @@ const CHUNK = 100
 const emptyOutcome = (): BulkOutcome => ({ succeeded: 0, missing: [], unredrivable: [], conflicted: [] })
 
 export const useQueueStore = defineStore('queues', () => {
+  const environmentApi = getApi()
   const queues = ref<QueueInfo[]>([])
   const loading = ref(false)
   const loaded = ref(false)
@@ -43,7 +44,7 @@ export const useQueueStore = defineStore('queues', () => {
   async function load(): Promise<void> {
     loading.value = true
     try {
-      queues.value = await getApi().queues.list()
+      queues.value = await environmentApi.queues.list()
       error.value = null
       loaded.value = true
     } catch (e) {
@@ -59,7 +60,7 @@ export const useQueueStore = defineStore('queues', () => {
     const before = byName(name)?.paused ?? false
     return withOptimistic({
       apply: () => patch(name, { paused }),
-      commit: () => (paused ? getApi().queues.pause(name) : getApi().queues.resume(name)),
+      commit: () => (paused ? environmentApi.queues.pause(name) : environmentApi.queues.resume(name)),
       // A newer command or realtime event may have moved on; only undo our own change.
       rollback: () => byName(name)?.paused === paused && patch(name, { paused: before }),
     })
@@ -69,7 +70,7 @@ export const useQueueStore = defineStore('queues', () => {
     const before = byName(name)?.concurrency ?? concurrency
     return withOptimistic({
       apply: () => patch(name, { concurrency }),
-      commit: () => getApi().queues.setConcurrency(name, concurrency),
+      commit: () => environmentApi.queues.setConcurrency(name, concurrency),
       rollback: () => byName(name)?.concurrency === concurrency && patch(name, { concurrency: before }),
     })
   }
@@ -78,7 +79,7 @@ export const useQueueStore = defineStore('queues', () => {
     const before = byName(name)?.size ?? 0
     return withOptimistic({
       apply: () => patch(name, { size: 0 }),
-      commit: () => getApi().queues.clear(name),
+      commit: () => environmentApi.queues.clear(name),
       rollback: () => byName(name)?.size === 0 && patch(name, { size: before }),
     })
   }
@@ -99,7 +100,7 @@ export const useQueueStore = defineStore('queues', () => {
     dlqLoading.value = true
     const current = beginDlq()
     try {
-      const page = await getApi().dlq.list({ queue: dlqQueue.value ?? undefined, cursor: reset ? undefined : (dlqCursor.value ?? undefined), limit: 50 })
+      const page = await environmentApi.dlq.list({ queue: dlqQueue.value ?? undefined, cursor: reset ? undefined : (dlqCursor.value ?? undefined), limit: 50 })
       if (!current()) return
       dlq.value = reset ? page.items : [...dlq.value, ...page.items]
       dlqCursor.value = page.next_cursor
@@ -166,13 +167,13 @@ export const useQueueStore = defineStore('queues', () => {
     return total
   }
 
-  const redrive = (jids: string[]) => bulkOperation('Re-driving', jids, (chunk) => getApi().dlq.redrive(chunk))
-  const purge = (jids: string[]) => bulkOperation('Purging', jids, (chunk) => getApi().dlq.purge({ jids: chunk }))
+  const redrive = (jids: string[]) => bulkOperation('Re-driving', jids, (chunk) => environmentApi.dlq.redrive(chunk))
+  const purge = (jids: string[]) => bulkOperation('Purging', jids, (chunk) => environmentApi.dlq.purge({ jids: chunk }))
 
   /** Purge everything for a queue (or all queues) in one server-side operation. */
   async function purgeAll(queue: string | null): Promise<BulkOutcome> {
     const target: PurgeTarget = { queue, all: true }
-    const outcome = await getApi().dlq.purge(target)
+    const outcome = await environmentApi.dlq.purge(target)
     await Promise.all([loadDlq(true), load()])
     return outcome
   }

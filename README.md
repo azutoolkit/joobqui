@@ -2,17 +2,29 @@
 
 **An Operator Console for JoobQ Job Queues and Workflows**
 
-The SaaS control-plane foundation is available through the default
-`Dockerfile` and `compose.yml`. Start with the [control-plane deployment and
-operations guide](docs/control-plane-operations.md). The hosted console is for
-customer organization members; it is not a SaaS-owner administration portal.
-See [tenant operations and account boundaries](docs/tenant-operations.md).
-PostgreSQL is its only mandatory service. Tenant operations are available under
-`/v1`, and the DaisyUI console is served at `/ui/`. The existing self-hosted
-console uses `Dockerfile.selfhosted` and `deploy/selfhosted.env.example`.
-Self-hosted operational access now requires shared SaaS sign-in and a paid
-Stripe-backed organization license. See the [licensing and activation guide](docs/paid-self-hosted.md)
-for deployment, renewal, recovery, and the Stripe test-mode validation boundary.
+The main application is the **SaaS console**, served at `/ui/`. Sign in once and
+select an organization and environment to operate queues, jobs, workflows,
+schedules, alerts, worker builds and archives. The existing API in `src/api/`
+runs as a private operations service beside the workers; SaaS forwards authorized,
+environment-scoped requests to it. It has no browser UI or separate login.
+
+For local development:
+
+```sh
+script/dev
+```
+
+Open **<https://localhost:4443/ui/>**, sign in as `developer@example.test`, and
+read the generated password from `secrets/local-development/password`.
+See [local development](docs/local-development.md) for prerequisites, rebuilding
+and verification, and [private operations services](docs/operations-services.md)
+for deployment. The default `joobqui` build target and `Dockerfile` serve SaaS;
+`joobqui-agent` / `Dockerfile.agent` run the private service.
+
+The former separate licensed console remains an explicit compatibility build
+(`joobqui-selfhosted`, `Dockerfile.selfhosted`, `NUXT_CONTROL_PLANE=false`);
+it is not started by `script/dev` or required for the single-console setup.
+Its [licensing guide](docs/paid-self-hosted.md) applies only to that deployment.
 
 
 JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) – live queue and worker state, jobs, dead letters, schedules, alerts and the durable workflows of [joobq-pro](https://github.com/azutoolkit/joobq-pro), behind a sign-in with roles, an audit log and optional two-factor authentication and single sign-on.
@@ -21,7 +33,7 @@ JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com
 
 ## 🌟 Overview
 
-JoobQUI is a Crystal service built on the Azu web framework. Its only user interface is a Nuxt console (`frontend/`), which the service serves as static files under `/ui/`. The console talks to a JSON + WebSocket API at `/api/v1` (described by an OpenAPI 3.1 document at `/api/v1/openapi.json`), which the same service provides, and Prometheus can scrape `/metrics`.
+JoobQUI is a Crystal service built on the Azu web framework. Its only user interface is a Nuxt console (`frontend/`), which the service serves as static files under `/ui/`. The console uses SaaS `/v1` APIs. Operational JSON, downloads and WebSockets are scoped under `/v1/environments/:id/console/api/v1`; the private service preserves the existing `/api/v1` contract. SaaS Prometheus metrics are at `/metrics`.
 
 The server-rendered HTML app that used to live in `src/` (Crinja page templates, the old dashboard, pricing and Stripe checkout, onboarding, legal and password pages) has been removed. `GET /` now redirects to `/ui/` and `GET /accounts/new` to `/ui/signup`.
 
@@ -63,7 +75,7 @@ The server-rendered HTML app that used to live in `src/` (Crinja page templates,
 
 ### 🗓️ Schedules
 
-The Schedules page lists the `schedulers:` of `config/joobq.production.yml` (cron patterns read in their time zone, and intervals), with the next five runs and the last run. Operators pause, resume or run one now. The schedules are fired by **worker processes** (`./joobqui --worker`), not by the web process; see [Schedules](#schedules-1) below.
+The Schedules page lists the `schedulers:` of `config/joobq.production.yml` (cron patterns read in their time zone, and intervals), with the next five runs and the last run. Operators pause, resume or run one now. The schedules are fired by **worker processes** (`./joobqui-worker --worker`), not by the web process; see [Schedules](#schedules-1) below.
 
 ### Workflow search, schedules and lifecycle
 
@@ -104,76 +116,31 @@ A route that names no role needs `viewer` for a `GET` and `operator` for anythin
 
 ### Prerequisites
 
-- **Crystal**: 1.22.1 (see `.tool-versions`; the Dockerfile and CI use 1.22.0; `shard.yml` allows >= 1.14.0)
-- **Redis** 5 or newer: JoobQ's store, the live event stream, session revocations, rate limits, leases
-- **PostgreSQL**: accounts, API tokens, the audit log, notification channels (the CI runs 16)
-- **Node.js** 20.19+ or 22.12+ and **pnpm**: To build the console
-- **Read access to the private `azutoolkit/joobq-pro` repository**: `shards install` fetches it
+- Crystal 1.22.2 and access to the private `azutoolkit/joobq-pro` shard.
+- PostgreSQL on localhost:5432 and Redis tools.
+- Node 20.19+ or 22.12+, pnpm, Python 3 and OpenSSL.
 
-### Installation
+```sh
+shards install
+(cd frontend && pnpm install --frozen-lockfile)
+script/dev
+```
 
-1. **Clone the repository:**
+Open **https://localhost:4443/ui/**. The launcher builds SaaS, the private API,
+and the workers, provisions the local account/environment, and prints the
+password-file location. Use `script/dev --build` after source changes.
+See [local development](docs/local-development.md) for data, TLS and test details.
 
-   ```bash
-   git clone https://github.com/azutoolkit/joobqui.git
-   cd joobqui
-   ```
+For deployment, follow [control-plane operations](docs/control-plane-operations.md)
+and [private operations services](docs/operations-services.md). The primary
+binary is `bin/joobqui` (from `src/control.cr`), the headless operational service
+is `bin/joobqui-agent`, and queue workers use `bin/joobqui-worker --worker`.
 
-2. **Install dependencies:**
-
-   ```bash
-   shards install
-   ```
-
-3. **Build the server:**
-
-   ```bash
-   shards build joobqui          # bin/joobqui (the same as: crystal build src/app.cr -o bin/joobqui)
-   shards build                  # or both targets: bin/joobqui and bin/joobqui-demo-worker
-   ```
-
-4. **Build the console** (the server serves it from `frontend/.output/public` below):
-
-   ```bash
-   (cd frontend && pnpm install && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
-   ```
-
-5. **Configure your environment.** The database must exist; the tables are created and pending migrations applied when `bin/joobqui` starts (also for the tasks below). Run everything from the repository root: JoobQ's settings are read from `config/joobq.production.yml` relative to the working directory, and only when `CRYSTAL_ENV=production` (otherwise JoobQ starts with its defaults and logs "No JoobQ configuration file found"). [`.env.example`](.env.example) lists every variable.
-
-   ```bash
-   export CRYSTAL_ENV=production                                # so JoobQ loads config/joobq.production.yml; also adds HSTS and the production checks
-   export DATABASE_URL=postgres://localhost:5432/joobqui_dev   # required
-   export SESSION_SECRET=$(openssl rand -hex 32)                # required; in production at least 32 characters, not one repeated
-   export JOOBQUI_SECRETS_KEY=$(openssl rand -hex 32)           # seals channel secrets and two-factor secrets; required to turn 2FA on in production
-   export REDIS_HOST=localhost REDIS_PORT=6379                  # the defaults; REDIS_PASS if your Redis needs one
-   export HOST=127.0.0.1 PORT=8080                              # local only; the defaults are 0.0.0.0 and 4000
-   export JOOBQUI_UI_DIR=frontend/.output/public                # the default is public/ui
-   ```
-
-   Production also warns when `JOOBQUI_CLIENT_IP_HEADER` is unset (behind a proxy), and when mail cannot be sent (`SMTP_HOST`, `SMTP_USERNAME`, `JOOBQUI_PUBLIC_URL`).
-
-6. **Create an account.** Sign-up in the console is closed by default (`JOOBQUI_SIGNUP`), so make the first account from the command line. It asks for the password twice, or reads `JOOBQUI_ACCOUNT_PASSWORD`; the first account is an admin:
-
-   ```bash
-   ./bin/joobqui accounts:create you@example.com yourname
-   ```
-
-7. **Run the server:**
-
-   ```bash
-   ./bin/joobqui
-   ```
-
-8. **Open the console:** go to `http://localhost:8080/`. It redirects to `/ui/`, and from there to the sign-in page. Sign in with the account's email.
-
-9. **Run workers** (to process jobs, fire schedules and run workflows). The web process does none of that:
-
-   ```bash
-   ./bin/joobqui --worker       # JoobQ's queue workers and the schedule runner; serves no HTTP
-   ./bin/joobqui-demo-worker    # a workflow worker that registers smoke-test, order-fulfilment and ledger-close
-   ```
-
-   Without a workflow worker the console still shows queues and dead letters. Both workers must use the same Redis as the web process. (`--worker` is handled in `src/config/joobq.cr`: it switches JoobQ's own REST server off, starts the schedule runner and calls `JoobQ.forge`, which does not return, so such a process never reaches the HTTP server, the migrations or the start-up checks.)
+The sections below document the retained operational runtime and compatibility
+console. Apply their Redis/worker/archive/notification settings to the private
+service. Their local account/OAuth/MFA commands and `/api/v1` examples are for
+legacy standalone deployments; SaaS identity and scoped URLs replace those in
+the main console.
 
 ---
 
@@ -185,15 +152,9 @@ Server settings come from environment variables ([table below](#environment-vari
 
 ### Running in Development
 
-```bash
-crystal run src/app.cr          # with the environment variables above
-```
-
-To work on the console alone, with a built-in synthetic backend and no server:
-
-```bash
-cd frontend && pnpm install && pnpm dev     # http://localhost:3000, see frontend/README.md
-```
+Run `script/dev` and open <https://localhost:4443/ui/>. See
+[local development](docs/local-development.md) for the single-console setup.
+For the UI-only synthetic demo, run `cd frontend && pnpm dev` and visit `/?demo=1`.
 
 ### Running in Production
 
@@ -252,7 +213,7 @@ fly secrets set SESSION_SECRET=$(openssl rand -hex 32) JOOBQUI_SECRETS_KEY=$(ope
 fly deploy --build-secret github_token="$GITHUB_TOKEN"
 ```
 
-`fly.toml` defines a `web` and a `worker` process (`./joobqui --worker`, which runs queue jobs and the YAML schedules; it is a second, billed machine: `fly scale count web=1 worker=1`). It sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them (see OPERATIONS.md, "Mail on Fly").
+`fly.toml` defines a `web` and a `worker` process (`./joobqui-worker --worker`, which runs queue jobs and the YAML schedules; it is a second, billed machine: `fly scale count web=1 worker=1`). It sets no `JOOBQUI_PUBLIC_URL` or `SMTP_HOST`, so password-reset mail cannot be sent until you set them (see OPERATIONS.md, "Mail on Fly").
 
 The first account has to be made from inside a running machine (`./joobqui accounts:create EMAIL USERNAME`, with the app's environment), unless you deploy with `JOOBQUI_SIGNUP` set to `open` or `invite`.
 
@@ -333,7 +294,7 @@ joobq:
           job: "TestJob"
 ```
 
-Worker processes (`./joobqui --worker`) fire them: each worker runs a fiber per schedule, and the first to claim a tick in Redis enqueues it, so more workers never double a job. The web process only lists them. Pausing is kept in Redis and skips ticks (they are not made up on resume). A cron pattern is read as wall-clock time in the schedule's zone; at a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`) is read as elapsed time and fires at both. Intervals fire on multiples of the interval since the Unix epoch. A schedule that cannot run (bad pattern, unknown zone or class, unknown argument names) is still listed, with the problem.
+Worker processes (`./joobqui-worker --worker`) fire them: each worker runs a fiber per schedule, and the first to claim a tick in Redis enqueues it, so more workers never double a job. The web process only lists them. Pausing is kept in Redis and skips ticks (they are not made up on resume). A cron pattern is read as wall-clock time in the schedule's zone; at a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`) is read as elapsed time and fires at both. Intervals fire on multiples of the interval since the Unix epoch. A schedule that cannot run (bad pattern, unknown zone or class, unknown argument names) is still listed, with the problem.
 
 ### Single sign-on (OpenID Connect)
 

@@ -5,6 +5,7 @@ import { DEFAULT_ATTRIBUTE_LIMITS, type AttributeDef, type AttributeLimits, type
 
 /** The registered search-attribute names (the filter builder and the editors are driven by their types) and the retention policy. */
 export const useWorkflowAttributeStore = defineStore('workflow-attributes', () => {
+  const environmentApi = getApi()
   const items = ref<AttributeDef[]>([])
   const limits = ref<AttributeLimits>(DEFAULT_ATTRIBUTE_LIMITS)
   const loaded = ref(false)
@@ -25,7 +26,7 @@ export const useWorkflowAttributeStore = defineStore('workflow-attributes', () =
     loading.value = true
     inflight = (async () => {
       try {
-        const catalog = await getApi().workflowAttributes.list()
+        const catalog = await environmentApi.workflowAttributes.list()
         items.value = catalog.items
         limits.value = catalog.limits
         error.value = null
@@ -42,14 +43,14 @@ export const useWorkflowAttributeStore = defineStore('workflow-attributes', () =
 
   /** Admin. The same name and type again is fine; the new name appears in the list. */
   async function register(name: string, type: AttributeType): Promise<AttributeDef> {
-    const def = await getApi().workflowAttributes.register(name, type)
+    const def = await environmentApi.workflowAttributes.register(name, type)
     items.value = [...items.value.filter((d) => d.name !== def.name), def].sort((a, b) => a.name.localeCompare(b.name))
     return def
   }
 
   async function loadRetention(): Promise<void> {
     try {
-      retention.value = await getApi().workflowRetention.get()
+      retention.value = await environmentApi.workflowRetention.get()
     } catch {
       retention.value = null
     }

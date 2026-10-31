@@ -27,6 +27,7 @@ const WHOLE_RETRY_MS = [1000, 3000]
 const isOptimistic = (e: HistoryEvent) => e.data?.optimistic === true
 
 export const useWorkflowStore = defineStore('workflows', () => {
+  const environmentApi = getApi()
   // ---- list -----------------------------------------------------------------------------------
   const items = ref<WorkflowSummary[]>([])
   const cursor = ref<string | null>(null)
@@ -48,7 +49,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
     try {
       const f = filters.value
       const attributes = f.conditions.length ? toAttributeQuery(f.conditions, useWorkflowAttributeStore().items) : {}
-      const page = await getApi().workflows.list({
+      const page = await environmentApi.workflows.list({
         status: f.status || undefined, name: f.name || undefined,
         // The server refuses a text search together with attribute filters, so the attribute filters win.
         search: hasAttributeFilter(attributes) ? undefined : f.search || undefined,
@@ -114,7 +115,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
     }
     const fresh = beginOpen()
     try {
-      const [detail, history, runs] = await Promise.all([getApi().workflows.get(id), fullHistory(id), loadChain(id)])
+      const [detail, history, runs] = await Promise.all([environmentApi.workflows.get(id), fullHistory(id), loadChain(id)])
       if (!fresh()) return false
       current.value = detail
       events.value = history
@@ -135,7 +136,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
   async function loadChain(id: string): Promise<RunChain | null | undefined> {
     if (!chainEnabled.value) return null
     try {
-      return await getApi().workflows.runs(id)
+      return await environmentApi.workflows.runs(id)
     } catch {
       return undefined
     }
@@ -145,7 +146,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
   async function fullHistory(id: string): Promise<HistoryEvent[]> {
     const all: HistoryEvent[] = []
     for (;;) {
-      const page = await getApi().workflows.history(id, all[all.length - 1]?.seq ?? 0, HISTORY_PAGE)
+      const page = await environmentApi.workflows.history(id, all[all.length - 1]?.seq ?? 0, HISTORY_PAGE)
       all.push(...page)
       if (page.length < HISTORY_PAGE) return all
     }
@@ -180,21 +181,21 @@ export const useWorkflowStore = defineStore('workflows', () => {
     }
   }
 
-  const terminate = (id: string, reason?: string) => withProvisional('workflow_terminated', null, { reason }, () => getApi().workflows.terminate(id, reason))
-  const cancel = (id: string, reason?: string) => withProvisional('workflow_cancel_requested', null, { reason }, () => getApi().workflows.cancel(id, reason))
+  const terminate = (id: string, reason?: string) => withProvisional('workflow_terminated', null, { reason }, () => environmentApi.workflows.terminate(id, reason))
+  const cancel = (id: string, reason?: string) => withProvisional('workflow_cancel_requested', null, { reason }, () => environmentApi.workflows.cancel(id, reason))
   const retryStep = (id: string, stepId: string) => {
     const step = current.value?.steps.find((s) => s.id === stepId)
-    return withProvisional('step_retrying', stepId, { next_attempt: (step?.attempt ?? 0) + 1 }, () => getApi().workflows.retryStep(id, stepId))
+    return withProvisional('step_retrying', stepId, { next_attempt: (step?.attempt ?? 0) + 1 }, () => environmentApi.workflows.retryStep(id, stepId))
   }
   const redrive = async (id: string) => {
-    const next = await getApi().workflows.redrive(id)
+    const next = await environmentApi.workflows.redrive(id)
     listStale.value = true
     return next
   }
-  const signal = (id: string, name: string, payload?: unknown) => getApi().workflows.signal(id, name, payload)
-  const query = (id: string, name: string) => getApi().workflows.query(id, name)
+  const signal = (id: string, name: string, payload?: unknown) => environmentApi.workflows.signal(id, name, payload)
+  const query = (id: string, name: string) => environmentApi.workflows.query(id, name)
   const start = async (request: StartWorkflowRequest) => {
-    const started = await getApi().workflows.start(request)
+    const started = await environmentApi.workflows.start(request)
     listStale.value = true
     return started
   }
@@ -227,7 +228,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
     definitionsLoading.value = true
     try {
       const asked = reset ? definitionsQuery.value.trim() : definitionsApplied.value
-      const page = await getApi().workflows.definitions({ q: asked || undefined, cursor: reset ? undefined : (definitionsCursor.value ?? undefined), limit: DEFINITIONS_PAGE })
+      const page = await environmentApi.workflows.definitions({ q: asked || undefined, cursor: reset ? undefined : (definitionsCursor.value ?? undefined), limit: DEFINITIONS_PAGE })
       if (!current()) return
       // The server pages through a list it rebuilds every few seconds, so a name registered in between can show up on two pages.
       const shown = new Set(definitions.value.map((d) => d.name))
@@ -250,7 +251,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
   async function suggestDefinitions(q: string, limit = 8): Promise<WorkflowDefinitionPage | null> {
     const current = beginSuggest()
     try {
-      const page = await getApi().workflows.definitions({ q: q.trim() || undefined, limit })
+      const page = await environmentApi.workflows.definitions({ q: q.trim() || undefined, limit })
       return current() ? page : null
     } catch {
       return null
@@ -261,35 +262,35 @@ export const useWorkflowStore = defineStore('workflows', () => {
 
   /** Changes the open run's attributes; the answer names the run that changed, which differs from `id` after a continue-as-new. */
   async function upsertAttributes(id: string, change: UpsertAttributes): Promise<UpsertResult> {
-    const result = await getApi().workflows.upsertAttributes(id, change)
+    const result = await environmentApi.workflows.upsertAttributes(id, change)
     listStale.value = true
     return result
   }
 
   async function continueAsNew(id: string, input?: unknown): Promise<WorkflowSummary> {
-    const next = await getApi().workflows.continueAsNew(id, input)
+    const next = await environmentApi.workflows.continueAsNew(id, input)
     listStale.value = true
     return next
   }
 
-  const replay = (id: string): Promise<ReplayResult> => getApi().workflows.replay(id)
+  const replay = (id: string): Promise<ReplayResult> => environmentApi.workflows.replay(id)
 
   async function migrate(id: string, request: MigrateRequest): Promise<MigrateResult> {
-    const result = await getApi().workflows.migrate(id, request)
+    const result = await environmentApi.workflows.migrate(id, request)
     if (result.migrated) listStale.value = true
     return result
   }
 
-  const sendUpdate = (id: string, name: string, request: UpdateRequest): Promise<UpdateOutcome> => getApi().workflows.update(id, name, request)
-  const updateStatus = (id: string, updateId: string): Promise<UpdateOutcome> => getApi().workflows.updateStatus(id, updateId)
+  const sendUpdate = (id: string, name: string, request: UpdateRequest): Promise<UpdateOutcome> => environmentApi.workflows.update(id, name, request)
+  const updateStatus = (id: string, updateId: string): Promise<UpdateOutcome> => environmentApi.workflows.updateStatus(id, updateId)
 
   // ---- scopes and builds ----------------------------------------------------------------------------------------
 
   /** Cancels a scope of an open run; the page reads the run again afterwards (the history says what happened). */
-  const cancelScope = (id: string, scope: string, reason?: string): Promise<void> => getApi().workflows.cancelScope(id, scope, reason)
+  const cancelScope = (id: string, scope: string, reason?: string): Promise<void> => environmentApi.workflows.cancelScope(id, scope, reason)
 
   async function repin(id: string, request: RunRepinRequest): Promise<RunRepinResult> {
-    const result = await getApi().workflows.repin(id, request)
+    const result = await environmentApi.workflows.repin(id, request)
     listStale.value = true
     return result
   }
@@ -327,7 +328,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
     if (!id) return
     for (let attempt = 0; ; attempt++) {
       try {
-        const whole = (await getApi().workflows.history(id, trimmed.seq - 1, 1))[0]
+        const whole = (await environmentApi.workflows.history(id, trimmed.seq - 1, 1))[0]
         if (current.value?.id !== id) return // another workflow is open now
         if (whole?.seq === trimmed.seq) replaceWhole(whole)
         return

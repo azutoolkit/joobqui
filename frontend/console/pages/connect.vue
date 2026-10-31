@@ -28,4 +28,4 @@ async function submit(save: boolean) {
 }
 useHead({ title: 'Connect environment · JoobQUI' })
 </script>
-<template><ConnectionWizard v-model:name="name" v-model:slug="slug" v-model:url="url" :pending="pending" :error="error" :report="report" :saved="saved" :allowed="allowed" :demo="scope.demo.value" @probe="submit(false)" @save="submit(true)" @reset="reset" /></template>
+<template><div class="console-panel mb-6 p-6"><h2 class="text-lg font-semibold">Connect a private operations service</h2><p class="console-muted mt-2 text-sm">Full queue and workflow controls need an operations service beside your workers. Ask your deployment administrator to register and connect the environment. The Redis form below is for direct API connections.</p></div><ConnectionWizard v-model:name="name" v-model:slug="slug" v-model:url="url" :pending="pending" :error="error" :report="report" :saved="saved" :allowed="allowed" :demo="scope.demo.value" @probe="submit(false)" @save="submit(true)" @reset="reset" /></template>

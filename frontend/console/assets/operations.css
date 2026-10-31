@@ -1,0 +1,19 @@
+/* Shared operation components inherit the SaaS theme and shell. */
+[data-theme] {
+  --background: var(--color-base-200);
+  --foreground: var(--color-base-content);
+  --card: var(--color-base-100);
+  --card-foreground: var(--color-base-content);
+  --popover: var(--color-base-100);
+  --popover-foreground: var(--color-base-content);
+  --primary-foreground: var(--color-primary-content);
+  --secondary-foreground: var(--color-secondary-content);
+  --muted: var(--color-base-300);
+  --muted-foreground: var(--azu-muted);
+  --accent-foreground: var(--color-base-content);
+  --ui-border: var(--color-base-300);
+  --input: var(--color-base-300);
+  --ring: var(--color-primary);
+  --danger: var(--color-error);
+}
+.console-operation-surface { display: grid; gap: 1.5rem; min-width: 0; }

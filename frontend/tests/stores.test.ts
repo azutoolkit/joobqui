@@ -302,10 +302,10 @@ describe('workflow store', () => {
     expect(store.view?.status).toBe('terminated')
     await pending
 
-    // a refusal: swap in a failing driver
+    // A refusal from the environment to which this store is bound.
     const failing = createMockDriver({ latencyMs: [0, 0], failureRate: 1, now: () => NOW })
     failing.world.listWorkflows() // same seed, same workflows
-    setApi(failing)
+    driver.workflows.terminate = failing.workflows.terminate
     const other = store.items.find((w) => w.status === 'running' && w.id !== running.id)!
     await store.open(other.id)
     await expect(store.terminate(other.id)).rejects.toBeDefined()

@@ -7,6 +7,7 @@ import { createLatest } from '~/utils/latest'
 const EMPTY_KPIS: Kpis = { active_workflows: 0, throughput_per_sec: 0, failed_workflows: 0, dlq_count: 0, worker_nodes: 0, p99_ms: null }
 
 export const useTelemetryStore = defineStore('telemetry', () => {
+  const environmentApi = getApi()
   const range = ref<RangeKey>('15m')
   /** The queue whose latency is charted; null = all queues together. */
   const queue = ref<string | null>(null)
@@ -26,7 +27,7 @@ export const useTelemetryStore = defineStore('telemetry', () => {
     loading.value = true
     const current = begin()
     try {
-      const result = await getApi().telemetry.summary(next, only ?? undefined)
+      const result = await environmentApi.telemetry.summary(next, only ?? undefined)
       if (!current()) return
       summary.value = result
       queue.value = result.queue ?? null // a server that cannot filter by queue answers for all of them

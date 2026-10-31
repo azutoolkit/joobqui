@@ -1,6 +1,7 @@
 require "./api"
 require "uuid/json"
 require "./browser_sessions"
+require "./fleet_reader"
 
 module JoobQUI::ControlPlane
   record OrganizationAccess, id : UUID, slug : String, name : String, role : String do
@@ -60,10 +61,6 @@ module JoobQUI::ControlPlane
       end
       JSON.parse({id: row.id.to_s, organization_id: row.organization_id.to_s, slug: row.slug, name: row.name, status: row.status, credential_revision: row.credential_revision, observation: observation}.to_json)
     end
-  end
-
-  abstract class FleetReader
-    abstract def sample(environment : T::Environment) : JSON::Any
   end
 
   class RedisFleetReader < FleetReader

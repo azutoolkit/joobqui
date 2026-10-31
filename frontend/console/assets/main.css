@@ -1,6 +1,5 @@
-@import 'tailwindcss';
-@import '@fontsource-variable/inter';
-@import '@fontsource-variable/jetbrains-mono';
+@import '../../assets/css/main.css';
+@source '../';
 /* Source: user-supplied colorize.design Azu GitBook extraction, preserved in
  * docs/previews/azu-extracted-palette.css. Explicit aliases preserve duplicate
  * source colors. Screenshot-driven theme roles separate navigation, actions

@@ -5,6 +5,7 @@ import type { BackfillRequest, BackfillResult, OverlapPolicy, SchedulerStatus, T
 
 /** Schedules that start workflows (not the JoobQ job schedules of `useScheduleStore`). */
 export const useWorkflowScheduleStore = defineStore('workflow-schedules', () => {
+  const environmentApi = getApi()
   const list = ref<WorkflowSchedule[]>([])
   const scheduler = ref<SchedulerStatus | null>(null)
   const loading = ref(false)
@@ -21,7 +22,7 @@ export const useWorkflowScheduleStore = defineStore('workflow-schedules', () => 
     const all: WorkflowSchedule[] = []
     let cursor: string | undefined
     do {
-      const page = await getApi().workflowSchedules.list(cursor)
+      const page = await environmentApi.workflowSchedules.list(cursor)
       all.push(...page.items)
       cursor = page.next_cursor ?? undefined
     } while (cursor && all.length < 1000)
@@ -32,7 +33,7 @@ export const useWorkflowScheduleStore = defineStore('workflow-schedules', () => 
     loading.value = true
     try {
       // The banner is worth showing even when it cannot be read, so its failure does not fail the list.
-      const [items, status] = await Promise.all([allSchedules(), getApi().workflowSchedules.scheduler().catch(() => null)])
+      const [items, status] = await Promise.all([allSchedules(), environmentApi.workflowSchedules.scheduler().catch(() => null)])
       list.value = items
       scheduler.value = status
       error.value = null
@@ -45,7 +46,7 @@ export const useWorkflowScheduleStore = defineStore('workflow-schedules', () => 
   }
 
   async function refreshScheduler(): Promise<void> {
-    scheduler.value = await getApi().workflowSchedules.scheduler().catch(() => scheduler.value)
+    scheduler.value = await environmentApi.workflowSchedules.scheduler().catch(() => scheduler.value)
   }
 
   function put(schedule: WorkflowSchedule): void {
@@ -65,40 +66,40 @@ export const useWorkflowScheduleStore = defineStore('workflow-schedules', () => 
 
   /** The call already succeeded and is not safe to repeat, so a failed refresh must not look like a failed call. */
   async function refresh(id: string): Promise<void> {
-    await getApi().workflowSchedules.get(id).then(put, () => undefined)
+    await environmentApi.workflowSchedules.get(id).then(put, () => undefined)
   }
 
   async function create(input: WorkflowScheduleInput): Promise<WorkflowSchedule> {
-    const created = await getApi().workflowSchedules.create(input)
+    const created = await environmentApi.workflowSchedules.create(input)
     put(created)
     return created
   }
 
   async function update(id: string, input: WorkflowScheduleInput): Promise<WorkflowSchedule> {
-    const updated = await guarded(id, () => getApi().workflowSchedules.update(id, input))
+    const updated = await guarded(id, () => environmentApi.workflowSchedules.update(id, input))
     put(updated)
     return updated
   }
 
   async function remove(id: string): Promise<void> {
-    await guarded(id, () => getApi().workflowSchedules.remove(id))
+    await guarded(id, () => environmentApi.workflowSchedules.remove(id))
     list.value = list.value.filter((s) => s.id !== id)
   }
 
   /** The row changes when the server confirms; a refused call leaves it as it was and throws. */
   async function setPaused(id: string, paused: boolean): Promise<void> {
-    const api = getApi().workflowSchedules
+    const api = environmentApi.workflowSchedules
     put(await guarded(id, () => (paused ? api.pause(id) : api.resume(id))))
   }
 
   async function trigger(id: string, overlap?: OverlapPolicy): Promise<TriggerResult> {
-    const result = await guarded(id, () => getApi().workflowSchedules.trigger(id, overlap))
+    const result = await guarded(id, () => environmentApi.workflowSchedules.trigger(id, overlap))
     await refresh(id) // counters and last outcome changed
     return result
   }
 
   async function backfill(id: string, request: BackfillRequest): Promise<BackfillResult> {
-    const result = await guarded(id, () => getApi().workflowSchedules.backfill(id, request))
+    const result = await guarded(id, () => environmentApi.workflowSchedules.backfill(id, request))
     await refresh(id)
     return result
   }

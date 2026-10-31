@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Run one SaaS console with its private operations service and local workers."""
+import argparse
+import base64
+import json
+import hashlib
+import hmac
+import os
+from pathlib import Path
+import secrets
+import shutil
+import signal
+import socket
+import ssl
+import subprocess
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+STATE = ROOT / "tmp/console-dev"
+PRIVATE = ROOT / "secrets/local-development"
+ISSUER = "https://localhost:4443"
+AGENT = "https://localhost:4445"
+
+
+def run(args, **kwargs):
+    subprocess.run([str(arg) for arg in args], check=True, cwd=ROOT, **kwargs)
+
+
+def once(name, value):
+    path = PRIVATE / name
+    if not path.exists():
+        with path.open("x") as output:
+            output.write(value + "\n")
+    return str(path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", action="store_true", help="Rebuild binaries and the console")
+    parser.add_argument("--setup-only", action="store_true", help="Prepare databases and builds without starting servers")
+    args = parser.parse_args()
+    os.umask(0o077)
+    STATE.mkdir(parents=True, exist_ok=True)
+    PRIVATE.mkdir(parents=True, exist_ok=True)
+    for tool in ("crystal", "node", "psql", "createdb", "redis-server", "openssl"):
+        if not shutil.which(tool):
+            raise RuntimeError(f"Install {tool} first")
+    nuxt = ROOT / "frontend/node_modules/.bin/nuxt"
+    if not nuxt.exists():
+        raise RuntimeError("Install frontend dependencies first: cd frontend && pnpm install --frozen-lockfile")
+    for port in (4443, 4445, 6392):
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                raise RuntimeError(f"Port {port} is occupied; stop the previous local stack first")
+
+    # Do not inherit production credentials or an unrelated Redis configuration.
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith(("JOOBQUI_", "JOOBQ_", "REDIS_", "DATABASE_URL", "SESSION_SECRET", "SSL_", "SMTP_"))}
+    env.update(CRYSTAL_ENV="development", HOST="127.0.0.1", CRYSTAL_CACHE_DIR=str(STATE / "crystal-cache"))
+    if not (PRIVATE / "tls-v1").exists():
+        run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "365", "-subj", "/CN=JoobQUI local development", "-keyout", PRIVATE / "ca.key", "-out", PRIVATE / "ca.pem", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-addext", "subjectKeyIdentifier=hash"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-keyout", PRIVATE / "localhost.key", "-out", PRIVATE / "localhost.csr"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        extensions = PRIVATE / "localhost.ext"
+        extensions.write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n")
+        run(["openssl", "x509", "-req", "-in", PRIVATE / "localhost.csr", "-CA", PRIVATE / "ca.pem", "-CAkey", PRIVATE / "ca.key", "-CAcreateserial", "-days", "365", "-extfile", extensions, "-out", PRIVATE / "localhost.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        (PRIVATE / "tls-v1").touch()
+    env.update(SSL_CERT=str(PRIVATE / "localhost.pem"), SSL_KEY=str(PRIVATE / "localhost.key"),
+               SSL_CA=str(PRIVATE / "ca.pem"), SSL_CERT_FILE=str(PRIVATE / "ca.pem"))
+    issuer_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_issuer", PORT="4443",
+                      JOOBQUI_ENCRYPTION_KEYS_FILE=once("encryption_keys", "local:" + base64.b64encode(secrets.token_bytes(32)).decode()),
+                      JOOBQUI_METRICS_TOKEN_FILE=once("metrics_token", secrets.token_hex(32)),
+                      JOOBQUI_BOOTSTRAP_PASSWORD_FILE=once("password", secrets.token_urlsafe(24)),
+                      JOOBQUI_UI_DIR=str(STATE / "console-ui"),
+                      JOOBQUI_OPERATIONS_SERVICES_FILE=str(PRIVATE / "operations_services.json"),
+                      LOCAL_CONSOLE_DIRECTORY=str(PRIVATE))
+    for database in ("joobqui_local_issuer", "joobqui_local_selfhost"):
+        result = subprocess.run(["psql", "postgres://localhost:5432/postgres", "-Atc", f"SELECT 1 FROM pg_database WHERE datname='{database}'"], capture_output=True, text=True, check=True)
+        if result.stdout.strip() != "1":
+            run(["createdb", "-h", "localhost", database])
+
+    builds = [("console", "src/control.cr"), ("agent", "src/operations_agent.cr"),
+              ("prepare", "script/fixtures/prepare_console.cr"),
+              ("worker", "src/demo_worker.cr"), ("queue-worker", "src/queue_worker.cr")]
+    build_env = env
+    for name, source in builds:
+        binary = STATE / name
+        if args.build or not binary.exists():
+            print(f"Building {name}…", flush=True)
+            run(["crystal", "build", source, "-o", binary], env=build_env)
+    for name, control in (("console-ui", "true"),):
+        target = STATE / name
+        if args.build or not target.exists():
+            print(f"Building {name}…", flush=True)
+            with (STATE / "frontend-build.log").open("w") as build_log:
+                subprocess.run([str(nuxt), "generate"], cwd=ROOT / "frontend", check=True,
+                               stdout=build_log, stderr=subprocess.STDOUT,
+                               env=dict(env, NUXT_CONTROL_PLANE=control, NUXT_APP_BASE_URL="/ui/", NUXT_PUBLIC_MOCK_MODE="false"))
+            shutil.copytree(ROOT / "frontend/.output/public", target, dirs_exist_ok=True)
+    run([STATE / "prepare"], env=issuer_env)
+    deployment = json.loads((PRIVATE / "environment.json").read_text())
+    service_secret = once("operations_secret", secrets.token_hex(32))
+    (PRIVATE / "operations_services.json").write_text(json.dumps([{**deployment, "origin": AGENT, "secret_file": service_secret}]))
+    queue_config = STATE / "joobq.yml"
+    if not queue_config.exists():
+        queue_config.write_text('''joobq:
+  settings:
+    default_queue: "test"
+    retries: 3
+    timeout: "30 seconds"
+    timezone: "UTC"
+  queues:
+    test:
+      job_class: "TestJob"
+      workers: 2
+    fail:
+      job_class: "FailJob"
+      workers: 1
+  redis:
+    host: "127.0.0.1"
+    port: 6392
+    pool_size: 20
+    pool_timeout: 2.0
+  schedulers:
+    - timezone: "UTC"
+      recurring_jobs:
+        - interval: "10 seconds"
+          job: "TestJob"
+          args: {x: 1}
+        - interval: "30 seconds"
+          job: "FailJob"
+''')
+    selfhost_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_selfhost", PORT="4445",
+                        SESSION_SECRET_FILE=once("session_secret", secrets.token_hex(32)),
+                        JOOBQUI_SECRETS_KEY=Path(once("secrets_key", secrets.token_hex(32))).read_text().strip(),
+                        REDIS_HOST="127.0.0.1", REDIS_PORT="6392", JOOBQ_CONFIG_FILE=str(queue_config),
+                        JOOBQUI_OPERATIONS_ORGANIZATION_ID=deployment["organization_id"],
+                        JOOBQUI_OPERATIONS_ENVIRONMENT_ID=deployment["environment_id"],
+                        JOOBQUI_OPERATIONS_SECRET_FILE=service_secret)
+    print(f"Console: {ISSUER}/ui/\nEmail: developer@example.test\nPassword file: {PRIVATE / 'password'}\nLocal CA certificate: {PRIVATE / 'ca.pem'}", flush=True)
+    if args.setup_only:
+        return
+    processes = []
+    logs = []
+
+    def start(name, command, process_env=env, cwd=ROOT):
+        log = (STATE / f"{name}.log").open("w")
+        logs.append(log)
+        process = subprocess.Popen([str(arg) for arg in command], cwd=cwd, env=process_env, stdout=log, stderr=subprocess.STDOUT)
+        processes.append((name, process))
+
+    def wait_for(url, headers=None):
+        context = ssl.create_default_context(cafile=str(PRIVATE / "ca.pem"))
+        last_error = None
+        for _ in range(120):
+            for name, process in processes:
+                if process.poll() is not None:
+                    raise RuntimeError(f"{name} exited; see {STATE / (name + '.log')}")
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), context=context, timeout=1) as response:
+                    if response.status == 200:
+                        return
+            except OSError as error:
+                last_error = error
+                time.sleep(.25)
+        raise RuntimeError(f"Timed out waiting for {url}: {last_error}; see {STATE}")
+
+    def stop(_signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        previous_redis = ROOT / "tmp/licensed-dev/redis"
+        redis_dir = previous_redis if previous_redis.exists() else STATE / "redis"
+        redis_dir.mkdir(exist_ok=True)
+        start("redis", ["redis-server", "--bind", "127.0.0.1", "--port", "6392", "--dir", redis_dir, "--appendonly", "yes"])
+        start("console", [STATE / "console"], issuer_env)
+        wait_for(ISSUER + "/health/ready")
+        start("agent", [STATE / "agent"], selfhost_env)
+        claims = {**deployment, "subject": "startup", "role": "viewer", "browser": False,
+                  "expires_at": int(time.time()) + 30, "nonce": secrets.token_hex(16),
+                  "method": "GET", "target": "/internal/telemetry", "digest": hashlib.sha256(b"").hexdigest()}
+        encoded = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+        signature = hmac.new(Path(service_secret).read_text().strip().encode(), encoded.encode(), hashlib.sha256).hexdigest()
+        wait_for(AGENT + "/internal/telemetry", {"X-JoobQUI-Operations-Grant": encoded + "." + signature})
+        # Demo worker loads the shared environment directly, without self_hosted.cr's file adapter.
+        worker_env = dict(selfhost_env, SESSION_SECRET=Path(selfhost_env["SESSION_SECRET_FILE"]).read_text().strip())
+        del worker_env["SESSION_SECRET_FILE"]
+        del worker_env["JOOBQ_CONFIG_FILE"]
+        start("workflow-worker", [STATE / "worker"], worker_env)
+        start("queue-worker", [STATE / "queue-worker", "--worker"], worker_env | {"JOOBQ_CONFIG_FILE": str(queue_config)})
+        print("The SaaS console is ready. Its operational service has no UI. Ctrl-C stops the stack.", flush=True)
+        while True:
+            for name, process in processes:
+                if process.poll() is not None:
+                    raise RuntimeError(f"{name} exited; see {STATE / (name + '.log')}")
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for _, process in reversed(processes):
+            if process.poll() is None:
+                process.terminate()
+        for _, process in processes:
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        for log in logs:
+            log.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error))

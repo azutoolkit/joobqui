@@ -11,6 +11,7 @@ const PAGE = 50
 
 /** One job list at a time (a state, and a queue where it matters) with selection and bulk retry / delete. */
 export const useJobStore = defineStore('jobs', () => {
+  const environmentApi = getApi()
   const state = ref<ListedState>('delayed')
   const queue = ref<string | null>(null)
   const items = ref<JobInfo[]>([])
@@ -39,7 +40,7 @@ export const useJobStore = defineStore('jobs', () => {
     loading.value = true
     const current = begin()
     try {
-      const page = await getApi().jobs.list({ state: state.value, queue: queue.value ?? undefined, cursor: reset ? undefined : (cursor.value ?? undefined), limit: PAGE })
+      const page = await environmentApi.jobs.list({ state: state.value, queue: queue.value ?? undefined, cursor: reset ? undefined : (cursor.value ?? undefined), limit: PAGE })
       if (!current()) return
       items.value = reset ? page.items : [...items.value, ...page.items]
       cursor.value = page.next_cursor
@@ -100,8 +101,8 @@ export const useJobStore = defineStore('jobs', () => {
   }
 
   /** Delayed and retrying jobs run now; waiting and processing ones are refused by the server and reported as `unsupported`. */
-  const retry = (jids: string[]) => bulkOperation('Retrying', jids, (s, q, chunk) => getApi().jobs.retry({ state: s, queue: q }, chunk))
-  const remove = (jids: string[]) => bulkOperation('Deleting', jids, (s, q, chunk) => getApi().jobs.delete({ state: s, queue: q }, chunk))
+  const retry = (jids: string[]) => bulkOperation('Retrying', jids, (s, q, chunk) => environmentApi.jobs.retry({ state: s, queue: q }, chunk))
+  const remove = (jids: string[]) => bulkOperation('Deleting', jids, (s, q, chunk) => environmentApi.jobs.delete({ state: s, queue: q }, chunk))
 
   return { state, queue, items, cursor, total, truncated, loading, loaded, error, selected, bulk, needsQueue, load, show, toggle, selectAll, retry, remove }
 })

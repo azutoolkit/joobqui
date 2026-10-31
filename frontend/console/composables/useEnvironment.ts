@@ -37,10 +37,11 @@ export function useEnvironment() {
     const version = gate.generation
     environmentsLoading.value = true
     error.value = ''
-    if (demo.value) { environments.value = demoEnvironments(organization.value); nextOffset.value = null; environmentsLoading.value = false; return }
+    if (demo.value) { environments.value = demoEnvironments(organization.value); environment.value ||= environments.value[0]?.id ?? ''; nextOffset.value = null; environmentsLoading.value = false; return }
     try {
       const result = await api<{ environments: Environment[]; next_offset: number | null }>(`/v1/environments?offset=${offset.value}`)
       environments.value = result.environments; nextOffset.value = result.next_offset
+      if (!environment.value && result.environments[0]) environment.value = result.environments[0].id
     } catch (e) { if ((e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { if (gate.current(version)) environmentsLoading.value = false }
   }
@@ -89,7 +90,11 @@ export function useEnvironment() {
     }
     await loadEnvironments()
   }
-  function switchEnvironment(id: string) { gate.reset(); lastFleet.value = null; fleetError.value = '';  environment.value = id }
+  function switchEnvironment(id: string) {
+    if (id && !environments.value.some(item => item.id === id)) return
+    if (environment.value === id) return
+    gate.reset(); lastFleet.value = null; fleetError.value = ''; environment.value = id
+  }
   async function page(value: number) { gate.reset(); lastFleet.value = null; fleetError.value = '';  environment.value = ''; environments.value = []; offset.value = value; await loadEnvironments() }
   async function logout() {
     if (!demo.value) { try { await api('/v1/console/session', { method: 'DELETE' }) } catch (e) { if ((e as Error).message !== 'unauthenticated') { error.value = 'Sign out failed. Please try again.'; return false } } }

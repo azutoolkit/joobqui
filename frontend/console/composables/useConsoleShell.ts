@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import type { ConsoleAction } from './useConsoleActions'
 import type { CommandItem, Tone } from '../types/presentation'
-import { operationalNavigation, licensingNavigation } from '../utils/navigation'
+import { operationalNavigation } from '../utils/navigation'
 import { useEnvironment } from './useEnvironment'
 export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<ConsoleAction[]>>) {
   const scope = useEnvironment()
@@ -12,7 +12,6 @@ export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<C
   const commands = computed<CommandItem[]>(() => [
     ...operationalNavigation.filter(item => item.available).map(item => ({ id: item.path, title: item.label, detail: 'Environment operations', group: 'Navigate', kind: 'navigate' as const, value: item.path })),
     ...(scope.identity.value?.role === 'admin' ? [{ id: 'connect', title: 'Connect environment', detail: 'Add a Redis connection', group: 'Navigate', kind: 'navigate', value: '/connect' } as CommandItem] : []),
-    ...(scope.identity.value?.role === 'admin' ? [{ id: 'licensing', title: licensingNavigation.label, detail: 'Paid self-hosted deployments', group: 'Navigate', kind: 'navigate', value: licensingNavigation.path } as CommandItem] : []),
     { id: 'all', title: 'All environments on this page', detail: 'View the fleet', group: 'Environments', kind: 'environment', value: '' },
     ...scope.environments.value.map(env => ({ id: env.id, title: env.name, detail: env.slug, group: 'Environments', kind: 'environment' as const, value: env.id })),
     ...actions.value.map(action => ({ id: `action:${action.id}`, title: action.title, detail: action.detail, group: 'Actions', kind: 'action' as const, value: action.id })),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Activity, ListTodo, ListRestart, Server, Timer, AlertTriangle, ArrowUpRight, Box, ChevronRight, ChevronsLeft, ChevronsRight, Command, FlaskConical, GitBranch, Globe2, LayoutDashboard, Layers3, LogOut, Menu, Moon, PlugZap, Search, ShieldCheck, Sun, X } from 'lucide-vue-next'
 import type { Environment, Identity } from '../types/console'
-import { operationalNavigation, environmentConnectionNavigation, licensingNavigation } from '../utils/navigation'
+import { operationalNavigation, environmentConnectionNavigation } from '../utils/navigation'
 import type { Tone } from '../types/presentation'
 const props = defineProps<{ identity: Identity; environments: Environment[]; environmentsLoading: boolean; organization: string; environment: string; demo: boolean; dark: boolean; path: string; collapsed: boolean; mobileOpen: boolean; profileOpen: boolean; health: { label: string; detail: string; tone: Tone } }>()
 const emit = defineEmits<{ organization: [id: string]; environment: [id: string]; theme: []; logout: []; collapsed: [value: boolean]; mobile: [value: boolean]; profile: [value: boolean]; command: []; switcher: [kind: string] }>()
@@ -15,7 +15,7 @@ watch(() => [props.path, props.collapsed, props.mobileOpen], async () => {
   else if (row.bottom > bounds.bottom) container.scrollTop += row.bottom - bounds.bottom + 8
 }, { immediate: true })
 const expanded = computed(() => !props.collapsed || props.mobileOpen)
-const links = computed(() => [...operationalNavigation, ...(props.identity.role === 'admin' ? [environmentConnectionNavigation, licensingNavigation] : [])])
+const links = computed(() => [...operationalNavigation, ...(props.identity.role === 'admin' ? [environmentConnectionNavigation] : [])])
 const toneClass = { primary: 'bg-primary/10 text-primary border-primary/20', success: 'bg-success/10 text-success border-success/20', warning: 'bg-warning/10 text-warning border-warning/20', error: 'bg-error/10 text-error border-error/20', neutral: 'bg-base-200 text-base-content border-base-300' }
 </script>
 <template>

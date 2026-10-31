@@ -33,7 +33,7 @@ const display = computed<StepDisplayStatus>(() => {
 
 <template>
   <div
-    class="glass rounded-lg border-2 px-3 py-2 text-left text-sm transition-shadow"
+    class="app-glass rounded-lg border-2 px-3 py-2 text-left text-sm transition-shadow"
     :class="[TONE[display], data.selected && 'ring-2 ring-ring']"
     :style="{ width: `${NODE_WIDTH}px`, minHeight: `${NODE_HEIGHT}px` }"
     :data-testid="`step-${data.step.id}`"

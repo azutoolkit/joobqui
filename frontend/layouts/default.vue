@@ -21,7 +21,7 @@ const toggleTheme = () => (colorMode.preference = colorMode.value === 'dark' ? '
   <div class="flex min-h-dvh">
     <a href="#main" class="sr-only z-[60] rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
 
-    <aside class="glass sticky top-0 hidden h-dvh shrink-0 flex-col border-r transition-[width] duration-200 md:flex" :class="ui.sidebarCollapsed ? 'w-16' : 'w-56'">
+    <aside class="app-glass sticky top-0 hidden h-dvh shrink-0 flex-col border-r transition-[width] duration-200 md:flex" :class="ui.sidebarCollapsed ? 'w-16' : 'w-56'">
       <div class="flex h-14 items-center gap-2 border-b px-4">
         <span class="grid size-7 shrink-0 place-items-center rounded-md bg-primary font-mono text-sm font-bold text-primary-foreground" aria-hidden="true">J</span>
         <span v-if="!ui.sidebarCollapsed" class="font-semibold tracking-tight">JoobQ</span>
@@ -39,7 +39,7 @@ const toggleTheme = () => (colorMode.preference = colorMode.value === 'dark' ? '
         Mock mode: all data is synthetic and nothing here touches a real queue.
       </div>
 
-      <header class="glass sticky top-0 z-30 flex h-14 items-center gap-3 border-b px-4">
+      <header class="app-glass sticky top-0 z-30 flex h-14 items-center gap-3 border-b px-4">
         <Sheet v-model:open="mobileNav">
           <SheetTrigger as-child>
             <Button variant="ghost" size="icon" class="md:hidden" aria-label="Open navigation"><Menu /></Button>

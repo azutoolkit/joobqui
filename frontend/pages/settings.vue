@@ -4,6 +4,7 @@ const ui = useUiStore()
 const colorMode = useColorMode()
 const { capabilities } = useCapabilities()
 const config = useRuntimeConfig().public
+const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('consoleTheme', null)
 </script>
 
 <template>
@@ -12,15 +13,16 @@ const config = useRuntimeConfig().public
     <CardHeader><CardTitle>Appearance</CardTitle></CardHeader>
     <CardContent class="flex items-center justify-between">
       <Label for="theme">Dark theme</Label>
-      <Switch id="theme" :model-value="colorMode.value === 'dark'" @update:model-value="(v) => (colorMode.preference = v ? 'dark' : 'light')" />
+      <Switch id="theme" :model-value="consoleTheme ? consoleTheme.dark.value : colorMode.value === 'dark'" @update:model-value="(v) => consoleTheme ? consoleTheme.toggle() : (colorMode.preference = v ? 'dark' : 'light')" />
     </CardContent>
   </Card>
   <Card>
     <CardHeader><CardTitle>Connection</CardTitle></CardHeader>
     <CardContent class="space-y-1 text-sm">
       <p>Mode: <Badge :variant="ui.mode === 'mock' ? 'warning' : 'success'">{{ ui.mode }}</Badge></p>
-      <p class="text-muted-foreground">API base: <code class="font-mono">{{ config.apiBase || 'same origin' }}/api/v1</code></p>
-      <p class="text-muted-foreground">Set <code class="font-mono">NUXT_PUBLIC_MOCK_MODE=false</code> to talk to a real joobqui.</p>
+      <p v-if="config.controlPlane" class="text-muted-foreground">Controls use the environment selected in the header and your current organization role.</p>
+      <template v-else><p class="text-muted-foreground">API base: <code class="font-mono">{{ config.apiBase || 'same origin' }}/api/v1</code></p>
+      <p class="text-muted-foreground">Set <code class="font-mono">NUXT_PUBLIC_MOCK_MODE=false</code> to talk to a real joobqui.</p></template>
     </CardContent>
   </Card>
   <Card v-if="capabilities">

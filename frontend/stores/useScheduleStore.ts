@@ -4,6 +4,7 @@ import { getApi } from '~/services/api/registry'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 
 export const useScheduleStore = defineStore('schedules', () => {
+  const environmentApi = getApi()
   const list = ref<Schedule[]>([])
   const loading = ref(false)
   const loaded = ref(false)
@@ -16,7 +17,7 @@ export const useScheduleStore = defineStore('schedules', () => {
   async function load(): Promise<void> {
     loading.value = true
     try {
-      list.value = await getApi().schedules.list()
+      list.value = await environmentApi.schedules.list()
       error.value = null
       loaded.value = true
     } catch (e) {
@@ -43,12 +44,12 @@ export const useScheduleStore = defineStore('schedules', () => {
 
   /** Pauses or resumes; the row changes when the server confirms (a refused call leaves it as it was and throws). */
   async function setPaused(id: string, paused: boolean): Promise<void> {
-    const api = getApi().schedules
+    const api = environmentApi.schedules
     replace(await guarded(id, () => (paused ? api.pause(id) : api.resume(id))))
   }
 
   async function runNow(id: string): Promise<ScheduleRunResult> {
-    const result = await guarded(id, () => getApi().schedules.run(id))
+    const result = await guarded(id, () => environmentApi.schedules.run(id))
     replace(result.schedule)
     return result
   }

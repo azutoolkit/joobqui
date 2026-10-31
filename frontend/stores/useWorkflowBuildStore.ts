@@ -7,6 +7,7 @@ import { allBuilds } from '~/utils/workflowOps'
 
 /** The worker build sets (compatibility sets of builds) and the admin actions on them. */
 export const useWorkflowBuildStore = defineStore('workflow-builds', () => {
+  const environmentApi = getApi()
   const sets = ref<BuildSet[]>([])
   const truncated = ref(false)
   /** Sets that still hold open runs (`GET /workflow-builds/pinned`): a set that is absent can have its workers stopped. */
@@ -29,7 +30,7 @@ export const useWorkflowBuildStore = defineStore('workflow-builds', () => {
     const mine = ++token
     if (!quiet) loading.value = true
     try {
-      const api = getApi().workflowBuilds
+      const api = environmentApi.workflowBuilds
       // The pinned list only refines the "drained" hint, so its failure does not fail the page.
       const [list, pinned] = await Promise.all([api.list(workflow.value), quiet ? Promise.resolve(null) : api.pinned().catch(() => null)])
       if (mine !== token) return
@@ -58,19 +59,19 @@ export const useWorkflowBuildStore = defineStore('workflow-builds', () => {
   }
 
   async function promote(build: string, target: string): Promise<PromoteResult> {
-    const result = await guarded(() => getApi().workflowBuilds.promote(build, target))
+    const result = await guarded(() => environmentApi.workflowBuilds.promote(build, target))
     await load(true)
     return result
   }
 
   async function retire(build: string, force = false): Promise<void> {
-    await guarded(() => getApi().workflowBuilds.retire(build, force))
+    await guarded(() => environmentApi.workflowBuilds.retire(build, force))
     await load(true)
   }
 
   /** One batch; the caller asks again while `remaining` is above 0. */
   async function repin(build: string, request: RepinRequest): Promise<RepinResult> {
-    const result = await guarded(() => getApi().workflowBuilds.repin(build, request))
+    const result = await guarded(() => environmentApi.workflowBuilds.repin(build, request))
     await load(true) // the batch already ran and is not safe to repeat: a failed refresh must not look like a failed call
     return result
   }

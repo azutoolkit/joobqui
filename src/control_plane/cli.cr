@@ -32,8 +32,8 @@ module JoobQUI::ControlPlane
         stdout.puts({joobqui: VERSION, azu: Azu::VERSION, crystal: Crystal::VERSION}.to_json)
         return 0
       end
-      unless %w[serve doctor migrate bootstrap token token-revoke session member-add account-password sessions-revoke-all].includes?(command)
-        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
+      unless %w[serve doctor migrate bootstrap register-service token token-revoke session member-add account-password sessions-revoke-all].includes?(command)
+        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|register-service ORGANIZATION_UUID SLUG NAME|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
         return 1
       end
       config = Configuration.new
@@ -55,6 +55,13 @@ module JoobQUI::ControlPlane
           bootstrap(db, args[1], args[2], args[3], args[4])
           row = db.query_one("SELECT o.id,a.id FROM organizations o JOIN organization_memberships m ON m.organization_id=o.id JOIN accounts a ON a.id=m.account_id WHERE o.slug=$1 AND a.email=$2", args[1], args[3].strip.downcase, as: {UUID, Int64})
           stdout.puts({organization_id: row[0].to_s, account_id: row[1]}.to_json)
+        when "register-service"
+          raise ArgumentError.new("register-service requires ORGANIZATION_UUID SLUG NAME") unless args.size == 4
+          org = UUID.new(args[1])
+          raise ArgumentError.new("Invalid environment slug or name") unless /\A[a-z0-9][a-z0-9-]{0,62}\z/.matches?(args[2]) && (1..100).includes?(args[3].bytesize)
+          raise ArgumentError.new("Organization not found") unless db.query_one?("SELECT id FROM organizations WHERE id=$1", org, as: UUID)
+          environment = PostgresControlState.new(db, config.box).environments.create(org, args[2], args[3], "operations-service")
+          stdout.puts({organization_id: org, environment_id: environment.id, status: "pending_service_configuration"}.to_json)
         when "member-add"
           raise ArgumentError.new("member-add requires ORGANIZATION_UUID EMAIL USERNAME viewer|operator|admin") unless args.size == 5
           role = JoobQPro::Tenancy::Role.parse(args[4])
@@ -111,22 +118,25 @@ module JoobQUI::ControlPlane
           Log.setup(:info, Log::IOBackend.new(formatter: formatter))
           app = Azu::App.new
           app.config.port = config.port
-          app.config.host = "0.0.0.0"
+          app.config.host = ENV["HOST"]? || "0.0.0.0"
           state = PostgresControlState.new(db, config.box)
           provider = RedisStoreProvider.new(config.box, limits: config.redis_limits)
+          services = OperationsServices.new
           probe = RedisHealthProbe.new(PooledProbeConnections.new(provider), provider.telemetry, config.redis_limits.polling)
           onboarding = EnvironmentOnboarding.new(state.environments, PostgresEnvironmentRegistration.new(db, config.box), SealedCredentialReader.new(config.box), probe, PooledRetirement.new(provider), PostgresRateLimits.new(db), state.audit)
           ControlPlane.register_api(app, SubmitJob.new(state.idempotency, PostgresRateLimits.new(db), state.audit), onboarding)
           ControlPlane.register_management(app, TenantManagement.new(PostgresManagement.new(db), PostgresRateLimits.new(db)))
           ControlPlane.register_operations(app, TenantOperations.new(PostgresRateLimits.new(db), state.audit, state.idempotency))
-          ControlPlane.register_console(app, ConsoleDirectory.new(PostgresOrganizationsReader.new(db), state.environments), FleetTelemetry.new(RedisFleetReader.new(provider), PostgresRateLimits.new(db), config.redis_limits.polling), PostgresBrowserSessions.new(db))
+          ControlPlane.register_console(app, ConsoleDirectory.new(PostgresOrganizationsReader.new(db), state.environments), FleetTelemetry.new(OperationsFleetReader.new(services, RedisFleetReader.new(provider)), PostgresRateLimits.new(db), config.redis_limits.polling), PostgresBrowserSessions.new(db))
           app.router.post "/auth/login", PasswordLoginEndpoint.new(PasswordLogin.new(db, PostgresRateLimits.new(db), ConsoleDirectory.new(PostgresOrganizationsReader.new(db), state.environments), PostgresBrowserSessions.new(db)))
           ControlPlane.register_licensing(app, db, PostgresRateLimits.new(db))
           alerts = AlertEvaluator.new(PostgresAlertObservations.new(db), state.environments, provider, state.leadership)
           maintenance = Maintenance.new(db, -> { provider.sweep; alerts.tick })
           maintenance.start
           begin
-            app.start(ControlPlane.api_handlers(PostgresReadiness.new(db), config.metrics_token, PostgresAuthenticator.new(db), state.environments, provider, PostgresConnectionMetrics.new(db, provider.telemetry)))
+            auth = PostgresAuthenticator.new(db)
+            gateway = OperationsGateway.new(services, state.environments, auth, state.audit)
+            app.start(ControlPlane.api_handlers(PostgresReadiness.new(db), config.metrics_token, auth, state.environments, provider, PostgresConnectionMetrics.new(db, provider.telemetry), gateway))
           ensure
             maintenance.stop
             provider.close

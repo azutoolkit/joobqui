@@ -1,18 +1,37 @@
 import tailwindcss from '@tailwindcss/vite'
+import { fileURLToPath } from 'node:url'
 
-const controlPlane = process.env.NUXT_CONTROL_PLANE === 'true'
+const controlPlane = process.env.NUXT_CONTROL_PLANE !== 'false'
+const root = fileURLToPath(new URL('.', import.meta.url))
+const operationPages = ['queues', 'jobs', 'dlq', 'workers', 'workflows', 'workflow-builds', 'workflow-schedules', 'workflow-archive', 'schedules', 'alerts']
 
 export default defineNuxtConfig({
   srcDir: controlPlane ? 'console' : '.',
+  alias: { '~': root, '@': root },
   compatibilityDate: '2025-07-15',
   ssr: !controlPlane,
   devtools: { enabled: false },
-  modules: controlPlane ? ['@nuxtjs/color-mode'] : ['@pinia/nuxt', '@vueuse/nuxt', '@nuxtjs/color-mode', 'shadcn-nuxt'],
-  css: controlPlane ? ['~/assets/main.css'] : ['~/assets/css/main.css'],
-  components: [{ path: '~/components', pathPrefix: false, ignore: ['ui/**'] }],
+  modules: ['@pinia/nuxt', '@vueuse/nuxt', '@nuxtjs/color-mode', 'shadcn-nuxt'],
+  css: controlPlane ? [`${root}console/assets/main.css`, `${root}console/assets/operations.css`] : ['~/assets/css/main.css'],
+  components: [...(controlPlane ? [{ path: `${root}console/components`, pathPrefix: false }] : []), { path: `${root}components`, pathPrefix: false, ignore: ['ui/**'] }],
+  imports: { dirs: [...(controlPlane ? ['composables', 'utils'] : []), `${root}composables`, `${root}stores`, `${root}utils`] },
   vite: { plugins: [tailwindcss()] },
   colorMode: { preference: 'dark', fallback: 'dark', classSuffix: '' },
-  ...(controlPlane ? {} : { shadcn: { prefix: '', componentDir: './components/ui' } }),
+  shadcn: { prefix: '', componentDir: `${root}components/ui` },
+  hooks: {
+    'pages:extend'(pages) {
+      if (!controlPlane) return
+      for (const resource of operationPages) {
+        const page = pages.find(item => item.path === `/${resource}`)
+        if (page) { page.file = `${root}pages/${resource}/index.vue`; page.meta = { ...page.meta, operations: true } }
+      }
+      for (const [resource, parameter] of [['queues', 'name'], ['jobs', 'jid'], ['workflows', 'id'], ['workflow-archive', 'id']]) {
+        pages.push({ name: `operations-${resource}-detail`, path: `/${resource}/:${parameter}()`, file: `${root}pages/${resource}/[${parameter}].vue`, meta: { operations: true } })
+      }
+      pages.push({ name: 'environment-overview', path: '/overview', file: `${root}pages/index.vue`, meta: { operations: true } })
+      pages.push({ name: 'environment-settings', path: '/environment-settings', file: `${root}pages/settings.vue`, meta: { operations: true } })
+    },
+  },
   app: {
     baseURL: process.env.NUXT_APP_BASE_URL || '/',
     head: {
@@ -24,7 +43,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     // Server only: where /api/v1 is proxied to in live mode.
     ...(controlPlane ? {} : { joobqUpstream: 'http://localhost:8080' }),
-    public: controlPlane ? {} : {
+    public: controlPlane ? { controlPlane: true, mockMode: false, apiBase: '' } : {
+      controlPlane: false,
       // true = built-in synthetic data, no backend needed (NUXT_PUBLIC_MOCK_MODE)
       mockMode: true,
       // Share of mock commands that fail on purpose, to show optimistic updates rolling back (NUXT_PUBLIC_MOCK_FAILURE_RATE)

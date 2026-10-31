@@ -63,7 +63,13 @@ module JoobQUI::ControlPlane
         raise ApiFailure.new(401, "unauthenticated") unless value.starts_with?("Bearer ") && value.bytesize == 71
         token = value.byte_slice(7)
       end
-      principal = @authenticator.authenticate(token, context.request.headers["X-Organization-ID"]?)
+      organization = context.request.headers["X-Organization-ID"]?
+      # Downloads and browser WebSockets cannot attach custom headers. This is a
+      # selector, not authority: the authenticator still verifies membership.
+      if /\A\/v1\/environments\/[0-9a-fA-F-]{36}\/console\//.matches?(context.request.path)
+        organization ||= context.request.query_params["organization_id"]?
+      end
+      principal = @authenticator.authenticate(token, organization)
       raise ApiFailure.new(401, "unauthenticated") unless principal
       context.joobqui_principal = principal
       call_next(context)

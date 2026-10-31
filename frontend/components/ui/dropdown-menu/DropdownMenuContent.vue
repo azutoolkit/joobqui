@@ -11,7 +11,7 @@ const forwarded = useForwardPropsEmits(reactiveOmit(props, 'class'), emits)
 
 <template>
   <DropdownMenuPortal>
-    <DropdownMenuContent v-bind="forwarded" :class="cn('glass z-50 min-w-40 overflow-hidden rounded-lg p-1 shadow-md animate-in fade-in-0 zoom-in-95', props.class)">
+    <DropdownMenuContent v-bind="forwarded" :class="cn('app-glass z-50 min-w-40 overflow-hidden rounded-lg p-1 shadow-md animate-in fade-in-0 zoom-in-95', props.class)">
       <slot />
     </DropdownMenuContent>
   </DropdownMenuPortal>

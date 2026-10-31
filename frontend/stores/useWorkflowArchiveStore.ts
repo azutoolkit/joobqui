@@ -11,6 +11,7 @@ const EVENT_PAGE = 200
 
 /** The archive of finished workflows: a paged list, and one archived run with its events read a page at a time. */
 export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
+  const environmentApi = getApi()
   // ---- list -----------------------------------------------------------------------------------------------
   const items = ref<ArchiveItem[]>([])
   const cursor = ref<string | null>(null)
@@ -25,7 +26,7 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
     const mine = ++listToken
     listLoading.value = true
     try {
-      const page = await getApi().workflowArchive.list(reset ? undefined : (cursor.value ?? undefined), LIST_PAGE)
+      const page = await environmentApi.workflowArchive.list(reset ? undefined : (cursor.value ?? undefined), LIST_PAGE)
       if (mine !== listToken) return
       // Paging is by position, so a run archived in between can shift a row onto two pages: keep each id once.
       const seen = new Set(reset ? [] : items.value.map((i) => i.id))
@@ -72,7 +73,7 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
     unreadable.value = false
     runError.value = null
     try {
-      const got = await getApi().workflowArchive.get(id, undefined, EVENT_PAGE)
+      const got = await environmentApi.workflowArchive.get(id, undefined, EVENT_PAGE)
       if (mine !== runToken) return
       run.value = got
       events.value = got.events
@@ -96,7 +97,7 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
     const mine = runToken
     eventsLoading.value = true
     try {
-      const got = await getApi().workflowArchive.get(id, after, EVENT_PAGE)
+      const got = await environmentApi.workflowArchive.get(id, after, EVENT_PAGE)
       if (mine !== runToken) return
       events.value = [...events.value, ...got.events]
       nextAfter.value = got.next_after_seq
@@ -108,7 +109,7 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
     }
   }
 
-  const replay = (id: string): Promise<ReplayResult> => getApi().workflowArchive.replay(id)
+  const replay = (id: string): Promise<ReplayResult> => environmentApi.workflowArchive.replay(id)
 
   function close(): void {
     runToken++

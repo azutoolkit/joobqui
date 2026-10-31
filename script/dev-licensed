@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Compatibility alias: local development now uses the single SaaS console.
+set -euo pipefail
+exec "$(dirname "$0")/dev-console" "$@"

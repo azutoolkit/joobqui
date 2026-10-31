@@ -11,7 +11,7 @@ const forwarded = useForwardPropsEmits(reactiveOmit(props, 'class'), emits)
 
 <template>
   <PopoverPortal>
-    <PopoverContent v-bind="{ ...forwarded, ...$attrs }" :class="cn('glass z-50 w-72 rounded-lg p-4 shadow-md outline-none animate-in fade-in-0 zoom-in-95', props.class)">
+    <PopoverContent v-bind="{ ...forwarded, ...$attrs }" :class="cn('app-glass z-50 w-72 rounded-lg p-4 shadow-md outline-none animate-in fade-in-0 zoom-in-95', props.class)">
       <slot />
     </PopoverContent>
   </PopoverPortal>

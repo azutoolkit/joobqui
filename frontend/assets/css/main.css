@@ -2,6 +2,9 @@
 @import 'tw-animate-css';
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
+@source '../../pages';
+@source '../../components';
+@source '../../composables';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -22,7 +25,7 @@
   --muted-foreground: oklch(0.5 0.03 260);
   --accent: oklch(0.95 0.02 270);
   --accent-foreground: oklch(0.28 0.03 265);
-  --border: oklch(0.91 0.01 255);
+  --ui-border: oklch(0.91 0.01 255);
   --input: oklch(0.91 0.01 255);
   --ring: oklch(0.51 0.23 277);
 
@@ -48,7 +51,7 @@
   --muted-foreground: oklch(0.72 0.03 258);
   --accent: oklch(0.3 0.045 268);
   --accent-foreground: oklch(0.96 0.01 255);
-  --border: oklch(0.32 0.03 262 / 0.7);
+  --ui-border: oklch(0.32 0.03 262 / 0.7);
   --input: oklch(0.32 0.03 262);
   --ring: oklch(0.68 0.19 277);
 
@@ -80,7 +83,7 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
-  --color-border: var(--border);
+  --color-border: var(--ui-border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-success: var(--success);
@@ -107,7 +110,7 @@
 }
 
 /* Frosted-glass surface used for cards, drawers and the sidebar. */
-@utility glass {
+@utility app-glass {
   @apply bg-card backdrop-blur-md border border-border;
 }
 
@@ -125,9 +128,9 @@
 
 /* Vue Flow ships light-only chrome; map it onto the theme tokens. The `.vue-flow` prefix
    outranks the library's own selectors regardless of stylesheet order. */
-.vue-flow .vue-flow__minimap { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.vue-flow .vue-flow__minimap { background: var(--card); border: 1px solid var(--ui-border); border-radius: var(--radius-md); }
 .vue-flow .vue-flow__minimap-mask { fill: color-mix(in oklch, var(--background) 70%, transparent); }
 .vue-flow .vue-flow__minimap-node { fill: var(--muted-foreground); stroke: none; }
-.vue-flow .vue-flow__controls-button { background: var(--card); color: var(--foreground); border-bottom-color: var(--border); }
+.vue-flow .vue-flow__controls-button { background: var(--card); color: var(--foreground); border-bottom-color: var(--ui-border); }
 .vue-flow .vue-flow__controls-button:hover { background: var(--accent); }
 .vue-flow .vue-flow__controls-button svg { fill: currentColor; }

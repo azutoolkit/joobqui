@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1
+FROM crystallang/crystal:1.22.2-alpine@sha256:a0c2fb92a6ce855e8d40bdffe729e2fcccf98dac929d0f9f589fad8c88e297a1 AS builder
+WORKDIR /app
+# Never embed private repository credentials in image layers or build arguments.
+COPY shard.yml shard.lock ./
+RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
+    set -eu; \
+    if [ -s /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca GIT_SSL_CAINFO=/run/secrets/proxy_ca; fi; \
+    if [ -s /run/secrets/github_token ]; then \
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="https://github.com/" \
+        GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/github_token)@github.com/.insteadOf"; \
+    fi; \
+    shards install --frozen
+COPY src/ ./src/
+COPY jobs/ ./jobs/
+COPY config/ ./config/
+COPY public/ ./public/
+RUN crystal build src/operations_agent.cr --release --static -o /app/joobqui-agent && crystal build src/queue_worker.cr --release --static -o /app/joobqui-worker
+
+FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS runtime
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
+ENV CRYSTAL_ENV=production TZ=America/New_York
+RUN addgroup -S -g 10001 joobqui && adduser -S -u 10001 -G joobqui -h /app joobqui
+WORKDIR /app
+COPY --from=builder --chown=joobqui:joobqui /app/joobqui-agent ./joobqui-agent
+COPY --from=builder --chown=joobqui:joobqui /app/joobqui-worker ./joobqui-worker
+COPY --from=builder --chown=joobqui:joobqui /app/public ./public
+COPY --from=builder --chown=joobqui:joobqui /app/config ./config
+USER 10001
+EXPOSE 4000
+# A worker process has no HTTP listener; configure the deployment's health probe.
+CMD ["./joobqui-agent"]

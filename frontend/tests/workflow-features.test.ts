@@ -453,7 +453,7 @@ describe('stores', () => {
   })
 
   it('the schedule store loads schedules with the scheduler, and survives a scheduler it cannot read', async () => {
-    install()
+    const driver = install()
     const store = useWorkflowScheduleStore()
     await store.load()
     expect(store.list).toHaveLength(4)
@@ -461,7 +461,6 @@ describe('stores', () => {
     expect(store.pausedCount).toBe(1)
     expect(store.scheduler?.leader_alive).toBe(true)
 
-    const driver = install()
     driver.workflowSchedules.scheduler = () => Promise.reject(new Error('down'))
     const again = useWorkflowScheduleStore()
     await again.load()

@@ -125,10 +125,12 @@ module JoobQUI::ControlPlane
       if context.request.path.starts_with?("/v1/") && %w[POST PUT PATCH DELETE].includes?(context.request.method) && (context.request.method != "DELETE" || (context.request.headers["Content-Length"]?.try(&.to_i64?) || 0_i64) > 0 || context.request.headers.has_key?("Transfer-Encoding"))
         raise ApiFailure.new(415, "unsupported_media_type") unless context.request.headers["Content-Type"]?.to_s.split(';').first.strip.downcase == "application/json"
         if body = context.request.body
+          operations = /\A\/v1\/environments\/[0-9a-fA-F-]{36}\/console\//.matches?(context.request.path)
+          limit = operations ? 262_144 : 65_536
           text = IO::Memory.new
-          IO.copy(body, text, 65537)
-          raise ApiFailure.new(413, "request_too_large") if text.size > 65536
-          raise ApiFailure.new(422, "json_too_deep") if BoundedJSON.depth(text.to_s) > 24
+          IO.copy(body, text, limit + 1)
+          raise ApiFailure.new(413, "request_too_large") if text.size > limit
+          raise ApiFailure.new(422, "json_too_deep") if !operations && BoundedJSON.depth(text.to_s) > 24
           context.request.body = text.to_s
         end
       end

@@ -4,6 +4,7 @@ import { getApi } from '~/services/api/registry'
 import { STALE_HEARTBEAT_MS, type WorkerNode } from '~/types/worker'
 
 export const useWorkerStore = defineStore('workers', () => {
+  const environmentApi = getApi()
   const byId = ref(new Map<string, WorkerNode>())
   const loading = ref(false)
   const loaded = ref(false)
@@ -17,7 +18,7 @@ export const useWorkerStore = defineStore('workers', () => {
   async function load(): Promise<void> {
     loading.value = true
     try {
-      byId.value = new Map((await getApi().workers.list()).map((w) => [w.id, w]))
+      byId.value = new Map((await environmentApi.workers.list()).map((w) => [w.id, w]))
       error.value = null
       loaded.value = true
     } catch (e) {

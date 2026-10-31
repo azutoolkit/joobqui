@@ -57,7 +57,7 @@ const edges = computed<Edge[]>(() =>
     <ClientOnly>
       <VueFlow :nodes="nodes" :edges="edges" :nodes-connectable="false" :min-zoom="0.3" :max-zoom="1.5" fit-view-on-init @node-click="({ node }) => emit('select', node.id)">
         <template #node-step="nodeProps"><StepNode v-bind="nodeProps" /></template>
-        <Background pattern-color="var(--border)" :gap="20" />
+        <Background pattern-color="var(--ui-border)" :gap="20" />
         <Controls position="bottom-left" />
         <MiniMap pannable zoomable class="!hidden sm:!block" />
       </VueFlow>
