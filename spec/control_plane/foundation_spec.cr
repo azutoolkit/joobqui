@@ -123,7 +123,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       other = state.organizations.create("fk-other-#{UUID.random}", "Other")
       env = state.environments.create(org.id, "prod", "Prod", "secret")
       req = Tenancy::IdempotencyRequest.new(Tenancy::Scope.new(other.id, env.id), "enqueue", "key", "a" * 64)
-      expect_raises(PQ::PQError) { state.idempotency.claim(req) }
+      expect_raises(CQL::Postgres::ForeignKeyViolation) { state.idempotency.claim(req) }
     end
 
     it "shares session revocation and throttling between instances" do

@@ -1,8 +1,6 @@
 require "cql"
 
 module JoobQUI::Migrations
-  # Previously created outside the migration history. IF NOT EXISTS adopts an
-  # existing table; fresh installs then apply the same versioned changes.
   class CreateAccounts < CQL::Migration(20261023000000_i64)
     def up
       schema.table :accounts do
@@ -17,7 +15,7 @@ module JoobQUI::Migrations
     end
 
     def down
-      raise CQL::Migrator::Error.new("Historical accounts may predate this migration; restore a database backup")
+      schema.accounts.drop!
     end
   end
 end

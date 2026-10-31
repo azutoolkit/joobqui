@@ -38,6 +38,3 @@ dependencies:
   joobq_pro:
     github: azutoolkit/joobq-pro
     version: "= 0.2.1"
-  pg:
-    github: will/crystal-pg
-    version: "= 0.31.0"

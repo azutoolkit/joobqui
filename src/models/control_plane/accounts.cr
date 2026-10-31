@@ -1,5 +1,4 @@
 require "./persistence"
-require "../../db/control_plane_schema"
 
 module JoobQUI::ControlPlane::Records
   # Control-plane identity uses the caller's pool/transaction, independently of

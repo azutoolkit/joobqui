@@ -22,7 +22,7 @@ module JoobQUI::Migrations
     end
 
     def down
-      raise CQL::Migrator::Error.new("Historical migration CreateAuditEvents is irreversible; restore a database backup")
+      schema.audit_events.drop!
     end
   end
 end

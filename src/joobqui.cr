@@ -4,6 +4,11 @@ require "joobq"
 require "./config/secret_check"
 require "./config/*"
 
+# The development dashboard and performance monitor live behind azu/dev (needs azu >= 0.5.118).
+require "azu/dev"
+# Open the self-hosted pool after the shared database configuration.
+require "./db/schema"
+
 module JoobQUI
   include Azu
   VERSION = "0.1.0"
@@ -26,6 +31,5 @@ require "./config/sessions"
 require "./handlers/**"
 require "./utils/**"
 require "./models/**"
-require "./db/migrations"
 require "./services/**"
 require "./endpoints/**"

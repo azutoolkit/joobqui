@@ -1,4 +1,3 @@
-require "pg"
 require "../models/control_plane"
 require "digest/sha256"
 require "base64"
@@ -146,9 +145,8 @@ module JoobQUI::Licensing
         audit(c, actor, "license.deployment.register", id.to_s)
       end
       {Deployment.new(id, actor.organization_id, normalized), secret}
-    rescue ex : PQ::PQError
-      raise Failure.new(409, "deployment_already_registered") if ex.message.to_s.includes?("unique")
-      raise ex
+    rescue CQL::Postgres::UniqueViolation
+      raise Failure.new(409, "deployment_already_registered")
     end
 
     def deployments(org : UUID) : Array(Deployment)

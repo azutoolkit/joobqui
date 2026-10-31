@@ -1,5 +1,3 @@
-require "../../migration_helpers"
-
 module JoobQUI::ControlPlane::Migrations
   class PaidSelfHostedSharedLogin < CQL::Migration(20261031000004_i64)
     def up
@@ -11,7 +9,6 @@ module JoobQUI::ControlPlane::Migrations
     end
 
     private def create_billing_accounts
-      fresh = !Database.table_exists?(schema, "billing_accounts")
       schema.table :billing_accounts do
         primary :organization_id, UUID, auto_increment: false
         text :customer_id, unique: true
@@ -23,25 +20,19 @@ module JoobQUI::ControlPlane::Migrations
         foreign_key :organization_id, references: :organizations, name: "billing_accounts_organization_id_fkey"
       end
       schema.billing_accounts.create!
-      if fresh
-        Database.postgres_types(schema, :billing_accounts, text: [:customer_id, :subscription_id, :state], timestamptz: [:paid_until, :verified_at])
-      end
+      Database.postgres_types(schema, :billing_accounts, text: [:customer_id, :subscription_id, :state], timestamptz: [:paid_until, :verified_at])
     end
 
     private def create_billing_events
-      fresh = !Database.table_exists?(schema, "billing_events")
       schema.table :billing_events do
         primary :event_id, String, auto_increment: false
         timestamp :created_at, default: "CURRENT_TIMESTAMP"
       end
       schema.billing_events.create!
-      if fresh
-        Database.postgres_types(schema, :billing_events, text: [:event_id], timestamptz: [:created_at])
-      end
+      Database.postgres_types(schema, :billing_events, text: [:event_id], timestamptz: [:created_at])
     end
 
     private def create_licensed_deployments
-      fresh = !Database.table_exists?(schema, "licensed_deployments")
       schema.table :licensed_deployments do
         primary :id, UUID, auto_increment: false
         column :organization_id, UUID
@@ -55,13 +46,10 @@ module JoobQUI::ControlPlane::Migrations
         check_constraint "length(secret_hash) = 64", name: "licensed_deployments_secret_hash_check"
       end
       schema.licensed_deployments.create!
-      if fresh
-        Database.postgres_types(schema, :licensed_deployments, text: [:origin, :secret_hash], timestamptz: [:disabled_at, :created_at])
-      end
+      Database.postgres_types(schema, :licensed_deployments, text: [:origin, :secret_hash], timestamptz: [:disabled_at, :created_at])
     end
 
     private def create_licensed_oauth_codes
-      fresh = !Database.table_exists?(schema, "licensed_oauth_codes")
       schema.table :licensed_oauth_codes do
         primary :code_hash, String, auto_increment: false
         column :organization_id, UUID
@@ -78,13 +66,10 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "licensed_codes_expiry"
       end
       schema.licensed_oauth_codes.create!
-      if fresh
-        Database.postgres_types(schema, :licensed_oauth_codes, text: [:code_hash, :browser_hash, :challenge], timestamptz: [:expires_at])
-      end
+      Database.postgres_types(schema, :licensed_oauth_codes, text: [:code_hash, :browser_hash, :challenge], timestamptz: [:expires_at])
     end
 
     private def create_licensed_access_tokens
-      fresh = !Database.table_exists?(schema, "licensed_access_tokens")
       schema.table :licensed_access_tokens do
         primary :token_hash, String, auto_increment: false
         column :organization_id, UUID
@@ -100,13 +85,15 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "licensed_access_expiry"
       end
       schema.licensed_access_tokens.create!
-      if fresh
-        Database.postgres_types(schema, :licensed_access_tokens, text: [:token_hash, :browser_hash], timestamptz: [:expires_at, :revoked_at])
-      end
+      Database.postgres_types(schema, :licensed_access_tokens, text: [:token_hash, :browser_hash], timestamptz: [:expires_at, :revoked_at])
     end
 
     def down
-      raise CQL::Migrator::Error.new("Historical migration PaidSelfHostedSharedLogin is irreversible; restore a database backup")
+      schema.licensed_access_tokens.drop!
+      schema.licensed_oauth_codes.drop!
+      schema.licensed_deployments.drop!
+      schema.billing_events.drop!
+      schema.billing_accounts.drop!
     end
   end
 end

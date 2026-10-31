@@ -1,5 +1,3 @@
-require "../../migration_helpers"
-
 module JoobQUI::ControlPlane::Migrations
   class ScopedBrowserSessions < CQL::Migration(20261031000003_i64)
     def up
@@ -7,7 +5,6 @@ module JoobQUI::ControlPlane::Migrations
     end
 
     private def create_control_browser_sessions
-      fresh = !Database.table_exists?(schema, "control_browser_sessions")
       schema.table :control_browser_sessions do
         primary :token_hash, String, auto_increment: false
         text :source_token_hash
@@ -25,13 +22,11 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "browser_session_expiry"
       end
       schema.control_browser_sessions.create!
-      if fresh
-        Database.postgres_types(schema, :control_browser_sessions, text: [:token_hash, :source_token_hash], timestamptz: [:expires_at, :revoked_at])
-      end
+      Database.postgres_types(schema, :control_browser_sessions, text: [:token_hash, :source_token_hash], timestamptz: [:expires_at, :revoked_at])
     end
 
     def down
-      raise CQL::Migrator::Error.new("Historical migration ScopedBrowserSessions is irreversible; restore a database backup")
+      schema.control_browser_sessions.drop!
     end
   end
 end

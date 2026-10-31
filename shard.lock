@@ -28,10 +28,6 @@ shards:
     git: https://github.com/azutoolkit/joobq-pro.git
     version: 0.2.1
 
-  pg:
-    git: https://github.com/will/crystal-pg.git
-    version: 0.31.0
-
   pool:
     git: https://github.com/ysbaddaden/pool.git
     version: 0.2.4

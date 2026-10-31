@@ -163,19 +163,4 @@ describe JoobQUI::SecurityReset do
       JoobQUI::AccountRecord.find!(id).active.should be_false
     end
   end
-
-  describe "the migrations" do
-    it "take their lock before the missing tables are made, so two instances cannot race on them" do
-      held = nil.as(Bool?)
-      lock = JoobQUI::Migrations::LOCK
-      JOOBQ_DB.with_connection do |connection|
-        JoobQUI::Migrations.run(connection, -> do
-          held = JOOBQ_DB.with_connection { |db| db.scalar("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND ((classid::bigint << 32) | objid::bigint) = $1", lock).as(Int64) } > 0
-          nil
-        end)
-      end
-
-      held.should be_true
-    end
-  end
 end

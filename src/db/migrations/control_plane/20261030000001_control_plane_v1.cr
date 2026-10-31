@@ -1,5 +1,3 @@
-require "../../migration_helpers"
-
 module JoobQUI::ControlPlane::Migrations
   class ControlPlaneV1 < CQL::Migration(20261030000001_i64)
     def up
@@ -15,7 +13,6 @@ module JoobQUI::ControlPlane::Migrations
     end
 
     private def create_organizations
-      fresh = !Database.table_exists?(schema, "organizations")
       schema.table :organizations do
         primary :id, UUID, auto_increment: false
         text :slug, unique: true
@@ -25,9 +22,7 @@ module JoobQUI::ControlPlane::Migrations
         check_constraint "length(name) BETWEEN 1 AND 200", name: "organizations_name_check"
       end
       schema.organizations.create!
-      if fresh
-        Database.postgres_types(schema, :organizations, text: [:slug, :name], timestamptz: [:created_at])
-      end
+      Database.postgres_types(schema, :organizations, text: [:slug, :name], timestamptz: [:created_at])
     end
 
     private def create_accounts
@@ -44,7 +39,6 @@ module JoobQUI::ControlPlane::Migrations
     end
 
     private def create_organization_memberships
-      fresh = !Database.table_exists?(schema, "organization_memberships")
       schema.table :organization_memberships do
         column :organization_id, UUID
         bigint :account_id
@@ -54,14 +48,11 @@ module JoobQUI::ControlPlane::Migrations
         check_constraint "role IN ('viewer','operator','admin')", name: "organization_memberships_role_check"
       end
       schema.organization_memberships.create!
-      if fresh
-        Database.postgres_types(schema, :organization_memberships, text: [:role])
-        schema.exec("ALTER TABLE organization_memberships ADD PRIMARY KEY (organization_id, account_id)")
-      end
+      Database.postgres_types(schema, :organization_memberships, text: [:role])
+      schema.exec("ALTER TABLE organization_memberships ADD PRIMARY KEY (organization_id, account_id)")
     end
 
     private def create_environments
-      fresh = !Database.table_exists?(schema, "environments")
       schema.table :environments do
         primary :id, UUID, auto_increment: false
         column :organization_id, UUID
@@ -81,13 +72,10 @@ module JoobQUI::ControlPlane::Migrations
         check_constraint "status IN ('pending','connected','disconnected','disabled')", name: "environments_status_check"
       end
       schema.environments.create!
-      if fresh
-        Database.postgres_types(schema, :environments, text: [:slug, :name, :sealed_credentials, :status], timestamptz: [:created_at, :updated_at])
-      end
+      Database.postgres_types(schema, :environments, text: [:slug, :name, :sealed_credentials, :status], timestamptz: [:created_at, :updated_at])
     end
 
     private def create_idempotency_keys
-      fresh = !Database.table_exists?(schema, "idempotency_keys")
       schema.table :idempotency_keys do
         primary :id, UUID, auto_increment: false
         column :organization_id, UUID
@@ -113,14 +101,11 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "idempotency_expiry"
       end
       schema.idempotency_keys.create!
-      if fresh
-        Database.postgres_types(schema, :idempotency_keys, text: [:operation, :key, :fingerprint, :state, :response_body], timestamptz: [:lease_until, :expires_at, :created_at])
-        schema.exec("ALTER TABLE idempotency_keys ALTER COLUMN lease_until SET DEFAULT now() + interval '30 seconds', ALTER COLUMN expires_at SET DEFAULT now() + interval '24 hours'")
-      end
+      Database.postgres_types(schema, :idempotency_keys, text: [:operation, :key, :fingerprint, :state, :response_body], timestamptz: [:lease_until, :expires_at, :created_at])
+      schema.exec("ALTER TABLE idempotency_keys ALTER COLUMN lease_until SET DEFAULT now() + interval '30 seconds', ALTER COLUMN expires_at SET DEFAULT now() + interval '24 hours'")
     end
 
     private def create_control_sessions
-      fresh = !Database.table_exists?(schema, "control_sessions")
       schema.table :control_sessions do
         primary :token_hash, String, auto_increment: false
         bigint :account_id
@@ -131,13 +116,10 @@ module JoobQUI::ControlPlane::Migrations
         index [:expires_at], name: "control_sessions_expiry"
       end
       schema.control_sessions.create!
-      if fresh
-        Database.postgres_types(schema, :control_sessions, text: [:token_hash], timestamptz: [:expires_at, :revoked_at])
-      end
+      Database.postgres_types(schema, :control_sessions, text: [:token_hash], timestamptz: [:expires_at, :revoked_at])
     end
 
     private def create_control_rate_limits
-      fresh = !Database.table_exists?(schema, "control_rate_limits")
       schema.table :control_rate_limits do
         primary :bucket, String, auto_increment: false
         timestamp :starts_at
@@ -146,13 +128,10 @@ module JoobQUI::ControlPlane::Migrations
         index [:starts_at], name: "control_rate_limits_expiry"
       end
       schema.control_rate_limits.create!
-      if fresh
-        Database.postgres_types(schema, :control_rate_limits, text: [:bucket], timestamptz: [:starts_at])
-      end
+      Database.postgres_types(schema, :control_rate_limits, text: [:bucket], timestamptz: [:starts_at])
     end
 
     private def create_control_audit
-      fresh = !Database.table_exists?(schema, "control_audit")
       schema.table :control_audit do
         primary :id, Int64
         column :organization_id, UUID
@@ -163,9 +142,7 @@ module JoobQUI::ControlPlane::Migrations
         foreign_key :organization_id, references: :organizations, name: "control_audit_organization_id_fkey"
       end
       schema.control_audit.create!
-      if fresh
-        Database.postgres_types(schema, :control_audit, text: [:actor, :action, :outcome], timestamptz: [:created_at])
-      end
+      Database.postgres_types(schema, :control_audit, text: [:actor, :action, :outcome], timestamptz: [:created_at])
     end
 
     private def create_control_alert_rules
@@ -180,7 +157,15 @@ module JoobQUI::ControlPlane::Migrations
     end
 
     def down
-      raise CQL::Migrator::Error.new("Historical migration ControlPlaneV1 is irreversible; restore a database backup")
+      schema.control_alert_rules.drop!
+      schema.control_audit.drop!
+      schema.control_rate_limits.drop!
+      schema.control_sessions.drop!
+      schema.idempotency_keys.drop!
+      schema.environments.drop!
+      schema.organization_memberships.drop!
+      schema.accounts.drop!
+      schema.organizations.drop!
     end
   end
 end

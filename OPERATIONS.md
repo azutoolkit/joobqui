@@ -24,7 +24,7 @@ What to back up, what to do when something is lost, which secrets can be rotated
 | `tokens` | API tokens an admin created: only the SHA-256 hash, name, role, who made them, expiry, revocation |
 | `audit_events` | the audit trail (append-only; only retention removes rows) |
 | `notification_channels` | alert channels; webhook URLs and keys are sealed (AES-256-GCM) with `JOOBQUI_SECRETS_KEY` |
-| `joobqui_migrations` | which migrations ran (version, name, time) |
+| `cql_schema_migrations` | CQL migration history (version, name, timestamps) |
 
 The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_idle_pool_size=10` (or the pool size when smaller), `initial_pool_size=1` and `checkout_timeout=5` seconds unless its query string already sets them (a value in the URL wins). `JOOBQUI_DB_POOL_SIZE` (minimum 2, maximum 500), `JOOBQUI_DB_IDLE_POOL_SIZE` and `JOOBQUI_DB_CHECKOUT_TIMEOUT` (seconds) change the defaults. Size it for the instances you run: each holds up to that many connections, and the server's `max_connections` must cover all of them.
 
@@ -154,17 +154,19 @@ Closed accounts: `accounts:erase EMAIL --yes` (CLI) or `POST /api/v1/users/:id/e
 
 ## Migrations
 
-Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration classes live in `src/db/migrations/`; each subclasses `CQL::Migration(<version>_i64)` and implements `up` and `down`. Use `schema.table` / `schema.<table>.create!` to create tables and `schema.alter` for column, index and foreign-key changes. Keep the schema declaration and model properties current. Use `check_constraint`, `unique_constraint` and `foreign_key` for constraints. PostgreSQL type refinements (`TEXT`/`TIMESTAMPTZ`), composite primary keys, expression defaults/indexes and historical data backfills use small `schema.exec` statements where the DSL cannot express the existing definition.
+Self-hosted table mappings live in `src/db/schema.cr`. Timestamped migration classes live in `src/db/migrations/`; each subclasses `CQL::Migration(<version>_i64)` and implements `up` and `down`. Use `schema.table` / `schema.<table>.create!` to create tables and `schema.alter` for column, index and foreign-key changes. Keep the schema declaration and model properties current. Use `check_constraint`, `unique_constraint` and `foreign_key` for constraints. PostgreSQL type refinements (`TEXT`/`TIMESTAMPTZ`), composite primary keys and expression defaults/indexes use small `schema.exec` statements where the DSL cannot express the existing definition.
 
 `JoobQUI.migrate!` runs at self-hosted startup, before tasks or the server; queue workers do not migrate. To migrate separately without starting the server or connecting to Redis:
 
 ```sh
-DATABASE_URL=postgres://localhost/joobqui crystal run src/db/migrate.cr
+DATABASE_URL=postgres://localhost/joobqui crystal eval 'require "./src/db/schema"; JoobQUI.migrate!'
 ```
 
-The control-plane schema is `src/db/control_plane_schema.cr`, and its migration classes are in `src/db/migrations/control_plane/`. Apply that profile with `./bin/joobqui migrate` before serving. The profiles load independently; the application runner filters CQL's global class registry so loading both profiles in a test process cannot run the wrong migrations.
+The control-plane schema is `src/db/control_plane_schema.cr`, and its migration classes are in `src/db/migrations/control_plane/`. Apply that profile with `./bin/joobqui migrate` before serving. Shared database setup and migration runners live in `src/config/database.cr`; self-hosted pool initialization stays in `src/db/schema.cr`. The application runner filters CQL's global class registry so loading both profiles in a test process cannot run the wrong migrations.
 
-Both runners use `CQL::Migrator` with `auto_sync: false` and record versions in `cql_schema_migrations`. On adoption, the runner imports the existing `joobqui_migrations` versions without replaying their backfills. It keeps the old ledger for older binaries. Use these application entrypoints for upgrades rather than invoking an unconfigured AZU migrator that bypasses history adoption and profile selection. Pending DDL and history changes commit together under the legacy advisory lock and CQL's migration lock. A failure rolls back the run. Startup retains the existing PostgreSQL retry policy (`JOOBQUI_BOOT_WAIT_SECONDS`).
+Both runners use `CQL::Migrator` with `auto_sync: false`. CQL owns `cql_schema_migrations`, the PostgreSQL advisory lock, and the transaction around each pending DDL batch. No second ledger or application migration lock is needed. The small application subclass selects the correct profile from CQL's global registry. Startup retains the existing PostgreSQL retry policy (`JOOBQUI_BOOT_WAIT_SECONDS`).
+
+This application is pre-production. Migrations target databases created through CQL; there is no import of the former `joobqui_migrations` ledger, partial-schema repair, or old-account/token backfill. Recreate disposable development databases that only have the old ledger. No database reset runs automatically. PostgreSQL uses CQL's built-in driver, with no separate `pg` shard.
 
 For a new self-hosted migration, add `src/db/migrations/<YYYYMMDDHHMMSS>_<name>.cr` in the `JoobQUI::Migrations` namespace; use `JoobQUI::ControlPlane::Migrations` in the control-plane subdirectory. Choose a version later than the existing versions, update the corresponding schema and models, and test both fresh installs and upgrades. For example:
 
@@ -188,7 +190,7 @@ module JoobQUI::Migrations
 end
 ```
 
-Do not edit shipped migration behavior. The converted historical migrations retain their version numbers and explicitly refuse rollback, matching the previous forward-only policy; restoring them requires a backup. New migrations should implement a meaningful `down`. The application migration runner uses one transaction for the pending batch, so migrations that disable DDL transactions need a separate operational procedure. See the [AZU migration guide](https://azutopia.gitbook.io/azu/how-to-guides/run-migrations) and [CQL examples](https://github.com/azutoolkit/cql/tree/master/examples/migrations).
+Migrations implement `up` and `down` using CQL's table and alteration APIs. Rollback drops the affected columns or tables and their data; use a disposable database when testing `down` and reapplying `up`. CQL manages transactional DDL and migrations that explicitly disable it. See the [CQL migration guide](https://github.com/azutoolkit/cql/blob/master/docs/how-to/migrations/create-migration.md) and [CQL examples](https://github.com/azutoolkit/cql/tree/master/examples/migrations).
 
 Existing migrations: `add_role_to_accounts` (old accounts become operators, the oldest active one an admin, or the oldest of all when none is active; a database that already ran the earlier version keeps what it got), `create_audit_events`, `create_tokens`, `tokens_creator_and_unique_names` (renames later tokens whose names collide ignoring case, then adds the unique index), `add_email_verified_to_accounts`, `create_notification_channels`, `add_oidc_to_accounts`, `add_mfa_to_accounts` (also `mfa_recovery_codes`), `add_role_locked_to_accounts`.
 

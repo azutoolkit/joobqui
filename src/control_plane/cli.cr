@@ -16,6 +16,9 @@ module JoobQUI::ControlPlane
   VERSION = "0.1.0"
 
   module CLI
+    # Serialize account creation shared by bootstrap and member-add.
+    ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
+
     def self.run(args : Array(String), stdout : IO = STDOUT, err : IO = STDERR) : Int32
       command = args.first? || "serve"
       if command == "healthcheck"
@@ -70,7 +73,7 @@ module JoobQUI::ControlPlane
           raise ArgumentError.new("Invalid email or username") unless email.includes?('@') && email.bytesize <= 254 && (1..100).includes?(args[3].bytesize)
           db.transaction do |tx|
             c = tx.connection
-            c.exec("SELECT pg_advisory_xact_lock($1)", Migrations::LOCK)
+            c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
             raise ArgumentError.new("Organization not found") unless c.query_one?("SELECT id FROM organizations WHERE id=$1", org, as: UUID)
             account = c.query_one?("SELECT id FROM accounts WHERE email=$1 AND active=true", email, as: Int64)
             unless account
@@ -162,7 +165,7 @@ module JoobQUI::ControlPlane
       # Serialized bootstrap avoids granting unexpected memberships on races.
       db.transaction do |tx|
         c = tx.connection
-        c.exec("SELECT pg_advisory_xact_lock($1)", Migrations::LOCK)
+        c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
         org = c.query_one?("SELECT id FROM organizations WHERE slug=$1", slug, as: UUID)
         account = c.query_one?("SELECT id FROM accounts WHERE email=$1 AND active=true", email, as: Int64)
         if org

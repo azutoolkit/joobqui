@@ -18,7 +18,7 @@ module JoobQUI::Migrations
     end
 
     def down
-      raise CQL::Migrator::Error.new("Historical migration CreateTokens is irreversible; restore a database backup")
+      schema.tokens.drop!
     end
   end
 end

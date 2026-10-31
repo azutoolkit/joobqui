@@ -1,4 +1,4 @@
-require "../db/control_plane_migrations"
+require "../config/database"
 require "./tenancy"
 
 module JoobQUI::ControlPlane

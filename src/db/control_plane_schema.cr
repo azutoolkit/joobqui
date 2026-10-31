@@ -1,5 +1,3 @@
-require "./connection_sources"
-
 module JoobQUI::ControlPlane::Records
   # Current CQL declarations. PostgreSQL type refinements, composite primary keys
   # and expression defaults/indexes are recorded explicitly in the migrations.

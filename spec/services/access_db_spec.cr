@@ -187,34 +187,6 @@ describe "access, in the database" do
     end
   end
 
-  describe "the tokens migration" do
-    it "renames later tokens whose names clash ignoring case, guesses the creating account, and can run twice" do
-      tag = Random.rand(1_000_000)
-      tokens, accounts = "tok_mig_#{tag}", "acc_mig_#{tag}"
-      JOOBQ_DB.exec("CREATE TABLE #{accounts} (id BIGSERIAL PRIMARY KEY, email TEXT, username TEXT)")
-      JOOBQ_DB.exec("CREATE TABLE #{tokens} (id BIGSERIAL PRIMARY KEY, name VARCHAR(100) NOT NULL, created_by VARCHAR(255) NOT NULL)")
-      begin
-        JOOBQ_DB.exec("INSERT INTO #{accounts} (email, username) VALUES ('ann@example.com', 'ann'), ('bob@example.com', 'bobby')")
-        JOOBQ_DB.exec("INSERT INTO #{tokens} (name, created_by) VALUES ('Deploy', 'ann@example.com'), ('deploy', 'bobby'), ('DEPLOY', 'token:abcd1234'), ('other', 'Ann@Example.com')")
-
-        2.times { JoobQUI::Migrations.tokens_creator_and_unique_names(tokens, accounts).each { |sql| JOOBQ_DB.exec(sql) } }
-
-        rows = JOOBQ_DB.with_connection do |db|
-          found = [] of {String, Int64?}
-          db.query_each("SELECT name, created_by_account_id FROM #{tokens} ORDER BY id") { |rs| found << {rs.read(String), rs.read(Int64?)} }
-          found
-        end
-        rows.map(&.[0]).should eq(["Deploy", "deploy #2", "DEPLOY #3", "other"])
-        rows.map { |_, owner| owner.nil? }.should eq([false, false, true, false])
-        rows[0][1].should eq(rows[3][1]) # ann, by email in either case
-        expect_raises(Exception) { JOOBQ_DB.exec("INSERT INTO #{tokens} (name, created_by) VALUES ('OTHER', 'x')") }
-      ensure
-        JOOBQ_DB.exec("DROP TABLE #{tokens}")
-        JOOBQ_DB.exec("DROP TABLE #{accounts}")
-      end
-    end
-  end
-
   describe JoobQUI::AccountStanding do
     it "turns a cookie down once the account is deactivated or has another role, and forgets at once what this process changes" do
       service = JoobQUI::AccountService.new

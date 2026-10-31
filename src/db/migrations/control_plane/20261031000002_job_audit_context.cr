@@ -1,17 +1,11 @@
-require "../../migration_helpers"
-
 module JoobQUI::ControlPlane::Migrations
   class JobAuditContext < CQL::Migration(20261031000002_i64)
     def up
-      unless Database.column_exists?(schema, "control_audit", "environment_id")
-        schema.alter :control_audit do
-          add_column :environment_id, UUID, null: true
-        end
+      schema.alter :control_audit do
+        add_column :environment_id, UUID, null: true
       end
-      unless Database.column_exists?(schema, "control_audit", "job_id")
-        schema.alter :control_audit do
-          add_column :job_id, UUID, null: true
-        end
+      schema.alter :control_audit do
+        add_column :job_id, UUID, null: true
       end
       schema.alter :control_audit do
         create_index :control_audit_environment, [:organization_id, :environment_id, :created_at]
@@ -19,7 +13,11 @@ module JoobQUI::ControlPlane::Migrations
     end
 
     def down
-      raise CQL::Migrator::Error.new("Historical migration JobAuditContext is irreversible; restore a database backup")
+      schema.alter :control_audit do
+        drop_index :control_audit_environment
+        drop_column :job_id
+        drop_column :environment_id
+      end
     end
   end
 end

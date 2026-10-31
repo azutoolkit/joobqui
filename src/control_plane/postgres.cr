@@ -1,4 +1,3 @@
-require "pg"
 require "../models/control_plane"
 require "digest/sha256"
 require "./tenancy"

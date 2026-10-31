@@ -1,9 +1,8 @@
 require "spec"
-require "../../src/db/migrations"
-require "../../src/db/control_plane_migrations"
+require "../../src/config/database"
+require "../../src/db/schema"
 
-# A separate PostgreSQL namespace keeps these upgrade scenarios away from the
-# application fixtures. Every example removes its namespace on exit.
+# Every example gets a separate PostgreSQL namespace, removed on exit.
 private def with_migration_database(& : DB::Connection ->)
   JOOBQ_DB.with_connection do |connection|
     name = "migration_spec_#{Random::Secure.hex(8)}"
@@ -18,12 +17,12 @@ private def with_migration_database(& : DB::Connection ->)
   end
 end
 
-describe "CQL migration adoption" do
+describe "CQL migrations" do
   it "builds a fresh self-hosted database once and excludes control-plane migrations" do
     with_migration_database do |db|
       2.times { JoobQUI::Migrations.run(db) }
       db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(10)
-      db.query_one("SELECT count(*) FROM joobqui_migrations", as: Int64).should eq(10)
+      db.query_one("SELECT to_regclass('joobqui_migrations')::text", as: String?).should be_nil
       db.query_one("SELECT to_regclass('organizations')::text", as: String?).should be_nil
       db.query_one("SELECT column_default FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='accounts' AND column_name='role'", as: String).should contain("viewer")
       db.exec("INSERT INTO accounts (email,password_hash,username) VALUES ('a@example.test','hash','a')")
@@ -33,41 +32,75 @@ describe "CQL migration adoption" do
     end
   end
 
-  it "imports existing versions without replaying an account role backfill" do
+  it "enforces case-insensitive token names without a legacy data backfill" do
     with_migration_database do |db|
-      db.exec("CREATE TABLE accounts (id BIGSERIAL PRIMARY KEY, email VARCHAR(255), username VARCHAR(100), password_hash VARCHAR(255), active BOOLEAN, role VARCHAR(20) NOT NULL DEFAULT 'viewer')")
-      db.exec("INSERT INTO accounts (email,username,password_hash,active,role) VALUES ('existing@example.test','existing','unchanged',true,'viewer')")
-      db.exec("CREATE TABLE joobqui_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-      db.exec("INSERT INTO joobqui_migrations (version,name) VALUES (20261023000001,'add_role_to_accounts')")
-      2.times { JoobQUI::Migrations.run(db) }
-      db.query_one("SELECT role FROM accounts", as: String).should eq("viewer")
-      db.query_one("SELECT password_hash FROM accounts", as: String).should eq("unchanged")
-      db.query_one("SELECT count(*) FROM cql_schema_migrations WHERE version=20261023000001", as: Int64).should eq(1)
+      JoobQUI::Migrations.run(db)
+      db.exec("INSERT INTO tokens(name,token_hash,role,created_by,created_at) VALUES ('Deploy','first','viewer','test',now())")
+      expect_raises(CQL::Postgres::UniqueViolation) do
+        db.exec("INSERT INTO tokens(name,token_hash,role,created_by,created_at) VALUES ('deploy','second','viewer','test',now())")
+      end
+    end
+  end
+
+  it "lets CQL roll back pending DDL and version records on failure, then retry" do
+    with_migration_database do |db|
+      # An incompatible table makes the token index fail after earlier DDL ran.
+      db.exec("CREATE TABLE tokens (id BIGSERIAL PRIMARY KEY)")
+      expect_raises(CQL::Postgres::UndefinedColumn) { JoobQUI::Migrations.run(db) }
+      %w[accounts audit_events].each do |table|
+        db.query_one("SELECT to_regclass($1)::text", table, as: String?).should be_nil
+      end
+      # CQL creates its ledger before the pending migration batch begins.
+      db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(0)
+      db.exec("DROP TABLE tokens")
+      JoobQUI::Migrations.run(db)
       db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(10)
     end
   end
 
-  it "rolls back all pending DDL and history if a migration fails" do
+  it "builds the control-plane profile without self-hosted tables" do
     with_migration_database do |db|
-      # An incompatible pre-existing tokens table makes the creator backfill fail.
-      db.exec("CREATE TABLE tokens (id BIGSERIAL PRIMARY KEY)")
-      expect_raises(PQ::PQError) { JoobQUI::Migrations.run(db) }
-      %w[accounts audit_events cql_schema_migrations joobqui_migrations].each do |table|
-        db.query_one("SELECT to_regclass($1)::text", table, as: String?).should be_nil
-      end
-    end
-  end
-
-  it "builds the control-plane profile without loading self-hosted tables" do
-    with_migration_database do |db|
-      mapping = JoobQUI::ControlPlane::Records::SCHEMA
-      2.times do
-        schema = JoobQUI::Database.bind(mapping, db)
-        JoobQUI::Database.migrate(schema, "JoobQUI::ControlPlane::Migrations::", "src/db/control_plane_schema.cr", :SCHEMA)
-      end
+      2.times { JoobQUI::ControlPlane::Migrations.run(db) }
       db.query_one("SELECT count(*) FROM cql_schema_migrations", as: Int64).should eq(8)
       db.query_one("SELECT to_regclass('tokens')::text", as: String?).should be_nil
       db.query_one("SELECT to_regclass('organization_memberships')::text", as: String?).should eq("organization_memberships")
+    end
+  end
+
+  it "checks readiness without creating a ledger and rejects missing intermediate versions" do
+    with_migration_database do |db|
+      JoobQUI::ControlPlane::Migrations.ready?(db).should be_false
+      db.query_one("SELECT to_regclass('cql_schema_migrations')::text", as: String?).should be_nil
+      JoobQUI::Migrations.run(db)
+      JoobQUI::ControlPlane::Migrations.ready?(db).should be_false
+    end
+    with_migration_database do |db|
+      JoobQUI::ControlPlane::Migrations.run(db)
+      JoobQUI::ControlPlane::Migrations.ready?(db).should be_true
+      db.exec("DELETE FROM cql_schema_migrations WHERE version=20261031000002")
+      JoobQUI::ControlPlane::Migrations.ready?(db).should be_false
+    end
+  end
+
+  it "rolls each profile down from a new migrator and reapplies it without changing model mappings" do
+    profiles = {
+      {JOOBQ_DB, "JoobQUI::Migrations::", 10},
+      {JoobQUI::ControlPlane::Records::SCHEMA, "JoobQUI::ControlPlane::Migrations::", 8},
+    }
+    profiles.each do |mapping, namespace, count|
+      with_migration_database do |db|
+        schema = JoobQUI::Database.bind(mapping, db)
+        migrator = JoobQUI::Database.migrator(schema, namespace)
+        columns = mapping.tables.transform_values { |table| table.columns.keys }
+        migrator.up
+        migrator = JoobQUI::Database.migrator(JoobQUI::Database.bind(mapping, db), namespace)
+        migrator.down
+        mapping.tables.transform_values { |table| table.columns.keys }.should eq(columns)
+        db.query_all("SELECT tablename FROM pg_tables WHERE schemaname=current_schema()", as: String).should eq(["cql_schema_migrations"])
+        migrator.applied_migrations.should be_empty
+        migrator.up
+        migrator.applied_migrations.size.should eq(count)
+      end
     end
   end
 end

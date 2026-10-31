@@ -1,11 +1,4 @@
-require "../../db/connection_sources"
-require "cql"
-require "pg"
-
 module JoobQUI::ControlPlane::Records
-  alias UnboundSource = JoobQUI::Database::UnboundSource
-  alias BorrowedConnection = JoobQUI::Database::BorrowedConnection
-
   # Match PostgreSQL now() for security expirations and verification timestamps,
   # including its transaction-start semantics on a borrowed connection.
   def self.database_time(db : DB::Database | DB::Connection) : Time
@@ -13,7 +6,7 @@ module JoobQUI::ControlPlane::Records
   end
 
   module UUIDStorage
-    # crystal-pg returns native UUIDs; CQL keeps UUID primary keys as strings.
+    # The PostgreSQL driver returns native UUIDs; CQL keeps UUID primary keys as strings.
     def self.from_rs(rs : DB::ResultSet) : String?
       rs.read(UUID?).try(&.to_s)
     end
@@ -40,10 +33,7 @@ module JoobQUI::ControlPlane::Records
       end
 
       private def self.bound_schema(db : DB::Database | DB::Connection) : CQL::Schema
-        source = db.is_a?(DB::Database) ? CQL::DatabaseSource.new(db) : BorrowedConnection.new(db)
-        bound = CQL::Schema.new(:control_plane, SCHEMA.uri, CQL::Adapter::Postgres, source: source)
-        bound.tables.merge!(SCHEMA.tables)
-        bound
+        JoobQUI::Database.bind(SCHEMA, db)
       end
     end
   end

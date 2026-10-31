@@ -1,4 +1,4 @@
-require "./connection"
+require "../config/database"
 
 JOOBQ_DB = CQL::Schema.define(
   :joobqui_db,
