@@ -44,7 +44,7 @@ module JoobQUI::Api
     end
 
     def initialize(@limit : Int32 = 5, @window : Time::Span = 5.minutes, @clock : -> Time::Instant = -> { Time.instant },
-                   @redis : (-> Redis::PooledClient)? = nil, @name : String = "default")
+                   @redis : (-> ::Redis::PooledClient)? = nil, @name : String = "default")
       @failures = {} of String => Array(Time::Instant)
       @lock = Sync::Mutex.new
       @last_logged = nil.as(Time::Instant?)
@@ -84,7 +84,7 @@ module JoobQUI::Api
       end
     end
 
-    private def guarded(& : Redis::PooledClient -> _) : Nil
+    private def guarded(& : ::Redis::PooledClient -> _) : Nil
       source = @redis || return
       yield source.call
     rescue ex

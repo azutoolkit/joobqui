@@ -181,7 +181,7 @@ module JoobQUI
   # (the next check will ask again).
   private def self.signed_out?(id : String, user : Int64?, since : Int64) : Bool
     SessionRevocations.revoked?(id, user, since)
-  rescue ex : Redis::Error
+  rescue ex : ::Redis::Error
     false
   end
 
@@ -201,7 +201,7 @@ module JoobQUI
   def self.end_sessions(account_id : Int64) : Bool
     SessionRevocations.revoke_all(account_id)
     true
-  rescue ex : Redis::Error
+  rescue ex : ::Redis::Error
     log.error { "Could not end the sessions of account #{account_id}: #{Api.clean(ex.message.to_s, 200)}" }
     false
   end
@@ -215,7 +215,7 @@ module JoobQUI
   end
 
   # Single sign-on, when `JOOBQUI_OIDC_ISSUER` is set. A setting that cannot work stops the start with a message that names it.
-  def self.sso_flow(config : Api::Sso::Config?, redis : Redis::PooledClient = JoobQ::RedisStore.instance.redis) : Api::Sso::Flow?
+  def self.sso_flow(config : Api::Sso::Config?, redis : ::Redis::PooledClient = JoobQ::RedisStore.instance.redis) : Api::Sso::Flow?
     unless config
       log.warn { "JOOBQUI_OIDC_ONLY is set but JOOBQUI_OIDC_ISSUER is not: password sign-in stays open" } if Api::Sso::Config.truthy?(ENV["JOOBQUI_OIDC_ONLY"]?, false)
       return
@@ -236,7 +236,7 @@ module JoobQUI
   end
 
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
-  def self.api_server : Api::Server
+  def self.api_server(authenticator : Api::Authenticator = api_authenticator, shared_saas_identity : Bool = false) : Api::Server
     sso = Api::Sso::Config.from_env
     required = Api::Mfa::Service.required_from_env # a name that is no role stops the start
     store = PgMfaStore.new
@@ -244,8 +244,8 @@ module JoobQUI
     log.info { "Two-factor authentication is required for: #{required.map(&.wire).join(", ")}" } unless required.empty?
     exempt = Api::Sso::Config.truthy?(ENV["JOOBQUI_MFA_SSO_EXEMPT"]?, false)
     security_warnings(required, sso, exempt)
-    Api::Server.new(api_authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
-      AccountCredentials.new(store, sso.try(&.only?) || false, sso_exempt: exempt), ping_every: stream_ping, audit: AuditStore.new, tokens: TokenRepository.new, directory: AccountDirectory.new,
+    Api::Server.new(authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
+      AccountCredentials.new(store, sso.try(&.only?) || false, sso_exempt: exempt), ping_every: shared_saas_identity ? 5.seconds : stream_ping, sign_up: shared_saas_identity ? Api::SignUp::Closed : Api::SignUp.from_env, identity_info: shared_saas_identity ? Api::Sso::Info.new(true, "JoobQUI SaaS", true) : nil, audit: AuditStore.new, tokens: TokenRepository.new, directory: AccountDirectory.new,
       audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: PgChannelStore.new, verify_email: AccountRecovery.verification_required?,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
       mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,

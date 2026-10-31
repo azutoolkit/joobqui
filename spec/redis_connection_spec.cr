@@ -59,7 +59,7 @@ describe JoobQUI::RedisConfig do
         client = config.client
         client.command(["ACL", "WHOAMI"]).should eq(ACL_USER)
         client.set("joobqui:spec:acl:ok", "1").should eq("OK")
-        expect_raises(Redis::Error, /NOPERM/) { client.set("joobqui:spec:acl-outside", "1") } # the user's key pattern is enforced
+        expect_raises(::Redis::Error, /NOPERM/) { client.set("joobqui:spec:acl-outside", "1") } # the user's key pattern is enforced
 
         pooled = config.pool(1, 1.0)
         pooled.command(["ACL", "WHOAMI"]).should eq(ACL_USER)
@@ -67,7 +67,7 @@ describe JoobQUI::RedisConfig do
         pooled.command(["ACL", "WHOAMI"]).should eq(ACL_USER)
 
         wrong = JoobQUI::RedisConfig.new(base.host, base.port, ACL_USER, "not the password")
-        error = expect_raises(Redis::Error) { wrong.client }
+        error = expect_raises(::Redis::Error) { wrong.client }
         error.message.to_s.should_not contain(ACL_PASS)
         error.message.to_s.should_not contain("not the password")
       ensure

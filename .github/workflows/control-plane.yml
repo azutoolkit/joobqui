@@ -1,0 +1,123 @@
+name: Control plane
+on:
+  pull_request:
+  push:
+    branches: [master]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    container: crystallang/crystal:1.22.2
+    services:
+      postgres:
+        image: postgres:17.9-alpine
+        env:
+          POSTGRES_PASSWORD: integration-only
+          POSTGRES_DB: control_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d control_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      CONTROL_TEST_DATABASE_URL: postgres://postgres:integration-only@postgres/control_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure private dependency access
+        env:
+          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+      - run: shards install --frozen
+      - run: crystal tool format --check src/control.cr src/control_plane spec/control_plane
+      - name: Install real TLS Redis fixture tools
+        run: apt-get update -qq && apt-get install -y -qq redis-server openssl python3 python3-venv
+      - name: Validate OpenAPI 3.1
+        run: |
+          python3 -m venv /tmp/openapi
+          /tmp/openapi/bin/pip install -r tools/openapi-requirements.txt
+          /tmp/openapi/bin/python scripts/validate-openapi.py
+      - run: python3 scripts/test-control-plane-tls.py
+      - run: CRYSTAL_WORKERS=4 python3 scripts/test-control-plane-tls.py
+      - run: crystal build src/control.cr -o /tmp/joobqui
+      - run: /tmp/joobqui version
+      - name: Verify official tooling
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq libreadline-dev
+          scripts/azu version
+  console:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: NUXT_CONTROL_PLANE=true pnpm typecheck
+      - run: pnpm test
+      - run: NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ pnpm generate
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test -c playwright.console.config.ts
+  image:
+    needs: [foundation, console]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        env:
+          JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+        run: docker build --secret id=github_token,env=JOOBQ_PRO_TOKEN -t joobqui:ci .
+      - name: Build licensed self-hosted image
+        env:
+          JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+          LICENSE_PUBLIC_KEYS: ${{ vars.JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64 }}
+          IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          if [ "$IS_RELEASE" = "true" ] && [ -z "$LICENSE_PUBLIC_KEYS" ]; then
+            echo "Configure the production license public key ring before publishing." >&2
+            exit 1
+          fi
+          if [ -z "$LICENSE_PUBLIC_KEYS" ]; then LICENSE_PUBLIC_KEYS=$(base64 -w0 spec/fixtures/license_test_public_keys.json); fi
+          export LICENSE_PUBLIC_KEYS
+          if [ "$IS_RELEASE" = "true" ]; then python3 scripts/validate-license-trust.py --release; else python3 scripts/validate-license-trust.py; fi
+          docker build -f Dockerfile.selfhosted --build-arg JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64="$LICENSE_PUBLIC_KEYS" --secret id=github_token,env=JOOBQ_PRO_TOKEN -t joobqui:selfhosted-ci .
+          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["license_mode"]=="live" and value["license_trust"]=="embedded"; print("Licensed release trust and live-mode enforcement verified")'
+      - name: Build test-only integration artifact
+        env:
+          JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+        run: docker build --target integration --secret id=github_token,env=JOOBQ_PRO_TOKEN -t joobqui:integration .
+      - name: Verify Compose deployment and two replicas
+        env:
+          JOOBQUI_IMAGE: joobqui:ci
+          JOOBQUI_INTEGRATION_IMAGE: joobqui:integration
+        run: python3 scripts/compose-smoke.py
+      - name: Publish release image
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_REPOSITORY: ghcr.io/${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          image_repository=$(printf '%s' "$IMAGE_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag joobqui:ci "$image_repository:$RELEASE_TAG"
+          docker push "$image_repository:$RELEASE_TAG"
+          docker tag joobqui:selfhosted-ci "${image_repository}-selfhosted:$RELEASE_TAG"
+          docker push "${image_repository}-selfhosted:$RELEASE_TAG"
+      - name: Cleanup
+        if: always()
+        run: docker compose -f compose.yml -f deploy/compose.smoke.yml down

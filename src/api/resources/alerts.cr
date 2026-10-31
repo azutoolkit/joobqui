@@ -42,7 +42,7 @@ module JoobQUI::Api::Resources
       "equal" => "==", "not_equal" => "!=",
     }
 
-    def initialize(@manager : JoobQPro::Alerting::AlertManager, @redis : Redis::PooledClient)
+    def initialize(@manager : JoobQPro::Alerting::AlertManager, @redis : ::Redis::PooledClient)
       @custom = Set(String).new
       @lock = Sync::Mutex.new
     end
@@ -80,7 +80,7 @@ module JoobQUI::Api::Resources
           @custom.delete(id)
         end
       end
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       ::Log.for("joobqui.api").warn(exception: ex) { "Could not load the stored alert rules" }
     end
 

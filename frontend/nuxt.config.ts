@@ -1,15 +1,18 @@
 import tailwindcss from '@tailwindcss/vite'
 
+const controlPlane = process.env.NUXT_CONTROL_PLANE === 'true'
+
 export default defineNuxtConfig({
+  srcDir: controlPlane ? 'console' : '.',
   compatibilityDate: '2025-07-15',
-  ssr: true,
+  ssr: !controlPlane,
   devtools: { enabled: false },
-  modules: ['@pinia/nuxt', '@vueuse/nuxt', '@nuxtjs/color-mode', 'shadcn-nuxt'],
-  css: ['~/assets/css/main.css'],
+  modules: controlPlane ? ['@nuxtjs/color-mode'] : ['@pinia/nuxt', '@vueuse/nuxt', '@nuxtjs/color-mode', 'shadcn-nuxt'],
+  css: controlPlane ? ['~/assets/main.css'] : ['~/assets/css/main.css'],
   components: [{ path: '~/components', pathPrefix: false, ignore: ['ui/**'] }],
   vite: { plugins: [tailwindcss()] },
   colorMode: { preference: 'dark', fallback: 'dark', classSuffix: '' },
-  shadcn: { prefix: '', componentDir: './components/ui' },
+  ...(controlPlane ? {} : { shadcn: { prefix: '', componentDir: './components/ui' } }),
   app: {
     baseURL: process.env.NUXT_APP_BASE_URL || '/',
     head: {
@@ -20,8 +23,8 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     // Server only: where /api/v1 is proxied to in live mode.
-    joobqUpstream: 'http://localhost:8080',
-    public: {
+    ...(controlPlane ? {} : { joobqUpstream: 'http://localhost:8080' }),
+    public: controlPlane ? {} : {
       // true = built-in synthetic data, no backend needed (NUXT_PUBLIC_MOCK_MODE)
       mockMode: true,
       // Share of mock commands that fail on purpose, to show optimistic updates rolling back (NUXT_PUBLIC_MOCK_FAILURE_RATE)

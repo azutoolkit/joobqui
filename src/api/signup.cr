@@ -46,7 +46,7 @@ module JoobQUI::Api
       return {-2, ''}
       LUA
 
-    def initialize(@redis : Redis::PooledClient)
+    def initialize(@redis : ::Redis::PooledClient)
     end
 
     def create(ttl : Time::Span = TTL, role : Role = Role::Viewer) : String

@@ -37,7 +37,7 @@ module JoobQUI::Api::Resources
 
       answer = builds.status(state)
       Views::BuildStatus.new(answer["workers"].as_i, answer["backlog"].as_i64, answer["waiting"].as_bool)
-    rescue Redis::Error
+    rescue ::Redis::Error
       nil
     end
 

@@ -22,7 +22,7 @@ module JoobQUI::Schedules
       include JSON::Serializable
     end
 
-    def initialize(@redis : Redis::PooledClient, @clock : -> Time = -> { Time.utc })
+    def initialize(@redis : ::Redis::PooledClient, @clock : -> Time = -> { Time.utc })
     end
 
     def paused?(id : String) : Bool

@@ -61,7 +61,7 @@ module JoobQUI::Api::Mfa
 
     getter store : Store
 
-    def initialize(@store : Store, @box : Notifications::SecretBox, @redis : -> Redis::PooledClient,
+    def initialize(@store : Store, @box : Notifications::SecretBox, @redis : -> ::Redis::PooledClient,
                    @required : -> Array(Role) = -> { Service.required_from_env },
                    @end_sessions : Int64 -> Bool = ->(_id : Int64) { true },
                    @changed : Int64 -> Nil = ->(_id : Int64) { nil },

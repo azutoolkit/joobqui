@@ -15,7 +15,7 @@ module JoobQUI
       api.metrics,
       api.handler,
       Handlers::JoobQGuard.new,
-      JoobQ::APIHandler.new,
+      Handlers::JoobQHealth.new,
     ] of HTTP::Handler
   end
 end

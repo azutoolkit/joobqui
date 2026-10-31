@@ -230,3 +230,15 @@ lib/simplog/**/*.dwarf
 # Dependencies will be locked in applications that use them
 lib/simplog/shard.lock
 fly.toml
+
+# Local deployment secrets and independently locked build tooling.
+secrets
+tools/lib
+tools/bin
+tools/.shards
+
+.smoke-tls
+frontend/test-results
+frontend/playwright-report
+
+tmp

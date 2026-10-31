@@ -22,7 +22,7 @@ module JoobQUI::Api
     def stop : Nil
       @loop.stop
       @scheduler.resign
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       Handler::Log.warn { "Could not give up the workflow scheduler lease (it expires by itself): #{Api.clean(ex.message.to_s, 200)}" }
     end
 

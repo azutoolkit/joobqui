@@ -350,7 +350,7 @@ describe JoobQUI::AccountRecovery do
       recovery.call.request_reset(email)
       token = token_of.call(mailer.sent.first[2])
       original = JoobQUI::SessionRevocations.source
-      JoobQUI::SessionRevocations.source = -> { Redis::PooledClient.new(host: "127.0.0.1", port: 1, connect_timeout: 0.2.seconds, command_timeout: 0.2.seconds) }
+      JoobQUI::SessionRevocations.source = -> { ::Redis::PooledClient.new(host: "127.0.0.1", port: 1, connect_timeout: 0.2.seconds, command_timeout: 0.2.seconds) }
 
       begin
         expect_raises(JoobQUI::AccountRecovery::SessionsNotEnded) { recovery.call.reset_password(token, "Brand-N3w!pass") }

@@ -31,7 +31,7 @@ module JoobQUI
       2.times do |attempt|
         SessionRevocations.revoke_all(account_id)
         return true
-      rescue ex : Redis::Error
+      rescue ex : ::Redis::Error
         JoobQUI.log.error { "Could not end the sessions of account #{account_id} (attempt #{attempt + 1} of 2): #{Api.clean(ex.message.to_s, 200)}" }
         sleep RETRY_AFTER if attempt == 0
       end

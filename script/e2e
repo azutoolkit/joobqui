@@ -50,7 +50,7 @@ fi
 
 log "Building joobqui, the demo worker and the console"
 shards install --ignore-crystal-version >/dev/null
-shards build --ignore-crystal-version
+shards build
 (cd frontend && pnpm install --frozen-lockfile >/dev/null && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate >/dev/null)
 
 export DATABASE_URL JOOBQ_ENV=test PORT="$E2E_PORT" CRYSTAL_ENV=development

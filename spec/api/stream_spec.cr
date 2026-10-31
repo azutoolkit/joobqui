@@ -128,7 +128,7 @@ end
 
 describe JoobQUI::Api::Stream::Hub do
   # A hub whose reader never gets a connection, so what it has "read" is exactly what `start` recorded.
-  new_hub = -> { JoobQUI::Api::Stream::Hub.new(-> : Redis { raise "no reader in this spec" }, ApiSpec.store.redis) }
+  new_hub = -> { JoobQUI::Api::Stream::Hub.new(-> : ::Redis { raise "no reader in this spec" }, ApiSpec.store.redis) }
 
   before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
@@ -190,11 +190,11 @@ describe JoobQUI::Api::Stream::Hub do
       hub.start
       client = JoobQUI::Api::Stream::Client.new
       hub.add(client)
-      unreachable = JoobQUI::Api::Stream::Hub.new(-> : Redis { raise "no reader" }, Redis::PooledClient.new(host: "127.0.0.1", port: 1, pool_timeout: 0.5))
+      unreachable = JoobQUI::Api::Stream::Hub.new(-> : ::Redis { raise "no reader" }, ::Redis::PooledClient.new(host: "127.0.0.1", port: 1, pool_timeout: 0.5))
       unreachable.start rescue nil
 
-      expect_raises(Redis::Error) { unreachable.resync } # an outage is not a gap
-      hub.last_id.should_not eq("0-0")                   # and nothing was reset
+      expect_raises(::Redis::Error) { unreachable.resync } # an outage is not a gap
+      hub.last_id.should_not eq("0-0")                     # and nothing was reset
     end
 
     it "stays quiet when only entries it had already read were trimmed" do

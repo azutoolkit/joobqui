@@ -144,7 +144,7 @@ module JoobQUI::Api::Resources
       Attempt.new(Verdict::Missing)
     rescue ConflictError
       Attempt.new(Verdict::Conflicted, "The workflow kept changing; try again")
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       Handler::Log.warn(exception: ex) { "Bulk workflow action failed for #{Api.clean(id, 100)}" }
       Attempt.new(Verdict::Failed, "The data store did not answer")
     rescue ex

@@ -1,0 +1,67 @@
+name: joobqui-selfhosted
+x-selfhosted: &selfhosted
+  image: ${JOOBQUI_SELF_HOSTED_IMAGE:?Set a versioned licensed self-hosted image}
+  environment:
+    CRYSTAL_ENV: production
+    PORT: '4000'
+    DATABASE_URL_FILE: /run/secrets/database_url
+    SESSION_SECRET_FILE: /run/secrets/session_secret
+    REDIS_URL_FILE: /run/secrets/redis_url
+    JOOBQUI_PUBLIC_ORIGIN: ${JOOBQUI_SELF_HOSTED_PUBLIC_ORIGIN:?Set the HTTPS deployment origin}
+    JOOBQUI_SAAS_ISSUER: ${JOOBQUI_SAAS_ISSUER:?Set the SaaS HTTPS origin}
+    JOOBQUI_SAAS_ORGANIZATION_ID: ${JOOBQUI_SAAS_ORGANIZATION_ID:?Set the licensed organization UUID}
+    JOOBQUI_SAAS_CLIENT_ID: ${JOOBQUI_SAAS_CLIENT_ID:?Set the deployment UUID}
+    JOOBQUI_SAAS_CLIENT_SECRET_FILE: /run/secrets/saas_client_secret
+  secrets: [database_url, session_secret, redis_url, saas_client_secret]
+  read_only: true
+  tmpfs: [/tmp:size=16m,noexec,nosuid]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  init: true
+  stop_grace_period: 60s
+services:
+  postgres:
+    image: postgres:17.9-alpine
+    environment:
+      POSTGRES_DB: joobqui
+      POSTGRES_USER: joobqui
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [selfhosted_postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U joobqui -d joobqui']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    <<: *selfhosted
+    command: [./joobqui, migrate]
+    depends_on:
+      postgres: {condition: service_healthy}
+  app:
+    <<: *selfhosted
+    command: [./joobqui]
+    ports: ['127.0.0.1:${JOOBQUI_SELF_HOSTED_PORT:-4100}:4000']
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+  caddy:
+    image: caddy:2.11.2-alpine
+    profiles: [https]
+    environment:
+      JOOBQUI_DOMAIN: ${JOOBQUI_SELF_HOSTED_DOMAIN:-localhost}
+    ports: ['80:80', '443:443']
+    volumes: ['./Caddyfile:/etc/caddy/Caddyfile:ro', 'selfhosted_caddy_data:/data', 'selfhosted_caddy_config:/config']
+    depends_on: [app]
+    restart: unless-stopped
+secrets:
+  postgres_password: {file: ../secrets/selfhosted_postgres_password}
+  database_url: {file: ../secrets/selfhosted_database_url}
+  session_secret: {file: ../secrets/selfhosted_session_secret}
+  redis_url: {file: ../secrets/selfhosted_redis_url}
+  saas_client_secret: {file: ../secrets/saas_client_secret}
+volumes:
+  selfhosted_postgres:
+  selfhosted_caddy_data:
+  selfhosted_caddy_config:

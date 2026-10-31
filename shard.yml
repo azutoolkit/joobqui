@@ -6,29 +6,32 @@ authors:
 
 targets:
   joobqui:
-    main: src/app.cr
+    main: src/self_hosted.cr
+  joobqui-control:
+    main: src/control.cr
   joobqui-demo-worker:
     main: src/demo_worker.cr
 
-crystal: ">= 1.14.0"
+crystal: ">= 1.22.2"
 
 license: MIT
 
 dependencies:
   azu:
     github: azutoolkit/azu
-    branch: master
+    version: "= 1.0.5"
   cql:
     github: azutoolkit/cql
-    branch: master
+    version: "= 1.0.2"
   session:
     github: azutoolkit/session
-    branch: master
+    version: "= 1.0.32"
   joobq:
     github: azutoolkit/joobq
-    branch: master
+    commit: 2e5be17d145ead36d2d419c8ba4e4029837dd9c5
   joobq_pro:
     github: azutoolkit/joobq-pro
-    branch: master
+    version: "= 0.2.1"
   pg:
     github: will/crystal-pg
+    version: "= 0.31.0"

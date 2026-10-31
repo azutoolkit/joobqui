@@ -141,7 +141,7 @@ module JoobQUI::Api::Stream
     getter last_id : String = "0-0"
     RESYNC_AFTER = 30.seconds # how often the reader checks that the stream is still the one it is reading
 
-    def initialize(@connect : -> Redis, @redis : Redis::PooledClient)
+    def initialize(@connect : -> ::Redis, @redis : ::Redis::PooledClient)
       @clients = [] of Client
       @lock = Sync::Mutex.new
     end
@@ -215,7 +215,7 @@ module JoobQUI::Api::Stream
     private def stream_info : Hash(String, String)?
       flat = @redis.command(["XINFO", "STREAM", STREAM]).as?(Array) || return
       flat.each_slice(2).to_h { |(key, value)| {key.to_s, value.to_s} }
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       raise ex unless ex.message.to_s.matches?(/no such key/i)
     end
 
@@ -236,7 +236,7 @@ module JoobQUI::Api::Stream
       end
     end
 
-    private def read(connection : Redis) : Nil
+    private def read(connection : ::Redis) : Nil
       checked = Time.instant
       loop do
         if Time.instant - checked > RESYNC_AFTER

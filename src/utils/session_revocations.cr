@@ -13,7 +13,7 @@ module JoobQUI
     PREFIX      = "joobqui:revoked:"
     USER_PREFIX = "joobqui:sessions-ended:"
 
-    class_property source : -> Redis::PooledClient = -> { JoobQ::RedisStore.instance.redis }
+    class_property source : -> ::Redis::PooledClient = -> { JoobQ::RedisStore.instance.redis }
 
     def self.revoke(session_id : String, expires_at : Time) : Nil
       seconds = (expires_at - Time.local).total_seconds.ceil.to_i

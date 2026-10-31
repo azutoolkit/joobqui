@@ -44,7 +44,7 @@ module JoobQUI::Api
   class ObservedQueues < QueueCatalog
     STATS = "joobq:stats:processed"
 
-    def initialize(@inner : QueueCatalog, @redis : Redis::PooledClient, @workers : -> Array(JoobQ::WorkerInfo))
+    def initialize(@inner : QueueCatalog, @redis : ::Redis::PooledClient, @workers : -> Array(JoobQ::WorkerInfo))
     end
 
     def names : Array(String)

@@ -1,0 +1,16 @@
+<script setup lang="ts">
+import { ArrowUpRight, CornerDownLeft, Search, X } from 'lucide-vue-next'
+import type { CommandItem } from '../types/presentation'
+defineProps<{ open: boolean; query: string; active: number; items: CommandItem[] }>()
+const emit = defineEmits<{ close: []; query: [value: string]; select: [item: CommandItem]; active: [index: number] }>()
+</script>
+<template>
+  <dialog id="console-command" class="modal items-start pt-[12vh]" aria-labelledby="command-title" @cancel.prevent="emit('close')" @click="($event.target as HTMLElement).id === 'console-command' && emit('close')">
+    <div class="modal-box w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-xl border border-base-300 bg-base-100 p-0 shadow-2xl shadow-black/30">
+      <h2 id="command-title" class="sr-only">Command palette</h2>
+      <div class="flex h-16 items-center gap-3 border-b border-base-300 px-5"><Search class="size-5 shrink-0 text-primary" /><input id="console-command-input" :value="query" class="min-w-0 flex-1 bg-transparent text-sm outline-none!" placeholder="Search pages, environments, or actions…" autocomplete="off" role="combobox" aria-label="Search commands" aria-autocomplete="list" :aria-expanded="open" aria-controls="command-results" :aria-activedescendant="items.length ? `command-result-${active}` : undefined" @input="emit('query', ($event.target as HTMLInputElement).value)" /><button class="btn btn-ghost btn-square btn-xs" aria-label="Close command palette" @click="emit('close')"><X class="size-4" /></button></div>
+      <div id="command-results" class="max-h-80 min-h-40 overflow-y-auto p-2" role="listbox" aria-label="Matching commands"><template v-for="(item, index) in items" :key="item.id"><div v-if="index === 0 || items[index - 1]?.group !== item.group" class="console-muted px-3 pb-2 pt-3 text-[10px] font-semibold tracking-widest uppercase" role="presentation">{{ item.group }}</div><button :id="`command-result-${index}`" class="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition-colors" :class="index === active ? 'bg-primary/10 text-primary' : 'hover:bg-base-200'" role="option" :aria-selected="index === active" tabindex="-1" @mouseenter="emit('active', index)" @click="emit('select', item)"><ArrowUpRight class="size-4 shrink-0" /><span class="min-w-0 flex-1"><span class="block text-sm font-medium">{{ item.title }}</span><span class="console-muted mt-0.5 block truncate font-mono text-[10px]">{{ item.detail }}</span></span><CornerDownLeft v-if="index === active" class="size-3.5" /></button></template><div v-if="!items.length" class="grid min-h-40 place-items-center px-5 text-center"><div><Search class="mx-auto mb-3 size-6 console-muted" /><p class="text-sm font-medium">No matching commands</p><p class="console-muted mt-1 text-xs">Try a page or an environment name.</p><button class="btn btn-ghost btn-xs mt-3" @click="emit('query', '')">Clear search</button></div></div></div>
+      <div class="console-muted flex items-center justify-between border-t border-base-300 bg-base-200/50 px-5 py-3 text-[10px]"><span><kbd class="kbd kbd-xs mr-1">↑</kbd><kbd class="kbd kbd-xs mr-2">↓</kbd>navigate <kbd class="kbd kbd-xs mx-1">↵</kbd>open</span><span><kbd class="kbd kbd-xs mr-1">esc</kbd>close</span></div>
+    </div>
+  </dialog>
+</template>

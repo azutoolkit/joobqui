@@ -194,7 +194,7 @@ end
 # A state whose run record cannot be written.
 private class ForgetfulState < JoobQUI::Schedules::State
   def record_run(id : String, job_id : String, trigger : String, by : String? = nil) : Nil
-    raise Redis::Error.new("write refused")
+    raise ::Redis::Error.new("write refused")
   end
 end
 

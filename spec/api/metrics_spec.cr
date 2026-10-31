@@ -338,7 +338,7 @@ describe JoobQUI::Api::Metrics do
     end
 
     it "answers a bare 503 when collecting fails, for Redis and for anything else" do
-      [Redis::Error.new("down"), Exception.new("boom")].each do |failure|
+      [::Redis::Error.new("down"), Exception.new("boom")].each do |failure|
         collector = JoobQUI::Api::Metrics::Collector.new(->(_limit : Int32) { raise failure }, -> { {} of String => Int64 },
           -> { {} of String => Array(Int64) }, -> { 0 }, -> { {} of String => Int64 }, JoobQUI::Api::Metrics::Requests.new, {} of String => String)
         handler = JoobQUI::Api::Metrics::Handler.new(JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]), collector)

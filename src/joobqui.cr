@@ -1,5 +1,6 @@
 require "azu"
 require "cql"
+require "joobq"
 require "./config/secret_check"
 require "./config/*"
 

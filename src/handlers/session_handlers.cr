@@ -38,7 +38,7 @@ module JoobQUI
         current = @session.current_session
         @session.create if current.authenticated? && SessionRevocations.revoked?(current.session_id, current.user_id, current.signed_in_at)
         true
-      rescue ex : Redis::Error
+      rescue ex : ::Redis::Error
         Log.error(exception: ex) { "Could not check whether the session was signed out" }
         false
       end
@@ -56,7 +56,7 @@ module JoobQUI
         cookies = context.request.cookies
         cookies[@session.session_key]?.try(&.value) != current.session_id ||
           !cookies[@session.data_key]? ||
-          !current.flash.now.empty? ||
+          !@session.flash.now.empty? ||
           current.to_json != before
       end
     end

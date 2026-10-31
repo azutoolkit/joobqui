@@ -45,7 +45,7 @@ module JoobQUI::Api::Resources
       job = JoobQUI::Schedules::Enqueuer.new(@store).enqueue(definition)
       begin
         @state.record_run(definition.id, job.jid.to_s, "manual", req.principal.name)
-      rescue ex : Redis::Error
+      rescue ex : ::Redis::Error
         Handler::Log.warn(exception: ex) { "Schedule #{definition.id} enqueued #{job.jid} but could not record the run" } # the job is queued: say so
       end
       Response.new(202, {job_id: job.jid.to_s, queue: job.queue, schedule: @presenter.one(definition)}.to_json)

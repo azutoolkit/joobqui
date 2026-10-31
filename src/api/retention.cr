@@ -96,7 +96,7 @@ module JoobQUI::Api
     # With an `archive` (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`) the engine writes each run to it before deleting it, so every run `prune`
     # removes was archived: the pass counts them, and `archive_failures` says how many runs it left in place because they could
     # not be archived (this process's figure; the pass writes it where the other instances can read it).
-    def initialize(@redis : Redis::PooledClient, @audit : AuditLog, @settings : Settings = Settings.new, @lease_for : Time::Span = LEASE_FOR,
+    def initialize(@redis : ::Redis::PooledClient, @audit : AuditLog, @settings : Settings = Settings.new, @lease_for : Time::Span = LEASE_FOR,
                    @max_batches : Int32 = MAX_BATCHES, @prune : Proc(Time, Int32, Int32)? = nil, @archive : Bool = false,
                    @archive_failures : Proc(Array(JoobQPro::Workflows::ArchiveFailure))? = nil, @exists : Proc(String, Bool)? = nil,
                    @archive_dir : String? = nil)
@@ -184,12 +184,12 @@ module JoobQUI::Api
           "#{left.size} runs left in Redis because they could not be archived", "failure") unless left.empty?
       end
       @audit.record("system", "", "local", "workflow.retention", "older than #{keep.total_days.to_i} days", "#{removed} removed#{@archive ? ", archived" : ""}") if removed > 0
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       LOG.error(exception: ex) { "Could not record the workflow retention pass (#{removed} removed)" }
     end
 
     # What the last pass did, for the API: `{at, removed}` of the latest pass and the total of all passes.
-    def self.workflow_pass(redis : Redis::PooledClient) : {Views::RetentionRun?, Int64}
+    def self.workflow_pass(redis : ::Redis::PooledClient) : {Views::RetentionRun?, Int64}
       fields = redis.hgetall(WORKFLOW_KEY)
       at, removed = fields["at"]?.try(&.to_i64?), fields["removed"]?.try(&.to_i64?)
       {at && removed ? Views::RetentionRun.new(at, removed) : nil, fields["total"]?.try(&.to_i64?) || 0_i64}
@@ -200,7 +200,7 @@ module JoobQUI::Api
     # and the passes an instance without one skipped.
     record ArchivePass, archived : Int64, failures : Int64, recent : Array(Views::ArchiveFailure), cluster : Bool, skipped : Int64
 
-    def self.archive_pass(redis : Redis::PooledClient) : ArchivePass
+    def self.archive_pass(redis : ::Redis::PooledClient) : ArchivePass
       fields = redis.hgetall(WORKFLOW_KEY)
       recent = begin
         fields["archive_failure_list"]?.try { |json| Array(Views::ArchiveFailure).from_json(json) } || [] of Views::ArchiveFailure
@@ -296,7 +296,7 @@ module JoobQUI::Api
 
     private def release : Nil
       @redis.eval(RELEASE, [LEASE_KEY], [@owner])
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       LOG.warn { "Could not release the retention lease (it expires by itself): #{Api.clean(ex.message.to_s, 200)}" }
     end
   end

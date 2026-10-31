@@ -33,7 +33,7 @@ module JoobQUI::Api
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
-                   workflows : JoobQPro::Workflows::Store? = nil, connect : (-> Redis)? = nil,
+                   workflows : JoobQPro::Workflows::Store? = nil, connect : (-> ::Redis)? = nil,
                    ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
                    sign_up : SignUp = SignUp.from_env, schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config,
                    alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
@@ -42,7 +42,7 @@ module JoobQUI::Api
                    egress : Notifications::Egress = Notifications::Egress.new,
                    @audit : AuditLog = NoAuditLog.new, tokens : TokenStore? = nil, directory : Directory? = nil,
                    @audit_retention : Time::Span? = nil, audit_throttle : AuditThrottle? = nil, verify_email : Bool = false,
-                   mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil,
+                   mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil, identity_info : Sso::Info? = nil,
                    governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
                    @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
                    workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil)
@@ -67,7 +67,7 @@ module JoobQUI::Api
       @router = router
       retention_settings = retention || Retention::Settings.new
       features = FEATURES.merge({"workflow_retention" => !retention_settings.workflows_after.nil?, "workflow_archive" => !archive.nil?})
-      Resources::Capabilities.new(features, versions, sign_up, sso.try(&.config.info) || Sso::Info.off).routes(router)
+      Resources::Capabilities.new(features, versions, sign_up, identity_info || sso.try(&.config.info) || Sso::Info.off).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
       mfa.try { |service| Resources::TwoFactor.new(service, credentials).routes(router) }
@@ -172,7 +172,7 @@ module JoobQUI::Api
       now = @client.visibility.schema
       # Names this start added, as the system did them (the audit log should show who made the schema grow).
       (now.keys - known.keys).sort!.each { |name| @audit.record("system", "", "local", "workflow.attribute_register", name, "#{now[name].wire} (JOOBQUI_WORKFLOW_ATTRIBUTES)") }
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       Handler::Log.error(exception: ex) { "Could not register the search attributes of JOOBQUI_WORKFLOW_ATTRIBUTES" }
     end
 
@@ -184,14 +184,14 @@ module JoobQUI::Api
     end
 
     # Cumulative jobs processed per queue, as JoobQ's workers count them.
-    def self.processed(redis : Redis::PooledClient) : Hash(String, Int64)
+    def self.processed(redis : ::Redis::PooledClient) : Hash(String, Int64)
       redis.hgetall("joobq:stats:processed").transform_values { |count| count.to_i64? || 0_i64 }
     end
 
     # A dedicated (non-pooled) connection for blocking reads. It must reach the same database as
     # `RedisStore`, which connects to database 0 with these same settings. The command timeout outlasts
     # the reader's `XREAD BLOCK`, so a half-open connection fails and is replaced instead of hanging.
-    def self.connect(store : JoobQ::RedisStore) : Redis
+    def self.connect(store : JoobQ::RedisStore) : ::Redis
       RedisConfig.current.client(connect_timeout: 5.seconds, command_timeout: Stream::Hub::BLOCK_MS.milliseconds + 8.seconds)
     end
 

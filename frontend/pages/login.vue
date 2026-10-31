@@ -12,15 +12,32 @@ const busy = ref(false)
 const router = useRouter()
 const route = useRoute()
 const canSignUp = ref(false)
+const sharedSaaS = ref(useRuntimeConfig().public.mockMode !== true), checkingLicense = ref(true)
 const sso = ref<{ name: string; only: boolean } | null>(null)
 // Where single sign-on sent the browser back to after a refusal (coarse on purpose; the audit log has the reason).
-const error = ref<string | null>(ssoErrorMessage(route.query.sso_error))
+const licensedErrors: Record<string, string> = {
+  paid_license_required: 'Your organization needs an active paid self-hosted license.',
+  invalid_login_state: 'This sign-in attempt expired or belongs to another browser. Start again.',
+  license_service_unavailable: 'JoobQUI SaaS could not be reached. Please retry.',
+  untrusted_license_signer: 'Update this installation to trust the current JoobQUI licensing key. Contact your administrator.',
+  invalid_license_proof: 'The deployment could not verify its license. Start again or contact your administrator.',
+  invalid_license_response: 'The deployment could not verify its SaaS authorization. Contact your administrator.',
+  login_denied: 'Sign-in was canceled. You can start again.',
+}
+const error = ref<string | null>(licensedErrors[String(route.query.saas_error ?? '')] ?? ssoErrorMessage(route.query.sso_error))
 // The second step: the password was right and the account has an authenticator.
 const challenge = ref<string | null>(null)
 const code = ref('')
 
 // The links below the form only appear where the server offers them (the answer is public).
 onMounted(async () => {
+  try {
+    if (useRuntimeConfig().public.mockMode === true) return
+    const response = await fetch(`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/license`, { credentials: 'same-origin' })
+    if (response.ok) { const info = await response.json(); if (info.shared_login !== true) error.value = 'This server has not enabled mandatory SaaS sign-in.' }
+  } catch { error.value = 'The shared sign-in service is unavailable. Please retry.' }
+  finally { checkingLicense.value = false }
+  if (sharedSaaS.value) return
   try {
     const capabilities = await useJoobqApi().capabilities()
     const policy = capabilities.sign_up
@@ -95,7 +112,7 @@ function startOver() {
         <CardDescription>{{ challenge ? 'Enter the code from your authenticator app.' : 'Sign in to continue.' }}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form v-if="challenge" class="grid gap-4" @submit.prevent="submitCode">
+        <div v-if="checkingLicense" class="h-36 animate-pulse rounded bg-muted" aria-label="Checking sign-in policy" /><div v-else-if="sharedSaaS" class="space-y-4"><p class="text-sm text-muted-foreground">Sign in with your JoobQUI SaaS account. Your organization must have an active paid self-hosted license.</p><a class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" :href="`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/saas/start`">Sign in with JoobQUI SaaS</a><p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p></div><form v-else-if="challenge" class="grid gap-4" @submit.prevent="submitCode">
           <div class="grid gap-1.5">
             <Label for="code">Code</Label>
             <Input id="code" v-model="code" autocomplete="one-time-code" inputmode="text" spellcheck="false" required autofocus placeholder="123456" />
