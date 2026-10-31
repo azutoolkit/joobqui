@@ -111,7 +111,7 @@ module JoobQUI::ControlPlane
           Log.setup(:info, Log::IOBackend.new(formatter: formatter))
           app = Azu::App.new
           app.config.port = config.port
-          app.config.host = "0.0.0.0"
+          app.config.host = ENV["HOST"]? || "0.0.0.0"
           state = PostgresControlState.new(db, config.box)
           provider = RedisStoreProvider.new(config.box, limits: config.redis_limits)
           probe = RedisHealthProbe.new(PooledProbeConnections.new(provider), provider.telemetry, config.redis_limits.polling)

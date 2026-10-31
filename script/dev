@@ -1,162 +1,77 @@
 #!/usr/bin/env bash
-# Local development: the web server, the workflow worker and the queue worker, all stopped by one Ctrl-C.
-# See docs/local-development.md.
-#
-#   script/dev                                     # start all three (builds bin/ first when it is missing)
-#   script/dev --build                             # rebuild first
-#   script/dev accounts:create EMAIL USERNAME      # a command-line task, with the same environment as the server
-#
-# Every setting below can be overridden from the environment (DATABASE_URL=... script/dev); REDIS_*, SMTP_* and
-# JOOBQUI_* variables pass through untouched.
+# Native SaaS API development. No customer Redis, workers or self-hosted license.
+# PostgreSQL must be running; create the default DB with createdb joobqui_control_dev.
+#   script/dev                    # migrate, build and serve the SaaS API on :4000
+#   script/dev --build             # force rebuild
+#   script/dev bootstrap SLUG NAME EMAIL USERNAME
+#   script/dev doctor
+# Separate licensed console: script/dev-selfhosted (requires SaaS client settings).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-: "${DATABASE_URL:=postgres://localhost:5432/joobqui_dev}"
-# Fixed, so a restart does not sign you out. It is in the repository, so anyone can read it: see the check below.
-DEV_SESSION_SECRET=dev-only-secret-0123456789abcdef0123456789abcdef
-: "${SESSION_SECRET:=$DEV_SESSION_SECRET}"
-: "${HOST:=127.0.0.1}" "${PORT:=8080}"
-: "${CRYSTAL_ENV:=development}"
-: "${JOOBQUI_UI_DIR:=frontend/.output/public}"
-: "${JOOBQ_CONFIG_FILE:=$PWD/config/joobq.local.yml}"
-export DATABASE_URL SESSION_SECRET HOST PORT CRYSTAL_ENV JOOBQUI_UI_DIR JOOBQ_CONFIG_FILE
-
-# JoobQ reads an empty REDIS_PASS as a password and sends AUTH "", which a Redis without a password refuses.
-[ -n "${REDIS_PASS:-}" ] || unset REDIS_PASS
-
-pids=()
-log() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { echo "error: $*" >&2; exit 1; }
-cleanup() {
-  trap - EXIT INT TERM
-  [ "${#pids[@]}" -gt 0 ] || return 0
-  log "Stopping"
-  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
-  # A process stuck in its shutdown (a worker draining jobs) gets ten seconds, then goes.
-  for _ in $(seq 1 100); do
-    alive=0
-    for pid in "${pids[@]}"; do if kill -0 "$pid" 2>/dev/null; then alive=1; fi; done
-    [ "$alive" = 1 ] || break
-    sleep 0.1
-  done
-  for pid in "${pids[@]}"; do kill -9 "$pid" 2>/dev/null || true; done
-  wait 2>/dev/null || true
-}
-trap cleanup EXIT
-trap 'exit 130' INT TERM
-
-# The default secret signs and encrypts the session cookie, and anyone who can read this file knows it: right for a server that only
-# this machine can reach in development, wrong anywhere else.
-if [ "$SESSION_SECRET" = "$DEV_SESSION_SECRET" ]; then
-  case "$HOST" in
-    127.0.0.1 | localhost | ::1 | "[::1]") ;;
-    *) die "HOST=$HOST is not a loopback address, so the default SESSION_SECRET of this script (it is in the repository) is not safe: export one (openssl rand -hex 32)" ;;
-  esac
-  [ "$CRYSTAL_ENV" != production ] || die "CRYSTAL_ENV=production needs its own SESSION_SECRET (openssl rand -hex 32), not the default one of this script"
+if [ "${1:-}" = --help ] || [ "${1:-}" = -h ]; then
+  sed -n '2,8p' "$0"
+  exit 0
 fi
-
+[ "${CRYSTAL_ENV:-development}" != production ] || die "script/dev is for development; use the deployment guide for production."
+for tool in crystal shards python3; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
 build=0
-if [ "${1:-}" = "--build" ]; then build=1; shift; fi
-case "${1:-}" in
-  "") mode=run ;;
-  *:*) mode=task ;;
-  *) die "usage: script/dev [--build] [task:name args...]" ;;
+if [ "${1:-}" = --build ]; then build=1; shift; fi
+command=${1:-serve}
+case "$command" in
+  serve|doctor|migrate|version|bootstrap|token|token-revoke|session|member-add|account-password|sessions-revoke-all) ;;
+  *) die "Use script/dev [--build] [SaaS command]. Licensed legacy tasks use script/dev-selfhosted." ;;
 esac
-
-for tool in psql curl; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
-
-# JoobQ's own queues (config/joobq.production.yml) plus two schedules that put traffic on them, so the console has
-# something to show. JoobQ only reads a file in development when JOOBQ_CONFIG_FILE names it.
-if [ "$JOOBQ_CONFIG_FILE" = "$PWD/config/joobq.local.yml" ] && [ ! -f "$JOOBQ_CONFIG_FILE" ]; then
-  grep -q '^  schedulers:' config/joobq.production.yml && die "config/joobq.production.yml has its own schedulers: add them to $JOOBQ_CONFIG_FILE by hand"
-  log "Creating config/joobq.local.yml (not tracked by git; edit it freely)"
-  {
-    echo "# Local development: config/joobq.production.yml plus two demo schedules. Written by script/dev, not tracked by git."
-    cat config/joobq.production.yml
-    cat <<'YAML'
-
-  # A TestJob every 5 seconds fills the test queue and the throughput charts; a FailJob every 15 seconds ends in the
-  # dead letters (retries are 0 for that class).
-  schedulers:
-    - timezone: "UTC"
-      recurring_jobs:
-        - interval: "5 seconds"
-          job: "TestJob"
-          args: {x: 1}
-        - interval: "15 seconds"
-          job: "FailJob"
-YAML
-  } > "$JOOBQ_CONFIG_FILE.tmp"
-  mv "$JOOBQ_CONFIG_FILE.tmp" "$JOOBQ_CONFIG_FILE" # an interrupted write must not leave a half file that the check above takes for done
+if [ -z "${DATABASE_URL:-}" ] && [ -z "${DATABASE_URL_FILE:-}" ]; then
+  export DATABASE_URL=postgres://localhost:5432/joobqui_control_dev
 fi
-[ -f "$JOOBQ_CONFIG_FILE" ] || die "JOOBQ_CONFIG_FILE ($JOOBQ_CONFIG_FILE) does not exist"
-
-if [ "$build" = 1 ] || [ ! -x bin/joobqui ] || [ ! -x bin/joobqui-demo-worker ]; then
-  command -v shards >/dev/null || die "shards is not installed (it builds bin/joobqui and bin/joobqui-demo-worker)"
-  log "Building bin/joobqui and bin/joobqui-demo-worker"
-  shards build
+export PORT="${PORT:-4000}"
+export HOST="${HOST:-127.0.0.1}"
+export CRYSTAL_ENV=development
+# Keep dev keys persistent and distinct from Compose production secrets. Respect
+# explicit direct/file settings; never regenerate an existing key ring.
+state="$PWD/tmp/control-plane-dev"
+export JOOBQUI_DEV_STATE="$state"
+python3 - <<'PY'
+import base64, os, secrets
+from pathlib import Path
+os.umask(0o077)
+p=Path(os.environ['JOOBQUI_DEV_STATE']); p.mkdir(parents=True,exist_ok=True,mode=0o700)
+p.chmod(0o700)
+for name,value in [('encryption_keys','dev:'+base64.b64encode(secrets.token_bytes(32)).decode()),('metrics_token',secrets.token_hex(32))]:
+    file=p/name
+    try:
+        with file.open('x') as out: out.write(value+'\n')
+    except FileExistsError:
+        pass
+PY
+if [ -z "${JOOBQUI_ENCRYPTION_KEYS:-}" ] && [ -z "${JOOBQUI_ENCRYPTION_KEYS_FILE:-}" ]; then
+  export JOOBQUI_ENCRYPTION_KEYS_FILE="$state/encryption_keys"
 fi
-[ -d "$JOOBQUI_UI_DIR" ] || echo "warning: $JOOBQUI_UI_DIR does not exist, so /ui/ answers 404. Build the console: (cd frontend && pnpm install && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)" >&2
-
-log "Postgres"
-if ! psql "$DATABASE_URL" -c 'select 1' >/dev/null 2>&1; then
-  base=${DATABASE_URL%%\?*}
-  psql "${base%/*}/postgres" -c "create database \"${base##*/}\"" >/dev/null || die "cannot reach PostgreSQL, or create the database named in DATABASE_URL"
-  echo "created the database ${base##*/}"
+if [ -z "${JOOBQUI_METRICS_TOKEN:-}" ] && [ -z "${JOOBQUI_METRICS_TOKEN_FILE:-}" ]; then
+  export JOOBQUI_METRICS_TOKEN_FILE="$state/metrics_token"
 fi
-
-# A plain `redis-cli ping` only suits what it can say: a URL, an ACL user or TLS are the app's business, so they are not checked here.
-plain_redis() {
-  case "$(printf %s "${REDIS_TLS:-}" | tr '[:upper:]' '[:lower:]')" in true | 1 | yes | on) return 1 ;; esac
-  [ -z "${REDIS_URL:-}" ] && [ -z "${REDIS_USER:-}" ]
-}
-if plain_redis && command -v redis-cli >/dev/null; then
-  log "Redis"
-  redis_ping() {
-    if [ -n "${REDIS_PASS:-}" ]; then export REDISCLI_AUTH="$REDIS_PASS"; fi
-    redis-cli -h "${REDIS_HOST:-localhost}" -p "${REDIS_PORT:-6379}" ping 2>&1 || true
-  }
-  reply=$(redis_ping)
-  [ "$reply" = "PONG" ] || die "Redis at ${REDIS_HOST:-localhost}:${REDIS_PORT:-6379} answered: $reply (REDIS_HOST, REDIS_PORT and REDIS_PASS say where it is)"
+shards install --frozen
+mkdir -p bin
+# Rebuild after edits without compiling the unrelated licensed app/worker targets.
+if [ "$build" = 1 ] || python3 - <<'PYTHON'
+from pathlib import Path
+import sys
+binary=Path('bin/joobqui-control')
+files=[Path('src/control.cr'),Path('shard.yml'),Path('shard.lock')]
+for directory in ['src']:
+    files.extend(p for p in Path(directory).rglob('*') if p.is_file())
+stale=not binary.exists() or any(p.stat().st_mtime_ns > binary.stat().st_mtime_ns for p in files)
+sys.exit(0 if stale else 1)
+PYTHON
+then
+  crystal build src/control.cr -o bin/joobqui-control
 fi
-
-if [ "$mode" = task ]; then
-  exec ./bin/joobqui "$@"
+if [ "$command" = serve ]; then
+  ./bin/joobqui-control migrate
+  echo "SaaS API: http://localhost:$PORT (PostgreSQL required; no customer Redis required)."
+  echo "UI: cd frontend && JOOBQUI_DEV_API_UPSTREAM=http://127.0.0.1:$PORT NUXT_CONTROL_PLANE=true pnpm dev --host localhost --port 3000"
+  [ "$#" -gt 0 ] || set -- serve
 fi
-
-# Prefix each line with the process it came from.
-prefix() { awk -v p="$1" '{ printf "[%-6s] %s\n", p, $0; fflush() }'; }
-start() { # <label> <command...>
-  local label=$1; shift
-  "$@" > >(prefix "$label") 2>&1 &
-  pids+=($!)
-}
-
-log "Web server on http://$HOST:$PORT/"
-start web ./bin/joobqui
-# The web process creates the tables and applies the migrations; the workers do not, so it goes first. A wildcard address is probed on loopback.
-probe=$HOST
-case "$HOST" in 0.0.0.0 | :: | "[::]") probe=127.0.0.1 ;; esac
-for _ in $(seq 1 90); do
-  curl -sf "http://$probe:$PORT/api/v1/capabilities" >/dev/null 2>&1 && break
-  kill -0 "${pids[0]}" 2>/dev/null || die "the web server stopped before it answered"
-  sleep 1
-done
-curl -sf "http://$probe:$PORT/api/v1/capabilities" >/dev/null 2>&1 || die "the web server did not answer in 90 seconds"
-
-log "Workflow worker (smoke-test, order-fulfilment, ledger-close) and queue worker (queues and schedules)"
-start demo ./bin/joobqui-demo-worker
-start queue ./bin/joobqui --worker
-
-accounts=$(psql "$DATABASE_URL" -tAc 'select count(*) from accounts' 2>/dev/null || echo "?")
-if [ "$accounts" = 0 ]; then
-  echo "No account yet: script/dev accounts:create you@example.com yourname   (the first account is an admin)"
-fi
-echo "Console: http://$HOST:$PORT/   Ctrl-C stops everything."
-
-while :; do
-  for pid in "${pids[@]}"; do
-    kill -0 "$pid" 2>/dev/null || die "a process exited (pid $pid); its last output is above"
-  done
-  sleep 1
-done
+[ "$#" -gt 0 ] || set -- "$command"
+exec ./bin/joobqui-control "$@"

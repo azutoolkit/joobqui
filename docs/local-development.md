@@ -1,85 +1,177 @@
-# Local development
+# Run JoobQUI locally
 
-How to run JoobQUI on your machine and see every feature working. [`README.md`](../README.md) has the full reference, [`OPERATIONS.md`](../OPERATIONS.md) the runbook.
+Use the **SaaS control plane** for the new tenant console. It needs PostgreSQL,
+not a local customer Redis or a self-hosted SaaS issuer. `script/dev` starts
+`src/control.cr`; `script/dev-selfhosted` starts the separate licensed engine UI.
 
-## Quick start
+## UI-only preview with hot reload
 
-You need PostgreSQL and Redis running, Crystal (`.tool-versions`), and for the console Node and pnpm; see "Prerequisites" in the README.
+Use Node 22.22+ and the pinned pnpm version:
 
-```bash
+```sh
+cd frontend
+corepack enable
+pnpm install --frozen-lockfile
+NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ pnpm dev --host localhost --port 3000
+```
+
+Open **http://localhost:3000/?demo=1**. Demo data is visibly marked; mutations are
+disabled. This mode needs neither PostgreSQL nor Redis.
+
+## Native SaaS API and live UI
+
+Requirements: Crystal **1.22.2+** (see `.tool-versions`), Shards, Python 3,
+PostgreSQL, Node 22.22+ and pnpm 10.28.0. Source dependency installation
+needs GitHub read access to `azutoolkit/joobq-pro`. A Docker build-token file does
+not automatically configure native Git/Shards authentication.
+
+On macOS with Homebrew, for example:
+
+```sh
+brew update
+brew install crystal postgresql@17 python
+# If Crystal is already installed at 1.22.1, upgrade it:
+brew upgrade crystal
+brew services start postgresql@17
+export PATH="$(brew --prefix postgresql@17)/bin:$PATH"
+crystal --version
+createdb joobqui_control_dev
+```
+
+If the database already exists, keep it; do not drop it to rerun these steps.
+Use your version manager when you need the exact compiler in `.tool-versions`.
+Do not use `--ignore-crystal-version` to run an older compiler.
+
+From the repository root, terminal 1:
+
+```sh
 script/dev
 ```
 
-It starts three processes, prefixes each line of output with its name, and stops them all on Ctrl-C:
+The launcher installs locked shards, builds **only the control-plane entrypoint**,
+runs idempotent migrations, and starts the API at **http://localhost:4000** on
+loopback by default. PostgreSQL must already be running and the database must
+exist. It starts no worker and no Redis service. Local encryption/metrics secrets
+are generated once under ignored `tmp/control-plane-dev/`; retain that directory
+while using its database. Compose production secrets are left untouched.
 
-| Process | What it does |
-|---|---|
-| `web` | `bin/joobqui`: the API, the live stream and the built console under `/ui/`. Applies the migrations, so it starts first |
-| `demo` | `bin/joobqui-demo-worker`: runs the workflows `smoke-test`, `order-fulfilment` and `ledger-close` |
-| `queue` | `bin/joobqui --worker`: processes the JoobQ queues and fires the schedules |
+Override `DATABASE_URL` or `DATABASE_URL_FILE` if using a different local database.
+Explicit encryption/metrics direct or `_FILE` settings also take precedence.
+The launcher does not load `.env` as shell code. An exported production database
+URL would still select that database: check your development environment first.
 
-It builds `bin/` when it is missing (`script/dev --build` forces it), creates the database named in `DATABASE_URL` when it does not exist, and checks that Redis answers. The console is not built for you; if `frontend/.output/public` is missing it says so and prints the command.
+In terminal 2, inspect configuration or bootstrap an organization:
 
-Open <http://localhost:8080/>. Sign-up is closed by default, so the first account comes from the command line. `script/dev` runs any `task:name` with the same environment as the server:
-
-```bash
-script/dev accounts:create you@example.com yourname
+```sh
+script/dev doctor
 ```
 
-The first account is an admin; later ones are operators unless you pass `--role viewer|operator|admin`. Sign in as each role to see what the console disables. The other tasks are in the README ("Command-line tasks").
+Create a temporary password file without putting its value in shell history:
 
-### What `script/dev` sets
+```sh
+python3 - <<'PYTHON'
+from pathlib import Path
+import getpass, os
+os.umask(0o077)
+password=getpass.getpass('Initial admin password (12–72 bytes): ')
+if not 12 <= len(password.encode()) <= 72:
+    raise SystemExit('Password must be 12–72 bytes')
+with Path('tmp/control-plane-dev/bootstrap_password').open('x') as out:
+    out.write(password+'\n')
+PYTHON
+JOOBQUI_BOOTSTRAP_PASSWORD_FILE="$PWD/tmp/control-plane-dev/bootstrap_password" \
+  script/dev bootstrap acme 'Acme' admin@example.com admin
+```
 
-Anything you export beforehand wins (`DATABASE_URL=postgres://localhost/mydb script/dev`). `REDIS_*`, `SMTP_*` and `JOOBQUI_*` variables pass through untouched.
+Record the returned organization UUID/account ID. After successful bootstrap:
 
-| Variable | Default |
-|---|---|
-| `DATABASE_URL` | `postgres://localhost:5432/joobqui_dev` |
-| `SESSION_SECRET` | a fixed development value, so a restart does not sign you out |
-| `HOST`, `PORT` | `127.0.0.1`, `8080` |
-| `CRYSTAL_ENV` | `development` |
-| `JOOBQUI_UI_DIR` | `frontend/.output/public` |
-| `JOOBQ_CONFIG_FILE` | `config/joobq.local.yml` |
+```sh
+rm tmp/control-plane-dev/bootstrap_password
+```
 
-An exported but empty `REDIS_PASS` is unset first: JoobQ would send `AUTH ""` and a Redis without a password refuses it (`ERR AUTH <password> called without any password configured`). If your Redis has a password, export `REDIS_PASS` as usual.
+Existing accounts retain their password; memberships are explicit. The parent
+folder was created by the initial `script/dev` run and remains private.
 
-### The local JoobQ config
+Then start the live UI, also from terminal 2:
 
-JoobQ reads `config/joobq.production.yml` only when `CRYSTAL_ENV=production`; in development it needs `JOOBQ_CONFIG_FILE`. On the first run `script/dev` writes `config/joobq.local.yml` (not tracked by git, edit it freely): the production file plus a `schedulers:` section with two schedules.
+```sh
+cd frontend
+corepack enable
+pnpm install --frozen-lockfile
+NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ pnpm dev --host localhost --port 3000
+```
 
-- a `TestJob` every 5 seconds: fills the `test` queue and the throughput charts;
-- a `FailJob` every 15 seconds: lands in the dead letters, to re-drive or purge.
+Open **http://localhost:3000/** without `?demo=1`. Nuxt's **development-only**
+proxy sends `/v1/` and `/auth/` to `http://127.0.0.1:4000`. Sign in using the
+bootstrapped account. Cookies remain Secure/HttpOnly: use a browser that supports
+Secure cookies on localhost or configure trusted local HTTPS. Do not disable
+cookie security for development. A trusted HTTPS reverse proxy can also forward
+to the Nuxt dev server.
 
-Nothing in the console or the API enqueues an ordinary job (the Jobs page retries and deletes), so schedules are how the queues get traffic. All three processes must read the same file: the web process lists the schedules, the queue worker fires them.
+For a different API port, set `PORT` on `script/dev` and
+`JOOBQUI_DEV_API_UPSTREAM=http://127.0.0.1:YOUR_PORT` on the Nuxt command. This
+upstream is server-side configuration, never a browser credential setting.
+If native Node prefers IPv6 for localhost while the API binds IPv4, retain the
+explicit `127.0.0.1` upstream default.
 
-## Features, one by one
+Frontend edits hot-reload. Restart `script/dev` after API edits; it rebuilds when
+source/lockfiles change. Use `script/dev --build` to force a rebuild. Ctrl-C stops
+the process in that terminal. `/ui/` on the API itself needs generated static
+assets; the separate Nuxt dev server does not require a static build.
 
-| Feature | Try it |
-|---|---|
-| Overview, queues, jobs, dead letters | Already busy with the two schedules above. Pause and resume a queue, re-drive or purge dead letters |
-| JoobQ schedules | Schedules page: next runs, last run, run now, pause. Add entries to `config/joobq.local.yml` (cron or interval; the README's "Schedules" section has the syntax) |
-| Workflows | The Workflows page has two tabs. **Registered** (the one it opens on) lists the workflows that `web` and the `demo` worker published (allow up to 15 seconds after they start), each with a Start button, in a box of fixed height with a filter and "Load more" so that thousands stay usable. **Runs** is the table of runs, empty until you start one; a link with a status filter, or `?tab=runs`, opens it. Press Start, leave Input as `{}` (all three run with it), or `POST /api/v1/workflows`. `smoke-test`: two quick steps around a timer. `order-fulfilment`: stops at `manager_approval` until you signal `approve`; input `{"order":"A1","amount":100,"fault":"charge"}` shows a retry, `"fault":"pack"` shows the earlier steps undone. `ledger-close`: outlasts its 2 second limit and ends `timed_out`. A name is listed and startable once its worker has registered it, so `demo` must have been started (a name stays listed after its worker stops, because the definition stays in Redis; a run needs a running worker to make progress) |
-| Metrics | `curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/metrics` |
-| API tokens | Access page (admin), or for scripts `JOOBQUI_API_TOKENS=$(printf '%s' dev-token \| shasum -a 256 \| cut -d' ' -f1):operator` before `script/dev`, then `Authorization: Bearer dev-token` |
-| Webhook alert channels | Export `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS=true` (channels must otherwise be https and public), sign in as admin, add a webhook channel pointing at a local receiver on the Alerts page, press Test. The delivery is JSON with `X-JoobQUI-Delivery`, signed when the channel has a secret |
-| Alert rules | Alerts page; rules are checked every 30 seconds |
-| Sign-up modes | `JOOBQUI_SIGNUP=invite script/dev`, then `script/dev invites:create`; or `JOOBQUI_SIGNUP=open` |
-| Two-factor | Security page (QR code for an authenticator app). `JOOBQUI_MFA_REQUIRED_ROLES=admin` makes admins enrol; `script/dev accounts:mfa:reset EMAIL` undoes it |
-| Audit log, data governance | Audit and Access pages (admin); everything you did above is in the log |
-| Workflow search attributes and schedules | `JOOBQUI_WORKFLOW_ATTRIBUTES=customer:keyword,total:int` and `JOOBQUI_WORKFLOW_SCHEDULER=true` |
-| Sealed job fields | `JOOBQUI_PAYLOAD_KEYS=id:$(openssl rand -base64 32)` for all three processes, uncomment `sealed_email` in the local config and schedule `SealedEmailJob`; the console shows `[encrypted]`. See `jobs/sealed_email_job.cr` |
-| Retention | `JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_WORKFLOW_RETENTION_DAYS` (workflow deletion cannot be undone: use a throwaway Redis) |
-| Single sign-on | Needs an OpenID Connect provider (the repo ships none; Dex or Keycloak in Docker). `JOOBQUI_PUBLIC_URL=http://localhost:8080`, `JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS=true` for an http provider; README "Single sign-on" |
-| Mail (password reset, confirmation, email alerts) | Needs `SMTP_HOST`, `SMTP_USERNAME` and `JOOBQUI_PUBLIC_URL`. The client speaks STARTTLS only and checks the certificate, so a local mail catcher with a self-signed certificate is likely to be refused; a provider's sandbox SMTP is the safer choice. Without SMTP, reset requests are accepted and logged as not sent |
+```sh
+curl --fail http://localhost:4000/health/live
+curl --fail http://localhost:4000/health/ready
+```
 
-## Faster loops
+Customer environment onboarding still requires public standalone TLS Redis with
+ACL credentials. Private local Redis intentionally does not bypass SaaS
+SSRF/TLS policy. Use explicit demo mode for UI work without such an endpoint, or
+the isolated TLS integration suite for backend engine fixtures.
 
-- **Console only, no backend:** `cd frontend && pnpm install && pnpm dev` at <http://localhost:3000>, on a built-in synthetic backend. `?role=viewer` shows the console as a viewer, `?without=workflow_updates` hides a capability, `?scheduler=down` shows the schedules warning, `?definitions=2000` adds made-up registered workflows to try the list at scale.
-- **Console with hot reload on the real server:** start `script/dev`, then `cd frontend && NUXT_PUBLIC_MOCK_MODE=false pnpm dev`. Nitro proxies `/api/v1` to `http://localhost:8080` (`NUXT_JOOBQ_UPSTREAM` changes it).
-- **Server changes:** Ctrl-C, `script/dev --build`.
+## Docker development alternative
 
-## Tests
+Use the [deployment guide](deployment-guide.md#install-the-saas-control-plane)
+with a local image tag, `scripts/init-secrets.py`, and `docker compose build`.
+Builds need a real `JOOBQUI_BUILD_TOKEN_FILE` path with private-shard read access;
+`/absolute/path/to/github-token` is a placeholder, not a file created by Docker.
+The Docker image serves the generated SPA and does not hot-reload source edits.
+Its `database_url` secret names the Compose `postgres` service and is not a native
+host connection URL; do not reuse it unchanged with `script/dev`.
 
-- `script/e2e` builds the stack and drives a real browser through sign-in, workflows, queues and dead letters, on its own Redis (port 6390) and database. It refuses to touch a non-empty Redis. See [`frontend/docs/e2e.md`](../frontend/docs/e2e.md).
-- `crystal spec` **flushes the Redis it uses**. Run it only against a throwaway one, as in the README ("Running Tests"); never against the Redis `script/dev` uses.
-- Console: `cd frontend && pnpm typecheck && pnpm test`.
+## Licensed self-hosted development
+
+```sh
+script/dev-selfhosted
+```
+
+This starts the original engine UI and its worker processes. It requires a paid
+SaaS deployment registration and the issuer, public origin, organization ID,
+client ID and deployment secret settings from the
+[licensed installation guide](paid-self-hosted.md). Local passwords and legacy
+tokens do not replace shared SaaS login. Missing settings are reported before
+building or starting processes. Legacy `accounts:create` tasks use this launcher;
+SaaS organizations use `script/dev bootstrap` instead.
+
+For engine/browser regression work without a real provider, `script/e2e` uses a
+compile-guarded, test-only licensed harness and disposable Redis/PostgreSQL. The
+remote provider is an explicit fixture; no fixture or bypass is shipped in the
+production entrypoint. See [real-stack testing](../frontend/docs/e2e.md).
+
+## Common startup errors
+
+| Error | Meaning / action |
+| --- | --- |
+| `missing_joobqui_saas_issuer` | You started `src/app.cr`, `src/self_hosted.cr`, `bin/joobqui` or the licensed launcher. Use `script/dev` / `src/control.cr` for SaaS. |
+| Compiler 1.22.1 | Upgrade to the supported compiler; keep the locked shards. |
+| PostgreSQL/database unavailable | Start PostgreSQL, create `joobqui_control_dev`, or provide the correct native connection URL. |
+| Shards cannot clone `joobq-pro` | Configure native Git read access; Docker build secrets do not configure host Git. |
+| UI says sign in again immediately | Remove `?demo=1` for live mode; check account/membership and Secure-cookie localhost/HTTPS support. |
+| Dev API returns HTML instead of JSON | Start Nuxt with `NUXT_CONTROL_PLANE=true`; confirm its API upstream and that the SaaS API is listening. |
+
+Launcher verification: the native control-plane target compiled, migrated a fresh
+isolated database, passed doctor/readiness while bound to loopback, and retained
+its generated key ring across repeated commands. Nuxt's dev proxy returned the
+real API's JSON authentication contracts for `/v1/console/session` and
+`/auth/login`; SaaS frontend type checking and shell syntax checks passed. The
+licensed launcher refused missing issuer settings before process startup.

@@ -1,6 +1,8 @@
 import tailwindcss from '@tailwindcss/vite'
 
 const controlPlane = process.env.NUXT_CONTROL_PLANE === 'true'
+// Server-side development proxy only; never exposed in browser runtime config.
+const controlPlaneUpstream = (process.env.JOOBQUI_DEV_API_UPSTREAM || 'http://127.0.0.1:4000').replace(/\/$/, '')
 
 export default defineNuxtConfig({
   srcDir: controlPlane ? 'console' : '.',
@@ -40,5 +42,11 @@ export default defineNuxtConfig({
     tsConfig: { compilerOptions: { noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: false } },
   },
   // The export links (`/api/v1/export/...`) are served by joobqui, not prerendered: the crawler must not follow them.
-  nitro: { compressPublicAssets: true, prerender: { ignore: ['/api/'] } },
+  nitro: {
+    compressPublicAssets: true, prerender: { ignore: ['/api/'] },
+    ...(controlPlane ? { devProxy: {
+      '/v1/': { target: `${controlPlaneUpstream}/v1/`, changeOrigin: true },
+      '/auth/': { target: `${controlPlaneUpstream}/auth/`, changeOrigin: true },
+    } } : {}),
+  },
 })
