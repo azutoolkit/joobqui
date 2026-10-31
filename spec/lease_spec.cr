@@ -8,13 +8,13 @@ private class UnreliableLease < JoobQUI::Lease
 
   def acquire : Bool
     @calls += 1
-    raise Redis::ConnectionError.new("down") if @down
+    raise ::Redis::ConnectionError.new("down") if @down
     super
   end
 
   def renew : Bool
     @calls += 1
-    raise Redis::ConnectionError.new("down") if @down
+    raise ::Redis::ConnectionError.new("down") if @down
     super
   end
 end
@@ -44,7 +44,7 @@ private class Clock
   end
 end
 
-private def redis : Redis::PooledClient?
+private def redis : ::Redis::PooledClient?
   return unless ENV["JOOBQ_ENV"]? == "test"
 
   pool = JoobQUI::RedisConfig.from_env.pool(4, 1.0)

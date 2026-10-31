@@ -2,6 +2,19 @@
 
 **An Operator Console for JoobQ Job Queues and Workflows**
 
+The SaaS control-plane foundation is available through the default
+`Dockerfile` and `compose.yml`. Start with the [control-plane deployment and
+operations guide](docs/control-plane-operations.md). The hosted console is for
+customer organization members; it is not a SaaS-owner administration portal.
+See [tenant operations and account boundaries](docs/tenant-operations.md).
+PostgreSQL is its only mandatory service. Tenant operations are available under
+`/v1`, and the DaisyUI console is served at `/ui/`. The existing self-hosted
+console uses `Dockerfile.selfhosted` and `deploy/selfhosted.env.example`.
+Self-hosted operational access now requires shared SaaS sign-in and a paid
+Stripe-backed organization license. See the [licensing and activation guide](docs/paid-self-hosted.md)
+for deployment, renewal, recovery, and the Stripe test-mode validation boundary.
+
+
 JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) – live queue and worker state, jobs, dead letters, schedules, alerts and the durable workflows of [joobq-pro](https://github.com/azutoolkit/joobq-pro), behind a sign-in with roles, an audit log and optional two-factor authentication and single sign-on.
 
 ---

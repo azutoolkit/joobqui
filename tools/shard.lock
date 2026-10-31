@@ -1,0 +1,53 @@
+version: 2.0
+shards:
+  azu_cli:
+    git: https://github.com/azutoolkit/azu_cli.git
+    version: 0.1.62
+
+  cadmium_inflector:
+    git: https://github.com/cadmiumcr/inflector.git
+    version: 0.2.0+git.commit.8ddc0e0907208f0121d9579512ffcbb2de041c10
+
+  cql:
+    git: https://github.com/azutoolkit/cql.git
+    version: 1.0.2+git.commit.3c7639557d086eec0aa45850733f70cc677644ec
+
+  db:
+    git: https://github.com/crystal-lang/crystal-db.git
+    version: 0.15.0
+
+  future:
+    git: https://github.com/crystal-community/future.cr.git
+    version: 1.0.0
+
+  mysql:
+    git: https://github.com/crystal-lang/crystal-mysql.git
+    version: 0.18.0
+
+  pg:
+    git: https://github.com/will/crystal-pg.git
+    version: 0.31.0
+
+  pool:
+    git: https://github.com/ysbaddaden/pool.git
+    version: 0.2.4
+
+  readline:
+    git: https://github.com/crystal-lang/crystal-readline.git
+    version: 0.1.1+git.commit.42fb15fc28b308de6114e8ae0fe60f90bae7b08b
+
+  redis:
+    git: https://github.com/stefanwille/crystal-redis.git
+    version: 2.9.1
+
+  teeplate:
+    git: https://github.com/amberframework/teeplate.git
+    version: 0.11.2
+
+  topia:
+    git: https://github.com/azutoolkit/topia.git
+    version: 0.1.0+git.commit.40f621ded59f00a5d8e3bed0345170df32730ccc
+
+  ulid:
+    git: https://github.com/superpaintman/ulid.git
+    version: 0.1.0

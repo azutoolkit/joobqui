@@ -1,0 +1,10 @@
+name: joobqui_tools
+version: 0.1.0
+crystal: ">= 1.22.2"
+targets:
+  azu:
+    main: lib/azu_cli/src/azu_cli.cr
+dependencies:
+  azu_cli:
+    github: azutoolkit/azu_cli
+    version: "= 0.1.62"

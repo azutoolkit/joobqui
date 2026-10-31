@@ -15,7 +15,7 @@ module JoobQUI
       loop do
         begin
           return yield
-        rescue ex : Redis::Error | DB::Error | IO::Error
+        rescue ex : ::Redis::Error | DB::Error | IO::Error
           if Time.instant + pause > deadline
             STDERR.puts "ERROR: #{what} failed and did not recover within #{window.total_seconds.to_i} seconds: #{Api.clean(ex.message.to_s, 200)}. Is PostgreSQL (DATABASE_URL) and Redis (REDIS_HOST) reachable?"
             exit 1

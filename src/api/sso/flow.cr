@@ -40,7 +40,7 @@ module JoobQUI::Api::Sso
     record Started, url : String, binding : String
 
     def initialize(@config : Config, @provider : Provider, @egress : Notifications::Egress, @accounts : Accounts,
-                   @redis : -> Redis::PooledClient, @clock : -> Time = -> { Time.utc })
+                   @redis : -> ::Redis::PooledClient, @clock : -> Time = -> { Time.utc })
     end
 
     getter config : Config

@@ -204,13 +204,13 @@ module JoobQUI::Api
       return n
       LUA
 
-    def initialize(@redis : Redis::PooledClient)
+    def initialize(@redis : ::Redis::PooledClient)
     end
 
     def admit(client : String) : Verdict
       count = @redis.eval(COUNT, ["joobqui:audit-rate:#{Api.client_network(client)}"], [WINDOW.total_milliseconds.to_i.to_s]).as(Int64)
       count <= LIMIT ? Verdict::Allow : (count == LIMIT + 1 ? Verdict::Over : Verdict::Drop)
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       Verdict::Allow
     end
   end

@@ -118,7 +118,7 @@ describe JoobQUI::SessionRevocations do
     browser = jar(serve { })
     browser = jar(serve(browser) { |_| JoobQUI.session.current_session.user_id = 7_i64 })
     real = JoobQUI::SessionRevocations.source
-    JoobQUI::SessionRevocations.source = -> : Redis::PooledClient { raise Redis::ConnectionError.new("down") }
+    JoobQUI::SessionRevocations.source = -> : ::Redis::PooledClient { raise ::Redis::ConnectionError.new("down") }
 
     begin
       reached = false
@@ -140,7 +140,7 @@ describe JoobQUI::SessionRevocations do
     session.email = "ada@example.com"
     principal = JoobQUI.signed_in_principal.not_nil!
     real = JoobQUI::SessionRevocations.source
-    JoobQUI::SessionRevocations.source = -> : Redis::PooledClient { raise Redis::ConnectionError.new("down") }
+    JoobQUI::SessionRevocations.source = -> : ::Redis::PooledClient { raise ::Redis::ConnectionError.new("down") }
 
     begin
       principal.alive?.should be_true
@@ -156,10 +156,10 @@ describe JoobQUI::SessionRevocations do
     real = JoobQUI::SessionRevocations.source
 
     begin
-      expect_raises(Redis::Error) do
+      expect_raises(::Redis::Error) do
         serve(browser) do |_|
           # Redis fails between the request's own check and the sign-out that has to record itself
-          JoobQUI::SessionRevocations.source = -> : Redis::PooledClient { raise Redis::ConnectionError.new("down") }
+          JoobQUI::SessionRevocations.source = -> : ::Redis::PooledClient { raise ::Redis::ConnectionError.new("down") }
           JoobQUI.session.delete
         end
       end

@@ -2,15 +2,11 @@ version: 2.0
 shards:
   azu:
     git: https://github.com/azutoolkit/azu.git
-    version: 0.5.50+git.commit.0013a2a85bce6d58233fbc33b6bdb33a155c9898
-
-  backtracer:
-    git: https://github.com/sija/backtracer.cr.git
-    version: 1.2.4
+    version: 1.0.5
 
   cql:
     git: https://github.com/azutoolkit/cql.git
-    version: 0.0.530+git.commit.6428c3fe775fb2306b08aa70aea9d9b2951b93b5
+    version: 1.0.2
 
   crinja:
     git: https://github.com/straight-shoota/crinja.git
@@ -24,17 +20,13 @@ shards:
     git: https://github.com/crystal-lang/crystal-db.git
     version: 0.15.0
 
-  exception_page:
-    git: https://github.com/crystal-loot/exception_page.git
-    version: 0.5.0
-
   joobq:
     git: https://github.com/azutoolkit/joobq.git
-    version: 0.4.2+git.commit.db860be7e15cdfd2e5fcf681002f3d90c1b5683c
+    version: 0.4.2+git.commit.2e5be17d145ead36d2d419c8ba4e4029837dd9c5
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git
-    version: 0.2.0+git.commit.5f68249d59b50df96f5aefa162cb475611454947
+    version: 0.2.1
 
   pg:
     git: https://github.com/will/crystal-pg.git
@@ -43,10 +35,6 @@ shards:
   pool:
     git: https://github.com/ysbaddaden/pool.git
     version: 0.2.4
-
-  radix:
-    git: https://github.com/luislavena/radix.git
-    version: 0.4.1
 
   redis:
     git: https://github.com/stefanwille/crystal-redis.git
@@ -58,7 +46,7 @@ shards:
 
   session:
     git: https://github.com/azutoolkit/session.git
-    version: 1.0.32+git.commit.64fbc197ed73b320dc78e566b4087d12bbd78a81
+    version: 1.0.32
 
   ulid:
     git: https://github.com/superpaintman/ulid.git

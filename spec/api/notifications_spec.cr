@@ -301,7 +301,7 @@ describe JoobQUI::Api::Notifications::Dispatcher do
 
     it "still sends when Redis is down" do
       store.create(destination(Notify::Kind::Slack, receiver.url))
-      down = Redis::PooledClient.new(host: "localhost", port: 1, pool_size: 1, pool_timeout: 0.1)
+      down = ::Redis::PooledClient.new(host: "localhost", port: 1, pool_size: 1, pool_timeout: 0.1)
       send = AlertSpec.fast_dispatcher(store, local_egress, redis: down)
       send.notify("fired", alert)
 

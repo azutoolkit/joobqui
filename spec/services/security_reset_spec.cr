@@ -100,7 +100,7 @@ describe JoobQUI::SecurityReset do
   it "reports an incomplete reset when the sessions cannot be ended" do
     id = make.call("down", Api::Role::Admin).id.not_nil!
     original = JoobQUI::SessionRevocations.source
-    JoobQUI::SessionRevocations.source = -> { Redis::PooledClient.new(host: "127.0.0.1", port: 1, connect_timeout: 0.2.seconds, command_timeout: 0.2.seconds) }
+    JoobQUI::SessionRevocations.source = -> { ::Redis::PooledClient.new(host: "127.0.0.1", port: 1, connect_timeout: 0.2.seconds, command_timeout: 0.2.seconds) }
     begin
       JoobQUI::SecurityReset.run(id).complete.should be_false
     ensure

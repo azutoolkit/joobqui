@@ -150,7 +150,7 @@ describe JoobQUI::AccountGovernance do
     saved = JoobQUI::SessionRevocations.source
     begin
       alone_as_admin(keeper) do
-        JoobQUI::SessionRevocations.source = -> : Redis::PooledClient { raise Redis::Error.new("down") }
+        JoobQUI::SessionRevocations.source = -> : ::Redis::PooledClient { raise ::Redis::Error.new("down") }
         erased = JoobQUI::AccountGovernance.new.erase(gone.id.not_nil!)
         erased.sessions_ended.should be_false
         JoobQUI::AccountRecord.find(gone.id.not_nil!).not_nil!.active.should be_false

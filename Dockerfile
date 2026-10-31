@@ -1,47 +1,52 @@
 # syntax=docker/dockerfile:1
-# The console (Nuxt) is generated as static files and served by joobqui under /ui/.
-FROM node:22-alpine AS console
+FROM node:22.22.0-alpine@sha256:e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34 AS console-deps
 WORKDIR /console
 RUN corepack enable
 COPY frontend/package.json frontend/pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=secret,id=proxy_ca \
+    set -eu; if [ -s /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; pnpm install --frozen-lockfile
+FROM console-deps AS console
 COPY frontend/ ./
-RUN NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate
+RUN NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate
 
-FROM crystallang/crystal:1.22.0-alpine AS builder
-WORKDIR /opt/app
-COPY . /opt/app
-RUN apk update
-RUN apk add --no-cache openssh-client git
-# azutoolkit/joobq-pro is private: pass a token that can read it as a build secret, which is never stored in
-# the image (`docker build --secret id=github_token,env=GITHUB_TOKEN .`, `fly deploy --build-secret github_token=...`).
-RUN --mount=type=secret,id=github_token \
-    set -e; \
+FROM crystallang/crystal:1.22.2-alpine@sha256:a0c2fb92a6ce855e8d40bdffe729e2fcccf98dac929d0f9f589fad8c88e297a1 AS builder
+WORKDIR /app
+# Never embed private repository credentials in image layers or build arguments.
+COPY shard.yml shard.lock ./
+RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
+    set -eu; \
+    if [ -s /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca GIT_SSL_CAINFO=/run/secrets/proxy_ca; fi; \
     if [ -s /run/secrets/github_token ]; then \
       export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="https://github.com/" \
         GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/github_token)@github.com/.insteadOf"; \
     fi; \
-    shards install --ignore-crystal-version
-# Only the server: the demo worker is not part of the image.
-RUN shards build joobqui --release --static --ignore-crystal-version --verbose
+    shards install --frozen
+COPY src/ ./src/
+RUN crystal build src/control.cr --release --static -o /app/joobqui && rm -rf /root/.cache/crystal
 
-FROM alpine:latest
-RUN apk --no-cache add ca-certificates tzdata
-# Set the timezone (optional, replace with your desired timezone)
-ENV TZ=America/New_York
-# The image runs in production mode: JoobQ's YAML settings, the session secret rules and the start-up checks apply.
-# Set CRYSTAL_ENV=development when you really want the defaults.
-ENV CRYSTAL_ENV=production
-# Not as root: the process only reads its own files and talks to Redis and Postgres.
-RUN addgroup -S joobqui && adduser -S -G joobqui -h /app joobqui
+# Separate test artifact: private fixture routing lives in specs, not production.
+FROM builder AS integration-builder
+COPY spec/ ./spec/
+RUN crystal build spec/compose_runner.cr -Dcompose_smoke --static -o /app/control-spec
+
+FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS integration
+COPY --from=integration-builder /app/control-spec /usr/local/bin/control-spec
+COPY --from=integration-builder /usr/share/zoneinfo /usr/share/zoneinfo
+ENTRYPOINT ["control-spec"]
+CMD []
+
+FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS runtime
+# Builder already contains the public CA bundle. No runtime package-manager
+# downloads, build tools, credentials or session-specific proxy CA are retained.
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN addgroup -S joobqui && adduser -S -u 10001 -G joobqui -h /app joobqui
 WORKDIR /app
-COPY --from=builder --chown=joobqui:joobqui /opt/app/bin .
-COPY --from=builder --chown=joobqui:joobqui /opt/app/public ./public
-# JoobQ's queue settings, read relative to the working directory when CRYSTAL_ENV=production
-COPY --from=builder --chown=joobqui:joobqui /opt/app/config ./config
-COPY --from=console --chown=joobqui:joobqui /console/.output/public ./public/ui
+ENV CRYSTAL_ENV=production TZ=UTC PORT=4000
+COPY --from=builder /app/joobqui /usr/local/bin/joobqui
+COPY --from=console --chown=joobqui:joobqui /console/.output/public /app/public/ui
 USER joobqui
-# Azu's default port; set PORT to change it. A worker (`./joobqui --worker`) serves no HTTP, so the image declares no
-# HEALTHCHECK: use the platform's check (Fly checks /joobq/health/check) for the web process.
 EXPOSE 4000
-CMD ["./joobqui"]
+HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=3 \
+    CMD ["joobqui", "healthcheck"]
+ENTRYPOINT ["joobqui"]
+CMD ["serve"]

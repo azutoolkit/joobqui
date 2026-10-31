@@ -175,7 +175,7 @@ describe "access, in the database" do
 
         # Redis down: the change stands, and says the sessions were not ended
         saved = JoobQUI::SessionRevocations.source
-        JoobQUI::SessionRevocations.source = -> : Redis::PooledClient { raise Redis::Error.new("down") }
+        JoobQUI::SessionRevocations.source = -> : ::Redis::PooledClient { raise ::Redis::Error.new("down") }
         begin
           changed = directory.change_role(olga.id.not_nil!, JoobQUI::Api::Role::Viewer)
           changed.sessions_ended.should be_false

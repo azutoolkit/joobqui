@@ -21,7 +21,7 @@ module JoobQUI
     getter ttl : Time::Span
     getter owner : String
 
-    def initialize(@redis : Redis::PooledClient, @name : String, @ttl : Time::Span, @owner : String = Random::Secure.hex(16))
+    def initialize(@redis : ::Redis::PooledClient, @name : String, @ttl : Time::Span, @owner : String = Random::Secure.hex(16))
       raise ArgumentError.new("A lease needs a name") if @name.blank?
       raise ArgumentError.new("A lease ttl must be at least a millisecond") if @ttl.total_milliseconds < 1
     end
@@ -164,7 +164,7 @@ module JoobQUI
     DEFAULT = 30.seconds
 
     # Starts (once) the leader for `role`. The lease key is `joobqui:lease:<role>`.
-    def self.start(role : String, redis : Redis::PooledClient, ttl : Time::Span = DEFAULT) : Leader
+    def self.start(role : String, redis : ::Redis::PooledClient, ttl : Time::Span = DEFAULT) : Leader
       # Created under the lock, started outside it: starting asks Redis, and the lock must not be held across that.
       leader, fresh = LOCK.synchronize do
         known = ROLES[role]?

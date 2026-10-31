@@ -80,7 +80,7 @@ module JoobQUI::Api
     rescue ex : Error
       matched.pattern = ex.pattern || matched.pattern if ex.is_a?(MethodNotAllowed)
       write_error(context, ex, request_id)
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       Log.error(exception: ex) { "Redis failed in #{context.request.method} #{Api.clean(context.request.path, 200)}" }
       write_error(context, Unavailable.new("The data store is not answering; try again."), request_id)
     rescue ex

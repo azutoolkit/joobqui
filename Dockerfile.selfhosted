@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+FROM node:22.22.0-alpine@sha256:e4bf2a82ad0a4037d28035ae71529873c069b13eb0455466ae0bc13363826e34 AS console-deps
+WORKDIR /console
+RUN corepack enable
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN --mount=type=secret,id=proxy_ca \
+    set -eu; if [ -s /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; pnpm install --frozen-lockfile
+FROM console-deps AS console
+WORKDIR /frontend
+RUN ln -s /console/node_modules /frontend/node_modules
+COPY frontend/ ./
+RUN NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate
+
+FROM crystallang/crystal:1.22.2-alpine@sha256:a0c2fb92a6ce855e8d40bdffe729e2fcccf98dac929d0f9f589fad8c88e297a1 AS builder
+WORKDIR /app
+# Never embed private repository credentials in image layers or build arguments.
+COPY shard.yml shard.lock ./
+RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
+    set -eu; \
+    if [ -s /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca GIT_SSL_CAINFO=/run/secrets/proxy_ca; fi; \
+    if [ -s /run/secrets/github_token ]; then \
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0="https://github.com/" \
+        GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/github_token)@github.com/.insteadOf"; \
+    fi; \
+    shards install --frozen
+COPY src/ ./src/
+COPY jobs/ ./jobs/
+COPY config/ ./config/
+COPY public/ ./public/
+ARG JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64
+ARG JOOBQUI_LICENSE_TEST_MODE=false
+RUN test -n "$JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64" && test "$JOOBQUI_LICENSE_TEST_MODE" = "true" -o "$JOOBQUI_LICENSE_TEST_MODE" = "false" && crystal eval 'require "./src/licensing/proof"; JoobQUI::Licensing::ProofVerifier.production' && if [ "$JOOBQUI_LICENSE_TEST_MODE" = "true" ]; then export JOOBQUI_TEST_BUILD_FLAG="-Dlicense_test_mode"; else export JOOBQUI_TEST_BUILD_FLAG=""; fi && crystal build src/self_hosted.cr $JOOBQUI_TEST_BUILD_FLAG --release --static -o /app/joobqui && rm -rf /root/.cache/crystal
+
+FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS runtime
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
+ENV CRYSTAL_ENV=production TZ=America/New_York
+RUN addgroup -S -g 10001 joobqui && adduser -S -u 10001 -G joobqui -h /app joobqui
+WORKDIR /app
+COPY --from=builder --chown=joobqui:joobqui /app/joobqui ./joobqui
+COPY --from=builder --chown=joobqui:joobqui /app/public ./public
+COPY --from=builder --chown=joobqui:joobqui /app/config ./config
+COPY --from=console --chown=joobqui:joobqui /frontend/.output/public ./public/ui
+USER 10001
+EXPOSE 4000
+# A worker process has no HTTP listener; configure the deployment's health probe.
+CMD ["./joobqui"]

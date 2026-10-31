@@ -1,0 +1,6 @@
+export type ManagementResource = 'access' | 'audit' | 'security' | 'settings' | 'alerts'
+export interface ManagementRow { id: string; email?: string; name?: string; role?: string; active?: boolean; actor?: string; action?: string; outcome?: string; created_at?: string; environment_id?: string | null; expires_at?: string; revoked?: boolean; account_id?: string; revision?: number; definition?: { name: string; metric: string; threshold: number; enabled: boolean }; observation?: { status?: string; value?: number; reason?: string }; observed_at?: string | null }
+export interface TenantConfiguration { id: string; slug: string; name: string; revision: number }
+export interface ManagementData { items?: ManagementRow[]; next_offset?: number | null; observed_at: string; organization?: TenantConfiguration; environments?: (TenantConfiguration & { status: string; credential_revision: number })[]; policy?: { shared_login: boolean; token_lifetime_days: number; browser_session_minutes: number; role: string; local_self_hosted_login: boolean } }
+export interface ManagementAction { action: 'save' | 'remove' | 'create' | 'revoke' | 'environment'; id?: string; body?: Record<string, unknown> }
+export const managementLabels: Record<ManagementResource, string> = { access: 'Access', audit: 'Audit', security: 'Security', settings: 'Settings', alerts: 'Alerts' }

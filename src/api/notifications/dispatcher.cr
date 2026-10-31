@@ -21,7 +21,7 @@ module JoobQUI::Api::Notifications
     getter egress : Egress
 
     def initialize(@store : ChannelStore, @egress : Egress = Egress.new, @mailer : Mailer = Dispatcher.no_mailer,
-                   @backoff : Array(Time::Span) = BACKOFF, @redis : Redis::PooledClient? = nil, @leader : -> Bool = -> { true })
+                   @backoff : Array(Time::Span) = BACKOFF, @redis : ::Redis::PooledClient? = nil, @leader : -> Bool = -> { true })
       @seen = [] of String
       @mutex = Sync::Mutex.new
       @inflight = Atomic(Int32).new(0)
@@ -200,7 +200,7 @@ module JoobQUI::Api::Notifications
       return true unless redis = @redis
 
       redis.set("joobqui:alerts:notified:#{key}", "1", ex: DEDUP_FOR, nx: true) == "OK"
-    rescue Redis::Error
+    rescue ::Redis::Error
       true
     end
   end

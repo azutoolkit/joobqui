@@ -56,7 +56,7 @@ module AlertSpec
   end
 
   def self.fast_dispatcher(store : Notify::ChannelStore, egress : Notify::Egress, mailer : Notify::Dispatcher::Mailer = Notify::Dispatcher.no_mailer,
-                           redis : Redis::PooledClient? = nil) : Notify::Dispatcher
+                           redis : ::Redis::PooledClient? = nil) : Notify::Dispatcher
     Notify::Dispatcher.new(store, egress, mailer, [5.milliseconds, 5.milliseconds], redis)
   end
 

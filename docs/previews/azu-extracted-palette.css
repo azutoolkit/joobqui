@@ -1,0 +1,115 @@
+:root {
+/* white */
+--white-100: #fff;
+/* black */
+--black-100: #000;
+--black-200: #171717;
+/* whitesmoke */
+--whitesmoke-100: #ededed;
+/* darkslategray */
+--darkslategray-100: #093b3b;
+--darkslategray-200: #113023;
+--darkslategray-300: #064b34;
+--darkslategray-400: #203a21;
+/* mediumseagreen */
+--mediumseagreen-100: #00bb7f3d;
+/* orange */
+--orange-100: #f99c003d;
+/* dodgerblue */
+--dodgerblue-100: #3080ff3d;
+/* mediumslateblue */
+--mediumslateblue-100: #8d54ff3d;
+/* maroon */
+--maroon-100: #67100a;
+--maroon-200: #4f2422;
+--maroon-300: #411510;
+/* mistyrose */
+--mistyrose-100: #ffe9e5;
+/* lightcyan */
+--lightcyan-100: #ddf8f8;
+--lightcyan-200: #e1f8ec;
+/* aliceblue */
+--aliceblue-100: #e9f1ff;
+--aliceblue-200: #dff4ff;
+/* lavender */
+--lavender-100: #f9ebff;
+--lavender-200: #ffe8fa;
+/* royalblue */
+--royalblue-100: #0067d1;
+--royalblue-200: #4a5cc6;
+/* midnightblue */
+--midnightblue-100: #183453;
+--midnightblue-200: #283051;
+/* plum */
+--plum-100: #ee95d1;
+--plum-200: #cda2f3;
+/* beige */
+--beige-100: #e4f9e4;
+/* cornsilk */
+--cornsilk-100: #f8f2dc;
+/* antiquewhite */
+--antiquewhite-100: #ffecdc;
+/* teal */
+--teal-100: #007c7c;
+/* olive */
+--olive-100: #7d6700;
+/* green */
+--green-100: #097f23;
+/* darkorchid */
+--darkorchid-100: #873fbb;
+/* mediumvioletred */
+--mediumvioletred-100: #ab278b;
+/* sienna */
+--sienna-100: #ae4300;
+/* firebrick */
+--firebrick-100: #c01d27;
+/* darkolivegreen */
+--darkolivegreen-100: #3a3316;
+/* darkslateblue */
+--darkslateblue-100: #3c294c;
+/* purple */
+--purple-100: #4a233e;
+/* saddlebrown */
+--saddlebrown-100: #492a13;
+/* mediumturquoise */
+--mediumturquoise-100: #6bcac9;
+/* lightskyblue */
+--lightskyblue-100: #7dbcff;
+/* darkseagreen */
+--darkseagreen-100: #8fc990;
+/* lightsteelblue */
+--lightsteelblue-100: #9fb3fe;
+/* darkkhaki */
+--darkkhaki-100: #c7b77c;
+/* sandybrown */
+--sandybrown-100: #eea471;
+/* lightcoral */
+--lightcoral-100: #fb9890;
+/* paleturquoise */
+--paleturquoise-100: #baebd3;
+/* pink */
+--pink-100: #ffcac0;
+/* dimgray */
+--dimgray-100: #666666;
+/* darkgray */
+--darkgray-100: #a0a0a0;
+/* Brand Colors */
+--deepskyblue: #2FC6F4;
+--darkturquoise: #22D3EE;
+--mediumpurple: #A78BFA;
+--mediumslateblue: #8B5CF6;
+--deepskyblue: #0EA5E9;
+--blueviolet: #7C3AED;
+--midnightblue: #1E2283;
+--black: #010309;
+--white: #FFFFFF;
+--lavender: #F2E9FA;
+--lightgray: #CCD6DD;
+/* Homepage Colors */
+--black: #05080F;
+--black: #020308;
+--silver: #BFC9D3;
+--dimgray: #4C505A;
+--black: #050506;
+--black: #09090A;
+}

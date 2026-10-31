@@ -77,7 +77,7 @@ describe "JoobQUI::Api::LoginThrottle backed by Redis" do
   end
 
   it "counts in memory, and does not fail, when Redis cannot answer" do
-    dead = -> { Redis::PooledClient.new(host: "127.0.0.1", port: 1, connect_timeout: 0.2.seconds, command_timeout: 0.2.seconds) }
+    dead = -> { ::Redis::PooledClient.new(host: "127.0.0.1", port: 1, connect_timeout: 0.2.seconds, command_timeout: 0.2.seconds) }
     throttle = JoobQUI::Api::LoginThrottle.new(2, 1.minute, redis: dead, name: "dead")
 
     throttle.attempt("a").should be_nil

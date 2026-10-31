@@ -1,12 +1,13 @@
 require "joobq"
 require "./config"
 
-# JoobQ keeps one store, `RedisStore.instance`, and has no way to replace it: `@@instance ||= new`. This adds the
-# setter. (Upstream, `RedisStore` should take an SSL context and an ACL user, and `instance=` should exist; see the
-# notes in `JoobQUI::ConfiguredRedisStore`.)
+# Legacy self-hosted compatibility only. Current JoobQ resolves its configured
+# store before its fallback singleton, so installation must update both.
 class JoobQ::RedisStore
   def self.install(store : RedisStore) : RedisStore
     @@instance = store
+    JoobQ.config.store = store
+    store
   end
 end
 

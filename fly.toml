@@ -10,6 +10,7 @@ kill_signal = 'SIGTERM'
 kill_timeout = '25s'
 
 [build]
+  dockerfile = "Dockerfile.selfhosted"
 
 [env]
   CRYSTAL_ENV = 'production'

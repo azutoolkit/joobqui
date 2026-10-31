@@ -9,7 +9,7 @@ module JoobQUI::Api::Resources
     # The number of files is a directory listing, so it is read at most this often.
     COUNT_EVERY = 15.seconds
 
-    def initialize(@settings : Retention::Settings, @redis : Redis::PooledClient, @archive : WorkflowArchive? = nil)
+    def initialize(@settings : Retention::Settings, @redis : ::Redis::PooledClient, @archive : WorkflowArchive? = nil)
       @files = Metrics::Memo(Int32?).new(COUNT_EVERY) { @archive.try { |archive| files(archive) } }
     end
 

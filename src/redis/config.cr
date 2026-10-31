@@ -148,11 +148,11 @@ module JoobQUI
     end
 
     # One connection (not pooled), for blocking reads and for tools.
-    def client(connect_timeout : Time::Span? = 5.seconds, command_timeout : Time::Span? = nil) : Redis
-      RedisClient.new(self, connect_timeout, command_timeout).as(Redis)
+    def client(connect_timeout : Time::Span? = 5.seconds, command_timeout : Time::Span? = nil) : ::Redis
+      RedisClient.new(self, connect_timeout, command_timeout).as(::Redis)
     end
 
-    def pool(pool_size : Int32 = 5, pool_timeout : Float64 = 5.0) : Redis::PooledClient
+    def pool(pool_size : Int32 = 5, pool_timeout : Float64 = 5.0) : ::Redis::PooledClient
       RedisPool.new(self, pool_size, pool_timeout)
     end
 
@@ -175,7 +175,7 @@ module JoobQUI
 
   # A `Redis` that knows ACL users. The shard sends `AUTH password`, which authenticates the default user only;
   # with a user name this sends `AUTH user password` each time it (re)connects, then selects the database.
-  class RedisClient < Redis
+  class RedisClient < ::Redis
     def initialize(config : RedisConfig, connect_timeout : Time::Span? = 5.seconds, command_timeout : Time::Span? = nil)
       @acl_user = config.user
       @acl_password = config.password
@@ -199,9 +199,9 @@ module JoobQUI
   end
 
   # `Redis::PooledClient` whose connections are `RedisClient`s.
-  class RedisPool < Redis::PooledClient
+  class RedisPool < ::Redis::PooledClient
     def initialize(config : RedisConfig, pool_size : Int32 = 5, pool_timeout : Float64 = 5.0)
-      @pool = ConnectionPool(Redis).new(capacity: pool_size, timeout: pool_timeout) { RedisClient.new(config).as(Redis) }
+      @pool = ConnectionPool(::Redis).new(capacity: pool_size, timeout: pool_timeout) { RedisClient.new(config).as(::Redis) }
     end
   end
 end

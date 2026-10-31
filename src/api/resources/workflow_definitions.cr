@@ -17,7 +17,7 @@ module JoobQUI::Api::Resources
     # The names in order, the same names lower-cased for matching, and whether the scan stopped at MAX_NAMES.
     record Listing, names : Array(String), lower : Array(String), truncated : Bool
 
-    def initialize(store : JoobQPro::Workflows::Store, redis : Redis::PooledClient, cache_for : Time::Span = CACHE_FOR)
+    def initialize(store : JoobQPro::Workflows::Store, redis : ::Redis::PooledClient, cache_for : Time::Span = CACHE_FOR)
       @listing = Metrics::Memo(Listing).new(cache_for) { WorkflowDefinitions.scan(store, redis) }
     end
 
@@ -53,14 +53,14 @@ module JoobQUI::Api::Resources
     end
 
     # `joobq_pro:wf:def:<name>:latest` for every published definition (the other `def` keys end in a hash).
-    def self.scan(store : JoobQPro::Workflows::Store, redis : Redis::PooledClient) : Listing
+    def self.scan(store : JoobQPro::Workflows::Store, redis : ::Redis::PooledClient) : Listing
       prefix = store.key("def", "")
       found = Set(String).new
       cursor = "0"
       loop do
         reply = redis.scan(cursor, match: store.key("def", "*", "latest"), count: SCAN_COUNT)
         cursor = reply[0].to_s
-        reply[1].as(Array(Redis::RedisValue)).each do |key|
+        reply[1].as(Array(::Redis::RedisValue)).each do |key|
           name = key.to_s.lchop(prefix).rchop(":latest")
           found << name unless name.empty?
         end

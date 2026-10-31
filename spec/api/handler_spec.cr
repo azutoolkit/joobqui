@@ -139,7 +139,7 @@ describe JoobQUI::Api::Handler do
 
     it "answers 503, not 500, when Redis does not answer" do
       router = JoobQUI::Api::Router.new
-      router.get("/down") { |_| raise Redis::ConnectionError.new("connection refused to redis://secret-host:6379") }
+      router.get("/down") { |_| raise ::Redis::ConnectionError.new("connection refused to redis://secret-host:6379") }
       handler = JoobQUI::Api::Handler.new(router, JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
       request = HTTP::Request.new("GET", "/api/v1/down", HTTP::Headers{"Authorization" => "Bearer t"})
       io = IO::Memory.new

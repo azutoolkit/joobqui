@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../tools"
+if [ ! -x bin/azu ] || [ shard.yml -nt bin/azu ] || [ shard.lock -nt bin/azu ]; then
+  shards install --frozen
+  shards build azu
+fi
+cd ..
+exec tools/bin/azu "$@"

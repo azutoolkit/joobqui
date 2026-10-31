@@ -38,7 +38,7 @@ jobs:
         # Crystal's default execution context is parallel: races only show with more than one thread.
         workers: [1, 4]
     container:
-      image: crystallang/crystal:1.22.0
+      image: crystallang/crystal:1.22.2
     services:
       redis:
         image: redis
@@ -73,7 +73,7 @@ jobs:
           TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
         run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
       - name: Install dependencies
-        run: shards install --ignore-crystal-version
+        run: shards install --frozen
       - name: Format
         run: crystal tool format --check src spec
       - name: Specs
@@ -140,7 +140,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: crystal-lang/install-crystal@v1
         with:
-          crystal: 1.22.0
+          crystal: 1.22.2
       - name: System libraries
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-dev redis-tools postgresql-client
       - uses: pnpm/action-setup@v4

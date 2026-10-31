@@ -21,7 +21,7 @@ module JoobQUI
     # What a claimed token stood for and the time it had left.
     record Claim, value : String, left : Time::Span
 
-    def initialize(@redis : Redis::PooledClient)
+    def initialize(@redis : ::Redis::PooledClient)
     end
 
     # A new token for `purpose` (reset, verify) that stands for `value`; the token is returned once, here.

@@ -1,0 +1,25 @@
+# Opt-in Stripe wiring for the SaaS application. PostgreSQL remains its only
+# mandatory control-plane service; Stripe itself is a hosted dependency.
+services:
+  app:
+    environment:
+      JOOBQUI_PUBLIC_ORIGIN: ${JOOBQUI_PUBLIC_ORIGIN:?Set the public HTTPS SaaS origin}
+      JOOBQUI_STRIPE_SECRET_KEY_FILE: /run/secrets/stripe_secret_key
+      JOOBQUI_STRIPE_WEBHOOK_SECRET_FILE: /run/secrets/stripe_webhook_secret
+      JOOBQUI_LICENSE_SIGNING_KEY_FILE: /run/secrets/license_signing_key
+      JOOBQUI_LICENSE_SIGNING_KEY_ID: ${JOOBQUI_LICENSE_SIGNING_KEY_ID:?Set the vendor signing key ID}
+      JOOBQUI_STRIPE_SELF_HOSTED_PRICE: ${JOOBQUI_STRIPE_SELF_HOSTED_PRICE:?Set the Stripe recurring price ID}
+      JOOBQUI_STRIPE_LIVE_MODE: ${JOOBQUI_STRIPE_LIVE_MODE:-true}
+      JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS: ${JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS:-1}
+    secrets:
+      - stripe_secret_key
+      - stripe_webhook_secret
+      - license_signing_key
+secrets:
+  stripe_secret_key:
+    file: ${JOOBQUI_STRIPE_SECRET_KEY_PATH:-./secrets/stripe_secret_key}
+  stripe_webhook_secret:
+    file: ${JOOBQUI_STRIPE_WEBHOOK_SECRET_PATH:-./secrets/stripe_webhook_secret}
+
+  license_signing_key:
+    file: ${JOOBQUI_LICENSE_SIGNING_KEY_PATH:-./secrets/license_signing_key}

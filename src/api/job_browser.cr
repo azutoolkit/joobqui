@@ -74,7 +74,7 @@ module JoobQUI::Api
 
     private record Place, state : JobState, key : String, kind : String, queue : String?
 
-    def initialize(@redis : Redis::PooledClient, @catalog : QueueCatalog, @dead : JoobQ::DeadLetterQueue)
+    def initialize(@redis : ::Redis::PooledClient, @catalog : QueueCatalog, @dead : JoobQ::DeadLetterQueue)
     end
 
     # --- lists -------------------------------------------------------------------------------------------
@@ -251,7 +251,7 @@ module JoobQUI::Api
     # EVALSHA, which sends the script's hash instead of its text; the first call after Redis forgot it sends the text.
     private def run(script : String, sha : String, keys : Array(String), args : Array(String))
       @redis.evalsha(sha, keys, args)
-    rescue ex : Redis::Error
+    rescue ex : ::Redis::Error
       raise ex unless ex.message.to_s.starts_with?("NOSCRIPT")
 
       @redis.eval(script, keys, args)

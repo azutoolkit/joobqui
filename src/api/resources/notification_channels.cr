@@ -8,7 +8,7 @@ module JoobQUI::Api::Resources
 
     TEST_EVERY = 5 # seconds between test sends to one channel
 
-    def initialize(@store : Notifications::ChannelStore, @dispatcher : Notifications::Dispatcher, @redis : Redis::PooledClient? = nil)
+    def initialize(@store : Notifications::ChannelStore, @dispatcher : Notifications::Dispatcher, @redis : ::Redis::PooledClient? = nil)
     end
 
     def routes(router : Router) : Nil
@@ -58,7 +58,7 @@ module JoobQUI::Api::Resources
       if redis = @redis
         begin
           raise TooManyRequests.new(TEST_EVERY) unless redis.set("joobqui:alerts:test:#{destination.id}", "1", ex: TEST_EVERY, nx: true) == "OK"
-        rescue Redis::Error
+        rescue ::Redis::Error
           # without Redis there is nothing to count with; the send goes ahead
         end
       end
