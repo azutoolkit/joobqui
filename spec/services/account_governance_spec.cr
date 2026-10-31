@@ -3,28 +3,14 @@ require "../../src/cli"
 require "../api/support"
 
 # Erasing an account and exporting what is held about it, against the database.
-private def sql(text : String, *args) : Nil
-  JOOBQ_DB.exec_query { |db| db.exec(text, args: args.to_a.map(&.as(DB::Any))) }
-end
-
-private def column(text : String, *args) : Array(String)
-  rows = [] of String
-  JOOBQ_DB.exec_query { |db| db.query_each(text, args: args.to_a.map(&.as(DB::Any))) { |rs| rows << rs.read(String) } }
-  rows
-end
-
 # Makes the given accounts the only active admins for the block, and puts the others back.
 private def alone_as_admin(*keep : JoobQUI::AccountRecord, &)
-  others = JOOBQ_DB.exec_query do |db|
-    ids = [] of Int64
-    db.query_each("SELECT id FROM accounts WHERE role = 'admin' AND active") { |rs| ids << rs.read(Int64) }
-    ids
-  end
+  others = JoobQUI::AccountRecord.where(role: "admin", active: true).pluck(:id, as: Int64)
   keeping = keep.map(&.id.not_nil!).to_a
-  (others - keeping).each { |id| sql("UPDATE accounts SET role = 'operator' WHERE id = $1", id) }
+  (others - keeping).each { |id| JOOBQ_DB.update.table(:accounts).set(role: "operator").where(id: id).commit }
   yield
 ensure
-  (others || [] of Int64).each { |id| sql("UPDATE accounts SET role = 'admin' WHERE id = $1", id) unless keeping.try(&.includes?(id)) }
+  (others || [] of Int64).each { |id| JOOBQ_DB.update.table(:accounts).set(role: "admin").where(id: id).commit unless keeping.try(&.includes?(id)) }
 end
 
 private def server_for(governance : JoobQUI::Api::Governance, account_id : Int64?) : JoobQUI::Api::Server
@@ -38,8 +24,8 @@ describe JoobQUI::AccountGovernance do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
     ApiSpec.reset
     JoobQUI.migrate!
-    sql("DELETE FROM audit_events")
-    sql("DELETE FROM tokens")
+    JoobQUI::AuditEventRecord.delete_all
+    JoobQUI::TokenRecord.delete_all
   end
 
   it "erases what ties the account to the identity provider and its second factor, and exports it before that" do
@@ -61,16 +47,15 @@ describe JoobQUI::AccountGovernance do
 
     JoobQUI::AccountGovernance.new.erase(id)
 
-    row = JOOBQ_DB.exec_query do |db|
-      db.query_one("SELECT oidc_issuer, oidc_subject, mfa_secret, mfa_enabled, mfa_last_step FROM accounts WHERE id = $1", id) { |rs| {rs.read(String?), rs.read(String?), rs.read(String?), rs.read(Bool), rs.read(Int64?)} }
-    end
+    record = JoobQUI::AccountRecord.find!(id)
+    row = {record.oidc_issuer, record.oidc_subject, record.mfa_secret, record.mfa_enabled, record.mfa_last_step}
     row.should eq({nil, nil, nil, false, nil})
-    JOOBQ_DB.exec_query { |db| db.scalar("SELECT COUNT(*) FROM mfa_recovery_codes WHERE account_id = $1", id).as(Int64) }.should eq(0)
-    column("SELECT actor FROM audit_events WHERE action = 'account.role'").should eq([JoobQUI::AccountGovernance.tombstone(id)])
-    column("SELECT actor FROM audit_events WHERE action = 'queue.pause'").should eq(["someone-else"])
+    JoobQUI::MfaRecoveryCodeRecord.where(account_id: id).count.should eq(0)
+    JoobQUI::AuditEventRecord.where(action: "account.role").pluck(:actor, as: String).should eq([JoobQUI::AccountGovernance.tombstone(id)])
+    JoobQUI::AuditEventRecord.where(action: "queue.pause").pluck(:actor, as: String).should eq(["someone-else"])
     JoobQUI::SsoAccounts.new.by_subject("https://idp.example", "subject-#{tag}").should be_nil
   ensure
-    sql("DELETE FROM accounts WHERE email = $1 OR email LIKE 'erased-%'", "gov-sso-#{tag}@example.com") if tag
+    JOOBQ_DB.delete.from(:accounts).where { (accounts.email == "gov-sso-#{tag}@example.com") | accounts.email.like("erased-%") }.commit if tag
   end
 
   it "erases an account: tombstone, inactive, tokens revoked, sessions ended, audit text rewritten only as designed" do
@@ -105,8 +90,8 @@ describe JoobQUI::AccountGovernance do
 
         repo.get(mine.id).not_nil!.status.should eq("revoked")
         repo.get(other.id).not_nil!.status.should eq("active")
-        column("SELECT created_by FROM tokens WHERE id = $1", mine.id).should eq([tombstone])
-        column("SELECT created_by FROM tokens WHERE id = $1", other.id).should eq([boss.email])
+        JoobQUI::TokenRecord.where(id: mine.id).pluck(:created_by, as: String).should eq([tombstone])
+        JoobQUI::TokenRecord.where(id: other.id).pluck(:created_by, as: String).should eq([boss.email])
 
         rows = log.search(JoobQUI::Api::AuditFilter.new, 0, 50).map { |e| {e.action, e.actor, e.target} }
         rows.should contain({"queue.pause", tombstone, "default"})

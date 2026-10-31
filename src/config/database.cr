@@ -46,9 +46,52 @@ JOOBQ_DB = CQL::Schema.define(
     timestamps
   end
 
-  # The other tables (notification_channels, audit_events, tokens, mfa_recovery_codes) are made by the migrations in
-  # src/migrations only, so a new install and an upgraded one get the same definitions: the schema DSL has no
-  # TIMESTAMPTZ default now(), no foreign keys, and no names for its indexes, so a copy here drifted from (and duplicated
-  # the indexes of) the migrations. `accounts` stays here because the model needs it before the first migration; later
-  # columns are added by migrations too, and kept here for the model's sake.
+  # Mapping metadata for migration-managed tables. migrate! builds only accounts;
+  # SQL migrations remain authoritative for constraints, indexes and defaults.
+  table :tokens do
+    primary :id, Int64
+    varchar :name, size: 100
+    varchar :token_hash, size: 64
+    varchar :role, size: 20
+    varchar :created_by, size: 255
+    bigint :created_by_account_id, null: true
+    column :created_at, Time
+    column :expires_at, Time, null: true
+    column :last_used_at, Time, null: true
+    column :revoked_at, Time, null: true
+  end
+
+  table :mfa_recovery_codes do
+    primary :id, Int64
+    bigint :account_id
+    varchar :code_hash, size: 64
+    column :used_at, Time, null: true
+    column :created_at, Time
+  end
+
+  table :audit_events do
+    primary :id, Int64
+    column :occurred_at, Time
+    varchar :actor, size: 255
+    varchar :role, size: 20
+    varchar :client, size: 64
+    varchar :action, size: 100
+    varchar :target, size: 500
+    varchar :detail, size: 255, null: true
+    varchar :outcome, size: 20
+    varchar :request_id, size: 64
+  end
+
+  table :notification_channels do
+    primary :id, Int64
+    varchar :name, size: 80
+    varchar :kind, size: 20
+    boolean :enabled
+    varchar :min_severity, size: 20
+    varchar :email, size: 254, null: true
+    text :url_sealed, null: true
+    text :secret_sealed, null: true
+    column :created_at, Time
+    column :updated_at, Time
+  end
 end

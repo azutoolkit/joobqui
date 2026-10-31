@@ -109,9 +109,8 @@ module JoobQUI
     # so an account confirmed or switched off a moment ago is left alone.
     private def drop_stale_unverified(email : String) : Nil
       # `created_at` is a date, so "expired" means made at least two calendar days ago (never less than the link's day).
-      JOOBQ_DB.exec_query do |connection|
-        connection.exec("DELETE FROM accounts WHERE email = $1 AND NOT email_verified AND NOT active AND created_at < CURRENT_DATE - 1", email)
-      end
+      JOOBQ_DB.delete.from(:accounts).where(email: email, email_verified: false, active: false)
+        .where("created_at < CURRENT_DATE - 1").commit
     end
 
     private def save(account : AccountRecord, validate : Bool) : AccountRecord

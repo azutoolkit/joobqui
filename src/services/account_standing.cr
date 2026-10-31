@@ -32,11 +32,11 @@ module JoobQUI
     end
 
     private def self.load(id : Int64) : Entry?
-      found = JOOBQ_DB.exec_query { |db| db.query_one?("SELECT role, active FROM accounts WHERE id = $1", id) { |rs| {rs.read(String), rs.read(Bool)} } }
-      # No such row (accounts are deactivated, not deleted): nothing to compare, so the session is believed.
-      return unless found
+      account = AccountRecord.find(id)
+      # No such row: preserve the existing fail-open behavior.
+      return unless account
 
-      entry = Entry.new(found[0], found[1], Time.instant)
+      entry = Entry.new(account.role, account.active, Time.instant)
       @@lock.synchronize do
         @@entries.clear if @@entries.size >= MAX
         @@entries[id] = entry

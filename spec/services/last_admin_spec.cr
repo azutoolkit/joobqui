@@ -6,7 +6,7 @@ describe "the last active administrator" do
   service = JoobQUI::AccountService.new
   tag = 0
 
-  clear = -> { JOOBQ_DB.exec_query { |connection| connection.exec("DELETE FROM accounts") } }
+  clear = -> { JoobQUI::AccountRecord.delete_all }
   make = ->(name : String, role : JoobQUI::Api::Role) { service.create("#{name}-#{tag}@example.com", "#{name}#{tag}", "Passw0rd!adm1", role) }
   role_of = ->(account : JoobQUI::AccountRecord) { JoobQUI::AccountRecord.find_by!(email: account.email).role }
 
@@ -106,7 +106,7 @@ describe "the last active administrator" do
   it "switches an account off even when its row no longer passes validation" do
     make.call("root", JoobQUI::Api::Role::Admin)
     old = make.call("legacy", JoobQUI::Api::Role::Operator)
-    JOOBQ_DB.exec_query { |connection| connection.exec("UPDATE accounts SET username = 'x' WHERE id = $1", old.id) } # made under looser rules
+    JOOBQ_DB.update.table(:accounts).set(username: "x").where(id: old.id).commit # made under looser rules
 
     expect_raises(JoobQUI::AccountService::Error, /Username/) { service.update(old.id.not_nil!, {:active => "false"}) }
     service.delete(old.id.not_nil!)

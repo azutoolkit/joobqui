@@ -11,7 +11,7 @@ describe "second factors and single sign-on, in the database" do
   service = JoobQUI::AccountService.new
   tag = 0
 
-  clear = -> { JOOBQ_DB.exec_query { |connection| connection.exec("DELETE FROM accounts") } }
+  clear = -> { JoobQUI::AccountRecord.delete_all }
   make = ->(name : String, role : Api::Role) { service.create("#{name}-#{tag}@example.com", "#{name}#{tag}", "Passw0rd!adm1", role) }
   box = Api::Notifications::SecretBox.new("a key for the specs")
   store = JoobQUI::PgMfaStore.new
@@ -33,13 +33,13 @@ describe "second factors and single sign-on, in the database" do
   describe "the migrations" do
     it "add the columns, the recovery table and the unique pair, and the table definition agrees" do
       columns = [] of String
-      JOOBQ_DB.exec_query do |db|
+      JOOBQ_DB.with_connection do |db|
         db.query_each("SELECT column_name FROM information_schema.columns WHERE table_name = 'accounts'") { |rs| columns << rs.read(String) }
       end
       %w[oidc_issuer oidc_subject mfa_secret mfa_enabled mfa_last_step].each { |name| columns.should contain(name) }
 
       indexes = [] of String
-      JOOBQ_DB.exec_query do |db|
+      JOOBQ_DB.with_connection do |db|
         db.query_each("SELECT indexname FROM pg_indexes WHERE tablename IN ('accounts', 'mfa_recovery_codes')") { |rs| indexes << rs.read(String) }
       end
       indexes.should contain("accounts_oidc_identity")
@@ -107,7 +107,7 @@ describe "second factors and single sign-on, in the database" do
       store.disable(id).should be_true
       store.state(id).should eq(Mfa::State.new(false, nil, nil))
       store.recovery_hashes(id).should be_empty
-      JOOBQ_DB.exec_query { |db| db.scalar("SELECT COUNT(*) FROM mfa_recovery_codes WHERE account_id = $1", id).as(Int64) }.should eq(0)
+      JoobQUI::MfaRecoveryCodeRecord.where(account_id: id).count.should eq(0)
       store.disable(0_i64).should be_false
     end
 
@@ -117,17 +117,13 @@ describe "second factors and single sign-on, in the database" do
       mfa = Mfa::Service.new(store, box, redis, required: -> { [] of Api::Role })
 
       setup = mfa.setup(id, "ada@example.com")
-      raw = JOOBQ_DB.exec_query { |db| db.scalar("SELECT mfa_secret FROM accounts WHERE id = $1", id).as(String) }
+      raw = JoobQUI::AccountRecord.find!(id).mfa_secret.not_nil!
       raw.should_not contain(setup.secret)
       box.open(raw, "mfa:#{id}").should eq(setup.secret)
 
       key = Mfa::Base32.decode(setup.secret).not_nil!
       codes = mfa.enable(id, Mfa::Totp.code(key, Mfa::Totp.step(Time.utc)))
-      hashes = JOOBQ_DB.exec_query do |db|
-        found = [] of String
-        db.query_each("SELECT code_hash FROM mfa_recovery_codes WHERE account_id = $1", id) { |rs| found << rs.read(String) }
-        found
-      end
+      hashes = JoobQUI::AccountRecord.find!(id).recovery_codes.all.map(&.code_hash)
       hashes.size.should eq(10)
       hashes.join.should_not contain(codes.first.delete('-'))
       hashes.each { |hash| hash.should match(/\A[0-9a-f]{64}\z/) }
@@ -245,7 +241,7 @@ describe "second factors and single sign-on, in the database" do
       session.role.should eq("operator")
       session.mfa_enrolling.should be_false # the provider is responsible for the second factor
 
-      JOOBQ_DB.exec_query { |db| db.exec("UPDATE accounts SET active = FALSE WHERE id = $1", account.id) }
+      JOOBQ_DB.update.table(:accounts).set(active: false).where(id: account.id).commit
       expect_raises(Api::Forbidden) { credentials.sign_in_sso(person) }
     end
 

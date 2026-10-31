@@ -281,7 +281,7 @@ describe JoobQUI::AccountRecovery do
 
   describe "unconfirmed accounts" do
     age = ->(id : Int64?, by : Time::Span) do
-      JOOBQ_DB.exec_query { |connection| connection.exec("UPDATE accounts SET created_at = $2 WHERE id = $1", id, Time.utc - by) }
+      JOOBQ_DB.update.table(:accounts).set(created_at: Time.utc - by).where(id: id).commit
     end
 
     it "mails a new link on request, for an account still waiting, and for nobody else" do
@@ -336,7 +336,7 @@ describe JoobQUI::AccountRecovery do
     it "lets an administrator's switch-off between the click and the update win" do
       account = make.call(false)
       recovery.call.send_verification(account)
-      JOOBQ_DB.exec_query { |connection| connection.exec("UPDATE accounts SET email_verified = TRUE WHERE id = $1", account.id) } # what the switch-off records
+      JOOBQ_DB.update.table(:accounts).set(email_verified: true).where(id: account.id).commit # what the switch-off records
 
       expect_raises(JoobQUI::AccountRecovery::InvalidToken) { recovery.call.verify_email(token_of.call(mailer.sent.first[2])) }
 

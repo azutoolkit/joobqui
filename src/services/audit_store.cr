@@ -17,39 +17,24 @@ module JoobQUI
     end
 
     def write(event : Api::AuditEvent) : Nil
-      JOOBQ_DB.exec_query do |db|
-        db.exec("INSERT INTO audit_events (occurred_at, actor, role, client, action, target, detail, outcome, request_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-          Time.unix_ms(event.at).to_utc, cut(event.actor, 255), cut(event.role, 20), cut(event.client, 64), cut(event.action, 100),
-          cut(event.target, 500), event.detail.try { |text| cut(text, 255) }, cut(event.outcome, 20), cut(event.request_id, 64))
-      end
+      JOOBQ_DB.insert.into(:audit_events).values(
+        occurred_at: Time.unix_ms(event.at).to_utc, actor: cut(event.actor, 255), role: cut(event.role, 20),
+        client: cut(event.client, 64), action: cut(event.action, 100), target: cut(event.target, 500),
+        detail: event.detail.try { |text| cut(text, 255) }, outcome: cut(event.outcome, 20), request_id: cut(event.request_id, 64)).commit
     end
 
     def search(filter : Api::AuditFilter, offset : Int32, limit : Int32) : Array(Api::AuditEvent)
-      conditions = [] of String
-      args = [] of DB::Any
-      add = ->(sql : String, value : DB::Any) { args << value; conditions << sql.sub("?", "$#{args.size}") }
-      filter.actor.try { |text| add.call("actor ILIKE ?", "%#{escape(text)}%") }
-      filter.action.try { |text| add.call("action ILIKE ?", "%#{escape(text)}%") }
-      filter.outcome.try { |text| add.call("outcome = ?", text) }
-      filter.from.try { |ms| add.call("occurred_at >= ?", Time.unix_ms(ms).to_utc) }
-      filter.to.try { |ms| add.call("occurred_at <= ?", Time.unix_ms(ms).to_utc) }
-      where = conditions.empty? ? "" : "WHERE #{conditions.join(" AND ")}"
-      args << limit.to_i64
-      args << offset.to_i64
-
-      events = [] of Api::AuditEvent
-      JOOBQ_DB.exec_query do |db|
-        db.query_each("SELECT id, occurred_at, actor, role, client, action, target, detail, outcome, request_id FROM audit_events #{where} " \
-                      "ORDER BY id DESC LIMIT $#{args.size - 1} OFFSET $#{args.size}", args: args) do |rs|
-          events << Api::AuditEvent.new(rs.read(Int64), rs.read(Time).to_unix_ms, rs.read(String), rs.read(String), rs.read(String),
-            rs.read(String), rs.read(String), rs.read(String?), rs.read(String), rs.read(String))
-        end
-      end
-      events
+      query = AuditEventRecord.query
+      filter.actor.try { |text| query = query.where { |row| row.actor.ilike("%#{escape(text)}%") } }
+      filter.action.try { |text| query = query.where { |row| row.action.ilike("%#{escape(text)}%") } }
+      filter.outcome.try { |text| query = query.where(outcome: text) }
+      filter.from.try { |ms| query = query.where { |row| row.occurred_at >= Time.unix_ms(ms).to_utc } }
+      filter.to.try { |ms| query = query.where { |row| row.occurred_at <= Time.unix_ms(ms).to_utc } }
+      query.order(id: :desc).limit(limit).offset(offset).all.map(&.to_api)
     end
 
     def purge(before : Time) : Int64
-      JOOBQ_DB.exec_query { |db| db.exec("DELETE FROM audit_events WHERE occurred_at < $1", before.to_utc).rows_affected }
+      JOOBQ_DB.delete.from(:audit_events).where { audit_events.occurred_at < before.to_utc }.commit.rows_affected
     end
 
     # A typed `%` or `_` means itself in a filter.

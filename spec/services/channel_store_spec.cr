@@ -4,9 +4,8 @@ require "../api/support"
 private alias Notify = JoobQUI::Api::Notifications
 
 private def sealed_columns(id : Int64) : {String?, String?}
-  JOOBQ_DB.exec_query do |db|
-    db.query_one("SELECT url_sealed, secret_sealed FROM notification_channels WHERE id = $1", id, as: {String?, String?})
-  end
+  record = JoobQUI::NotificationChannelRecord.find!(id)
+  {record.url_sealed, record.secret_sealed}
 end
 
 private def named(tag : String = Random.rand(1_000_000).to_s) : Notify::Destination
@@ -100,7 +99,7 @@ describe JoobQUI::PgChannelStore do
     two = store.create(named("m2"))
     created << one.id.not_nil! << two.id.not_nil!
     _, secret_one = sealed_columns(one.id.not_nil!)
-    JOOBQ_DB.exec_query { |db| db.exec("UPDATE notification_channels SET secret_sealed = $2 WHERE id = $1", two.id, secret_one) }
+    JOOBQ_DB.update.table(:notification_channels).set(secret_sealed: secret_one).where(id: two.id).commit
 
     store.find(two.id.not_nil!).not_nil!.secret.should be_nil
     store.find(one.id.not_nil!).not_nil!.secret.should eq("routing-key-m1")
@@ -110,7 +109,7 @@ describe JoobQUI::PgChannelStore do
     saved = store.create(named("old"))
     id = saved.id.not_nil!
     created << id
-    JOOBQ_DB.exec_query { |db| db.exec("UPDATE notification_channels SET url_sealed = $2, secret_sealed = $3 WHERE id = $1", id, box.seal_legacy("https://events.pagerduty.com/v2/enqueue"), box.seal_legacy("routing-key-old")) }
+    JOOBQ_DB.update.table(:notification_channels).set(url_sealed: box.seal_legacy("https://events.pagerduty.com/v2/enqueue"), secret_sealed: box.seal_legacy("routing-key-old")).where(id: id).commit
 
     old = store.find(id).not_nil!
     old.secret.should eq("routing-key-old")
@@ -198,7 +197,7 @@ describe JoobQUI::PgChannelStore do
   end
 
   it "has a table made by the migration or the schema, with a unique lower-case name" do
-    JOOBQ_DB.exec_query do |db|
+    JOOBQ_DB.with_connection do |db|
       db.scalar("SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'notification_channels' AND indexname = 'index_notification_channels_on_lower_name'").as(Int64)
     end.should eq(1)
   end

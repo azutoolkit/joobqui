@@ -3,10 +3,6 @@ require "../../src/cli"
 require "../api/support"
 
 # The database-backed audit log, token store and account directory.
-def run_sql(sql : String, *args) : Nil
-  JOOBQ_DB.exec_query { |db| db.exec(sql, args: args.to_a.map(&.as(DB::Any))) }
-end
-
 describe "access, in the database" do
   before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
@@ -78,7 +74,7 @@ describe "access, in the database" do
       token = repo.create("ci", hash, JoobQUI::Api::Role::Operator, "admin@example.com", nil, Time.utc + 1.day)
       token.status.should eq("active")
       token.last_used_at.should be_nil
-      JOOBQ_DB.exec_query { |db| db.scalar("SELECT COUNT(*) FROM tokens WHERE token_hash = $1", hash).as(Int64) }.should eq(1)
+      JoobQUI::TokenRecord.where(token_hash: hash).count.should eq(1)
 
       repo.find_active("nope").should be_nil
       first = repo.find_active(hash).not_nil!.token
@@ -100,7 +96,7 @@ describe "access, in the database" do
       repo = JoobQUI::TokenRepository.new
       hash = JoobQUI::Api::BearerTokens.hash("jq_old")
       token = repo.create("old", hash, JoobQUI::Api::Role::Viewer, "admin", nil, Time.utc + 1.hour)
-      run_sql("UPDATE tokens SET expires_at = now() at time zone 'utc' - interval '1 minute' WHERE id = $1", token.id)
+      JOOBQ_DB.update.table(:tokens).set(expires_at: Time.utc - 1.minute).where(id: token.id).commit
 
       repo.find_active(hash).should be_nil
       repo.list(0, 10).first.status.should eq("expired")
@@ -112,12 +108,8 @@ describe "access, in the database" do
       directory = JoobQUI::AccountDirectory.new
       service = JoobQUI::AccountService.new
       tag = Random.rand(1_000_000)
-      other_admins = JOOBQ_DB.exec_query do |db|
-        ids = [] of Int64
-        db.query_each("SELECT id FROM accounts WHERE role = 'admin' AND active") { |rs| ids << rs.read(Int64) }
-        ids
-      end
-      other_admins.each { |id| run_sql("UPDATE accounts SET role = 'operator' WHERE id = $1", id) }
+      other_admins = JoobQUI::AccountRecord.where(role: "admin", active: true).pluck(:id, as: Int64)
+      other_admins.each { |id| JOOBQ_DB.update.table(:accounts).set(role: "operator").where(id: id).commit }
       root = service.create("dir-root-#{tag}@example.com", "dirroot#{tag}", "Passw0rd!dir1", JoobQUI::Api::Role::Admin)
       vera = service.create("dir-vera-#{tag}@example.com", "dirvera#{tag}", "Passw0rd!dir2")
 
@@ -143,7 +135,7 @@ describe "access, in the database" do
         directory.change_role(root.id.not_nil!, JoobQUI::Api::Role::Viewer).member.role.should eq("viewer") # vera is an admin now
       ensure
         {root, vera}.each(&.delete!)
-        other_admins.each { |id| run_sql("UPDATE accounts SET role = 'admin' WHERE id = $1", id) }
+        other_admins.each { |id| JOOBQ_DB.update.table(:accounts).set(role: "admin").where(id: id).commit }
       end
     end
   end
@@ -154,12 +146,8 @@ describe "access, in the database" do
       repo = JoobQUI::TokenRepository.new
       service = JoobQUI::AccountService.new
       tag = Random.rand(1_000_000)
-      admins = JOOBQ_DB.exec_query do |db|
-        ids = [] of Int64
-        db.query_each("SELECT id FROM accounts WHERE role = 'admin' AND active") { |rs| ids << rs.read(Int64) }
-        ids
-      end
-      admins.each { |id| run_sql("UPDATE accounts SET role = 'operator' WHERE id = $1", id) }
+      admins = JoobQUI::AccountRecord.where(role: "admin", active: true).pluck(:id, as: Int64)
+      admins.each { |id| JOOBQ_DB.update.table(:accounts).set(role: "operator").where(id: id).commit }
       boss = service.create("tok-boss-#{tag}@example.com", "tokboss#{tag}", "Passw0rd!tok1", JoobQUI::Api::Role::Admin)
       olga = service.create("tok-olga-#{tag}@example.com", "tokolga#{tag}", "Passw0rd!tok2", JoobQUI::Api::Role::Operator)
       begin
@@ -194,7 +182,7 @@ describe "access, in the database" do
         expect_raises(JoobQUI::Api::Directory::NotFound) { directory.change_role(-1_i64, JoobQUI::Api::Role::Viewer) }
       ensure
         {boss, olga}.each(&.delete!)
-        admins.each { |id| run_sql("UPDATE accounts SET role = 'admin' WHERE id = $1", id) }
+        admins.each { |id| JOOBQ_DB.update.table(:accounts).set(role: "admin").where(id: id).commit }
       end
     end
   end
@@ -203,15 +191,15 @@ describe "access, in the database" do
     it "renames later tokens whose names clash ignoring case, guesses the creating account, and can run twice" do
       tag = Random.rand(1_000_000)
       tokens, accounts = "tok_mig_#{tag}", "acc_mig_#{tag}"
-      run_sql("CREATE TABLE #{accounts} (id BIGSERIAL PRIMARY KEY, email TEXT, username TEXT)")
-      run_sql("CREATE TABLE #{tokens} (id BIGSERIAL PRIMARY KEY, name VARCHAR(100) NOT NULL, created_by VARCHAR(255) NOT NULL)")
+      JOOBQ_DB.exec("CREATE TABLE #{accounts} (id BIGSERIAL PRIMARY KEY, email TEXT, username TEXT)")
+      JOOBQ_DB.exec("CREATE TABLE #{tokens} (id BIGSERIAL PRIMARY KEY, name VARCHAR(100) NOT NULL, created_by VARCHAR(255) NOT NULL)")
       begin
-        run_sql("INSERT INTO #{accounts} (email, username) VALUES ('ann@example.com', 'ann'), ('bob@example.com', 'bobby')")
-        run_sql("INSERT INTO #{tokens} (name, created_by) VALUES ('Deploy', 'ann@example.com'), ('deploy', 'bobby'), ('DEPLOY', 'token:abcd1234'), ('other', 'Ann@Example.com')")
+        JOOBQ_DB.exec("INSERT INTO #{accounts} (email, username) VALUES ('ann@example.com', 'ann'), ('bob@example.com', 'bobby')")
+        JOOBQ_DB.exec("INSERT INTO #{tokens} (name, created_by) VALUES ('Deploy', 'ann@example.com'), ('deploy', 'bobby'), ('DEPLOY', 'token:abcd1234'), ('other', 'Ann@Example.com')")
 
-        2.times { JoobQUI::Migrations.tokens_creator_and_unique_names(tokens, accounts).each { |sql| run_sql(sql) } }
+        2.times { JoobQUI::Migrations.tokens_creator_and_unique_names(tokens, accounts).each { |sql| JOOBQ_DB.exec(sql) } }
 
-        rows = JOOBQ_DB.exec_query do |db|
+        rows = JOOBQ_DB.with_connection do |db|
           found = [] of {String, Int64?}
           db.query_each("SELECT name, created_by_account_id FROM #{tokens} ORDER BY id") { |rs| found << {rs.read(String), rs.read(Int64?)} }
           found
@@ -219,10 +207,10 @@ describe "access, in the database" do
         rows.map(&.[0]).should eq(["Deploy", "deploy #2", "DEPLOY #3", "other"])
         rows.map { |_, owner| owner.nil? }.should eq([false, false, true, false])
         rows[0][1].should eq(rows[3][1]) # ann, by email in either case
-        expect_raises(Exception) { run_sql("INSERT INTO #{tokens} (name, created_by) VALUES ('OTHER', 'x')") }
+        expect_raises(Exception) { JOOBQ_DB.exec("INSERT INTO #{tokens} (name, created_by) VALUES ('OTHER', 'x')") }
       ensure
-        run_sql("DROP TABLE #{tokens}")
-        run_sql("DROP TABLE #{accounts}")
+        JOOBQ_DB.exec("DROP TABLE #{tokens}")
+        JOOBQ_DB.exec("DROP TABLE #{accounts}")
       end
     end
   end
@@ -237,7 +225,7 @@ describe "access, in the database" do
         JoobQUI::AccountStanding.current?(id, "operator").should be_true
         JoobQUI::AccountStanding.current?(id, "admin").should be_false
 
-        run_sql("UPDATE accounts SET role = 'viewer' WHERE id = $1", id) # changed behind this process's back: the cache still says operator
+        JOOBQ_DB.update.table(:accounts).set(role: "viewer").where(id: id).commit # changed behind this process's back: the cache still says operator
         JoobQUI::AccountStanding.current?(id, "operator").should be_true
 
         service.update(id, {:active => "false"}) # changed through the service: forgotten at once

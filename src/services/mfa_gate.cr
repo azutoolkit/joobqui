@@ -18,8 +18,8 @@ module JoobQUI
       cached = @@lock.synchronize { @@entries[account_id]?.try { |entry| entry if Time.instant - entry.at < TTL } }
       return cached.owes if cached
 
-      row = JOOBQ_DB.exec_query { |db| db.query_one?("SELECT role, mfa_enabled FROM accounts WHERE id = $1", account_id) { |rs| {rs.read(String), rs.read(Bool)} } }
-      owes = !!row && !row[1] && required.includes?(Api::Role.from_wire?(row[0]) || Api::Role::Viewer)
+      account = AccountRecord.find(account_id)
+      owes = !!account && !account.mfa_enabled && required.includes?(account.access)
       @@lock.synchronize do
         @@entries.clear if @@entries.size >= MAX
         @@entries[account_id] = Entry.new(owes, Time.instant)

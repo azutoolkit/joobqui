@@ -158,7 +158,7 @@ module JoobQUI
 
   # Whether any account has a second factor on (false if the database cannot say; this is only for a warning).
   private def self.mfa_in_use? : Bool
-    JOOBQ_DB.exec_query { |db| db.scalar("SELECT COUNT(*) FROM accounts WHERE mfa_enabled").as(Int64) } > 0
+    AccountRecord.where(mfa_enabled: true).exists?
   rescue
     false
   end

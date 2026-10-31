@@ -26,59 +26,48 @@ module JoobQUI
       JOOBQ_DB.transaction do |tx|
         connection = tx.connection
         connection.exec("SELECT pg_advisory_xact_lock($1)", AccountDirectory::LOCK)
-        found = connection.query_one?("SELECT email, username, role, active FROM accounts WHERE id = $1 FOR UPDATE", id) { |rs| {rs.read(String), rs.read(String), rs.read(String), rs.read(Bool)} }
-        raise Api::Directory::NotFound.new("No such account") unless found
+        account = JOOBQ_DB.query.from(:accounts).where(id: id).lock.first(AccountRecord)
+        raise Api::Directory::NotFound.new("No such account") unless account
 
-        email, username, role, active = found
-        raise Api::Governance::AlreadyErased.new if email == tombstone
-        if role == "admin" && active && connection.scalar("SELECT COUNT(*) FROM accounts WHERE role = 'admin' AND active AND id <> $1", id).as(Int64) == 0
+        email, username = account.email.downcase, account.username.downcase
+        raise Api::Governance::AlreadyErased.new if account.email == tombstone
+        if account.access.admin? && account.active && AccountRecord.where(role: "admin", active: true).where { |row| row.id != id }.count == 0
           raise Api::Directory::LastAdmin.new
         end
 
-        rewritten = rewrite_audit(connection, tombstone, email.downcase, username.downcase)
-        revoked = connection.exec("UPDATE tokens SET revoked_at = $2 WHERE created_by_account_id = $1 AND revoked_at IS NULL", id, Time.utc).rows_affected.to_i
-        connection.exec("UPDATE tokens SET created_by = $2 WHERE created_by_account_id = $1 OR lower(created_by) = $3 OR lower(created_by) = $4", id, tombstone, email.downcase, username.downcase)
-        # Nothing that identifies the person at the provider, and no second factor, outlives the erasure; the address counts as
-        # confirmed so that an old confirmation link cannot switch an erased signup on again.
-        connection.exec("UPDATE accounts SET email = $2, username = $2, active = false, email_verified = TRUE, password_hash = $3, updated_at = $4, " \
-                        "oidc_issuer = NULL, oidc_subject = NULL, mfa_secret = NULL, mfa_enabled = FALSE, mfa_last_step = NULL WHERE id = $1",
-          id, tombstone, ::Crypto::Bcrypt::Password.create(Random::Secure.hex(32)).to_s, Time.utc)
-        connection.exec("DELETE FROM mfa_recovery_codes WHERE account_id = $1", id)
+        rewritten = rewrite_audit(tombstone, email, username)
+        revoked = JOOBQ_DB.update.table(:tokens).set(revoked_at: Time.utc)
+          .where(created_by_account_id: id, revoked_at: nil).commit.rows_affected.to_i
+        JOOBQ_DB.update.table(:tokens).set(created_by: tombstone)
+          .where("created_by_account_id = ? OR lower(created_by) = ? OR lower(created_by) = ?", id, email, username).commit
+        # Provider identity and second factors must not outlive erasure. Mark the
+        # address confirmed so an old verification link cannot reactivate it.
+        JOOBQ_DB.update.table(:accounts).set(email: tombstone, username: tombstone, active: false, email_verified: true,
+          password_hash: ::Crypto::Bcrypt::Password.create(Random::Secure.hex(32)).to_s, updated_at: Time.utc,
+          oidc_issuer: nil, oidc_subject: nil, mfa_secret: nil, mfa_enabled: false, mfa_last_step: nil).where(id: id).commit
+        JOOBQ_DB.delete.from(:mfa_recovery_codes).where(account_id: id).commit
       end
       AccountStanding.forget(id)
       Api::Erased.new(id, tombstone, revoked, rewritten, end_sessions(id))
     end
 
     def export(id : Int64) : Api::AccountExport?
-      account = JOOBQ_DB.exec_query do |db|
-        db.query_one?("SELECT id, email, username, role, active, created_at, updated_at, oidc_issuer, oidc_subject, mfa_enabled FROM accounts WHERE id = $1", id) do |rs|
-          Api::ExportedAccount.new(rs.read(Int64), rs.read(String), rs.read(String), rs.read(String), rs.read(Bool), rs.read(Time).to_unix_ms, rs.read(Time).to_unix_ms,
-            rs.read(String?), rs.read(String?), rs.read(Bool))
-        end
-      end
-      return unless account
-
-      names = [account.email.downcase, account.username.downcase, self.class.tombstone(id)].uniq!
-      marks = names.map_with_index { |_, i| "$#{i + 2}" }.join(", ")
-      args = [(EXPORT_LIMIT + 1).to_i64] of DB::Any
-      names.each { |name| args << name }
-      events = [] of Api::AuditEvent
-      JOOBQ_DB.exec_query do |db|
-        db.query_each("SELECT id, occurred_at, actor, role, client, action, target, detail, outcome, request_id FROM audit_events " \
-                      "WHERE lower(actor) IN (#{marks}) OR lower(target) IN (#{marks}) ORDER BY id DESC LIMIT $1", args: args) do |rs|
-          events << Api::AuditEvent.new(rs.read(Int64), rs.read(Time).to_unix_ms, rs.read(String), rs.read(String), rs.read(String),
-            rs.read(String), rs.read(String), rs.read(String?), rs.read(String), rs.read(String))
-        end
-      end
+      record = AccountRecord.find(id) || return
+      account = Api::ExportedAccount.new(record.id!, record.email, record.username, record.role, record.active,
+        record.created_at.to_unix_ms, record.updated_at.to_unix_ms, record.oidc_issuer, record.oidc_subject, record.mfa_enabled)
+      email, username, tombstone = account.email.downcase, account.username.downcase, self.class.tombstone(id)
+      events = AuditEventRecord.where(
+        "lower(actor) IN (?, ?, ?) OR lower(target) IN (?, ?, ?)", email, username, tombstone, email, username, tombstone)
+        .order(id: :desc).limit(EXPORT_LIMIT + 1).all.map(&.to_api)
       Api::AccountExport.new(account, events.first(EXPORT_LIMIT), events.size > EXPORT_LIMIT, Time.utc.to_unix_ms)
     end
 
-    # The rows where the account's email or username is the actor, or the email is the target (or the username, on rows
-    # about accounts and sign-ins); how many rows changed.
-    private def rewrite_audit(connection : DB::Connection, tombstone : String, email : String, username : String) : Int32
-      actors = connection.exec("UPDATE audit_events SET actor = $1 WHERE lower(actor) IN ($2, $3, $4, $5, $6)", tombstone, email, username, "attempt:#{email}", "attempt:#{username}", "sso:#{email}").rows_affected
-      targets = connection.exec("UPDATE audit_events SET target = $1 WHERE lower(target) = $2 OR (lower(target) = $3 AND (action LIKE 'user.%' OR action LIKE 'account.%' OR action LIKE 'session.%'))",
-        tombstone, email, username).rows_affected
+    # Match complete identities only; usernames count as targets only for account/sign-in events.
+    private def rewrite_audit(tombstone : String, email : String, username : String) : Int32
+      actors = JOOBQ_DB.update.table(:audit_events).set(actor: tombstone)
+        .where("lower(actor) IN (?, ?, ?, ?, ?)", email, username, "attempt:#{email}", "attempt:#{username}", "sso:#{email}").commit.rows_affected
+      targets = JOOBQ_DB.update.table(:audit_events).set(target: tombstone)
+        .where("lower(target) = ? OR (lower(target) = ? AND (action LIKE 'user.%' OR action LIKE 'account.%' OR action LIKE 'session.%'))", email, username).commit.rows_affected
       (actors + targets).to_i
     end
 

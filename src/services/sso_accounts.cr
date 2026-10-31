@@ -1,21 +1,20 @@
 module JoobQUI
   # The accounts table as single sign-on reads and writes it (`accounts.oidc_issuer` and `oidc_subject`, unique together).
   class SsoAccounts < Api::Sso::Accounts
-    COLUMNS = "id, email, username, role, active, oidc_subject, oidc_issuer, role_locked, email_verified"
-
     def by_subject(issuer : String, subject : String) : Api::Sso::Person?
-      one("WHERE oidc_issuer = $1 AND oidc_subject = $2", issuer, subject)
+      AccountRecord.find_by(oidc_issuer: issuer, oidc_subject: subject).try { |account| person(account) }
     end
 
     def by_email(email : String) : Api::Sso::Person?
-      one("WHERE email = $1", email.strip.downcase)
+      AccountRecord.find_by(email: email.strip.downcase).try { |account| person(account) }
     end
 
     # One conditional statement: the account is tied only if it has no subject, so a second sign-in racing this one, or an
     # account that already belongs to someone, is not overwritten. A subject that another account has is refused by the
     # unique index.
     def link(id : Int64, issuer : String, subject : String) : Bool
-      JOOBQ_DB.exec_query { |db| db.exec("UPDATE accounts SET oidc_issuer = $2, oidc_subject = $3 WHERE id = $1 AND oidc_subject IS NULL", id, issuer, subject).rows_affected == 1 }
+      JOOBQ_DB.update.table(:accounts).set(oidc_issuer: issuer, oidc_subject: subject)
+        .where(id: id, oidc_subject: nil).commit.rows_affected == 1
     rescue ex
       return false if AccountService.unique_violation?(ex)
 
@@ -26,11 +25,12 @@ module JoobQUI
     # commit, through the common security reset, which also revokes the tokens the account made.
     def link_existing(id : Int64, issuer : String, subject : String) : Bool
       linked = false
-      JOOBQ_DB.transaction do |tx|
-        connection = tx.connection
-        linked = connection.exec("UPDATE accounts SET oidc_issuer = $2, oidc_subject = $3, password_hash = $4, mfa_secret = NULL, mfa_enabled = FALSE, mfa_last_step = NULL, updated_at = $5 " \
-                                 "WHERE id = $1 AND oidc_subject IS NULL", id, issuer, subject, ::Crypto::Bcrypt::Password.create(Random::Secure.hex(32)).to_s, Time.utc).rows_affected == 1
-        connection.exec("DELETE FROM mfa_recovery_codes WHERE account_id = $1", id) if linked
+      JOOBQ_DB.transaction do
+        linked = JOOBQ_DB.update.table(:accounts).set(oidc_issuer: issuer, oidc_subject: subject,
+          password_hash: ::Crypto::Bcrypt::Password.create(Random::Secure.hex(32)).to_s,
+          mfa_secret: nil, mfa_enabled: false, mfa_last_step: nil, updated_at: Time.utc)
+          .where(id: id, oidc_subject: nil).commit.rows_affected == 1
+        JOOBQ_DB.delete.from(:mfa_recovery_codes).where(account_id: id).commit if linked
       end
       return false unless linked
 
@@ -69,7 +69,7 @@ module JoobQUI
     end
 
     private def discard(id : Int64) : Nil
-      JOOBQ_DB.exec_query { |db| db.exec("DELETE FROM accounts WHERE id = $1 AND oidc_subject IS NULL", id) }
+      JOOBQ_DB.delete.from(:accounts).where(id: id, oidc_subject: nil).commit
     end
 
     # As an admin's change: the last-admin check, the tokens the account made, and its sessions (which end).
@@ -78,14 +78,9 @@ module JoobQUI
       JoobQUI.log.warn { "The role of account #{id} changed through single sign-on, but its sessions could not be ended" } unless changed.sessions_ended
     end
 
-    private def one(where : String, *args) : Api::Sso::Person?
-      JOOBQ_DB.exec_query do |db|
-        db.query_one?("SELECT #{COLUMNS} FROM accounts #{where}", *args) do |rs|
-          id, email, username, role, active, subject, issuer = rs.read(Int64), rs.read(String), rs.read(String), rs.read(String), rs.read(Bool), rs.read(String?), rs.read(String?)
-          locked, verified = rs.read(Bool), rs.read(Bool)
-          Api::Sso::Person.new(id, email, username, Api::Role.from_wire?(role) || Api::Role::Viewer, active, subject, issuer, locked, verified)
-        end
-      end
+    private def person(account : AccountRecord) : Api::Sso::Person
+      Api::Sso::Person.new(account.id!, account.email, account.username, account.access, account.active,
+        account.oidc_subject, account.oidc_issuer, account.role_locked, account.email_verified)
     end
   end
 end

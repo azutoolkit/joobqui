@@ -10,13 +10,7 @@ module JoobQUI
     GATE        = Sync::Mutex.new
 
     def list(offset : Int32, limit : Int32) : Array(Api::Member)
-      members = [] of Api::Member
-      JOOBQ_DB.exec_query do |db|
-        db.query_each("SELECT id, email, username, role, active, created_at FROM accounts ORDER BY id LIMIT $1 OFFSET $2", limit.to_i64, offset.to_i64) do |rs|
-          members << member(rs.read(Int64), rs.read(String), rs.read(String), rs.read(String), rs.read(Bool), rs.read(Time))
-        end
-      end
-      members
+      AccountRecord.order(:id).limit(limit).offset(offset).all.map { |account| member(account) }
     end
 
     def find(id : Int64) : Api::Member?
@@ -41,22 +35,23 @@ module JoobQUI
       revoked = 0
       previous = ""
       saved = nil
-      # A change holds this transaction's connection and needs a second one for the save. One change at a time per
-      # process keeps a small database pool from being used up by changes waiting on each other.
+      # CQL shares the fiber's transaction connection with model reads and writes.
+      # Serialize local changes before taking the cross-process advisory lock.
       GATE.synchronize { JOOBQ_DB.transaction do |tx|
         connection = tx.connection
         connection.exec("SELECT pg_advisory_xact_lock($1)", LOCK)
         account = AccountRecord.find(id) || raise Api::Directory::NotFound.new("No such account")
         leaves_admins, lowers, was = yield account
         previous = was
-        if leaves_admins && connection.scalar("SELECT COUNT(*) FROM accounts WHERE role = 'admin' AND active AND id <> $1", id).as(Int64) == 0
+        if leaves_admins && AccountRecord.where(role: "admin", active: true).where { |row| row.id != id }.count == 0
           raise Api::Directory::LastAdmin.new
         end
 
         saved = AccountService.new.update(id, params, revoke_sessions: false, within_guard: true, validate: validate)
-        connection.exec("UPDATE accounts SET role_locked = TRUE WHERE id = $1", id) if lock_role
+        JOOBQ_DB.update.table(:accounts).set(role_locked: true).where(id: id).commit if lock_role
         if lowers
-          revoked = connection.exec("UPDATE tokens SET revoked_at = $2 WHERE created_by_account_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)", id, Time.utc).rows_affected.to_i
+          revoked = JOOBQ_DB.update.table(:tokens).set(revoked_at: now = Time.utc)
+            .where { (tokens.created_by_account_id == id) & tokens.revoked_at.is_null & (tokens.expires_at.is_null | (tokens.expires_at > now)) }.commit.rows_affected.to_i
         end
       end }
       AccountStanding.forget(id)

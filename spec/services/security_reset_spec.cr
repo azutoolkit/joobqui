@@ -24,7 +24,7 @@ describe JoobQUI::SecurityReset do
   tokens = JoobQUI::TokenRepository.new
   store = JoobQUI::PgMfaStore.new
   tag = 0
-  clear = -> { JOOBQ_DB.exec_query { |connection| connection.exec("DELETE FROM tokens"); connection.exec("DELETE FROM accounts") } }
+  clear = -> { JoobQUI::TokenRecord.delete_all; JoobQUI::AccountRecord.delete_all }
   make = ->(name : String, role : Api::Role) { service.create("#{name}-#{tag}@example.com", "#{name}#{tag}", "Passw0rd!adm1", role) }
   token_for = ->(owner : Int64, name : String) { tokens.create(name, Random::Secure.hex(32), Api::Role::Admin, "owner", owner, nil) }
   enrol = ->(id : Int64) { store.start_setup(id, "sealed"); store.enable(id, "sealed", 1_i64, ["h1", "h2"]) }
@@ -130,7 +130,7 @@ describe JoobQUI::SecurityReset do
 
     it "reads whether the account's address was confirmed" do
       id = service.create("unconfirmed-#{tag}@example.com", "unc#{tag}", "Passw0rd!adm1", verified: false).id.not_nil!
-      JOOBQ_DB.exec_query { |connection| connection.exec("UPDATE accounts SET active = TRUE WHERE id = $1", id) }
+      JOOBQ_DB.update.table(:accounts).set(active: true).where(id: id).commit
 
       JoobQUI::SsoAccounts.new.by_email("unconfirmed-#{tag}@example.com").not_nil!.email_verified.should be_false
     end
@@ -144,11 +144,11 @@ describe JoobQUI::SecurityReset do
       directory = JoobQUI::AccountDirectory.new
 
       accounts.change_role(id, Api::Role::Operator)
-      JOOBQ_DB.exec_query { |db| db.scalar("SELECT role_locked FROM accounts WHERE id = $1", id).as(Bool) }.should be_false
+      JoobQUI::AccountRecord.find!(id).role_locked.should be_false
 
       directory.change_role(id, Api::Role::Admin, locked: true)
-      JOOBQ_DB.exec_query { |db| db.scalar("SELECT role_locked FROM accounts WHERE id = $1", id).as(Bool) }.should be_true
-      JOOBQ_DB.exec_query { |db| db.scalar("SELECT role_locked FROM accounts WHERE id = $1", other).as(Bool) }.should be_false
+      JoobQUI::AccountRecord.find!(id).role_locked.should be_true
+      JoobQUI::AccountRecord.find!(other).role_locked.should be_false
     end
   end
 
@@ -159,8 +159,8 @@ describe JoobQUI::SecurityReset do
 
       JoobQUI::AccountGovernance.new.erase(id)
 
-      JOOBQ_DB.exec_query { |db| db.scalar("SELECT email_verified FROM accounts WHERE id = $1", id).as(Bool) }.should be_true
-      JOOBQ_DB.exec_query { |db| db.scalar("SELECT active FROM accounts WHERE id = $1", id).as(Bool) }.should be_false
+      JoobQUI::AccountRecord.find!(id).email_verified.should be_true
+      JoobQUI::AccountRecord.find!(id).active.should be_false
     end
   end
 
@@ -168,9 +168,9 @@ describe JoobQUI::SecurityReset do
     it "take their lock before the missing tables are made, so two instances cannot race on them" do
       held = nil.as(Bool?)
       lock = JoobQUI::Migrations::LOCK
-      JOOBQ_DB.exec_query do |connection|
+      JOOBQ_DB.with_connection do |connection|
         JoobQUI::Migrations.run(connection, -> do
-          held = JOOBQ_DB.exec_query { |db| db.scalar("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND ((classid::bigint << 32) | objid::bigint) = $1", lock).as(Int64) } > 0
+          held = JOOBQ_DB.with_connection { |db| db.scalar("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND ((classid::bigint << 32) | objid::bigint) = $1", lock).as(Int64) } > 0
           nil
         end)
       end

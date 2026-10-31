@@ -15,7 +15,7 @@ describe JoobQUI::Migrations do
       JOOBQ_DB.exec("INSERT INTO #{table} (email) VALUES ('third')")
 
       roles = {} of String => String
-      JOOBQ_DB.exec_query { |db| db.query_each("SELECT email, role FROM #{table}") { |rs| roles[rs.read(String)] = rs.read(String) } }
+      JOOBQ_DB.with_connection { |db| db.query_each("SELECT email, role FROM #{table}") { |rs| roles[rs.read(String)] = rs.read(String) } }
 
       roles.should eq({"first" => "operator", "second" => "admin", "third" => "viewer"})
     ensure

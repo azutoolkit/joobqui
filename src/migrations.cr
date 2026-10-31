@@ -1,7 +1,7 @@
 require "cql"
 
 module JoobQUI
-  # Changes to tables that already exist. `JOOBQ_DB.build` only creates what is missing, so a new column on an
+  # Changes to tables that already exist. The accounts schema only creates what is missing, so a new column on an
   # existing table goes in a migration; the table definition in `config/database.cr` gets the same column for new
   # installs. A migration is a file in `src/migrations/` named `<YYYYMMDDNNNNNN>_<what>.cr` that calls `register`
   # with its version and SQL. All pending ones run in one transaction under an advisory lock, so two instances that
@@ -40,6 +40,6 @@ module JoobQUI
   # Brings the database up to date: under the migrations lock, creates the tables that are missing, then applies the migrations not
   # yet recorded.
   def self.migrate! : Nil
-    JOOBQ_DB.exec_query { |connection| Migrations.run(connection, -> { JOOBQ_DB.build }) }
+    JOOBQ_DB.with_connection { |connection| Migrations.run(connection, -> { JOOBQ_DB.tables[:accounts].create! }) }
   end
 end
