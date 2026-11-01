@@ -49,18 +49,23 @@ module Golden
       JSON::Any.new(raw.transform_values { |value| shape(value) })
     when Array
       raw.empty? ? JSON::Any.new("empty array") : JSON::Any.new({"array of" => shape(raw.first)})
-    when String  then JSON::Any.new("string")
-    when Int     then JSON::Any.new("integer")
-    when Float   then JSON::Any.new("number")
-    when Bool    then JSON::Any.new("boolean")
-    else              JSON::Any.new("null")
+    when String then JSON::Any.new("string")
+    when Int    then JSON::Any.new("integer")
+    when Float  then JSON::Any.new("number")
+    when Bool   then JSON::Any.new("boolean")
+    else             JSON::Any.new("null")
     end
   end
 
   def self.describe(reply : ApiSpec::Reply) : JSON::Any
     record = {} of String => JSON::Any
     record["status"] = JSON::Any.new(reply.status.to_i64)
-    HEADERS.each { |name| reply.headers[name]?.try { |value| record[name.downcase] = JSON::Any.new(value.sub(/; charset=.*\z/i, "")) } }
+    HEADERS.each do |name|
+      reply.headers[name]?.try do |value|
+        stable = value.sub(/; charset=.*\z/i, "").gsub(/\d{8}T\d{6}Z/, "<utc timestamp>") # a download's name carries the time
+        record[name.downcase] = JSON::Any.new(stable)
+      end
+    end
     record["request_id"] = JSON::Any.new(!reply.headers["X-Request-Id"]?.nil?)
     record["body"] = body_of(reply)
     JSON::Any.new(record)
@@ -101,11 +106,12 @@ module Golden
   # Fails with the lines that differ (at most 40), or rewrites the file when UPDATE_GOLDEN is set.
   def self.check(name : String, actual : String) : Nil
     path = File.join(DIR, name)
-    if ENV["UPDATE_GOLDEN"]? || !File.exists?(path)
+    if ENV["UPDATE_GOLDEN"]?
       File.write(path, actual)
       return
     end
 
+    fail "#{name} is missing (generate it with UPDATE_GOLDEN=1)" unless File.exists?(path)
     expected = File.read(path)
     return if expected == actual
 
