@@ -20,14 +20,12 @@ module JoobQUI
     getter name : String
     getter ttl : Time::Span
     getter owner : String
+    getter key : String
 
-    def initialize(@redis : ::Redis::PooledClient, @name : String, @ttl : Time::Span, @owner : String = Random::Secure.hex(16))
+    def initialize(@redis : ::Redis::PooledClient, @name : String, @ttl : Time::Span, @owner : String = Random::Secure.hex(16), key : String? = nil)
       raise ArgumentError.new("A lease needs a name") if @name.blank?
       raise ArgumentError.new("A lease ttl must be at least a millisecond") if @ttl.total_milliseconds < 1
-    end
-
-    def key : String
-      "joobqui:lease:#{@name}"
+      @key = key || "joobqui:lease:#{@name}"
     end
 
     # Takes the lease if nobody holds it. False when someone else does (or this owner already does: renew it).

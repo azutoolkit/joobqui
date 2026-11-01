@@ -126,7 +126,7 @@ module JoobQUI::Api
     end
 
     # Makes a workflow startable from the API (workers run it, wherever they are).
-    def register(definition : JoobQPro::Workflows::Definition) : self
+    def register(definition : JoobQPro::Workflows::Definition | JoobQPro::Workflows::Blueprint) : self
       @client.register(definition)
       self
     end

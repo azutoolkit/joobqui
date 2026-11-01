@@ -7,32 +7,25 @@ module JoobQUI
     TTL = 30.seconds
     MAX = 5_000
 
-    private record Entry, owes : Bool, at : Time::Instant
-
-    @@entries = {} of Int64 => Entry
-    @@lock = Sync::Mutex.new
+    @@cache = BoundedTtlCache(Int64, Bool).new(TTL, MAX)
 
     def self.owes?(account_id : Int64, required : Array(Api::Role) = Api::Mfa::Service.required_from_env) : Bool
       return false if required.empty?
 
-      cached = @@lock.synchronize { @@entries[account_id]?.try { |entry| entry if Time.instant - entry.at < TTL } }
-      return cached.owes if cached
+      cached = @@cache.get?(account_id)
+      return cached unless cached.nil?
 
       account = AccountRecord.find(account_id)
       owes = !!account && !account.mfa_enabled && required.includes?(account.access)
-      @@lock.synchronize do
-        @@entries.clear if @@entries.size >= MAX
-        @@entries[account_id] = Entry.new(owes, Time.instant)
-      end
-      owes
+      @@cache.set(account_id, owes)
     end
 
     def self.forget(account_id : Int64) : Nil
-      @@lock.synchronize { @@entries.delete(account_id) }
+      @@cache.forget(account_id)
     end
 
     def self.clear : Nil
-      @@lock.synchronize { @@entries.clear }
+      @@cache.clear
     end
   end
 end

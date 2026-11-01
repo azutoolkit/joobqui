@@ -69,7 +69,7 @@ def main():
         run(["openssl", "x509", "-req", "-in", PRIVATE / "localhost.csr", "-CA", PRIVATE / "ca.pem", "-CAkey", PRIVATE / "ca.key", "-CAcreateserial", "-days", "365", "-extfile", extensions, "-out", PRIVATE / "localhost.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         (PRIVATE / "tls-v1").touch()
     env.update(SSL_CERT=str(PRIVATE / "localhost.pem"), SSL_KEY=str(PRIVATE / "localhost.key"),
-               SSL_CA=str(PRIVATE / "ca.pem"), SSL_CERT_FILE=str(PRIVATE / "ca.pem"))
+               SSL_CA=str(PRIVATE / "ca.pem"), SSL_CERT_FILE=str(PRIVATE / "cwwa.pem"))
     issuer_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_issuer", PORT="4443",
                       JOOBQUI_ENCRYPTION_KEYS_FILE=once("encryption_keys", "local:" + base64.b64encode(secrets.token_bytes(32)).decode()),
                       JOOBQUI_METRICS_TOKEN_FILE=once("metrics_token", secrets.token_hex(32)),
@@ -79,6 +79,11 @@ def main():
                       LOCAL_CONSOLE_DIRECTORY=str(PRIVATE))
     for database in ("joobqui_local_issuer", "joobqui_local_selfhost"):
         result = subprocess.run(["psql", "postgres://localhost:5432/postgres", "-Atc", f"SELECT 1 FROM pg_database WHERE datname='{database}'"], capture_output=True, text=True, check=True)
+        if result.stdout.strip() == "1":
+            legacy = subprocess.run(["psql", f"postgres://localhost:5432/{database}", "-Atc", "SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename='joobqui_migrations'"], capture_output=True, text=True, check=True)
+            if legacy.stdout.strip() == "1":
+                run(["dropdb", "-h", "localhost", database])
+                result = subprocess.CompletedProcess(result.args, 0, "", "")
         if result.stdout.strip() != "1":
             run(["createdb", "-h", "localhost", database])
 

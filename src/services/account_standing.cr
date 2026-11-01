@@ -8,40 +8,27 @@ module JoobQUI
     TTL = 30.seconds
     MAX = 5_000
 
-    private record Entry, role : String, active : Bool, at : Time::Instant
+    private record Standing, role : String, active : Bool
 
-    @@entries = {} of Int64 => Entry
-    @@lock = Sync::Mutex.new
+    @@cache = BoundedTtlCache(Int64, Standing).new(TTL, MAX)
 
     def self.current?(id : Int64?, role : String) : Bool
       return true unless id
 
-      entry = cached(id) || load(id) || return true
+      entry = @@cache.get?(id) || load(id) || return true
       entry.active && entry.role == role
     end
 
     def self.forget(id : Int64) : Nil
-      @@lock.synchronize { @@entries.delete(id) }
+      @@cache.forget(id)
     end
 
-    private def self.cached(id : Int64) : Entry?
-      @@lock.synchronize do
-        entry = @@entries[id]?
-        entry if entry && Time.instant - entry.at < TTL
-      end
-    end
-
-    private def self.load(id : Int64) : Entry?
+    private def self.load(id : Int64) : Standing?
       account = AccountRecord.find(id)
       # No such row: preserve the existing fail-open behavior.
       return unless account
 
-      entry = Entry.new(account.role, account.active, Time.instant)
-      @@lock.synchronize do
-        @@entries.clear if @@entries.size >= MAX
-        @@entries[id] = entry
-      end
-      entry
+      @@cache.set(id, Standing.new(account.role, account.active))
     rescue ex
       JoobQUI.log.error { "Could not check an account's standing: #{Api.clean(ex.message.to_s, 200)}" }
       nil

@@ -122,56 +122,18 @@ module JoobQUI::Api::Notifications
     # POSTs `body` and returns the response status. Raises `Refused` or `DeliveryFailed`; never follows a redirect.
     def post(url : String, body : String, headers : HTTP::Headers) : Int32
       uri, addresses = check(url)
-      outcome = ::Channel(Int32 | Exception).new(1)
-      call = Call.new
-      spawn do
-        outcome.send(exchange(uri, addresses, body, headers, call))
-      rescue ex
-        outcome.send(ex)
-      end
-      select
-      when result = outcome.receive
-        raise result if result.is_a?(Exception)
-        result
-      when timeout(@deadline)
-        call.cancel
-        raise DeliveryFailed.new(TOO_LATE, retry: true)
-      end
-    end
+      with_deadline do |call|
+        with_client(uri, addresses, call) do |client|
+          status = 0
+          client.post(uri.request_target, headers, body) do |response|
+            status = response.status_code
+            response.body_io.skip(1024) rescue nil # the body is not needed; take a little of it so the answer is read through
+          end
+          raise DeliveryFailed.new("The destination answered #{status}", retry: status >= 500 || status == 429, http_status: status) unless 200 <= status < 300
 
-    private def exchange(uri : URI, addresses : Array(Socket::IPAddress), body : String, headers : HTTP::Headers, call : Call) : Int32
-      tls = uri.scheme.try(&.downcase) == "https"
-      port = uri.port || (tls ? 443 : 80)
-      socket = connect(addresses, port, call)
-      socket.read_timeout = IO_TIMEOUT
-      socket.write_timeout = IO_TIMEOUT
-      io : IO = socket
-      begin
-        io = handshake(socket, uri) if tls
-        raise DeliveryFailed.new(TOO_LATE, retry: true) if call.cancelled?
-      rescue ex
-        socket.close rescue nil # whatever went wrong before the request, the raw socket does not outlive it
-        raise ex
-      end
-
-      client = HTTP::Client.new(io, uri.hostname.to_s, port)
-      begin
-        status = 0
-        client.post(uri.request_target, headers, body) do |response|
-          status = response.status_code
-          response.body_io.skip(1024) rescue nil # the body is not needed; take a little of it so the answer is read through
+          status
         end
-        raise DeliveryFailed.new("The destination answered #{status}", retry: status >= 500 || status == 429, http_status: status) unless 200 <= status < 300
-
-        status
-      ensure
-        io.close rescue nil
-        socket.close rescue nil
       end
-    rescue ex : DeliveryFailed | Refused
-      raise ex
-    rescue ex : IO::Error | OpenSSL::SSL::Error | Socket::Error
-      raise DeliveryFailed.new("#{ex.class.name.split("::").last}: the destination could not be reached", retry: true)
     end
 
     # TLS over the socket already connected to the checked address. A failed handshake closes the raw socket, and a
@@ -263,10 +225,25 @@ module JoobQUI::Api::Notifications
 
     private def fetch(method : String, url : String, body : String?, headers : HTTP::Headers, max : Int32) : Reply
       uri, addresses = check(url)
-      outcome = ::Channel(Reply | Exception).new(1)
+      with_deadline do |call|
+        with_client(uri, addresses, call) do |client|
+          reply = nil
+          client.exec(method, uri.request_target, headers, body) do |response|
+            text = String.build { |s| IO.copy(IO::Sized.new(response.body_io, max + 1), s) }
+            raise DeliveryFailed.new("The answer is larger than #{max} bytes", retry: false) if text.bytesize > max
+
+            reply = Reply.new(response.status_code, text)
+          end
+          reply || raise DeliveryFailed.new("The destination gave no answer", retry: true)
+        end
+      end
+    end
+
+    private def with_deadline(&block : Call -> T) : T forall T
+      outcome = ::Channel(T | Exception).new(1)
       call = Call.new
       spawn do
-        outcome.send(exchange_reply(method, uri, addresses, body, headers, max, call))
+        outcome.send(block.call(call))
       rescue ex
         outcome.send(ex)
       end
@@ -280,7 +257,7 @@ module JoobQUI::Api::Notifications
       end
     end
 
-    private def exchange_reply(method : String, uri : URI, addresses : Array(Socket::IPAddress), body : String?, headers : HTTP::Headers, max : Int32, call : Call) : Reply
+    private def with_client(uri : URI, addresses : Array(Socket::IPAddress), call : Call, &block : HTTP::Client -> T) : T forall T
       tls = uri.scheme.try(&.downcase) == "https"
       port = uri.port || (tls ? 443 : 80)
       socket = connect(addresses, port, call)
@@ -291,20 +268,13 @@ module JoobQUI::Api::Notifications
         io = handshake(socket, uri) if tls
         raise DeliveryFailed.new(TOO_LATE, retry: true) if call.cancelled?
       rescue ex
-        socket.close rescue nil
+        socket.close rescue nil # whatever went wrong before the request, the raw socket does not outlive it
         raise ex
       end
 
       client = HTTP::Client.new(io, uri.hostname.to_s, port)
       begin
-        reply = nil
-        client.exec(method, uri.request_target, headers, body) do |response|
-          text = String.build { |s| IO.copy(IO::Sized.new(response.body_io, max + 1), s) }
-          raise DeliveryFailed.new("The answer is larger than #{max} bytes", retry: false) if text.bytesize > max
-
-          reply = Reply.new(response.status_code, text)
-        end
-        reply || raise DeliveryFailed.new("The destination gave no answer", retry: true)
+        yield client
       ensure
         io.close rescue nil
         socket.close rescue nil

@@ -5,6 +5,65 @@ module JoobQUI::Api::Notifications
   # What one send came to.
   record Delivery, ok : Bool, attempts : Int32, status : Int32?, error : String?
 
+  # Pure channel-specific payload builders and signing strategies for alert notifications.
+  module Formatters
+    def self.headline(event : String, alert : JoobQPro::Alerting::Alert) : String
+      label = event == "fired" ? alert.severity.to_s.upcase : event.upcase
+      "[#{label}] #{alert.rule_name}: #{alert.message}"
+    end
+
+    # One line of plain text: no line breaks or other control characters, whatever a rule was named.
+    def self.line(text : String) : String
+      Api.clean(text.gsub(/\p{Cc}+/, " "), 1000)
+    end
+
+    def self.email_subject(event : String, alert : JoobQPro::Alerting::Alert) : String
+      line(headline(event, alert))[0, 200]
+    end
+
+    def self.email_body(event : String, alert : JoobQPro::Alerting::Alert) : String
+      "<p><strong>#{HTML.escape(line(headline(event, alert)))}</strong></p>" \
+      "<p>Metric #{HTML.escape(line(alert.metric))} is #{alert.current_value} (threshold #{alert.threshold}).</p>" \
+      "<p>Triggered #{alert.triggered_at.to_rfc3339}.</p>"
+    end
+
+    # Slack reads `<!channel>`, `<@U123>` and `<https://…|label>` inside text; escaping the three characters it
+    # documents turns a rule named "<!channel>" into plain words instead of a page to everyone.
+    def self.slack_body(event : String, alert : JoobQPro::Alerting::Alert) : String
+      escaped = line(headline(event, alert)).gsub('&', "&amp;").gsub('<', "&lt;").gsub('>', "&gt;")
+      {text: escaped}.to_json
+    end
+
+    # PagerDuty Events API v2. `dedup_key` ties a resolve to its trigger.
+    def self.pagerduty_body(destination : Destination, event : String, alert : JoobQPro::Alerting::Alert) : String
+      severity = case alert.severity
+                 in .info?     then "info"
+                 in .warning?  then "warning"
+                 in .error?    then "error"
+                 in .critical? then "critical"
+                 end
+      {
+        routing_key:  destination.secret,
+        event_action: event == "resolved" ? "resolve" : "trigger",
+        dedup_key:    "joobqui-#{alert.rule_id}",
+        payload:      {summary: headline(event, alert)[0, 1024], source: "joobqui", severity: severity, component: alert.queue,
+                  custom_details: {metric: alert.metric, value: alert.current_value, threshold: alert.threshold}},
+      }.to_json
+    end
+
+    def self.webhook_request(destination : Destination, event : String, alert : JoobQPro::Alerting::Alert) : {String, HTTP::Headers}
+      body = {event: event, sent_at: Time.utc.to_unix_ms, alert: Views::Alert.from(alert)}.to_json
+      headers = HTTP::Headers.new
+      headers["X-JoobQUI-Delivery"] = "#{event}:#{alert.id}"
+      destination.secret.try do |key|
+        stamp = Time.utc.to_unix.to_s
+        headers["X-JoobQUI-Timestamp"] = stamp
+        headers["X-JoobQUI-Signature"] = "sha256=#{OpenSSL::HMAC.hexdigest(:sha256, key, "#{stamp}.#{body}")}"
+      end
+      {body, headers}
+    end
+  end
+
   # Sends alert events to the stored channels: one fiber per channel, so a slow destination holds up no other, each with
   # retries and growing pauses between them. Nothing it logs or returns contains a URL or key.
   class Dispatcher
@@ -101,7 +160,7 @@ module JoobQUI::Api::Notifications
       in .email?
         to = destination.email || raise ArgumentError.new("The channel has no email address")
         begin
-          @mailer.call(to, subject(event, alert), email_body(event, alert))
+          @mailer.call(to, Formatters.email_subject(event, alert), Formatters.email_body(event, alert))
         rescue ex : DeliveryFailed
           raise ex
         rescue ex
@@ -110,18 +169,11 @@ module JoobQUI::Api::Notifications
         end
         nil
       in .slack?
-        post(destination, {text: slack_escape(line(headline(event, alert)))}.to_json)
+        post(destination, Formatters.slack_body(event, alert))
       in .pagerduty?
-        post(destination, pagerduty_body(destination, event, alert))
+        post(destination, Formatters.pagerduty_body(destination, event, alert))
       in .webhook?
-        body = webhook_body(event, alert)
-        headers = HTTP::Headers.new
-        headers["X-JoobQUI-Delivery"] = "#{event}:#{alert.id}"
-        destination.secret.try do |key|
-          stamp = Time.utc.to_unix.to_s
-          headers["X-JoobQUI-Timestamp"] = stamp
-          headers["X-JoobQUI-Signature"] = "sha256=#{OpenSSL::HMAC.hexdigest(:sha256, key, "#{stamp}.#{body}")}"
-        end
+        body, headers = Formatters.webhook_request(destination, event, alert)
         post(destination, body, headers)
       end
     end
@@ -130,53 +182,6 @@ module JoobQUI::Api::Notifications
       headers["Content-Type"] = "application/json"
       headers["User-Agent"] = "JoobQUI-Alerts"
       @egress.post(destination.target || raise(ArgumentError.new("The channel has no URL")), body, headers)
-    end
-
-    private def headline(event : String, alert : JoobQPro::Alerting::Alert) : String
-      label = event == "fired" ? alert.severity.to_s.upcase : event.upcase
-      "[#{label}] #{alert.rule_name}: #{alert.message}"
-    end
-
-    private def subject(event : String, alert : JoobQPro::Alerting::Alert) : String
-      line(headline(event, alert))[0, 200]
-    end
-
-    # One line of plain text: no line breaks or other control characters, whatever a rule was named.
-    private def line(text : String) : String
-      Api.clean(text.gsub(/\p{Cc}+/, " "), 1000)
-    end
-
-    # Slack reads `<!channel>`, `<@U123>` and `<https://…|label>` inside text; escaping the three characters it
-    # documents turns a rule named "<!channel>" into plain words instead of a page to everyone.
-    private def slack_escape(text : String) : String
-      text.gsub('&', "&amp;").gsub('<', "&lt;").gsub('>', "&gt;")
-    end
-
-    private def email_body(event : String, alert : JoobQPro::Alerting::Alert) : String
-      "<p><strong>#{HTML.escape(line(headline(event, alert)))}</strong></p>" \
-      "<p>Metric #{HTML.escape(line(alert.metric))} is #{alert.current_value} (threshold #{alert.threshold}).</p>" \
-      "<p>Triggered #{alert.triggered_at.to_rfc3339}.</p>"
-    end
-
-    private def webhook_body(event : String, alert : JoobQPro::Alerting::Alert) : String
-      {event: event, sent_at: Time.utc.to_unix_ms, alert: Views::Alert.from(alert)}.to_json
-    end
-
-    # PagerDuty Events API v2. `dedup_key` ties a resolve to its trigger.
-    private def pagerduty_body(destination : Destination, event : String, alert : JoobQPro::Alerting::Alert) : String
-      severity = case alert.severity
-                 in .info?     then "info"
-                 in .warning?  then "warning"
-                 in .error?    then "error"
-                 in .critical? then "critical"
-                 end
-      {
-        routing_key:  destination.secret,
-        event_action: event == "resolved" ? "resolve" : "trigger",
-        dedup_key:    "joobqui-#{alert.rule_id}",
-        payload:      {summary: headline(event, alert)[0, 1024], source: "joobqui", severity: severity, component: alert.queue,
-                  custom_details: {metric: alert.metric, value: alert.current_value, threshold: alert.threshold}},
-      }.to_json
     end
 
     # Takes the channel's URL, its token and its key out of a message, wherever they turned up.

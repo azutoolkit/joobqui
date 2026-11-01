@@ -40,4 +40,4 @@ dependencies:
     commit: 2e5be17d145ead36d2d419c8ba4e4029837dd9c5
   joobq_pro:
     github: azutoolkit/joobq-pro
-    version: "= 0.2.1"
+    version: "= 0.2.3"

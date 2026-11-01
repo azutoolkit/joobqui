@@ -3,6 +3,7 @@ require "joobq_pro"
 # A showcase workflow for trying the console against a real engine: it retries a flaky payment,
 # waits for a manager's approval signal, and undoes earlier steps (a saga) when packing fails.
 module JoobQUI::Demo
+  extend JoobQPro::Workflows::DSL
   alias WF = JoobQPro::Workflows
 
   struct Order
@@ -69,18 +70,16 @@ module JoobQUI::Demo
     JoobQPro::Workflows.register_activity JoobQUI::Demo::{{ activity.id }}
   {% end %}
 
-  def self.order_fulfilment : JoobQPro::Workflows::Definition
-    order = JSON.parse(%({"order":"${input.order}","amount":"${input.amount}","fault":"${input.fault}"}))
-    WF::Definition.new("order-fulfilment", [
-      WF::Step.activity("reserve_inventory", "ReserveInventory", input: order,
-        compensate: WF::Compensation.new("ReleaseInventory")),
-      WF::Step.activity("charge_card", "ChargeCard", ["reserve_inventory"], input: order,
-        retry: WF::RetryPolicy.new(max_attempts: 3, initial_ms: 1_500_i64),
-        compensate: WF::Compensation.new("RefundCard")),
-      WF::Step.signal("manager_approval", "approve", ["charge_card"], timeout_ms: 600_000_i64),
-      WF::Step.activity("pack_items", "PackItems", ["manager_approval"], input: order),
-      WF::Step.timer("cool_down", 2_000_i64, ["pack_items"]),
-      WF::Step.activity("notify_customer", "NotifyCustomer", ["cool_down"], input: order),
-    ], queries: {"progress" => "${steps}"}).validate!
+  def self.order_fulfilment : JoobQPro::Workflows::Blueprint
+    workflow "order-fulfilment" do
+      order = {order: input(:order), amount: input(:amount), fault: input(:fault)}
+      query "progress", ref("steps")
+      step "reserve_inventory", ReserveInventory, input: order, compensate: compensation(ReleaseInventory)
+      step "charge_card", ChargeCard, input: order, retry: retry_policy(attempts: 3, initial: 1500.milliseconds), compensate: compensation(RefundCard)
+      wait_for "manager_approval", signal: "approve", timeout: 10.minutes
+      step "pack_items", PackItems, input: order
+      timer "cool_down", for: 2.seconds
+      step "notify_customer", NotifyCustomer, input: order
+    end
   end
 end
