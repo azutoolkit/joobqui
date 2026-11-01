@@ -40,8 +40,11 @@ module JoobQUI::Api
       text = io ? String.build { |s| IO.copy(IO::Sized.new(io, MAX_BODY_BYTES + 1), s) } : ""
       raise PayloadTooLarge.new(MAX_BODY_BYTES) if text.bytesize > MAX_BODY_BYTES
 
-      text = "{}" if text.blank?
-      raise Invalid.new("Request body must be a JSON object") unless JSON.parse(text).as_h?
+      return "{}" if text.blank?
+
+      parsed = JSON.parse(text)
+      return "{}" if parsed.raw.nil? # a literal null has always counted as an empty object
+      raise Invalid.new("Request body must be a JSON object") unless parsed.as_h?
       text
     rescue JSON::ParseException
       raise Invalid.new("Request body is not valid JSON")

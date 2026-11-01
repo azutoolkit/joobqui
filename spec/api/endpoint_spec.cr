@@ -96,3 +96,19 @@ describe JoobQUI::Api::Endpoint do
     io.to_s.scan("already here").size.should eq(1)
   end
 end
+
+describe JoobQUI::Api::Contract do
+  it "reads a blank body and a literal null as an empty object, and refuses anything that is not an object" do
+    read = ->(body : String?) do
+      request = HTTP::Request.new("POST", "/", HTTP::Headers.new, body)
+      JoobQUI::Api::Contract.read_body(HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new)))
+    end
+
+    read.call(nil).should eq("{}")
+    read.call("  ").should eq("{}")
+    read.call("null").should eq("{}")
+    read.call(%({"a":1})).should eq(%({"a":1}))
+    expect_raises(JoobQUI::Api::Invalid, "Request body must be a JSON object") { read.call("[1]") }
+    expect_raises(JoobQUI::Api::Invalid, "Request body is not valid JSON") { read.call("{oops") }
+  end
+end
