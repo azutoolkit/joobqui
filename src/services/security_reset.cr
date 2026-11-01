@@ -27,7 +27,7 @@ module JoobQUI
       {0, false}
     end
 
-    private def self.end_sessions(account_id : Int64) : Bool
+    def self.end_sessions(account_id : Int64) : Bool
       2.times do |attempt|
         SessionRevocations.revoke_all(account_id)
         return true

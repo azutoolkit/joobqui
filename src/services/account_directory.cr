@@ -29,23 +29,37 @@ module JoobQUI
       change(id, {:active => active.to_s}, ends_sessions: !active, validate: validate) { |account| {account.access.admin? && account.active && !active, !active && account.active, account.active ? "active" : "inactive"} }
     end
 
+    # Serializes local fiber CQL transactions before acquiring the cross-process PostgreSQL advisory lock.
+    def self.with_admin_lock(& : DB::Connection ->) : Nil
+      GATE.synchronize do
+        JOOBQ_DB.transaction do |tx|
+          connection = tx.connection
+          connection.exec("SELECT pg_advisory_xact_lock($1)", LOCK)
+          yield connection
+        end
+      end
+    end
+
+    # Raises `LastAdmin` if removing or demoting `account` would leave no active administrator.
+    def self.ensure_not_last_admin!(id : Int64, leaves_admins : Bool) : Nil
+      return unless leaves_admins
+
+      if AccountRecord.where(role: "admin", active: true).where { |row| row.id != id }.count == 0
+        raise Api::Directory::LastAdmin.new
+      end
+    end
+
     # The block (run under the lock) says whether the change takes the account out of the active admins, whether it lowers
     # what the account may do (so the tokens it made go too), and what the account was, for the audit text.
     private def change(id : Int64, params : Hash(Symbol, String), ends_sessions : Bool, validate : Bool = true, lock_role : Bool = false, & : AccountRecord -> {Bool, Bool, String}) : Api::Changed
       revoked = 0
       previous = ""
       saved = nil
-      # CQL shares the fiber's transaction connection with model reads and writes.
-      # Serialize local changes before taking the cross-process advisory lock.
-      GATE.synchronize { JOOBQ_DB.transaction do |tx|
-        connection = tx.connection
-        connection.exec("SELECT pg_advisory_xact_lock($1)", LOCK)
+      self.class.with_admin_lock do
         account = AccountRecord.find(id) || raise Api::Directory::NotFound.new("No such account")
         leaves_admins, lowers, was = yield account
         previous = was
-        if leaves_admins && AccountRecord.where(role: "admin", active: true).where { |row| row.id != id }.count == 0
-          raise Api::Directory::LastAdmin.new
-        end
+        self.class.ensure_not_last_admin!(id, leaves_admins)
 
         saved = AccountService.new.update(id, params, revoke_sessions: false, within_guard: true, validate: validate)
         AccountRecord.update!(id, role_locked: true) if lock_role
@@ -55,23 +69,12 @@ module JoobQUI
             (row.created_by_account_id == id) & row.revoked_at.null & (row.expires_at.null | (row.expires_at > now))
           end.to_i
         end
-      end }
+      end
       AccountStanding.forget(id)
       MfaGate.forget(id)
-      Api::Changed.new(member(saved.not_nil!), revoked, !ends_sessions || end_sessions(id), previous)
+      Api::Changed.new(member(saved.not_nil!), revoked, !ends_sessions || SecurityReset.end_sessions(id), previous)
     rescue ex : AccountService::Error
       raise Api::Directory::Invalid.new(ex.message.to_s)
-    end
-
-    private def end_sessions(id : Int64) : Bool
-      2.times do |attempt|
-        SessionRevocations.revoke_all(id)
-        return true
-      rescue ex : ::Redis::Error
-        JoobQUI.log.error { "Could not end the sessions of account #{id} (attempt #{attempt + 1} of 2): #{Api.clean(ex.message.to_s, 200)}" }
-        sleep RETRY_AFTER if attempt == 0
-      end
-      false
     end
 
     private def member(account : AccountRecord) : Api::Member

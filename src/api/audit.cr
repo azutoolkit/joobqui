@@ -169,7 +169,7 @@ module JoobQUI::Api
     end
 
     def self.safe(cell : String) : String
-      cell.starts_with?(/[=+\-@\t\r]/) ? "'#{cell}" : cell
+      Csv.neutralize(cell)
     end
   end
 

@@ -106,33 +106,52 @@ module JoobQUI::ControlPlane
       if path == "/api/v1/stream"
         return stream(context, service, principal, env, target)
       end
+      proxy_http(context, service, principal, env, path, target)
+    end
+
+    private def proxy_http(context : HTTP::Server::Context, service : OperationsService, principal : Principal, env : UUID, path : String, target : String) : Nil
+      with_slot(@slots, "operations_capacity_exhausted") do
+        client = nil
+        begin
+          body = IO::Memory.new
+          context.request.body.try { |input| IO.copy(input, body, 1_048_577) }
+          raise ApiFailure.new(413, "request_too_large") if body.size > 1_048_576
+          actor = principal.kind == "machine" ? "client:#{principal.credential_id}" : "account:#{principal.account_id}"
+          mutation = !%w[GET HEAD OPTIONS].includes?(context.request.method)
+          @audit.append(principal.organization_id, actor, "operations.#{context.request.method}:#{path}", "pending", env) if mutation
+          headers = service.headers(context.request.method, target, body.to_s, actor, principal.role.to_s.downcase, principal.kind == "human" && context.request.headers["Authorization"]?.to_s.empty?)
+          headers["Accept"] = context.request.headers["Accept"]? || "application/json"
+          client = service.client
+          client.exec(context.request.method, target, headers, body.to_s) do |response|
+            OperationsGateway.forward_response(response, context.response)
+          end
+          @audit.append(principal.organization_id, actor, "operations.#{context.request.method}:#{path}", context.response.status_code < 400 ? "success" : "failure", env) if mutation
+        rescue ex : ApiFailure
+          raise ex
+        rescue ex
+          STDERR.puts({event: "operations_gateway_failure", type: ex.class.to_s}.to_json)
+          raise ApiFailure.new(503, "operations_service_unavailable")
+        ensure
+          client.try(&.close)
+        end
+      end
+    end
+
+    private def acquire_slot(pool : ::Channel(Nil), error_code : String) : Nil
       select
-      when @slots.receive
+      when pool.receive
       else
-        raise ApiFailure.new(503, "operations_capacity_exhausted")
+        raise ApiFailure.new(503, error_code)
       end
-      acquired = true
-      body = IO::Memory.new
-      context.request.body.try { |input| IO.copy(input, body, 1_048_577) }
-      raise ApiFailure.new(413, "request_too_large") if body.size > 1_048_576
-      actor = principal.kind == "machine" ? "client:#{principal.credential_id}" : "account:#{principal.account_id}"
-      mutation = !%w[GET HEAD OPTIONS].includes?(context.request.method)
-      @audit.append(principal.organization_id, actor, "operations.#{context.request.method}:#{path}", "pending", env) if mutation
-      headers = service.headers(context.request.method, target, body.to_s, actor, principal.role.to_s.downcase, principal.kind == "human" && context.request.headers["Authorization"]?.to_s.empty?)
-      headers["Accept"] = context.request.headers["Accept"]? || "application/json"
-      client = service.client
-      client.exec(context.request.method, target, headers, body.to_s) do |response|
-        OperationsGateway.forward_response(response, context.response)
+    end
+
+    private def with_slot(pool : ::Channel(Nil), error_code : String, & : ->) : Nil
+      acquire_slot(pool, error_code)
+      begin
+        yield
+      ensure
+        pool.send(nil)
       end
-      @audit.append(principal.organization_id, actor, "operations.#{context.request.method}:#{path}", context.response.status_code < 400 ? "success" : "failure", env) if mutation
-    rescue ex : ApiFailure
-      raise ex
-    rescue ex
-      STDERR.puts({event: "operations_gateway_failure", type: ex.class.to_s}.to_json)
-      raise ApiFailure.new(503, "operations_service_unavailable")
-    ensure
-      client.try(&.close)
-      @slots.send(nil) if acquired
     end
 
     def self.forward_response(response : HTTP::Client::Response, output : HTTP::Server::Response) : Nil
@@ -158,11 +177,7 @@ module JoobQUI::ControlPlane
       origin = context.request.headers["Origin"]?.to_s
       host = context.request.headers["Host"]?.to_s
       raise ApiFailure.new(403, "origin_refused") unless {"https://#{host}", "http://#{host}"}.includes?(origin)
-      select
-      when @streams.receive
-      else
-        raise ApiFailure.new(503, "operations_stream_capacity_exhausted")
-      end
+      acquire_slot(@streams, "operations_stream_capacity_exhausted")
       released = false
       lock = Mutex.new
       release = -> {

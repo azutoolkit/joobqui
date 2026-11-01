@@ -10,102 +10,32 @@ module JoobQUI::ControlPlane
 
     def initialize(@db : DB::Database, @identity : Identity::Runtime, @limits : RateLimiter, @legacy_metrics : String, @mfa : IdentityMfa? = nil, @login : PasswordLogin? = nil, @federation : IdentityFederation? = nil, @recovery : IdentityRecovery? = nil); end
 
+    RECOVERY_PATHS   = %w[/auth/accounts /auth/password/forgot /auth/password/reset /auth/email/resend /auth/email/verify /reset /verify]
+    WELL_KNOWN_PATHS = %w[/.well-known/openid-configuration /.well-known/oauth-authorization-server /.well-known/jwks.json]
+
     def call(context : HTTP::Server::Context) : Nil
       request = context.request
       path = request.path
-      if %w[/auth/accounts /auth/password/forgot /auth/password/reset /auth/email/resend /auth/email/verify /reset /verify].includes?(path)
+      if RECOVERY_PATHS.includes?(path)
         return (@recovery || raise ApiFailure.new(503, "recovery_unavailable")).call(context)
       elsif path == "/auth/oidc/start" || path == "/auth/oidc/callback"
         return (@federation || raise ApiFailure.new(503, "sso_unavailable")).call(context)
       elsif path == "/auth/mfa" || path.starts_with?("/auth/mfa/")
         return mfa(context)
       elsif path == "/auth/capabilities" && request.method == "GET"
-        return respond(context, {sign_up: @recovery.try(&.signup) ? "open" : "closed", sso: {enabled: @federation.try(&.enabled?) || false, name: "Single sign-on", only: false}, recovery: @recovery.try(&.enabled?) || false, mfa: !@mfa.nil?, access_credential_login: @identity.settings.mode == "dual"}.to_json)
+        return capabilities(context)
       elsif path == "/oauth/authorize" && request.method == "GET"
-        params = request.query_params
-        raise ApiFailure.new(400, "unsupported_response_type") unless params["response_type"]? == "code"
-        id, redirect = params["client_id"]?.to_s, params["redirect_uri"]?.to_s
-        raise Authly::Error.invalid_redirect_uri unless @identity.clients.valid_redirect?(id, redirect)
-        raise Authly::Error.invalid_scope unless @identity.clients.allowed_scopes?(id, params["scope"]?.to_s)
-        raise Authly::Error.invalid_request unless params["code_challenge_method"]? == "S256" && /\A[A-Za-z0-9_-]{43}\z/.matches?(params["code_challenge"]?.to_s) && /\A[A-Za-z0-9_-]{32,128}\z/.matches?(params["state"]?.to_s)
-        context.response.status_code = 303
-        context.response.headers["Location"] = "/ui/authorize?" + URI::Params{"client_id" => id, "redirect_uri" => redirect, "challenge" => params["code_challenge"], "state" => params["state"], "scope" => params["scope"].to_s, "nonce" => params["nonce"]?.to_s, "organization_id" => @db.query_one("SELECT organization_id FROM licensed_deployments WHERE id=$1", UUID.new(id), as: UUID).to_s}.to_s
-        return
+        return authorize(context)
       elsif path == "/oauth/userinfo" && request.method == "GET"
-        raise ApiFailure.new(401, "unauthenticated") unless request.headers["Authorization"]?.to_s.starts_with?("Bearer ")
-        token = request.headers["Authorization"]?.to_s.lchop("Bearer ")
-        raise ApiFailure.new(401, "unauthenticated") if token.bytesize > 4096
-        decoded = begin
-          Authly.jwt_decode(token)[0]
-        rescue
-          raise ApiFailure.new(401, "unauthenticated")
-        end
-        id = decoded["cid"]?.try(&.as_s?) || raise ApiFailure.new(401, "unauthenticated")
-        claims = @identity.verify(token, "deployments/#{id}") || raise ApiFailure.new(401, "unauthenticated")
-        raise ApiFailure.new(403, "insufficient_scope") unless claims.scope?("openid")
-        row = @db.query_one?("SELECT organization_id,origin FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL", UUID.new(id), as: {UUID, String}) || raise ApiFailure.new(401, "unauthenticated")
-        target = JoobQUI::Licensing::Deployment.new(UUID.new(id), row[0], row[1])
-        ledger = JoobQUI::Licensing::Ledger.new(@db, identity: @identity)
-        person = ledger.identity(target, token) || raise ApiFailure.new(401, "unauthenticated")
-        info = {"sub" => JSON::Any.new("account:#{person.subject}")}
-        info["name"] = JSON::Any.new(person.name) if claims.scope?("profile")
-        if claims.scope?("email")
-          email, verified = @db.query_one("SELECT email,email_verified FROM accounts WHERE id=$1", person.subject.to_i64, as: {String, Bool})
-          info["email"] = JSON::Any.new(email)
-          info["email_verified"] = JSON::Any.new(verified)
-        end
-        return respond(context, info.to_json)
+        return userinfo(context)
       elsif path == "/metrics"
-        value = request.headers["Authorization"]?.to_s
-        token = value.starts_with?("Bearer ") ? value.byte_slice(7) : ""
-        if token.includes?('.')
-          pair = @identity.machine(token, "metrics") || raise ApiFailure.new(401, "unauthenticated")
-          raise ApiFailure.new(403, "insufficient_scope") unless pair[1].organization_id.nil? && pair[0].scope?("metrics:read")
-          context.joobqui_metrics_authenticated = true
-        elsif Crypto::Subtle.constant_time_compare(token, @legacy_metrics) && !@legacy_metrics.empty?
-          raise ApiFailure.new(401, "unauthenticated") unless @identity.legacy!
-        else
-          raise ApiFailure.new(401, "unauthenticated")
-        end
+        authenticate_metrics(context)
       elsif path == "/oauth/token" && request.method == "POST"
-        text = bounded(context)
-        params = URI::Params.parse(text)
-        request.body = text
-        raise ApiFailure.new(400, "unsupported_grant_type") unless %w[client_credentials authorization_code].includes?(params["grant_type"]?.to_s)
-        if params["grant_type"]? == "client_credentials"
-          peer = request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
-          raise ApiFailure.new(429, "rate_limited") unless @limits.allow?("oauth:#{Digest::SHA256.hexdigest(peer)}", 60)
-          id, secret = Authly::ClientAuthentication.credentials(context)
-          result = @identity.machine_token(id.to_s, secret.to_s, params["scope"]?.to_s)
-          return respond(context, result)
-        end
+        return if oauth_token(context)
       elsif %w[/oauth/introspect /oauth/revoke].includes?(path) && request.method == "POST"
-        text = bounded(context)
-        params = URI::Params.parse(text)
-        request.body = text
-        id, secret = Authly::ClientAuthentication.credentials(context)
-        request.body = text
-        if client = @identity.clients.find(id.to_s)
-          raise ApiFailure.new(401, "invalid_client") unless @identity.clients.authorized?(id.to_s, secret.to_s)
-          raise ApiFailure.new(429, "rate_limited") unless @limits.allow?("client:#{client.id}", 120)
-          pair = @identity.machine(params["token"]?.to_s, client.organization_id ? "api" : "metrics")
-          claims = pair && pair[1].id == client.id ? pair[0] : nil
-          if path == "/oauth/revoke"
-            @identity.store.revoke(claims.id.not_nil!) if claims
-            return respond(context, "{}")
-          end
-          return respond(context, claims ? {active: true, client_id: client.id, sub: claims.subject, scope: claims.scopes.join(' '), exp: claims["exp"].as_i64, token_type: "Bearer"}.to_json : {active: false}.to_json)
-        end
-      elsif %w[/.well-known/openid-configuration /.well-known/oauth-authorization-server /.well-known/jwks.json].includes?(path)
-        raise ApiFailure.new(405, "method_not_allowed") unless %w[GET HEAD].includes?(request.method)
-        if path.ends_with?("jwks.json")
-          Authly::JWKSHandler.handle(context)
-        else
-          # Advertise only the host's enabled routes, scopes and response modes.
-          issuer = @identity.settings.issuer
-          respond(context, {issuer: issuer, authorization_endpoint: "#{issuer}/oauth/authorize", token_endpoint: "#{issuer}/oauth/token", jwks_uri: "#{issuer}/.well-known/jwks.json", revocation_endpoint: "#{issuer}/oauth/revoke", introspection_endpoint: "#{issuer}/oauth/introspect", grant_types_supported: %w[authorization_code client_credentials], response_types_supported: ["code"], response_modes_supported: ["query"], userinfo_endpoint: "#{issuer}/oauth/userinfo", subject_types_supported: ["public"], scopes_supported: %w[openid profile email selfhost:operate console:read console:write metrics:read], token_endpoint_auth_methods_supported: %w[client_secret_basic client_secret_post], code_challenge_methods_supported: ["S256"], id_token_signing_alg_values_supported: ["RS256"]}.to_json)
-        end
-        return
+        return if introspect_or_revoke(context, path)
+      elsif WELL_KNOWN_PATHS.includes?(path)
+        return well_known(context, path)
       elsif path.starts_with?("/v1/tenant/security/clients")
         return clients(context)
       end
@@ -119,11 +49,137 @@ module JoobQUI::ControlPlane
       context.joobqui_metrics_authenticated = false
     end
 
+    private def capabilities(context : HTTP::Server::Context) : Nil
+      respond(context, {
+        sign_up:                 @recovery.try(&.signup) ? "open" : "closed",
+        sso:                     {enabled: @federation.try(&.enabled?) || false, name: "Single sign-on", only: false},
+        recovery:                @recovery.try(&.enabled?) || false,
+        mfa:                     !@mfa.nil?,
+        access_credential_login: @identity.settings.mode == "dual",
+      }.to_json)
+    end
+
+    private def authorize(context : HTTP::Server::Context) : Nil
+      params = context.request.query_params
+      raise ApiFailure.new(400, "unsupported_response_type") unless params["response_type"]? == "code"
+      id, redirect = params["client_id"]?.to_s, params["redirect_uri"]?.to_s
+      raise Authly::Error.invalid_redirect_uri unless @identity.clients.valid_redirect?(id, redirect)
+      raise Authly::Error.invalid_scope unless @identity.clients.allowed_scopes?(id, params["scope"]?.to_s)
+      raise Authly::Error.invalid_request unless params["code_challenge_method"]? == "S256" && /\A[A-Za-z0-9_-]{43}\z/.matches?(params["code_challenge"]?.to_s) && /\A[A-Za-z0-9_-]{32,128}\z/.matches?(params["state"]?.to_s)
+      org_id = @db.query_one("SELECT organization_id FROM licensed_deployments WHERE id=$1", UUID.new(id), as: UUID).to_s
+      context.response.status_code = 303
+      context.response.headers["Location"] = "/ui/authorize?" + URI::Params{"client_id" => id, "redirect_uri" => redirect, "challenge" => params["code_challenge"], "state" => params["state"], "scope" => params["scope"].to_s, "nonce" => params["nonce"]?.to_s, "organization_id" => org_id}.to_s
+    end
+
+    private def userinfo(context : HTTP::Server::Context) : Nil
+      header = context.request.headers["Authorization"]?.to_s
+      raise ApiFailure.new(401, "unauthenticated") unless header.starts_with?("Bearer ")
+      token = header.lchop("Bearer ")
+      raise ApiFailure.new(401, "unauthenticated") if token.bytesize > 4096
+      decoded = begin
+        Authly.jwt_decode(token)[0]
+      rescue
+        raise ApiFailure.new(401, "unauthenticated")
+      end
+      id = decoded["cid"]?.try(&.as_s?) || raise ApiFailure.new(401, "unauthenticated")
+      claims = @identity.verify(token, "deployments/#{id}") || raise ApiFailure.new(401, "unauthenticated")
+      raise ApiFailure.new(403, "insufficient_scope") unless claims.scope?("openid")
+      row = @db.query_one?("SELECT organization_id,origin FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL", UUID.new(id), as: {UUID, String}) || raise ApiFailure.new(401, "unauthenticated")
+      target = JoobQUI::Licensing::Deployment.new(UUID.new(id), row[0], row[1])
+      ledger = JoobQUI::Licensing::Ledger.new(@db, identity: @identity)
+      person = ledger.identity(target, token) || raise ApiFailure.new(401, "unauthenticated")
+      info = {"sub" => JSON::Any.new("account:#{person.subject}")}
+      info["name"] = JSON::Any.new(person.name) if claims.scope?("profile")
+      if claims.scope?("email")
+        email, verified = @db.query_one("SELECT email,email_verified FROM accounts WHERE id=$1", person.subject.to_i64, as: {String, Bool})
+        info["email"] = JSON::Any.new(email)
+        info["email_verified"] = JSON::Any.new(verified)
+      end
+      respond(context, info.to_json)
+    end
+
+    private def authenticate_metrics(context : HTTP::Server::Context) : Nil
+      value = context.request.headers["Authorization"]?.to_s
+      token = value.starts_with?("Bearer ") ? value.byte_slice(7) : ""
+      if token.includes?('.')
+        pair = @identity.machine(token, "metrics") || raise ApiFailure.new(401, "unauthenticated")
+        raise ApiFailure.new(403, "insufficient_scope") unless pair[1].organization_id.nil? && pair[0].scope?("metrics:read")
+        context.joobqui_metrics_authenticated = true
+      elsif Crypto::Subtle.constant_time_compare(token, @legacy_metrics) && !@legacy_metrics.empty?
+        raise ApiFailure.new(401, "unauthenticated") unless @identity.legacy!
+      else
+        raise ApiFailure.new(401, "unauthenticated")
+      end
+    end
+
+    # Returns true if the request was fully handled (client_credentials), false if it should pass to the next handler (authorization_code).
+    private def oauth_token(context : HTTP::Server::Context) : Bool
+      text = read_bounded_body(context, "application/x-www-form-urlencoded", 8192)
+      params = URI::Params.parse(text)
+      context.request.body = text
+      raise ApiFailure.new(400, "unsupported_grant_type") unless %w[client_credentials authorization_code].includes?(params["grant_type"]?.to_s)
+      return false unless params["grant_type"]? == "client_credentials"
+
+      peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
+      raise ApiFailure.new(429, "rate_limited") unless @limits.allow?("oauth:#{Digest::SHA256.hexdigest(peer)}", 60)
+      id, secret = Authly::ClientAuthentication.credentials(context)
+      respond(context, @identity.machine_token(id.to_s, secret.to_s, params["scope"]?.to_s))
+      true
+    end
+
+    private def introspect_or_revoke(context : HTTP::Server::Context, path : String) : Bool
+      text = read_bounded_body(context, "application/x-www-form-urlencoded", 8192)
+      params = URI::Params.parse(text)
+      context.request.body = text
+      id, secret = Authly::ClientAuthentication.credentials(context)
+      context.request.body = text
+      client = @identity.clients.find(id.to_s) || return false
+
+      raise ApiFailure.new(401, "invalid_client") unless @identity.clients.authorized?(id.to_s, secret.to_s)
+      raise ApiFailure.new(429, "rate_limited") unless @limits.allow?("client:#{client.id}", 120)
+      pair = @identity.machine(params["token"]?.to_s, client.organization_id ? "api" : "metrics")
+      claims = pair && pair[1].id == client.id ? pair[0] : nil
+      if path == "/oauth/revoke"
+        @identity.store.revoke(claims.id.not_nil!) if claims
+        respond(context, "{}")
+      else
+        respond(context, claims ? {active: true, client_id: client.id, sub: claims.subject, scope: claims.scopes.join(' '), exp: claims["exp"].as_i64, token_type: "Bearer"}.to_json : {active: false}.to_json)
+      end
+      true
+    end
+
+    private def well_known(context : HTTP::Server::Context, path : String) : Nil
+      raise ApiFailure.new(405, "method_not_allowed") unless %w[GET HEAD].includes?(context.request.method)
+      if path.ends_with?("jwks.json")
+        Authly::JWKSHandler.handle(context)
+      else
+        # Advertise only the host's enabled routes, scopes and response modes.
+        issuer = @identity.settings.issuer
+        respond(context, {
+          issuer:                                issuer,
+          authorization_endpoint:                "#{issuer}/oauth/authorize",
+          token_endpoint:                        "#{issuer}/oauth/token",
+          jwks_uri:                              "#{issuer}/.well-known/jwks.json",
+          revocation_endpoint:                   "#{issuer}/oauth/revoke",
+          introspection_endpoint:                "#{issuer}/oauth/introspect",
+          grant_types_supported:                 %w[authorization_code client_credentials],
+          response_types_supported:              ["code"],
+          response_modes_supported:              ["query"],
+          userinfo_endpoint:                     "#{issuer}/oauth/userinfo",
+          subject_types_supported:               ["public"],
+          scopes_supported:                      %w[openid profile email selfhost:operate console:read console:write metrics:read],
+          token_endpoint_auth_methods_supported: %w[client_secret_basic client_secret_post],
+          code_challenge_methods_supported:      ["S256"],
+          id_token_signing_alg_values_supported: ["RS256"],
+        }.to_json)
+      end
+    end
+
     private def mfa(context) : Nil
       principal = context.joobqui_principal || raise ApiFailure.new(401, "unauthenticated")
       raise ApiFailure.new(403, "human_session_required") unless principal.kind == "human" && context.request.headers["Authorization"]?.to_s.empty?
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
-      body = context.request.method == "GET" ? JSON.parse("{}") : JSON.parse(json_body(context))
+      body = context.request.method == "GET" ? JSON.parse("{}") : JSON.parse(read_bounded_body(context, "application/json", 4096))
       account = principal.account_id
       result = case "#{context.request.method} #{context.request.path}"
                when "GET /auth/mfa"        then service.status(account)
@@ -143,14 +199,6 @@ module JoobQUI::ControlPlane
       respond(context, result)
     rescue JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_mfa_request")
-    end
-
-    private def json_body(context) : String
-      raise ApiFailure.new(415, "unsupported_media_type") unless context.request.headers["Content-Type"]?.to_s.split(';').first == "application/json"
-      text = IO::Memory.new
-      context.request.body.try { |io| IO.copy(io, text, 4097) }
-      raise ApiFailure.new(413, "request_too_large") if text.size > 4096
-      text.to_s
     end
 
     private def clients(context) : Nil
@@ -190,11 +238,11 @@ module JoobQUI::ControlPlane
       raise ApiFailure.new(422, "invalid_client_request")
     end
 
-    private def bounded(context) : String
-      raise ApiFailure.new(415, "unsupported_media_type") unless context.request.headers["Content-Type"]?.to_s.split(';').first == "application/x-www-form-urlencoded"
+    private def read_bounded_body(context : HTTP::Server::Context, expected_content_type : String, max_bytes : Int32) : String
+      raise ApiFailure.new(415, "unsupported_media_type") unless context.request.headers["Content-Type"]?.to_s.split(';').first == expected_content_type
       io = IO::Memory.new
-      context.request.body.try { |body| IO.copy(body, io, 8193) }
-      raise ApiFailure.new(413, "request_too_large") if io.size > 8192
+      context.request.body.try { |body| IO.copy(body, io, max_bytes + 1) }
+      raise ApiFailure.new(413, "request_too_large") if io.size > max_bytes
       io.to_s
     end
 

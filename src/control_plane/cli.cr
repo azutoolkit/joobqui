@@ -19,24 +19,17 @@ module JoobQUI::ControlPlane
   module CLI
     # Serialize account creation shared by bootstrap and member-add.
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
+    CREDENTIAL_TABLES         = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
+    COMMANDS                  = %w[serve doctor migrate bootstrap register-service token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
     def self.run(args : Array(String), stdout : IO = STDOUT, err : IO = STDERR) : Int32
       command = args.first? || "serve"
-      if command == "healthcheck"
-        client = HTTP::Client.new("127.0.0.1", (ENV["PORT"]? || "4000").to_i)
-        client.connect_timeout = 2.seconds
-        client.read_timeout = 2.seconds
-        begin
-          return client.get("/health/live").status_code == 200 ? 0 : 1
-        ensure
-          client.close
-        end
-      end
+      return healthcheck if command == "healthcheck"
       if command == "version"
         stdout.puts({joobqui: VERSION, azu: Azu::VERSION, crystal: Crystal::VERSION}.to_json)
         return 0
       end
-      unless %w[serve doctor migrate bootstrap register-service token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset].includes?(command)
+      unless COMMANDS.includes?(command)
         err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|register-service ORGANIZATION_UUID SLUG NAME|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
         return 1
       end
@@ -49,11 +42,7 @@ module JoobQUI::ControlPlane
           Migrations.run(db)
           stdout.puts "Database migrations complete."
         when "doctor"
-          db.query_one("SELECT 1", as: Int32)
-          ready = Migrations.ready?(db)
-          ControlPlane.register_licensing(Azu::App.new, db, PostgresRateLimits.new(db))
-          stdout.puts({configuration: "valid", postgres: "reachable", schema: ready ? "current" : "migration_required", customer_redis: "not_required", billing: (ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY") || ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY_FILE")) ? "configured" : "disabled"}.to_json)
-          return ready ? 0 : 1
+          return doctor(db, stdout)
         when "bootstrap"
           raise ArgumentError.new("bootstrap needs ORGANIZATION_SLUG ORGANIZATION_NAME EMAIL USERNAME") unless args.size == 5
           raise ArgumentError.new("Run migrate first") unless Migrations.ready?(db)
@@ -68,61 +57,13 @@ module JoobQUI::ControlPlane
           environment = PostgresControlState.new(db, config.box).environments.create(org, args[2], args[3], "operations-service")
           stdout.puts({organization_id: org, environment_id: environment.id, status: "pending_service_configuration"}.to_json)
         when "member-add"
-          raise ArgumentError.new("member-add requires ORGANIZATION_UUID EMAIL USERNAME viewer|operator|admin") unless args.size == 5
-          role = JoobQPro::Tenancy::Role.parse(args[4])
-          org = UUID.new(args[1])
-          email = args[2].strip.downcase
-          raise ArgumentError.new("Invalid email or username") unless email.includes?('@') && email.bytesize <= 254 && (1..100).includes?(args[3].bytesize)
-          db.transaction do |tx|
-            c = tx.connection
-            c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
-            raise ArgumentError.new("Organization not found") unless c.query_one?("SELECT id FROM organizations WHERE id=$1", org, as: UUID)
-            account = c.query_one?("SELECT id FROM accounts WHERE email=$1 AND active=true", email, as: Int64)
-            unless account
-              password = Configuration.secret(ENV, "JOOBQUI_BOOTSTRAP_PASSWORD")
-              raise ArgumentError.new("Password must be 12..72 bytes") unless (12..72).includes?(password.bytesize)
-              account = c.query_one("INSERT INTO accounts(email,username,password_hash,active) VALUES ($1,$2,$3,true) RETURNING id", email, args[3], Crypto::Bcrypt::Password.create(password).to_s, as: Int64)
-            end
-            c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,$3) ON CONFLICT(organization_id,account_id) DO UPDATE SET role=EXCLUDED.role,role_locked=true", org, account, role.to_s.downcase)
-            c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'deployment-operator','membership.grant','success')", org)
-          end
-          stdout.puts "Membership saved."
+          member_add(db, args, stdout)
         when "account-mfa-reset"
-          raise ArgumentError.new("account-mfa-reset requires ACCOUNT_ID and Authly") unless args.size == 2 && identity
-          account = args[1].to_i64
-          db.transaction do |tx|
-            c = tx.connection
-            raise ArgumentError.new("Account not found") unless c.exec("UPDATE accounts SET mfa_enabled=false WHERE id=$1", account).rows_affected == 1
-            c.exec("DELETE FROM authly_factors WHERE account_id=$1", account)
-            c.exec("DELETE FROM authly_recovery_codes WHERE account_id=$1", account)
-            %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens].each { |table| c.exec("UPDATE #{table} SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL", account) }
-            c.exec("UPDATE authly_clients SET revoked_at=now(),revision=revision+1 WHERE account_id=$1", account)
-            c.exec("DELETE FROM licensed_oauth_codes WHERE account_id=$1", account)
-            c.exec("DELETE FROM authly_states WHERE payload->>'account_id'=$1", account.to_s)
-            c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) SELECT organization_id,'deployment-operator','account.mfa.reset','success' FROM organization_memberships WHERE account_id=$1", account)
-          end
-          stdout.puts "MFA reset; existing credentials revoked. Required enrollment applies on the next sign-in."
+          account_mfa_reset(db, args, identity, stdout)
         when "account-password"
-          raise ArgumentError.new("account-password requires ACCOUNT_ID") unless args.size == 2
-          password = Configuration.secret(ENV, "JOOBQUI_RESET_PASSWORD")
-          raise ArgumentError.new("Password must be 12..72 bytes") unless (12..72).includes?(password.bytesize)
-          account = args[1].to_i64
-          db.transaction do |tx|
-            c = tx.connection
-            raise ArgumentError.new("Account not found") unless c.exec("UPDATE accounts SET password_hash=$2 WHERE id=$1", account, Crypto::Bcrypt::Password.create(password).to_s).rows_affected == 1
-            %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens].each { |table| c.exec("UPDATE #{table} SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL", account) }
-            c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) SELECT organization_id,'deployment-operator','account.password.reset','success' FROM organization_memberships WHERE account_id=$1", account)
-          end
-          stdout.puts "Password changed; existing sessions and tokens revoked."
+          account_password(db, args, stdout)
         when "sessions-revoke-all"
-          db.transaction do |tx|
-            %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens].each { |table| tx.connection.exec("UPDATE #{table} SET revoked_at=now() WHERE revoked_at IS NULL") }
-            tx.connection.exec("DELETE FROM licensed_oauth_codes")
-            tx.connection.exec("UPDATE authly_clients SET revoked_at=now(),revision=revision+1")
-            tx.connection.exec("DELETE FROM authly_states")
-            tx.connection.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) SELECT id,'deployment-operator','security.sessions.revoke_all','success' FROM organizations")
-          end
-          stdout.puts "All sessions and access tokens revoked."
+          sessions_revoke_all(db, stdout)
         when "client-create"
           service = identity || raise ArgumentError.new("Enable Authly before creating clients")
           raise ArgumentError.new("client-create NAME SCOPES [ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]]") unless [3, 5, 6].includes?(args.size)
@@ -139,15 +80,7 @@ module JoobQUI::ControlPlane
             stdout.puts "Client revoked."
           end
         when "deployment-auth-protocol"
-          raise ArgumentError.new("deployment-auth-protocol DEPLOYMENT_UUID legacy|authly") unless args.size == 3 && %w[legacy authly].includes?(args[2])
-          raise ArgumentError.new("Enable Authly first") unless identity
-          raise ArgumentError.new("Legacy authentication has retired") if args[2] == "legacy" && identity.settings.mode == "authly"
-          db.transaction do |tx|
-            c = tx.connection
-            org = c.query_one?("UPDATE licensed_deployments SET auth_protocol=$2 WHERE id=$1 AND disabled_at IS NULL RETURNING organization_id", UUID.new(args[1]), args[2], as: UUID) || raise ArgumentError.new("Deployment not found")
-            c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES($1,'deployment-operator','deployment.auth_protocol',$2)", org, args[2])
-          end
-          stdout.puts "Deployment protocol saved. Upgrade its binary before selecting authly."
+          deployment_auth_protocol(db, args, identity, stdout)
         when "session"
           raise ArgumentError.new("Use password login with Authly") if identity
           raise ArgumentError.new("session requires ACCOUNT_ID") unless args.size == 2
@@ -160,45 +93,7 @@ module JoobQUI::ControlPlane
           PostgresAuthenticator.new(db).revoke(Configuration.secret(ENV, "JOOBQUI_REVOKE_TOKEN"))
           stdout.puts "Token revoked."
         when "serve"
-          raise ArgumentError.new("Schema is not current; run migrate before serve") unless Migrations.ready?(db)
-          formatter = Log::Formatter.new do |entry, io|
-            io << {time: entry.timestamp.to_rfc3339, level: entry.severity.to_s.downcase, event: entry.message}.to_json
-          end
-          Log.setup(:info, Log::IOBackend.new(formatter: formatter))
-          app = Azu::App.new
-          app.config.port = config.port
-          app.config.host = ENV["HOST"]? || "0.0.0.0"
-          state = PostgresControlState.new(db, config.box)
-          provider = RedisStoreProvider.new(config.box, limits: config.redis_limits)
-          services = OperationsServices.new(db: db, identity: identity)
-          probe = RedisHealthProbe.new(PooledProbeConnections.new(provider), provider.telemetry, config.redis_limits.polling)
-          onboarding = EnvironmentOnboarding.new(state.environments, PostgresEnvironmentRegistration.new(db, config.box), SealedCredentialReader.new(config.box), probe, PooledRetirement.new(provider), PostgresRateLimits.new(db), state.audit)
-          ControlPlane.register_api(app, SubmitJob.new(state.idempotency, PostgresRateLimits.new(db), state.audit), onboarding)
-          ControlPlane.register_management(app, TenantManagement.new(PostgresManagement.new(db), PostgresRateLimits.new(db)))
-          ControlPlane.register_operations(app, TenantOperations.new(PostgresRateLimits.new(db), state.audit, state.idempotency))
-          ControlPlane.register_console(app, ConsoleDirectory.new(PostgresOrganizationsReader.new(db), state.environments), FleetTelemetry.new(OperationsFleetReader.new(services, RedisFleetReader.new(provider)), PostgresRateLimits.new(db), config.redis_limits.polling), PostgresBrowserSessions.new(db, identity))
-          mfa = identity && identity.settings.issue? ? IdentityMfa.new(db, PostgresRateLimits.new(db), Api::Notifications::SecretBox.new(Identity::Settings.secret(ENV, "JOOBQUI_SECRETS_KEY"))) : nil
-          login = PasswordLogin.new(db, PostgresRateLimits.new(db), ConsoleDirectory.new(PostgresOrganizationsReader.new(db), state.environments), PostgresBrowserSessions.new(db, identity), mfa)
-          app.router.get "/auth/capabilities", LegacyCapabilitiesEndpoint.new unless identity
-          app.router.post "/auth/login", PasswordLoginEndpoint.new(login)
-          app.router.post "/auth/login/mfa", PasswordLoginEndpoint.new(login, mfa) if mfa
-          ControlPlane.register_licensing(app, db, PostgresRateLimits.new(db), identity)
-          alerts = AlertEvaluator.new(PostgresAlertObservations.new(db), state.environments, provider, state.leadership)
-          maintenance = Maintenance.new(db, -> { provider.sweep; alerts.tick })
-          maintenance.start
-          begin
-            auth = PostgresAuthenticator.new(db, identity)
-            gateway = OperationsGateway.new(services, state.environments, auth, state.audit)
-            handlers = ControlPlane.api_handlers(PostgresReadiness.new(db), config.metrics_token, auth, state.environments, provider, PostgresConnectionMetrics.new(db, provider.telemetry), gateway)
-            if identity
-              federation = mfa ? IdentityFederation.new(db, identity, PostgresRateLimits.new(db), login, mfa) : nil
-              handlers.insert(5, IdentityHTTP.new(db, identity, PostgresRateLimits.new(db), config.metrics_token, mfa, login, federation, IdentityRecovery.new(db, identity, PostgresRateLimits.new(db))))
-            end
-            app.start(handlers)
-          ensure
-            maintenance.stop
-            provider.close
-          end
+          serve(db, config, identity)
         end
       end
       0
@@ -222,22 +117,169 @@ module JoobQUI::ControlPlane
         c = tx.connection
         c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
         org = c.query_one?("SELECT id FROM organizations WHERE slug=$1", slug, as: UUID)
-        account = c.query_one?("SELECT id FROM accounts WHERE email=$1 AND active=true", email, as: Int64)
         if org
           # Repeating an existing bootstrap is safe; joining a different account
           # to an existing organization requires a future authorized admin API.
+          account = c.query_one?("SELECT id FROM accounts WHERE email=$1 AND active=true", email, as: Int64)
           raise ArgumentError.new("Organization already exists; bootstrap cannot add administrators") unless account && c.query_one?("SELECT account_id FROM organization_memberships WHERE organization_id=$1 AND account_id=$2 AND role='admin'", org, account, as: Int64)
           next
         end
-        unless account
-          password = Configuration.secret(ENV, "JOOBQUI_BOOTSTRAP_PASSWORD")
-          raise ArgumentError.new("Bootstrap password must be 12..72 bytes") unless (12..72).includes?(password.bytesize)
-          account = c.query_one("INSERT INTO accounts(email,username,password_hash,active) VALUES ($1,$2,$3,true) RETURNING id", email, username, Crypto::Bcrypt::Password.create(password).to_s, as: Int64)
-        end
+        account = find_or_create_active_account(c, email, username, "Bootstrap password must be 12..72 bytes")
         org = UUID.random
         c.exec("INSERT INTO organizations(id,slug,name) VALUES ($1,$2,$3)", org, slug, name)
         c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,'admin')", org, account)
         c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,$2,'organization.bootstrap','success')", org, "account:#{account}")
+      end
+    end
+
+    private def self.healthcheck : Int32
+      client = HTTP::Client.new("127.0.0.1", (ENV["PORT"]? || "4000").to_i)
+      client.connect_timeout = 2.seconds
+      client.read_timeout = 2.seconds
+      begin
+        client.get("/health/live").status_code == 200 ? 0 : 1
+      ensure
+        client.close
+      end
+    end
+
+    private def self.doctor(db : DB::Database, stdout : IO) : Int32
+      db.query_one("SELECT 1", as: Int32)
+      ready = Migrations.ready?(db)
+      ControlPlane.register_licensing(Azu::App.new, db, PostgresRateLimits.new(db))
+      stdout.puts({configuration: "valid", postgres: "reachable", schema: ready ? "current" : "migration_required", customer_redis: "not_required", billing: (ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY") || ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY_FILE")) ? "configured" : "disabled"}.to_json)
+      ready ? 0 : 1
+    end
+
+    private def self.member_add(db : DB::Database, args : Array(String), stdout : IO) : Nil
+      raise ArgumentError.new("member-add requires ORGANIZATION_UUID EMAIL USERNAME viewer|operator|admin") unless args.size == 5
+      role = JoobQPro::Tenancy::Role.parse(args[4])
+      org = UUID.new(args[1])
+      email = args[2].strip.downcase
+      raise ArgumentError.new("Invalid email or username") unless email.includes?('@') && email.bytesize <= 254 && (1..100).includes?(args[3].bytesize)
+      db.transaction do |tx|
+        c = tx.connection
+        c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
+        raise ArgumentError.new("Organization not found") unless c.query_one?("SELECT id FROM organizations WHERE id=$1", org, as: UUID)
+        account = find_or_create_active_account(c, email, args[3], "Password must be 12..72 bytes")
+        c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,$3) ON CONFLICT(organization_id,account_id) DO UPDATE SET role=EXCLUDED.role,role_locked=true", org, account, role.to_s.downcase)
+        c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'deployment-operator','membership.grant','success')", org)
+      end
+      stdout.puts "Membership saved."
+    end
+
+    private def self.account_mfa_reset(db : DB::Database, args : Array(String), identity : Identity::Runtime?, stdout : IO) : Nil
+      raise ArgumentError.new("account-mfa-reset requires ACCOUNT_ID and Authly") unless args.size == 2 && identity
+      account = args[1].to_i64
+      db.transaction do |tx|
+        c = tx.connection
+        raise ArgumentError.new("Account not found") unless c.exec("UPDATE accounts SET mfa_enabled=false WHERE id=$1", account).rows_affected == 1
+        c.exec("DELETE FROM authly_factors WHERE account_id=$1", account)
+        c.exec("DELETE FROM authly_recovery_codes WHERE account_id=$1", account)
+        revoke_account_tokens(c, account)
+        c.exec("UPDATE authly_clients SET revoked_at=now(),revision=revision+1 WHERE account_id=$1", account)
+        c.exec("DELETE FROM licensed_oauth_codes WHERE account_id=$1", account)
+        c.exec("DELETE FROM authly_states WHERE payload->>'account_id'=$1", account.to_s)
+        c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) SELECT organization_id,'deployment-operator','account.mfa.reset','success' FROM organization_memberships WHERE account_id=$1", account)
+      end
+      stdout.puts "MFA reset; existing credentials revoked. Required enrollment applies on the next sign-in."
+    end
+
+    private def self.account_password(db : DB::Database, args : Array(String), stdout : IO) : Nil
+      raise ArgumentError.new("account-password requires ACCOUNT_ID") unless args.size == 2
+      password = Configuration.secret(ENV, "JOOBQUI_RESET_PASSWORD")
+      raise ArgumentError.new("Password must be 12..72 bytes") unless (12..72).includes?(password.bytesize)
+      account = args[1].to_i64
+      db.transaction do |tx|
+        c = tx.connection
+        raise ArgumentError.new("Account not found") unless c.exec("UPDATE accounts SET password_hash=$2 WHERE id=$1", account, Crypto::Bcrypt::Password.create(password).to_s).rows_affected == 1
+        revoke_account_tokens(c, account)
+        c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) SELECT organization_id,'deployment-operator','account.password.reset','success' FROM organization_memberships WHERE account_id=$1", account)
+      end
+      stdout.puts "Password changed; existing sessions and tokens revoked."
+    end
+
+    private def self.sessions_revoke_all(db : DB::Database, stdout : IO) : Nil
+      db.transaction do |tx|
+        c = tx.connection
+        CREDENTIAL_TABLES.each { |table| c.exec("UPDATE #{table} SET revoked_at=now() WHERE revoked_at IS NULL") }
+        c.exec("DELETE FROM licensed_oauth_codes")
+        c.exec("UPDATE authly_clients SET revoked_at=now(),revision=revision+1")
+        c.exec("DELETE FROM authly_states")
+        c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) SELECT id,'deployment-operator','security.sessions.revoke_all','success' FROM organizations")
+      end
+      stdout.puts "All sessions and access tokens revoked."
+    end
+
+    private def self.deployment_auth_protocol(db : DB::Database, args : Array(String), identity : Identity::Runtime?, stdout : IO) : Nil
+      raise ArgumentError.new("deployment-auth-protocol DEPLOYMENT_UUID legacy|authly") unless args.size == 3 && %w[legacy authly].includes?(args[2])
+      raise ArgumentError.new("Enable Authly first") unless identity
+      raise ArgumentError.new("Legacy authentication has retired") if args[2] == "legacy" && identity.settings.mode == "authly"
+      db.transaction do |tx|
+        c = tx.connection
+        org = c.query_one?("UPDATE licensed_deployments SET auth_protocol=$2 WHERE id=$1 AND disabled_at IS NULL RETURNING organization_id", UUID.new(args[1]), args[2], as: UUID) || raise ArgumentError.new("Deployment not found")
+        c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES($1,'deployment-operator','deployment.auth_protocol',$2)", org, args[2])
+      end
+      stdout.puts "Deployment protocol saved. Upgrade its binary before selecting authly."
+    end
+
+    private def self.find_or_create_active_account(c : DB::Connection, email : String, username : String, password_error : String) : Int64
+      account = c.query_one?("SELECT id FROM accounts WHERE email=$1 AND active=true", email, as: Int64)
+      return account if account
+
+      password = Configuration.secret(ENV, "JOOBQUI_BOOTSTRAP_PASSWORD")
+      raise ArgumentError.new(password_error) unless (12..72).includes?(password.bytesize)
+      c.query_one("INSERT INTO accounts(email,username,password_hash,active) VALUES ($1,$2,$3,true) RETURNING id", email, username, Crypto::Bcrypt::Password.create(password).to_s, as: Int64)
+    end
+
+    private def self.revoke_account_tokens(c : DB::Connection, account_id : Int64) : Nil
+      CREDENTIAL_TABLES.each do |table|
+        c.exec("UPDATE #{table} SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL", account_id)
+      end
+    end
+
+    private def self.serve(db : DB::Database, config : Configuration, identity : Identity::Runtime?) : Nil
+      raise ArgumentError.new("Schema is not current; run migrate before serve") unless Migrations.ready?(db)
+      formatter = Log::Formatter.new do |entry, io|
+        io << {time: entry.timestamp.to_rfc3339, level: entry.severity.to_s.downcase, event: entry.message}.to_json
+      end
+      Log.setup(:info, Log::IOBackend.new(formatter: formatter))
+      app = Azu::App.new
+      app.config.port = config.port
+      app.config.host = ENV["HOST"]? || "0.0.0.0"
+      state = PostgresControlState.new(db, config.box)
+      provider = RedisStoreProvider.new(config.box, limits: config.redis_limits)
+      services = OperationsServices.new(db: db, identity: identity)
+      limits = PostgresRateLimits.new(db)
+      directory = ConsoleDirectory.new(PostgresOrganizationsReader.new(db), state.environments)
+      sessions = PostgresBrowserSessions.new(db, identity)
+      probe = RedisHealthProbe.new(PooledProbeConnections.new(provider), provider.telemetry, config.redis_limits.polling)
+      onboarding = EnvironmentOnboarding.new(state.environments, PostgresEnvironmentRegistration.new(db, config.box), SealedCredentialReader.new(config.box), probe, PooledRetirement.new(provider), limits, state.audit)
+      ControlPlane.register_api(app, SubmitJob.new(state.idempotency, limits, state.audit), onboarding)
+      ControlPlane.register_management(app, TenantManagement.new(PostgresManagement.new(db), limits))
+      ControlPlane.register_operations(app, TenantOperations.new(limits, state.audit, state.idempotency))
+      ControlPlane.register_console(app, directory, FleetTelemetry.new(OperationsFleetReader.new(services, RedisFleetReader.new(provider)), limits, config.redis_limits.polling), sessions)
+      mfa = identity && identity.settings.issue? ? IdentityMfa.new(db, limits, Api::Notifications::SecretBox.new(Identity::Settings.secret(ENV, "JOOBQUI_SECRETS_KEY"))) : nil
+      login = PasswordLogin.new(db, limits, directory, sessions, mfa)
+      app.router.get "/auth/capabilities", LegacyCapabilitiesEndpoint.new unless identity
+      app.router.post "/auth/login", PasswordLoginEndpoint.new(login)
+      app.router.post "/auth/login/mfa", PasswordLoginEndpoint.new(login, mfa) if mfa
+      ControlPlane.register_licensing(app, db, limits, identity)
+      alerts = AlertEvaluator.new(PostgresAlertObservations.new(db), state.environments, provider, state.leadership)
+      maintenance = Maintenance.new(db, -> { provider.sweep; alerts.tick })
+      maintenance.start
+      begin
+        auth = PostgresAuthenticator.new(db, identity)
+        gateway = OperationsGateway.new(services, state.environments, auth, state.audit)
+        handlers = ControlPlane.api_handlers(PostgresReadiness.new(db), config.metrics_token, auth, state.environments, provider, PostgresConnectionMetrics.new(db, provider.telemetry), gateway)
+        if identity
+          federation = mfa ? IdentityFederation.new(db, identity, limits, login, mfa) : nil
+          handlers.insert(5, IdentityHTTP.new(db, identity, limits, config.metrics_token, mfa, login, federation, IdentityRecovery.new(db, identity, limits)))
+        end
+        app.start(handlers)
+      ensure
+        maintenance.stop
+        provider.close
       end
     end
   end

@@ -23,17 +23,13 @@ module JoobQUI
       tombstone = self.class.tombstone(id)
       revoked = 0
       rewritten = 0
-      JOOBQ_DB.transaction do |tx|
-        connection = tx.connection
-        connection.exec("SELECT pg_advisory_xact_lock($1)", AccountDirectory::LOCK)
+      AccountDirectory.with_admin_lock do
         account = AccountRecord.where(id: id).with_query(&.lock).first
         raise Api::Directory::NotFound.new("No such account") unless account
 
         email, username = account.email.downcase, account.username.downcase
         raise Api::Governance::AlreadyErased.new if account.email == tombstone
-        if account.access.admin? && account.active && AccountRecord.where(role: "admin", active: true).where { |row| row.id != id }.count == 0
-          raise Api::Directory::LastAdmin.new
-        end
+        AccountDirectory.ensure_not_last_admin!(id, account.access.admin? && account.active)
 
         rewritten = rewrite_audit(tombstone, email, username)
         revoked = TokenRecord.update_by(
@@ -50,7 +46,8 @@ module JoobQUI
         MfaRecoveryCodeRecord.delete_by!(account_id: id)
       end
       AccountStanding.forget(id)
-      Api::Erased.new(id, tombstone, revoked, rewritten, end_sessions(id))
+      MfaGate.forget(id)
+      Api::Erased.new(id, tombstone, revoked, rewritten, SecurityReset.end_sessions(id))
     end
 
     def export(id : Int64) : Api::AccountExport?
@@ -73,17 +70,6 @@ module JoobQUI
         CQL.raw("lower(target) = ? OR (lower(target) = ? AND (action LIKE 'user.%' OR action LIKE 'account.%' OR action LIKE 'session.%'))", email, username)
       end
       (actors + targets).to_i
-    end
-
-    private def end_sessions(id : Int64) : Bool
-      2.times do |attempt|
-        SessionRevocations.revoke_all(id)
-        return true
-      rescue ex : ::Redis::Error
-        JoobQUI.log.error { "Could not end the sessions of account #{id} (attempt #{attempt + 1} of 2): #{Api.clean(ex.message.to_s, 200)}" }
-        sleep AccountDirectory::RETRY_AFTER if attempt == 0
-      end
-      false
     end
   end
 end

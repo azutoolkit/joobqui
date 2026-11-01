@@ -48,9 +48,8 @@ module JoobQUI::Api
       return removed
       LUA
 
-    RELEASE = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
-    # Extends the lease while its owner still holds it (a long pass keeps it between batches).
-    RENEW = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) end return 0"
+    RELEASE = Lease::RELEASE
+    RENEW   = Lease::RENEW
 
     # What to keep and how often to look. `dead_letters_after` nil: keep dead letters for ever; `workflows_after` nil: keep
     # finished workflows for ever.
@@ -100,7 +99,7 @@ module JoobQUI::Api
                    @max_batches : Int32 = MAX_BATCHES, @prune : Proc(Time, Int32, Int32)? = nil, @archive : Bool = false,
                    @archive_failures : Proc(Array(JoobQPro::Workflows::ArchiveFailure))? = nil, @exists : Proc(String, Bool)? = nil,
                    @archive_dir : String? = nil)
-      @owner = Random::Secure.hex(16)
+      @lease = Lease.new(@redis, "retention", @lease_for, key: LEASE_KEY)
       @lock = Sync::Mutex.new
       @stopping = Atomic(Bool).new(false)
       @stop = nil.as(::Channel(Nil)?)
@@ -287,15 +286,15 @@ module JoobQUI::Api
     end
 
     private def renew : Nil
-      @redis.eval(RENEW, [LEASE_KEY], [@owner, @lease_for.total_milliseconds.to_i64.to_s])
+      @lease.renew
     end
 
     private def acquire : Bool
-      !@redis.set(LEASE_KEY, @owner, px: @lease_for.total_milliseconds.to_i64, nx: true).nil?
+      @lease.acquire
     end
 
     private def release : Nil
-      @redis.eval(RELEASE, [LEASE_KEY], [@owner])
+      @lease.release
     rescue ex : ::Redis::Error
       LOG.warn { "Could not release the retention lease (it expires by itself): #{Api.clean(ex.message.to_s, 200)}" }
     end

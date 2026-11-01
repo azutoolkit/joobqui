@@ -22,28 +22,12 @@ module JoobQUI
     end
 
     def send_welcome_email(email : String, username : String) : Hash(String, String | Bool)
-      execute_operation("send_welcome_email") do
-        unless configured?
-          Log.warn { "SMTP not configured, skipping welcome email to #{email}" }
-          return success_response("Email skipped (SMTP not configured)")
-        end
-
-        subject = "Welcome to JoobQ - Get Started"
-        body = build_welcome_body(username)
-        send_email(to: email, subject: subject, html_body: body)
-
-        Log.info { "Welcome email sent to #{email}" }
-        success_response("Welcome email sent to #{email}")
+      deliver_campaign("send_welcome_email", email, "welcome", "Welcome to JoobQ - Get Started", "Welcome email") do
+        build_welcome_body(username)
       end
     end
 
-    # Sends one HTML message. The recovery mails go through here, so how a message is carried stays this class's business.
-    def deliver(to : String, subject : String, html_body : String) : Nil
-      send_email(to: to, subject: subject, html_body: html_body)
-    end
-
-    # Mails the link that lets someone choose a new password. Raises when the mail cannot be sent: the caller decides
-    # what that means (the person asking is never told).
+    # Mails the link that lets someone choose a new password. Raises when the mail cannot be sent: the person asking is never told.
     def deliver_password_reset(email : String, username : String, link : String) : Nil
       deliver(to: email, subject: "Reset your JoobQ password", html_body: build_link_body(username,
         "Someone asked to reset the password of your JoobQ account. If that was you, choose a new password here. The link works once and expires in 30 minutes.",
@@ -60,43 +44,36 @@ module JoobQUI
     end
 
     def send_beta_invite_email(email : String, username : String) : Hash(String, String | Bool)
-      execute_operation("send_beta_invite_email") do
-        unless configured?
-          Log.warn { "SMTP not configured, skipping beta invite email to #{email}" }
-          return success_response("Email skipped (SMTP not configured)")
-        end
-
-        subject = "You're Invited to the JoobQ Beta Program"
-        body = build_beta_invite_body(username)
-        send_email(to: email, subject: subject, html_body: body)
-
-        Log.info { "Beta invite email sent to #{email}" }
-        success_response("Beta invite email sent to #{email}")
+      deliver_campaign("send_beta_invite_email", email, "beta invite", "You're Invited to the JoobQ Beta Program", "Beta invite email") do
+        build_beta_invite_body(username)
       end
     end
 
     def send_subscription_confirmation_email(email : String, username : String, plan : String) : Hash(String, String | Bool)
-      execute_operation("send_subscription_confirmation_email") do
-        unless configured?
-          Log.warn { "SMTP not configured, skipping subscription email to #{email}" }
-          return success_response("Email skipped (SMTP not configured)")
-        end
-
-        subject = "JoobQ #{plan.capitalize} Plan - Subscription Confirmed"
-        body = build_subscription_body(username, plan)
-        send_email(to: email, subject: subject, html_body: body)
-
-        Log.info { "Subscription confirmation email sent to #{email}" }
-        success_response("Subscription confirmation email sent to #{email}")
+      deliver_campaign("send_subscription_confirmation_email", email, "subscription", "JoobQ #{plan.capitalize} Plan - Subscription Confirmed", "Subscription confirmation email") do
+        build_subscription_body(username, plan)
       end
     end
 
-    # Sends one message for the alert channels. Unlike the `send_*_email` methods it raises when it cannot (an
+    # Sends one message for the alert and recovery channels. Unlike the `send_*_email` methods it raises when it cannot (an
     # `SmtpClient::Error`, whose `retry?` says if trying again may help), so the caller can retry and report the failure.
     def deliver(to : String, subject : String, html_body : String) : Nil
       raise SmtpClient::Error.new("SMTP is not configured (set SMTP_HOST and SMTP_USERNAME)", false) unless configured?
 
       send_email(to: to, subject: subject, html_body: html_body)
+    end
+
+    private def deliver_campaign(operation : String, email : String, kind : String, subject : String, summary : String, & : -> String) : Hash(String, String | Bool)
+      execute_operation(operation) do
+        unless configured?
+          Log.warn { "SMTP not configured, skipping #{kind} email to #{email}" }
+          return success_response("Email skipped (SMTP not configured)")
+        end
+
+        send_email(to: email, subject: subject, html_body: yield)
+        Log.info { "#{summary} sent to #{email}" }
+        success_response("#{summary} sent to #{email}")
+      end
     end
 
     private def send_email(to : String, subject : String, html_body : String)
@@ -123,18 +100,33 @@ module JoobQUI
       HTML
     end
 
-    private def build_welcome_body(username : String) : String
+    private def render_layout(heading : String, username : String, & : -> String) : String
       <<-HTML
       <!DOCTYPE html>
       <html>
       <head><meta charset="utf-8"></head>
       <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
         <div style="text-align: center; padding: 30px 0; border-bottom: 2px solid #696cff;">
-          <h1 style="color: #696cff; margin: 0;">Welcome to JoobQ</h1>
+          <h1 style="color: #696cff; margin: 0;">#{heading}</h1>
         </div>
 
         <div style="padding: 30px 0;">
           <p>Hi #{username},</p>
+      #{yield}
+        </div>
+
+        <div style="border-top: 1px solid #e0e0e0; padding-top: 20px; font-size: 12px; color: #999; text-align: center;">
+          <p>&copy; #{Time.utc.year} JoobQ. All rights reserved.</p>
+          <p><a href="https://joobq.dev/terms" style="color: #999;">Terms</a> &middot; <a href="https://joobq.dev/privacy" style="color: #999;">Privacy</a></p>
+        </div>
+      </body>
+      </html>
+      HTML
+    end
+
+    private def build_welcome_body(username : String) : String
+      render_layout("Welcome to JoobQ", username) do
+        <<-HTML
           <p>Welcome to JoobQ! Your account has been created and you're ready to start monitoring your background job queues.</p>
 
           <h3 style="color: #696cff;">Getting Started</h3>
@@ -155,29 +147,13 @@ module JoobQUI
           <p>If you have any questions or feedback, don't hesitate to reach out through the <a href="https://joobq.dev/feedback" style="color: #696cff;">feedback form</a>.</p>
 
           <p>Happy monitoring!<br>The JoobQ Team</p>
-        </div>
-
-        <div style="border-top: 1px solid #e0e0e0; padding-top: 20px; font-size: 12px; color: #999; text-align: center;">
-          <p>&copy; #{Time.utc.year} JoobQ. All rights reserved.</p>
-          <p><a href="https://joobq.dev/terms" style="color: #999;">Terms</a> &middot; <a href="https://joobq.dev/privacy" style="color: #999;">Privacy</a></p>
-        </div>
-      </body>
-      </html>
-      HTML
+        HTML
+      end
     end
 
     private def build_beta_invite_body(username : String) : String
-      <<-HTML
-      <!DOCTYPE html>
-      <html>
-      <head><meta charset="utf-8"></head>
-      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
-        <div style="text-align: center; padding: 30px 0; border-bottom: 2px solid #696cff;">
-          <h1 style="color: #696cff; margin: 0;">You're In! JoobQ Beta</h1>
-        </div>
-
-        <div style="padding: 30px 0;">
-          <p>Hi #{username},</p>
+      render_layout("You're In! JoobQ Beta", username) do
+        <<-HTML
           <p>You've been invited to the <strong>JoobQ Beta Program</strong>. You now have full access to all Pro features for 30 days at no cost.</p>
 
           <h3 style="color: #696cff;">What's Included</h3>
@@ -197,29 +173,13 @@ module JoobQUI
           </div>
 
           <p>Thank you for being an early adopter!<br>The JoobQ Team</p>
-        </div>
-
-        <div style="border-top: 1px solid #e0e0e0; padding-top: 20px; font-size: 12px; color: #999; text-align: center;">
-          <p>&copy; #{Time.utc.year} JoobQ. All rights reserved.</p>
-          <p><a href="https://joobq.dev/terms" style="color: #999;">Terms</a> &middot; <a href="https://joobq.dev/privacy" style="color: #999;">Privacy</a></p>
-        </div>
-      </body>
-      </html>
-      HTML
+        HTML
+      end
     end
 
     private def build_subscription_body(username : String, plan : String) : String
-      <<-HTML
-      <!DOCTYPE html>
-      <html>
-      <head><meta charset="utf-8"></head>
-      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
-        <div style="text-align: center; padding: 30px 0; border-bottom: 2px solid #696cff;">
-          <h1 style="color: #696cff; margin: 0;">Subscription Confirmed</h1>
-        </div>
-
-        <div style="padding: 30px 0;">
-          <p>Hi #{username},</p>
+      render_layout("Subscription Confirmed", username) do
+        <<-HTML
           <p>Your <strong>JoobQ #{plan.capitalize}</strong> subscription is now active. You have full access to all #{plan.capitalize} plan features.</p>
 
           <h3 style="color: #696cff;">Your Plan</h3>
@@ -232,15 +192,8 @@ module JoobQUI
           <p>You can manage your subscription, update payment methods, or view invoices through the <a href="https://joobq.dev/pricing/portal" style="color: #696cff;">billing portal</a>.</p>
 
           <p>Thank you for choosing JoobQ!<br>The JoobQ Team</p>
-        </div>
-
-        <div style="border-top: 1px solid #e0e0e0; padding-top: 20px; font-size: 12px; color: #999; text-align: center;">
-          <p>&copy; #{Time.utc.year} JoobQ. All rights reserved.</p>
-          <p><a href="https://joobq.dev/terms" style="color: #999;">Terms</a> &middot; <a href="https://joobq.dev/privacy" style="color: #999;">Privacy</a></p>
-        </div>
-      </body>
-      </html>
-      HTML
+        HTML
+      end
     end
   end
 end
