@@ -10,8 +10,11 @@ module JoobQUI::Api
     getter code : String
     getter details : JSON::Any?
 
-    def initialize(@http_status : Int32, @code : String, message : String, @details : JSON::Any? = nil)
+    def initialize(@http_status : Int32, code : String, message : String, details : JSON::Any? = nil)
       super(message, HTTP::Status.from_value?(@http_status) || HTTP::Status::INTERNAL_SERVER_ERROR, [] of String)
+      # After `super`: Azu's constructor sets a `code` from the status (403 => "forbidden") and would replace ours.
+      @code = code
+      @details = details
     end
 
     # Azu calls this to write an error, from the endpoint's `rescue` or the `Rescuer`.

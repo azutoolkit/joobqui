@@ -98,7 +98,22 @@ module JoobQUI::Api
           context.request.body = nil # a call that reads no body ignores one
         {% end %}
       {% end %}
+      served = super
+      # Azu renders an error the action raised on the spot. Here an action raises and the handler chain renders (it also
+      # records the audit row and the metrics), so the error comes back out once Azu's own handling is done.
+      if raised = context.joobqui_raised
+        context.joobqui_raised = nil
+        raise raised
+      end
+      served
+    end
+
+    # Stops Azu rendering an `Api::Error` the action raised: it is kept on the context and raised again by `call`.
+    private def execute_action(context : HTTP::Server::Context) : Nil
       super
+    rescue error : ::JoobQUI::Api::Error
+      context.joobqui_raised = error
+      raise Azu::Endpoint::Halt.new
     end
 
     private def api : ::JoobQUI::Api::Request
@@ -109,4 +124,5 @@ end
 
 class HTTP::Server::Context
   property joobqui_api_request : JoobQUI::Api::Request?
+  property joobqui_raised : JoobQUI::Api::Error?
 end
