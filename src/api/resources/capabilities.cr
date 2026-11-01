@@ -3,6 +3,9 @@ module JoobQUI::Api::Resources
   class Capabilities
     VERSION = 1
 
+    alias Document = NamedTuple(api_version: Int32, versions: Hash(String, String), features: Hash(String, Bool), sign_up: String,
+      sso: Sso::Info, limits: NamedTuple(max_page: Int32, max_payload_bytes: Int32))
+
     def initialize(@features : Hash(String, Bool), @versions : Hash(String, String), @sign_up : SignUp, @sso : Sso::Info = Sso::Info.off)
     end
 
@@ -16,10 +19,10 @@ module JoobQUI::Api::Resources
           sso: {type: "object", required: ["enabled", "name", "only"], properties: {enabled: {type: "boolean"}, name: {type: "string"}, only: {type: "boolean"}}},
           limits: {type: "object", properties: {max_page: {type: "integer"}, max_payload_bytes: {type: "integer"}}},
         },
-      })) { |_| Response.ok(document) }
+      })) { |req| Endpoint.serve(Endpoints::Capabilities::ShowEndpoint.new(self), req) }
     end
 
-    private def document
+    def document : Document
       {
         api_version: VERSION,
         versions:    @versions,

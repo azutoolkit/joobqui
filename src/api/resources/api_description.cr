@@ -9,12 +9,12 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       router.get("/openapi.json", summary: "The OpenAPI 3.1 description of this API",
-        description: "Generated from the server's route table, so it lists exactly the routes that exist, with the role each one needs (x-required-role).") do |_|
-        Response.new(200, body)
+        description: "Generated from the server's route table, so it lists exactly the routes that exist, with the role each one needs (x-required-role).") do |req|
+        Endpoint.serve(Endpoints::ApiDescription::ShowEndpoint.new(self), req)
       end
     end
 
-    private def body : String
+    def body : String
       @lock.synchronize { @text ||= OpenApi::Document.new(@router.entries, @version, Handler::PUBLIC).build.to_json }
     end
   end
