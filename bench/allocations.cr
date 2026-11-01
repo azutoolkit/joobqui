@@ -24,6 +24,8 @@ module Bench
     Case.new("GET /queues (authenticated, Redis)", "GET", "/api/v1/queues", nil, ApiSpec::HEADER),
     Case.new("GET /nope (authenticated, 404 envelope)", "GET", "/api/v1/nope", nil, ApiSpec::HEADER),
     Case.new("POST /session {} (public, 422 envelope)", "POST", "/api/v1/session", "{}", {} of String => String),
+    # A 4 KB object with one long field: the checks a body goes through scale with its size, `{}` hides them.
+    Case.new("POST /session 4 KB body (public, 422 envelope)", "POST", "/api/v1/session", %({"user":"ada","padding":"#{"x" * 4000}"}), {} of String => String),
     Case.new("POST /queues/default/pause (operator write, audited)", "POST", "/api/v1/queues/default/pause", "{}", ApiSpec::HEADER),
   ]
 

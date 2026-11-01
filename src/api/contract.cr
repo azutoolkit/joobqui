@@ -34,6 +34,11 @@ module JoobQUI::Api
       {% end %}
     end
 
+    # Nothing may follow the value: `{} x` and `{}{}` are not one document.
+    private def self.end_of(pull : JSON::PullParser) : Nil
+      raise JSON::ParseException.new("unexpected data after the document", 0, 0) unless pull.kind.eof?
+    end
+
     # The body as text: at most MAX_BODY_BYTES, a JSON object (an empty body is `{}`).
     def self.read_body(context : HTTP::Server::Context) : String
       io = context.request.body
@@ -42,12 +47,29 @@ module JoobQUI::Api
 
       return "{}" if text.blank?
 
-      parsed = JSON.parse(text)
-      return "{}" if parsed.raw.nil? # a literal null has always counted as an empty object
-      raise Invalid.new("Request body must be a JSON object") unless parsed.as_h?
-      text
+      check_object(text)
     rescue JSON::ParseException
       raise Invalid.new("Request body is not valid JSON")
+    end
+
+    # Checks the text is one JSON object and nothing else, without building the document: a literal null has always
+    # counted as an empty object. The fields are read later, by the contract.
+    private def self.check_object(text : String) : String
+      pull = JSON::PullParser.new(text)
+      case pull.kind
+      when .null?
+        pull.read_null
+        end_of(pull)
+        "{}"
+      when .begin_object?
+        pull.skip
+        end_of(pull)
+        text
+      else
+        pull.skip
+        end_of(pull)
+        raise Invalid.new("Request body must be a JSON object")
+      end
     end
   end
 
