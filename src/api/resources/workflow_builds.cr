@@ -29,24 +29,24 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       router.get("/workflow-builds", summary: "The worker build sets, what is pinned to each and whether workers are alive", returns: OpenApi.of(Views::BuildSets),
-        errors: [422, 429], query: {"workflow" => "A workflow name or *: its current set is listed first and marked current"}) { |req| list(req) }
+        errors: [422, 429], query: {"workflow" => "A workflow name or *: its current set is listed first and marked current"}) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::ListEndpoint.new(self), req) }
       router.get("/workflow-builds/pinned", summary: "How many open runs are pinned to each build set", returns: OpenApi.of(Views::Items(Views::PinnedBuild)),
-        errors: [429], description: "Only sets that still hold runs. Drain a set, then stop its workers.") { |req| pinned(req) }
+        errors: [429], description: "Only sets that still hold runs. Drain a set, then stop its workers.") { |req| Endpoint.serve(Endpoints::WorkflowBuilds::PinnedEndpoint.new(self), req) }
       router.post("/workflow-builds/:build/promote", role: Role::Admin, summary: "Start new runs of a workflow on a build", returns: OpenApi.of(Views::BuildPromoted),
         errors: [404, 422], description: "Runs already open keep their pin. Upgrade every process before the first promote: older ones cannot read the re-pin event.",
-        body: OpenApi.object({"workflow" => {type: "string", description: "A registered workflow name, or * for every workflow without a default"}}, required: ["workflow"])) { |req| promote(req) }
+        body: OpenApi.object({"workflow" => {type: "string", description: "A registered workflow name, or * for every workflow without a default"}}, required: ["workflow"])) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::PromoteEndpoint.new(self), req) }
       router.post("/workflow-builds/:build/retire", role: Role::Admin, summary: "Retire a build for good", status: 204, errors: [404, 409, 422],
         description: "Refused (409 build_in_use) while the build is the last of its set and the set is some workflow's default or has pinned runs, unless force. Cannot be undone.",
-        body: OpenApi.object({"force" => {type: "boolean"}})) { |req| retire(req) }
+        body: OpenApi.object({"force" => {type: "boolean"}})) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::RetireEndpoint.new(self), req) }
       router.post("/workflow-builds/:build/repin", role: Role::Admin, summary: "Move the open runs pinned to a build set onto another build", returns: OpenApi.of(Views::BuildDrained),
         errors: [422, 429], description: "Moves at most limit runs (up to #{MAX_DRAIN}). skipped counts runs that stayed (their workflow has no default build); call again only while moved is above 0. Without to, each run goes to its workflow's default build.",
-        body: OpenApi.object({"to" => {type: "string"}, "limit" => {type: "integer", minimum: 1, maximum: MAX_DRAIN}})) { |req| drain(req) }
+        body: OpenApi.object({"to" => {type: "string"}, "limit" => {type: "integer", minimum: 1, maximum: MAX_DRAIN}})) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::DrainEndpoint.new(self), req) }
       router.post("/workflows/:id/repin", role: Role::Admin, summary: "Pin an open run to another build", returns: OpenApi.of(Views::RunRepinned), errors: [404, 409, 422, 429],
         description: "The chain's open run is the one that moves. Without build, the workflow's default build; with cascade the children it waits for move too.",
-        body: OpenApi.object({"build" => {type: "string"}, "cascade" => {type: "boolean"}})) { |req| repin(req) }
+        body: OpenApi.object({"build" => {type: "string"}, "cascade" => {type: "boolean"}})) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::RepinEndpoint.new(self), req) }
     end
 
-    private def list(req : Request) : Response
+    def list(req : Request) : Views::BuildSets
       throttle(req)
       workflow = req.text("workflow")
       raise Invalid.new("workflow must be a workflow name or *") if workflow && !(workflow == BuildIds::ANY || Definition.valid_id?(workflow))
@@ -58,40 +58,40 @@ module JoobQUI::Api::Resources
       items = (current + rest.reverse).first(MAX_SETS).map do |info|
         Views::BuildSet.new(info.set, info.builds, info.default_for, info.current, info.pinned, info.workers, info.backlog, info.stalled?)
       end
-      Response.ok(Views::BuildSets.new(items, sets.size > MAX_SETS))
+      Views::BuildSets.new(items, sets.size > MAX_SETS)
     end
 
-    private def pinned(req : Request) : Response
+    def pinned(req : Request) : Views::Items(Views::PinnedBuild)
       throttle(req)
       counts = EngineErrors.translate { @client.pinned_counts }
       items = counts.map { |set, count| Views::PinnedBuild.new(set, count) }.sort_by! { |item| {-item.pinned, item.set} }
-      Response.ok(Views::Items(Views::PinnedBuild).new(items.first(MAX_SETS)))
+      Views::Items(Views::PinnedBuild).new(items.first(MAX_SETS))
     end
 
-    private def promote(req : Request) : Response
+    def promote(req : Request, workflow : String) : Views::BuildPromoted
       build = req.params["build"]
-      workflow = req.string("workflow")
       req.audit("workflow_build.promote", shown(build, 80), "workflow #{shown(workflow, 100)}")
       unless workflow == BuildIds::ANY || (Definition.valid_id?(workflow) && @store.latest_definition(workflow))
         raise Invalid.new("Workflow #{Api.clean(workflow, 100).inspect} is not registered")
       end
 
       set = EngineErrors.translate { @client.promote_build(workflow, build) }
-      Response.ok(Views::BuildPromoted.new(build, set, workflow))
+      Views::BuildPromoted.new(build, set, workflow)
     end
 
-    private def retire(req : Request) : Response
+    def retire(req : Request, force : Bool) : Nil
       build = req.params["build"]
-      force = (req.optional_bool("force") || false)
       req.audit("workflow_build.retire", shown(build, 80), force ? "force" : nil, critical: true)
       EngineErrors.translate { @client.retire_build(build, force) }
-      Response.no_content
     end
 
-    private def drain(req : Request) : Response
-      from = req.params["build"]
-      raise Invalid.new("build is not a build id") unless BuildIds.valid?(from)
+    # Refused before the body is read.
+    def valid_build!(build : String) : Nil
+      raise Invalid.new("build is not a build id") unless BuildIds.valid?(build)
+    end
 
+    def drain(req : Request) : Views::BuildDrained
+      from = req.params["build"]
       body = req.object
       to = WorkflowBuilds.text_of(body, "to")
       limit = limit_of(body["limit"]?)
@@ -100,10 +100,10 @@ module JoobQUI::Api::Resources
       moved, skipped = @draining.hold(5) { EngineErrors.translate { drain_set(from, to, limit) } }
       note.detail = "#{note.detail}, moved #{moved}, skipped #{skipped}"
       set = @client.builds.set_of(from) || from
-      Response.ok(Views::BuildDrained.new(from, to, moved, skipped, EngineErrors.translate { @client.builds.pinned(set) }))
+      Views::BuildDrained.new(from, to, moved, skipped, EngineErrors.translate { @client.builds.pinned(set) })
     end
 
-    private def repin(req : Request) : Response
+    def repin(req : Request) : Views::RunRepinned
       id = req.params["id"]
       body = req.object
       build = WorkflowBuilds.text_of(body, "build")
@@ -120,7 +120,7 @@ module JoobQUI::Api::Resources
               else
                 EngineErrors.translate { @client.repin(run, build, false) }
               end
-      Response.ok(Views::RunRepinned.new(run, moved, @presenter.pin(EngineErrors.translate { @client.describe(run) })))
+      Views::RunRepinned.new(run, moved, @presenter.pin(EngineErrors.translate { @client.describe(run) }))
     end
 
     # `Client#repin_pinned` without its silence: re-pins up to `limit` of the runs pinned to the set of `from` and counts the ones

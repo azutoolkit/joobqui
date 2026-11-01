@@ -16,7 +16,7 @@ module JoobQUI::Api
       req.context.request.path_params = req.params
       req.context.joobqui_api_request = req
       endpoint.call(req.context)
-      Response.written
+      Response.new(req.context.response.status_code, written: true) # the status is what was written, for a caller that calls the action directly
     end
   end
 end
