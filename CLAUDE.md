@@ -6,11 +6,29 @@ JoobQUI is an operator console for JoobQ background job queues and joobq-pro wor
 
 What the service does beyond showing queues: roles (viewer, operator, admin) on every route, an audit log, admin-managed API tokens, TOTP two-factor authentication, OpenID Connect single sign-on, password reset and email confirmation, job views and exports, schedules, alert rules with notification channels, bulk workflow operations, data retention and erasure. `README.md` explains them for users, `OPERATIONS.md` for operators, `frontend/docs/api-contract.md` is the API reference.
 
+### Products and entry points
+
+This repository builds three products from one source tree (targets in `shard.yml`; Dockerfiles in the root):
+
+| Product | Target / entry | Image | What it is |
+|---------|----------------|-------|------------|
+| SaaS control plane | `joobqui`, `joobqui-control` / `src/control.cr` | `Dockerfile` (`CMD serve`) | Multi-tenant console backend: `src/control_plane/` (organizations, environments, fleet, tenant operations, the `ControlPlane::CLI` commands), `src/identity/` (Authly sign-in), `src/licensing/` (billing, deployments). Already uses Azu endpoints/`Routable`s registered on `app.router` |
+| Licensed self-hosted | `joobqui-selfhosted` / `src/self_hosted.cr` (builds on `src/app.cr`) | `Dockerfile.selfhosted` | The legacy `/api/v1` stack in `src/api/` (below) behind `Licensing::LicensedGate`; accounts in PostgreSQL (`JOOBQ_DB`, `src/db/schema.cr`) |
+| Operations agent | `joobqui-agent` / `src/operations_agent.cr`, plus `joobqui-worker` / `src/queue_worker.cr` | `Dockerfile.agent` | The same `Api::Server` without browser login, static console or license gate; the worker runs JoobQ queues (`--worker`) |
+
+`joobqui-demo-worker` (`src/demo_worker.cr`) is a workflow worker for trying the console and is not in any image. The control plane and the
+self-hosted/agent products have separate schemas, migration runners (`ControlPlane::Migrations`, `JoobQUI.migrate!`) and error types; most of
+the sections below describe the `/api/v1` stack, which the Azu refactor (see `bench/BASELINE.md`, `spec/golden/`) is replacing.
+
+**Safety net while refactoring:** `spec/golden/` pins the whole wire contract (the OpenAPI document and every route's answer for three callers);
+`UPDATE_GOLDEN=1 crystal spec spec/golden/contract_spec.cr` regenerates it and the diff must be reviewed. `crystal run --release
+bench/allocations.cr` measures bytes and microseconds per request.
+
 ### Tech Stack
 
 | Component | Technology |
 |-----------|------------|
-| Language | Crystal 1.22.1 (`.tool-versions`; the Dockerfile and CI use 1.22.0; `shard.yml` allows >= 1.14.0) |
+| Language | Crystal >= 1.22.2 (`shard.yml`; `.tool-versions` and the Dockerfiles use 1.22.2) |
 | Framework | Azu (NOT Kemal or Lucky) |
 | ORM | CQL ActiveRecord models and query DSL; versioned CQL migrations under `src/db/migrations/` |
 | Database | PostgreSQL: accounts, API tokens, audit log, notification channels, applied migrations |
@@ -121,7 +139,7 @@ jobs/                   # Job definitions (JoobQ::Job): email, fail, test, and a
 script/e2e              # End to end run against the real stack
 spec/                   # Crystal specs (spec/api, spec/handlers, spec/services, spec/schedules, spec/crypto, and top-level cli/config/lease/redis specs)
 OPERATIONS.md           # Runbook for operators
-public/                 # templates/error.html (Azu's error page); build-config.js and fonts/ are leftovers that nothing references; the Dockerfile adds public/ui (the built console)
+public/                 # templates/error.html (Azu's error page); the Dockerfile adds public/ui (the built console)
 ```
 
 ## Architecture Patterns

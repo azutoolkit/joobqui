@@ -373,7 +373,7 @@ joobqui/
 ├── frontend/               # The Nuxt console (see frontend/README.md)
 ├── config/                 # JoobQ YAML configuration (joobq.production.yml)
 ├── jobs/                   # Job definitions (email, fail, test, and a sealed-field example)
-├── public/                 # templates/error.html (Azu's error page); build-config.js and fonts/ are leftovers that nothing references; the Docker image adds public/ui (the built console)
+├── public/                 # templates/error.html (Azu's error page); the Docker image adds public/ui (the built console)
 ├── script/e2e              # The end to end run against the real stack
 ├── OPERATIONS.md           # Runbook: backup, recovery, secrets, retention, incidents, leases, metrics
 └── spec/                   # Crystal specs
