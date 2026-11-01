@@ -35,45 +35,44 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.post("/password/forgot", role: Role::Viewer, summary: "Ask for a password reset link by email") { |req| forgot(req) }
-      router.post("/password/reset", role: Role::Viewer, summary: "Set a new password with a reset token") { |req| reset(req) }
-      router.post("/email/verify", role: Role::Viewer, summary: "Confirm an email address with its token") { |req| verify(req) }
-      router.post("/email/resend", role: Role::Viewer, summary: "Send the verification email again") { |req| resend(req) }
+      router.post("/password/forgot", role: Role::Viewer, summary: "Ask for a password reset link by email") { |req| Endpoint.serve(Endpoints::Recovery::ForgotEndpoint.new(self), req) }
+      router.post("/password/reset", role: Role::Viewer, summary: "Set a new password with a reset token") { |req| Endpoint.serve(Endpoints::Recovery::ResetEndpoint.new(self), req) }
+      router.post("/email/verify", role: Role::Viewer, summary: "Confirm an email address with its token") { |req| Endpoint.serve(Endpoints::Recovery::VerifyEndpoint.new(self), req) }
+      router.post("/email/resend", role: Role::Viewer, summary: "Send the verification email again") { |req| Endpoint.serve(Endpoints::Recovery::ResendEndpoint.new(self), req) }
     end
 
-    private def forgot(req : Request) : Response
-      email = req.optional_string("email").try(&.strip.downcase)
-      req.audit("password.forgot", email.to_s, actor: email || "anonymous")
+    # Records an attempt that names an address (or none) and counts it against the client; the address comes from the body
+    # as far as it is text.
+    def admit_email(req : Request, action : String, email : String?) : Nil
+      email = email.try(&.strip.downcase)
+      req.audit(action, email.to_s, actor: email || "anonymous")
       slow_down(req)
-      email = req.string("email").strip.downcase
+    end
+
+    # The same for the routes that carry a token, not an address.
+    def admit(req : Request, action : String) : Nil
+      req.audit(action)
+      slow_down(req)
+    end
+
+    # `email` is trimmed and lower-cased.
+    def forgot(email : String) : Nil
       @credentials.request_password_reset(email) if @email_throttle.attempt(email).nil?
-      Response.new(202, {message: ACCEPTED}.to_json)
     end
 
-    private def resend(req : Request) : Response
-      email = req.optional_string("email").try(&.strip.downcase)
-      req.audit("email.resend", email.to_s, actor: email || "anonymous")
-      slow_down(req)
-      email = req.string("email").strip.downcase
+    def resend(email : String) : Nil
       @credentials.resend_verification(email) if @resend_throttle.attempt(email).nil?
-      Response.new(202, {message: RESENT}.to_json)
     end
 
-    private def reset(req : Request) : Response
-      note = req.audit("password.reset")
-      slow_down(req)
-      @credentials.reset_password(req.string("token"), req.string("password"))
-      Response.no_content
+    def reset(req : Request, token : String, password : String) : Nil
+      @credentials.reset_password(token, password)
     rescue ex : SessionsNotEnded
-      note.try(&.detail = "password changed, sessions not ended")
+      req.note.try(&.detail = "password changed, sessions not ended")
       raise ex
     end
 
-    private def verify(req : Request) : Response
-      req.audit("email.verify")
-      slow_down(req)
-      @credentials.verify_email(req.string("token"))
-      Response.no_content
+    def verify(token : String) : Nil
+      @credentials.verify_email(token)
     end
 
     private def slow_down(req : Request) : Nil

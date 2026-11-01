@@ -12,21 +12,23 @@ module JoobQUI::Api::Resources
     def routes(router : Router) : Nil
       router.post("/accounts", role: Role::Viewer, summary: "Sign up for an account, where sign-up is open or by invite", returns: OpenApi.of(Views::Account), status: 201,
         body: OpenApi.object({"email" => {type: "string"}, "username" => {type: "string"}, "password" => {type: "string"},
-                              "invite" => {type: "string", description: "Required when sign-up is by invite"}}, required: ["email", "username", "password"]), errors: [429]) { |req| create(req) }
+                              "invite" => {type: "string", description: "Required when sign-up is by invite"}}, required: ["email", "username", "password"]), errors: [429]) { |req| Endpoint.serve(Endpoints::Accounts::CreateEndpoint.new(self), req) }
     end
 
-    private def create(req : Request) : Response
+    def refuse_if_closed : Nil
       raise Forbidden.new("Sign-up is closed. Ask an administrator for an account.", "sign_up_closed") if @policy.closed? # not recorded: nobody can sign up, and strangers could fill the log
+    end
 
-      email = req.optional_string("email").try(&.strip.downcase)
+    # Records the attempt (by the email it names, if any) and counts it against the client.
+    def admit(req : Request, email : String?) : Nil
+      email = email.try(&.strip.downcase)
       req.audit("account.sign_up", email.to_s, actor: email || "anonymous")
 
       @throttle.attempt(req.client).try { |seconds| raise TooManyRequests.new(seconds) }
+    end
 
-      email = req.string("email")
-      username = req.string("username")
-      password = req.string("password")
-      invite = claim_invite(req)
+    def sign_up(email : String, username : String, password : String, invite_code : String?) : Views::Account
+      invite = claim_invite(invite_code)
       # An invite already vouches for the person it went to; anyone else must confirm their address first.
       confirm = @verify_email && invite.nil?
       begin
@@ -39,15 +41,15 @@ module JoobQUI::Api::Resources
         give_back(invite) # refused, so the invite is still good
         raise ex
       end
-      Response.created(Views::Account.new(email.strip.downcase, confirm))
+      Views::Account.new(email.strip.downcase, confirm)
     end
 
     # The invite code this sign-up used up, with what it carried; nil where none is needed.
-    private def claim_invite(req : Request) : {String, InviteClaim}?
+    private def claim_invite(given : String?) : {String, InviteClaim}?
       return unless @policy.invite?
 
       invites = @invites || raise Unavailable.new("Invites are not configured.")
-      code = req.optional_string("invite") || raise Forbidden.new("An invite code is required to sign up.", "invite_required")
+      code = given || raise Forbidden.new("An invite code is required to sign up.", "invite_required")
       claim = invites.claim(code) || raise Forbidden.new("That invite code is not valid, or has been used.", "invite_required")
 
       {code, claim}
