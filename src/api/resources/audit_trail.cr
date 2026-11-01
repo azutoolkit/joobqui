@@ -13,30 +13,26 @@ module JoobQUI::Api::Resources
         description: "With format=csv or json the answer is a file of at most #{MAX_EXPORT} events, and the export is itself audited.",
         query: {"actor" => "Part of the actor", "action" => "Part of the action", "outcome" => "success, failure, denied or pending",
                 "from" => "Unix ms, RFC 3339 or YYYY-MM-DD", "to" => "Unix ms, RFC 3339 or YYYY-MM-DD", "format" => "csv or json for a file",
-                "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
+                "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| Endpoint.serve(Endpoints::AuditTrail::ListEndpoint.new(self), req) }
     end
 
-    private def list(req : Request) : Response
-      filter = filter(req)
-      case format = req.text("format")
-      when nil
-        page = Cursor.page(Cursor.decode(req.text("cursor")), req.int("limit", 50), ->(offset : Int32, count : Int32) { @log.search(filter, offset, count) })
-        Response.ok(page)
-      when "csv", "json" then export(req, filter, format)
-      else
-        raise Invalid.new("format must be csv or json")
-      end
+    def page(filter : AuditFilter, offset : Int32, limit : Int32) : Views::Page(AuditEvent)
+      Cursor.page(offset, limit, ->(from : Int32, count : Int32) { @log.search(filter, from, count) })
     end
 
-    private def export(req : Request, filter : AuditFilter, format : String) : Response
+    # The selection as a file; the export is itself recorded.
+    def export(req : Request, filter : AuditFilter, format : String) : {String, String, String}
       events = @log.search(filter, 0, MAX_EXPORT)
       who = req.principal
       @log.record(who.name, who.role.wire, req.client, "audit.export", format, "#{events.size} events", "success", req.context.response.headers["X-Request-Id"]? || "")
       name = "audit-#{Time.utc.to_s("%Y%m%d-%H%M%S")}.#{format}"
-      format == "csv" ? Response.download(AuditCsv.render(events), "text/csv; charset=utf-8", name) : Response.download({items: events}.to_json, "application/json", name)
+      return {AuditCsv.render(events), "text/csv; charset=utf-8", name} if format == "csv"
+
+      document = {items: events}.to_json
+      {document, "application/json", name}
     end
 
-    private def filter(req : Request) : AuditFilter
+    def filter(req : Request) : AuditFilter
       outcome = req.text("outcome")
       raise Invalid.new("outcome must be one of #{OUTCOMES.join(", ")}") if outcome && !OUTCOMES.includes?(outcome)
 

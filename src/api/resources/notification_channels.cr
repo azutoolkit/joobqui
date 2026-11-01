@@ -13,47 +13,50 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       admin = Role::Admin
-      router.get("/notification-channels", role: admin, summary: "List the notification channels") { |_| Response.ok(Views::Items(Views::Channel).new(@store.all.map { |d| Views::Channel.from(d) })) }
-      router.post("/notification-channels", role: admin, summary: "Create a notification channel") { |req| create(req) }
-      router.get("/notification-channels/:id", role: admin, summary: "Show one notification channel") { |req| Response.ok(Views::Channel.from(find(req))) }
-      router.put("/notification-channels/:id", role: admin, summary: "Change a notification channel") { |req| update(req) }
-      router.delete("/notification-channels/:id", role: admin, summary: "Delete a notification channel") { |req| delete(req) }
-      router.post("/notification-channels/:id/test", role: admin, summary: "Send a test notification through a channel") { |req| test(req) }
+      router.get("/notification-channels", role: admin, summary: "List the notification channels") { |req| Endpoint.serve(Endpoints::NotificationChannels::ListEndpoint.new(self), req) }
+      router.post("/notification-channels", role: admin, summary: "Create a notification channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::CreateEndpoint.new(self), req) }
+      router.get("/notification-channels/:id", role: admin, summary: "Show one notification channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::ShowEndpoint.new(self), req) }
+      router.put("/notification-channels/:id", role: admin, summary: "Change a notification channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::UpdateEndpoint.new(self), req) }
+      router.delete("/notification-channels/:id", role: admin, summary: "Delete a notification channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::DeleteEndpoint.new(self), req) }
+      router.post("/notification-channels/:id/test", role: admin, summary: "Send a test notification through a channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::TestEndpoint.new(self), req) }
     end
 
-    private def create(req : Request) : Response
-      Api.require_admin_session(req.principal)
-      raise Conflict.new("There are already #{MAX_CHANNELS} channels; delete some first.") if @store.all.size >= MAX_CHANNELS
+    def all : Array(Views::Channel)
+      @store.all.map { |d| Views::Channel.from(d) }
+    end
 
-      body = req.object
+    # Refuses a new channel when the limit is reached.
+    def room! : Nil
+      raise Conflict.new("There are already #{MAX_CHANNELS} channels; delete some first.") if @store.all.size >= MAX_CHANNELS
+    end
+
+    def find(id : String) : Notifications::Destination
+      found = id.to_i64?.try { |number| @store.find(number) }
+      found || raise NotFound.new("No such channel")
+    end
+
+    def create(req : Request, body : Hash(String, JSON::Any)) : Views::Channel
       # The intent row is written before anything is stored; it names the channel and its kind, never a URL or key.
       req.audit("channel.create", Api.clean(body["name"]?.try(&.as_s?) || "", 80), body["kind"]?.try(&.as_s?).try { |k| Api.clean(k, 20) }, critical: true)
-      kind = Notifications::Kind.from_wire?(req.string("kind")) || raise Invalid.new("kind must be email, slack, pagerduty or webhook")
-      destination = Notifications::Destination.new(req.string("name"), kind)
-      Response.created(Views::Channel.from(@store.create(apply(destination, body, creating: true))))
+      kind = Notifications::Kind.from_wire?(string(body, "kind")) || raise Invalid.new("kind must be email, slack, pagerduty or webhook")
+      destination = Notifications::Destination.new(string(body, "name"), kind)
+      Views::Channel.from(@store.create(apply(destination, body, creating: true)))
     end
 
-    private def update(req : Request) : Response
-      Api.require_admin_session(req.principal)
-      destination = find(req)
-      body = req.object
+    def update(req : Request, destination : Notifications::Destination, body : Hash(String, JSON::Any)) : Views::Channel
       # Which fields change, not their values: a URL or key must not reach the audit log.
       changed = %w[name enabled min_severity email url secret].select { |field| body.has_key?(field) }
       req.audit("channel.update", Api.clean(destination.name, 80), changed.empty? ? nil : "fields: #{changed.join(", ")}", critical: true)
-      Response.ok(Views::Channel.from(@store.update(apply(destination, body, creating: false))))
+      Views::Channel.from(@store.update(apply(destination, body, creating: false)))
     end
 
-    private def delete(req : Request) : Response
-      Api.require_admin_session(req.principal)
-      destination = find(req)
+    def delete(req : Request, destination : Notifications::Destination) : Nil
       req.audit("channel.delete", Api.clean(destination.name, 80), critical: true)
       @store.delete(destination.id || 0_i64)
-      Response.no_content
     end
 
     # A test send reaches a real destination (and costs a mail or a page), so a channel is tested once every few seconds.
-    private def test(req : Request) : Response
-      destination = find(req)
+    def test(req : Request, destination : Notifications::Destination) : Views::ChannelTest
       req.audit("channel.test", Api.clean(destination.name, 80))
       if redis = @redis
         begin
@@ -63,12 +66,11 @@ module JoobQUI::Api::Resources
         end
       end
       result = @dispatcher.test(destination)
-      Response.ok(Views::ChannelTest.new(result.ok, result.attempts, result.status, result.error))
+      Views::ChannelTest.new(result.ok, result.attempts, result.status, result.error)
     end
 
-    private def find(req : Request) : Notifications::Destination
-      id = req.params["id"].to_i64? || raise NotFound.new("No such channel")
-      @store.find(id) || raise NotFound.new("No such channel")
+    private def string(body : Hash(String, JSON::Any), field : String) : String
+      body[field]?.try(&.as_s?).presence || raise Invalid.new("#{field} is required")
     end
 
     # The destination with the body's fields applied and checked.
