@@ -14,11 +14,31 @@ module JoobQUI
                          outermost : HTTP::Handler? = nil, before_console : HTTP::Handler? = nil) : Array(HTTP::Handler)
     stack = [] of HTTP::Handler
     outermost.try { |handler| stack << handler }
-    stack << Handler::Rescuer.new << request_log << Handlers::SecurityHeaders.new
+    stack << Handler::Rescuer.new << request_log << security_headers
     before_console.try { |handler| stack << handler }
     stack << Api::StaticUi.new(ENV.fetch("JOOBQUI_UI_DIR", "public/ui"))
     stack << Handlers::SessionManager.new(session)
     stack << Handlers::Authentication.new(session: session, signin_path: "/ui/login", whitelist: SESSION_WHITELIST_REGEX)
     stack << api.metrics << api.handler << Handlers::JoobQGuard.new << Handlers::JoobQHealth.new
+  end
+
+  CONTENT_SECURITY_POLICY = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: https://www.gravatar.com",
+    "font-src 'self'",
+    "connect-src 'self' ws: wss:",
+    "frame-ancestors 'self'",
+  ].join("; ")
+
+  # Azu's handler with this console's policy. HSTS is sent in production only, as before; the two cross-origin
+  # policies Azu adds by default are left off so the response headers keep their contract.
+  def self.security_headers : Azu::Handler::SecurityHeaders
+    Azu::Handler::SecurityHeaders.new(
+      content_security_policy: CONTENT_SECURITY_POLICY,
+      hsts: ENV["CRYSTAL_ENV"]? == "production",
+      cross_origin_opener_policy: nil,
+      cross_origin_resource_policy: nil)
   end
 end
