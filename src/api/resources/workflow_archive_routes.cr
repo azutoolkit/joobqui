@@ -70,7 +70,7 @@ module JoobQUI::Api::Resources
       req.audit("workflow_archive.replay", Api.clean(id, 200))
       @heavy.hold(2) do
         run = read(archive, id)
-        raise Error.new(409, "archive_redacted", "The archived history was redacted, so it cannot be replayed") if run.redacted
+        raise Api.error(409, "archive_redacted", "The archived history was redacted, so it cannot be replayed") if run.redacted
 
         check_size(run.events)
         definition = @store.latest_definition(run.summary.name) || raise NotFound.new("Workflow #{Api.clean(run.summary.name, 100).inspect} is not registered")
@@ -94,10 +94,10 @@ module JoobQUI::Api::Resources
     # The same limits as the replay of a live run, applied to what the archive returned.
     private def check_size(events : Array(HistoryEvent)) : Nil
       if events.size > @max_events
-        raise Error.new(422, "history_too_large", "The archived history has #{events.size} events (limit #{@max_events})")
+        raise Api.error(422, "history_too_large", "The archived history has #{events.size} events (limit #{@max_events})")
       end
       bytes = events.sum { |event| event.to_json.bytesize.to_i64 }
-      raise Error.new(422, "history_too_large", "The archived history is about #{bytes} bytes (limit #{@max_bytes})") if bytes > @max_bytes
+      raise Api.error(422, "history_too_large", "The archived history is about #{bytes} bytes (limit #{@max_bytes})") if bytes > @max_bytes
     end
 
     # The events after `after`, masked, at most `limit` of them and about `MAX_PAGE_BYTES`; the position to continue from when

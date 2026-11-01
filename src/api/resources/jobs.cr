@@ -29,7 +29,7 @@ module JoobQUI::Api::Resources
 
     # What a listing may ask for: the delayed set is one set for every queue, so it cannot be narrowed without reading all of it.
     def scope!(state : JobState, queue : String?) : Nil
-      raise Error.new(400, "bad_request", "queue does not apply to #{state.wire} jobs") if queue && state.scheduled?
+      raise Api.error(400, "bad_request", "queue does not apply to #{state.wire} jobs") if queue && state.scheduled?
       known!(queue) if queue
     end
 
@@ -75,7 +75,7 @@ module JoobQUI::Api::Resources
       raise Invalid.new("jid must be 1 to #{MAX_JID} characters") if jid.empty? || jid.size > MAX_JID
 
       found, complete = @browser.find(jid)
-      found || raise Error.new(404, "not_found",
+      found || raise Api.error(404, "not_found",
         complete ? "No job with jid #{jid}" : "No job with jid #{jid} in the first #{JobBrowser::SEARCH_CAP} entries searched",
         JSON.parse({searched_all: complete, limit: JobBrowser::SEARCH_CAP}.to_json))
     end

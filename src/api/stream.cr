@@ -281,9 +281,9 @@ module JoobQUI::Api::Stream
     def call(context : HTTP::Server::Context, principal : Principal) : Nil
       request = context.request
       raise UpgradeRequired.new unless upgrade?(request)
-      raise Error.new(400, "bad_request", "Not a valid WebSocket handshake.") unless request.version == "HTTP/1.1" && request.headers.has_key?("Host")
+      raise Api.error(400, "bad_request", "Not a valid WebSocket handshake.") unless request.version == "HTTP/1.1" && request.headers.has_key?("Host")
 
-      request.headers["Sec-WebSocket-Key"]? || raise Error.new(400, "bad_request", "Sec-WebSocket-Key is missing.")
+      request.headers["Sec-WebSocket-Key"]? || raise Api.error(400, "bad_request", "Sec-WebSocket-Key is missing.")
       unless request.headers["Sec-WebSocket-Version"]? == HTTP::WebSocket::Protocol::VERSION
         context.response.headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION
         raise UpgradeRequired.new

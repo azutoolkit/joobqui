@@ -27,7 +27,7 @@ module JoobQUI::Api::Resources
       state = EngineErrors.translate { @client.describe(id) }
       declared = @presenter.definition(state).try(&.scopes) || raise NotFound.new("Workflow #{Api.clean(state.name, 100).inspect} is not registered")
       found = declared.find { |candidate| candidate.id == scope } || raise NotFound.new("The workflow has no scope #{Api.clean(scope, 100).inspect}")
-      raise Error.new(422, "scope_not_cancellable", "Scope #{Api.clean(scope, 100).inspect} is non-cancellable: it is cleanup that must run") if found.non_cancellable
+      raise Api.error(422, "scope_not_cancellable", "Scope #{Api.clean(scope, 100).inspect} is non-cancellable: it is cleanup that must run") if found.non_cancellable
 
       cancelled = EngineErrors.translate { @client.cancel_scope(id, scope, reason) }
       raise Conflict.new("Nothing to cancel: the workflow has finished or is being cancelled, or the scope has finished or is already being cancelled") unless cancelled

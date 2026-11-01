@@ -22,13 +22,13 @@ module JoobQUI::Api::Resources
       raise Conflict.new(text.sub(/ \(pass force: true[^)]*\)/, "") + ": resume it first") if text.includes?("(pass force")
       raise Invalid.new(text)
     rescue ex : JoobQPro::Workflows::HistoryTooLarge
-      raise Error.new(422, "history_too_large", text_of(ex))
+      raise Api.error(422, "history_too_large", text_of(ex))
     rescue ex : JoobQPro::Workflows::ConflictError
-      raise Error.new(409, "conflict_retry", "The workflow kept changing; try again")
+      raise Api.error(409, "conflict_retry", "The workflow kept changing; try again")
     rescue ex : JoobQPro::Workflows::MigrationConflict
       raise Conflict.new(text_of(ex))
     rescue ex : JoobQPro::Workflows::BuildInUse
-      raise Error.new(409, "build_in_use", text_of(ex), JSON.parse({pinned: ex.pinned, workflow: ex.workflow}.to_json))
+      raise Api.error(409, "build_in_use", text_of(ex), JSON.parse({pinned: ex.pinned, workflow: ex.workflow}.to_json))
     rescue ex : JoobQPro::Workflows::UnknownBuild
       raise NotFound.new(text_of(ex))
     rescue ex : JoobQPro::Workflows::BuildError # a retired build, a set conflict, a workflow without a default build
@@ -36,7 +36,7 @@ module JoobQUI::Api::Resources
     rescue ex : JoobQPro::Workflows::ScopeError # a scope the definition has not (or no longer) got: the callers check the common cases first
       raise Invalid.new(text_of(ex))
     rescue ex : JoobQPro::Workflows::ArchiveRedacted
-      raise Error.new(409, "archive_redacted", "The archived history was redacted, so it cannot be replayed")
+      raise Api.error(409, "archive_redacted", "The archived history was redacted, so it cannot be replayed")
     rescue ex : JoobQPro::Workflows::ArchiveError
       Log.error(exception: ex) { "The workflow archive failed: #{text_of(ex)}" }
       raise Unavailable.new("The workflow archive did not answer")

@@ -1,18 +1,14 @@
 require "http"
-require "uuid"
 
 module JoobQUI::Api::Pipeline
-  # Gives the call its request id (the caller's, if it is short and plain; anything else could carry control characters
-  # into the log) and its `Call`, and marks the answer as not cacheable.
+  # Starts the call: its state, and an answer that is never cached. The request id is already on the response
+  # (`Azu::Handler::RequestId`, first in the chain: the client's if short and plain, otherwise a fresh one).
   class RequestContext
     include HTTP::Handler
 
     def call(context : HTTP::Server::Context) : Nil
-      offered = context.request.headers["X-Request-Id"]?
-      request_id = offered && Handler::REQUEST_ID.matches?(offered) ? offered : UUID.random.to_s
-      context.response.headers["X-Request-Id"] = request_id
       context.response.headers["Cache-Control"] = "no-store"
-      context.joobqui_call = Call.new(request_id, context.request.path[Handler::PREFIX.size..])
+      context.joobqui_call = Call.new(context.response.headers["X-Request-ID"], context.request.path[Handler::PREFIX.size..])
       call_next(context)
     end
   end

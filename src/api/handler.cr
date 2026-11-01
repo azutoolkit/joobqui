@@ -7,7 +7,8 @@ module JoobQUI::Api
   # Serves `/api/v1/*` as one HTTP handler (JSON in, JSON out). It owns the constants the API's rules are written in and
   # builds the chain that applies them, outermost first:
   #
-  #   RequestContext  the request id and the call's state
+  #   RequestId       Azu's: the request id, on the request, the response and Azu's request context
+  #   RequestContext  the call's state
   #   Audit           records state-changing calls once they are answered
   #   MetricsLabels   counts the call once it is answered
   #   ApiErrors       turns what is raised below into the error envelope
@@ -31,15 +32,14 @@ module JoobQUI::Api
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 
-    # A request id from the caller is kept only if it is short and plain; anything else could carry control
-    # characters or a novel into the log.
-    REQUEST_ID = /\A[A-Za-z0-9_.\-]{1,64}\z/
-
     def initialize(router : Router, authenticator : Authenticator, stream : Stream::Upgrader? = nil,
                    requests : Metrics::Requests = Metrics::Requests.new, audit : AuditLog = NoAuditLog.new,
                    audit_throttle : AuditThrottle = OpenAuditThrottle.new)
       recorder = Pipeline::Audit.new(audit, audit_throttle)
       @chain = Pipeline.chain([
+        # The caller's request id is kept only if it is short and plain (64 characters of letters, digits and ._:-);
+        # anything else could carry control characters into the log, and gets a fresh id.
+        Azu::Handler::RequestId.new(strict: true, max_length: 64),
         Pipeline::RequestContext.new,
         recorder,
         Pipeline::MetricsLabels.new(requests),

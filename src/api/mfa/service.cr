@@ -4,31 +4,39 @@ require "random/secure"
 
 module JoobQUI::Api::Mfa
   # The second factor wrong, and why the caller should not try again.
-  class WrongCode < Error
+  class WrongCode < Azu::Response::AuthenticationError
+    include ClientMessage
+
     def initialize(message : String = "That code is not right.")
-      super(401, "mfa_code_invalid", message)
+      super(message, code: "mfa_code_invalid", www_authenticate: nil)
     end
   end
 
   # The challenge a password sign-in was given has expired, was used, or was given too many wrong codes.
-  class ChallengeInvalid < Error
+  class ChallengeInvalid < Azu::Response::AuthenticationError
+    include ClientMessage
+
     def initialize
-      super(401, "mfa_challenge_invalid", "This sign-in has expired. Enter your password again.")
+      super("This sign-in has expired. Enter your password again.", code: "mfa_challenge_invalid", www_authenticate: nil)
     end
   end
 
   # The answer to a password that was right but needs a second factor: a 401 whose `details` carry the challenge.
-  class Required < Error
+  class Required < Azu::Response::AuthenticationError
+    include ClientMessage
+
     def initialize(challenge : String, expires_in : Int32)
-      super(401, "mfa_required", "Enter the code from your authenticator app, or a recovery code.",
-        JSON.parse({challenge: challenge, expires_in: expires_in}.to_json))
+      super("Enter the code from your authenticator app, or a recovery code.", code: "mfa_required", www_authenticate: nil,
+        details: JSON.parse({challenge: challenge, expires_in: expires_in}.to_json))
     end
   end
 
   # Enrolment is refused where the secrets would be sealed with a key that routine rotation breaks.
-  class SecretsKeyRequired < Error
+  class SecretsKeyRequired < Azu::Response::ServiceUnavailable
+    include ClientMessage
+
     def initialize
-      super(503, "secrets_key_required", "Two-factor authentication needs JOOBQUI_SECRETS_KEY to be set before it can be turned on. Ask whoever runs the server.")
+      super("Two-factor authentication needs JOOBQUI_SECRETS_KEY to be set before it can be turned on. Ask whoever runs the server.", code: "secrets_key_required")
     end
   end
 

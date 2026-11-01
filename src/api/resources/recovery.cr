@@ -1,9 +1,11 @@
 module JoobQUI::Api
   # The password was changed, but the account's other sessions could not be ended, so one opened with the old password
   # may still be signed in. A distinct code lets the console say what to do: ask for a new reset.
-  class SessionsNotEnded < Error
+  class SessionsNotEnded < Azu::Response::ServiceUnavailable
+    include ClientMessage
+
     def initialize
-      super(503, "sessions_not_ended", "Your password was changed, but we could not sign out your other sessions. Request a new password reset to be sure they are ended.")
+      super("Your password was changed, but we could not sign out your other sessions. Request a new password reset to be sure they are ended.", code: "sessions_not_ended")
     end
   end
 end
