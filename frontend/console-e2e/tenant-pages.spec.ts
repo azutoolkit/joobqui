@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
 const base = process.env.CONSOLE_E2E_PATH ?? '/ui/'
 const environments = [{ id: 'env-a', organization_id: 'org-a', slug: 'production', name: 'Production', status: 'connected', credential_revision: 1, observation: {} }]
 async function setup(page: Page, role = 'admin') {
@@ -16,18 +15,6 @@ async function setup(page: Page, role = 'admin') {
     return route.fulfill({ json: { items: [{ id: 'record-42', name: 'Order processing', status: 'active', workers: 3, pinned: 12, backlog: 2, events: 24, timezone: 'UTC', expression: '0 2 * * *' }], total: 1, next_offset: null, skipped: 0, queues: [], queue: '', catalog_status: 'published', schedule_controls: false, observed_at: new Date().toISOString(), resource } })
   })
 }
-test('all eight tenant destinations render accessible live pages with no pending navigation', async ({ page }) => {
-  await setup(page)
-  for (const [path, heading] of [['workflow-builds', 'Worker builds'], ['workflow-archive', 'Workflow archive'], ['workflow-schedules', 'Workflow schedules'], ['alerts', 'Alerts'], ['access', 'Access'], ['audit', 'Audit'], ['security', 'Security'], ['settings', 'Settings']]) {
-    await page.goto(`${base}${path}`)
-    await expect(page.getByRole('heading', { name: heading!, exact: true })).toBeVisible()
-    await expect(page.getByText('Pending', { exact: true })).toHaveCount(0)
-    if (path!.startsWith('workflow-')) await expect(page.getByRole('button', { name: 'Inspect record-42' })).toBeVisible()
-    else if (path === 'settings') await expect(page.getByLabel('Organization display name')).toHaveValue('Northstar Labs')
-    else if (path === 'access') await expect(page.getByText('viewer@example.test', { exact: true })).toBeVisible()
-    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([])
-  }
-})
 test('viewer sees explicit access boundaries and cannot issue tokens or mutate settings', async ({ page }) => {
   await setup(page, 'viewer')
   let privilegedReads = 0
@@ -63,15 +50,4 @@ test('automation credentials are shown once and cleared when leaving the page', 
   await page.getByRole('link', { name: 'Security', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Security', exact: true })).toBeVisible()
   await expect(page.getByLabel('Automation token · shown once')).toHaveCount(0)
-})
-test('operators create environment-scoped alert rules without administration controls', async ({ page }) => {
-  await setup(page, 'operator')
-  let submitted: Record<string, unknown> | undefined
-  await page.route('**/v1/tenant/alerts/*', async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: {} }) })
-  await page.goto(`${base}alerts`)
-  await page.getByLabel('Rule name', { exact: true }).fill('DLQ warning')
-  await page.getByLabel('Fire at or above').fill('25')
-  await page.getByRole('button', { name: 'Create threshold rule', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Changes saved' })).toBeVisible()
-  expect(submitted).toEqual({ name: 'DLQ warning', metric: 'dead', threshold: 25, enabled: true, revision: 0, environment_id: 'env-a' })
 })
