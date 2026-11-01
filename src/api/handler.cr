@@ -178,11 +178,7 @@ module JoobQUI::Api
     end
 
     private def write_error(context : HTTP::Server::Context, error : Error, request_id : String) : Nil
-      context.response.status_code = error.http_status
-      context.response.content_type = "application/json"
-      context.response.headers["Allow"] = error.message.to_s.sub("Allowed: ", "") if error.is_a?(MethodNotAllowed)
-      context.response.headers["Retry-After"] = error.retry_after.to_s if error.is_a?(TooManyRequests)
-      context.response.print({error: {code: error.code, message: error.message, details: error.details, request_id: request_id}}.to_json)
+      error.write_envelope(context, request_id)
     end
   end
 end

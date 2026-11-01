@@ -1,16 +1,33 @@
 require "json"
 
 module JoobQUI::Api
-  # Raised anywhere in an action; the handler turns it into the JSON error envelope
-  # `{ "error": { "code", "message", "details", "request_id" } }`.
-  class Error < Exception
-    # Not named `status`: Azu's error logger treats any exception with a `status` as an HTTP error.
+  # Raised anywhere in an action. It is an Azu error, so Azu renders it wherever it is caught (the endpoint's own
+  # `rescue`, the `Rescuer`), and what it writes is the JSON error envelope
+  # `{ "error": { "code", "message", "details", "request_id" } }` that the console reads.
+  class Error < Azu::Response::Error
+    # Azu's `status` is an `HTTP::Status`; this is the number, which the envelope and the metrics use.
     getter http_status : Int32
     getter code : String
     getter details : JSON::Any?
 
     def initialize(@http_status : Int32, @code : String, message : String, @details : JSON::Any? = nil)
-      super(message)
+      super(message, HTTP::Status.from_value?(@http_status) || HTTP::Status::INTERNAL_SERVER_ERROR, [] of String)
+    end
+
+    # Azu calls this to write an error, from the endpoint's `rescue` or the `Rescuer`.
+    def to_s(context : HTTP::Server::Context) : Nil
+      write_envelope(context, context.response.headers["X-Request-Id"]? || Azu::RequestContext.current?.try(&.request_id) || "")
+    end
+
+    def write_envelope(context : HTTP::Server::Context, request_id : String) : Nil
+      context.response.status_code = http_status
+      context.response.content_type = "application/json"
+      decorate(context.response.headers)
+      context.response.print({error: {code: code, message: message, details: details, request_id: request_id}}.to_json)
+    end
+
+    # Headers this kind of error adds (`Allow` for a 405, `Retry-After` for a 429).
+    def decorate(headers : HTTP::Headers) : Nil
     end
   end
 
@@ -38,6 +55,10 @@ module JoobQUI::Api
 
     def initialize(allowed : Array(String), @pattern : String? = nil)
       super(405, "method_not_allowed", "Allowed: #{allowed.join(", ")}")
+    end
+
+    def decorate(headers : HTTP::Headers) : Nil
+      headers["Allow"] = message.to_s.sub("Allowed: ", "")
     end
   end
 
@@ -71,6 +92,10 @@ module JoobQUI::Api
 
     def initialize(@retry_after : Int32)
       super(429, "rate_limited", "Too many attempts. Try again in #{@retry_after} second#{@retry_after == 1 ? "" : "s"}.")
+    end
+
+    def decorate(headers : HTTP::Headers) : Nil
+      headers["Retry-After"] = retry_after.to_s
     end
   end
 

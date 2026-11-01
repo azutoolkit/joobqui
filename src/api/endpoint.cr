@@ -13,8 +13,32 @@ module JoobQUI::Api
   # migrates by registering its route as before and serving it with an endpoint.
   module Endpoint
     def self.serve(endpoint : Azu::Routable, req : Request) : Response
+      req.context.request.path_params = req.params
+      req.context.joobqui_api_request = req
       endpoint.call(req.context)
       Response.written
+    end
+  end
+end
+
+module JoobQUI::Api
+  # A JSON answer built whole before anything is written: if the value cannot be serialised the caller gets the error
+  # envelope, not half a document (`Azu::Response::Json` streams). Use it for `200` and `201` bodies.
+  struct Json(T)
+    include Azu::Response
+
+    def initialize(@value : T, @status : Int32 = 200)
+    end
+
+    def render : String
+      @value.to_json
+    end
+
+    def write_to(context : HTTP::Server::Context) : Nil
+      text = render
+      context.response.status_code = @status
+      context.response.content_type = "application/json"
+      context.response.print(text)
     end
   end
 end
