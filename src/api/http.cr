@@ -19,8 +19,15 @@ module JoobQUI::Api
     getter content_type : String
     getter headers : Hash(String, String)
 
+    # True when an Azu endpoint already wrote the answer on the context (`Api::Endpoint.serve`): nothing is left to write.
+    getter? written : Bool
+
     def initialize(@status : Int32, @body : String? = nil, @content_type : String = "application/json",
-                   @headers : Hash(String, String) = {} of String => String)
+                   @headers : Hash(String, String) = {} of String => String, @written : Bool = false)
+    end
+
+    def self.written : Response
+      new(0, written: true)
     end
 
     # A body the browser saves as `filename` instead of showing.
@@ -41,6 +48,8 @@ module JoobQUI::Api
     end
 
     def write_to(context : HTTP::Server::Context) : Nil
+      return if written?
+
       context.response.status_code = status
       headers.each { |name, value| context.response.headers[name] = value }
       body.try do |text|

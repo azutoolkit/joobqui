@@ -1,0 +1,98 @@
+require "./support"
+
+private alias Api = JoobQUI::Api
+
+# An endpoint with something to show for each case. `hits` is shared by reference: the router's copy of a struct
+# endpoint is copied per request, and the spec still has to see whether it ran.
+private struct HelloEndpoint
+  include Azu::Endpoint(Api::NoInput, Azu::Response::Json(NamedTuple(hello: String)))
+
+  def initialize(@hits : Array(Int32), @fail : Symbol = :none)
+  end
+
+  def call : Azu::Response::Json(NamedTuple(hello: String))
+    @hits << 1
+    case @fail
+    when :not_found then raise Api::NotFound.new("No such hello")
+    when :redis     then raise ::Redis::ConnectionError.new("connection refused to redis://secret-host:6379")
+    end
+    Azu::Response::Json.new({hello: "world"})
+  end
+end
+
+private def call_api(router : Api::Router, method : String, path : String, token : String? = "t") : HTTP::Client::Response
+  auth = Api::BearerTokens.new([Api::BearerTokens.hash("t")]) # the operator token
+  handler = Api::Handler.new(router, auth)
+  request = HTTP::Request.new(method, path, HTTP::Headers{"X-Requested-With" => "joobqui"})
+  request.headers["Authorization"] = "Bearer #{token}" if token
+  io = IO::Memory.new
+  response = HTTP::Server::Response.new(io)
+  handler.call(HTTP::Server::Context.new(request, response))
+  response.close
+  HTTP::Client::Response.from_io(IO::Memory.new(io.to_s))
+end
+
+private def routed(fail : Symbol = :none, role : Api::Role? = nil) : {Api::Router, Array(Int32)}
+  hits = [] of Int32
+  endpoint = HelloEndpoint.new(hits, fail)
+  router = Api::Router.new
+  router.get("/hello", role: role, summary: "Says hello") { |req| Api::Endpoint.serve(endpoint, req) }
+  {router, hits}
+end
+
+describe JoobQUI::Api::Endpoint do
+  it "lets an Azu endpoint answer a call to /api/v1: once, as JSON, with the handler's headers" do
+    router, hits = routed
+    reply = call_api(router, "GET", "/api/v1/hello")
+
+    reply.status_code.should eq(200)
+    reply.headers["Content-Type"].should start_with("application/json")
+    reply.headers["Cache-Control"].should eq("no-store")
+    reply.headers["X-Request-Id"].should_not be_empty
+    JSON.parse(reply.body).as_h.should eq({"hello" => "world"}) # one document: nothing written twice
+    hits.size.should eq(1)
+  end
+
+  it "turns an Api::Error raised inside the endpoint into the error envelope, with the request id" do
+    router, _ = routed(:not_found)
+    reply = call_api(router, "GET", "/api/v1/hello")
+
+    reply.status_code.should eq(404)
+    body = JSON.parse(reply.body)
+    body["error"]["code"].as_s.should eq("not_found")
+    body["error"]["message"].as_s.should eq("No such hello")
+    body["error"]["request_id"].as_s.should eq(reply.headers["X-Request-Id"])
+  end
+
+  it "still answers 503 and hides the detail when the endpoint hits a Redis error" do
+    router, _ = routed(:redis)
+    reply = call_api(router, "GET", "/api/v1/hello")
+
+    reply.status_code.should eq(503)
+    JSON.parse(reply.body)["error"]["code"].as_s.should eq("unavailable")
+    reply.body.should_not contain("secret-host")
+  end
+
+  it "checks authentication and the role before the endpoint runs" do
+    router, hits = routed(role: Api::Role::Admin)
+
+    call_api(router, "GET", "/api/v1/hello", token: nil).status_code.should eq(401)
+    forbidden = call_api(router, "GET", "/api/v1/hello") # the operator token
+    forbidden.status_code.should eq(403)
+    JSON.parse(forbidden.body)["error"]["code"].as_s.should eq("forbidden_role")
+    hits.should be_empty
+  end
+
+  it "writes nothing for a response that is already written" do
+    io = IO::Memory.new
+    response = HTTP::Server::Response.new(io)
+    context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/"), response)
+    response.print("already here")
+
+    Api::Response.written.write_to(context)
+    response.close
+    io.to_s.should contain("already here")
+    io.to_s.should contain("200")
+    io.to_s.scan("already here").size.should eq(1)
+  end
+end

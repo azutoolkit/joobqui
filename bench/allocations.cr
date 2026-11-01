@@ -20,6 +20,7 @@ module Bench
   CASES = [
     Case.new("GET /capabilities (public, no Redis)", "GET", "/api/v1/capabilities", nil, {} of String => String),
     Case.new("GET /openapi.json (public, large body)", "GET", "/api/v1/openapi.json", nil, {} of String => String),
+    Case.new("GET /workers (authenticated, Redis)", "GET", "/api/v1/workers", nil, ApiSpec::HEADER),
     Case.new("GET /queues (authenticated, Redis)", "GET", "/api/v1/queues", nil, ApiSpec::HEADER),
     Case.new("GET /nope (authenticated, 404 envelope)", "GET", "/api/v1/nope", nil, ApiSpec::HEADER),
     Case.new("POST /session {} (public, 422 envelope)", "POST", "/api/v1/session", "{}", {} of String => String),
