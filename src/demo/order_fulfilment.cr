@@ -3,6 +3,7 @@ require "joobq_pro"
 # A showcase workflow for trying the console against a real engine: it retries a flaky payment,
 # waits for a manager's approval signal, and undoes earlier steps (a saga) when packing fails.
 module JoobQUI::Demo
+  extend JoobQPro::Workflows::DSL
   alias WF = JoobQPro::Workflows
 
   struct Order
@@ -69,18 +70,16 @@ module JoobQUI::Demo
     JoobQPro::Workflows.register_activity JoobQUI::Demo::{{ activity.id }}
   {% end %}
 
-  def self.order_fulfilment : JoobQPro::Workflows::Definition
-    order = JSON.parse(%({"order":"${input.order}","amount":"${input.amount}","fault":"${input.fault}"}))
-
-    wf = workflow "order-fulfilment" do
-      step "reserve_inventory", ReserveInventory, input: order, compensate: ReleaseInventory
-      step "charge_card", ChargeCard, after: output(:reserve_inventory), input: order, retry: {max_attempts: 3, initial_ms: 1_500_i64}, compensate: RefundCard
-      step "manager_approval", Timer, input: output(:charge_card), timeout: 600_000_i64
-      step "pack_items", PackItems, after: output(:manager_approval), input: order
-      step "cool_down", Timer, input: output(:pack_items), duration: 2_000_i64
-      step "notify_customer", NotifyCustomer, after: output(:cool_down), input: order
+  def self.order_fulfilment : JoobQPro::Workflows::Blueprint
+    workflow "order-fulfilment" do
+      order = {order: input(:order), amount: input(:amount), fault: input(:fault)}
+      query "progress", ref("steps")
+      step "reserve_inventory", ReserveInventory, input: order, compensate: compensation(ReleaseInventory)
+      step "charge_card", ChargeCard, input: order, retry: retry_policy(attempts: 3, initial: 1500.milliseconds), compensate: compensation(RefundCard)
+      wait_for "manager_approval", signal: "approve", timeout: 10.minutes
+      step "pack_items", PackItems, input: order
+      timer "cool_down", for: 2.seconds
+      step "notify_customer", NotifyCustomer, input: order
     end
-
-    wf.validate!
   end
 end

@@ -1,6 +1,8 @@
 require "joobq_pro"
 
 module JoobQUI::Workflows
+  extend JoobQPro::Workflows::DSL
+
   # The workflow behind "Trigger test workflow": two quick activities around a short timer, so an
   # operator can watch a run go through the engine end to end.
   class SmokeEcho
@@ -11,11 +13,11 @@ module JoobQUI::Workflows
 
   JoobQPro::Workflows.register_activity JoobQUI::Workflows::SmokeEcho
 
-  def self.smoke_test : JoobQPro::Workflows::Definition
+  def self.smoke_test : JoobQPro::Workflows::Blueprint
     workflow "smoke-test" do
-      step "hello", SmokeEcho
-      step "settle", Timer, input: output(:hello)
-      step "done", SmokeEcho, after: output(:settle)
-    end.validate!
+      step "hello", SmokeEcho, input: {from: input(:source)}
+      timer "settle", for: 1.second
+      step "done", SmokeEcho, input: {after: output(:hello)}
+    end
   end
 end

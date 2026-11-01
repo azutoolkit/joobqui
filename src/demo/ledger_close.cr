@@ -6,6 +6,8 @@ require "joobq_pro"
 # console shows "timing out" for several seconds: long enough to see. Undoing the books is slow too, so the
 # "compensating" phase is visible as well.
 module JoobQUI::Demo
+  extend JoobQPro::Workflows::DSL
+
   class OpenBooks
     def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : String
       sleep 100.milliseconds
@@ -31,10 +33,10 @@ module JoobQUI::Demo
     JoobQPro::Workflows.register_activity JoobQUI::Demo::{{ activity.id }}
   {% end %}
 
-  def self.ledger_close : JoobQPro::Workflows::Definition
-    workflow "ledger-close" do
-      step "open_books", OpenBooks, compensate: ReopenBooks
-      step "reconcile_accounts", ReconcileAccounts, after: output(:open_books)
-    end.validate!
+  def self.ledger_close : JoobQPro::Workflows::Blueprint
+    workflow "ledger-close", timeout: 2.seconds do
+      step "open_books", OpenBooks, compensate: compensation(ReopenBooks)
+      step "reconcile_accounts", ReconcileAccounts
+    end
   end
 end
