@@ -241,6 +241,31 @@ module JoobQUI::Api::Metrics
 
   # `GET /metrics` for Prometheus. It does its own authentication, like `/api/v1`: a bearer token or a signed-in
   # session with at least the viewer role; anyone else gets a bare 401 (no body to learn from). Reading only.
+  # The Prometheus text of one scrape.
+  struct Page
+    include Azu::Response
+
+    def initialize(@text : String)
+    end
+
+    def render : String
+      @text
+    end
+  end
+
+  # `GET /metrics`: writes the text the handler rendered. The handler stays in front of it because the answers to a
+  # caller who may not scrape are bare statuses (`WWW-Authenticate`, `Allow`), not the API's error envelope.
+  struct ScrapeEndpoint
+    include Azu::Endpoint(NoInput, Page)
+
+    def initialize(@text : String)
+    end
+
+    def call : Page
+      Page.new(@text)
+    end
+  end
+
   class Handler
     include HTTP::Handler
 
@@ -257,9 +282,11 @@ module JoobQUI::Api::Metrics
       return refuse(context, 403) unless principal.role.at_least?(Role::Viewer) && !principal.enrolling
       return refuse(context, 405) unless {"GET", "HEAD"}.includes?(context.request.method)
 
+      # Rendered here, before the endpoint runs: a collector that fails must answer 503 below, not an Azu error page.
+      text = @collector.render
       context.response.headers["Cache-Control"] = "no-store"
       context.response.content_type = CONTENT_TYPE
-      context.response.print(@collector.render) if context.request.method == "GET"
+      ScrapeEndpoint.new(text).call(context) if context.request.method == "GET"
     rescue ex
       Api::Handler::Log.error(exception: ex) { "Collecting metrics failed" }
       refuse(context, 503)
