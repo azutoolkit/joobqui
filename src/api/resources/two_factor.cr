@@ -21,41 +21,38 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       tag = "Two-factor authentication"
-      router.get("/mfa", summary: "Whether two-factor authentication is on for this account", tag: tag, returns: OpenApi.of(Mfa::Status)) { |req| status(req) }
-      router.post("/mfa/setup", role: Role::Viewer, summary: "Start enrolling: a secret and an otpauth address for an authenticator app, shown once", tag: tag, returns: OpenApi.of(Mfa::Setup), errors: [409]) { |req| setup(req) }
+      router.get("/mfa", summary: "Whether two-factor authentication is on for this account", tag: tag, returns: OpenApi.of(Mfa::Status)) { |req| Endpoint.serve(Endpoints::TwoFactor::StatusEndpoint.new(self), req) }
+      router.post("/mfa/setup", role: Role::Viewer, summary: "Start enrolling: a secret and an otpauth address for an authenticator app, shown once", tag: tag, returns: OpenApi.of(Mfa::Setup), errors: [409]) { |req| Endpoint.serve(Endpoints::TwoFactor::SetupEndpoint.new(self), req) }
       router.post("/mfa/enable", role: Role::Viewer, summary: "Turn two-factor authentication on with a code from the app; answers the recovery codes, shown once", tag: tag,
-        returns: OpenApi.of(RecoveryCodes), body: OpenApi.object({"code" => {type: "string"}}, required: ["code"]), errors: [401, 409, 429]) { |req| enable(req) }
+        returns: OpenApi.of(RecoveryCodes), body: OpenApi.object({"code" => {type: "string"}}, required: ["code"]), errors: [401, 409, 429]) { |req| Endpoint.serve(Endpoints::TwoFactor::EnableEndpoint.new(self), req) }
       router.post("/mfa/disable", role: Role::Viewer, summary: "Turn two-factor authentication off (needs the password and a code or recovery code)", tag: tag,
-        status: 204, body: OpenApi.object({"code" => {type: "string"}, "password" => {type: "string"}}, required: ["code", "password"]), errors: [401, 429]) { |req| disable(req) }
+        status: 204, body: OpenApi.object({"code" => {type: "string"}, "password" => {type: "string"}}, required: ["code", "password"]), errors: [401, 429]) { |req| Endpoint.serve(Endpoints::TwoFactor::DisableEndpoint.new(self), req) }
       router.post("/mfa/recovery-codes", role: Role::Viewer, summary: "Replace the recovery codes (needs a valid code); answers the new ones, shown once", tag: tag,
-        returns: OpenApi.of(RecoveryCodes), body: OpenApi.object({"code" => {type: "string"}}, required: ["code"]), errors: [401, 409, 429]) { |req| recovery_codes(req) }
-      router.post("/users/:id/mfa/reset", role: Role::Admin, summary: "Reset another account's two-factor authentication and end its sessions", tag: tag, returns: OpenApi.of(MfaReset)) { |req| reset(req) }
+        returns: OpenApi.of(RecoveryCodes), body: OpenApi.object({"code" => {type: "string"}}, required: ["code"]), errors: [401, 409, 429]) { |req| Endpoint.serve(Endpoints::TwoFactor::RecoveryCodesEndpoint.new(self), req) }
+      router.post("/users/:id/mfa/reset", role: Role::Admin, summary: "Reset another account's two-factor authentication and end its sessions", tag: tag, returns: OpenApi.of(MfaReset)) { |req| Endpoint.serve(Endpoints::TwoFactor::ResetEndpoint.new(self), req) }
     end
 
-    private def status(req : Request) : Response
-      Response.ok(@service.status(account(req), req.principal.role))
+    def status(principal : Principal) : Mfa::Status
+      @service.status(account(principal), principal.role)
     end
 
-    private def setup(req : Request) : Response
-      id = account(req)
+    def setup(req : Request) : Mfa::Setup
+      id = account(req.principal)
       req.audit("mfa.setup", req.principal.name)
-      Response.ok(@service.setup(id, req.principal.name))
+      @service.setup(id, req.principal.name)
     end
 
-    private def enable(req : Request) : Response
-      id = account(req)
-      code = req.string("code")
+    def enable(req : Request, code : String) : RecoveryCodes
+      id = account(req.principal)
       note = req.audit("mfa.enable", req.principal.name)
       codes = @service.enable(id, code)
       @credentials.mfa_enrolled(req.context)
       note.detail = "#{codes.size} recovery codes issued"
-      Response.ok(RecoveryCodes.new(codes))
+      RecoveryCodes.new(codes)
     end
 
-    private def disable(req : Request) : Response
-      id = account(req)
-      code = req.string("code")
-      password = req.string("password")
+    def disable(req : Request, code : String, password : String) : Nil
+      id = account(req.principal)
       req.audit("mfa.disable", req.principal.name, critical: true)
       # A role that must have the factor cannot turn it off; an admin's reset is the way out (it makes the account enrol again).
       raise Forbidden.new("Accounts with the #{req.principal.role.wire} role must keep two-factor authentication on.", "mfa_required_for_role") if @service.required?(req.principal.role)
@@ -68,32 +65,29 @@ module JoobQUI::Api::Resources
 
       @password_throttle.succeeded(id.to_s)
       @service.disable(id, code)
-      Response.no_content
     end
 
-    private def recovery_codes(req : Request) : Response
-      id = account(req)
-      code = req.string("code")
+    def regenerate_recovery_codes(req : Request, code : String) : RecoveryCodes
+      id = account(req.principal)
       note = req.audit("mfa.recovery_codes", req.principal.name)
       codes = @service.regenerate(id, code)
       note.detail = "#{codes.size} recovery codes issued; the old ones no longer work"
-      Response.ok(RecoveryCodes.new(codes))
+      RecoveryCodes.new(codes)
     end
 
-    private def reset(req : Request) : Response
+    def reset(req : Request, account_id : String) : MfaReset
       Api.require_admin_session(req.principal)
-      id = req.params["id"].to_i64? || raise NotFound.new("No such account")
+      id = account_id.to_i64? || raise NotFound.new("No such account")
       note = req.audit("mfa.reset", "account #{id}", critical: true)
       removed, ended = @service.reset(id)
       raise NotFound.new("No such account") unless removed
 
       note.detail = ended ? "factor removed, sessions ended" : "factor removed, sessions NOT ended (Redis did not answer)"
-      Response.ok(MfaReset.new(true, ended))
+      MfaReset.new(true, ended)
     end
 
     # The account behind the session. A token (or the environment's) has none to protect with a phone.
-    private def account(req : Request) : Int64
-      principal = req.principal
+    def account(principal : Principal) : Int64
       (principal.cookie ? principal.account_id : nil) || raise Forbidden.new("Two-factor authentication belongs to a signed-in account; use the console, not a token.", "mfa_needs_session")
     end
   end

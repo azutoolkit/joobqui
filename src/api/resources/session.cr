@@ -11,25 +11,22 @@ module JoobQUI::Api::Resources
 
     # Every role may ask who it is, sign in and sign out.
     def routes(router : Router) : Nil
-      router.get("/session", summary: "Who the caller is and their role", returns: OpenApi.of(Views::Session)) { |req| Response.ok(Views::Session.new(req.principal.name, nil, req.principal.role.wire, req.principal.enrolling)) }
+      router.get("/session", summary: "Who the caller is and their role", returns: OpenApi.of(Views::Session)) { |req| Endpoint.serve(Endpoints::Session::ShowEndpoint.new, req) }
       router.post("/session", role: Role::Viewer, summary: "Sign in with a username or email and a password", returns: OpenApi.of(Views::Session),
         description: "An account with two-factor authentication answers 401 with the code `mfa_required` and, in `details`, a `challenge` to send to `POST /session/mfa` with a code.",
-        body: OpenApi.object({"user" => {type: "string"}, "password" => {type: "string"}}, required: ["user", "password"]), errors: [403, 429]) { |req| sign_in(req) }
+        body: OpenApi.object({"user" => {type: "string"}, "password" => {type: "string"}}, required: ["user", "password"]), errors: [403, 429]) { |req| Endpoint.serve(Endpoints::Session::SignInEndpoint.new(self), req) }
       router.post("/session/mfa", role: Role::Viewer, summary: "Finish a sign-in with a one-time code or a recovery code", returns: OpenApi.of(Views::Session),
         description: "Needs the challenge from the `mfa_required` answer of `POST /session`. A challenge works once, for five minutes, and survives five wrong codes.",
-        body: OpenApi.object({"challenge" => {type: "string"}, "code" => {type: "string"}}, required: ["challenge", "code"]), errors: [429]) { |req| finish_mfa(req) }
-      router.delete("/session", role: Role::Viewer, summary: "Sign out", status: 204) { |req| sign_out(req) }
+        body: OpenApi.object({"challenge" => {type: "string"}, "code" => {type: "string"}}, required: ["challenge", "code"]), errors: [429]) { |req| Endpoint.serve(Endpoints::Session::FinishMfaEndpoint.new(self), req) }
+      router.delete("/session", role: Role::Viewer, summary: "Sign out", status: 204) { |req| Endpoint.serve(Endpoints::Session::SignOutEndpoint.new(self), req) }
     end
 
-    private def sign_out(req : Request) : Response
+    def sign_out(req : Request) : Nil
       req.audit("session.sign_out", req.principal.name)
       @credentials.sign_out(req.context)
-      Response.no_content
     end
 
-    private def sign_in(req : Request) : Response
-      user = req.string("user")
-      password = req.string("password")
+    def sign_in(req : Request, user : String, password : String) : Views::Session
       # The name tried is recorded, never the password; a failure (or a throttled attempt) is recorded too.
       note = req.audit("session.sign_in", user.strip.downcase, actor: user.strip.downcase)
       attempt = "#{req.client}|#{user.downcase}"
@@ -57,13 +54,16 @@ module JoobQUI::Api::Resources
       note.role = step.role
       note.verified = true
       note.detail = "must set up two-factor authentication" if step.enrolling
-      Response.ok(Views::Session.new(step.name, nil, step.role.wire, step.enrolling))
+      Views::Session.new(step.name, nil, step.role.wire, step.enrolling)
     end
 
-    private def finish_mfa(req : Request) : Response
-      mfa = @mfa || raise NotFound.new("Two-factor authentication is not available.")
-      challenge = req.string("challenge")
-      code = req.string("code")
+    # The second-factor service, or the 404 of a server without one.
+    def mfa : Mfa::Service
+      @mfa || raise NotFound.new("Two-factor authentication is not available.")
+    end
+
+    def finish_mfa(req : Request, challenge : String, code : String) : Views::Session
+      mfa = self.mfa
       note = req.audit("session.mfa", "", actor: "anonymous")
       mfa.account_of(challenge).try { |id| note.target = "account #{id}" }
       account_id, verified = mfa.complete(challenge, code, req.client)
@@ -74,7 +74,7 @@ module JoobQUI::Api::Resources
       note.role = signed_in.role
       note.verified = true
       note.detail = verified.how == "recovery" ? "recovery code used, #{verified.recovery_left} left" : "one-time code"
-      Response.ok(Views::Session.new(signed_in.name, nil, signed_in.role.wire, signed_in.enrolling))
+      Views::Session.new(signed_in.name, nil, signed_in.role.wire, signed_in.enrolling)
     end
   end
 end
