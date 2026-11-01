@@ -26,8 +26,9 @@ module JoobQUI::Api
                    @headers : Hash(String, String) = {} of String => String, @written : Bool = false)
     end
 
-    def self.written : Response
-      new(0, written: true)
+    # `status` is the one the endpoint wrote, for a caller that inspects the action's return value (the handler reads the context).
+    def self.written(status : Int32 = 0) : Response
+      new(status, written: true)
     end
 
     # A body the browser saves as `filename` instead of showing.

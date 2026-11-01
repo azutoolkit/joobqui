@@ -14,10 +14,10 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/workflow-retention", summary: "Whether finished workflows are pruned, and what the last pass removed", returns: OpenApi.of(Views::WorkflowRetention)) { |_| Response.ok(show) }
+      router.get("/workflow-retention", summary: "Whether finished workflows are pruned, and what the last pass removed", returns: OpenApi.of(Views::WorkflowRetention)) { |req| Endpoint.serve(Endpoints::WorkflowRetention::ShowEndpoint.new(self), req) }
     end
 
-    private def show : Views::WorkflowRetention
+    def show : Views::WorkflowRetention
       keep = @settings.workflows_after
       last, total = Retention.workflow_pass(@redis)
       Views::WorkflowRetention.new(!keep.nil?, keep.try(&.total_days.to_i), @settings.batch, @settings.every.total_minutes.to_i, last, total, archive_status)

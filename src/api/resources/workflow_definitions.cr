@@ -25,7 +25,7 @@ module JoobQUI::Api::Resources
       router.get("/workflow-definitions", summary: "Search the workflow names that can be started", returns: OpenApi.of(Views::WorkflowDefinitionPage),
         description: "Names registered by this server or a worker, in order, once each whatever their versions; `total` counts the matches. Kept for #{CACHE_FOR.total_seconds.to_i} seconds.",
         query: {"q" => "Part of the name, in any case", "cursor" => "From the previous page's next_cursor", "limit" => "Page size (#{DEFAULT_LIMIT}, at most #{MAX_LIMIT})"}) do |req|
-        Response.ok(page(req.text("q"), req.int("limit", DEFAULT_LIMIT, MAX_LIMIT), req.text("cursor")))
+        Endpoint.serve(Endpoints::WorkflowDefinitions::ListEndpoint.new(self), req)
       end
     end
 

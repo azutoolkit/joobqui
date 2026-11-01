@@ -63,19 +63,19 @@ module JoobQUI::Api::Resources
       router.post("/workflows/bulk", summary: "Terminate, cancel, signal or re-drive many workflows at once", body: BODY,
         returns: OpenApi.of(Views::WorkflowBulkResult),
         description: "One call, one audit event. Answers what happened to each workflow: succeeded, missing, conflicted (already finished, or not re-drivable) or failed, with reasons.") do |req|
-        run(req)
+        Endpoint.serve(Endpoints::WorkflowBulk::RunEndpoint.new(self), req)
       end
     end
 
-    private def run(req : Request) : Response
-      body = req.object
+    # Acts on the runs the body names or selects; `req` takes the audit event and the caller is told what happened to each run.
+    def run(body : Hash(String, JSON::Any), req : Request) : Views::WorkflowBulkResult
       action = body["action"]?.try(&.as_s?) || raise Invalid.new("action must be one of #{ACTIONS.join(", ")}")
       raise Invalid.new("action must be one of #{ACTIONS.join(", ")}") unless ACTIONS.includes?(action)
 
-      dry_run = (req.optional_bool("dry_run") || false)
-      matching = (req.optional_bool("all_matching") || false)
+      dry_run = flag(body, "dry_run")
+      matching = flag(body, "all_matching")
       note = req.audit("workflow.bulk_#{action}", Api.clean(target_text(body, matching), 400))
-      act = operation(action, req) # a bad request fails before anything is selected, dry run or not
+      act = operation(action, body) # a bad request fails before anything is selected, dry run or not
       selection = matching ? matched(body) : named(body)
       ids = selection.ids
 
@@ -83,14 +83,22 @@ module JoobQUI::Api::Resources
         # Which of the named runs exist; the filter only ever names runs that do.
         found = matching ? ids : ids.select { |id| exists?(id) }
         note.detail = "dry run: #{found.size} matched"
-        return Response.ok(Views::WorkflowBulkResult.new(action, true, found.size, selection.truncated, found, 0, ids - found,
-          [] of Views::BulkProblem, [] of Views::BulkProblem, [] of String))
+        return Views::WorkflowBulkResult.new(action, true, found.size, selection.truncated, found, 0, ids - found,
+          [] of Views::BulkProblem, [] of Views::BulkProblem, [] of String)
       end
 
       outcome = apply(action, ids, selection.truncated, act)
       note.detail = "#{ids.size} matched: #{outcome.succeeded} succeeded, #{outcome.missing.size} missing, #{outcome.conflicted.size} conflicted, " \
                     "#{outcome.failed.size} failed, #{outcome.unattempted.size} not attempted"
-      Response.ok(outcome)
+      outcome
+    end
+
+    # A boolean field: false when absent or null, a 422 naming the field when it is anything but a boolean.
+    private def flag(body : Hash(String, JSON::Any), name : String) : Bool
+      value = body[name]?
+      return false if value.nil? || value.raw.nil?
+
+      Api.bool_value(value, name)
     end
 
     # The audit event's target: the filter, or how many runs were named. Never the payload.
@@ -102,8 +110,8 @@ module JoobQUI::Api::Resources
     end
 
     # What to do to one run, decided before anything is selected so a bad request fails first.
-    private def operation(action : String, req : Request) : Proc(String, Attempt)
-      reason = req.optional_string("reason").try { |text| Api.clean(text, MAX_REASON) }
+    private def operation(action : String, body : Hash(String, JSON::Any)) : Proc(String, Attempt)
+      reason = body["reason"]?.try(&.as_s?).presence.try { |text| Api.clean(text, MAX_REASON) }
       case action
       when "terminate"
         why = reason || "terminated"
@@ -112,8 +120,8 @@ module JoobQUI::Api::Resources
         why = reason || "cancelled"
         ->(id : String) { ended(@client.cancel(id, why)) }
       when "signal"
-        name = req.optional_string("signal") || raise Invalid.new("signal is required for the signal action")
-        payload = req.object["payload"]?
+        name = body["signal"]?.try(&.as_s?).presence || raise Invalid.new("signal is required for the signal action")
+        payload = body["payload"]?
         ->(id : String) { ended(@client.signal(id, name, payload)) }
       else
         ->(id : String) { redrive(id) }

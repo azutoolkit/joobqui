@@ -16,7 +16,7 @@ module JoobQUI::Api
       req.context.request.path_params = req.params
       req.context.joobqui_api_request = req
       endpoint.call(req.context)
-      Response.written
+      Response.written(req.context.response.status_code)
     end
   end
 end
