@@ -12,6 +12,8 @@ module JoobQUI::Api
     property? stream = false
     property principal : Principal?
     property request : Request?
+    # Set by the stream's upgrader for `StreamChannel`, which Azu builds without arguments.
+    property stream_session : Stream::Session?
     property action : Action?
     property params = {} of String => String
 
