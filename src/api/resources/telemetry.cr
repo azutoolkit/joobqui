@@ -9,7 +9,7 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       router.get("/telemetry/summary", summary: "Headline numbers, throughput and latency percentiles", returns: OpenApi.of(Views::Telemetry),
-        query: {"window" => "How far back, e.g. 15m", "queue" => "Latency of one queue"}) { |req| Response.ok(summary(req.text("window") || "15m", req.text("queue"))) }
+        query: {"window" => "How far back, e.g. 15m", "queue" => "Latency of one queue"}) { |req| Endpoint.serve(Endpoints::Telemetry::SummaryEndpoint.new(self), req) }
     end
 
     # Also pushed to the live stream so the console moves without polling.
@@ -32,7 +32,7 @@ module JoobQUI::Api::Resources
     # With a `queue`, the latency series and `kpis.p99_ms` are that queue's (empty for one that ran nothing);
     # the throughput and the other numbers stay for the whole system. The parts are read one after another, so a
     # sample taken in between can leave the headline number one tick ahead of the series.
-    private def summary(window : String, queue : String?) : Views::Telemetry
+    def summary(window : String, queue : String?) : Views::Telemetry
       Views::Telemetry.new(window, kpis(queue), @sampler.series(window), @latency.series(window, queue), queue, @latency.queues)
     end
   end

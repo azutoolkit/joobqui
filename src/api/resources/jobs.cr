@@ -17,39 +17,57 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/queues/:name/jobs", summary: "Page through a queue's waiting jobs", returns: OpenApi.of(Views::JobPage), query: PAGING) { |req| list(req, JobState::Waiting, req.params["name"]) }
+      router.get("/queues/:name/jobs", summary: "Page through a queue's waiting jobs", returns: OpenApi.of(Views::JobPage), query: PAGING) { |req| Endpoint.serve(Endpoints::Jobs::QueueJobsEndpoint.new(self), req) }
       router.get("/jobs", summary: "Page through jobs in one state, optionally of one queue", returns: OpenApi.of(Views::JobPage),
-        query: PAGING.merge({"state" => "waiting, processing, delayed, retrying or dead", "queue" => "Only this queue"})) { |req| list(req, state(req.text("state")), req.text("queue")) }
-      router.get("/jobs/:jid", summary: "Find a job by its jid", returns: OpenApi.of(Views::Job), errors: [429]) { |req| show(req) }
-      router.post("/jobs/retry", summary: "Retry jobs in bulk (a dead job is re-driven, a delayed one runs now)", returns: OpenApi.of(Views::JobOutcome), body: BULK) { |req| Response.ok(bulk(req, "jobs.retry") { |state, queue, jids| @browser.retry(state, queue, jids) }) }
-      router.post("/jobs/delete", summary: "Delete jobs in bulk", returns: OpenApi.of(Views::JobOutcome), body: BULK) { |req| Response.ok(bulk(req, "jobs.delete") { |state, queue, jids| @browser.delete(state, queue, jids) }) }
-      router.post("/jobs/:jid/retry", summary: "Retry one job", returns: OpenApi.of(Views::JobOutcome), errors: [409]) { |req| one(req, "jobs.retry") { |found| @browser.retry(found) } }
-      router.delete("/jobs/:jid", summary: "Delete one job", returns: OpenApi.of(Views::JobOutcome), errors: [409]) { |req| one(req, "jobs.delete") { |found| @browser.delete(found) } }
+        query: PAGING.merge({"state" => "waiting, processing, delayed, retrying or dead", "queue" => "Only this queue"})) { |req| Endpoint.serve(Endpoints::Jobs::ListEndpoint.new(self), req) }
+      router.get("/jobs/:jid", summary: "Find a job by its jid", returns: OpenApi.of(Views::Job), errors: [429]) { |req| Endpoint.serve(Endpoints::Jobs::ShowEndpoint.new(self), req) }
+      router.post("/jobs/retry", summary: "Retry jobs in bulk (a dead job is re-driven, a delayed one runs now)", returns: OpenApi.of(Views::JobOutcome), body: BULK) { |req| Endpoint.serve(Endpoints::Jobs::BulkEndpoint.new(self, true), req) }
+      router.post("/jobs/delete", summary: "Delete jobs in bulk", returns: OpenApi.of(Views::JobOutcome), body: BULK) { |req| Endpoint.serve(Endpoints::Jobs::BulkEndpoint.new(self, false), req) }
+      router.post("/jobs/:jid/retry", summary: "Retry one job", returns: OpenApi.of(Views::JobOutcome), errors: [409]) { |req| Endpoint.serve(Endpoints::Jobs::OneEndpoint.new(self, true), req) }
+      router.delete("/jobs/:jid", summary: "Delete one job", returns: OpenApi.of(Views::JobOutcome), errors: [409]) { |req| Endpoint.serve(Endpoints::Jobs::OneEndpoint.new(self, false), req) }
     end
 
-    private def list(req : Request, state : JobState, queue : String?) : Response
-      # The delayed set is one set for every queue: it cannot be narrowed without reading all of it.
+    # What a listing may ask for: the delayed set is one set for every queue, so it cannot be narrowed without reading all of it.
+    def scope!(state : JobState, queue : String?) : Nil
       raise Error.new(400, "bad_request", "queue does not apply to #{state.wire} jobs") if queue && state.scheduled?
       known!(queue) if queue
-      Response.ok(@browser.page(state, queue, Cursor.decode(req.text("cursor")), req.int("limit", 50)))
     end
 
-    private def show(req : Request) : Response
-      if wait = @lookups.attempt(Api.client_network(req.client))
+    def page(state : JobState, queue : String?, offset : Int32, limit : Int32) : Views::JobPage
+      @browser.page(state, queue, offset, limit)
+    end
+
+    def show(jid : String, client : String) : Views::Job
+      if wait = @lookups.attempt(Api.client_network(client))
         raise TooManyRequests.new(wait)
       end
-      found = locate(req.params["jid"])
-      Response.ok(@browser.view(found) || raise NotFound.new("Job #{req.params["jid"]} is not readable"))
+      found = locate(jid)
+      @browser.view(found) || raise NotFound.new("Job #{jid} is not readable")
+    end
+
+    def retry(jid : String, req : Request) : Views::JobOutcome
+      one(jid, req, "jobs.retry") { |found| @browser.retry(found) }
+    end
+
+    def delete(jid : String, req : Request) : Views::JobOutcome
+      one(jid, req, "jobs.delete") { |found| @browser.delete(found) }
+    end
+
+    def retry_bulk(state : JSON::Any?, queue : JSON::Any?, jids : JSON::Any?, req : Request) : Views::JobOutcome
+      bulk(state, queue, jids, req, "jobs.retry") { |s, q, list| @browser.retry(s, q, list) }
+    end
+
+    def delete_bulk(state : JSON::Any?, queue : JSON::Any?, jids : JSON::Any?, req : Request) : Views::JobOutcome
+      bulk(state, queue, jids, req, "jobs.delete") { |s, q, list| @browser.delete(s, q, list) }
     end
 
     # Acts on a job wherever it is found; the state and queue come from where it was.
-    private def one(req : Request, action : String, & : JobBrowser::Found -> Views::JobOutcome) : Response
-      jid = req.params["jid"]
+    private def one(jid : String, req : Request, action : String, & : JobBrowser::Found -> Views::JobOutcome) : Views::JobOutcome
       note = req.audit(action, "job #{Api.clean(jid, MAX_JID)}")
       found = locate(jid)
       outcome = yield found
       note.detail = "#{found.state.wire}#{found.queue.try { |q| " in #{Api.clean(q, 80)}" }}, #{outcome.succeeded} done"
-      Response.ok(outcome)
+      outcome
     end
 
     private def locate(jid : String) : JobBrowser::Found
@@ -62,13 +80,13 @@ module JoobQUI::Api::Resources
         JSON.parse({searched_all: complete, limit: JobBrowser::SEARCH_CAP}.to_json))
     end
 
-    private def bulk(req : Request, action : String, & : JobState, String?, Array(String) -> Views::JobOutcome) : Views::JobOutcome
-      state = state(req.optional_string("state"))
-      queue = req.optional_string("queue")
+    private def bulk(state_raw : JSON::Any?, queue_raw : JSON::Any?, jids_raw : JSON::Any?, req : Request, action : String, & : JobState, String?, Array(String) -> Views::JobOutcome) : Views::JobOutcome
+      state = state(state_raw.try(&.as_s?).presence)
+      queue = queue_raw.try(&.as_s?).presence
       known!(queue) if queue
       raise Invalid.new("queue is required for waiting jobs") if state.waiting? && queue.nil?
 
-      list = jids(req)
+      list = jids(jids_raw)
       scope = "#{state.wire}#{queue.try { |q| "/#{Api.clean(q, 80)}" }}"
       note = req.audit(action, scope, "#{list.size} jid#{"s" unless list.size == 1}")
       outcome = yield state, queue, list
@@ -76,7 +94,7 @@ module JoobQUI::Api::Resources
       outcome
     end
 
-    private def state(text : String?) : JobState
+    def state(text : String?) : JobState
       JobState.from_wire?(text) || raise Invalid.new("state must be one of #{JobState.values.map(&.wire).join(", ")}")
     end
 
@@ -84,12 +102,12 @@ module JoobQUI::Api::Resources
       raise NotFound.new("Queue #{queue.inspect} does not exist") unless @catalog.includes?(queue)
     end
 
-    private def jids(req : Request) : Array(String)
-      raw = req.object["jids"]?.try(&.as_a?) || raise Invalid.new("jids must be a list")
-      raise Invalid.new("jids must not be empty") if raw.empty?
-      raise Invalid.new("at most #{MAX_BULK} jids per call") if raw.size > MAX_BULK
+    private def jids(raw : JSON::Any?) : Array(String)
+      list = raw.try(&.as_a?) || raise Invalid.new("jids must be a list")
+      raise Invalid.new("jids must not be empty") if list.empty?
+      raise Invalid.new("at most #{MAX_BULK} jids per call") if list.size > MAX_BULK
 
-      raw.map do |j|
+      list.map do |j|
         jid = j.as_s? || raise Invalid.new("jids must be strings")
         raise Invalid.new("a jid is 1 to #{MAX_JID} characters") if jid.empty? || jid.size > MAX_JID
         jid

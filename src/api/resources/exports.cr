@@ -11,17 +11,19 @@ module JoobQUI::Api::Resources
       throttle_limit throttle_period_ms]
     DEAD_COLUMNS = %w[jid queue failed_at failed_at_iso error redrivable retries max_retries]
 
+    # A file to download: `truncated` is also sent as `X-Export-Truncated`.
+    record Export, filename : String, content_type : String, body : String, truncated : Bool
+
     def initialize(@queues : -> Array(Views::Queue), @dead : JoobQ::DeadLetterQueue, @catalog : QueueCatalog)
     end
 
     def routes(router : Router) : Nil
-      router.get("/export/queues", summary: "Download the queue list as CSV or JSON", description: "Answers a file (text/csv by default).", query: {"format" => "csv or json"}) { |req| queues(req) }
+      router.get("/export/queues", summary: "Download the queue list as CSV or JSON", description: "Answers a file (text/csv by default).", query: {"format" => "csv or json"}) { |req| Endpoint.serve(Endpoints::Exports::QueuesEndpoint.new(self), req) }
       router.get("/export/dlq", summary: "Download the dead letters as CSV or JSON", description: "Answers a file (text/csv by default); X-Export-Truncated: true says there were more than the cap.",
-        query: {"format" => "csv or json", "queue" => "Only this queue"}) { |req| dead_letters(req) }
+        query: {"format" => "csv or json", "queue" => "Only this queue"}) { |req| Endpoint.serve(Endpoints::Exports::DeadLettersEndpoint.new(self), req) }
     end
 
-    private def queues(req : Request) : Response
-      format = format(req)
+    def queues(format : String) : Export
       items = @queues.call
       return file("queues", format, {items: items}.to_json, false) if format == "json"
 
@@ -32,12 +34,11 @@ module JoobQUI::Api::Resources
       file("queues", format, Csv.build(QUEUE_COLUMNS, rows), false)
     end
 
-    private def dead_letters(req : Request) : Response
-      format = format(req)
-      queue = req.text("queue")
+    def known!(queue : String?) : Nil
       raise NotFound.new("Queue #{queue.inspect} does not exist") if queue && !@catalog.includes?(queue)
+    end
 
-      limit = req.int("limit", MAX_ROWS, MAX_ROWS)
+    def dead_letters(format : String, queue : String?, limit : Int32) : Export
       # Read in chunks and stop once what was read is more than a file can hold, instead of loading `MAX_ROWS` whole entries.
       entries = [] of JoobQ::DeadLetterQueue::Entry
       read = 0
@@ -82,18 +83,17 @@ module JoobQUI::Api::Resources
       file("dead-letters", format, lines.join("\r\n") + "\r\n", truncated)
     end
 
-    private def format(req : Request) : String
-      format = req.text("format") || "csv"
+    def format(text : String?) : String
+      format = text || "csv"
       raise Invalid.new("format must be csv or json") unless {"csv", "json"}.includes?(format)
 
       format
     end
 
-    private def file(name : String, format : String, body : String, truncated : Bool) : Response
+    private def file(name : String, format : String, body : String, truncated : Bool) : Export
       stamp = Time.utc.to_s("%Y%m%dT%H%M%SZ")
       type = format == "csv" ? "text/csv; charset=utf-8" : "application/json"
-      headers = {"X-Export-Truncated" => truncated.to_s}
-      Response.download(body, type, "joobqui-#{name}-#{stamp}.#{format}", headers)
+      Export.new("joobqui-#{name}-#{stamp}.#{format}", type, body, truncated)
     end
   end
 end
