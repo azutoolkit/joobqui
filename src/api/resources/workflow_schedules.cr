@@ -41,23 +41,23 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       router.get("/workflow-schedules", summary: "List the workflow schedules", returns: OpenApi.of(Views::Page(Views::WorkflowSchedule)),
-        query: {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::ListEndpoint.new(self), req) }
-      router.get("/workflow-schedules/:id", summary: "Show one workflow schedule with its next runs", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404]) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::ShowEndpoint.new(self), req) }
+        query: {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}, endpoint: Endpoints::WorkflowSchedules::ListEndpoint.new(self))
+      router.get("/workflow-schedules/:id", summary: "Show one workflow schedule with its next runs", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404], endpoint: Endpoints::WorkflowSchedules::ShowEndpoint.new(self))
       router.post("/workflow-schedules", role: Role::Admin, summary: "Create a workflow schedule", returns: OpenApi.of(Views::WorkflowSchedule), status: 201, errors: [409, 422],
-        body: SCHEDULE_BODY) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::CreateEndpoint.new(self), req) }
+        body: SCHEDULE_BODY, endpoint: Endpoints::WorkflowSchedules::CreateEndpoint.new(self))
       router.put("/workflow-schedules/:id", role: Role::Admin, summary: "Change a workflow schedule (fields left out keep their value)", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404, 422],
-        body: SCHEDULE_BODY) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::UpdateEndpoint.new(self), req) }
-      router.delete("/workflow-schedules/:id", role: Role::Admin, summary: "Delete a workflow schedule (runs it started are left alone)", status: 204, errors: [404]) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::DeleteEndpoint.new(self), req) }
-      router.post("/workflow-schedules/:id/pause", summary: "Pause a workflow schedule", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404]) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::PauseEndpoint.new(self, true), req) }
-      router.post("/workflow-schedules/:id/resume", summary: "Resume a paused workflow schedule from now", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404]) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::PauseEndpoint.new(self, false), req) }
+        body: SCHEDULE_BODY, endpoint: Endpoints::WorkflowSchedules::UpdateEndpoint.new(self))
+      router.delete("/workflow-schedules/:id", role: Role::Admin, summary: "Delete a workflow schedule (runs it started are left alone)", status: 204, errors: [404], endpoint: Endpoints::WorkflowSchedules::DeleteEndpoint.new(self))
+      router.post("/workflow-schedules/:id/pause", summary: "Pause a workflow schedule", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404], endpoint: Endpoints::WorkflowSchedules::PauseEndpoint.new(self, true))
+      router.post("/workflow-schedules/:id/resume", summary: "Resume a paused workflow schedule from now", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404], endpoint: Endpoints::WorkflowSchedules::PauseEndpoint.new(self, false))
       router.post("/workflow-schedules/:id/trigger", summary: "Start a run of the schedule now", returns: OpenApi.of(Views::ScheduleTriggered), status: 201, errors: [404, 422],
         description: "Obeys the overlap policy; answers 200 instead of 201 when no run was started. The next fire time does not move.",
-        body: OpenApi.object({"overlap" => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)}})) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::TriggerEndpoint.new(self), req) }
+        body: OpenApi.object({"overlap" => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)}}), endpoint: Endpoints::WorkflowSchedules::TriggerEndpoint.new(self))
       router.post("/workflow-schedules/:id/backfill", summary: "Start the runs of the fire times in a past range", returns: OpenApi.of(Views::ScheduleBackfilled), errors: [404, 422],
         description: "At most 366 days and 1000 fire times; runs that exist are not started again.",
         body: OpenApi.object({"from" => {description: "Epoch ms or RFC 3339"}, "to" => {description: "Epoch ms or RFC 3339, not in the future"},
-                              "overlap" => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)}}, required: ["from", "to"])) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::BackfillEndpoint.new(self), req) }
-      router.get("/workflow-scheduler", summary: "Whether anything is firing workflow schedules", returns: OpenApi.of(Views::SchedulerStatus)) { |req| Endpoint.serve(Endpoints::WorkflowSchedules::SchedulerEndpoint.new(self), req) }
+                              "overlap" => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)}}, required: ["from", "to"]), endpoint: Endpoints::WorkflowSchedules::BackfillEndpoint.new(self))
+      router.get("/workflow-scheduler", summary: "Whether anything is firing workflow schedules", returns: OpenApi.of(Views::SchedulerStatus), endpoint: Endpoints::WorkflowSchedules::SchedulerEndpoint.new(self))
     end
 
     # ---- reading --------------------------------------------------------------------------

@@ -35,10 +35,10 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.post("/password/forgot", role: Role::Viewer, summary: "Ask for a password reset link by email") { |req| Endpoint.serve(Endpoints::Recovery::ForgotEndpoint.new(self), req) }
-      router.post("/password/reset", role: Role::Viewer, summary: "Set a new password with a reset token") { |req| Endpoint.serve(Endpoints::Recovery::ResetEndpoint.new(self), req) }
-      router.post("/email/verify", role: Role::Viewer, summary: "Confirm an email address with its token") { |req| Endpoint.serve(Endpoints::Recovery::VerifyEndpoint.new(self), req) }
-      router.post("/email/resend", role: Role::Viewer, summary: "Send the verification email again") { |req| Endpoint.serve(Endpoints::Recovery::ResendEndpoint.new(self), req) }
+      router.post("/password/forgot", role: Role::Viewer, summary: "Ask for a password reset link by email", endpoint: Endpoints::Recovery::ForgotEndpoint.new(self))
+      router.post("/password/reset", role: Role::Viewer, summary: "Set a new password with a reset token", endpoint: Endpoints::Recovery::ResetEndpoint.new(self))
+      router.post("/email/verify", role: Role::Viewer, summary: "Confirm an email address with its token", endpoint: Endpoints::Recovery::VerifyEndpoint.new(self))
+      router.post("/email/resend", role: Role::Viewer, summary: "Send the verification email again", endpoint: Endpoints::Recovery::ResendEndpoint.new(self))
     end
 
     # Records an attempt that names an address (or none) and counts it against the client; the address comes from the body

@@ -19,7 +19,7 @@ module JoobQUI::Api::Resources
           sso: {type: "object", required: ["enabled", "name", "only"], properties: {enabled: {type: "boolean"}, name: {type: "string"}, only: {type: "boolean"}}},
           limits: {type: "object", properties: {max_page: {type: "integer"}, max_payload_bytes: {type: "integer"}}},
         },
-      })) { |req| Endpoint.serve(Endpoints::Capabilities::ShowEndpoint.new(self), req) }
+      }), endpoint: Endpoints::Capabilities::ShowEndpoint.new(self))
     end
 
     def document : Document

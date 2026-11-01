@@ -9,9 +9,7 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       router.get("/openapi.json", summary: "The OpenAPI 3.1 description of this API",
-        description: "Generated from the server's route table, so it lists exactly the routes that exist, with the role each one needs (x-required-role).") do |req|
-        Endpoint.serve(Endpoints::ApiDescription::ShowEndpoint.new(self), req)
-      end
+        description: "Generated from the server's route table, so it lists exactly the routes that exist, with the role each one needs (x-required-role).", endpoint: Endpoints::ApiDescription::ShowEndpoint.new(self))
     end
 
     def body : String

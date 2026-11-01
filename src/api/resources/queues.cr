@@ -8,12 +8,12 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/queues", summary: "List the queues with their sizes and workers", returns: OpenApi.of(Views::Items(Views::Queue))) { |req| Endpoint.serve(Endpoints::Queues::ListEndpoint.new(self), req) }
-      router.post("/queues/:name/pause", summary: "Pause a queue: workers stop taking its jobs", status: 204) { |req| Endpoint.serve(Endpoints::Queues::PauseEndpoint.new(self, true), req) }
-      router.post("/queues/:name/resume", summary: "Resume a paused queue", status: 204) { |req| Endpoint.serve(Endpoints::Queues::PauseEndpoint.new(self, false), req) }
-      router.post("/queues/:name/clear", summary: "Delete every waiting job of a queue", status: 204) { |req| Endpoint.serve(Endpoints::Queues::ClearEndpoint.new(self), req) }
+      router.get("/queues", summary: "List the queues with their sizes and workers", returns: OpenApi.of(Views::Items(Views::Queue)), endpoint: Endpoints::Queues::ListEndpoint.new(self))
+      router.post("/queues/:name/pause", summary: "Pause a queue: workers stop taking its jobs", status: 204, endpoint: Endpoints::Queues::PauseEndpoint.new(self, true))
+      router.post("/queues/:name/resume", summary: "Resume a paused queue", status: 204, endpoint: Endpoints::Queues::PauseEndpoint.new(self, false))
+      router.post("/queues/:name/clear", summary: "Delete every waiting job of a queue", status: 204, endpoint: Endpoints::Queues::ClearEndpoint.new(self))
       router.put("/queues/:name/concurrency", summary: "Ask the workers for a different concurrency on a queue", status: 204,
-        body: OpenApi.object({"concurrency" => {type: "integer", minimum: 1, maximum: MAX_CONCURRENCY}}, required: ["concurrency"])) { |req| Endpoint.serve(Endpoints::Queues::ResizeEndpoint.new(self), req) }
+        body: OpenApi.object({"concurrency" => {type: "integer", minimum: 1, maximum: MAX_CONCURRENCY}}, required: ["concurrency"]), endpoint: Endpoints::Queues::ResizeEndpoint.new(self))
     end
 
     def list(limit : Int32? = nil) : Array(Views::Queue)

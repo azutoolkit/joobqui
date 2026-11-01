@@ -14,7 +14,7 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/workflow-retention", summary: "Whether finished workflows are pruned, and what the last pass removed", returns: OpenApi.of(Views::WorkflowRetention)) { |req| Endpoint.serve(Endpoints::WorkflowRetention::ShowEndpoint.new(self), req) }
+      router.get("/workflow-retention", summary: "Whether finished workflows are pruned, and what the last pass removed", returns: OpenApi.of(Views::WorkflowRetention), endpoint: Endpoints::WorkflowRetention::ShowEndpoint.new(self))
     end
 
     def show : Views::WorkflowRetention

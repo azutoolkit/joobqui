@@ -29,21 +29,21 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       router.get("/workflow-builds", summary: "The worker build sets, what is pinned to each and whether workers are alive", returns: OpenApi.of(Views::BuildSets),
-        errors: [422, 429], query: {"workflow" => "A workflow name or *: its current set is listed first and marked current"}) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::ListEndpoint.new(self), req) }
+        errors: [422, 429], query: {"workflow" => "A workflow name or *: its current set is listed first and marked current"}, endpoint: Endpoints::WorkflowBuilds::ListEndpoint.new(self))
       router.get("/workflow-builds/pinned", summary: "How many open runs are pinned to each build set", returns: OpenApi.of(Views::Items(Views::PinnedBuild)),
-        errors: [429], description: "Only sets that still hold runs. Drain a set, then stop its workers.") { |req| Endpoint.serve(Endpoints::WorkflowBuilds::PinnedEndpoint.new(self), req) }
+        errors: [429], description: "Only sets that still hold runs. Drain a set, then stop its workers.", endpoint: Endpoints::WorkflowBuilds::PinnedEndpoint.new(self))
       router.post("/workflow-builds/:build/promote", role: Role::Admin, summary: "Start new runs of a workflow on a build", returns: OpenApi.of(Views::BuildPromoted),
         errors: [404, 422], description: "Runs already open keep their pin. Upgrade every process before the first promote: older ones cannot read the re-pin event.",
-        body: OpenApi.object({"workflow" => {type: "string", description: "A registered workflow name, or * for every workflow without a default"}}, required: ["workflow"])) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::PromoteEndpoint.new(self), req) }
+        body: OpenApi.object({"workflow" => {type: "string", description: "A registered workflow name, or * for every workflow without a default"}}, required: ["workflow"]), endpoint: Endpoints::WorkflowBuilds::PromoteEndpoint.new(self))
       router.post("/workflow-builds/:build/retire", role: Role::Admin, summary: "Retire a build for good", status: 204, errors: [404, 409, 422],
         description: "Refused (409 build_in_use) while the build is the last of its set and the set is some workflow's default or has pinned runs, unless force. Cannot be undone.",
-        body: OpenApi.object({"force" => {type: "boolean"}})) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::RetireEndpoint.new(self), req) }
+        body: OpenApi.object({"force" => {type: "boolean"}}), endpoint: Endpoints::WorkflowBuilds::RetireEndpoint.new(self))
       router.post("/workflow-builds/:build/repin", role: Role::Admin, summary: "Move the open runs pinned to a build set onto another build", returns: OpenApi.of(Views::BuildDrained),
         errors: [422, 429], description: "Moves at most limit runs (up to #{MAX_DRAIN}). skipped counts runs that stayed (their workflow has no default build); call again only while moved is above 0. Without to, each run goes to its workflow's default build.",
-        body: OpenApi.object({"to" => {type: "string"}, "limit" => {type: "integer", minimum: 1, maximum: MAX_DRAIN}})) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::DrainEndpoint.new(self), req) }
+        body: OpenApi.object({"to" => {type: "string"}, "limit" => {type: "integer", minimum: 1, maximum: MAX_DRAIN}}), endpoint: Endpoints::WorkflowBuilds::DrainEndpoint.new(self))
       router.post("/workflows/:id/repin", role: Role::Admin, summary: "Pin an open run to another build", returns: OpenApi.of(Views::RunRepinned), errors: [404, 409, 422, 429],
         description: "The chain's open run is the one that moves. Without build, the workflow's default build; with cascade the children it waits for move too.",
-        body: OpenApi.object({"build" => {type: "string"}, "cascade" => {type: "boolean"}})) { |req| Endpoint.serve(Endpoints::WorkflowBuilds::RepinEndpoint.new(self), req) }
+        body: OpenApi.object({"build" => {type: "string"}, "cascade" => {type: "boolean"}}), endpoint: Endpoints::WorkflowBuilds::RepinEndpoint.new(self))
     end
 
     def list(req : Request) : Views::BuildSets

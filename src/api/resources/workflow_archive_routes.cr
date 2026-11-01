@@ -29,12 +29,12 @@ module JoobQUI::Api::Resources
     def routes(router : Router) : Nil
       router.get("/workflow-archive", summary: "Runs exported to the archive before retention deleted them, newest first", returns: OpenApi.of(Views::Page(Views::ArchiveItem)),
         errors: [404, 422, 429, 503],
-        description: "Paged by position in the directory listing: a run archived meanwhile can shift later pages by one. An entry with unreadable: true has a damaged header and cannot be opened.", query: {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| Endpoint.serve(Endpoints::WorkflowArchive::ListEndpoint.new(self), req) }
+        description: "Paged by position in the directory listing: a run archived meanwhile can shift later pages by one. An entry with unreadable: true has a damaged header and cannot be opened.", query: {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}, endpoint: Endpoints::WorkflowArchive::ListEndpoint.new(self))
       router.get("/workflow-archive/:id", summary: "An archived run: its final state and a page of its events", returns: OpenApi.of(Views::ArchivedRun), errors: [404, 422, 429, 503],
         description: "Payloads are masked. A redacted archive keeps no payloads at all. Events are read after_seq, at most limit and about 2 MB at a time; next_after_seq continues.",
-        query: {"after_seq" => "Only events after this sequence number", "limit" => "At most this many events (1 to #{MAX_EVENTS})"}) { |req| Endpoint.serve(Endpoints::WorkflowArchive::ShowEndpoint.new(self), req) }
+        query: {"after_seq" => "Only events after this sequence number", "limit" => "At most this many events (1 to #{MAX_EVENTS})"}, endpoint: Endpoints::WorkflowArchive::ShowEndpoint.new(self))
       router.post("/workflow-archive/:id/replay", summary: "Replay an archived run's history against the definition registered now", returns: OpenApi.of(Views::ReplayView),
-        errors: [404, 409, 422, 429, 503], description: "Changes nothing. A divergence is an answer (ok: false). 409 archive_redacted for a redacted copy, which cannot be replayed.") { |req| Endpoint.serve(Endpoints::WorkflowArchive::ReplayEndpoint.new(self), req) }
+        errors: [404, 409, 422, 429, 503], description: "Changes nothing. A divergence is an answer (ok: false). 409 archive_redacted for a redacted copy, which cannot be replayed.", endpoint: Endpoints::WorkflowArchive::ReplayEndpoint.new(self))
     end
 
     def list(req : Request) : Views::Page(Views::ArchiveItem)

@@ -31,20 +31,20 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/workflows/:id/runs", summary: "The runs of the continue-as-new chain a run belongs to", returns: OpenApi.of(Views::Runs), errors: [404, 429]) { |req| Endpoint.serve(Endpoints::WorkflowLifecycle::RunsEndpoint.new(self), req) }
+      router.get("/workflows/:id/runs", summary: "The runs of the continue-as-new chain a run belongs to", returns: OpenApi.of(Views::Runs), errors: [404, 429], endpoint: Endpoints::WorkflowLifecycle::RunsEndpoint.new(self))
       router.post("/workflows/:id/continue-as-new", summary: "Close the open run and start its successor now", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [404, 409],
         description: "Not possible for a finished run, a child, or while activities run. The new run's input is the given one, else the run's current input.",
-        body: OpenApi.object({"input" => {description: "Any JSON value"}})) { |req| Endpoint.serve(Endpoints::WorkflowLifecycle::ContinueEndpoint.new(self), req) }
+        body: OpenApi.object({"input" => {description: "Any JSON value"}}), endpoint: Endpoints::WorkflowLifecycle::ContinueEndpoint.new(self))
       router.post("/workflows/:id/replay", summary: "Replay a run's history against the definition registered now", returns: OpenApi.of(Views::ReplayView), errors: [404, 422, 429],
-        description: "Changes nothing. A divergence is an answer (ok: false), not an error.") { |req| Endpoint.serve(Endpoints::WorkflowLifecycle::ReplayEndpoint.new(self), req) }
+        description: "Changes nothing. A divergence is an answer (ok: false), not an error.", endpoint: Endpoints::WorkflowLifecycle::ReplayEndpoint.new(self))
       router.post("/workflows/:id/migrate", summary: "Move an open run onto the latest definition after a clean replay", returns: OpenApi.of(Views::MigrationView), errors: [403, 404, 409, 422, 429],
         description: "force needs the admin role. dry_run only replays.",
-        body: OpenApi.object({"force" => {type: "boolean"}, "dry_run" => {type: "boolean"}})) { |req| Endpoint.serve(Endpoints::WorkflowLifecycle::MigrateEndpoint.new(self), req) }
+        body: OpenApi.object({"force" => {type: "boolean"}, "dry_run" => {type: "boolean"}}), endpoint: Endpoints::WorkflowLifecycle::MigrateEndpoint.new(self))
       router.post("/workflows/:id/updates/:name", summary: "Send a validated update to a running workflow and wait for its answer", returns: OpenApi.of(Views::UpdateOutcome),
         errors: [404, 422, 429], description: "Answers 200 with the outcome (completed, rejected or failed) or 202 with status accepted when no answer came within timeout_ms. A reused update_id returns the first outcome.",
         body: OpenApi.object({"input" => {description: "Any JSON value"}, "update_id" => {type: "string"},
-                              "timeout_ms" => {type: "integer", minimum: WAIT_RANGE.begin, maximum: WAIT_RANGE.end}})) { |req| Endpoint.serve(Endpoints::WorkflowLifecycle::UpdateEndpoint.new(self), req) }
-      router.get("/workflows/:id/updates/:update_id", summary: "The recorded outcome of an update", returns: OpenApi.of(Views::UpdateOutcome), errors: [404]) { |req| Endpoint.serve(Endpoints::WorkflowLifecycle::OutcomeEndpoint.new(self), req) }
+                              "timeout_ms" => {type: "integer", minimum: WAIT_RANGE.begin, maximum: WAIT_RANGE.end}}), endpoint: Endpoints::WorkflowLifecycle::UpdateEndpoint.new(self))
+      router.get("/workflows/:id/updates/:update_id", summary: "The recorded outcome of an update", returns: OpenApi.of(Views::UpdateOutcome), errors: [404], endpoint: Endpoints::WorkflowLifecycle::OutcomeEndpoint.new(self))
     end
 
     # ---- runs -----------------------------------------------------------------------------

@@ -18,9 +18,9 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/export/queues", summary: "Download the queue list as CSV or JSON", description: "Answers a file (text/csv by default).", query: {"format" => "csv or json"}) { |req| Endpoint.serve(Endpoints::Exports::QueuesEndpoint.new(self), req) }
+      router.get("/export/queues", summary: "Download the queue list as CSV or JSON", description: "Answers a file (text/csv by default).", query: {"format" => "csv or json"}, endpoint: Endpoints::Exports::QueuesEndpoint.new(self))
       router.get("/export/dlq", summary: "Download the dead letters as CSV or JSON", description: "Answers a file (text/csv by default); X-Export-Truncated: true says there were more than the cap.",
-        query: {"format" => "csv or json", "queue" => "Only this queue"}) { |req| Endpoint.serve(Endpoints::Exports::DeadLettersEndpoint.new(self), req) }
+        query: {"format" => "csv or json", "queue" => "Only this queue"}, endpoint: Endpoints::Exports::DeadLettersEndpoint.new(self))
     end
 
     def queues(format : String) : Export

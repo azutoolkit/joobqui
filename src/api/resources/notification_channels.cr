@@ -13,12 +13,12 @@ module JoobQUI::Api::Resources
 
     def routes(router : Router) : Nil
       admin = Role::Admin
-      router.get("/notification-channels", role: admin, summary: "List the notification channels") { |req| Endpoint.serve(Endpoints::NotificationChannels::ListEndpoint.new(self), req) }
-      router.post("/notification-channels", role: admin, summary: "Create a notification channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::CreateEndpoint.new(self), req) }
-      router.get("/notification-channels/:id", role: admin, summary: "Show one notification channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::ShowEndpoint.new(self), req) }
-      router.put("/notification-channels/:id", role: admin, summary: "Change a notification channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::UpdateEndpoint.new(self), req) }
-      router.delete("/notification-channels/:id", role: admin, summary: "Delete a notification channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::DeleteEndpoint.new(self), req) }
-      router.post("/notification-channels/:id/test", role: admin, summary: "Send a test notification through a channel") { |req| Endpoint.serve(Endpoints::NotificationChannels::TestEndpoint.new(self), req) }
+      router.get("/notification-channels", role: admin, summary: "List the notification channels", endpoint: Endpoints::NotificationChannels::ListEndpoint.new(self))
+      router.post("/notification-channels", role: admin, summary: "Create a notification channel", endpoint: Endpoints::NotificationChannels::CreateEndpoint.new(self))
+      router.get("/notification-channels/:id", role: admin, summary: "Show one notification channel", endpoint: Endpoints::NotificationChannels::ShowEndpoint.new(self))
+      router.put("/notification-channels/:id", role: admin, summary: "Change a notification channel", endpoint: Endpoints::NotificationChannels::UpdateEndpoint.new(self))
+      router.delete("/notification-channels/:id", role: admin, summary: "Delete a notification channel", endpoint: Endpoints::NotificationChannels::DeleteEndpoint.new(self))
+      router.post("/notification-channels/:id/test", role: admin, summary: "Send a test notification through a channel", endpoint: Endpoints::NotificationChannels::TestEndpoint.new(self))
     end
 
     def all : Array(Views::Channel)

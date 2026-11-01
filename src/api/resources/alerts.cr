@@ -48,15 +48,15 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/alerts", summary: "Alert overview: active alerts, rules and recent history") { |req| Endpoint.serve(Endpoints::Alerts::OverviewEndpoint.new(self), req) }
-      router.get("/alerts/active", summary: "List the alerts firing now") { |req| Endpoint.serve(Endpoints::Alerts::ActiveEndpoint.new(self), req) }
-      router.get("/alerts/history", summary: "Page through past alerts") { |req| Endpoint.serve(Endpoints::Alerts::HistoryEndpoint.new(self), req) }
-      router.get("/alerts/options", summary: "What alert rules can watch and notify") { |req| Endpoint.serve(Endpoints::Alerts::OptionsEndpoint.new(self), req) }
-      router.get("/alerts/rules", summary: "List the alert rules") { |req| Endpoint.serve(Endpoints::Alerts::RulesEndpoint.new(self), req) }
-      router.post("/alerts/rules", summary: "Create an alert rule") { |req| Endpoint.serve(Endpoints::Alerts::CreateEndpoint.new(self), req) }
-      router.put("/alerts/rules/:id", summary: "Enable or disable an alert rule") { |req| Endpoint.serve(Endpoints::Alerts::ToggleEndpoint.new(self), req) }
-      router.delete("/alerts/rules/:id", summary: "Delete an alert rule") { |req| Endpoint.serve(Endpoints::Alerts::DeleteEndpoint.new(self), req) }
-      router.post("/alerts/:id/acknowledge", summary: "Acknowledge an alert") { |req| Endpoint.serve(Endpoints::Alerts::AcknowledgeEndpoint.new(self), req) }
+      router.get("/alerts", summary: "Alert overview: active alerts, rules and recent history", endpoint: Endpoints::Alerts::OverviewEndpoint.new(self))
+      router.get("/alerts/active", summary: "List the alerts firing now", endpoint: Endpoints::Alerts::ActiveEndpoint.new(self))
+      router.get("/alerts/history", summary: "Page through past alerts", endpoint: Endpoints::Alerts::HistoryEndpoint.new(self))
+      router.get("/alerts/options", summary: "What alert rules can watch and notify", endpoint: Endpoints::Alerts::OptionsEndpoint.new(self))
+      router.get("/alerts/rules", summary: "List the alert rules", endpoint: Endpoints::Alerts::RulesEndpoint.new(self))
+      router.post("/alerts/rules", summary: "Create an alert rule", endpoint: Endpoints::Alerts::CreateEndpoint.new(self))
+      router.put("/alerts/rules/:id", summary: "Enable or disable an alert rule", endpoint: Endpoints::Alerts::ToggleEndpoint.new(self))
+      router.delete("/alerts/rules/:id", summary: "Delete an alert rule", endpoint: Endpoints::Alerts::DeleteEndpoint.new(self))
+      router.post("/alerts/:id/acknowledge", summary: "Acknowledge an alert", endpoint: Endpoints::Alerts::AcknowledgeEndpoint.new(self))
     end
 
     # Makes this instance's rules match the ones stored in Redis: adds and replaces what is there, drops what was deleted

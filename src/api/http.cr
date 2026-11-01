@@ -188,9 +188,21 @@ module JoobQUI::Api
                         body : OpenApi::Schema? = nil, returns : OpenApi::Schema? = nil, status : Int32? = nil,
                         query : Hash(String, String)? = nil, errors : Array(Int32) = [] of Int32, &action : Action) : Nil
         doc = OpenApi::Doc.new(summary, tag, description, body, returns, status, query, errors)
-        @routes << Route.new({{ verb.upcase }}, path.split('/', remove_empty: true), action, role || ({{ verb == "get" }} ? Role::Viewer : Role::Operator), doc)
+        add({{ verb.upcase }}, path, action, role, doc)
+      end
+
+      # The same, for a route served by an Azu endpoint: the router keeps the endpoint and runs it through `Endpoint.serve`.
+      def {{ verb.id }}(path : String, *, endpoint : Azu::Routable, role : Role? = nil, summary : String? = nil, tag : String? = nil,
+                        description : String? = nil, body : OpenApi::Schema? = nil, returns : OpenApi::Schema? = nil, status : Int32? = nil,
+                        query : Hash(String, String)? = nil, errors : Array(Int32) = [] of Int32) : Nil
+        doc = OpenApi::Doc.new(summary, tag, description, body, returns, status, query, errors)
+        add({{ verb.upcase }}, path, ->(req : Request) { Endpoint.serve(endpoint, req) }, role, doc)
       end
     {% end %}
+
+    private def add(verb : String, path : String, action : Action, role : Role?, doc : OpenApi::Doc) : Nil
+      @routes << Route.new(verb, path.split('/', remove_empty: true), action, role || (verb == "GET" ? Role::Viewer : Role::Operator), doc)
+    end
 
     # Every route in the order it was registered, for the API description.
     def entries : Array(Entry)

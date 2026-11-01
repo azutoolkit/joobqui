@@ -62,9 +62,7 @@ module JoobQUI::Api::Resources
     def routes(router : Router) : Nil
       router.post("/workflows/bulk", summary: "Terminate, cancel, signal or re-drive many workflows at once", body: BODY,
         returns: OpenApi.of(Views::WorkflowBulkResult),
-        description: "One call, one audit event. Answers what happened to each workflow: succeeded, missing, conflicted (already finished, or not re-drivable) or failed, with reasons.") do |req|
-        Endpoint.serve(Endpoints::WorkflowBulk::RunEndpoint.new(self), req)
-      end
+        description: "One call, one audit event. Answers what happened to each workflow: succeeded, missing, conflicted (already finished, or not re-drivable) or failed, with reasons.", endpoint: Endpoints::WorkflowBulk::RunEndpoint.new(self))
     end
 
     # Acts on the runs the body names or selects; `req` takes the audit event and the caller is told what happened to each run.

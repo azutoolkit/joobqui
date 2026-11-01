@@ -7,11 +7,11 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/schedules", summary: "List the configured schedules", returns: OpenApi.of(Views::Items(Views::Schedule))) { |req| Endpoint.serve(Endpoints::Schedules::ListEndpoint.new(self), req) }
-      router.get("/schedules/:id", summary: "Show one schedule", returns: OpenApi.of(Views::Schedule)) { |req| Endpoint.serve(Endpoints::Schedules::ShowEndpoint.new(self), req) }
-      router.post("/schedules/:id/pause", summary: "Pause a schedule", returns: OpenApi.of(Views::Schedule)) { |req| Endpoint.serve(Endpoints::Schedules::PauseEndpoint.new(self), req) }
-      router.post("/schedules/:id/resume", summary: "Resume a paused schedule", returns: OpenApi.of(Views::Schedule)) { |req| Endpoint.serve(Endpoints::Schedules::ResumeEndpoint.new(self), req) }
-      router.post("/schedules/:id/run", summary: "Enqueue one run of a schedule now", errors: [429]) { |req| Endpoint.serve(Endpoints::Schedules::RunEndpoint.new(self), req) }
+      router.get("/schedules", summary: "List the configured schedules", returns: OpenApi.of(Views::Items(Views::Schedule)), endpoint: Endpoints::Schedules::ListEndpoint.new(self))
+      router.get("/schedules/:id", summary: "Show one schedule", returns: OpenApi.of(Views::Schedule), endpoint: Endpoints::Schedules::ShowEndpoint.new(self))
+      router.post("/schedules/:id/pause", summary: "Pause a schedule", returns: OpenApi.of(Views::Schedule), endpoint: Endpoints::Schedules::PauseEndpoint.new(self))
+      router.post("/schedules/:id/resume", summary: "Resume a paused schedule", returns: OpenApi.of(Views::Schedule), endpoint: Endpoints::Schedules::ResumeEndpoint.new(self))
+      router.post("/schedules/:id/run", summary: "Enqueue one run of a schedule now", errors: [429], endpoint: Endpoints::Schedules::RunEndpoint.new(self))
     end
 
     def list : Views::Items(Views::Schedule)

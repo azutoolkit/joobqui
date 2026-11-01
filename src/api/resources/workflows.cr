@@ -24,24 +24,24 @@ module JoobQUI::Api::Resources
                 "eq" => "Attribute equals: name:value; repeat the parameter for several conditions", "prefix" => "Keyword attribute starts with: name:text; repeat for several",
                 "range" => "Attribute between: name:min..max, either end may be empty; repeat for several",
                 "build" => "Only runs pinned to this build id or build set (the newest #{SCAN_LIMIT} runs are examined; not with attribute filters)",
-                "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| Endpoint.serve(Endpoints::Workflows::ListEndpoint.new(self), req) }
+                "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}, endpoint: Endpoints::Workflows::ListEndpoint.new(self))
       router.post("/workflows", summary: "Start a workflow run (a known id is a no-op)", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [409, 422],
         description: "Answers 200 instead of 201 when the id was already started.",
         body: OpenApi.object({"name" => {type: "string"}, "id" => {type: "string"}, "input" => {description: "Any JSON value"},
                               "search_attributes" => {type: "object", description: "Registered attribute name => value of its type"},
-                              "build" => {type: "string", description: "Pin the run to this registered worker build instead of the workflow's default"}}, required: ["name"])) { |req| Endpoint.serve(Endpoints::Workflows::StartEndpoint.new(self), req) }
-      router.get("/workflows/:id", summary: "Show one run with its steps", returns: OpenApi.of(Views::WorkflowDetail)) { |req| Endpoint.serve(Endpoints::Workflows::ShowEndpoint.new(self), req) }
+                              "build" => {type: "string", description: "Pin the run to this registered worker build instead of the workflow's default"}}, required: ["name"]), endpoint: Endpoints::Workflows::StartEndpoint.new(self))
+      router.get("/workflows/:id", summary: "Show one run with its steps", returns: OpenApi.of(Views::WorkflowDetail), endpoint: Endpoints::Workflows::ShowEndpoint.new(self))
       router.get("/workflows/:id/history", summary: "The events of a run", returns: OpenApi.of(Views::Items(HistoryEvent)),
-        query: {"after_seq" => "Only events after this sequence number", "limit" => "At most this many events"}) { |req| Endpoint.serve(Endpoints::Workflows::HistoryEndpoint.new(self), req) }
+        query: {"after_seq" => "Only events after this sequence number", "limit" => "At most this many events"}, endpoint: Endpoints::Workflows::HistoryEndpoint.new(self))
       router.post("/workflows/:id/signal", summary: "Send a signal to a running workflow", status: 204, errors: [409],
-        body: OpenApi.object({"name" => {type: "string"}, "payload" => {description: "Any JSON value"}}, required: ["name"])) { |req| Endpoint.serve(Endpoints::Workflows::SignalEndpoint.new(self), req) }
+        body: OpenApi.object({"name" => {type: "string"}, "payload" => {description: "Any JSON value"}}, required: ["name"]), endpoint: Endpoints::Workflows::SignalEndpoint.new(self))
       router.post("/workflows/:id/query", summary: "Ask a run a read-only question", body: OpenApi.object({"name" => {type: "string"}}, required: ["name"]),
-        returns: OpenApi.raw({type: "object", required: ["result"], properties: {result: {description: "Any JSON value"}}})) { |req| Endpoint.serve(Endpoints::Workflows::QueryEndpoint.new(self), req) }
-      router.post("/workflows/:id/terminate", summary: "Terminate a running workflow at once", status: 204, errors: [409], body: REASON) { |req| Endpoint.serve(Endpoints::Workflows::EndRunEndpoint.new(self, false), req) }
-      router.post("/workflows/:id/cancel", summary: "Cancel a running workflow, undoing completed steps that can be undone", status: 204, errors: [409], body: REASON) { |req| Endpoint.serve(Endpoints::Workflows::EndRunEndpoint.new(self, true), req) }
-      router.post("/workflows/:id/steps/:step/retry", summary: "Retry a failed activity of a running workflow", status: 204, errors: [409]) { |req| Endpoint.serve(Endpoints::Workflows::RetryStepEndpoint.new(self), req) }
+        returns: OpenApi.raw({type: "object", required: ["result"], properties: {result: {description: "Any JSON value"}}}), endpoint: Endpoints::Workflows::QueryEndpoint.new(self))
+      router.post("/workflows/:id/terminate", summary: "Terminate a running workflow at once", status: 204, errors: [409], body: REASON, endpoint: Endpoints::Workflows::EndRunEndpoint.new(self, false))
+      router.post("/workflows/:id/cancel", summary: "Cancel a running workflow, undoing completed steps that can be undone", status: 204, errors: [409], body: REASON, endpoint: Endpoints::Workflows::EndRunEndpoint.new(self, true))
+      router.post("/workflows/:id/steps/:step/retry", summary: "Retry a failed activity of a running workflow", status: 204, errors: [409], endpoint: Endpoints::Workflows::RetryStepEndpoint.new(self))
       router.post("/workflows/:id/redrive", summary: "Start a new run from a failed, terminated, cancelled or timed-out one", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [409],
-        description: "Answers 200 instead of 201 when the run was already re-driven.") { |req| Endpoint.serve(Endpoints::Workflows::RedriveEndpoint.new(self), req) }
+        description: "Answers 200 instead of 201 when the run was already re-driven.", endpoint: Endpoints::Workflows::RedriveEndpoint.new(self))
     end
 
     # One page of runs; by attribute (`eq`, `prefix`, `range`) the page also says how many matched.

@@ -13,7 +13,7 @@ module JoobQUI::Api::Resources
         description: "With format=csv or json the answer is a file of at most #{MAX_EXPORT} events, and the export is itself audited.",
         query: {"actor" => "Part of the actor", "action" => "Part of the action", "outcome" => "success, failure, denied or pending",
                 "from" => "Unix ms, RFC 3339 or YYYY-MM-DD", "to" => "Unix ms, RFC 3339 or YYYY-MM-DD", "format" => "csv or json for a file",
-                "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| Endpoint.serve(Endpoints::AuditTrail::ListEndpoint.new(self), req) }
+                "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}, endpoint: Endpoints::AuditTrail::ListEndpoint.new(self))
     end
 
     def page(filter : AuditFilter, offset : Int32, limit : Int32) : Views::Page(AuditEvent)

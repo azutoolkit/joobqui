@@ -17,14 +17,14 @@ module JoobQUI::Api::Resources
     end
 
     def routes(router : Router) : Nil
-      router.get("/queues/:name/jobs", summary: "Page through a queue's waiting jobs", returns: OpenApi.of(Views::JobPage), query: PAGING) { |req| Endpoint.serve(Endpoints::Jobs::QueueJobsEndpoint.new(self), req) }
+      router.get("/queues/:name/jobs", summary: "Page through a queue's waiting jobs", returns: OpenApi.of(Views::JobPage), query: PAGING, endpoint: Endpoints::Jobs::QueueJobsEndpoint.new(self))
       router.get("/jobs", summary: "Page through jobs in one state, optionally of one queue", returns: OpenApi.of(Views::JobPage),
-        query: PAGING.merge({"state" => "waiting, processing, delayed, retrying or dead", "queue" => "Only this queue"})) { |req| Endpoint.serve(Endpoints::Jobs::ListEndpoint.new(self), req) }
-      router.get("/jobs/:jid", summary: "Find a job by its jid", returns: OpenApi.of(Views::Job), errors: [429]) { |req| Endpoint.serve(Endpoints::Jobs::ShowEndpoint.new(self), req) }
-      router.post("/jobs/retry", summary: "Retry jobs in bulk (a dead job is re-driven, a delayed one runs now)", returns: OpenApi.of(Views::JobOutcome), body: BULK) { |req| Endpoint.serve(Endpoints::Jobs::BulkEndpoint.new(self, true), req) }
-      router.post("/jobs/delete", summary: "Delete jobs in bulk", returns: OpenApi.of(Views::JobOutcome), body: BULK) { |req| Endpoint.serve(Endpoints::Jobs::BulkEndpoint.new(self, false), req) }
-      router.post("/jobs/:jid/retry", summary: "Retry one job", returns: OpenApi.of(Views::JobOutcome), errors: [409]) { |req| Endpoint.serve(Endpoints::Jobs::OneEndpoint.new(self, true), req) }
-      router.delete("/jobs/:jid", summary: "Delete one job", returns: OpenApi.of(Views::JobOutcome), errors: [409]) { |req| Endpoint.serve(Endpoints::Jobs::OneEndpoint.new(self, false), req) }
+        query: PAGING.merge({"state" => "waiting, processing, delayed, retrying or dead", "queue" => "Only this queue"}), endpoint: Endpoints::Jobs::ListEndpoint.new(self))
+      router.get("/jobs/:jid", summary: "Find a job by its jid", returns: OpenApi.of(Views::Job), errors: [429], endpoint: Endpoints::Jobs::ShowEndpoint.new(self))
+      router.post("/jobs/retry", summary: "Retry jobs in bulk (a dead job is re-driven, a delayed one runs now)", returns: OpenApi.of(Views::JobOutcome), body: BULK, endpoint: Endpoints::Jobs::BulkEndpoint.new(self, true))
+      router.post("/jobs/delete", summary: "Delete jobs in bulk", returns: OpenApi.of(Views::JobOutcome), body: BULK, endpoint: Endpoints::Jobs::BulkEndpoint.new(self, false))
+      router.post("/jobs/:jid/retry", summary: "Retry one job", returns: OpenApi.of(Views::JobOutcome), errors: [409], endpoint: Endpoints::Jobs::OneEndpoint.new(self, true))
+      router.delete("/jobs/:jid", summary: "Delete one job", returns: OpenApi.of(Views::JobOutcome), errors: [409], endpoint: Endpoints::Jobs::OneEndpoint.new(self, false))
     end
 
     # What a listing may ask for: the delayed set is one set for every queue, so it cannot be narrowed without reading all of it.

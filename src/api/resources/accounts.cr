@@ -12,7 +12,7 @@ module JoobQUI::Api::Resources
     def routes(router : Router) : Nil
       router.post("/accounts", role: Role::Viewer, summary: "Sign up for an account, where sign-up is open or by invite", returns: OpenApi.of(Views::Account), status: 201,
         body: OpenApi.object({"email" => {type: "string"}, "username" => {type: "string"}, "password" => {type: "string"},
-                              "invite" => {type: "string", description: "Required when sign-up is by invite"}}, required: ["email", "username", "password"]), errors: [429]) { |req| Endpoint.serve(Endpoints::Accounts::CreateEndpoint.new(self), req) }
+                              "invite" => {type: "string", description: "Required when sign-up is by invite"}}, required: ["email", "username", "password"]), errors: [429], endpoint: Endpoints::Accounts::CreateEndpoint.new(self))
     end
 
     def refuse_if_closed : Nil
