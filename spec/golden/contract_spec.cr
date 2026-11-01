@@ -42,13 +42,13 @@ module Golden
     JSON.build(indent: 2) { |builder| canonical(node, builder) } + "\n"
   end
 
-  # Types instead of values.
+  # Types instead of values; an array is only an array.
   def self.shape(node : JSON::Any) : JSON::Any
     case raw = node.raw
     when Hash
       JSON::Any.new(raw.transform_values { |value| shape(value) })
-    when Array
-      raw.empty? ? JSON::Any.new("empty array") : JSON::Any.new({"array of" => shape(raw.first)})
+    when Array # what is in it depends on earlier calls; the item types are pinned by openapi.json
+      JSON::Any.new("array")
     when String then JSON::Any.new("string")
     when Int    then JSON::Any.new("integer")
     when Float  then JSON::Any.new("number")

@@ -1,4 +1,5 @@
 require "spec"
+require "azu/testing"
 require "../../src/api"
 require "../../src/workflows/smoke_test"
 
@@ -92,9 +93,25 @@ module ApiSpec
     end
   end
 
+  # How a request reaches the handler. By default it is called directly; with API_SPEC_TRANSPORT=azu it goes through
+  # `Azu::Testing::Client` (the app's dispatcher, as the refactored endpoints will be reached), so every spec that
+  # uses ApiSpec can prove the two give the same answers: `API_SPEC_TRANSPORT=azu crystal spec spec/api`.
+  def self.through_azu? : Bool
+    ENV["API_SPEC_TRANSPORT"]? == "azu"
+  end
+
+  # One client per handler (a handler instance can serve one client only), kept for the life of the process.
+  @@clients = {} of UInt64 => Azu::Testing::Client
+
+  private def self.client_for(handler : HTTP::Handler) : Azu::Testing::Client
+    @@clients[handler.object_id] ||= Azu::Testing::Client.new(Azu::App.default, [handler] of HTTP::Handler)
+  end
+
   # Runs one request through the handler without a socket.
   def self.call(method : String, path : String, body : String? = nil, headers : Hash(String, String) = HEADER,
                 csrf : Bool = true, on : JoobQUI::Api::Server = server) : Reply
+    return call_through_azu(method, path, body, headers, csrf, on) if through_azu?
+
     request = HTTP::Request.new(method, path, HTTP::Headers.new, body)
     headers.each { |k, v| request.headers[k] = v }
     request.headers["X-Requested-With"] = "joobqui" if csrf
@@ -106,6 +123,16 @@ module ApiSpec
     response.close
     parsed = HTTP::Client::Response.from_io(IO::Memory.new(io.to_s))
     Reply.new(parsed.status_code, parsed.headers, parsed.body)
+  end
+
+  private def self.call_through_azu(method : String, path : String, body : String?, headers : Hash(String, String), csrf : Bool, on : JoobQUI::Api::Server) : Reply
+    sent = headers.dup
+    sent["X-Requested-With"] = "joobqui" if csrf
+    sent["Content-Type"] = "application/json" if body
+    client = client_for(on.handler)
+    client.cookies.clear # the direct transport keeps no cookies between calls; a spec that wants one sends it
+    answer = client.request(method, path, headers: sent, body: body)
+    Reply.new(answer.status_code, answer.headers, answer.body)
   end
 
   def self.get(path : String, **opts) : Reply
