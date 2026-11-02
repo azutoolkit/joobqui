@@ -1,5 +1,5 @@
 require "../src/joobqui"
-require "../src/cli"
+require "../src/cli/self_hosted_cli"
 require "./api/support"
 
 describe JoobQUI::Cli do

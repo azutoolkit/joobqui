@@ -1,4 +1,4 @@
-require "../identity/runtime"
+require "../services/identity/runtime"
 require "./auth"
 require "./identity_federation"
 require "./identity_recovery"

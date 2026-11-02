@@ -1,6 +1,6 @@
 require "uri"
-require "./secret_box"
-require "./redis_runtime"
+require "../control_plane/secret_box"
+require "../control_plane/redis_runtime"
 
 module JoobQUI::ControlPlane
   class Configuration

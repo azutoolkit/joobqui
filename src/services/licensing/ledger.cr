@@ -1,4 +1,4 @@
-require "../models/control_plane"
+require "../../models/control_plane"
 require "digest/sha256"
 require "base64"
 require "crypto/subtle"

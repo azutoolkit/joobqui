@@ -1,6 +1,6 @@
 require "./client"
-require "../api/auth"
-require "../api/role"
+require "../../api/auth"
+require "../../api/role"
 
 module JoobQUI::Licensing
   class LicensedAuthenticator < JoobQUI::Api::Authenticator

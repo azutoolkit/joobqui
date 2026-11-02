@@ -1,5 +1,5 @@
 require "io/console"
-require "./api"
+require "../api"
 
 module JoobQUI
   # One-off tasks that run instead of the server, e.g. `bin/joobqui accounts:create ada@example.com ada`. They go

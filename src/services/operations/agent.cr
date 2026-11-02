@@ -1,7 +1,7 @@
 require "./grant"
 require "authly"
 require "db"
-require "../api/auth"
+require "../../api/auth"
 
 class HTTP::Server::Context
   property operations_claims : JoobQUI::Operations::Claims?

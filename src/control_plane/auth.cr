@@ -1,6 +1,6 @@
 require "./request_context"
 require "./postgres"
-require "../identity/runtime"
+require "../services/identity/runtime"
 require "./identity_mfa"
 
 module JoobQUI::ControlPlane

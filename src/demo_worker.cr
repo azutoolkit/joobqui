@@ -1,8 +1,8 @@
 require "joobq"
 require "joobq_pro"
 require "./workflows/smoke_test"
-require "./demo/order_fulfilment"
-require "./demo/ledger_close"
+require "./workflows/demo/order_fulfilment"
+require "./workflows/demo/ledger_close"
 
 # A workflow worker for trying the console against a real engine:
 #   REDIS_HOST=... crystal run src/demo_worker.cr

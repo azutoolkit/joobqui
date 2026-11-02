@@ -1,6 +1,6 @@
 require "./jobs_spec"
 require "../support/license_proof"
-require "../../src/licensing/billing"
+require "../../src/services/licensing/billing"
 require "../../src/control_plane/licensing_http"
 require "../../src/control_plane/password_login"
 

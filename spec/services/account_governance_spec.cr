@@ -1,5 +1,5 @@
 require "../../src/joobqui"
-require "../../src/cli"
+require "../../src/cli/self_hosted_cli"
 require "../api/support"
 
 # Erasing an account and exporting what is held about it, against the database.

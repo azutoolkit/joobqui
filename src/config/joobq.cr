@@ -1,8 +1,8 @@
 require "joobq"
 require "joobq_pro"
-require "../../jobs/*"
-require "../schedules"
-require "../redis/store"
+require "../jobs/*"
+require "../services/schedules"
+require "./redis/store"
 require "./payload_keys"
 
 # Register job types with QueueFactory before loading YAML config

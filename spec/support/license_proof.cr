@@ -1,4 +1,4 @@
-require "../../src/licensing/proof"
+require "../../src/services/licensing/proof"
 
 # Publicly committed test-only RSA material. No production signing key is here.
 module LicenseProofFixture
