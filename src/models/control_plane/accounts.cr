@@ -1,5 +1,3 @@
-require "./persistence"
-
 module JoobQUI::ControlPlane::Records
   # Control-plane identity uses the caller's pool/transaction, independently of
   # the self-hosted AccountRecord and its additional MFA/SSO columns.

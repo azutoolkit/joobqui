@@ -1,19 +1,7 @@
-require "./persistence"
-
 module JoobQUI::ControlPlane::Records
   struct ControlBrowserSession
     include CQL::Model(String)
     db_context schema: SCHEMA, table: :control_browser_sessions, primary_key: :token_hash
-
-    struct Columns
-      def token_hash
-        id
-      end
-    end
-
-    def token_hash : String
-      id!
-    end
 
     getter source_token_hash : String
     getter account_id : Int64

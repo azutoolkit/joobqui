@@ -11,7 +11,7 @@ export default defineNuxtPlugin((app) => {
   const error = useState('operations:error', () => '')
   let controller = new AbortController(), disconnect = () => {}, clock: ReturnType<typeof setInterval> | undefined
   const current = (): OperationsScope => ({ organization: scope.organization.value, environment: scope.environment.value, generation: scope.generation() })
-  watch([scope.organization, scope.environment, scope.identity, scope.demo], async () => {
+  watch([scope.organization, scope.environment, scope.environments, scope.identity, scope.demo], async () => {
     ready.value = false; error.value = ''; controller.abort(); disconnect(); if (clock) clearInterval(clock)
     controller = new AbortController()
     const selection = current(), signal = controller.signal
@@ -19,7 +19,8 @@ export default defineNuxtPlugin((app) => {
     // retain their old driver and cannot update the newly created stores.
     const pinia = app.$pinia as ReturnType<typeof usePinia> & { _s: Map<string, { $dispose(): void }> }
     for (const [id, store] of pinia._s) { store.$dispose(); delete pinia.state.value[id] }
-    if (!scope.identity.value || !selection.environment) return
+    const selected = scope.environments.value.find(item => item.id === selection.environment)
+    if (!scope.identity.value || !selection.environment || (!scope.demo.value && !selected?.observation?.reasons?.includes('private_operations_service'))) return
     try {
       const api = scope.demo.value
         ? (await import('~/services/api/mockDriver')).createMockDriver({ failureRate: 0, role: scope.identity.value.role })
