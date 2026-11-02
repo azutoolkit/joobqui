@@ -3,7 +3,7 @@ module JoobQUI::ControlPlane::Records
   # and expression defaults/indexes are recorded explicitly in the migrations.
   SCHEMA = CQL::Schema.define(:control_plane, adapter: CQL::Adapter::Postgres) do
     table :organizations do
-      primary :id, UUID, auto_increment: false
+      primary :id, UUID
       text :slug, unique: true, sql_type: :text
       text :name, sql_type: :text
       timestamp :created_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
@@ -35,7 +35,7 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :environments do
-      primary :id, UUID, auto_increment: false
+      primary :id, UUID
       column :organization_id, UUID
       text :slug, sql_type: :text
       text :name, sql_type: :text
@@ -55,7 +55,7 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :idempotency_keys do
-      primary :id, UUID, auto_increment: false
+      primary :id, UUID
       column :organization_id, UUID
       column :environment_id, UUID
       text :operation, sql_type: :text
@@ -112,7 +112,7 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :control_alert_rules do
-      primary :id, UUID, auto_increment: false
+      primary :id, UUID
       column :organization_id, UUID
       column :environment_id, UUID
       json :definition
@@ -157,7 +157,7 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :billing_accounts do
-      primary :organization_id, UUID, auto_increment: false
+      primary :organization_id, UUID
       text :customer_id, unique: true, sql_type: :text
       text :subscription_id, null: true, unique: true, sql_type: :text
       text :state, default: "unverified", sql_type: :text
@@ -173,7 +173,7 @@ module JoobQUI::ControlPlane::Records
     end
 
     table :licensed_deployments do
-      primary :id, UUID, auto_increment: false
+      primary :id, UUID
       column :organization_id, UUID
       text :origin, sql_type: :text
       text :auth_protocol, default: "legacy"

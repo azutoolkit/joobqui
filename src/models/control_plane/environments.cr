@@ -1,5 +1,3 @@
-require "./persistence"
-
 module JoobQUI::ControlPlane::Records
   struct Environment
     include CQL::Model(UUID)

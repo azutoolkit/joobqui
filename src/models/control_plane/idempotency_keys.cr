@@ -1,5 +1,3 @@
-require "./persistence"
-
 module JoobQUI::ControlPlane::Records
   struct IdempotencyKey
     include CQL::Model(UUID)

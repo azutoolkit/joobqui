@@ -1,19 +1,7 @@
-require "./persistence"
-
 module JoobQUI::ControlPlane::Records
   struct LicensedOauthCode
     include CQL::Model(String)
     db_context schema: SCHEMA, table: :licensed_oauth_codes, primary_key: :code_hash
-
-    struct Columns
-      def code_hash
-        id
-      end
-    end
-
-    def code_hash : String
-      id!
-    end
 
     getter organization_id : UUID
     getter deployment_id : UUID
