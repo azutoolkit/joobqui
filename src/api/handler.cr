@@ -36,6 +36,21 @@ module JoobQUI::Api
                    requests : Metrics::Requests = Metrics::Requests.new, audit : AuditLog = NoAuditLog.new,
                    audit_throttle : AuditThrottle = OpenAuditThrottle.new)
       recorder = Pipeline::Audit.new(audit, audit_throttle)
+      config = AzuAuth.configure(Azu::Configuration.new)
+      config.auth.authenticator = AzuAuthenticator.new(authenticator)
+      router.install(config, PREFIX, Pipeline::Dispatch.new(recorder))
+      # Runs before Azu's own hooks. It notes which route matched, so the metrics and the audit row carry its pattern even
+      # when a later check refuses the call, and refuses a caller whose role is too low with the API's message, which names
+      # the role the route needs (Azu's hook has one message for every route).
+      config.router.before_dispatch do |context, route|
+        target = route.endpoint
+        next unless target.is_a?(Pipeline::RouteTarget)
+
+        context.api_call.pattern = target.pattern
+        principal = context.api_call.principal
+        raise Forbidden.new("This needs the #{target.role.wire} role.", "forbidden_role") if principal && !principal.role.at_least?(target.role)
+      end
+      config.install_preset_hooks!
       @chain = Pipeline.chain([
         # The caller's request id is kept only if it is short and plain (64 characters of letters, digits and ._:-);
         # anything else could carry control characters into the log, and gets a fresh id.
@@ -45,9 +60,10 @@ module JoobQUI::Api
         Pipeline::MetricsLabels.new(requests),
         Pipeline::ApiErrors.new,
         Pipeline::StreamGate.new(authenticator, stream),
-        Pipeline::Authenticate.new(authenticator),
-        Pipeline::Authorize.new(router),
-        Pipeline::Dispatch.new(recorder),
+        Pipeline::PublicRoutes.new(router),
+        Azu::Handler::Authentication.new(nil, config),
+        Pipeline::Identify.new(authenticator),
+        Pipeline::Process.new(router, config.router),
       ] of HTTP::Handler)
     end
 

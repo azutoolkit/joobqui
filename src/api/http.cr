@@ -189,7 +189,7 @@ module JoobQUI::Api
       end
     end
 
-    private VERBS = {"GET" => Azu::Method::Get, "POST" => Azu::Method::Post, "PUT" => Azu::Method::Put, "DELETE" => Azu::Method::Delete}
+    VERBS = {"GET" => Azu::Method::Get, "POST" => Azu::Method::Post, "PUT" => Azu::Method::Put, "DELETE" => Azu::Method::Delete}
 
     def initialize
       @routes = [] of Route
@@ -227,10 +227,34 @@ module JoobQUI::Api
       segments = path.split('/', remove_empty: true)
       pattern = "/#{segments.join('/')}"
       role ||= verb == "GET" ? Role::Viewer : Role::Operator
-      key = "#{verb} #{pattern}"
-      @azu.add(pattern, Marker.new(@routes.size), VERBS[verb], public: Handler::PUBLIC.includes?(key),
-        enrolment_exempt: Handler::ENROLMENT.includes?(key), role: role.wire)
+      @azu.add(pattern, Marker.new(@routes.size), VERBS[verb], route_options(verb, pattern, role))
       @routes << Route.new(verb, segments, action, role, doc)
+    end
+
+    # Registers every route on `config`'s router below `prefix`, each served by a `Pipeline::RouteTarget`, and makes the
+    # router answer an unknown path or verb with this router's 404/405 (the API's wording and `Allow` list).
+    def install(config : Azu::Configuration, prefix : String, dispatch : Pipeline::Dispatch) : Nil
+      azu = config.router
+      azu.method_override = false
+      azu.head_wrapping = false
+      azu.method_not_allowed = true
+      @routes.each do |route|
+        pattern = "/#{route.segments.join('/')}"
+        azu.add("#{prefix}#{pattern}", Pipeline::RouteTarget.new(pattern, route.role, route.action, dispatch), VERBS[route.method],
+          route_options(route.method, pattern, route.role))
+      end
+      azu.not_found = ->(context : HTTP::Server::Context) { refuse(context) }
+      azu.method_not_allowed = ->(context : HTTP::Server::Context, _allowed : Array(String)) { refuse(context) }
+    end
+
+    private def refuse(context : HTTP::Server::Context) : Nil
+      route(context.request.method, context.api_call.path)
+      nil
+    end
+
+    private def route_options(verb : String, pattern : String, role : Role) : Azu::RouteOptions
+      key = "#{verb} #{pattern}"
+      Azu::RouteOptions.new(public: Handler::PUBLIC.includes?(key), enrolment_exempt: Handler::ENROLMENT.includes?(key), role: role.wire)
     end
 
     # Every route in the order it was registered, for the API description.

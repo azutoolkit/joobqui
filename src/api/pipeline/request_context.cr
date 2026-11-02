@@ -8,8 +8,16 @@ module JoobQUI::Api::Pipeline
 
     def call(context : HTTP::Server::Context) : Nil
       context.response.headers["Cache-Control"] = "no-store"
+      squeeze_path(context.request)
       context.joobqui_call = Call.new(context.response.headers["X-Request-ID"], context.request.path[Handler::PREFIX.size..])
       call_next(context)
+    end
+
+    # `//capabilities` is `/capabilities`: empty segments are dropped before anything looks at the path, so routing, the
+    # public-route check and the role check all see the same one.
+    private def squeeze_path(request : HTTP::Request) : Nil
+      path = request.path
+      request.path = "/#{path.split('/', remove_empty: true).join('/')}" if path.includes?("//")
     end
   end
 end
