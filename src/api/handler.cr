@@ -10,7 +10,7 @@ module JoobQUI::Api
   #   RequestId       Azu's: the request id, on the request, the response and Azu's request context
   #   RequestContext  the call's state
   #   Audit           records state-changing calls once they are answered
-  #   MetricsLabels   counts the call once it is answered
+  #   Scope           Azu's app scope for the API: reports the response once it is answered (the metrics count it)
   #   ApiErrors       turns what is raised below into the error envelope
   #   Authenticate    who is calling; strangers only reach the public routes
   #   Authorize       routing, role, second-factor enrolment, CSRF
@@ -53,14 +53,24 @@ module JoobQUI::Api
       {Azu::Method::Get, Azu::Method::WebSocket}.each do |method|
         config.router.add("#{PREFIX}/stream", stream_target, method, Azu::RouteOptions.new(role: Role::Viewer.wire))
       end
+      # Counts each call once its response is reported (the scope below reports it): method, route, status, duration. The
+      # live stream is one long connection, not a request: it would only skew the durations.
+      config.on_response do |event|
+        pattern = Pipeline::CallPatterns.take(event.request_id)
+        next if event.method == "GET" && event.path == "#{PREFIX}/stream"
+
+        pattern ||= event.route_pattern.try { |matched| matched.lchop?(PREFIX) } || "unmatched"
+        requests.observe(event.method, pattern, event.status, event.duration.total_seconds)
+      end
       config.install_preset_hooks!
+      scope = Pipeline::Scope.new(Azu::App.new(config), config)
       @chain = Pipeline.chain([
         # The caller's request id is kept only if it is short and plain (64 characters of letters, digits and ._:-);
         # anything else could carry control characters into the log, and gets a fresh id.
         Azu::Handler::RequestId.new(strict: true, max_length: 64),
         Pipeline::RequestContext.new,
         recorder,
-        Pipeline::MetricsLabels.new(requests),
+        scope,
         Pipeline::ApiErrors.new,
         Pipeline::PublicRoutes.new(router),
         Azu::Handler::Authentication.new(nil, config),

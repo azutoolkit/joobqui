@@ -8,7 +8,7 @@ module JoobQUI::Api
     getter request_id : String
     getter path : String
     # "unmatched" until a route matched: a call refused before routing must not tell a stranger which routes exist.
-    property pattern = "unmatched"
+    getter pattern = "unmatched"
     property? stream = false
     property principal : Principal?
     property request : Request?
@@ -16,6 +16,11 @@ module JoobQUI::Api
     property stream_session : Stream::Session?
 
     def initialize(@request_id : String, @path : String)
+    end
+
+    def pattern=(pattern : String) : String
+      Pipeline::CallPatterns.set(@request_id, pattern)
+      @pattern = pattern
     end
   end
 

@@ -4,6 +4,8 @@ module JoobQUI::Api
   # its router, hooks and error codes do not touch the control plane or the redirects.
   module AzuAuth
     def self.configure(config : Azu::Configuration) : Azu::Configuration
+      # Errors are written by the configuration in force while the call runs, which is this one.
+      config.error_format = Azu::ErrorFormat::Envelope
       auth = config.auth
       auth.enabled = true
       auth.role_hierarchy(Role.values.sort_by(&.value).map(&.wire))
