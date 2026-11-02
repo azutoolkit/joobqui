@@ -369,7 +369,7 @@ joobqui/
 │   ├── services/           # Accounts, sessions, recovery, directory, governance, audit store, channel store, mail, MFA and SSO storage
 │   ├── utils/              # SessionRevocations, AccountTokens
 │   ├── workflows/          # The smoke-test workflow the API can start
-│   ├── demo/, demo_worker.cr  # Demo workflows and a worker for them (not part of the Docker image)
+│   ├── workflows/demo/, demo_worker.cr  # Demo workflows and a worker for them (not part of the Docker image)
 ├── frontend/               # The Nuxt console (see frontend/README.md)
 ├── config/                 # JoobQ YAML configuration (joobq.production.yml)
 ├── jobs/                   # Job definitions (email, fail, test, and a sealed-field example)

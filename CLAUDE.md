@@ -137,7 +137,7 @@ src/
 ├── models/             # CQL model (struct): AccountRecord; UserSession
 ├── utils/              # SessionRevocations, AccountTokens
 ├── workflows/          # smoke_test.cr: the workflow the API can start
-├── demo/, demo_worker.cr  # Demo workflows and a worker for them (not in the Docker image)
+├── workflows/demo/, demo_worker.cr  # Demo workflows and a worker for them (not in the Docker image)
 frontend/               # The Nuxt console (pages, components, stores, services/api, docs/)
 config/                 # JoobQ YAML configuration (joobq.production.yml)
 jobs/                   # Job definitions (JoobQ::Job): email, fail, test, and a sealed-field example
