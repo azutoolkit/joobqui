@@ -193,10 +193,15 @@ module JoobQUI::Api
 
     def initialize
       @routes = [] of Route
-      @azu = Azu::Router.new
+      @config = AzuAuth.configure(Azu::Configuration.new)
+      @azu = @config.router
       @azu.method_override = false
+      @azu.method_not_allowed = true
       @azu.head_wrapping = false
     end
+
+    # The API's private Azu configuration: its router (the routes below), the auth rules and the CSRF header guard.
+    getter config : Azu::Configuration
 
     # `role` is the least a caller needs: reading is for viewers, and anything that changes state needs an operator
     # unless the route says otherwise.
@@ -220,8 +225,12 @@ module JoobQUI::Api
 
     private def add(verb : String, path : String, action : Action, role : Role?, doc : OpenApi::Doc) : Nil
       segments = path.split('/', remove_empty: true)
-      @azu.add("/#{segments.join('/')}", Marker.new(@routes.size), VERBS[verb])
-      @routes << Route.new(verb, segments, action, role || (verb == "GET" ? Role::Viewer : Role::Operator), doc)
+      pattern = "/#{segments.join('/')}"
+      role ||= verb == "GET" ? Role::Viewer : Role::Operator
+      key = "#{verb} #{pattern}"
+      @azu.add(pattern, Marker.new(@routes.size), VERBS[verb], public: Handler::PUBLIC.includes?(key),
+        enrolment_exempt: Handler::ENROLMENT.includes?(key), role: role.wire)
+      @routes << Route.new(verb, segments, action, role, doc)
     end
 
     # Every route in the order it was registered, for the API description.

@@ -1,0 +1,25 @@
+module JoobQUI::Api
+  # The API's authentication rules written as an Azu configuration: who is refused with which code, the role order, the
+  # second-factor enrolment gate and the CSRF header. The API owns a private `Azu::Configuration` (not the global one) so
+  # its router, hooks and error codes do not touch the control plane or the redirects.
+  module AzuAuth
+    def self.configure(config : Azu::Configuration) : Azu::Configuration
+      auth = config.auth
+      auth.enabled = true
+      auth.role_hierarchy(Role.values.sort_by(&.value).map(&.wire))
+      auth.unauthorized_code = "unauthenticated"
+      auth.unauthorized_message = "Sign in required."
+      auth.forbidden_code = "forbidden_role"
+      auth.enrolment_error_code = "mfa_enrolment_required"
+      auth.enrolment_error_message = "Set up two-factor authentication first: this account must have it before it can do anything else."
+
+      csrf = config.csrf_guard
+      csrf.enabled = true
+      csrf.header_name = Handler::CSRF_HEADER
+      csrf.expected_value = Handler::CSRF_VALUE
+      csrf.error_code = "csrf"
+      csrf.error_message = "Send the #{Handler::CSRF_HEADER}: #{Handler::CSRF_VALUE} header on state-changing requests."
+      config
+    end
+  end
+end

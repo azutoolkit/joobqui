@@ -22,14 +22,14 @@ describe JoobQUI::Api::AzuAuthenticator do
     found.roles.to_a.should eq ["operator"]
     found.auth_scheme.should eq :cookie
     found.enrolment_pending?.should be_true
-    found.valid?(context).should be_true
+    found.valid?(context).should be_true # a request is not refused for an ended session: only the live stream asks `alive?`
   end
 
   it "finds nobody when the API's authenticator does not, and a principal whose session ended is not valid" do
     JoobQUI::Api::AzuAuthenticator.new(FixedAuthenticator.new(nil)).authenticate(context).should be_nil
 
     ended = JoobQUI::Api::Principal.new("ada", cookie: true, alive: -> { false })
-    ended.valid?(context).should be_false
+    ended.alive?.should be_false
     JoobQUI::Api::Principal.new("token:ab", cookie: false, env: true).auth_scheme.should eq :bearer
   end
 end

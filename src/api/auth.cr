@@ -41,10 +41,6 @@ module JoobQUI::Api
     def enrolment_pending? : Bool
       @enrolling
     end
-
-    def valid?(context : HTTP::Server::Context) : Bool
-      alive?
-    end
   end
 
   abstract class Authenticator
