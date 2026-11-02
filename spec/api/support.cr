@@ -19,6 +19,8 @@ end
 module ApiSpec
   TOKEN  = "spec-token"
   HEADER = {"Authorization" => "Bearer #{TOKEN}"}
+  # What a WebSocket handshake adds: the stream is a WebSocket route, so only these requests reach it.
+  UPGRADE = {"Upgrade" => "websocket", "Connection" => "Upgrade", "Sec-WebSocket-Key" => "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version" => "13"}
 
   class Fake < JoobQUI::Api::Credentials
     getter signed_out = false

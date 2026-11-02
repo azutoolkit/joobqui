@@ -62,7 +62,7 @@ module ApiSpec
     {% end %}
 
     # The API's handler over this router. It is built once: it registers its hooks and the stream route on the router.
-    def handler(authenticator : JoobQUI::Api::Authenticator, stream : JoobQUI::Api::Stream::Upgrader? = nil,
+    def handler(authenticator : JoobQUI::Api::Authenticator, stream : JoobQUI::Api::Stream::Gate? = nil,
                 requests : JoobQUI::Api::Metrics::Requests = JoobQUI::Api::Metrics::Requests.new,
                 audit : JoobQUI::Api::AuditLog = JoobQUI::Api::NoAuditLog.new,
                 audit_throttle : JoobQUI::Api::AuditThrottle = JoobQUI::Api::OpenAuditThrottle.new) : JoobQUI::Api::Handler

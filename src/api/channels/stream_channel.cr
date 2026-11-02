@@ -1,8 +1,9 @@
 require "http"
 
 module JoobQUI::Api
-  # The live feed (`GET /api/v1/stream`) as an Azu channel. `Stream::Upgrader` has already authenticated the caller and
-  # checked the handshake; Azu runs the channel on the upgraded socket.
+  # The live feed (`GET /api/v1/stream`) as an Azu channel. Azu has authenticated the caller and done the handshake
+  # (`Channel::Upgrader`, with `origin_allowed?` below); the handler's routing hook has checked the cap and left the caller's
+  # `Stream::Session` on the call. Azu runs the channel on the upgraded socket.
   #
   # One fiber writes the socket (events, text pongs and pings go through the client's queue and this fiber), so frames
   # never interleave. Every `ping_every` it asks whether the caller's session still holds and whether the peer is still
@@ -17,9 +18,17 @@ module JoobQUI::Api
       nil
     end
 
-    # `Stream::Upgrader` and the handler before it already guarded the origin of a browser session; a script sends none.
+    # A browser always names the page opening a WebSocket in `Origin`, and SameSite does not keep another origin on the
+    # same site (a sibling port or subdomain) from using the signed-in cookie. Only our own origin may. A script sends no
+    # `Origin`, or sends a bearer token, which no other site can make a browser add.
     def self.origin_allowed?(request : HTTP::Request) : Bool
-      true
+      origin = request.headers["Origin"]? || return true
+      return true if request.headers.has_key?("Authorization")
+
+      host = request.headers["Host"]?.try(&.downcase)
+      !host.nil? && URI.parse(origin).authority.try(&.downcase) == host
+    rescue URI::Error
+      false
     end
 
     @client = Stream::Client.new

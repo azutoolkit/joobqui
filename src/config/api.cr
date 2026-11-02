@@ -187,7 +187,7 @@ module JoobQUI
 
   # How often the live stream checks that a connection's session still holds (`JOOBQUI_STREAM_PING_SECONDS`).
   private def self.stream_ping : Time::Span
-    ENV["JOOBQUI_STREAM_PING_SECONDS"]?.try(&.to_i?).try { |seconds| seconds.clamp(1, 3600).seconds } || Api::Stream::Upgrader::PING_EVERY
+    ENV["JOOBQUI_STREAM_PING_SECONDS"]?.try(&.to_i?).try { |seconds| seconds.clamp(1, 3600).seconds } || Api::Stream::Gate::PING_EVERY
   end
 
   # The mail an alert channel sends. A refusal becomes a `DeliveryFailed` so the dispatcher retries only what may work.

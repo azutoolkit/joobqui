@@ -264,12 +264,11 @@ module JoobQUI::Api::Stream
   # `ping_every`), and how often to check. Azu builds a channel with the socket alone, so this travels on the call.
   record Session, hub : Hub, principal : Principal, ping_every : Time::Span
 
-  # Checks the handshake of a caller that has been authenticated, in the API's own words (the error envelope), and hands
-  # the connection to Azu's channel upgrader, which runs `StreamChannel`. Too many live connections are refused with 503.
-  class Upgrader
-    PING_EVERY    = 25.seconds
-    WRITE_TIMEOUT = 15.seconds
-    MAX_CLIENTS   = 1_000
+  # What stands between an authenticated caller and the stream: how many connections are live (too many are refused with
+  # 503 before the upgrade) and the session the channel will be given. Azu's channel upgrader does the handshake.
+  class Gate
+    PING_EVERY  = 25.seconds
+    MAX_CLIENTS = 1_000
 
     def initialize(@hub : Hub, @ping_every : Time::Span = PING_EVERY, @max_clients : Int32 = MAX_CLIENTS)
     end
@@ -278,24 +277,8 @@ module JoobQUI::Api::Stream
       @hub.size >= @max_clients
     end
 
-    def call(context : HTTP::Server::Context, principal : Principal) : Nil
-      request = context.request
-      raise UpgradeRequired.new unless upgrade?(request)
-      raise Api.error(400, "bad_request", "Not a valid WebSocket handshake.") unless request.version == "HTTP/1.1" && request.headers.has_key?("Host")
-
-      request.headers["Sec-WebSocket-Key"]? || raise Api.error(400, "bad_request", "Sec-WebSocket-Key is missing.")
-      unless request.headers["Sec-WebSocket-Version"]? == HTTP::WebSocket::Protocol::VERSION
-        context.response.headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION
-        raise UpgradeRequired.new
-      end
-      raise Unavailable.new("Too many live connections; try again shortly.") if full?
-
-      context.api_call.stream_session = Session.new(@hub, principal, @ping_every)
-      Azu::Channel::Upgrader.new(StreamChannel).call(context)
-    end
-
-    private def upgrade?(request : HTTP::Request) : Bool
-      !!request.headers["Upgrade"]?.try(&.compare("websocket", case_insensitive: true).zero?) && request.headers.includes_word?("Connection", "Upgrade")
+    def session(principal : Principal) : Session
+      Session.new(@hub, principal, @ping_every)
     end
   end
 end

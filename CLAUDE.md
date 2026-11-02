@@ -116,7 +116,7 @@ src/
 │   ├── workflow_archive.cr  # The optional FileArchive (JOOBQUI_WORKFLOW_ARCHIVE_*): redacting hooks, limits, start-up checks
 │   ├── job_browser.cr, job_payload.cr, job_views.cr  # Job reads/actions with search caps, and payload redaction
 │   ├── static_ui.cr    # Serves the built console under /ui/
-│   ├── stream.cr       # Live stream: Hub (one Redis reader), Client, Wire, EntryId, and Upgrader (handshake checks, then Azu's channel upgrader)
+│   ├── stream.cr       # Live stream: Hub (one Redis reader), Client, Wire, EntryId, and Gate (the connection cap and the session); the route is `ws` + StreamChannel, Azu does the handshake
 │   ├── resources/      # One class per resource (queues, jobs, dead_letters, workflows, workflow_bulk, search_attribute_routes, workflow_lifecycle (runs, replay, migrate, updates), workflow_schedules (`/workflow-schedules`, not the JoobQ `schedules`), workflow_retention, workflow_definitions, workflow_builds (build sets, promote/retire/re-pin), workflow_scopes (cancel a scope), workflow_archive_routes (list/read/replay archived runs), gate (a ceiling on heavy calls), replay_presentation, engine_errors, workflow_search, schedules, alerts, notification_channels, session, two_factor, single_sign_on, recovery, accounts, users, tokens, audit_trail, governance, exports, telemetry, capabilities, api_description, ...)
 │   ├── notifications/  # Egress (SSRF-safe HTTP), SecretBox, Dispatcher, channel destinations
 │   ├── mfa/            # TOTP, the second-factor Service and its Store

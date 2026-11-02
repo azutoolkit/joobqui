@@ -35,15 +35,12 @@ describe JoobQUI::Api::Handler do
     describe "the live stream's origin check" do
       it "refuses a browser session coming from another origin, and lets the console's own through" do
         ApiSpec.browser.user = "ada@example.com"
-        console = {"Host" => "console.example", "Origin" => "https://console.example"}
+        console = ApiSpec::UPGRADE.merge({"Host" => "console.example", "Origin" => "https://console.example"})
 
-        elsewhere = ApiSpec.get("/api/v1/stream", headers: console.merge({"Origin" => "https://evil.example"}), csrf: false)
-        elsewhere.status.should eq(403)
-        elsewhere["error"]["code"].as_s.should eq("origin")
-
+        ApiSpec.get("/api/v1/stream", headers: console.merge({"Origin" => "https://evil.example"}), csrf: false).status.should eq(403)
         ApiSpec.get("/api/v1/stream", headers: console.merge({"Origin" => "https://console.example:8443"}), csrf: false).status.should eq(403) # another port is another origin
         ApiSpec.get("/api/v1/stream", headers: console, csrf: false).status.should_not eq(403)
-        ApiSpec.get("/api/v1/stream", headers: {"Host" => "console.example"}, csrf: false).status.should_not eq(403) # scripts send no Origin
+        ApiSpec.get("/api/v1/stream", headers: ApiSpec::UPGRADE.merge({"Host" => "console.example"}), csrf: false).status.should_not eq(403) # scripts send no Origin
       end
 
       it "does not apply to bearer tokens" do

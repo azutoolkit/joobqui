@@ -542,7 +542,7 @@ describe "two-factor authentication" do
       e.browser(Api::Role::Admin)
       e.enrolling = true
 
-      stream = e.call("GET", "/stream")
+      stream = e.call("GET", "/stream", headers: ApiSpec::UPGRADE)
       stream.status.should eq(403)
       stream["error"]["code"].as_s.should eq("mfa_enrolment_required")
     end

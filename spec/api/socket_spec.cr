@@ -1,4 +1,4 @@
-require "./support"
+require "./route_support"
 
 # The live stream over real sockets: a real HTTP server in front of the handler the app uses.
 private class Browser
@@ -147,7 +147,7 @@ describe "the live stream over a socket" do
   it "does not keep a client whose replay fails" do
     hub = BrokenReplayHub.new(-> : ::Redis { raise "no reader in this spec" }, ApiSpec.store.redis)
     authenticator = JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash(ApiSpec::TOKEN)])
-    handler = ApiSpec::SpecRouter.new.handler(authenticator, JoobQUI::Api::Stream::Upgrader.new(hub))
+    handler = ApiSpec::SpecRouter.new.handler(authenticator, JoobQUI::Api::Stream::Gate.new(hub))
     http = HTTP::Server.new([handler])
     port = http.bind_tcp("127.0.0.1", 0).port
     spawn { http.listen }
@@ -170,15 +170,15 @@ describe "the live stream over a socket" do
     end
   end
 
-  it "refuses a handshake without credentials, and a plain request with 426 in the envelope" do
+  it "refuses a handshake without credentials, and a plain request: the stream is a WebSocket route only" do
     server = build(browser)
     browser.user = nil
     serve(server) do |port|
       expect_raises(Socket::Error, /401/) { open_socket(port, {} of String => String) }
 
       reply = HTTP::Client.get("http://127.0.0.1:#{port}/api/v1/stream", HTTP::Headers.new.tap { |h| h["Authorization"] = "Bearer #{ApiSpec::TOKEN}" })
-      reply.status_code.should eq(426)
-      JSON.parse(reply.body)["error"]["code"].as_s.should eq("upgrade_required")
+      reply.status_code.should eq(405)
+      JSON.parse(reply.body)["error"]["code"].as_s.should eq("method_not_allowed")
     end
   end
 

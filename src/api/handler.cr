@@ -33,7 +33,7 @@ module JoobQUI::Api
 
     # `config` is the API's private Azu configuration: the resources have registered their endpoints on its router, and
     # `app` is the `Azu::App` around it (the OpenAPI document is built from it).
-    def initialize(config : Azu::Configuration, app : Azu::App, authenticator : Authenticator, stream : Stream::Upgrader? = nil,
+    def initialize(config : Azu::Configuration, app : Azu::App, authenticator : Authenticator, stream : Stream::Gate? = nil,
                    requests : Metrics::Requests = Metrics::Requests.new, audit : AuditLog = NoAuditLog.new,
                    audit_throttle : AuditThrottle = OpenAuditThrottle.new)
       recorder = Pipeline::Audit.new(audit, audit_throttle)
@@ -48,14 +48,18 @@ module JoobQUI::Api
         context.principal = principal if principal
         call.principal = principal.as?(Principal)
         call.pattern = route.pattern.lchop?(PREFIX) || route.pattern
+        if stream && route.method.web_socket?
+          raise Unavailable.new("Too many live connections; try again shortly.") if stream.full?
+
+          call.stream_session = stream.session(call.principal || raise Unauthenticated.new)
+        end
       end
       # An unknown path or verb is the API's own 404/405 in the envelope; Azu lists the verbs the path does answer.
       config.router.not_found = ->(context : HTTP::Server::Context) { raise NotFound.new("No such endpoint: #{context.request.method} #{context.api_call.path}") }
       config.router.method_not_allowed = ->(_context : HTTP::Server::Context, allowed : Array(String)) { raise MethodNotAllowed.new(allowed) }
-      stream_target = Pipeline::StreamTarget.new(stream)
-      {Azu::Method::Get, Azu::Method::WebSocket}.each do |method|
-        config.router.add("#{PREFIX}/stream", stream_target, method, Azu::RouteOptions.new(role: Role::Viewer.wire))
-      end
+      # The live feed: a WebSocket route like any other (authentication, the viewer role and the second-factor gate are
+      # Azu's), run by `StreamChannel`. Without a stream, the path is not a route.
+      config.router.ws("#{PREFIX}/stream", StreamChannel) if stream
       # Counts each call once its response is reported (the scope below reports it): method, route, status, duration. The
       # live stream is one long connection, not a request: it would only skew the durations.
       config.on_response do |event|
