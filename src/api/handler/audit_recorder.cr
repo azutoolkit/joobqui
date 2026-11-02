@@ -16,26 +16,27 @@ module JoobQUI::Api
       end
 
       def call(context : HTTP::Server::Context) : Nil
-        context.api_call.recorder = self
+        context.joobqui_audit = self
         call_next(context)
-        record(context, context.api_call)
+        record(context)
       end
 
       # The callback a `critical` audit note runs before its action: the row is written as `pending`, and if it cannot be
       # written the action is refused (503) and nothing changed.
-      def intent_for(context : HTTP::Server::Context, call : Call) : AuditNote -> Nil
-        ->(note : AuditNote) { intent(context, call, note) }
+      def intent_for(context : HTTP::Server::Context) : AuditNote -> Nil
+        ->(note : AuditNote) { intent(context, note) }
       end
 
-      private def record(context : HTTP::Server::Context, call : Call) : Nil
+      private def record(context : HTTP::Server::Context) : Nil
         method = context.request.method
-        return if call.stream?
+        # The live feed is one long connection, not a request: the audit log leaves it out.
+        return if method == "GET" && Handler.path(context) == "/stream"
 
-        note = call.request.try(&.note)
+        note = context.joobqui_api_request.try(&.note)
         # Reads are not recorded, unless the route named itself: the single sign-on callback is a GET that signs someone in.
         return if Handler::SAFE.includes?(method) && note.nil?
 
-        principal = call.principal
+        principal = Handler.principal(context)
         status = context.response.status_code
         return if (principal.nil? && note.nil?) || status == 429
 
@@ -45,31 +46,36 @@ module JoobQUI::Api
           case @audit_throttle.admit(client)
           in .drop? then return
           in .over?
-            @audit.record("system", "", client, "audit.rate_limited", client, "more than #{AuditThrottle::LIMIT} unauthenticated events a minute", "failure", call.request_id)
+            @audit.record("system", "", client, "audit.rate_limited", client, "more than #{AuditThrottle::LIMIT} unauthenticated events a minute", "failure", Handler.request_id(context))
             return
           in .allow?
           end
         end
-        @audit.record(event(context, call, note, outcome))
+        @audit.record(event(context, note, outcome))
       rescue ex
-        Handler::Log.error(exception: ex) { "AUDIT EVENT LOST: could not describe #{context.request.method} #{Api.clean(context.request.path, 200)} (request #{call.request_id})" }
+        Handler::Log.error(exception: ex) { "AUDIT EVENT LOST: could not describe #{context.request.method} #{Api.clean(context.request.path, 200)} (request #{Handler.request_id(context)})" }
       end
 
-      private def event(context : HTTP::Server::Context, call : Call, note : AuditNote?, outcome : String) : AuditEvent
-        principal = call.principal
+      private def event(context : HTTP::Server::Context, note : AuditNote?, outcome : String) : AuditEvent
+        principal = Handler.principal(context)
         actor = note.try(&.actor) || principal.try(&.name) || "anonymous"
         actor = "attempt:#{actor}" if principal.nil? && !(note.try(&.verified?))
         role = note.try(&.role) || principal.try(&.role)
         AuditEvent.new(0_i64, Time.utc.to_unix_ms, actor, role.try(&.wire) || "", Request.new(context, {} of String => String).client,
-          note.try(&.action) || "#{context.request.method} #{call.path}", note.try(&.target) || call.path, note.try(&.detail), outcome, call.request_id)
+          note.try(&.action) || "#{context.request.method} #{Handler.path(context)}", note.try(&.target) || Handler.path(context), note.try(&.detail), outcome, Handler.request_id(context))
       end
 
-      private def intent(context : HTTP::Server::Context, call : Call, note : AuditNote) : Nil
-        @audit.write(AuditLog.sanitize(event(context, call, note, "pending")))
+      private def intent(context : HTTP::Server::Context, note : AuditNote) : Nil
+        @audit.write(AuditLog.sanitize(event(context, note, "pending")))
       rescue ex
-        Handler::Log.error(exception: ex) { "AUDIT EVENT LOST: refusing #{note.action} because its intent could not be recorded (request #{call.request_id})" }
+        Handler::Log.error(exception: ex) { "AUDIT EVENT LOST: refusing #{note.action} because its intent could not be recorded (request #{Handler.request_id(context)})" }
         raise Unavailable.new("The audit log is not answering, so this was not done. Try again.")
       end
     end
   end
+end
+
+class HTTP::Server::Context
+  # The audit recorder of this call: it hands the action its intent callback (see `Api::Calls.open`).
+  property joobqui_audit : JoobQUI::Api::Handler::AuditRecorder?
 end

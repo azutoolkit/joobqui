@@ -35,7 +35,7 @@ module JoobQUI::Api
     @session : Stream::Session?
 
     def on_connect
-      session = context.api_call.stream_session || raise "StreamChannel opened without a Stream::Session"
+      session = context.joobqui_stream_session || raise "StreamChannel opened without a Stream::Session"
       @session = session
       session.hub.add(@client)
       begin

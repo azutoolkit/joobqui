@@ -2,7 +2,6 @@ require "http"
 require "log"
 require "uuid"
 require "./rescuer"
-require "./pipeline/*"
 require "./handler/*"
 
 module JoobQUI::Api
@@ -10,7 +9,6 @@ module JoobQUI::Api
   # builds the chain that applies them, outermost first:
   #
   #   RequestId       Azu's: the request id, on the request, the response and Azu's request context
-  #   RequestContext  the call's state
   #   AuditRecorder   records state-changing calls once they are answered
   #   (Azu's scope)   `App#dispatcher` opens it here: the clock, and the response reported once it is answered (the metrics)
   #   Rescuer         turns what is raised below into the error envelope
@@ -44,19 +42,16 @@ module JoobQUI::Api
       # still wants to know a caller who sent valid credentials there: the audit row names them, and a bearer token is exempt
       # from the CSRF header (Azu's guard, which runs after this hook, reads the principal set here).
       config.router.before_dispatch do |context, route|
-        call = context.api_call
         principal = context.principal? || authenticator.authenticate(context)
         context.principal = principal if principal
-        call.principal = principal.as?(Principal)
-        call.pattern = route.pattern.lchop?(PREFIX) || route.pattern
         if stream && route.method.web_socket?
           raise Unavailable.new("Too many live connections; try again shortly.") if stream.full?
 
-          call.stream_session = stream.session(call.principal || raise Unauthenticated.new)
+          context.joobqui_stream_session = stream.session(principal.as?(Principal) || raise Unauthenticated.new)
         end
       end
       # An unknown path or verb is the API's own 404/405 in the envelope; Azu lists the verbs the path does answer.
-      config.router.not_found = ->(context : HTTP::Server::Context) { raise NotFound.new("No such endpoint: #{context.request.method} #{context.api_call.path}") }
+      config.router.not_found = ->(context : HTTP::Server::Context) { raise NotFound.new("No such endpoint: #{context.request.method} #{Handler.path(context)}") }
       config.router.method_not_allowed = ->(_context : HTTP::Server::Context, allowed : Array(String)) { raise MethodNotAllowed.new(allowed) }
       # The live feed: a WebSocket route like any other (authentication, the viewer role and the second-factor gate are
       # Azu's), run by `StreamChannel`. Without a stream, the path is not a route.
@@ -76,7 +71,6 @@ module JoobQUI::Api
         # The caller's request id is kept only if it is short and plain (64 characters of letters, digits and ._:-);
         # anything else could carry control characters into the log, and gets a fresh id.
         Azu::Handler::RequestId.new(strict: true, max_length: 64),
-        Pipeline::RequestContext.new,
         recorder,
         Rescuer.new(Log),
         Azu::Handler::Authentication.new(nil, config),
@@ -87,7 +81,23 @@ module JoobQUI::Api
       path = context.request.path
       return call_next(context) unless path == PREFIX || path.starts_with?("#{PREFIX}/")
 
+      context.response.headers["Cache-Control"] = "no-store"
       @chain.call(context)
+    end
+
+    # The request id `Azu::Handler::RequestId` put on the response: the client's if short and plain, otherwise a fresh one.
+    def self.request_id(context : HTTP::Server::Context) : String
+      context.response.headers["X-Request-ID"]
+    end
+
+    # The path below the prefix.
+    def self.path(context : HTTP::Server::Context) : String
+      context.request.path[PREFIX.size..]
+    end
+
+    # Who is calling, if anyone: set by Azu's authentication stage, or by the routing hook for a public route.
+    def self.principal(context : HTTP::Server::Context) : Principal?
+      context.principal?.try(&.as?(Principal))
     end
   end
 end

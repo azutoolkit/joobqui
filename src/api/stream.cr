@@ -282,3 +282,8 @@ module JoobQUI::Api::Stream
     end
   end
 end
+
+class HTTP::Server::Context
+  # Set by the routing hook for `StreamChannel`, which Azu builds with the socket alone.
+  property joobqui_stream_session : JoobQUI::Api::Stream::Session?
+end

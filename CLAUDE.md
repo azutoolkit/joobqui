@@ -97,8 +97,7 @@ src/
 ├── api.cr, api/        # The /api/v1 server (see "API Resource Pattern")
 │   ├── server.cr       # Wires resources, handler, metrics, live stream, samplers, leaders and retention
 │   ├── handler.cr      # Api::Handler: the constants (PREFIX, PUBLIC, ENROLMENT, CSRF_HEADER, ...) and the chain below; takes the API's Azu configuration and app
-│   ├── handler/        # `Api::Handler::AuditRecorder` (audit.cr holds the log and its types; this is the handler that writes the rows), after Azu's `handler/` layout
-│   ├── pipeline/       # The per-call state: RequestContext (starts it, `Cache-Control: no-store`) and Call (request id, path, matched pattern, caller, the audit callback)
+│   ├── handler/        # `Api::Handler::AuditRecorder` (audit.cr holds the log and its types; this is the handler that writes the rows), after Azu's `handler/` layout. `Handler.request_id/path/principal` read the call from the context; there is no per-call state class
 │   ├── endpoint.cr     # NoInput, Api::Json (a JSON answer built whole; Azu describes it by the type it wraps)
 │   ├── contract.cr     # Api::Contract (request contracts), Served (body check + the call's Api::Request), Api::Json
 │   ├── endpoints/      # One Azu::Endpoint struct per action, by resource
@@ -410,7 +409,7 @@ The application uses this middleware order (defined in `src/handlers/stack.cr`, 
 5. `Handlers::SessionManager` - Loads the session and writes its cookies only when they change
 6. `Handlers::Authentication` - Sends signed-out visitors of non-whitelisted paths to `/ui/login`
 7. `Api::Metrics::Handler` (`api.metrics`) - `GET /metrics`, Prometheus text, viewer or above
-8. `Api::Handler` (`api.handler`) - The `/api/v1` API (JSON, WebSocket stream). It runs one chain, built by `App#dispatcher`: Azu's app scope first (the clock and the response event the metrics count), then request id, `RequestContext`, `AuditRecorder` (records state-changing calls after the answer), the error envelope (`Api::Rescuer`), Azu's authentication stage (401 before routing, so a stranger learns nothing about unrouted paths), and last Azu's router (404/405, role, second-factor enrolment, CSRF header) and the endpoint
+8. `Api::Handler` (`api.handler`) - The `/api/v1` API (JSON, WebSocket stream). It runs one chain, built by `App#dispatcher`: Azu's app scope first (the clock and the response event the metrics count), then request id, `AuditRecorder` (records state-changing calls after the answer), the error envelope (`Api::Rescuer`), Azu's authentication stage (401 before routing, so a stranger learns nothing about unrouted paths), and last Azu's router (404/405, role, second-factor enrolment, CSRF header) and the endpoint
 9. `Handlers::JoobQGuard` - Answers `404` (`not_found`) to everything under `/joobq` except `GET` and `HEAD /joobq/health/check`: JoobQ's own REST endpoints bypassed the audit, the account-standing check and the redaction of `/api/v1`, and the console does not use them
 10. `JoobQ::APIHandler` - Only reached by that health check, which is public (Fly checks it); every other `/joobq/*` request stopped at 9
 

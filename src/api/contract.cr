@@ -123,6 +123,20 @@ module JoobQUI::Api
   end
 end
 
+module JoobQUI::Api
+  # Opens the action's `Api::Request` (path parameters, caller, audit callback) when an endpoint is served.
+  module Calls
+    def self.open(context : HTTP::Server::Context) : Request
+      context.joobqui_api_request.try { |opened| return opened } # a direct caller (a spec) opened it already
+      request = Request.new(context, context.request.path_params)
+      Handler.principal(context).try { |principal| request.principal = principal }
+      context.joobqui_audit.try { |recorder| request.intent = recorder.intent_for(context) }
+      context.joobqui_api_request = request
+      request
+    end
+  end
+end
+
 class HTTP::Server::Context
   property joobqui_api_request : JoobQUI::Api::Request?
   property joobqui_raised : JoobQUI::Api::Error?
