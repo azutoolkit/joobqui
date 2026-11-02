@@ -30,6 +30,11 @@ module JoobQUI::Api
     def initialize(@value : T, @status : Int32 = 200)
     end
 
+    # What the body is, for Azu's OpenAPI document: the wrapped value's own schema.
+    def self.openapi_type : T.class
+      T
+    end
+
     def render : String
       @value.to_json
     end

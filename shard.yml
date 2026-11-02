@@ -28,7 +28,7 @@ dependencies:
     commit: a168ce5ae544f6682ac302e473492b008932a6fd
   azu:
     github: azutoolkit/azu
-    commit: 97d64fc84200dbcd137db5980454b3e9b03337d7
+    commit: c819a7b978c5c91c161d0c5616d32971622d98f2
   cql:
     github: azutoolkit/cql
     version: "= 1.1.0"
