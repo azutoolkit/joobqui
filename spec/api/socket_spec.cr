@@ -82,6 +82,7 @@ describe "the live stream over a socket" do
       socket.send("ping")
       messages.receive.should eq("pong")
       socket.close
+      server.requests.snapshot.keys.none? { |key| key[1] == "/stream" }.should be_true # one long connection, not a request
     end
   end
 

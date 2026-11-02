@@ -26,6 +26,8 @@ module JoobQUI::Api
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
     getter metrics : Metrics::Handler
+    # The calls counted so far (a scrape reads them).
+    getter requests : Metrics::Requests
     @retention : Retention?
     @workflow_scheduler : WorkflowScheduler?
     getter router : Azu::Router
@@ -117,7 +119,7 @@ module JoobQUI::Api
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
-      requests = Metrics::Requests.new
+      @requests = requests = Metrics::Requests.new
       # A scrape reads the registered workers for the queue list and for their count: read them once.
       memo = Metrics::Memo.new(1.second) { workers.call }
       scrape_workers = -> { memo.call }

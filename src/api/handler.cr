@@ -63,24 +63,22 @@ module JoobQUI::Api
       # Counts each call once its response is reported (the scope below reports it): method, route, status, duration. The
       # live stream is one long connection, not a request: it would only skew the durations.
       config.on_response do |event|
-        pattern = Pipeline::CallPatterns.take(event.request_id)
         next if event.method == "GET" && event.path == "#{PREFIX}/stream"
 
-        pattern ||= event.route_pattern.try { |matched| matched.lchop?(PREFIX) } || "unmatched"
+        # The router names the route before any check runs, so a call refused later (role, CSRF) keeps its pattern; a 404, a
+        # 405 and a call refused before routing have none, and must not tell a stranger which routes exist.
+        pattern = event.route_pattern.try { |matched| matched.lchop?(PREFIX) } || "unmatched"
         requests.observe(event.method, pattern, event.status, event.duration.total_seconds)
       end
-      config.install_preset_hooks!
-      scope = Pipeline::Scope.new(app, config)
-      @chain = Pipeline.chain([
+      # Azu's own scope comes first (the clock, `Azu.current_config`, the reported response) and its router ends the chain.
+      @chain = app.dispatcher([
         # The caller's request id is kept only if it is short and plain (64 characters of letters, digits and ._:-);
         # anything else could carry control characters into the log, and gets a fresh id.
         Azu::Handler::RequestId.new(strict: true, max_length: 64),
         Pipeline::RequestContext.new,
         recorder,
-        scope,
         Rescuer.new(Log),
         Azu::Handler::Authentication.new(nil, config),
-        Pipeline::Process.new(config.router),
       ] of HTTP::Handler)
     end
 
