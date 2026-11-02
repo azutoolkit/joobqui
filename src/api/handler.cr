@@ -3,6 +3,7 @@ require "log"
 require "uuid"
 require "./rescuer"
 require "./pipeline/*"
+require "./handler/*"
 
 module JoobQUI::Api
   # Serves `/api/v1/*` as one HTTP handler (JSON in, JSON out). It owns the constants the API's rules are written in and
@@ -10,11 +11,11 @@ module JoobQUI::Api
   #
   #   RequestId       Azu's: the request id, on the request, the response and Azu's request context
   #   RequestContext  the call's state
-  #   Audit           records state-changing calls once they are answered
-  #   Scope           Azu's app scope for the API: reports the response once it is answered (the metrics count it)
+  #   AuditRecorder   records state-changing calls once they are answered
+  #   (Azu's scope)   `App#dispatcher` opens it here: the clock, and the response reported once it is answered (the metrics)
   #   Rescuer         turns what is raised below into the error envelope
   #   Authentication  Azu's: who is calling; strangers only reach the public routes
-  #   Process         Azu's router: 404/405, role, second-factor enrolment, CSRF, then the endpoint
+  #   (Azu's router)  ends the chain: 404/405, role, second-factor enrolment, CSRF, then the endpoint
   #
   # The order matters: the audit row and the metrics see the final status, whatever raised it.
   class Handler
@@ -36,7 +37,7 @@ module JoobQUI::Api
     def initialize(config : Azu::Configuration, app : Azu::App, authenticator : Authenticator, stream : Stream::Gate? = nil,
                    requests : Metrics::Requests = Metrics::Requests.new, audit : AuditLog = NoAuditLog.new,
                    audit_throttle : AuditThrottle = OpenAuditThrottle.new)
-      recorder = Pipeline::Audit.new(audit, audit_throttle)
+      recorder = AuditRecorder.new(audit, audit_throttle)
       config.auth.authenticator = AzuAuthenticator.new(authenticator)
       # Runs before Azu's own hooks. It notes who is calling and which route matched, so the metrics and the audit row carry
       # its pattern even when a later check refuses the call. Azu's authentication stage skips the public routes, but the API

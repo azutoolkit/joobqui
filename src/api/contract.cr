@@ -118,7 +118,7 @@ module JoobQUI::Api
     end
 
     private def api : ::JoobQUI::Api::Request
-      context.joobqui_api_request || raise "not served through Api::Pipeline::Calls.open"
+      context.joobqui_api_request || raise "not served through Api::Calls.open"
     end
   end
 end

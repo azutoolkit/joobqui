@@ -13,7 +13,7 @@ module JoobQUI::Api
     property principal : Principal?
     property request : Request?
     # The audit recorder of this call: it hands the action its intent callback.
-    property recorder : Pipeline::Audit?
+    property recorder : Handler::AuditRecorder?
     # Set by the stream's upgrader for `StreamChannel`, which Azu builds without arguments.
     property stream_session : Stream::Session?
 
