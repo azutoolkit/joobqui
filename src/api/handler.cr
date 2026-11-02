@@ -12,9 +12,8 @@ module JoobQUI::Api
   #   Audit           records state-changing calls once they are answered
   #   Scope           Azu's app scope for the API: reports the response once it is answered (the metrics count it)
   #   ApiErrors       turns what is raised below into the error envelope
-  #   Authenticate    who is calling; strangers only reach the public routes
-  #   Authorize       routing, role, second-factor enrolment, CSRF
-  #   Dispatch        runs the action
+  #   Authentication  Azu's: who is calling; strangers only reach the public routes
+  #   Process         Azu's router: 404/405, role, second-factor enrolment, CSRF, then the endpoint
   #
   # The order matters: the audit row and the metrics see the final status, whatever raised it.
   class Handler
@@ -31,24 +30,27 @@ module JoobQUI::Api
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 
-    def initialize(router : Router, authenticator : Authenticator, stream : Stream::Upgrader? = nil,
+    # `config` is the API's private Azu configuration: the resources have registered their endpoints on its router, and
+    # `app` is the `Azu::App` around it (the OpenAPI document is built from it).
+    def initialize(config : Azu::Configuration, app : Azu::App, authenticator : Authenticator, stream : Stream::Upgrader? = nil,
                    requests : Metrics::Requests = Metrics::Requests.new, audit : AuditLog = NoAuditLog.new,
                    audit_throttle : AuditThrottle = OpenAuditThrottle.new)
       recorder = Pipeline::Audit.new(audit, audit_throttle)
-      config = AzuAuth.configure(Azu::Configuration.new)
       config.auth.authenticator = AzuAuthenticator.new(authenticator)
-      router.install(config, PREFIX, Pipeline::Dispatch.new(recorder))
-      # Runs before Azu's own hooks. It notes which route matched, so the metrics and the audit row carry its pattern even
-      # when a later check refuses the call, and refuses a caller whose role is too low with the API's message, which names
-      # the role the route needs (Azu's hook has one message for every route).
+      # Runs before Azu's own hooks. It notes who is calling and which route matched, so the metrics and the audit row carry
+      # its pattern even when a later check refuses the call. Azu's authentication stage skips the public routes, but the API
+      # still wants to know a caller who sent valid credentials there: the audit row names them, and a bearer token is exempt
+      # from the CSRF header (Azu's guard, which runs after this hook, reads the principal set here).
       config.router.before_dispatch do |context, route|
-        target = route.endpoint
-        next unless target.is_a?(Pipeline::RouteTarget)
-
-        context.api_call.pattern = target.pattern
-        principal = context.api_call.principal
-        raise Forbidden.new("This needs the #{target.role.wire} role.", "forbidden_role") if principal && !principal.role.at_least?(target.role)
+        call = context.api_call
+        principal = context.principal? || authenticator.authenticate(context)
+        context.principal = principal if principal
+        call.principal = principal.as?(Principal)
+        call.pattern = route.pattern.lchop?(PREFIX) || route.pattern
       end
+      # An unknown path or verb is the API's own 404/405 in the envelope; Azu lists the verbs the path does answer.
+      config.router.not_found = ->(context : HTTP::Server::Context) { raise NotFound.new("No such endpoint: #{context.request.method} #{context.api_call.path}") }
+      config.router.method_not_allowed = ->(_context : HTTP::Server::Context, allowed : Array(String)) { raise MethodNotAllowed.new(allowed) }
       stream_target = Pipeline::StreamTarget.new(stream)
       {Azu::Method::Get, Azu::Method::WebSocket}.each do |method|
         config.router.add("#{PREFIX}/stream", stream_target, method, Azu::RouteOptions.new(role: Role::Viewer.wire))
@@ -63,7 +65,7 @@ module JoobQUI::Api
         requests.observe(event.method, pattern, event.status, event.duration.total_seconds)
       end
       config.install_preset_hooks!
-      scope = Pipeline::Scope.new(Azu::App.new(config), config)
+      scope = Pipeline::Scope.new(app, config)
       @chain = Pipeline.chain([
         # The caller's request id is kept only if it is short and plain (64 characters of letters, digits and ._:-);
         # anything else could carry control characters into the log, and gets a fresh id.
@@ -72,10 +74,8 @@ module JoobQUI::Api
         recorder,
         scope,
         Pipeline::ApiErrors.new,
-        Pipeline::PublicRoutes.new(router),
         Azu::Handler::Authentication.new(nil, config),
-        Pipeline::Identify.new(authenticator),
-        Pipeline::Process.new(router, config.router),
+        Pipeline::Process.new(config.router),
       ] of HTTP::Handler)
     end
 

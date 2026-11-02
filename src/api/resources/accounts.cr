@@ -9,10 +9,8 @@ module JoobQUI::Api::Resources
                    @throttle : LoginThrottle = LoginThrottle.shared("sign-up", 10, 10.minutes), @verify_email : Bool = false)
     end
 
-    def routes(router : Router) : Nil
-      router.post("/accounts", role: Role::Viewer, summary: "Sign up for an account, where sign-up is open or by invite", returns: OpenApi.of(Views::Account), status: 201,
-        body: OpenApi.object({"email" => {type: "string"}, "username" => {type: "string"}, "password" => {type: "string"},
-                              "invite" => {type: "string", description: "Required when sign-up is by invite"}}, required: ["email", "username", "password"]), errors: [429], endpoint: Endpoints::Accounts::CreateEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Accounts::CreateEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def refuse_if_closed : Nil

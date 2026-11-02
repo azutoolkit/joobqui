@@ -6,6 +6,11 @@ module JoobQUI::Api::Endpoints::Capabilities
     def initialize(@document : Resources::Capabilities::Document)
     end
 
+    # What the body is, for Azu's OpenAPI document.
+    def self.openapi_type : Resources::Capabilities::Document.class
+      Resources::Capabilities::Document
+    end
+
     def render : String
       @document.to_json
     end

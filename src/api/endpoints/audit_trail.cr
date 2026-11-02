@@ -20,7 +20,35 @@ module JoobQUI::Api::Endpoints::AuditTrail
   end
 
   alias Page = Json(Views::Page(AuditEvent))
-  alias Answer = Page | Download
+
+  # One response type for both answers of the endpoint: a page of events, or the selection as a file. The document
+  # describes the page (the JSON case); the file answers are explained in the endpoint's description.
+  struct Answer
+    include Azu::Response
+
+    def self.page(page : Page) : Answer
+      new(page, nil)
+    end
+
+    def self.file(download : Download) : Answer
+      new(nil, download)
+    end
+
+    def initialize(@page : Page?, @download : Download?)
+    end
+
+    def self.openapi_type : Views::Page(AuditEvent).class
+      Views::Page(AuditEvent)
+    end
+
+    def render : String
+      (@page || @download).not_nil!.render
+    end
+
+    def write_to(context : HTTP::Server::Context) : Nil
+      (@page || @download).not_nil!.write_to(context)
+    end
+  end
 
   # `GET /api/v1/audit`: a page of events, or with `format=csv|json` the selection as a file.
   struct ListEndpoint
@@ -40,10 +68,10 @@ module JoobQUI::Api::Endpoints::AuditTrail
       case format = api.text("format")
       when nil
         offset = Cursor.decode(api.text("cursor"))
-        Page.new(@trail.page(filter, offset, api.int("limit", 50)))
+        Answer.page(Page.new(@trail.page(filter, offset, api.int("limit", 50))))
       when "csv", "json"
         body, content_type, filename = @trail.export(api, filter, format)
-        Download.new(body, content_type, filename)
+        Answer.file(Download.new(body, content_type, filename))
       else
         raise Invalid.new("format must be csv or json")
       end

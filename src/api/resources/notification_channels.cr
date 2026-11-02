@@ -11,14 +11,13 @@ module JoobQUI::Api::Resources
     def initialize(@store : Notifications::ChannelStore, @dispatcher : Notifications::Dispatcher, @redis : ::Redis::PooledClient? = nil)
     end
 
-    def routes(router : Router) : Nil
-      admin = Role::Admin
-      router.get("/notification-channels", role: admin, summary: "List the notification channels", endpoint: Endpoints::NotificationChannels::ListEndpoint.new(self))
-      router.post("/notification-channels", role: admin, summary: "Create a notification channel", endpoint: Endpoints::NotificationChannels::CreateEndpoint.new(self))
-      router.get("/notification-channels/:id", role: admin, summary: "Show one notification channel", endpoint: Endpoints::NotificationChannels::ShowEndpoint.new(self))
-      router.put("/notification-channels/:id", role: admin, summary: "Change a notification channel", endpoint: Endpoints::NotificationChannels::UpdateEndpoint.new(self))
-      router.delete("/notification-channels/:id", role: admin, summary: "Delete a notification channel", endpoint: Endpoints::NotificationChannels::DeleteEndpoint.new(self))
-      router.post("/notification-channels/:id/test", role: admin, summary: "Send a test notification through a channel", endpoint: Endpoints::NotificationChannels::TestEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::NotificationChannels::ListEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::NotificationChannels::CreateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::NotificationChannels::ShowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::NotificationChannels::UpdateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::NotificationChannels::DeleteEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::NotificationChannels::TestEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def all : Array(Views::Channel)

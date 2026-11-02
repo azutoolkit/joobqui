@@ -148,10 +148,10 @@ describe "Mandatory shared login and license enforcement" do
       principal = auth.authenticate(context).not_nil!
       principal.role.should eq(JoobQUI::Api::Role::Viewer)
       principal.account_id.should be_nil # never treat a SaaS numeric id as a local account
-      protected_router = JoobQUI::Api::Router.new
+      protected_router = ApiSpec::SpecRouter.new
       writes = 0
       protected_router.post("/licensed-admin", role: JoobQUI::Api::Role::Admin) { |_| writes += 1; JoobQUI::Api::Response.no_content }
-      protected_client = Azu::Testing::Client.new(app, [LS::L::LicensedGate.new(settings, remote, auth), JoobQUI::Api::Handler.new(protected_router, auth)] of HTTP::Handler)
+      protected_client = Azu::Testing::Client.new(app, [LS::L::LicensedGate.new(settings, remote, auth), protected_router.handler(auth)] of HTTP::Handler)
       begin
         protected_client.post("/api/v1/licensed-admin", headers: HTTP::Headers{"Cookie" => "joobqui.saas=#{remote.token}", "X-Requested-With" => "joobqui"}).status_code.should eq(403)
         writes.should eq(0)

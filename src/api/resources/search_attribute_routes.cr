@@ -10,20 +10,13 @@ module JoobQUI::Api::Resources
     LIMITS = Views::AttributeLimits.new(SearchAttributes::MAX_PER_WORKFLOW, SearchAttributes::MAX_REGISTERED, SearchAttributes::MAX_KEYWORD_BYTES,
       SearchAttributes::MAX_CONDITIONS, SearchAttributes::MAX_SCAN)
 
-    ITEM = OpenApi.of(Views::AttributeItem)
-
     def initialize(@client : Client, @presenter : WorkflowPresenter)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/workflow-attributes", summary: "The registered search attributes and their types", returns: OpenApi.of(Views::AttributeSchema), endpoint: Endpoints::SearchAttributeRoutes::SchemaEndpoint.new(self))
-      router.post("/workflow-attributes", role: Role::Admin, summary: "Register a search attribute name with its type", returns: ITEM, status: 201, errors: [409, 422],
-        description: "The type is final and a name cannot be removed. Answers 200 instead of 201 when the same name and type exist.",
-        body: OpenApi.object({"name" => {type: "string"}, "type" => {type: "string", enum: DeclaredAttributes::TYPES.keys}}, required: ["name", "type"]), endpoint: Endpoints::SearchAttributeRoutes::RegisterEndpoint.new(self))
-      router.post("/workflows/:id/attributes", summary: "Set and remove search attributes of an open run", returns: OpenApi.of(Views::AttributesChanged), errors: [404, 409, 422],
-        description: "A run that continued as new is followed to its open run; the answer names the run that changed.",
-        body: OpenApi.object({"set"    => {type: "object", description: "Registered name => value of its type"},
-                              "remove" => {type: "array", items: {type: "string"}}}), endpoint: Endpoints::SearchAttributeRoutes::UpsertEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::SearchAttributeRoutes::SchemaEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::SearchAttributeRoutes::RegisterEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::SearchAttributeRoutes::UpsertEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def schema : Views::AttributeSchema

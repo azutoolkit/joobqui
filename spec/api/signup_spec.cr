@@ -122,10 +122,10 @@ describe "sign-up policy" do
   end
 
   it "counts wrong invite codes against the client, so a code cannot be guessed" do
-    router = JoobQUI::Api::Router.new
+    router = ApiSpec::SpecRouter.new
     throttle = JoobQUI::Api::LoginThrottle.new(limit: 2, window: 1.minute)
     invites = JoobQUI::Api::Invites.new(ApiSpec.store.redis)
-    JoobQUI::Api::Resources::Accounts.new(ApiSpec.credentials, JoobQUI::Api::SignUp::Invite, invites, throttle).routes(router)
+    JoobQUI::Api::Resources::Accounts.new(ApiSpec.credentials, JoobQUI::Api::SignUp::Invite, invites, throttle).routes(router.azu)
     action, params = router.match("POST", "/accounts")
     guess = -> do
       body = account.merge({invite: "guess"}).to_json

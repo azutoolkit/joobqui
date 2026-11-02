@@ -5,8 +5,8 @@ module JoobQUI::Api::Resources
       @list = Endpoints::Workers::ListEndpoint.new(workers)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/workers", summary: "List the registered worker processes", returns: OpenApi.of(Views::Items(JoobQ::WorkerInfo)), endpoint: @list)
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(@list, prefix: Handler::PREFIX)
     end
   end
 end

@@ -17,10 +17,9 @@ module JoobQUI::Api::Resources
     def initialize(@queues : -> Array(Views::Queue), @dead : JoobQ::DeadLetterQueue, @catalog : QueueCatalog)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/export/queues", summary: "Download the queue list as CSV or JSON", description: "Answers a file (text/csv by default).", query: {"format" => "csv or json"}, endpoint: Endpoints::Exports::QueuesEndpoint.new(self))
-      router.get("/export/dlq", summary: "Download the dead letters as CSV or JSON", description: "Answers a file (text/csv by default); X-Export-Truncated: true says there were more than the cap.",
-        query: {"format" => "csv or json", "queue" => "Only this queue"}, endpoint: Endpoints::Exports::DeadLettersEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Exports::QueuesEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Exports::DeadLettersEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def queues(format : String) : Export

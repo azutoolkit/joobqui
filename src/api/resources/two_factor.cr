@@ -19,17 +19,13 @@ module JoobQUI::Api::Resources
                    @password_throttle : LoginThrottle = LoginThrottle.shared("mfa-password", 5, 5.minutes))
     end
 
-    def routes(router : Router) : Nil
-      tag = "Two-factor authentication"
-      router.get("/mfa", summary: "Whether two-factor authentication is on for this account", tag: tag, returns: OpenApi.of(Mfa::Status), endpoint: Endpoints::TwoFactor::StatusEndpoint.new(self))
-      router.post("/mfa/setup", role: Role::Viewer, summary: "Start enrolling: a secret and an otpauth address for an authenticator app, shown once", tag: tag, returns: OpenApi.of(Mfa::Setup), errors: [409], endpoint: Endpoints::TwoFactor::SetupEndpoint.new(self))
-      router.post("/mfa/enable", role: Role::Viewer, summary: "Turn two-factor authentication on with a code from the app; answers the recovery codes, shown once", tag: tag,
-        returns: OpenApi.of(RecoveryCodes), body: OpenApi.object({"code" => {type: "string"}}, required: ["code"]), errors: [401, 409, 429], endpoint: Endpoints::TwoFactor::EnableEndpoint.new(self))
-      router.post("/mfa/disable", role: Role::Viewer, summary: "Turn two-factor authentication off (needs the password and a code or recovery code)", tag: tag,
-        status: 204, body: OpenApi.object({"code" => {type: "string"}, "password" => {type: "string"}}, required: ["code", "password"]), errors: [401, 429], endpoint: Endpoints::TwoFactor::DisableEndpoint.new(self))
-      router.post("/mfa/recovery-codes", role: Role::Viewer, summary: "Replace the recovery codes (needs a valid code); answers the new ones, shown once", tag: tag,
-        returns: OpenApi.of(RecoveryCodes), body: OpenApi.object({"code" => {type: "string"}}, required: ["code"]), errors: [401, 409, 429], endpoint: Endpoints::TwoFactor::RecoveryCodesEndpoint.new(self))
-      router.post("/users/:id/mfa/reset", role: Role::Admin, summary: "Reset another account's two-factor authentication and end its sessions", tag: tag, returns: OpenApi.of(MfaReset), endpoint: Endpoints::TwoFactor::ResetEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::TwoFactor::StatusEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::TwoFactor::SetupEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::TwoFactor::EnableEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::TwoFactor::DisableEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::TwoFactor::RecoveryCodesEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::TwoFactor::ResetEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def status(principal : Principal) : Mfa::Status

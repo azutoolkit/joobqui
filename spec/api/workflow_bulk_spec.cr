@@ -22,9 +22,9 @@ private def limited(budget : Time::Span, known : Bool) : JoobQUI::Api::Handler
   store = JoobQPro::Workflows::Store.new(ApiSpec.store.redis)
   client = JoobQPro::Workflows::Client.new(store)
   client.register(JoobQUI::Workflows.smoke_test) if known
-  router = JoobQUI::Api::Router.new
-  JoobQUI::Api::Resources::WorkflowBulk.new(client, store, budget, 2).routes(router)
-  JoobQUI::Api::Handler.new(router, JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash(ApiSpec::TOKEN)]), audit: AccessSpec.audit)
+  router = ApiSpec::SpecRouter.new
+  JoobQUI::Api::Resources::WorkflowBulk.new(client, store, budget, 2).routes(router.azu)
+  router.handler(JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash(ApiSpec::TOKEN)]), audit: AccessSpec.audit)
 end
 
 private def through(handler : JoobQUI::Api::Handler, body) : ApiSpec::Reply

@@ -7,9 +7,8 @@ module JoobQUI::Api::Resources
                    @workers : -> Array(JoobQ::WorkerInfo))
     end
 
-    def routes(router : Router) : Nil
-      router.get("/telemetry/summary", summary: "Headline numbers, throughput and latency percentiles", returns: OpenApi.of(Views::Telemetry),
-        query: {"window" => "How far back, e.g. 15m", "queue" => "Latency of one queue"}, endpoint: Endpoints::Telemetry::SummaryEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Telemetry::SummaryEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # Also pushed to the live stream so the console moves without polling.

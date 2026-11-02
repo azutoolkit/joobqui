@@ -36,11 +36,11 @@ module JoobQUI::Api::Resources
                    @resend_throttle : LoginThrottle = LoginThrottle.shared("resend-email", 3, 1.hour))
     end
 
-    def routes(router : Router) : Nil
-      router.post("/password/forgot", role: Role::Viewer, summary: "Ask for a password reset link by email", endpoint: Endpoints::Recovery::ForgotEndpoint.new(self))
-      router.post("/password/reset", role: Role::Viewer, summary: "Set a new password with a reset token", endpoint: Endpoints::Recovery::ResetEndpoint.new(self))
-      router.post("/email/verify", role: Role::Viewer, summary: "Confirm an email address with its token", endpoint: Endpoints::Recovery::VerifyEndpoint.new(self))
-      router.post("/email/resend", role: Role::Viewer, summary: "Send the verification email again", endpoint: Endpoints::Recovery::ResendEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Recovery::ForgotEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Recovery::ResetEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Recovery::VerifyEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Recovery::ResendEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # Records an attempt that names an address (or none) and counts it against the client; the address comes from the body

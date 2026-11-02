@@ -82,6 +82,7 @@ module JoobQUI::Api
     end
 
     def call(context : HTTP::Server::Context)
+      ::JoobQUI::Api::Calls.open(context)
       precheck(context)
       {% begin %}
         {% contract = @type.ancestors.find { |a| a.name(generic_args: false) == "Azu::Endpoint" }.type_vars[0].resolve %}
@@ -117,7 +118,7 @@ module JoobQUI::Api
     end
 
     private def api : ::JoobQUI::Api::Request
-      context.joobqui_api_request || raise "not served through Api::Endpoint.serve"
+      context.joobqui_api_request || raise "not served through Api::Pipeline::Calls.open"
     end
   end
 end

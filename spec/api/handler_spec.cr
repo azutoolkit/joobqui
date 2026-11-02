@@ -120,7 +120,7 @@ describe JoobQUI::Api::Handler do
 
     it "does not touch requests outside /api/v1" do
       called = false
-      handler = JoobQUI::Api::Handler.new(JoobQUI::Api::Router.new, JoobQUI::Api::Authenticators.new([] of JoobQUI::Api::Authenticator))
+      handler = ApiSpec::SpecRouter.new.handler(JoobQUI::Api::Authenticators.new([] of JoobQUI::Api::Authenticator))
       handler.next = ->(_c : HTTP::Server::Context) { called = true; nil }
       request = HTTP::Request.new("GET", "/dashboard")
       handler.call(HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new)))
@@ -138,9 +138,9 @@ describe JoobQUI::Api::Handler do
     end
 
     it "answers 503, not 500, when Redis does not answer" do
-      router = JoobQUI::Api::Router.new
+      router = ApiSpec::SpecRouter.new
       router.get("/down") { |_| raise ::Redis::ConnectionError.new("connection refused to redis://secret-host:6379") }
-      handler = JoobQUI::Api::Handler.new(router, JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
+      handler = router.handler(JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
       request = HTTP::Request.new("GET", "/api/v1/down", HTTP::Headers{"Authorization" => "Bearer t"})
       io = IO::Memory.new
       response = HTTP::Server::Response.new(io)
@@ -152,16 +152,15 @@ describe JoobQUI::Api::Handler do
       io.to_s.should_not contain("secret-host")
     end
 
-    it "treats /capabilities/ and //capabilities like /capabilities: public" do
-      ["/api/v1/capabilities/", "/api/v1//capabilities"].each do |path|
-        ApiSpec.get(path, headers: {} of String => String).status.should eq(200)
-      end
+    it "treats /capabilities/ like /capabilities: public, and does not serve a doubled slash" do
+      ApiSpec.get("/api/v1/capabilities/", headers: {} of String => String).status.should eq(200)
+      ApiSpec.get("/api/v1//capabilities", headers: {} of String => String).status.should eq(401) # not a route: a stranger is asked to sign in
     end
 
     it "never leaks internals on an unexpected error" do
-      router = JoobQUI::Api::Router.new
+      router = ApiSpec::SpecRouter.new
       router.get("/boom") { |_| raise "database password is hunter2" }
-      handler = JoobQUI::Api::Handler.new(router, JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
+      handler = router.handler(JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
       request = HTTP::Request.new("GET", "/api/v1/boom", HTTP::Headers{"Authorization" => "Bearer t"})
       io = IO::Memory.new
       response = HTTP::Server::Response.new(io)

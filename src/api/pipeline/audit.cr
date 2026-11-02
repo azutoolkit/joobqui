@@ -15,6 +15,7 @@ module JoobQUI::Api::Pipeline
     end
 
     def call(context : HTTP::Server::Context) : Nil
+      context.api_call.recorder = self
       call_next(context)
       record(context, context.api_call)
     end

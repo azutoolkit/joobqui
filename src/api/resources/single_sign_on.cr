@@ -16,13 +16,9 @@ module JoobQUI::Api::Resources
                    @callback_throttle : LoginThrottle = LoginThrottle.shared("sso-callback", 120, 10.minutes))
     end
 
-    def routes(router : Router) : Nil
-      tag = "Single sign-on"
-      router.get("/auth/oidc/start", role: Role::Viewer, summary: "Begin single sign-on: redirects to the identity provider", tag: tag, status: 302, errors: [429, 503],
-        description: "Meant for a browser. Keeps a one-time state, nonce and PKCE verifier for ten minutes and ties them to this browser with a cookie.", endpoint: Endpoints::SingleSignOn::StartEndpoint.new(self))
-      router.get("/auth/oidc/callback", role: Role::Viewer, summary: "Where the identity provider sends the browser back; signs the person in and redirects to the console", tag: tag, status: 302, errors: [429],
-        query: {"code" => "The authorization code", "state" => "The state from the start", "error" => "The provider's error code, if it refused"},
-        description: "Meant for a browser. A refusal redirects to the sign-in page with `sso_error`.", endpoint: Endpoints::SingleSignOn::CallbackEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::SingleSignOn::StartEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::SingleSignOn::CallbackEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # Where to send the browser: the provider.

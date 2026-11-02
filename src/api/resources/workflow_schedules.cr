@@ -15,49 +15,23 @@ module JoobQUI::Api::Resources
     FIELDS            = %w[workflow cron interval_ms timezone input overlap catchup_window_ms jitter_ms max_runs start_at end_at paused search_attributes note]
     MAX_NOTE          = 500
 
-    SCHEDULE_BODY = OpenApi.object({
-      "id"                => {type: "string", description: "Letters, digits, _ and -, at most 64 (create only)"},
-      "workflow"          => {type: "string"},
-      "cron"              => {type: "string", description: "Five fields, evaluated in timezone; give cron or interval_ms"},
-      "interval_ms"       => {type: "integer", minimum: 1000},
-      "timezone"          => {type: "string", description: "IANA name, default UTC"},
-      "input"             => {description: "Any JSON value"},
-      "overlap"           => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)},
-      "catchup_window_ms" => {type: "integer"},
-      "jitter_ms"         => {type: "integer"},
-      "max_runs"          => {type: "integer"},
-      "start_at"          => {description: "Epoch ms or RFC 3339"},
-      "end_at"            => {description: "Epoch ms or RFC 3339"},
-      "paused"            => {type: "boolean"},
-      "search_attributes" => {type: "object"},
-      "note"              => {type: "string"},
-    })
-
     # `retention_days` is JOOBQUI_WORKFLOW_RETENTION_DAYS when set: finished runs older than that are deleted, so a backfill
     # may not reach further back (it would start the deleted runs again).
     def initialize(@schedules : Engine::Schedules, @store : Engine::Store, @presenter : WorkflowPresenter, @in_process : Bool = false,
                    @retention_days : Int32? = nil)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/workflow-schedules", summary: "List the workflow schedules", returns: OpenApi.of(Views::Page(Views::WorkflowSchedule)),
-        query: {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}, endpoint: Endpoints::WorkflowSchedules::ListEndpoint.new(self))
-      router.get("/workflow-schedules/:id", summary: "Show one workflow schedule with its next runs", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404], endpoint: Endpoints::WorkflowSchedules::ShowEndpoint.new(self))
-      router.post("/workflow-schedules", role: Role::Admin, summary: "Create a workflow schedule", returns: OpenApi.of(Views::WorkflowSchedule), status: 201, errors: [409, 422],
-        body: SCHEDULE_BODY, endpoint: Endpoints::WorkflowSchedules::CreateEndpoint.new(self))
-      router.put("/workflow-schedules/:id", role: Role::Admin, summary: "Change a workflow schedule (fields left out keep their value)", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404, 422],
-        body: SCHEDULE_BODY, endpoint: Endpoints::WorkflowSchedules::UpdateEndpoint.new(self))
-      router.delete("/workflow-schedules/:id", role: Role::Admin, summary: "Delete a workflow schedule (runs it started are left alone)", status: 204, errors: [404], endpoint: Endpoints::WorkflowSchedules::DeleteEndpoint.new(self))
-      router.post("/workflow-schedules/:id/pause", summary: "Pause a workflow schedule", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404], endpoint: Endpoints::WorkflowSchedules::PauseEndpoint.new(self, true))
-      router.post("/workflow-schedules/:id/resume", summary: "Resume a paused workflow schedule from now", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404], endpoint: Endpoints::WorkflowSchedules::PauseEndpoint.new(self, false))
-      router.post("/workflow-schedules/:id/trigger", summary: "Start a run of the schedule now", returns: OpenApi.of(Views::ScheduleTriggered), status: 201, errors: [404, 422],
-        description: "Obeys the overlap policy; answers 200 instead of 201 when no run was started. The next fire time does not move.",
-        body: OpenApi.object({"overlap" => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)}}), endpoint: Endpoints::WorkflowSchedules::TriggerEndpoint.new(self))
-      router.post("/workflow-schedules/:id/backfill", summary: "Start the runs of the fire times in a past range", returns: OpenApi.of(Views::ScheduleBackfilled), errors: [404, 422],
-        description: "At most 366 days and 1000 fire times; runs that exist are not started again.",
-        body: OpenApi.object({"from" => {description: "Epoch ms or RFC 3339"}, "to" => {description: "Epoch ms or RFC 3339, not in the future"},
-                              "overlap" => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)}}, required: ["from", "to"]), endpoint: Endpoints::WorkflowSchedules::BackfillEndpoint.new(self))
-      router.get("/workflow-scheduler", summary: "Whether anything is firing workflow schedules", returns: OpenApi.of(Views::SchedulerStatus), endpoint: Endpoints::WorkflowSchedules::SchedulerEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::WorkflowSchedules::ListEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::ShowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::CreateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::UpdateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::DeleteEndpoint.new(self), prefix: Handler::PREFIX)
+      router.post("#{Handler::PREFIX}/workflow-schedules/:id/pause", Endpoints::WorkflowSchedules::PauseEndpoint.new(self, true), summary: "Pause a workflow schedule")
+      router.post("#{Handler::PREFIX}/workflow-schedules/:id/resume", Endpoints::WorkflowSchedules::PauseEndpoint.new(self, false), summary: "Resume a paused workflow schedule from now")
+      router.endpoint(Endpoints::WorkflowSchedules::TriggerEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::BackfillEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::SchedulerEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # ---- reading --------------------------------------------------------------------------

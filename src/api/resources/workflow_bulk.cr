@@ -42,27 +42,11 @@ module JoobQUI::Api::Resources
     # What was chosen: the runs, and whether the list was cut at the limit.
     private record Selection, ids : Array(String), truncated : Bool
 
-    BODY = OpenApi.object({
-      "action"       => {type: "string", enum: ACTIONS},
-      "ids"          => {type: "array", items: {type: "string"}, minItems: 1, maxItems: MAX_IDS, description: "Name the runs, or use all_matching"},
-      "all_matching" => {type: "boolean", description: "Select by filter instead of by id; needs limit and one of status, name, search"},
-      "limit"        => {type: "integer", minimum: 1, maximum: MAX_MATCHING, description: "At most this many runs, with all_matching"},
-      "status"       => {type: "string", description: "Filter, as in the list"},
-      "name"         => {type: "string", description: "Filter: exact workflow name"},
-      "search"       => {type: "string", description: "Filter: part of the id or name"},
-      "dry_run"      => {type: "boolean", description: "Say what would be acted on and do nothing"},
-      "reason"       => {type: "string", description: "For terminate and cancel"},
-      "signal"       => {type: "string", description: "The signal's name, for the signal action"},
-      "payload"      => {description: "The signal's payload, for the signal action"},
-    }, required: ["action"])
-
     def initialize(@client : Client, @store : Store, @budget : Time::Span = BUDGET, @concurrency : Int32 = CONCURRENCY)
     end
 
-    def routes(router : Router) : Nil
-      router.post("/workflows/bulk", summary: "Terminate, cancel, signal or re-drive many workflows at once", body: BODY,
-        returns: OpenApi.of(Views::WorkflowBulkResult),
-        description: "One call, one audit event. Answers what happened to each workflow: succeeded, missing, conflicted (already finished, or not re-drivable) or failed, with reasons.", endpoint: Endpoints::WorkflowBulk::RunEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::WorkflowBulk::RunEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # Acts on the runs the body names or selects; `req` takes the audit event and the caller is told what happened to each run.

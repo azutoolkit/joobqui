@@ -37,9 +37,9 @@ module JoobQUI::Api::Resources
     def initialize(@governance : Api::Governance, @audit : AuditLog)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/users/:id/export", role: Role::Admin, summary: "Export an account (without its hash) and the audit events that name it", returns: OpenApi.of(AccountExport), errors: [404], endpoint: Endpoints::Governance::ExportEndpoint.new(self))
-      router.post("/users/:id/erase", role: Role::Admin, summary: "Erase an account for good: tombstone its email and username, end its sessions, revoke its tokens", returns: OpenApi.of(Erased), errors: [404, 409], endpoint: Endpoints::Governance::EraseEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Governance::ExportEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Governance::EraseEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # The account row without its hash and the audit events that name it as actor or target. It holds personal data,

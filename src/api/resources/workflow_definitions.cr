@@ -21,10 +21,8 @@ module JoobQUI::Api::Resources
       @listing = Metrics::Memo(Listing).new(cache_for) { WorkflowDefinitions.scan(store, redis) }
     end
 
-    def routes(router : Router) : Nil
-      router.get("/workflow-definitions", summary: "Search the workflow names that can be started", returns: OpenApi.of(Views::WorkflowDefinitionPage),
-        description: "Names registered by this server or a worker, in order, once each whatever their versions; `total` counts the matches. Kept for #{CACHE_FOR.total_seconds.to_i} seconds.",
-        query: {"q" => "Part of the name, in any case", "cursor" => "From the previous page's next_cursor", "limit" => "Page size (#{DEFAULT_LIMIT}, at most #{MAX_LIMIT})"}, endpoint: Endpoints::WorkflowDefinitions::ListEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::WorkflowDefinitions::ListEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def page(query : String?, limit : Int32 = DEFAULT_LIMIT, cursor : String? = nil) : Views::WorkflowDefinitionPage

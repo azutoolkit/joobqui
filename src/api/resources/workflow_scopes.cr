@@ -14,10 +14,8 @@ module JoobQUI::Api::Resources
     def initialize(@client : Client, @presenter : WorkflowPresenter)
     end
 
-    def routes(router : Router) : Nil
-      router.post("/workflows/:id/scopes/:scope/cancel", summary: "Cancel one cancellation scope of a running workflow", status: 204, errors: [404, 409, 422],
-        description: "Steps of the scope that have not started are cancelled, activities already running are waited for, then its completed steps are compensated. 409 when there is nothing to cancel (the run or the scope has finished, or is already being cancelled); 422 scope_not_cancellable for a shielded scope.",
-        body: OpenApi.object({"reason" => {type: "string", maxLength: MAX_REASON}}), endpoint: Endpoints::WorkflowScopes::CancelEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::WorkflowScopes::CancelEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def cancel(req : Request) : Nil

@@ -47,16 +47,16 @@ module JoobQUI::Api::Resources
       @lock = Sync::Mutex.new
     end
 
-    def routes(router : Router) : Nil
-      router.get("/alerts", summary: "Alert overview: active alerts, rules and recent history", endpoint: Endpoints::Alerts::OverviewEndpoint.new(self))
-      router.get("/alerts/active", summary: "List the alerts firing now", endpoint: Endpoints::Alerts::ActiveEndpoint.new(self))
-      router.get("/alerts/history", summary: "Page through past alerts", endpoint: Endpoints::Alerts::HistoryEndpoint.new(self))
-      router.get("/alerts/options", summary: "What alert rules can watch and notify", endpoint: Endpoints::Alerts::OptionsEndpoint.new(self))
-      router.get("/alerts/rules", summary: "List the alert rules", endpoint: Endpoints::Alerts::RulesEndpoint.new(self))
-      router.post("/alerts/rules", summary: "Create an alert rule", endpoint: Endpoints::Alerts::CreateEndpoint.new(self))
-      router.put("/alerts/rules/:id", summary: "Enable or disable an alert rule", endpoint: Endpoints::Alerts::ToggleEndpoint.new(self))
-      router.delete("/alerts/rules/:id", summary: "Delete an alert rule", endpoint: Endpoints::Alerts::DeleteEndpoint.new(self))
-      router.post("/alerts/:id/acknowledge", summary: "Acknowledge an alert", endpoint: Endpoints::Alerts::AcknowledgeEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Alerts::OverviewEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::ActiveEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::HistoryEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::OptionsEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::RulesEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::CreateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::ToggleEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::DeleteEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::AcknowledgeEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # Makes this instance's rules match the ones stored in Redis: adds and replaces what is there, drops what was deleted

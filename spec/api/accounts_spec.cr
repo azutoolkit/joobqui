@@ -34,9 +34,9 @@ describe JoobQUI::Api::Resources::Accounts do
   end
 
   it "slows a client that keeps trying: every attempt counts, whatever the answer" do
-    router = JoobQUI::Api::Router.new
+    router = ApiSpec::SpecRouter.new
     throttle = JoobQUI::Api::LoginThrottle.new(limit: 2, window: 1.minute)
-    JoobQUI::Api::Resources::Accounts.new(ApiSpec.credentials, JoobQUI::Api::SignUp::Open, throttle: throttle).routes(router)
+    JoobQUI::Api::Resources::Accounts.new(ApiSpec.credentials, JoobQUI::Api::SignUp::Open, throttle: throttle).routes(router.azu)
     action, params = router.match("POST", "/accounts")
     attempt = -> do
       body = {email: "ada@example.com", username: "ada", password: "Passw0rd!ada"}.to_json
@@ -50,8 +50,8 @@ describe JoobQUI::Api::Resources::Accounts do
   end
 
   it "is closed where the credentials offer no sign-up" do
-    router = JoobQUI::Api::Router.new
-    JoobQUI::Api::Resources::Accounts.new(JoobQUI::Api::NoCredentials.new, JoobQUI::Api::SignUp::Open).routes(router)
+    router = ApiSpec::SpecRouter.new
+    JoobQUI::Api::Resources::Accounts.new(JoobQUI::Api::NoCredentials.new, JoobQUI::Api::SignUp::Open).routes(router.azu)
     action, params = router.match("POST", "/accounts")
     body = {email: "a@example.com", username: "abc", password: "Passw0rd!abc"}.to_json
     context = HTTP::Server::Context.new(HTTP::Request.new("POST", "/accounts", HTTP::Headers.new, body), HTTP::Server::Response.new(IO::Memory.new))

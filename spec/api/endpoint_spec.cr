@@ -20,9 +20,9 @@ private struct HelloEndpoint
   end
 end
 
-private def call_api(router : Api::Router, method : String, path : String, token : String? = "t") : HTTP::Client::Response
+private def call_api(router : ApiSpec::SpecRouter, method : String, path : String, token : String? = "t") : HTTP::Client::Response
   auth = Api::BearerTokens.new([Api::BearerTokens.hash("t")]) # the operator token
-  handler = Api::Handler.new(router, auth)
+  handler = router.handler(auth)
   request = HTTP::Request.new(method, path, HTTP::Headers{"X-Requested-With" => "joobqui"})
   request.headers["Authorization"] = "Bearer #{token}" if token
   io = IO::Memory.new
@@ -32,15 +32,16 @@ private def call_api(router : Api::Router, method : String, path : String, token
   HTTP::Client::Response.from_io(IO::Memory.new(io.to_s))
 end
 
-private def routed(fail : Symbol = :none, role : Api::Role? = nil) : {Api::Router, Array(Int32)}
+private def routed(fail : Symbol = :none, role : Api::Role? = nil) : {ApiSpec::SpecRouter, Array(Int32)}
   hits = [] of Int32
   endpoint = HelloEndpoint.new(hits, fail)
-  router = Api::Router.new
-  router.get("/hello", role: role, summary: "Says hello") { |req| Api::Endpoint.serve(endpoint, req) }
+  router = ApiSpec::SpecRouter.new
+  options = role ? Azu::RouteOptions.new(role: role.wire, summary: "Says hello") : Azu::RouteOptions.new(summary: "Says hello")
+  router.azu.get("#{Api::Handler::PREFIX}/hello", endpoint, options)
   {router, hits}
 end
 
-describe JoobQUI::Api::Endpoint do
+describe "an Azu endpoint served by the API" do
   it "lets an Azu endpoint answer a call to /api/v1: once, as JSON, with the handler's headers" do
     router, hits = routed
     reply = call_api(router, "GET", "/api/v1/hello")

@@ -99,7 +99,7 @@ module JoobQUI::Api::Endpoints::Workflows
 
   # `POST /api/v1/workflows/:id/query`
   struct QueryEndpoint
-    include Azu::Endpoint(WorkflowBody::NamedRequest, Json(NamedTuple(result: JSON::Any)))
+    include Azu::Endpoint(WorkflowBody::NamedRequest, Json(Views::QueryResult))
     include Served
 
     post "/workflows/:id/query"
@@ -112,8 +112,8 @@ module JoobQUI::Api::Endpoints::Workflows
       @workflows.known!(context.request.path_params["id"])
     end
 
-    def call : Json(NamedTuple(result: JSON::Any))
-      Json(NamedTuple(result: JSON::Any)).new({result: @workflows.query(params["id"], named_request.name)})
+    def call : Json(Views::QueryResult)
+      Json(Views::QueryResult).new(Views::QueryResult.new(@workflows.query(params["id"], named_request.name)))
     end
   end
 

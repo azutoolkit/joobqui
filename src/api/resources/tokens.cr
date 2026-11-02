@@ -12,13 +12,10 @@ module JoobQUI::Api::Resources
     def initialize(@store : TokenStore)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/tokens", role: Role::Admin, summary: "List the API tokens (never the secrets)", returns: OpenApi.of(Views::Page(ApiToken)),
-        query: {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}, endpoint: Endpoints::Tokens::ListEndpoint.new(self))
-      router.post("/tokens", role: Role::Admin, summary: "Create an API token; the secret is shown once, in this answer", returns: OpenApi.of(CreatedToken), status: 201, errors: [409],
-        body: OpenApi.object({"name" => {type: "string", maxLength: MAX_NAME}, "role" => {type: "string", enum: %w[viewer operator admin]},
-                              "expires_in_days" => {type: ["integer", "null"], minimum: 1, maximum: MAX_DAYS}}, required: ["name", "role"]), endpoint: Endpoints::Tokens::CreateEndpoint.new(self))
-      router.delete("/tokens/:id", role: Role::Admin, summary: "Revoke an API token", returns: OpenApi.of(ApiToken), endpoint: Endpoints::Tokens::RevokeEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Tokens::ListEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Tokens::CreateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Tokens::RevokeEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def list(offset : Int32, limit : Int32) : Views::Page(ApiToken)

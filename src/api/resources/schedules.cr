@@ -6,12 +6,12 @@ module JoobQUI::Api::Resources
                    @presenter : SchedulePresenter)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/schedules", summary: "List the configured schedules", returns: OpenApi.of(Views::Items(Views::Schedule)), endpoint: Endpoints::Schedules::ListEndpoint.new(self))
-      router.get("/schedules/:id", summary: "Show one schedule", returns: OpenApi.of(Views::Schedule), endpoint: Endpoints::Schedules::ShowEndpoint.new(self))
-      router.post("/schedules/:id/pause", summary: "Pause a schedule", returns: OpenApi.of(Views::Schedule), endpoint: Endpoints::Schedules::PauseEndpoint.new(self))
-      router.post("/schedules/:id/resume", summary: "Resume a paused schedule", returns: OpenApi.of(Views::Schedule), endpoint: Endpoints::Schedules::ResumeEndpoint.new(self))
-      router.post("/schedules/:id/run", summary: "Enqueue one run of a schedule now", errors: [429], endpoint: Endpoints::Schedules::RunEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Schedules::ListEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Schedules::ShowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Schedules::PauseEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Schedules::ResumeEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Schedules::RunEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def list : Views::Items(Views::Schedule)

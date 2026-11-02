@@ -7,13 +7,12 @@ module JoobQUI::Api::Resources
                    @workers : -> Array(JoobQ::WorkerInfo), @throughput : Api::Telemetry::Sampler)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/queues", summary: "List the queues with their sizes and workers", returns: OpenApi.of(Views::Items(Views::Queue)), endpoint: Endpoints::Queues::ListEndpoint.new(self))
-      router.post("/queues/:name/pause", summary: "Pause a queue: workers stop taking its jobs", status: 204, endpoint: Endpoints::Queues::PauseEndpoint.new(self, true))
-      router.post("/queues/:name/resume", summary: "Resume a paused queue", status: 204, endpoint: Endpoints::Queues::PauseEndpoint.new(self, false))
-      router.post("/queues/:name/clear", summary: "Delete every waiting job of a queue", status: 204, endpoint: Endpoints::Queues::ClearEndpoint.new(self))
-      router.put("/queues/:name/concurrency", summary: "Ask the workers for a different concurrency on a queue", status: 204,
-        body: OpenApi.object({"concurrency" => {type: "integer", minimum: 1, maximum: MAX_CONCURRENCY}}, required: ["concurrency"]), endpoint: Endpoints::Queues::ResizeEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Queues::ListEndpoint.new(self), prefix: Handler::PREFIX)
+      router.post("#{Handler::PREFIX}/queues/:name/pause", Endpoints::Queues::PauseEndpoint.new(self, true), summary: "Pause a queue: workers stop taking its jobs")
+      router.post("#{Handler::PREFIX}/queues/:name/resume", Endpoints::Queues::PauseEndpoint.new(self, false), summary: "Resume a paused queue")
+      router.endpoint(Endpoints::Queues::ClearEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Queues::ResizeEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def list(limit : Int32? = nil) : Array(Views::Queue)

@@ -37,18 +37,18 @@ private ROUTES = {
 
 describe "roles of the workflow features" do
   it "gives every route the role the contract names, and the OpenAPI document says the same" do
-    entries = AccessSpec.server.router.entries.to_h { |entry| {"#{entry.method} #{entry.pattern}", entry} }
+    entries = ApiSpec.entries(AccessSpec.server.router).to_h { |entry| {"#{entry.method} #{entry.pattern}", entry} }
 
     ROUTES.each do |route, role|
       entry = entries[route]? || fail("#{route} is not registered")
-      {route, entry.role.wire}.should eq({route, role})
-      entry.doc.summary.to_s.should_not be_empty
+      {route, entry.role}.should eq({route, role})
+      entry.summary.to_s.should_not be_empty
     end
   end
 
   it "has no other route under the new paths" do
     new_paths = %w[/workflow-attributes /workflow-schedules /workflow-scheduler /workflow-retention /workflow-builds /workflow-archive /workflow-definitions]
-    extra = AccessSpec.server.router.entries.select { |entry| new_paths.any? { |path| entry.pattern.starts_with?(path) } }.map { |entry| "#{entry.method} #{entry.pattern}" }
+    extra = ApiSpec.entries(AccessSpec.server.router).select { |entry| new_paths.any? { |path| entry.pattern.starts_with?(path) } }.map { |entry| "#{entry.method} #{entry.pattern}" }
 
     (extra - ROUTES.keys).should eq([] of String)
   end

@@ -147,7 +147,7 @@ describe "the live stream over a socket" do
   it "does not keep a client whose replay fails" do
     hub = BrokenReplayHub.new(-> : ::Redis { raise "no reader in this spec" }, ApiSpec.store.redis)
     authenticator = JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash(ApiSpec::TOKEN)])
-    handler = JoobQUI::Api::Handler.new(JoobQUI::Api::Router.new, authenticator, JoobQUI::Api::Stream::Upgrader.new(hub))
+    handler = ApiSpec::SpecRouter.new.handler(authenticator, JoobQUI::Api::Stream::Upgrader.new(hub))
     http = HTTP::Server.new([handler])
     port = http.bind_tcp("127.0.0.1", 0).port
     spawn { http.listen }

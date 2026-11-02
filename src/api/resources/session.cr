@@ -10,15 +10,11 @@ module JoobQUI::Api::Resources
     end
 
     # Every role may ask who it is, sign in and sign out.
-    def routes(router : Router) : Nil
-      router.get("/session", summary: "Who the caller is and their role", returns: OpenApi.of(Views::Session), endpoint: Endpoints::Session::ShowEndpoint.new(self))
-      router.post("/session", role: Role::Viewer, summary: "Sign in with a username or email and a password", returns: OpenApi.of(Views::Session),
-        description: "An account with two-factor authentication answers 401 with the code `mfa_required` and, in `details`, a `challenge` to send to `POST /session/mfa` with a code.",
-        body: OpenApi.object({"user" => {type: "string"}, "password" => {type: "string"}}, required: ["user", "password"]), errors: [403, 429], endpoint: Endpoints::Session::SignInEndpoint.new(self))
-      router.post("/session/mfa", role: Role::Viewer, summary: "Finish a sign-in with a one-time code or a recovery code", returns: OpenApi.of(Views::Session),
-        description: "Needs the challenge from the `mfa_required` answer of `POST /session`. A challenge works once, for five minutes, and survives five wrong codes.",
-        body: OpenApi.object({"challenge" => {type: "string"}, "code" => {type: "string"}}, required: ["challenge", "code"]), errors: [429], endpoint: Endpoints::Session::FinishMfaEndpoint.new(self))
-      router.delete("/session", role: Role::Viewer, summary: "Sign out", status: 204, endpoint: Endpoints::Session::SignOutEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Session::ShowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Session::SignInEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Session::FinishMfaEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Session::SignOutEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def sign_out(req : Request) : Nil

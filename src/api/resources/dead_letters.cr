@@ -6,15 +6,10 @@ module JoobQUI::Api::Resources
     def initialize(@dead : JoobQ::DeadLetterQueue, @catalog : QueueCatalog)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/dlq", summary: "Page through the dead letters, newest first", returns: OpenApi.of(Views::Page(Views::DeadLetter)),
-        query: {"queue" => "Only this queue's dead letters", "cursor" => "From the previous page's next_cursor", "limit" => "Page size"}, endpoint: Endpoints::DeadLetters::ListEndpoint.new(self))
-      router.post("/dlq/redrive", summary: "Re-drive dead letters back onto their queues", returns: OpenApi.of(JoobQ::DeadLetterQueue::Outcome),
-        body: OpenApi.object({"jids" => {type: "array", items: {type: "string"}, minItems: 1, maxItems: MAX_BULK}}, required: ["jids"]), endpoint: Endpoints::DeadLetters::RedriveEndpoint.new(self))
-      router.post("/dlq/purge", summary: "Delete dead letters by jid, or all of them (optionally one queue's)", returns: OpenApi.of(JoobQ::DeadLetterQueue::Outcome),
-        body: OpenApi.object({"jids"  => {type: "array", items: {type: "string"}, maxItems: MAX_BULK},
-                              "all"   => {type: "boolean", description: "Purge everything matching instead of listed jids"},
-                              "queue" => {type: ["string", "null"]}}), endpoint: Endpoints::DeadLetters::PurgeEndpoint.new(self))
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::DeadLetters::ListEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::DeadLetters::RedriveEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::DeadLetters::PurgeEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def known!(queue : String?) : Nil

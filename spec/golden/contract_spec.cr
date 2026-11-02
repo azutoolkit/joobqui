@@ -87,7 +87,7 @@ module Golden
     document = {} of String => JSON::Any
     PERSONAS.each do |persona, headers|
       AccessSpec.reset
-      entries = AccessSpec.api.router.entries.sort_by { |entry| "#{entry.pattern} #{entry.method}" }
+      entries = ApiSpec.entries(AccessSpec.api.router).sort_by { |entry| "#{entry.pattern} #{entry.method}" }
       entries.each do |entry|
         path = "/api/v1" + entry.pattern.gsub(/:\w+/, "x")
         body = entry.method == "GET" ? nil : "{}"
