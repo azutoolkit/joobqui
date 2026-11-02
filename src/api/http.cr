@@ -176,8 +176,26 @@ module JoobQUI::Api
     # A route as the API description lists it: the pattern is `/queues/:name/pause`.
     record Entry, method : String, pattern : String, role : Role, doc : OpenApi::Doc
 
+    # What Azu's router holds for a route: the index of the `Route` it stands for, written on the context when the
+    # router dispatches to it. The router matches and decodes the parameters; the API's own action runs later.
+    private class Marker
+      include Azu::Routable
+
+      def initialize(@index : Int32)
+      end
+
+      def call(context : HTTP::Server::Context)
+        context.joobqui_route_index = @index
+      end
+    end
+
+    private VERBS = {"GET" => Azu::Method::Get, "POST" => Azu::Method::Post, "PUT" => Azu::Method::Put, "DELETE" => Azu::Method::Delete}
+
     def initialize
       @routes = [] of Route
+      @azu = Azu::Router.new
+      @azu.method_override = false
+      @azu.head_wrapping = false
     end
 
     # `role` is the least a caller needs: reading is for viewers, and anything that changes state needs an operator
@@ -201,7 +219,9 @@ module JoobQUI::Api
     {% end %}
 
     private def add(verb : String, path : String, action : Action, role : Role?, doc : OpenApi::Doc) : Nil
-      @routes << Route.new(verb, path.split('/', remove_empty: true), action, role || (verb == "GET" ? Role::Viewer : Role::Operator), doc)
+      segments = path.split('/', remove_empty: true)
+      @azu.add("/#{segments.join('/')}", Marker.new(@routes.size), VERBS[verb])
+      @routes << Route.new(verb, segments, action, role || (verb == "GET" ? Role::Viewer : Role::Operator), doc)
     end
 
     # Every route in the order it was registered, for the API description.
@@ -211,40 +231,44 @@ module JoobQUI::Api
 
     # The action for a call, its path parameters, the least role that may make it, and the route's pattern
     # (`/queues/:name/pause`), which metrics label by because it does not grow with the ids in the path.
+    # Azu's router matches (and decodes the parameters); a path that matches under other verbs is a 405.
     def route(method : String, raw_path : String) : {Action, Hash(String, String), Role, String}
-      parts = raw_path.split('/', remove_empty: true)
-      allowed = [] of String
-      known = nil.as(String?)
-
-      @routes.each do |route|
-        params = extract(route.segments, parts) || next
-        return {route.action, params, route.role, "/#{route.segments.join('/')}"} if route.method == method
-
-        allowed << route.method
-        known ||= "/#{route.segments.join('/')}"
+      index, params = dispatch(method, raw_path)
+      if index
+        route = @routes[index]
+        return {route.action, params, route.role, "/#{route.segments.join('/')}"}
       end
-      raise MethodNotAllowed.new(allowed.uniq, known) unless allowed.empty?
+
+      allowed = VERBS.keys.select { |verb| verb != method && dispatch(verb, raw_path)[0] }
+      raise MethodNotAllowed.new(allowed, known_pattern(allowed.first?, raw_path)) unless allowed.empty?
 
       raise NotFound.new("No such endpoint: #{method} #{raw_path}")
+    end
+
+    private def dispatch(method : String, raw_path : String) : {Int32?, Hash(String, String)}
+      # Empty segments are squeezed out (`//capabilities` is `/capabilities`), as `Handler.public?` does, so a path is
+      # as public as the route it reaches.
+      path = "/#{raw_path.split('/', remove_empty: true).join('/')}"
+      context = HTTP::Server::Context.new(HTTP::Request.new(method, path), HTTP::Server::Response.new(IO::Memory.new))
+      return {nil, {} of String => String} unless @azu.resolve(context)
+
+      @azu.process(context)
+      {context.joobqui_route_index, context.request.path_params}
+    end
+
+    private def known_pattern(verb : String?, raw_path : String) : String?
+      return unless verb
+      index = dispatch(verb, raw_path)[0] || return
+      "/#{@routes[index].segments.join('/')}"
     end
 
     def match(method : String, raw_path : String) : {Action, Hash(String, String)}
       action, params, _, _ = route(method, raw_path)
       {action, params}
     end
-
-    private def extract(pattern : Array(String), parts : Array(String)) : Hash(String, String)?
-      return unless pattern.size == parts.size
-
-      params = {} of String => String
-      pattern.zip(parts) do |expected, actual|
-        if expected.starts_with?(':')
-          params[expected[1..]] = URI.decode(actual)
-        elsif expected != actual
-          return
-        end
-      end
-      params
-    end
   end
+end
+
+class HTTP::Server::Context
+  property joobqui_route_index : Int32?
 end
