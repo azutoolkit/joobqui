@@ -47,9 +47,7 @@ module ApiSpec
     def initialize
       @config = JoobQUI::Api::AzuAuth.configure(Azu::Configuration.new)
       @azu = @config.router
-      @azu.method_override = false
       @azu.head_wrapping = false
-      @azu.method_not_allowed = true
       @app = Azu::App.new(@config)
     end
 

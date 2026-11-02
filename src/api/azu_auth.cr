@@ -4,8 +4,12 @@ module JoobQUI::Api
   # its router, hooks and error codes do not touch the control plane or the redirects.
   module AzuAuth
     def self.configure(config : Azu::Configuration) : Azu::Configuration
-      # Errors are written by the configuration in force while the call runs, which is this one.
-      config.error_format = Azu::ErrorFormat::Envelope
+      # The API's defaults in one call: the error envelope, a 405 with `Allow`, no method override, and the body hygiene
+      # (JSON content type, a JSON object). Errors are written by the configuration in force while the call runs, which is
+      # this one.
+      config.api_defaults!
+      # Never the development error page: an unexpected error answers with a generic message, whatever the process runs as.
+      config.env = Azu::Environment::Production
       auth = config.auth
       auth.enabled = true
       auth.role_hierarchy(Role.values.sort_by(&.value).map(&.wire))

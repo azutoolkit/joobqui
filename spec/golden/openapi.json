@@ -65,6 +65,28 @@
           }
         }
       },
+      "UnsupportedMediaType": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.ErrorEnvelope"
+            }
+          }
+        },
+        "description": "The request Content-Type is not supported.",
+        "headers": {
+          "Accept": {
+            "schema": {
+              "type": "string"
+            }
+          },
+          "Accept-Post": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ValidationFailed": {
         "content": {
           "application/json": {
@@ -2988,12 +3010,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -3014,6 +3030,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -3263,12 +3282,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -3295,6 +3308,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -3384,12 +3400,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -3419,6 +3429,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -3476,6 +3489,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -3629,12 +3645,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -3661,6 +3671,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -3692,12 +3705,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -3724,6 +3731,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -3755,12 +3765,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -3774,6 +3778,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -3798,12 +3805,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -3817,6 +3818,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -3963,12 +3967,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -3995,6 +3993,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4028,12 +4029,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -4060,6 +4055,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4230,6 +4228,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -4308,12 +4309,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -4340,6 +4335,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4490,12 +4488,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -4525,6 +4517,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4583,6 +4578,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -4638,12 +4636,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -4657,6 +4649,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4682,12 +4677,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -4701,6 +4690,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4789,6 +4781,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -4836,21 +4831,6 @@
                 ],
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "concurrency": {
-                    "format": "int64",
-                    "minimum": 1,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "concurrency"
-                ],
-                "type": "object"
-              }
             }
           },
           "required": true
@@ -4873,6 +4853,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4981,6 +4964,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -5030,6 +5016,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -5189,6 +5178,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -5246,6 +5238,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -5295,6 +5290,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -5407,12 +5405,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -5433,6 +5425,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -5459,12 +5454,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -5485,6 +5474,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -5602,19 +5594,6 @@
                 ],
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
-              }
             }
           },
           "required": true
@@ -5641,6 +5620,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -5784,12 +5766,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -5819,6 +5795,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -6025,6 +6004,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -6099,12 +6081,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -6131,6 +6107,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -6268,20 +6247,6 @@
                 ],
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "workflow": {
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "workflow"
-                ],
-                "type": "object"
-              }
             }
           },
           "required": true
@@ -6311,6 +6276,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -6370,6 +6338,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -6413,16 +6384,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "force": {
-                    "type": "boolean"
-                  }
-                },
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -6445,6 +6406,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -6665,6 +6629,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -6825,6 +6792,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -6883,6 +6853,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -6939,6 +6912,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -6997,6 +6973,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -7054,6 +7033,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -7142,20 +7124,6 @@
                 ],
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "name": {
-                    "pattern": "\\S",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
-              }
             }
           },
           "required": true
@@ -7182,6 +7150,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -7227,6 +7198,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -7327,12 +7301,6 @@
                 },
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {},
-                "type": "object"
-              }
             }
           },
           "required": false
@@ -7362,6 +7330,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -7412,6 +7383,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -7470,6 +7444,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -7586,6 +7563,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -7632,20 +7612,6 @@
                 ],
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "name": {
-                    "pattern": "\\S",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
-              }
             }
           },
           "required": true
@@ -7675,6 +7641,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -7734,6 +7703,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -7792,6 +7764,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -7849,6 +7824,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -7966,6 +7944,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -8012,20 +7993,6 @@
                 ],
                 "type": "object"
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "name": {
-                    "pattern": "\\S",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "type": "object"
-              }
             }
           },
           "required": true
@@ -8048,6 +8015,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -8107,6 +8077,9 @@
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -8156,6 +8129,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -8285,6 +8261,9 @@
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"

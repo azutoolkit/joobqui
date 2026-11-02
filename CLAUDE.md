@@ -97,7 +97,7 @@ src/
 ├── api.cr, api/        # The /api/v1 server (see "API Resource Pattern")
 │   ├── server.cr       # Wires resources, handler, metrics, live stream, samplers, leaders and retention
 │   ├── handler.cr      # Api::Handler: the constants (PREFIX, PUBLIC, ENROLMENT, CSRF_HEADER, ...) and the chain below; takes the API's Azu configuration and app
-│   ├── pipeline/       # The chain, outermost first: RequestContext, Audit, Scope, ApiErrors, Process (Azu's router); Call is the per-request state on the context, StreamTarget the live stream's route
+│   ├── pipeline/       # The chain, outermost first: RequestContext, Audit, Scope, Rescuer (`src/api/rescuer.cr`), Process (Azu's router); Call is the per-request state on the context, StreamTarget the live stream's route
 │   ├── endpoint.cr     # NoInput, Api::Json (a JSON answer built whole; Azu describes it by the type it wraps)
 │   ├── contract.cr     # Api::Contract (request contracts), Served (body check + the call's Api::Request), Api::Json
 │   ├── endpoints/      # One Azu::Endpoint struct per action, by resource
@@ -159,6 +159,7 @@ Resources live in `src/api/resources/`. Each is a plain class whose `routes(rout
 - Failures: raise a subclass of `Api::Error` (`Invalid` 422, `NotFound`, `Conflict`, `Forbidden`, `TooManyRequests`, `Unavailable`, ...). Azu's error format turns it into `{ "error": { "code", "message", "details", "request_id" } }`
 - Every route needs authentication, except those listed in `Api::Handler::PUBLIC` (`GET /capabilities`, `GET /openapi.json`, `POST /session`, `POST /session/mfa`, `POST /accounts`, the four recovery routes, and the two single sign-on routes)
 - Cookie sessions must send `X-Requested-With: joobqui` on state-changing requests; bearer tokens are exempt
+- `config.api_defaults!` (`AzuAuth.configure`): a request with a body must declare `Content-Type: application/json` (else `415 unsupported_media_type`; a call without a body needs none), the error envelope, 405 with `Allow`, no method override
 
 **What an endpoint declares.** Next to `include Azu::Endpoint(...)` and `include Served`, an endpoint states its route and rules with Azu's macros: `get "/queues"` (the path is below `/api/v1`; `:name` parameters), `require_role :admin`, `public!`, `enrolment_exempt!`, `summary "..."`, `description "..."` and `success_status 201|204` (the status the document gives; the endpoint still sets it with `status` in `call`). The default role is the verb's: `viewer` for `get`, `operator` for the others (Azu's `role_hierarchy :viewer, :operator, :admin`), so a new write route is operator-only unless it says otherwise. Say `require_role :admin` for anything that manages access or reads sensitive state (users, tokens, audit, notification channels), and `require_role :viewer` explicitly for the few state-changing routes any signed-in caller may make (sign-in, sign-out, the caller's own two-factor calls, the public recovery routes). Azu's router enforces it (`403 forbidden_role`) after authentication and before the action. An endpoint registered twice with different constructor arguments (pause/resume) declares only what both share and is registered at the call site: `router.post("#{Handler::PREFIX}/queues/:name/resume", PauseEndpoint.new(self, false), summary: "...")`. A struct that can be built without arguments is registered by its verb macro on the process's own `Azu::App.default`: give it a constructor argument.
 
@@ -294,7 +295,7 @@ Code that must run on one instance of the web process asks `Leaders.start(role, 
 
 ### Error Handling
 
-- API actions raise `Api::Error` subclasses; a `Redis::Error` becomes 503 `unavailable`, anything else 500 `internal_error` (logged with the request id)
+- API actions raise `Api::Error` subclasses; a `Redis::Error` becomes 503 `unavailable`, anything else 500 `internal_server_error` with Azu's generic message (logged with the request id; the API's config is never in the development environment, so the message is never an exception's)
 - Services raise their own error class (`AccountService::Error`, `Directory::LastAdmin`, ...) for refusals; the resource turns it into an `Api::Error`
 - Log errors with `Log.error { }`, `JoobQUI.log.error { }` or, inside the API, `Api::Handler::Log`. Anything that comes from a caller and goes into a log line or an audit row goes through `Api.clean(text, max)` first (it strips control and invisible characters and cuts the length)
 - A secret (password, token, code, webhook URL, key) never appears in a log, an audit row, an error message or a response, except the one answer that hands it out once

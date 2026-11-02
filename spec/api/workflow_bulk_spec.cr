@@ -28,7 +28,7 @@ private def limited(budget : Time::Span, known : Bool) : JoobQUI::Api::Handler
 end
 
 private def through(handler : JoobQUI::Api::Handler, body) : ApiSpec::Reply
-  request = HTTP::Request.new("POST", "/api/v1/workflows/bulk", HTTP::Headers.new, body.to_json)
+  request = HTTP::Request.new("POST", "/api/v1/workflows/bulk", HTTP::Headers{"Content-Type" => "application/json"}, body.to_json)
   ApiSpec::HEADER.each { |k, v| request.headers[k] = v }
   io = IO::Memory.new
   response = HTTP::Server::Response.new(io)

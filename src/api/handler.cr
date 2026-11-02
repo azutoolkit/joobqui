@@ -1,6 +1,7 @@
 require "http"
 require "log"
 require "uuid"
+require "./rescuer"
 require "./pipeline/*"
 
 module JoobQUI::Api
@@ -11,7 +12,7 @@ module JoobQUI::Api
   #   RequestContext  the call's state
   #   Audit           records state-changing calls once they are answered
   #   Scope           Azu's app scope for the API: reports the response once it is answered (the metrics count it)
-  #   ApiErrors       turns what is raised below into the error envelope
+  #   Rescuer         turns what is raised below into the error envelope
   #   Authentication  Azu's: who is calling; strangers only reach the public routes
   #   Process         Azu's router: 404/405, role, second-factor enrolment, CSRF, then the endpoint
   #
@@ -73,7 +74,7 @@ module JoobQUI::Api
         Pipeline::RequestContext.new,
         recorder,
         scope,
-        Pipeline::ApiErrors.new,
+        Rescuer.new(Log),
         Azu::Handler::Authentication.new(nil, config),
         Pipeline::Process.new(config.router),
       ] of HTTP::Handler)

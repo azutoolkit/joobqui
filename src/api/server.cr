@@ -67,9 +67,7 @@ module JoobQUI::Api
       @dispatcher = Notifications::Dispatcher.new(channels, egress, mailer, redis: redis, leader: -> { Leaders.leader?("alerts") })
 
       config = AzuAuth.configure(Azu::Configuration.new)
-      config.router.method_override = false
       config.router.head_wrapping = false
-      config.router.method_not_allowed = true
       @config = config
       @app = Azu::App.new(config)
       router = config.router

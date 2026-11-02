@@ -137,6 +137,21 @@ describe JoobQUI::Api::Handler do
       big.status.should eq(413)
     end
 
+    it "answers 415 for a body that is not declared as JSON, and still takes a call without a body" do
+      request = HTTP::Request.new("PUT", "/api/v1/queues/default/concurrency", HTTP::Headers{"Content-Type" => "text/plain"}, %({"concurrency":2}))
+      ApiSpec::HEADER.each { |k, v| request.headers[k] = v }
+      request.headers["X-Requested-With"] = "joobqui"
+      io = IO::Memory.new
+      response = HTTP::Server::Response.new(io)
+      ApiSpec.server.handler.call(HTTP::Server::Context.new(request, response))
+      response.close
+      reply = HTTP::Client::Response.from_io(IO::Memory.new(io.to_s))
+      reply.status_code.should eq(415)
+      JSON.parse(reply.body)["error"]["code"].as_s.should eq("unsupported_media_type")
+
+      ApiSpec.post("/api/v1/queues/default/pause").status.should eq(204)
+    end
+
     it "answers 503, not 500, when Redis does not answer" do
       router = ApiSpec::SpecRouter.new
       router.get("/down") { |_| raise ::Redis::ConnectionError.new("connection refused to redis://secret-host:6379") }
@@ -168,7 +183,7 @@ describe JoobQUI::Api::Handler do
       response.close
 
       io.to_s.should contain("500")
-      io.to_s.should contain("internal_error")
+      io.to_s.should contain("internal_server_error")
       io.to_s.should_not contain("hunter2")
     end
   end
