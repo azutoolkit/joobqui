@@ -12,7 +12,6 @@ module JoobQUI::Api
   #   Audit           records state-changing calls once they are answered
   #   MetricsLabels   counts the call once it is answered
   #   ApiErrors       turns what is raised below into the error envelope
-  #   StreamGate      hands `GET /stream` to the WebSocket handler
   #   Authenticate    who is calling; strangers only reach the public routes
   #   Authorize       routing, role, second-factor enrolment, CSRF
   #   Dispatch        runs the action
@@ -50,6 +49,10 @@ module JoobQUI::Api
         principal = context.api_call.principal
         raise Forbidden.new("This needs the #{target.role.wire} role.", "forbidden_role") if principal && !principal.role.at_least?(target.role)
       end
+      stream_target = Pipeline::StreamTarget.new(stream)
+      {Azu::Method::Get, Azu::Method::WebSocket}.each do |method|
+        config.router.add("#{PREFIX}/stream", stream_target, method, Azu::RouteOptions.new(role: Role::Viewer.wire))
+      end
       config.install_preset_hooks!
       @chain = Pipeline.chain([
         # The caller's request id is kept only if it is short and plain (64 characters of letters, digits and ._:-);
@@ -59,7 +62,6 @@ module JoobQUI::Api
         recorder,
         Pipeline::MetricsLabels.new(requests),
         Pipeline::ApiErrors.new,
-        Pipeline::StreamGate.new(authenticator, stream),
         Pipeline::PublicRoutes.new(router),
         Azu::Handler::Authentication.new(nil, config),
         Pipeline::Identify.new(authenticator),

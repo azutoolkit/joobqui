@@ -9,7 +9,10 @@ module JoobQUI::Api::Pipeline
     def call(context : HTTP::Server::Context) : Nil
       context.response.headers["Cache-Control"] = "no-store"
       squeeze_path(context.request)
-      context.joobqui_call = Call.new(context.response.headers["X-Request-ID"], context.request.path[Handler::PREFIX.size..])
+      call = Call.new(context.response.headers["X-Request-ID"], context.request.path[Handler::PREFIX.size..])
+      context.joobqui_call = call
+      # The live feed is one long connection, not a request: metrics and the audit log leave it out.
+      call.stream = true if call.path == "/stream" && context.request.method == "GET"
       call_next(context)
     end
 
