@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'node:url'
 
-const controlPlane = process.env.NUXT_CONTROL_PLANE !== 'false'
+const controlPlane = process.env.NUXT_CONTROL_PLANE === 'true'
 const root = fileURLToPath(new URL('.', import.meta.url))
 const operationPages = ['queues', 'jobs', 'dlq', 'workers', 'workflows', 'workflow-builds', 'workflow-schedules', 'workflow-archive', 'schedules', 'alerts']
 
@@ -16,7 +16,10 @@ export default defineNuxtConfig({
   css: controlPlane ? [`${root}console/assets/main.css`, `${root}console/assets/operations.css`] : ['~/assets/css/main.css'],
   components: [...(controlPlane ? [{ path: `${root}console/components`, pathPrefix: false }] : []), { path: `${root}components`, pathPrefix: false, ignore: ['ui/**'] }],
   imports: { dirs: [...(controlPlane ? ['composables', 'utils'] : []), `${root}composables`, `${root}stores`, `${root}utils`] },
-  vite: { plugins: [tailwindcss()] },
+  vite: {
+    plugins: [tailwindcss()],
+    optimizeDeps: { include: ['@vue-flow/background', '@vue-flow/controls', '@vue-flow/core', '@vue-flow/minimap', 'chart.js', 'chartjs-adapter-date-fns', 'class-variance-authority', 'clsx', 'lucide-vue-next', 'reka-ui', 'tailwind-merge', 'vue-chartjs', 'vue-sonner'] },
+  },
   colorMode: { preference: 'dark', fallback: 'dark', classSuffix: '' },
   shadcn: { prefix: '', componentDir: `${root}components/ui` },
   hooks: {
@@ -24,7 +27,7 @@ export default defineNuxtConfig({
       if (!controlPlane) return
       for (const resource of operationPages) {
         const page = pages.find(item => item.path === `/${resource}`)
-        if (page) { page.file = `${root}pages/${resource}/index.vue`; page.meta = { ...page.meta, operations: true } }
+        if (page) page.meta = { ...page.meta, operationsResource: resource }
       }
       for (const [resource, parameter] of [['queues', 'name'], ['jobs', 'jid'], ['workflows', 'id'], ['workflow-archive', 'id']]) {
         pages.push({ name: `operations-${resource}-detail`, path: `/${resource}/:${parameter}()`, file: `${root}pages/${resource}/[${parameter}].vue`, meta: { operations: true } })
