@@ -8,9 +8,42 @@ module JoobQUI::Api
   # `role` is what the caller may do; it defaults to the least. `account_id` is the account behind it (a session's, or the root of a stored token's chain); `env` marks a token from `JOOBQUI_API_TOKENS`, which belongs to no account.
   # `enrolling` marks a session whose account must still set up a second factor (see `Mfa`): it may call only the routes in
   # `Handler::ENROLMENT`.
-  record Principal, name : String, cookie : Bool, alive : (-> Bool)? = nil, role : Role = Role::Viewer, account_id : Int64? = nil, env : Bool = false, enrolling : Bool = false do
+  class Principal < Azu::Auth::Principal
+    getter name : String
+    getter cookie : Bool
+    getter alive : (-> Bool)?
+    getter role : Role
+    getter account_id : Int64?
+    getter env : Bool
+    getter enrolling : Bool
+
+    def initialize(@name : String, @cookie : Bool, @alive : (-> Bool)? = nil, @role : Role = Role::Viewer, @account_id : Int64? = nil, @env : Bool = false, @enrolling : Bool = false)
+    end
+
     def alive? : Bool
       alive.try(&.call) != false
+    end
+
+    # What Azu's authentication stage reads: the name is the identity, the role wire name is the one role, a session
+    # is `:cookie` (the CSRF guard protects those), and a session that must still enrol a second factor is pending.
+    def id : String
+      @name
+    end
+
+    def roles : Array(String)
+      [@role.wire]
+    end
+
+    def auth_scheme : Symbol
+      @cookie ? :cookie : :bearer
+    end
+
+    def enrolment_pending? : Bool
+      @enrolling
+    end
+
+    def valid?(context : HTTP::Server::Context) : Bool
+      alive?
     end
   end
 
