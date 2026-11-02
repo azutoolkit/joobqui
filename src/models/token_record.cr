@@ -2,7 +2,7 @@ require "./persistence/atomic_writes"
 
 module JoobQUI
   struct TokenRecord
-    include CQL::ActiveRecord::Model(Int64)
+    include CQL::Model(Int64)
     include AtomicWrites
     db_context schema: JOOBQ_DB, table: :tokens
 

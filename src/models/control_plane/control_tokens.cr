@@ -1,19 +1,7 @@
-require "./persistence"
-
 module JoobQUI::ControlPlane::Records
   struct ControlToken
     include CQL::Model(String)
     db_context schema: SCHEMA, table: :control_tokens, primary_key: :token_hash
-
-    struct Columns
-      def token_hash
-        id
-      end
-    end
-
-    def token_hash : String
-      id!
-    end
 
     # The management API's public UUID is separate from the token-hash primary key.
     @[DB::Field(key: "id")]
