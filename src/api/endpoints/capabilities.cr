@@ -23,6 +23,10 @@ module JoobQUI::Api::Endpoints::Capabilities
     include Azu::Endpoint(NoInput, Page)
     include Served
 
+    get "/capabilities"
+    public!
+    summary "What this server can do and its limits"
+
     def initialize(@capabilities : Resources::Capabilities)
     end
 

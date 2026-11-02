@@ -9,6 +9,9 @@ module JoobQUI::Api::Endpoints::SearchAttributeRoutes
     include Azu::Endpoint(NoInput, Api::Json(Views::AttributeSchema))
     include Served
 
+    get "/workflow-attributes"
+    summary "The registered search attributes and their types"
+
     def initialize(@attributes : Resources::SearchAttributeRoutes)
     end
 
@@ -33,6 +36,12 @@ module JoobQUI::Api::Endpoints::SearchAttributeRoutes
   struct RegisterEndpoint
     include Azu::Endpoint(RegisterRequest, Api::Json(Views::AttributeItem))
     include Served
+
+    post "/workflow-attributes"
+    require_role :admin
+    summary "Register a search attribute name with its type"
+    description "The type is final and a name cannot be removed. Answers 200 instead of 201 when the same name and type exist."
+    success_status 201
 
     def initialize(@attributes : Resources::SearchAttributeRoutes)
     end
@@ -62,6 +71,10 @@ module JoobQUI::Api::Endpoints::SearchAttributeRoutes
   struct UpsertEndpoint
     include Azu::Endpoint(UpsertRequest, Api::Json(Views::AttributesChanged))
     include Served
+
+    post "/workflows/:id/attributes"
+    summary "Set and remove search attributes of an open run"
+    description "A run that continued as new is followed to its open run; the answer names the run that changed."
 
     def initialize(@attributes : Resources::SearchAttributeRoutes)
     end

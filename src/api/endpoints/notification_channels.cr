@@ -6,6 +6,10 @@ module JoobQUI::Api::Endpoints::NotificationChannels
     include Azu::Endpoint(NoInput, Json(Views::Items(Views::Channel)))
     include Served
 
+    get "/notification-channels"
+    require_role :admin
+    summary "List the notification channels"
+
     def initialize(@channels : Resources::NotificationChannels)
     end
 
@@ -18,6 +22,10 @@ module JoobQUI::Api::Endpoints::NotificationChannels
   struct ShowEndpoint
     include Azu::Endpoint(NoInput, One)
     include Served
+
+    get "/notification-channels/:id"
+    require_role :admin
+    summary "Show one notification channel"
 
     def initialize(@channels : Resources::NotificationChannels)
     end
@@ -37,6 +45,10 @@ module JoobQUI::Api::Endpoints::NotificationChannels
   struct CreateEndpoint
     include Azu::Endpoint(CreateRequest, One)
     include Served
+
+    post "/notification-channels"
+    require_role :admin
+    summary "Create a notification channel"
 
     def initialize(@channels : Resources::NotificationChannels)
     end
@@ -62,6 +74,10 @@ module JoobQUI::Api::Endpoints::NotificationChannels
     include Azu::Endpoint(UpdateRequest, One)
     include Served
 
+    put "/notification-channels/:id"
+    require_role :admin
+    summary "Change a notification channel"
+
     @destination : Notifications::Destination? = nil
 
     def initialize(@channels : Resources::NotificationChannels)
@@ -84,6 +100,10 @@ module JoobQUI::Api::Endpoints::NotificationChannels
     include Azu::Endpoint(NoInput, Azu::Response::Empty)
     include Served
 
+    delete "/notification-channels/:id"
+    require_role :admin
+    summary "Delete a notification channel"
+
     def initialize(@channels : Resources::NotificationChannels)
     end
 
@@ -99,6 +119,10 @@ module JoobQUI::Api::Endpoints::NotificationChannels
   struct TestEndpoint
     include Azu::Endpoint(NoInput, Json(Views::ChannelTest))
     include Served
+
+    post "/notification-channels/:id/test"
+    require_role :admin
+    summary "Send a test notification through a channel"
 
     def initialize(@channels : Resources::NotificationChannels)
     end

@@ -11,6 +11,9 @@ module JoobQUI::Api::Endpoints::Schedules
     include Azu::Endpoint(NoInput, Many)
     include Served
 
+    get "/schedules"
+    summary "List the configured schedules"
+
     def initialize(@schedules : Resources::Schedules)
     end
 
@@ -23,6 +26,9 @@ module JoobQUI::Api::Endpoints::Schedules
   struct ShowEndpoint
     include Azu::Endpoint(NoInput, One)
     include Served
+
+    get "/schedules/:id"
+    summary "Show one schedule"
 
     def initialize(@schedules : Resources::Schedules)
     end
@@ -37,6 +43,9 @@ module JoobQUI::Api::Endpoints::Schedules
     include Azu::Endpoint(NoInput, One)
     include Served
 
+    post "/schedules/:id/pause"
+    summary "Pause a schedule"
+
     def initialize(@schedules : Resources::Schedules)
     end
 
@@ -50,6 +59,9 @@ module JoobQUI::Api::Endpoints::Schedules
     include Azu::Endpoint(NoInput, One)
     include Served
 
+    post "/schedules/:id/resume"
+    summary "Resume a paused schedule"
+
     def initialize(@schedules : Resources::Schedules)
     end
 
@@ -62,6 +74,9 @@ module JoobQUI::Api::Endpoints::Schedules
   struct RunEndpoint
     include Azu::Endpoint(NoInput, Started)
     include Served
+
+    post "/schedules/:id/run"
+    summary "Enqueue one run of a schedule now"
 
     def initialize(@schedules : Resources::Schedules)
     end

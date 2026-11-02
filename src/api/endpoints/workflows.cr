@@ -9,6 +9,10 @@ module JoobQUI::Api::Endpoints::Workflows
     include Azu::Endpoint(NoInput, Listed)
     include Served
 
+    get "/workflows"
+    summary "Page through workflow runs, newest first"
+    description "With eq, range or prefix the runs are searched by search attribute and the answer also carries matched and truncated (Views::WorkflowSearchPage)."
+
     def initialize(@workflows : Resources::Workflows)
     end
 
@@ -21,6 +25,11 @@ module JoobQUI::Api::Endpoints::Workflows
   struct StartEndpoint
     include Azu::Endpoint(WorkflowBody::NamedRequest, Summary)
     include Served
+
+    post "/workflows"
+    summary "Start a workflow run (a known id is a no-op)"
+    description "Answers 200 instead of 201 when the id was already started."
+    success_status 201
     include WorkflowBody::RawBody
 
     def initialize(@workflows : Resources::Workflows)
@@ -37,6 +46,9 @@ module JoobQUI::Api::Endpoints::Workflows
     include Azu::Endpoint(NoInput, Json(Views::WorkflowDetail))
     include Served
 
+    get "/workflows/:id"
+    summary "Show one run with its steps"
+
     def initialize(@workflows : Resources::Workflows)
     end
 
@@ -50,6 +62,9 @@ module JoobQUI::Api::Endpoints::Workflows
     include Azu::Endpoint(NoInput, Json(Views::Items(JoobQPro::Workflows::HistoryEvent)))
     include Served
 
+    get "/workflows/:id/history"
+    summary "The events of a run"
+
     def initialize(@workflows : Resources::Workflows)
     end
 
@@ -62,6 +77,10 @@ module JoobQUI::Api::Endpoints::Workflows
   struct SignalEndpoint
     include Azu::Endpoint(WorkflowBody::NamedRequest, Azu::Response::Empty)
     include Served
+
+    post "/workflows/:id/signal"
+    summary "Send a signal to a running workflow"
+    success_status 204
     include WorkflowBody::RawBody
 
     def initialize(@workflows : Resources::Workflows)
@@ -83,6 +102,9 @@ module JoobQUI::Api::Endpoints::Workflows
     include Azu::Endpoint(WorkflowBody::NamedRequest, Json(NamedTuple(result: JSON::Any)))
     include Served
 
+    post "/workflows/:id/query"
+    summary "Ask a run a read-only question"
+
     def initialize(@workflows : Resources::Workflows)
     end
 
@@ -99,6 +121,8 @@ module JoobQUI::Api::Endpoints::Workflows
   struct EndRunEndpoint
     include Azu::Endpoint(WorkflowBody::OptionalBody, Azu::Response::Empty)
     include Served
+
+    success_status 204
     include WorkflowBody::RawBody
 
     def initialize(@workflows : Resources::Workflows, @cancel : Bool)
@@ -124,6 +148,10 @@ module JoobQUI::Api::Endpoints::Workflows
     include Azu::Endpoint(NoInput, Azu::Response::Empty)
     include Served
 
+    post "/workflows/:id/steps/:step/retry"
+    summary "Retry a failed activity of a running workflow"
+    success_status 204
+
     def initialize(@workflows : Resources::Workflows)
     end
 
@@ -138,6 +166,11 @@ module JoobQUI::Api::Endpoints::Workflows
   struct RedriveEndpoint
     include Azu::Endpoint(NoInput, Summary)
     include Served
+
+    post "/workflows/:id/redrive"
+    summary "Start a new run from a failed, terminated, cancelled or timed-out one"
+    description "Answers 200 instead of 201 when the run was already re-driven."
+    success_status 201
 
     def initialize(@workflows : Resources::Workflows)
     end

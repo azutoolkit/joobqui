@@ -26,6 +26,10 @@ module JoobQUI::Api::Endpoints::Exports
     include Azu::Endpoint(NoInput, Download)
     include Served
 
+    get "/export/queues"
+    summary "Download the queue list as CSV or JSON"
+    description "Answers a file (text/csv by default)."
+
     def initialize(@exports : Resources::Exports)
     end
 
@@ -38,6 +42,10 @@ module JoobQUI::Api::Endpoints::Exports
   struct DeadLettersEndpoint
     include Azu::Endpoint(NoInput, Download)
     include Served
+
+    get "/export/dlq"
+    summary "Download the dead letters as CSV or JSON"
+    description "Answers a file (text/csv by default); X-Export-Truncated: true says there were more than the cap."
 
     def initialize(@exports : Resources::Exports)
     end

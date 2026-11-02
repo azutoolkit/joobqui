@@ -4,6 +4,9 @@ module JoobQUI::Api::Endpoints::Workers
     include Azu::Endpoint(NoInput, Azu::Response::Json(Views::Items(JoobQ::WorkerInfo)))
     include Served
 
+    get "/workers"
+    summary "List the registered worker processes"
+
     def initialize(@workers : -> Array(JoobQ::WorkerInfo))
     end
 

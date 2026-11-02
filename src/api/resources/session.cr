@@ -11,7 +11,7 @@ module JoobQUI::Api::Resources
 
     # Every role may ask who it is, sign in and sign out.
     def routes(router : Router) : Nil
-      router.get("/session", summary: "Who the caller is and their role", returns: OpenApi.of(Views::Session), endpoint: Endpoints::Session::ShowEndpoint.new)
+      router.get("/session", summary: "Who the caller is and their role", returns: OpenApi.of(Views::Session), endpoint: Endpoints::Session::ShowEndpoint.new(self))
       router.post("/session", role: Role::Viewer, summary: "Sign in with a username or email and a password", returns: OpenApi.of(Views::Session),
         description: "An account with two-factor authentication answers 401 with the code `mfa_required` and, in `details`, a `challenge` to send to `POST /session/mfa` with a code.",
         body: OpenApi.object({"user" => {type: "string"}, "password" => {type: "string"}}, required: ["user", "password"]), errors: [403, 429], endpoint: Endpoints::Session::SignInEndpoint.new(self))

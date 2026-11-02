@@ -12,6 +12,9 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
     include Azu::Endpoint(NoInput, Json(Views::Page(Schedule)))
     include Served
 
+    get "/workflow-schedules"
+    summary "List the workflow schedules"
+
     def initialize(@schedules : Resources::WorkflowSchedules)
     end
 
@@ -26,6 +29,9 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
     include Azu::Endpoint(NoInput, Json(Schedule))
     include Served
 
+    get "/workflow-schedules/:id"
+    summary "Show one workflow schedule with its next runs"
+
     def initialize(@schedules : Resources::WorkflowSchedules)
     end
 
@@ -38,6 +44,11 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
   struct CreateEndpoint
     include Azu::Endpoint(BodyRequest, Json(Schedule))
     include Served
+
+    post "/workflow-schedules"
+    require_role :admin
+    summary "Create a workflow schedule"
+    success_status 201
     include RereadBody
 
     def initialize(@schedules : Resources::WorkflowSchedules)
@@ -53,6 +64,10 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
   struct UpdateEndpoint
     include Azu::Endpoint(BodyRequest, Json(Schedule))
     include Served
+
+    put "/workflow-schedules/:id"
+    require_role :admin
+    summary "Change a workflow schedule (fields left out keep their value)"
     include RereadBody
 
     def initialize(@schedules : Resources::WorkflowSchedules)
@@ -68,6 +83,11 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
   struct DeleteEndpoint
     include Azu::Endpoint(NoInput, Azu::Response::Empty)
     include Served
+
+    delete "/workflow-schedules/:id"
+    require_role :admin
+    summary "Delete a workflow schedule (runs it started are left alone)"
+    success_status 204
 
     def initialize(@schedules : Resources::WorkflowSchedules)
     end
@@ -96,6 +116,11 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
   struct TriggerEndpoint
     include Azu::Endpoint(BodyRequest, Json(Views::ScheduleTriggered))
     include Served
+
+    post "/workflow-schedules/:id/trigger"
+    summary "Start a run of the schedule now"
+    description "Obeys the overlap policy; answers 200 instead of 201 when no run was started. The next fire time does not move."
+    success_status 201
     include RereadBody
 
     def initialize(@schedules : Resources::WorkflowSchedules)
@@ -112,6 +137,10 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
   struct BackfillEndpoint
     include Azu::Endpoint(BodyRequest, Json(Views::ScheduleBackfilled))
     include Served
+
+    post "/workflow-schedules/:id/backfill"
+    summary "Start the runs of the fire times in a past range"
+    description "At most 366 days and 1000 fire times; runs that exist are not started again."
     include RereadBody
 
     def initialize(@schedules : Resources::WorkflowSchedules)
@@ -127,6 +156,9 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
   struct SchedulerEndpoint
     include Azu::Endpoint(NoInput, Json(Views::SchedulerStatus))
     include Served
+
+    get "/workflow-scheduler"
+    summary "Whether anything is firing workflow schedules"
 
     def initialize(@schedules : Resources::WorkflowSchedules)
     end

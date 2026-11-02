@@ -7,6 +7,9 @@ module JoobQUI::Api::Endpoints::DeadLetters
     include Azu::Endpoint(NoInput, Page)
     include Served
 
+    get "/dlq"
+    summary "Page through the dead letters, newest first"
+
     def initialize(@dead : Resources::DeadLetters)
     end
 
@@ -32,6 +35,9 @@ module JoobQUI::Api::Endpoints::DeadLetters
   struct RedriveEndpoint
     include Azu::Endpoint(RedriveRequest, Outcome)
     include Served
+
+    post "/dlq/redrive"
+    summary "Re-drive dead letters back onto their queues"
 
     def initialize(@dead : Resources::DeadLetters)
     end
@@ -59,6 +65,9 @@ module JoobQUI::Api::Endpoints::DeadLetters
   struct PurgeEndpoint
     include Azu::Endpoint(PurgeRequest, Outcome)
     include Served
+
+    post "/dlq/purge"
+    summary "Delete dead letters by jid, or all of them (optionally one queue's)"
 
     def initialize(@dead : Resources::DeadLetters)
     end

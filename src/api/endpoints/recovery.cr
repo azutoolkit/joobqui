@@ -14,6 +14,10 @@ module JoobQUI::Api::Endpoints::Recovery
     include Azu::Endpoint(EmailRequest, Notice)
     include Served
 
+    post "/password/forgot"
+    public!
+    summary "Ask for a password reset link by email"
+
     def initialize(@recovery : Resources::Recovery)
     end
 
@@ -31,6 +35,10 @@ module JoobQUI::Api::Endpoints::Recovery
   struct ResendEndpoint
     include Azu::Endpoint(EmailRequest, Notice)
     include Served
+
+    post "/email/resend"
+    public!
+    summary "Send the verification email again"
 
     def initialize(@recovery : Resources::Recovery)
     end
@@ -52,6 +60,10 @@ module JoobQUI::Api::Endpoints::Recovery
   struct ResetEndpoint
     include Azu::Endpoint(ResetRequest, Azu::Response::Empty)
     include Served
+
+    post "/password/reset"
+    public!
+    summary "Set a new password with a reset token"
 
     def initialize(@recovery : Resources::Recovery)
     end
@@ -78,6 +90,10 @@ module JoobQUI::Api::Endpoints::Recovery
   struct VerifyEndpoint
     include Azu::Endpoint(VerifyRequest, Azu::Response::Empty)
     include Served
+
+    post "/email/verify"
+    public!
+    summary "Confirm an email address with its token"
 
     def initialize(@recovery : Resources::Recovery)
     end

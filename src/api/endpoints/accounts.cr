@@ -12,6 +12,11 @@ module JoobQUI::Api::Endpoints::Accounts
     include Azu::Endpoint(CreateRequest, Json(Views::Account))
     include Served
 
+    post "/accounts"
+    public!
+    summary "Sign up for an account, where sign-up is open or by invite"
+    success_status 201
+
     def initialize(@accounts : Resources::Accounts)
     end
 

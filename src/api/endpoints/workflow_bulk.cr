@@ -7,6 +7,10 @@ module JoobQUI::Api::Endpoints::WorkflowBulk
   struct RunEndpoint
     include Azu::Endpoint(WorkflowBody::OptionalBody, Json(Views::WorkflowBulkResult))
     include Served
+
+    post "/workflows/bulk"
+    summary "Terminate, cancel, signal or re-drive many workflows at once"
+    description "One call, one audit event. Answers what happened to each workflow: succeeded, missing, conflicted (already finished, or not re-drivable) or failed, with reasons."
     include WorkflowBody::RawBody
 
     def initialize(@bulk : Resources::WorkflowBulk)

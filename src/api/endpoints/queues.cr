@@ -6,6 +6,9 @@ module JoobQUI::Api::Endpoints::Queues
     include Azu::Endpoint(NoInput, Page)
     include Served
 
+    get "/queues"
+    summary "List the queues with their sizes and workers"
+
     def initialize(@queues : Resources::Queues)
     end
 
@@ -18,6 +21,8 @@ module JoobQUI::Api::Endpoints::Queues
   struct PauseEndpoint
     include Azu::Endpoint(NoInput, Azu::Response::Empty)
     include Served
+
+    success_status 204
 
     def initialize(@queues : Resources::Queues, @paused : Bool)
     end
@@ -33,6 +38,10 @@ module JoobQUI::Api::Endpoints::Queues
   struct ClearEndpoint
     include Azu::Endpoint(NoInput, Azu::Response::Empty)
     include Served
+
+    post "/queues/:name/clear"
+    summary "Delete every waiting job of a queue"
+    success_status 204
 
     def initialize(@queues : Resources::Queues)
     end
@@ -59,6 +68,10 @@ module JoobQUI::Api::Endpoints::Queues
   struct ResizeEndpoint
     include Azu::Endpoint(ResizeRequest, Azu::Response::Empty)
     include Served
+
+    put "/queues/:name/concurrency"
+    summary "Ask the workers for a different concurrency on a queue"
+    success_status 204
 
     def initialize(@queues : Resources::Queues)
     end

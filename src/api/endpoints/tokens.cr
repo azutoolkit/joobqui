@@ -6,6 +6,10 @@ module JoobQUI::Api::Endpoints::Tokens
     include Azu::Endpoint(NoInput, Listing)
     include Served
 
+    get "/tokens"
+    require_role :admin
+    summary "List the API tokens (never the secrets)"
+
     def initialize(@tokens : Resources::Tokens)
     end
 
@@ -35,6 +39,11 @@ module JoobQUI::Api::Endpoints::Tokens
     include Azu::Endpoint(CreateRequest, Json(CreatedToken))
     include Served
 
+    post "/tokens"
+    require_role :admin
+    summary "Create an API token; the secret is shown once, in this answer"
+    success_status 201
+
     def initialize(@tokens : Resources::Tokens)
     end
 
@@ -55,6 +64,10 @@ module JoobQUI::Api::Endpoints::Tokens
   struct RevokeEndpoint
     include Azu::Endpoint(NoInput, Json(ApiToken))
     include Served
+
+    delete "/tokens/:id"
+    require_role :admin
+    summary "Revoke an API token"
 
     def initialize(@tokens : Resources::Tokens)
     end

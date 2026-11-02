@@ -22,6 +22,12 @@ module JoobQUI::Api::Endpoints::SingleSignOn
     include Azu::Endpoint(NoInput, Redirect)
     include Served
 
+    get "/auth/oidc/start"
+    public!
+    summary "Begin single sign-on: redirects to the identity provider"
+    description "Meant for a browser. Keeps a one-time state, nonce and PKCE verifier for ten minutes and ties them to this browser with a cookie."
+    success_status 302
+
     def initialize(@sso : Resources::SingleSignOn)
     end
 
@@ -34,6 +40,12 @@ module JoobQUI::Api::Endpoints::SingleSignOn
   struct CallbackEndpoint
     include Azu::Endpoint(NoInput, Redirect)
     include Served
+
+    get "/auth/oidc/callback"
+    public!
+    summary "Where the identity provider sends the browser back; signs the person in and redirects to the console"
+    description "Meant for a browser. A refusal redirects to the sign-in page with `sso_error`."
+    success_status 302
 
     def initialize(@sso : Resources::SingleSignOn)
     end

@@ -22,6 +22,11 @@ module JoobQUI::Api::Endpoints::ApiDescription
     include Azu::Endpoint(NoInput, Document)
     include Served
 
+    get "/openapi.json"
+    public!
+    summary "The OpenAPI 3.1 description of this API"
+    description "Generated from the server's route table, so it lists exactly the routes that exist, with the role each one needs (x-required-role)."
+
     def initialize(@description : Resources::ApiDescription)
     end
 

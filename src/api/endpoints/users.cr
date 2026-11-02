@@ -6,6 +6,10 @@ module JoobQUI::Api::Endpoints::Users
     include Azu::Endpoint(NoInput, Listing)
     include Served
 
+    get "/users"
+    require_role :admin
+    summary "List the accounts"
+
     def initialize(@users : Resources::Users)
     end
 
@@ -25,6 +29,10 @@ module JoobQUI::Api::Endpoints::Users
   struct UpdateEndpoint
     include Azu::Endpoint(UpdateRequest, Json(Member))
     include Served
+
+    put "/users/:id"
+    require_role :admin
+    summary "Change an account's role or switch it on or off (one per call)"
 
     @member : Member? = nil
 

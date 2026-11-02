@@ -7,6 +7,9 @@ module JoobQUI::Api::Endpoints::Alerts
     include Azu::Endpoint(NoInput, Json(Views::AlertOverview))
     include Served
 
+    get "/alerts"
+    summary "Alert overview: active alerts, rules and recent history"
+
     def initialize(@alerts : Resources::Alerts)
     end
 
@@ -19,6 +22,9 @@ module JoobQUI::Api::Endpoints::Alerts
   struct ActiveEndpoint
     include Azu::Endpoint(NoInput, AlertList)
     include Served
+
+    get "/alerts/active"
+    summary "List the alerts firing now"
 
     def initialize(@alerts : Resources::Alerts)
     end
@@ -33,6 +39,9 @@ module JoobQUI::Api::Endpoints::Alerts
     include Azu::Endpoint(NoInput, AlertList)
     include Served
 
+    get "/alerts/history"
+    summary "Page through past alerts"
+
     def initialize(@alerts : Resources::Alerts)
     end
 
@@ -46,6 +55,9 @@ module JoobQUI::Api::Endpoints::Alerts
     include Azu::Endpoint(NoInput, Json(Views::AlertOptions))
     include Served
 
+    get "/alerts/options"
+    summary "What alert rules can watch and notify"
+
     def initialize(@alerts : Resources::Alerts)
     end
 
@@ -58,6 +70,9 @@ module JoobQUI::Api::Endpoints::Alerts
   struct RulesEndpoint
     include Azu::Endpoint(NoInput, Json(Views::Items(Views::AlertRule)))
     include Served
+
+    get "/alerts/rules"
+    summary "List the alert rules"
 
     def initialize(@alerts : Resources::Alerts)
     end
@@ -76,6 +91,9 @@ module JoobQUI::Api::Endpoints::Alerts
   struct CreateEndpoint
     include Azu::Endpoint(CreateRequest, Rule)
     include Served
+
+    post "/alerts/rules"
+    summary "Create an alert rule"
 
     def initialize(@alerts : Resources::Alerts)
     end
@@ -100,6 +118,9 @@ module JoobQUI::Api::Endpoints::Alerts
     include Azu::Endpoint(ToggleRequest, Rule)
     include Served
 
+    put "/alerts/rules/:id"
+    summary "Enable or disable an alert rule"
+
     @rule : JoobQPro::Alerting::AlertRule? = nil
 
     def initialize(@alerts : Resources::Alerts)
@@ -121,6 +142,9 @@ module JoobQUI::Api::Endpoints::Alerts
     include Azu::Endpoint(NoInput, Azu::Response::Empty)
     include Served
 
+    delete "/alerts/rules/:id"
+    summary "Delete an alert rule"
+
     def initialize(@alerts : Resources::Alerts)
     end
 
@@ -135,6 +159,9 @@ module JoobQUI::Api::Endpoints::Alerts
   struct AcknowledgeEndpoint
     include Azu::Endpoint(NoInput, Json(Views::Alert))
     include Served
+
+    post "/alerts/:id/acknowledge"
+    summary "Acknowledge an alert"
 
     def initialize(@alerts : Resources::Alerts)
     end

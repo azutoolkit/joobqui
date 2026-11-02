@@ -6,6 +6,9 @@ module JoobQUI::Api::Endpoints::Telemetry
     include Azu::Endpoint(NoInput, Page)
     include Served
 
+    get "/telemetry/summary"
+    summary "Headline numbers, throughput and latency percentiles"
+
     def initialize(@telemetry : Resources::Telemetry)
     end
 

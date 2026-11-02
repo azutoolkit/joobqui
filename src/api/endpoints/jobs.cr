@@ -10,6 +10,9 @@ module JoobQUI::Api::Endpoints::Jobs
     include Azu::Endpoint(NoInput, Page)
     include Served
 
+    get "/queues/:name/jobs"
+    summary "Page through a queue's waiting jobs"
+
     def initialize(@jobs : Resources::Jobs)
     end
 
@@ -26,6 +29,9 @@ module JoobQUI::Api::Endpoints::Jobs
     include Azu::Endpoint(NoInput, Page)
     include Served
 
+    get "/jobs"
+    summary "Page through jobs in one state, optionally of one queue"
+
     def initialize(@jobs : Resources::Jobs)
     end
 
@@ -41,6 +47,9 @@ module JoobQUI::Api::Endpoints::Jobs
   struct ShowEndpoint
     include Azu::Endpoint(NoInput, One)
     include Served
+
+    get "/jobs/:jid"
+    summary "Find a job by its jid"
 
     def initialize(@jobs : Resources::Jobs)
     end

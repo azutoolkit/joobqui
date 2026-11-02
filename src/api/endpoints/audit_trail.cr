@@ -27,6 +27,11 @@ module JoobQUI::Api::Endpoints::AuditTrail
     include Azu::Endpoint(NoInput, Answer)
     include Served
 
+    get "/audit"
+    require_role :admin
+    summary "Search the audit log, or download the selection"
+    description "With format=csv or json the answer is a file of at most #{Resources::AuditTrail::MAX_EXPORT} events, and the export is itself audited."
+
     def initialize(@trail : Resources::AuditTrail)
     end
 

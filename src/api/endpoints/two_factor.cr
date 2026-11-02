@@ -11,6 +11,10 @@ module JoobQUI::Api::Endpoints::TwoFactor
     include Azu::Endpoint(NoInput, Json(Mfa::Status))
     include Served
 
+    get "/mfa"
+    enrolment_exempt!
+    summary "Whether two-factor authentication is on for this account"
+
     def initialize(@two_factor : Resources::TwoFactor)
     end
 
@@ -23,6 +27,11 @@ module JoobQUI::Api::Endpoints::TwoFactor
   struct SetupEndpoint
     include Azu::Endpoint(NoInput, Json(Mfa::Setup))
     include Served
+
+    post "/mfa/setup"
+    require_role :viewer
+    enrolment_exempt!
+    summary "Start enrolling: a secret and an otpauth address for an authenticator app, shown once"
 
     def initialize(@two_factor : Resources::TwoFactor)
     end
@@ -42,6 +51,11 @@ module JoobQUI::Api::Endpoints::TwoFactor
     include Azu::Endpoint(CodeRequest, Json(Resources::RecoveryCodes))
     include Served
 
+    post "/mfa/enable"
+    require_role :viewer
+    enrolment_exempt!
+    summary "Turn two-factor authentication on with a code from the app; answers the recovery codes, shown once"
+
     def initialize(@two_factor : Resources::TwoFactor)
     end
 
@@ -58,6 +72,10 @@ module JoobQUI::Api::Endpoints::TwoFactor
   struct RecoveryCodesEndpoint
     include Azu::Endpoint(CodeRequest, Json(Resources::RecoveryCodes))
     include Served
+
+    post "/mfa/recovery-codes"
+    require_role :viewer
+    summary "Replace the recovery codes (needs a valid code); answers the new ones, shown once"
 
     def initialize(@two_factor : Resources::TwoFactor)
     end
@@ -81,6 +99,11 @@ module JoobQUI::Api::Endpoints::TwoFactor
     include Azu::Endpoint(DisableRequest, Azu::Response::Empty)
     include Served
 
+    post "/mfa/disable"
+    require_role :viewer
+    summary "Turn two-factor authentication off (needs the password and a code or recovery code)"
+    success_status 204
+
     def initialize(@two_factor : Resources::TwoFactor)
     end
 
@@ -100,6 +123,10 @@ module JoobQUI::Api::Endpoints::TwoFactor
   struct ResetEndpoint
     include Azu::Endpoint(NoInput, Json(Resources::MfaReset))
     include Served
+
+    post "/users/:id/mfa/reset"
+    require_role :admin
+    summary "Reset another account's two-factor authentication and end its sessions"
 
     def initialize(@two_factor : Resources::TwoFactor)
     end

@@ -4,6 +4,9 @@ module JoobQUI::Api::Endpoints::WorkflowRetention
     include Azu::Endpoint(NoInput, Json(Views::WorkflowRetention))
     include Served
 
+    get "/workflow-retention"
+    summary "Whether finished workflows are pruned, and what the last pass removed"
+
     def initialize(@retention : Resources::WorkflowRetention)
     end
 
