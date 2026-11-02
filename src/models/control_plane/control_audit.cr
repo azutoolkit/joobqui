@@ -1,5 +1,3 @@
-require "./persistence"
-
 module JoobQUI::ControlPlane::Records
   struct ControlAudit
     include CQL::Model(Int64)

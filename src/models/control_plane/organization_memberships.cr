@@ -1,5 +1,3 @@
-require "./persistence"
-
 module JoobQUI::ControlPlane::Records
   struct OrganizationMembership
     include CQL::Model(Tuple(UUID, Int64))

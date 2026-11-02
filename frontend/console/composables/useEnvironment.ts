@@ -43,11 +43,11 @@ export function useEnvironment() {
     const version = gate.generation
     environmentsLoading.value = true
     error.value = ''
-    if (demo.value) { environments.value = demoEnvironments(organization.value); environment.value ||= environments.value[0]?.id ?? ''; nextOffset.value = null; environmentsLoading.value = false; return }
+    if (demo.value) { environments.value = demoEnvironments(organization.value); nextOffset.value = null; environmentsLoading.value = false; return }
     try {
       const result = await api<{ environments: Environment[]; next_offset: number | null }>(`/v1/environments?offset=${offset.value}`)
       environments.value = result.environments; nextOffset.value = result.next_offset
-      if (!environment.value && result.environments[0]) environment.value = result.environments[0].id
+      if (!environment.value && result.environments[0]?.observation?.reasons?.includes('private_operations_service')) environment.value = result.environments[0].id
     } catch (e) { if ((e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { if (gate.current(version)) environmentsLoading.value = false }
   }

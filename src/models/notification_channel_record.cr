@@ -1,6 +1,6 @@
 module JoobQUI
   struct NotificationChannelRecord
-    include CQL::ActiveRecord::Model(Int64)
+    include CQL::Model(Int64)
     db_context schema: JOOBQ_DB, table: :notification_channels
 
     getter name : String

@@ -1,19 +1,7 @@
-require "./persistence"
-
 module JoobQUI::ControlPlane::Records
   struct ControlRateLimit
     include CQL::Model(String)
     db_context schema: SCHEMA, table: :control_rate_limits, primary_key: :bucket
-
-    struct Columns
-      def bucket
-        id
-      end
-    end
-
-    def bucket : String
-      id!
-    end
 
     # One atomic upsert, using the database clock across all replicas.
     def self.allow?(db : DB::Database, bucket : String, limit : Int32, seconds : Int32) : Bool
