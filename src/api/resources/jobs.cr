@@ -5,8 +5,6 @@ module JoobQUI::Api::Resources
     MAX_BULK = 500
     MAX_JID  = 128
 
-    PAGING = {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}
-
     # Looking up a jid reads up to `JobBrowser::SEARCH_CAP` entries when it is not found, and is open to viewers: a client
     # may do it this often.
     LOOKUPS = 60

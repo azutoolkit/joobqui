@@ -85,10 +85,5 @@ module JoobQUI::Api
 
       @chain.call(context)
     end
-
-    # `/capabilities/` and `//capabilities` route like `/capabilities`, so they are as public as it is.
-    def self.public?(method : String, path : String) : Bool
-      PUBLIC.includes?("#{method} /#{path.split('/', remove_empty: true).join('/')}")
-    end
   end
 end

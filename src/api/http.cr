@@ -19,7 +19,7 @@ module JoobQUI::Api
     getter content_type : String
     getter headers : Hash(String, String)
 
-    # True when an Azu endpoint already wrote the answer on the context (`Api::Endpoint.serve`): nothing is left to write.
+    # True when an Azu endpoint already wrote the answer on the context (a served endpoint): nothing is left to write.
     getter? written : Bool
 
     def initialize(@status : Int32, @body : String? = nil, @content_type : String = "application/json",
