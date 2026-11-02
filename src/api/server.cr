@@ -26,15 +26,20 @@ module JoobQUI::Api
     getter latency : Telemetry::LatencySampler
     getter client : JoobQPro::Workflows::Client
     getter metrics : Metrics::Handler
+    # The calls counted so far (a scrape reads them).
+    getter requests : Metrics::Requests
     @retention : Retention?
     @workflow_scheduler : WorkflowScheduler?
-    getter router : Router
+    getter router : Azu::Router
+    # The API's private Azu configuration and app: the resources' endpoints are routed on them.
+    getter config : Azu::Configuration
+    getter app : Azu::App
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
                    workflows : JoobQPro::Workflows::Store? = nil, connect : (-> ::Redis)? = nil,
-                   ping_every : Time::Span = Stream::Upgrader::PING_EVERY, max_streams : Int32 = Stream::Upgrader::MAX_CLIENTS,
+                   ping_every : Time::Span = Stream::Gate::PING_EVERY, max_streams : Int32 = Stream::Gate::MAX_CLIENTS,
                    sign_up : SignUp = SignUp.from_env, schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config,
                    alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
                    channels : Notifications::ChannelStore = Notifications::MemoryChannelStore.new,
@@ -63,7 +68,11 @@ module JoobQUI::Api
       @alert_rules = Resources::Alerts.new(alerts, redis)
       @dispatcher = Notifications::Dispatcher.new(channels, egress, mailer, redis: redis, leader: -> { Leaders.leader?("alerts") })
 
-      router = Router.new
+      config = AzuAuth.configure(Azu::Configuration.new)
+      config.router.head_wrapping = false
+      @config = config
+      @app = Azu::App.new(config)
+      router = config.router
       @router = router
       retention_settings = retention || Retention::Settings.new
       features = FEATURES.merge({"workflow_retention" => !retention_settings.workflows_after.nil?, "workflow_archive" => !archive.nil?})
@@ -107,15 +116,15 @@ module JoobQUI::Api
           archive_failures: -> { @client.archive_failures }, exists: ->(id : String) { workflows.exists?(id) }, archive_dir: archive.try(&.dir))
       end
 
-      Resources::ApiDescription.new(router, versions["joobqui"]? || "0").routes(router)
+      Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
-      requests = Metrics::Requests.new
+      @requests = requests = Metrics::Requests.new
       # A scrape reads the registered workers for the queue list and for their count: read them once.
       memo = Metrics::Memo.new(1.second) { workers.call }
       scrape_workers = -> { memo.call }
       scrape_queues = Resources::Queues.new(@store, ObservedQueues.new(configured, redis, scrape_workers), dead, scrape_workers, @sampler)
-      @handler = Handler.new(router, authenticator, Stream::Upgrader.new(@hub, ping_every, max_streams), requests, @audit, audit_throttle || RedisAuditThrottle.new(redis))
+      @handler = Handler.new(config, @app, authenticator, Stream::Gate.new(@hub, ping_every, max_streams), requests, @audit, audit_throttle || RedisAuditThrottle.new(redis))
       @metrics = Metrics::Handler.new(authenticator, Metrics::Collector.new(->(limit : Int32) { scrape_queues.list(limit) }, -> { Server.processed(redis) },
         -> { JoobQ::Latency.read(redis) }, -> { memo.call.size },
         -> { JoobQPro::Workflows::WorkflowStatus.values.to_h { |status| {status.to_s.underscore, workflows.count(status)} } },

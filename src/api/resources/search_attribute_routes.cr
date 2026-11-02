@@ -10,23 +10,16 @@ module JoobQUI::Api::Resources
     LIMITS = Views::AttributeLimits.new(SearchAttributes::MAX_PER_WORKFLOW, SearchAttributes::MAX_REGISTERED, SearchAttributes::MAX_KEYWORD_BYTES,
       SearchAttributes::MAX_CONDITIONS, SearchAttributes::MAX_SCAN)
 
-    ITEM = OpenApi.of(Views::AttributeItem)
-
     def initialize(@client : Client, @presenter : WorkflowPresenter)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/workflow-attributes", summary: "The registered search attributes and their types", returns: OpenApi.of(Views::AttributeSchema)) { |_| Response.ok(schema) }
-      router.post("/workflow-attributes", role: Role::Admin, summary: "Register a search attribute name with its type", returns: ITEM, status: 201, errors: [409, 422],
-        description: "The type is final and a name cannot be removed. Answers 200 instead of 201 when the same name and type exist.",
-        body: OpenApi.object({"name" => {type: "string"}, "type" => {type: "string", enum: DeclaredAttributes::TYPES.keys}}, required: ["name", "type"])) { |req| register(req) }
-      router.post("/workflows/:id/attributes", summary: "Set and remove search attributes of an open run", returns: OpenApi.of(Views::AttributesChanged), errors: [404, 409, 422],
-        description: "A run that continued as new is followed to its open run; the answer names the run that changed.",
-        body: OpenApi.object({"set"    => {type: "object", description: "Registered name => value of its type"},
-                              "remove" => {type: "array", items: {type: "string"}}})) { |req| upsert(req) }
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::SearchAttributeRoutes::SchemaEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::SearchAttributeRoutes::RegisterEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::SearchAttributeRoutes::UpsertEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
-    private def schema : Views::AttributeSchema
+    def schema : Views::AttributeSchema
       known = EngineErrors.translate { @client.visibility.schema }
       items = known.map { |name, type| item(name, type) }.sort_by!(&.name)
       Views::AttributeSchema.new(items, LIMITS)
@@ -36,22 +29,19 @@ module JoobQUI::Api::Resources
       Views::AttributeItem.new(name, type.wire, SearchAttributes::SYSTEM.has_key?(name), JobPayload.secret_key?(name))
     end
 
-    private def register(req : Request) : Response
-      name = req.string("name")
-      type = DeclaredAttributes::TYPES[req.string("type").downcase]? || raise Invalid.new("type must be one of #{DeclaredAttributes::TYPES.keys.join(", ")}")
+    # The item and whether it is new (a repeated registration of the same name and type answers 200, not 201).
+    def register(name : String, type_text : String, req : Request) : {Views::AttributeItem, Bool}
+      type = DeclaredAttributes::TYPES[type_text.downcase]? || raise Invalid.new("type must be one of #{DeclaredAttributes::TYPES.keys.join(", ")}")
       req.audit("workflow.attribute_register", Api.clean(name, 100), type.wire)
       visibility = @client.visibility
       existed = visibility.schema[name]? == type
       EngineErrors.translate { visibility.register(name, type) }
-      created = item(name, type)
-      existed ? Response.ok(created) : Response.created(created)
+      {item(name, type), !existed}
     end
 
-    private def upsert(req : Request) : Response
-      id = req.params["id"]
-      body = req.object
-      set = names_values(body["set"]?)
-      remove = names(body["remove"]?)
+    def upsert(id : String, set_raw : JSON::Any?, remove_raw : JSON::Any?, req : Request) : Views::AttributesChanged
+      set = names_values(set_raw)
+      remove = names(remove_raw)
       raise Invalid.new("Send set, remove or both") if set.empty? && remove.empty?
 
       req.audit("workflow.attributes", Api.clean(id, 200), detail(set.keys, remove))
@@ -62,7 +52,7 @@ module JoobQUI::Api::Resources
       raise Conflict.new("Workflow has already finished") unless changed
 
       state = EngineErrors.translate { @client.describe(run) }
-      Response.ok(Views::AttributesChanged.new(run, @presenter.attributes(state)))
+      Views::AttributesChanged.new(run, @presenter.attributes(state))
     end
 
     # `set: +total, -due` style detail: the names only.

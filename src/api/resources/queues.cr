@@ -7,13 +7,12 @@ module JoobQUI::Api::Resources
                    @workers : -> Array(JoobQ::WorkerInfo), @throughput : Api::Telemetry::Sampler)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/queues", summary: "List the queues with their sizes and workers", returns: OpenApi.of(Views::Items(Views::Queue))) { |_| Response.ok(Views::Items(Views::Queue).new(list)) }
-      router.post("/queues/:name/pause", summary: "Pause a queue: workers stop taking its jobs", status: 204) { |req| set_paused(req.params["name"], true) }
-      router.post("/queues/:name/resume", summary: "Resume a paused queue", status: 204) { |req| set_paused(req.params["name"], false) }
-      router.post("/queues/:name/clear", summary: "Delete every waiting job of a queue", status: 204) { |req| clear(req) }
-      router.put("/queues/:name/concurrency", summary: "Ask the workers for a different concurrency on a queue", status: 204,
-        body: OpenApi.object({"concurrency" => {type: "integer", minimum: 1, maximum: MAX_CONCURRENCY}}, required: ["concurrency"])) { |req| resize(req.params["name"], req) }
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Queues::ListEndpoint.new(self), prefix: Handler::PREFIX)
+      router.post("#{Handler::PREFIX}/queues/:name/pause", Endpoints::Queues::PauseEndpoint.new(self, true), summary: "Pause a queue: workers stop taking its jobs")
+      router.post("#{Handler::PREFIX}/queues/:name/resume", Endpoints::Queues::PauseEndpoint.new(self, false), summary: "Resume a paused queue")
+      router.endpoint(Endpoints::Queues::ClearEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Queues::ResizeEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def list(limit : Int32? = nil) : Array(Views::Queue)
@@ -38,36 +37,27 @@ module JoobQUI::Api::Resources
       desired[:count] if serving.empty? || serving.any? { |worker| desired[:set_at] > worker.started_at }
     end
 
-    private def set_paused(name : String, paused : Bool) : Response
+    def set_paused(name : String, paused : Bool) : Nil
       known!(name)
       @store.set_paused(name, paused)
       JoobQ::Events.emit(paused ? "queue.paused" : "queue.resumed") { {queue: name} }
-      Response.no_content
     end
 
-    private def clear(req : Request) : Response
-      name = req.params["name"]
+    def clear(name : String, req : Request) : Nil
       known!(name)
       note = req.audit("queue.clear", "queue #{Api.clean(name, 80)}")
       waiting = @store.queue_size(name)
       @store.clear_queue(name)
       note.detail = "#{waiting} waiting job#{"s" unless waiting == 1} deleted (as counted just before)"
-      Response.no_content
     end
 
-    private def resize(name : String, req : Request) : Response
+    def resize(name : String, count : Int32) : Nil
       known!(name)
-      wanted = req.object["concurrency"]?.try(&.as_i64?) || raise Invalid.new("concurrency must be a whole number")
-      raise Invalid.new("concurrency must be between 1 and #{MAX_CONCURRENCY}") unless (1_i64..MAX_CONCURRENCY.to_i64).includes?(wanted)
-
-      count = wanted.to_i
-
       @store.set_concurrency(name, count)
       JoobQ::Events.emit("queue.resized") { {queue: name, concurrency: count} }
-      Response.no_content
     end
 
-    private def known!(name : String) : Nil
+    def known!(name : String) : Nil
       raise NotFound.new("Queue #{name.inspect} does not exist") unless @catalog.includes?(name)
     end
   end

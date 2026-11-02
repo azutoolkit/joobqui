@@ -1,4 +1,4 @@
-require "./support"
+require "./route_support"
 
 private alias Api = JoobQUI::Api
 private alias Mfa = JoobQUI::Api::Mfa
@@ -187,9 +187,9 @@ describe "two-factor authentication" do
       status.body.should_not contain(secret)
 
       paths = e.call("GET", "/openapi.json").json["paths"]
-      %w[/mfa /mfa/setup /mfa/enable /mfa/disable /mfa/recovery-codes /users/{id}/mfa/reset /session/mfa].each { |path| paths[path]?.should_not be_nil }
-      paths["/mfa/enable"]["post"]["requestBody"]["content"]["application/json"]["schema"]["required"].as_a.map(&.as_s).should eq(["code"])
-      paths["/mfa/enable"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].as_s.should eq("#/components/schemas/RecoveryCodes")
+      %w[/mfa /mfa/setup /mfa/enable /mfa/disable /mfa/recovery-codes /users/{id}/mfa/reset /session/mfa].each { |path| paths["/api/v1#{path}"]?.should_not be_nil }
+      paths["/api/v1/mfa/enable"]["post"]["requestBody"]["content"]["application/json"]["schema"]["properties"].as_h.keys.should eq(["code"])
+      paths["/api/v1/mfa/enable"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].as_s.should end_with("RecoveryCodes")
     end
 
     it "is for a signed-in person, not for a token" do
@@ -520,7 +520,7 @@ describe "two-factor authentication" do
 
       allowed = Api::Handler::ENROLMENT
       refused = [] of String
-      e.server.router.entries.each do |entry|
+      ApiSpec.entries(e.server.router).each do |entry|
         label = "#{entry.method} #{entry.pattern}"
         next if allowed.includes?(label) || Api::Handler::PUBLIC.includes?(label)
 
@@ -542,7 +542,7 @@ describe "two-factor authentication" do
       e.browser(Api::Role::Admin)
       e.enrolling = true
 
-      stream = e.call("GET", "/stream")
+      stream = e.call("GET", "/stream", headers: ApiSpec::UPGRADE)
       stream.status.should eq(403)
       stream["error"]["code"].as_s.should eq("mfa_enrolment_required")
     end

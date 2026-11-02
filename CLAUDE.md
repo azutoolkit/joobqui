@@ -6,11 +6,29 @@ JoobQUI is an operator console for JoobQ background job queues and joobq-pro wor
 
 What the service does beyond showing queues: roles (viewer, operator, admin) on every route, an audit log, admin-managed API tokens, TOTP two-factor authentication, OpenID Connect single sign-on, password reset and email confirmation, job views and exports, schedules, alert rules with notification channels, bulk workflow operations, data retention and erasure. `README.md` explains them for users, `OPERATIONS.md` for operators, `frontend/docs/api-contract.md` is the API reference.
 
+### Products and entry points
+
+This repository builds three products from one source tree (targets in `shard.yml`; Dockerfiles in the root):
+
+| Product | Target / entry | Image | What it is |
+|---------|----------------|-------|------------|
+| SaaS control plane | `joobqui`, `joobqui-control` / `src/control.cr` | `Dockerfile` (`CMD serve`) | Multi-tenant console backend: `src/control_plane/` (organizations, environments, fleet, tenant operations, the `ControlPlane::CLI` commands), `src/identity/` (Authly sign-in), `src/licensing/` (billing, deployments). Already uses Azu endpoints/`Routable`s registered on `app.router` |
+| Licensed self-hosted | `joobqui-selfhosted` / `src/self_hosted.cr` (builds on `src/app.cr`) | `Dockerfile.selfhosted` | The legacy `/api/v1` stack in `src/api/` (below) behind `Licensing::LicensedGate`; accounts in PostgreSQL (`JOOBQ_DB`, `src/db/schema.cr`) |
+| Operations agent | `joobqui-agent` / `src/operations_agent.cr`, plus `joobqui-worker` / `src/queue_worker.cr` | `Dockerfile.agent` | The same `Api::Server` without browser login, static console or license gate; the worker runs JoobQ queues (`--worker`) |
+
+`joobqui-demo-worker` (`src/demo_worker.cr`) is a workflow worker for trying the console and is not in any image. The control plane and the
+self-hosted/agent products have separate schemas, migration runners (`ControlPlane::Migrations`, `JoobQUI.migrate!`) and error types; most of
+the sections below describe the `/api/v1` stack, which the Azu refactor (see `bench/BASELINE.md`, `spec/golden/`) is replacing.
+
+**Safety net while refactoring:** `spec/golden/` pins the whole wire contract (the OpenAPI document and every route's answer for three callers);
+`UPDATE_GOLDEN=1 crystal spec spec/golden/contract_spec.cr` regenerates it and the diff must be reviewed. `crystal run --release
+bench/allocations.cr` measures bytes and microseconds per request.
+
 ### Tech Stack
 
 | Component | Technology |
 |-----------|------------|
-| Language | Crystal 1.22.1 (`.tool-versions`; the Dockerfile and CI use 1.22.0; `shard.yml` allows >= 1.14.0) |
+| Language | Crystal >= 1.22.2 (`shard.yml`; `.tool-versions` and the Dockerfiles use 1.22.2) |
 | Framework | Azu (NOT Kemal or Lucky) |
 | ORM | CQL ActiveRecord models and query DSL; versioned CQL migrations under `src/db/migrations/` |
 | Database | PostgreSQL: accounts, API tokens, audit log, notification channels, applied migrations |
@@ -78,13 +96,18 @@ src/
 ├── schedules.cr, schedules/  # Catalog (from the YAML `schedulers:`), Definition, JobTypes, Timing (cron with DST rules), State (Redis), Runner (worker processes)
 ├── api.cr, api/        # The /api/v1 server (see "API Resource Pattern")
 │   ├── server.cr       # Wires resources, handler, metrics, live stream, samplers, leaders and retention
-│   ├── handler.cr      # HTTP::Handler: PUBLIC routes, routing, role check, enrolment gate, CSRF guard, audit, error envelope
-│   ├── http.cr         # Request (incl. #audit), Response, Router (role and OpenAPI metadata per route)
+│   ├── handler.cr      # Api::Handler: the constants (PREFIX, PUBLIC, ENROLMENT, CSRF_HEADER, ...) and the chain below; takes the API's Azu configuration and app
+│   ├── handler/        # `Api::Handler::AuditRecorder` (audit.cr holds the log and its types; this is the handler that writes the rows), after Azu's `handler/` layout. `Handler.request_id/path/principal` read the call from the context; there is no per-call state class
+│   ├── endpoint.cr     # NoInput, Api::Json (a JSON answer built whole; Azu describes it by the type it wraps)
+│   ├── contract.cr     # Api::Contract (request contracts), Served (body check + the call's Api::Request), Api::Json
+│   ├── endpoints/      # One Azu::Endpoint struct per action, by resource
+│   ├── channels/       # StreamChannel < Azu::Channel (the live feed)
+│   ├── http.cr         # Request (incl. #audit), Response
 │   ├── role.cr         # Role: viewer < operator < admin
 │   ├── auth.cr         # Principal, Authenticators, BearerTokens (JOOBQUI_API_TOKENS), Credentials
 │   ├── access.cr       # Stored API tokens (StoredTokens), Directory (accounts as admins manage them)
 │   ├── audit.cr        # AuditLog, AuditEvent, AuditNote, throttle, CSV; Api.clean; Api.refuse_env_token_admin
-│   ├── openapi.cr, openapi_document.cr  # Route metadata (Doc) and the OpenAPI 3.1 document
+│   ├── azu_auth.cr     # The API's Azu configuration: error format, role order, enrolment gate, CSRF header guard
 │   ├── metrics.cr      # GET /metrics (Prometheus text) and the request counters
 │   ├── signup.cr       # SignUp policy (JOOBQUI_SIGNUP) and one-use Invites
 │   ├── login_throttle.cr  # Redis-backed rate limits (in-memory fallback)
@@ -93,7 +116,7 @@ src/
 │   ├── workflow_archive.cr  # The optional FileArchive (JOOBQUI_WORKFLOW_ARCHIVE_*): redacting hooks, limits, start-up checks
 │   ├── job_browser.cr, job_payload.cr, job_views.cr  # Job reads/actions with search caps, and payload redaction
 │   ├── static_ui.cr    # Serves the built console under /ui/
-│   ├── stream.cr       # WebSocket live stream (GET /api/v1/stream)
+│   ├── stream.cr       # Live stream: Hub (one Redis reader), Client, Wire, EntryId, and Gate (the connection cap and the session); the route is `ws` + StreamChannel, Azu does the handshake
 │   ├── resources/      # One class per resource (queues, jobs, dead_letters, workflows, workflow_bulk, search_attribute_routes, workflow_lifecycle (runs, replay, migrate, updates), workflow_schedules (`/workflow-schedules`, not the JoobQ `schedules`), workflow_retention, workflow_definitions, workflow_builds (build sets, promote/retire/re-pin), workflow_scopes (cancel a scope), workflow_archive_routes (list/read/replay archived runs), gate (a ceiling on heavy calls), replay_presentation, engine_errors, workflow_search, schedules, alerts, notification_channels, session, two_factor, single_sign_on, recovery, accounts, users, tokens, audit_trail, governance, exports, telemetry, capabilities, api_description, ...)
 │   ├── notifications/  # Egress (SSRF-safe HTTP), SecretBox, Dispatcher, channel destinations
 │   ├── mfa/            # TOTP, the second-factor Service and its Store
@@ -121,39 +144,49 @@ jobs/                   # Job definitions (JoobQ::Job): email, fail, test, and a
 script/e2e              # End to end run against the real stack
 spec/                   # Crystal specs (spec/api, spec/handlers, spec/services, spec/schedules, spec/crypto, and top-level cli/config/lease/redis specs)
 OPERATIONS.md           # Runbook for operators
-public/                 # templates/error.html (Azu's error page); build-config.js and fonts/ are leftovers that nothing references; the Dockerfile adds public/ui (the built console)
+public/                 # templates/error.html (Azu's error page); the Dockerfile adds public/ui (the built console)
 ```
 
 ## Architecture Patterns
 
 ### 1. API Resource Pattern
 
-Resources live in `src/api/resources/`. Each is a plain class whose `routes(router)` method registers actions on the `Api::Router`; `Api::Server#initialize` (`src/api/server.cr`) creates every resource and calls `routes`.
+Resources live in `src/api/resources/`. Each is a plain class whose `routes(router : Azu::Router)` method registers its endpoints on the API's private Azu router; `Api::Server#initialize` (`src/api/server.cr`) builds that router (an `Azu::Configuration` and `Azu::App` of the API's own), creates every resource and calls `routes`.
 
-- Actions are blocks taking `Api::Request` and returning `Api::Response` (`Response.ok(data)`, `Response.created(data)`, `Response.no_content`)
-- Route parameters: `req.params["name"]` (already URL-decoded); query: `req.int`, `req.text`; JSON body: `req.string`, `req.optional_string`, `req.object`
+- An action is an `Azu::Endpoint(Request, Response)` struct in `src/api/endpoints/<resource>.cr` (`include Served` after it), built with its dependencies, and registered with `router.endpoint(Endpoints::X::YEndpoint.new(self), prefix: Handler::PREFIX)`. The struct declares its own route and rules next to the includes (see below). A request body is a struct that includes `Api::Contract` (required fields non-nilable, one `validate` per field); an endpoint with no input uses `NoInput`
+- Route parameters: `params["name"]` in an endpoint (already URL-decoded); query: `api.int`, `api.text`; the call's `Api::Request` (principal, audit) is `api`
 - Wire shapes are `JSON::Serializable` records in `Api::Views` (mirroring `frontend/types/`), null fields emitted
-- Failures: raise a subclass of `Api::Error` (`Invalid` 422, `NotFound`, `Conflict`, `Forbidden`, `TooManyRequests`, `Unavailable`, ...). The handler turns it into `{ "error": { "code", "message", "details", "request_id" } }`
+- Failures: raise a subclass of `Api::Error` (`Invalid` 422, `NotFound`, `Conflict`, `Forbidden`, `TooManyRequests`, `Unavailable`, ...). Azu's error format turns it into `{ "error": { "code", "message", "details", "request_id" } }`
 - Every route needs authentication, except those listed in `Api::Handler::PUBLIC` (`GET /capabilities`, `GET /openapi.json`, `POST /session`, `POST /session/mfa`, `POST /accounts`, the four recovery routes, and the two single sign-on routes)
 - Cookie sessions must send `X-Requested-With: joobqui` on state-changing requests; bearer tokens are exempt
+- `config.api_defaults!` (`AzuAuth.configure`): a request with a body must declare `Content-Type: application/json` (else `415 unsupported_media_type`; a call without a body needs none), the error envelope, 405 with `Allow`, no method override
 
-**Roles on routes.** `router.get|post|put|delete(path, role: nil, summary:, ...)`: `role` is the least a caller needs. The default is `Role::Viewer` for `get` and `Role::Operator` for the others, so a new write route is operator-only unless it says otherwise. Pass `role: Role::Admin` for anything that manages access or reads sensitive state (users, tokens, audit, notification channels), and `role: Role::Viewer` explicitly for the few state-changing routes any signed-in caller may make (sign-in, sign-out, the caller's own two-factor calls, the public recovery routes). The handler enforces it (`403 forbidden_role`) after authentication and before the action.
+**What an endpoint declares.** Next to `include Azu::Endpoint(...)` and `include Served`, an endpoint states its route and rules with Azu's macros: `get "/queues"` (the path is below `/api/v1`; `:name` parameters), `require_role :admin`, `public!`, `enrolment_exempt!`, `summary "..."`, `description "..."` and `success_status 201|204` (the status the document gives; the endpoint still sets it with `status` in `call`). The default role is the verb's: `viewer` for `get`, `operator` for the others (Azu's `role_hierarchy :viewer, :operator, :admin`), so a new write route is operator-only unless it says otherwise. Say `require_role :admin` for anything that manages access or reads sensitive state (users, tokens, audit, notification channels), and `require_role :viewer` explicitly for the few state-changing routes any signed-in caller may make (sign-in, sign-out, the caller's own two-factor calls, the public recovery routes). Azu's router enforces it (`403 forbidden_role`) after authentication and before the action. An endpoint registered twice with different constructor arguments (pause/resume) declares only what both share and is registered at the call site: `router.post("#{Handler::PREFIX}/queues/:name/resume", PauseEndpoint.new(self, false), summary: "...")`. A struct that can be built without arguments is registered by its verb macro on the process's own `Azu::App.default`: give it a constructor argument.
 
-**OpenAPI metadata is required.** Every route needs a `summary:`; add `returns:` (`OpenApi.of(Views::X)`, derived from the record's fields), `body:` (`OpenApi.object({...}, required: [...])`), `query:`, `status:` and `errors:` where they apply. `spec/api/openapi_spec.cr` fails when a registered route has no summary, or when the document and the router disagree (including `x-required-role`).
+**The OpenAPI document is Azu's.** `GET /api/v1/openapi.json` is `Azu::OpenAPI.document` over the API's app: request bodies come from the `Contract` structs, answers from the response type (`Api::Json(T)` is described by `T`, which must be `JSON::Serializable`; a response that is not serializable has no schema), roles from `require_role` (`x-required-role`, and `security`). Every route needs a `summary`; `spec/api/openapi_spec.cr` fails when one has none, or when the public and enrolment lists drift from what the endpoints declare. Query parameters read with `api.int`/`api.text` are not in the document: `frontend/docs/api-contract.md` is their reference.
 
 **Audit every state change.** The handler records each non-GET call as `METHOD /path`. A route that wants a better row calls `req.audit(action, target, detail, actor:, role:, critical:)` early in the action (so a failure is recorded too) and may set `note.detail`/`note.outcome` later. `critical: true` first writes a `pending` intent row and refuses the action with 503 if that cannot be written: use it for anything that changes who has access or what protects it (tokens, roles, activation, erasure, second factor, notification channels). Never put a body, password, token, code or URL in `target` or `detail`; clean untrusted text with `Api.clean(text, max)`. A GET that must be audited (an export of personal data) writes its own row with `@audit.record(...)`. Command-line tasks audit through `Cli.audit` (actor `cli:<user>`). Calls from environment tokens that change users or tokens go through `Api.refuse_env_token_admin(principal)` first.
 
 ```crystal
-module JoobQUI::Api::Resources
-  class Workers
+module JoobQUI::Api::Endpoints::Workers
+  struct ListEndpoint
+    include Azu::Endpoint(NoInput, Azu::Response::Json(Views::Items(JoobQ::WorkerInfo)))
+    include Served
+
+    get "/workers"
+    summary "List the registered worker processes"
+
     def initialize(@workers : -> Array(JoobQ::WorkerInfo))
     end
 
-    def routes(router : Router) : Nil
-      router.get("/workers", summary: "List the registered worker processes", returns: OpenApi.of(Views::Items(JoobQ::WorkerInfo))) { |_| Response.ok(Views::Items(JoobQ::WorkerInfo).new(@workers.call)) }
+    def call : Azu::Response::Json(Views::Items(JoobQ::WorkerInfo))
+      Azu::Response::Json.new(Views::Items(JoobQ::WorkerInfo).new(@workers.call))
     end
   end
 end
+
+# in the resource:
+router.endpoint(Endpoints::Workers::ListEndpoint.new(@workers), prefix: Handler::PREFIX)
 ```
 
 A new or changed call must also be added to `frontend/docs/api-contract.md` and to the console's drivers (see "Console Conventions").
@@ -262,7 +295,7 @@ Code that must run on one instance of the web process asks `Leaders.start(role, 
 
 ### Error Handling
 
-- API actions raise `Api::Error` subclasses; a `Redis::Error` becomes 503 `unavailable`, anything else 500 `internal_error` (logged with the request id)
+- API actions raise `Api::Error` subclasses; a `Redis::Error` becomes 503 `unavailable`, anything else 500 `internal_server_error` with Azu's generic message (logged with the request id; the API's config is never in the development environment, so the message is never an exception's)
 - Services raise their own error class (`AccountService::Error`, `Directory::LastAdmin`, ...) for refusals; the resource turns it into an `Api::Error`
 - Log errors with `Log.error { }`, `JoobQUI.log.error { }` or, inside the API, `Api::Handler::Log`. Anything that comes from a caller and goes into a log line or an audit row goes through `Api.clean(text, max)` first (it strips control and invisible characters and cuts the length)
 - A secret (password, token, code, webhook URL, key) never appears in a log, an audit row, an error message or a response, except the one answer that hands it out once
@@ -339,19 +372,21 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 
 ## Common Pitfalls
 
+0. **Do not keep a struct endpoint in a field typed as `Azu::Routable`** (for example on a `record`): the process segfaults at start. The API registers endpoint instances on its router. `/api/v1` is served by a private Azu router (`method_not_allowed` on, method override and HEAD wrapping off), and `spec/golden/` pins the API's answers
+
 1. **Always use `struct` for CQL models**, not `class`
 2. **Include full module path** when referencing other modules
 3. **Request body keys must match what the console sends** (`req.string("email")` ...); check `frontend/services/api/liveDriver.ts` and `frontend/types/`
 4. **Keep the contract in sync**: `frontend/docs/api-contract.md`, `contract.ts` and both drivers change together with the API
 5. **Middleware order matters** in `src/handlers/stack.cr` - Rescuer first; the static console before the session handlers; the session loaded before `Authentication` looks at it
-6. **Route params are already decoded** by `Api::Router`; do not decode them again
+6. **Route params are already decoded** by Azu's router; do not decode them again
 7. **Shared mutable state needs a lock**: use `Sync::Mutex` (not `Mutex`) as `Api::LoginThrottle` does, and `Time.instant` for durations (CI runs the specs with `CRYSTAL_WORKERS` 1 and 4 to catch races)
 8. **Generic `HTTP::Handler` subclasses must be wrapped in a concrete class** (see `src/handlers/session_handlers.cr`): the generic `Session::AuthenticationHandler(T)` in the chain crashes with SIGTRAP on the first request
 9. **Do not name an exception property `status`**: Azu's error logger treats it as an HTTP error (`Api::Error` uses `http_status`)
 10. **`crystal spec` flushes Redis**: run it only with `JOOBQ_ENV=test` against a throwaway Redis and database
 11. **Sign-up is closed by default**: a new deployment has no way in until an account is made with `bin/joobqui accounts:create` or `JOOBQUI_SIGNUP` is opened
 12. **Public paths** are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`): `/`, `/accounts/new`, `/joobq/health/check*` (the only `/joobq` path served; `JoobQGuard` answers 404 to the rest), `/metrics`, `/api/v1/*`, `/ui/*`. Anything else sends a signed-out visitor to `/ui/login`. `/metrics` and `/api/v1` check credentials themselves
-13. **A new route's role is operator unless it is a `get`**: say `role:` when that is not what you mean, and give it a `summary:`, or the OpenAPI spec fails
+13. **A new route's role is operator unless it is a `get`**: say `require_role` when that is not what you mean, and give it a `summary`, or the OpenAPI spec fails
 14. **A state change that is not audited is a bug**: use `req.audit`, and `critical: true` for access-changing actions; never log a secret
 15. **A change to an existing table needs a CQL migration** in `src/db/migrations/`, plus the corresponding schema and model updates
 16. **`JOOBQUI_SECRETS_KEY` changes break stored secrets**: the bindings `"mfa:<account id>"` and `"<channel id>:<column>"` passed to `SecretBox#seal` are part of the stored value, so do not change them
@@ -374,7 +409,7 @@ The application uses this middleware order (defined in `src/handlers/stack.cr`, 
 5. `Handlers::SessionManager` - Loads the session and writes its cookies only when they change
 6. `Handlers::Authentication` - Sends signed-out visitors of non-whitelisted paths to `/ui/login`
 7. `Api::Metrics::Handler` (`api.metrics`) - `GET /metrics`, Prometheus text, viewer or above
-8. `Api::Handler` (`api.handler`) - The `/api/v1` API (JSON, WebSocket stream): authentication, roles, CSRF, audit
+8. `Api::Handler` (`api.handler`) - The `/api/v1` API (JSON, WebSocket stream). It runs one chain, built by `App#dispatcher`: Azu's app scope first (the clock and the response event the metrics count), then request id, `AuditRecorder` (records state-changing calls after the answer), the error envelope (`Api::Rescuer`), Azu's authentication stage (401 before routing, so a stranger learns nothing about unrouted paths), and last Azu's router (404/405, role, second-factor enrolment, CSRF header) and the endpoint
 9. `Handlers::JoobQGuard` - Answers `404` (`not_found`) to everything under `/joobq` except `GET` and `HEAD /joobq/health/check`: JoobQ's own REST endpoints bypassed the audit, the account-standing check and the redaction of `/api/v1`, and the console does not use them
 10. `JoobQ::APIHandler` - Only reached by that health check, which is public (Fly checks it); every other `/joobq/*` request stopped at 9
 

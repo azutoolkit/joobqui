@@ -27,6 +27,11 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
+  # `POST /workflows/:id/query`: what the run's query handler answered, whatever JSON that is.
+  record QueryResult, result : JSON::Any do
+    include JSON::Serializable
+  end
+
   record Items(T), items : Array(T) do
     include JSON::Serializable
   end

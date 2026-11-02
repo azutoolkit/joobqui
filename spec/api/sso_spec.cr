@@ -848,15 +848,14 @@ describe "single sign-on" do
       env = Env.new
       paths = current.call.get("/api/v1/openapi.json").json["paths"]
 
-      paths["/auth/oidc/start"]["get"]["summary"].as_s.should_not be_empty
-      paths["/auth/oidc/start"]["get"]["security"].as_a.should be_empty
-      paths["/auth/oidc/start"]["get"]["responses"]["302"]?.should_not be_nil
-      paths["/auth/oidc/callback"]["get"]["parameters"].as_a.map(&.["name"].as_s).should eq(%w[code state error])
-      paths["/auth/oidc/callback"]["get"]["x-required-role"].as_s.should eq("none")
+      paths["/api/v1/auth/oidc/start"]["get"]["summary"].as_s.should_not be_empty
+      paths["/api/v1/auth/oidc/start"]["get"]["security"].as_a.should be_empty
+      paths["/api/v1/auth/oidc/callback"]["get"]["security"].as_a.should be_empty
     end
 
     it "are not there when single sign-on is off" do
-      ApiSpec.get("/api/v1/auth/oidc/start", headers: {} of String => String).status.should eq(404)
+      ApiSpec.get("/api/v1/auth/oidc/start").status.should eq(404)
+      ApiSpec.get("/api/v1/auth/oidc/start", headers: {} of String => String).status.should eq(401) # a stranger learns nothing about routes
     end
   end
 

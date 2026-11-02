@@ -323,8 +323,7 @@ describe JoobQUI::Api::Metrics do
       PromText.check_histograms(parsed)
       parsed.value("joobqui_api_requests_total", method: "POST", route: "/queues/:name/pause", status_class: "2xx").should eq(2)
       parsed.value("joobqui_api_requests_total", method: "GET", route: "/queues", status_class: "2xx").should eq(1)
-      parsed.value("joobqui_api_requests_total", method: "GET", route: "/queues/:name/pause", status_class: "4xx").should eq(1) # the 405 names its route
-      parsed.value("joobqui_api_requests_total", method: "GET", route: "unmatched", status_class: "4xx").should eq(2)           # a 404, and a 401 (refused before routing)
+      parsed.value("joobqui_api_requests_total", method: "GET", route: "unmatched", status_class: "4xx").should eq(3) # a 405, a 404, and a 401 (refused before routing)
       parsed.value("joobqui_api_request_duration_seconds_count", method: "POST", route: "/queues/:name/pause", status_class: "2xx").should eq(2)
       parsed.named("joobqui_api_requests_total").each { |s| s.labels["route"].should_not contain("nope") }
       parsed.named("joobqui_api_request_duration_seconds_sum").all? { |s| s.value >= 0 }.should be_true

@@ -42,8 +42,8 @@ private def metrics_body : String
 end
 
 private def route_call(resource : JoobQUI::Api::Resources::WorkflowArchiveRoutes, method : String, path : String) : Int32
-  router = JoobQUI::Api::Router.new
-  resource.routes(router)
+  router = ApiSpec::SpecRouter.new
+  resource.routes(router.azu)
   action, params, _, _ = router.route(method, path.split('?').first)
   context = HTTP::Server::Context.new(HTTP::Request.new(method, path), HTTP::Server::Response.new(IO::Memory.new))
   request = JoobQUI::Api::Request.new(context, params)

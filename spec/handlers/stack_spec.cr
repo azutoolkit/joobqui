@@ -30,6 +30,24 @@ private def signed_in_browser(role : String = "operator") : HTTP::Cookies
   HTTP::Cookies.new.tap { |jar| context.response.cookies.each { |cookie| jar << HTTP::Cookie.new(cookie.name, cookie.value) } }
 end
 
+private class StackSpecLog
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    call_next(context)
+  end
+end
+
+private class StackSpecOutermost < StackSpecLog
+end
+
+private class StackSpecBeforeConsole < StackSpecLog
+end
+
+private def names(stack : Array(HTTP::Handler)) : Array(String)
+  stack.map { |handler| handler.class.name.split("::").last }
+end
+
 describe "the request pipeline" do
   stack = nil.as(Array(HTTP::Handler)?)
 
@@ -75,5 +93,18 @@ describe "the request pipeline" do
     # The health check is answered by JoobQ itself (it is public), so it is not a 404 from the guard.
     health = through_stack(stack.not_nil!, "/joobq/health/check") { |_| }
     health.response.status_code.should_not eq(404)
+  end
+
+  it "has this order by default" do
+    names(stack.not_nil!).should eq(%w[Rescuer Logger SecurityHeaders StaticUi SessionManager Authentication Handler Handler JoobQGuard JoobQHealth])
+  end
+
+  it "puts the named slots in place: a replaced log, a gate before the console, a gate before everything" do
+    api = JoobQUI.api_server
+    full = JoobQUI.handler_stack(api, request_log: StackSpecLog.new, outermost: StackSpecOutermost.new, before_console: StackSpecBeforeConsole.new)
+
+    names(full).should eq(%w[StackSpecOutermost Rescuer StackSpecLog SecurityHeaders StackSpecBeforeConsole StaticUi SessionManager Authentication Handler Handler JoobQGuard JoobQHealth])
+    names(JoobQUI.handler_stack(api, before_console: StackSpecBeforeConsole.new))[0..4].should eq(%w[Rescuer Logger SecurityHeaders StackSpecBeforeConsole StaticUi])
+    names(JoobQUI.handler_stack(api, outermost: StackSpecOutermost.new))[0..1].should eq(%w[StackSpecOutermost Rescuer])
   end
 end

@@ -86,8 +86,8 @@ describe "worker build ids API" do
       store = WfSpec.engine
       resource = JoobQUI::Api::Resources::WorkflowBuilds.new(WfSpec::Engine::Client.new(store), store,
         JoobQUI::Api::Resources::WorkflowPresenter.new(WfSpec::Engine::DefinitionCache.new(store)), JoobQUI::Api::LoginThrottle.new(limit: 2, window: 1.minute))
-      router = JoobQUI::Api::Router.new
-      resource.routes(router)
+      router = ApiSpec::SpecRouter.new
+      resource.routes(router.azu)
       call = ->(path : String) do
         action, params, _, _ = router.route("GET", path)
         context = HTTP::Server::Context.new(HTTP::Request.new("GET", path), HTTP::Server::Response.new(IO::Memory.new))
@@ -274,8 +274,8 @@ describe "worker build ids API" do
       store = WfSpec.engine
       resource = JoobQUI::Api::Resources::WorkflowBuilds.new(WfSpec::Engine::Client.new(store), store,
         JoobQUI::Api::Resources::WorkflowPresenter.new(WfSpec::Engine::DefinitionCache.new(store)), cascading: JoobQUI::Api::Resources::Gate.new(0))
-      router = JoobQUI::Api::Router.new
-      resource.routes(router)
+      router = ApiSpec::SpecRouter.new
+      resource.routes(router.azu)
       call = ->(body : String) do
         action, params, _, _ = router.route("POST", "/workflows/cascade/repin")
         context = HTTP::Server::Context.new(HTTP::Request.new("POST", "/workflows/cascade/repin", body: body), HTTP::Server::Response.new(IO::Memory.new))
@@ -356,8 +356,8 @@ describe "worker build ids API" do
       store = WfSpec.engine
       resource = JoobQUI::Api::Resources::WorkflowBuilds.new(WfSpec::Engine::Client.new(store), store,
         JoobQUI::Api::Resources::WorkflowPresenter.new(WfSpec::Engine::DefinitionCache.new(store)), draining: JoobQUI::Api::Resources::Gate.new(0))
-      router = JoobQUI::Api::Router.new
-      resource.routes(router)
+      router = ApiSpec::SpecRouter.new
+      resource.routes(router.azu)
       action, params, _, _ = router.route("POST", "/workflow-builds/v1/repin")
       context = HTTP::Server::Context.new(HTTP::Request.new("POST", "/workflow-builds/v1/repin", body: %({"to":"v2"})), HTTP::Server::Response.new(IO::Memory.new))
       request = JoobQUI::Api::Request.new(context, params)

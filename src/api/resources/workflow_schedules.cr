@@ -15,63 +15,35 @@ module JoobQUI::Api::Resources
     FIELDS            = %w[workflow cron interval_ms timezone input overlap catchup_window_ms jitter_ms max_runs start_at end_at paused search_attributes note]
     MAX_NOTE          = 500
 
-    SCHEDULE_BODY = OpenApi.object({
-      "id"                => {type: "string", description: "Letters, digits, _ and -, at most 64 (create only)"},
-      "workflow"          => {type: "string"},
-      "cron"              => {type: "string", description: "Five fields, evaluated in timezone; give cron or interval_ms"},
-      "interval_ms"       => {type: "integer", minimum: 1000},
-      "timezone"          => {type: "string", description: "IANA name, default UTC"},
-      "input"             => {description: "Any JSON value"},
-      "overlap"           => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)},
-      "catchup_window_ms" => {type: "integer"},
-      "jitter_ms"         => {type: "integer"},
-      "max_runs"          => {type: "integer"},
-      "start_at"          => {description: "Epoch ms or RFC 3339"},
-      "end_at"            => {description: "Epoch ms or RFC 3339"},
-      "paused"            => {type: "boolean"},
-      "search_attributes" => {type: "object"},
-      "note"              => {type: "string"},
-    })
-
     # `retention_days` is JOOBQUI_WORKFLOW_RETENTION_DAYS when set: finished runs older than that are deleted, so a backfill
     # may not reach further back (it would start the deleted runs again).
     def initialize(@schedules : Engine::Schedules, @store : Engine::Store, @presenter : WorkflowPresenter, @in_process : Bool = false,
                    @retention_days : Int32? = nil)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/workflow-schedules", summary: "List the workflow schedules", returns: OpenApi.of(Views::Page(Views::WorkflowSchedule)),
-        query: {"cursor" => "From the previous page's next_cursor", "limit" => "Page size"}) { |req| list(req) }
-      router.get("/workflow-schedules/:id", summary: "Show one workflow schedule with its next runs", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404]) { |req| Response.ok(one(req.params["id"])) }
-      router.post("/workflow-schedules", role: Role::Admin, summary: "Create a workflow schedule", returns: OpenApi.of(Views::WorkflowSchedule), status: 201, errors: [409, 422],
-        body: SCHEDULE_BODY) { |req| create(req) }
-      router.put("/workflow-schedules/:id", role: Role::Admin, summary: "Change a workflow schedule (fields left out keep their value)", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404, 422],
-        body: SCHEDULE_BODY) { |req| update(req) }
-      router.delete("/workflow-schedules/:id", role: Role::Admin, summary: "Delete a workflow schedule (runs it started are left alone)", status: 204, errors: [404]) { |req| delete(req) }
-      router.post("/workflow-schedules/:id/pause", summary: "Pause a workflow schedule", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404]) { |req| pause(req, true) }
-      router.post("/workflow-schedules/:id/resume", summary: "Resume a paused workflow schedule from now", returns: OpenApi.of(Views::WorkflowSchedule), errors: [404]) { |req| pause(req, false) }
-      router.post("/workflow-schedules/:id/trigger", summary: "Start a run of the schedule now", returns: OpenApi.of(Views::ScheduleTriggered), status: 201, errors: [404, 422],
-        description: "Obeys the overlap policy; answers 200 instead of 201 when no run was started. The next fire time does not move.",
-        body: OpenApi.object({"overlap" => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)}})) { |req| trigger(req) }
-      router.post("/workflow-schedules/:id/backfill", summary: "Start the runs of the fire times in a past range", returns: OpenApi.of(Views::ScheduleBackfilled), errors: [404, 422],
-        description: "At most 366 days and 1000 fire times; runs that exist are not started again.",
-        body: OpenApi.object({"from" => {description: "Epoch ms or RFC 3339"}, "to" => {description: "Epoch ms or RFC 3339, not in the future"},
-                              "overlap" => {type: "string", enum: Engine::OverlapPolicy.values.map(&.to_s.underscore)}}, required: ["from", "to"])) { |req| backfill(req) }
-      router.get("/workflow-scheduler", summary: "Whether anything is firing workflow schedules", returns: OpenApi.of(Views::SchedulerStatus)) { |_| Response.ok(status) }
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::WorkflowSchedules::ListEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::ShowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::CreateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::UpdateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::DeleteEndpoint.new(self), prefix: Handler::PREFIX)
+      router.post("#{Handler::PREFIX}/workflow-schedules/:id/pause", Endpoints::WorkflowSchedules::PauseEndpoint.new(self, true), summary: "Pause a workflow schedule")
+      router.post("#{Handler::PREFIX}/workflow-schedules/:id/resume", Endpoints::WorkflowSchedules::PauseEndpoint.new(self, false), summary: "Resume a paused workflow schedule from now")
+      router.endpoint(Endpoints::WorkflowSchedules::TriggerEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::BackfillEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowSchedules::SchedulerEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # ---- reading --------------------------------------------------------------------------
 
-    private def list(req : Request) : Response
-      offset = Cursor.decode(req.text("cursor"))
-      limit = req.int("limit", 50)
+    def list(offset : Int32, limit : Int32) : Views::Page(Views::WorkflowSchedule)
       # The ids decide whether there is more, as in the workflow list: a schedule deleted while the page is read must not
       # end the list early.
       page = EngineErrors.translate { @schedules.page(offset, limit, UPCOMING) }
-      Response.ok(Views::Page(Views::WorkflowSchedule).new(page.items.map { |info| view(info) }, page.next_offset.try { |next_offset| Cursor.encode(next_offset) }))
+      Views::Page(Views::WorkflowSchedule).new(page.items.map { |info| view(info) }, page.next_offset.try { |next_offset| Cursor.encode(next_offset) })
     end
 
-    private def one(id : String) : Views::WorkflowSchedule
+    def one(id : String) : Views::WorkflowSchedule
       info = EngineErrors.translate { @schedules.describe(id, UPCOMING) } || raise NotFound.new("Workflow schedule #{Api.clean(id, 100).inspect} does not exist")
       view(info)
     end
@@ -87,14 +59,14 @@ module JoobQUI::Api::Resources
     end
 
     # The scheduler's lease is held by the process that fires schedules, whichever it is.
-    private def status : Views::SchedulerStatus
+    def status : Views::SchedulerStatus
       leader = EngineErrors.translate { Engine::Scheduler.leader_status(@store) }
       Views::SchedulerStatus.new(@in_process, leader[:alive], leader[:alive] ? leader[:ms_left] : nil)
     end
 
     # ---- changing ---------------------------------------------------------------------------
 
-    private def create(req : Request) : Response
+    def create(req : Request) : Views::WorkflowSchedule
       body = req.object
       id = req.string("id")
       raise Conflict.new("Workflow schedule #{Api.clean(id, 100).inspect} already exists") if EngineErrors.translate { @schedules.get(id) }
@@ -110,10 +82,10 @@ module JoobQUI::Api::Resources
         ensure_registered(schedule)
         @schedules.create(schedule)
       end
-      Response.created(one(id))
+      one(id)
     end
 
-    private def update(req : Request) : Response
+    def update(req : Request) : Views::WorkflowSchedule
       id = req.params["id"]
       body = req.object
       unknown = body.keys - FIELDS
@@ -128,33 +100,33 @@ module JoobQUI::Api::Resources
         ensure_registered(schedule) if schedule.workflow != before
         @schedules.update(schedule)
       end
-      Response.ok(one(id))
+      one(id)
     end
 
-    private def delete(req : Request) : Response
+    def delete(req : Request) : Nil
       id = req.params["id"]
       req.audit("workflow_schedule.delete", Api.clean(id, 100))
-      EngineErrors.translate { @schedules.delete(id) } ? Response.no_content : raise NotFound.new("Workflow schedule #{Api.clean(id, 100).inspect} does not exist")
+      raise NotFound.new("Workflow schedule #{Api.clean(id, 100).inspect} does not exist") unless EngineErrors.translate { @schedules.delete(id) }
     end
 
-    private def pause(req : Request, paused : Bool) : Response
+    def pause(req : Request, paused : Bool) : Views::WorkflowSchedule
       id = req.params["id"]
       req.audit(paused ? "workflow_schedule.pause" : "workflow_schedule.resume", Api.clean(id, 100))
       EngineErrors.translate { paused ? @schedules.pause(id) : @schedules.resume(id) }
-      Response.ok(one(id))
+      one(id)
     end
 
-    private def trigger(req : Request) : Response
+    # The answer, and whether a run was started (`201`; otherwise `200`).
+    def trigger(req : Request) : {Views::ScheduleTriggered, Bool}
       id = req.params["id"]
       overlap = overlap_of(req.object["overlap"]?)
       note = req.audit("workflow_schedule.trigger", Api.clean(id, 100))
       launched = EngineErrors.translate { @schedules.trigger(id, overlap) }
       note.detail = launched.outcome.to_s.underscore
-      answer = Views::ScheduleTriggered.new(launched.outcome.to_s.underscore, launched.workflow_id)
-      launched.outcome.started? ? Response.created(answer) : Response.ok(answer)
+      {Views::ScheduleTriggered.new(launched.outcome.to_s.underscore, launched.workflow_id), launched.outcome.started?}
     end
 
-    private def backfill(req : Request) : Response
+    def backfill(req : Request) : Views::ScheduleBackfilled
       id = req.params["id"]
       body = req.object
       from = instant(body["from"]?, "from") || raise Invalid.new("from is required")
@@ -172,7 +144,7 @@ module JoobQUI::Api::Resources
       note = req.audit("workflow_schedule.backfill", Api.clean(id, 100), "#{from.to_rfc3339} to #{to.to_rfc3339}")
       done = EngineErrors.translate { @schedules.backfill(id, from, to, overlap) }
       note.detail = "#{from.to_rfc3339} to #{to.to_rfc3339}: #{done.started.size} started, #{done.existing.size} existed, #{done.skipped} skipped"
-      Response.ok(Views::ScheduleBackfilled.new(from.to_unix_ms, to.to_unix_ms, done.started.size, done.started, done.existing.size, done.skipped))
+      Views::ScheduleBackfilled.new(from.to_unix_ms, to.to_unix_ms, done.started.size, done.started, done.existing.size, done.skipped)
     end
 
     # ---- reading a body ---------------------------------------------------------------------

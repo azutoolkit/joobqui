@@ -31,7 +31,7 @@ describe "audit hardening" do
     good = ApiSpec.get("/api/v1/capabilities", headers: {"X-Request-Id" => "abc-123.x_Y"})
     good.headers["X-Request-Id"].should eq("abc-123.x_Y")
     ["a b", "x" * 65, "ünï"].each do |bad|
-      ApiSpec.get("/api/v1/capabilities", headers: {"X-Request-Id" => bad}).headers["X-Request-Id"].should match(/\A[0-9a-f]{8}-[0-9a-f]{4}-/)
+      ApiSpec.get("/api/v1/capabilities", headers: {"X-Request-Id" => bad}).headers["X-Request-Id"].should match(/\Areq_[0-9a-f]+_[0-9a-f]+\z/)
     end
   end
 

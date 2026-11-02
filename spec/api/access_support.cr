@@ -1,4 +1,4 @@
-require "./support"
+require "./route_support"
 
 # A server with in-memory audit log, token store and directory, for the audit, token and user specs (the
 # database-backed ones have their own spec).

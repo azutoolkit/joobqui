@@ -1,10 +1,21 @@
 require "http"
 require "log"
 require "uuid"
+require "./rescuer"
+require "./handler/*"
 
 module JoobQUI::Api
-  # Serves `/api/v1/*` as a plain HTTP handler (JSON in, JSON out): routing, authentication, the CSRF
-  # guard and the error envelope live here, so actions only deal with their own work.
+  # Serves `/api/v1/*` as one HTTP handler (JSON in, JSON out). It owns the constants the API's rules are written in and
+  # builds the chain that applies them, outermost first:
+  #
+  #   RequestId       Azu's: the request id, on the request, the response and Azu's request context
+  #   AuditRecorder   records state-changing calls once they are answered
+  #   (Azu's scope)   `App#dispatcher` opens it here: the clock, and the response reported once it is answered (the metrics)
+  #   Rescuer         turns what is raised below into the error envelope
+  #   Authentication  Azu's: who is calling; strangers only reach the public routes
+  #   (Azu's router)  ends the chain: 404/405, role, second-factor enrolment, CSRF, then the endpoint
+  #
+  # The order matters: the audit row and the metrics see the final status, whatever raised it.
   class Handler
     include HTTP::Handler
 
@@ -19,170 +30,74 @@ module JoobQUI::Api
     CSRF_HEADER = "X-Requested-With"
     CSRF_VALUE  = "joobqui"
 
-    # A request id from the caller is kept only if it is short and plain; anything else could carry control
-    # characters or a novel into the log.
-    REQUEST_ID = /\A[A-Za-z0-9_.\-]{1,64}\z/
+    # `config` is the API's private Azu configuration: the resources have registered their endpoints on its router, and
+    # `app` is the `Azu::App` around it (the OpenAPI document is built from it).
+    def initialize(config : Azu::Configuration, app : Azu::App, authenticator : Authenticator, stream : Stream::Gate? = nil,
+                   requests : Metrics::Requests = Metrics::Requests.new, audit : AuditLog = NoAuditLog.new,
+                   audit_throttle : AuditThrottle = OpenAuditThrottle.new)
+      recorder = AuditRecorder.new(audit, audit_throttle)
+      config.auth.authenticator = AzuAuthenticator.new(authenticator)
+      # Runs before Azu's own hooks. It notes who is calling and which route matched, so the metrics and the audit row carry
+      # its pattern even when a later check refuses the call. Azu's authentication stage skips the public routes, but the API
+      # still wants to know a caller who sent valid credentials there: the audit row names them, and a bearer token is exempt
+      # from the CSRF header (Azu's guard, which runs after this hook, reads the principal set here).
+      config.router.before_dispatch do |context, route|
+        principal = context.principal? || authenticator.authenticate(context)
+        context.principal = principal if principal
+        if stream && route.method.web_socket?
+          raise Unavailable.new("Too many live connections; try again shortly.") if stream.full?
 
-    def initialize(@router : Router, @authenticator : Authenticator, @stream : Stream::Upgrader? = nil,
-                   @requests : Metrics::Requests = Metrics::Requests.new, @audit : AuditLog = NoAuditLog.new,
-                   @audit_throttle : AuditThrottle = OpenAuditThrottle.new)
+          context.joobqui_stream_session = stream.session(principal.as?(Principal) || raise Unauthenticated.new)
+        end
+      end
+      # An unknown path or verb is the API's own 404/405 in the envelope; Azu lists the verbs the path does answer.
+      config.router.not_found = ->(context : HTTP::Server::Context) { raise NotFound.new("No such endpoint: #{context.request.method} #{Handler.path(context)}") }
+      config.router.method_not_allowed = ->(_context : HTTP::Server::Context, allowed : Array(String)) { raise MethodNotAllowed.new(allowed) }
+      # The live feed: a WebSocket route like any other (authentication, the viewer role and the second-factor gate are
+      # Azu's), run by `StreamChannel`. Without a stream, the path is not a route.
+      config.router.ws("#{PREFIX}/stream", StreamChannel) if stream
+      # Counts each call once its response is reported (the scope below reports it): method, route, status, duration. The
+      # live stream is one long connection, not a request: it would only skew the durations.
+      config.on_response do |event|
+        next if event.method == "GET" && event.path == "#{PREFIX}/stream"
+
+        # The router names the route before any check runs, so a call refused later (role, CSRF) keeps its pattern; a 404, a
+        # 405 and a call refused before routing have none, and must not tell a stranger which routes exist.
+        pattern = event.route_pattern.try { |matched| matched.lchop?(PREFIX) } || "unmatched"
+        requests.observe(event.method, pattern, event.status, event.duration.total_seconds)
+      end
+      # Azu's own scope comes first (the clock, `Azu.current_config`, the reported response) and its router ends the chain.
+      @chain = app.dispatcher([
+        # The caller's request id is kept only if it is short and plain (64 characters of letters, digits and ._:-);
+        # anything else could carry control characters into the log, and gets a fresh id.
+        Azu::Handler::RequestId.new(strict: true, max_length: 64),
+        recorder,
+        Rescuer.new(Log),
+        Azu::Handler::Authentication.new(nil, config),
+      ] of HTTP::Handler)
     end
 
     def call(context : HTTP::Server::Context) : Nil
       path = context.request.path
       return call_next(context) unless path == PREFIX || path.starts_with?("#{PREFIX}/")
 
-      offered = context.request.headers["X-Request-Id"]?
-      request_id = offered && REQUEST_ID.matches?(offered) ? offered : UUID.random.to_s
-      context.response.headers["X-Request-Id"] = request_id
       context.response.headers["Cache-Control"] = "no-store"
-      started = Time.instant
-      route = Matched.new
-      serve(context, path[PREFIX.size..], request_id, route)
-      # The live stream is one long connection, not a request: it would only skew the durations. The duration is taken
-      # before the audit write, so the metrics show the action's time, not the audit write's (the caller waits for both).
-      @requests.observe(context.request.method, route.pattern, context.response.status_code, (Time.instant - started).total_seconds) unless route.stream?
-      audit(context, path[PREFIX.size..], request_id, route)
+      @chain.call(context)
     end
 
-    # What `serve` learned about the route, for the metrics labels. A call refused before routing (no credentials)
-    # stays "unmatched": it must not tell a stranger which routes exist.
-    private class Matched
-      property pattern = "unmatched"
-      property? stream = false
-      property principal : Principal?
-      property request : Request?
+    # The request id `Azu::Handler::RequestId` put on the response: the client's if short and plain, otherwise a fresh one.
+    def self.request_id(context : HTTP::Server::Context) : String
+      context.response.headers["X-Request-ID"]
     end
 
-    private def serve(context : HTTP::Server::Context, path : String, request_id : String, matched : Matched) : Nil
-      method = context.request.method
-      if path == "/stream" && method == "GET"
-        matched.stream = true
-        return stream(context)
-      end
-
-      principal = @authenticator.authenticate(context)
-      matched.principal = principal
-      raise Unauthenticated.new unless principal || public?(method, path) # before routing: a stranger cannot probe which routes exist
-
-      action, params, needed, matched.pattern = @router.route(method, path)
-      raise Forbidden.new("This needs the #{needed.wire} role.", "forbidden_role") if principal && !principal.role.at_least?(needed)
-      if principal.try(&.enrolling) && !ENROLMENT.includes?("#{method} #{matched.pattern}") && !public?(method, path)
-        raise Forbidden.new("Set up two-factor authentication first: this account must have it before it can do anything else.", "mfa_enrolment_required")
-      end
-
-      guard_csrf(context, principal)
-      request = Request.new(context, params)
-      principal.try { |p| request.principal = p }
-      request.intent = ->(note : AuditNote) { intent(context, path, request_id, principal, note) }
-      matched.request = request
-      action.call(request).write_to(context)
-    rescue ex : Error
-      matched.pattern = ex.pattern || matched.pattern if ex.is_a?(MethodNotAllowed)
-      write_error(context, ex, request_id)
-    rescue ex : ::Redis::Error
-      Log.error(exception: ex) { "Redis failed in #{context.request.method} #{Api.clean(context.request.path, 200)}" }
-      write_error(context, Unavailable.new("The data store is not answering; try again."), request_id)
-    rescue ex
-      Log.error(exception: ex) { "Unhandled error in #{context.request.method} #{Api.clean(context.request.path, 200)}" }
-      write_error(context, Error.new(500, "internal_error", "Something went wrong."), request_id)
+    # The path below the prefix.
+    def self.path(context : HTTP::Server::Context) : String
+      context.request.path[PREFIX.size..]
     end
 
-    # Every state-changing call is recorded: who (the principal, or the name a sign-in tried), what, and how it ended.
-    # Reads are not. Bodies and query strings never reach the log. Writing is `AuditLog#record`, which logs a failure
-    # and carries on; the few actions that must not happen unrecorded write an intent row first (see `intent`).
-    #
-    # Strangers cannot grow the log without limit: a call from nobody (a failed sign-in, a sign-up) is recorded for at
-    # most `AuditThrottle::LIMIT` a minute per client, then one `audit.rate_limited` row says so; throttled (429)
-    # attempts are not recorded at all. Calls by signed-in callers are never throttled.
-    private def audit(context : HTTP::Server::Context, path : String, request_id : String, matched : Matched) : Nil
-      method = context.request.method
-      return if matched.stream?
-
-      note = matched.request.try(&.note)
-      # Reads are not recorded, unless the route named itself: the single sign-on callback is a GET that signs someone in.
-      return if SAFE.includes?(method) && note.nil?
-
-      principal = matched.principal
-      status = context.response.status_code
-      return if (principal.nil? && note.nil?) || status == 429
-
-      outcome = note.try(&.outcome) || (status < 400 ? "success" : (status == 403 ? "denied" : "failure"))
-      if principal.nil? && outcome != "success"
-        client = Request.new(context, {} of String => String).client
-        case @audit_throttle.admit(client)
-        in .drop? then return
-        in .over?
-          @audit.record("system", "", client, "audit.rate_limited", client, "more than #{AuditThrottle::LIMIT} unauthenticated events a minute", "failure", request_id)
-          return
-        in .allow?
-        end
-      end
-      @audit.record(event(context, path, request_id, principal, note, outcome))
-    rescue ex
-      Log.error(exception: ex) { "AUDIT EVENT LOST: could not describe #{context.request.method} #{Api.clean(context.request.path, 200)} (request #{request_id})" }
-    end
-
-    private def event(context : HTTP::Server::Context, path : String, request_id : String, principal : Principal?, note : AuditNote?, outcome : String) : AuditEvent
-      actor = note.try(&.actor) || principal.try(&.name) || "anonymous"
-      actor = "attempt:#{actor}" if principal.nil? && !(note.try(&.verified?))
-      role = note.try(&.role) || principal.try(&.role)
-      AuditEvent.new(0_i64, Time.utc.to_unix_ms, actor, role.try(&.wire) || "", Request.new(context, {} of String => String).client,
-        note.try(&.action) || "#{context.request.method} #{path}", note.try(&.target) || path, note.try(&.detail), outcome, request_id)
-    end
-
-    # The row written before an action that must not happen unrecorded (creating or revoking a token, demoting or
-    # deactivating an account). If it cannot be written the action is refused: the caller gets 503 and nothing changed.
-    private def intent(context : HTTP::Server::Context, path : String, request_id : String, principal : Principal?, note : AuditNote) : Nil
-      @audit.write(AuditLog.sanitize(event(context, path, request_id, principal, note, "pending")))
-    rescue ex
-      Log.error(exception: ex) { "AUDIT EVENT LOST: refusing #{note.action} because its intent could not be recorded (request #{request_id})" }
-      raise Unavailable.new("The audit log is not answering, so this was not done. Try again.")
-    end
-
-    # `/capabilities/` and `//capabilities` route like `/capabilities`, so they are as public as it is.
-    private def public?(method : String, path : String) : Bool
-      PUBLIC.includes?("#{method} /#{path.split('/', remove_empty: true).join('/')}")
-    end
-
-    # The live feed: same authentication, then hand the connection to the WebSocket handler.
-    private def stream(context : HTTP::Server::Context) : Nil
-      principal = @authenticator.authenticate(context) || raise Unauthenticated.new
-      raise Forbidden.new("Set up two-factor authentication first.", "mfa_enrolment_required") if principal.enrolling
-      guard_origin(context) if principal.cookie
-
-      upgrader = @stream || raise NotFound.new("The live stream is not enabled")
-      upgrader.call(context, principal)
-    end
-
-    # Cookie sessions are sent by browsers on cross-site requests; a custom header is not, so requiring
-    # it on every state-changing call (and on sign-in) closes that door. Bearer tokens are exempt.
-    private def guard_csrf(context : HTTP::Server::Context, principal : Principal?) : Nil
-      return if SAFE.includes?(context.request.method)
-      return if principal && !principal.cookie
-      return if context.request.headers[CSRF_HEADER]? == CSRF_VALUE
-
-      raise Forbidden.new("Send the #{CSRF_HEADER}: #{CSRF_VALUE} header on state-changing requests.", "csrf")
-    end
-
-    # A browser always names the page opening a WebSocket in `Origin`, and SameSite does not keep another
-    # origin on the same site (a sibling port or subdomain) from using the signed-in cookie. Only our own
-    # origin may. (Scripts send no Origin, and use bearer tokens anyway.)
-    private def guard_origin(context : HTTP::Server::Context) : Nil
-      origin = context.request.headers["Origin"]? || return
-      host = context.request.headers["Host"]?.try(&.downcase)
-      same = host && URI.parse(origin).authority.try(&.downcase) == host
-      raise Forbidden.new("The live stream is only available to the console's own origin.", "origin") unless same
-    rescue URI::Error
-      raise Forbidden.new("Malformed Origin header.", "origin")
-    end
-
-    private def write_error(context : HTTP::Server::Context, error : Error, request_id : String) : Nil
-      context.response.status_code = error.http_status
-      context.response.content_type = "application/json"
-      context.response.headers["Allow"] = error.message.to_s.sub("Allowed: ", "") if error.is_a?(MethodNotAllowed)
-      context.response.headers["Retry-After"] = error.retry_after.to_s if error.is_a?(TooManyRequests)
-      context.response.print({error: {code: error.code, message: error.message, details: error.details, request_id: request_id}}.to_json)
+    # Who is calling, if anyone: set by Azu's authentication stage, or by the routing hook for a public route.
+    def self.principal(context : HTTP::Server::Context) : Principal?
+      context.principal?.try(&.as?(Principal))
     end
   end
 end

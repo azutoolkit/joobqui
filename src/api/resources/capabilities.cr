@@ -3,31 +3,48 @@ module JoobQUI::Api::Resources
   class Capabilities
     VERSION = 1
 
+    struct Limits
+      include JSON::Serializable
+
+      getter max_page : Int32
+      getter max_payload_bytes : Int32
+
+      def initialize(@max_page : Int32, @max_payload_bytes : Int32)
+      end
+    end
+
+    # The answer of `GET /capabilities`; the fields are written in this order.
+    struct Document
+      include JSON::Serializable
+
+      getter api_version : Int32
+      getter versions : Hash(String, String)
+      getter features : Hash(String, Bool)
+      getter sign_up : String
+      getter sso : Sso::Info
+      getter limits : Limits
+
+      def initialize(@api_version : Int32, @versions : Hash(String, String), @features : Hash(String, Bool), @sign_up : String,
+                     @sso : Sso::Info, @limits : Limits)
+      end
+    end
+
     def initialize(@features : Hash(String, Bool), @versions : Hash(String, String), @sign_up : SignUp, @sso : Sso::Info = Sso::Info.off)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/capabilities", summary: "What this server can do and its limits", returns: OpenApi.raw({
-        type: "object", required: ["api_version", "versions", "features", "sign_up", "sso", "limits"],
-        properties: {
-          api_version: {type: "integer"}, versions: {type: "object", additionalProperties: {type: "string"}},
-          features: {type: "object", additionalProperties: {type: "boolean"}},
-          sign_up: {type: "string", enum: ["open", "invite", "closed"]},
-          sso: {type: "object", required: ["enabled", "name", "only"], properties: {enabled: {type: "boolean"}, name: {type: "string"}, only: {type: "boolean"}}},
-          limits: {type: "object", properties: {max_page: {type: "integer"}, max_payload_bytes: {type: "integer"}}},
-        },
-      })) { |_| Response.ok(document) }
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Capabilities::ShowEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
-    private def document
-      {
+    def document : Document
+      Document.new(
         api_version: VERSION,
-        versions:    @versions,
-        features:    @features,
-        sign_up:     @sign_up.wire, # "open", "invite" or "closed": the sign-in page shows or hides its link
-        sso:         @sso,          # the sign-in page shows "Sign in with <name>" when enabled; `only` closes password sign-in to non-admins
-        limits:      {max_page: MAX_PAGE, max_payload_bytes: MAX_BODY_BYTES},
-      }
+        versions: @versions,
+        features: @features,
+        sign_up: @sign_up.wire, # "open", "invite" or "closed": the sign-in page shows or hides its link
+        sso: @sso,              # the sign-in page shows "Sign in with <name>" when enabled; `only` closes password sign-in to non-admins
+        limits: Limits.new(MAX_PAGE, MAX_BODY_BYTES),
+      )
     end
   end
 end

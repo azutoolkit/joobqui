@@ -47,16 +47,16 @@ module JoobQUI::Api::Resources
       @lock = Sync::Mutex.new
     end
 
-    def routes(router : Router) : Nil
-      router.get("/alerts", summary: "Alert overview: active alerts, rules and recent history") { |_| overview }
-      router.get("/alerts/active", summary: "List the alerts firing now") { |_| Response.ok(Views::Items(Views::Alert).new(@manager.active_alerts.map { |a| Views::Alert.from(a) })) }
-      router.get("/alerts/history", summary: "Page through past alerts") { |req| history(req) }
-      router.get("/alerts/options", summary: "What alert rules can watch and notify") { |_| options }
-      router.get("/alerts/rules", summary: "List the alert rules") { |_| Response.ok(Views::Items(Views::AlertRule).new(@manager.rules.map { |r| view(r) })) }
-      router.post("/alerts/rules", summary: "Create an alert rule") { |req| create(req) }
-      router.put("/alerts/rules/:id", summary: "Enable or disable an alert rule") { |req| toggle(req) }
-      router.delete("/alerts/rules/:id", summary: "Delete an alert rule") { |req| delete(req) }
-      router.post("/alerts/:id/acknowledge", summary: "Acknowledge an alert") { |req| acknowledge(req) }
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Alerts::OverviewEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::ActiveEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::HistoryEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::OptionsEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::RulesEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::CreateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::ToggleEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::DeleteEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Alerts::AcknowledgeEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # Makes this instance's rules match the ones stored in Redis: adds and replaces what is there, drops what was deleted
@@ -96,47 +96,53 @@ module JoobQUI::Api::Resources
       end
     end
 
-    private def overview : Response
-      Response.ok(Views::AlertOverview.new(
+    def overview : Views::AlertOverview
+      Views::AlertOverview.new(
         Views::AlertSummary.from(@manager.summary),
-        @manager.active_alerts.map { |a| Views::Alert.from(a) },
+        active,
         @manager.pending_alerts_info.map { |p| Views::PendingAlert.from(p) },
-        recent(50)))
+        recent(50))
     end
 
-    private def history(req : Request) : Response
-      Response.ok(Views::Items(Views::Alert).new(recent(req.int("limit", 50, 200))))
+    def active : Array(Views::Alert)
+      @manager.active_alerts.map { |a| Views::Alert.from(a) }
     end
 
-    private def recent(limit : Int32) : Array(Views::Alert)
+    def recent(limit : Int32) : Array(Views::Alert)
       @manager.alert_history(limit).reverse.map { |a| Views::Alert.from(a) }
     end
 
-    private def options : Response
-      Response.ok(Views::AlertOptions.new(
+    def options : Views::AlertOptions
+      Views::AlertOptions.new(
         METRICS.map { |id, label| Views::Option.new(id, label) },
         OPERATORS.map { |id, label| Views::Option.new(id, label) },
-        JoobQPro::Alerting::AlertSeverity.values.map { |s| Views::Option.new(s.to_s.underscore, s.to_s) }))
+        JoobQPro::Alerting::AlertSeverity.values.map { |s| Views::Option.new(s.to_s.underscore, s.to_s) })
     end
 
-    private def create(req : Request) : Response
-      raise Conflict.new("There are already #{MAX_RULES} rules; delete some first.") if @manager.rules.size >= MAX_RULES
+    def rules : Array(Views::AlertRule)
+      @manager.rules.map { |r| view(r) }
+    end
 
-      body = req.object
+    # Refuses a new rule when the limit is reached.
+    def room! : Nil
+      raise Conflict.new("There are already #{MAX_RULES} rules; delete some first.") if @manager.rules.size >= MAX_RULES
+    end
+
+    def create(req : Request, body : Hash(String, JSON::Any)) : Views::AlertRule
       req.audit("alert.rule.create", Api.clean(body["name"]?.try(&.as_s?) || "", 120), body["metric"]?.try(&.as_s?).try { |m| Api.clean(m, 60) })
       raise Invalid.new("Rules apply to the whole system: the alert manager reads one set of metrics, so a queue cannot be named.") if body["queue"]?.try { |q| !q.raw.nil? }
 
-      name = plain(req.string("name"), "name")
+      name = plain(string(body, "name"), "name")
       raise Invalid.new("name must be at most 120 characters") if name.size > 120
 
-      metric = req.string("metric")
+      metric = string(body, "metric")
       raise Invalid.new("metric must be one of: #{METRICS.keys.join(", ")}") unless METRICS.has_key?(metric)
 
-      operator = JoobQPro::Alerting::AlertOperator.parse?(req.string("operator")) || raise Invalid.new("operator must be one of: #{OPERATORS.keys.join(", ")}")
-      severity = JoobQPro::Alerting::AlertSeverity.parse?(req.optional_string("severity") || "warning") || raise Invalid.new("severity must be info, warning, error or critical")
+      operator = JoobQPro::Alerting::AlertOperator.parse?(string(body, "operator")) || raise Invalid.new("operator must be one of: #{OPERATORS.keys.join(", ")}")
+      severity = JoobQPro::Alerting::AlertSeverity.parse?(body["severity"]?.try(&.as_s?).presence || "warning") || raise Invalid.new("severity must be info, warning, error or critical")
       threshold = number(body["threshold"]?) || raise Invalid.new("threshold must be a number")
       seconds = duration(body["duration_seconds"]?)
-      description = plain(req.optional_string("description") || "", "description")
+      description = plain(body["description"]?.try(&.as_s?).presence || "", "description")
       raise Invalid.new("description must be at most 500 characters") if description.size > 500
 
       rule = JoobQPro::Alerting::AlertRule.new(name: name.strip, metric: metric, operator: operator, threshold: threshold,
@@ -146,12 +152,14 @@ module JoobQUI::Api::Resources
         @custom << rule.id
         @manager.add_rule(rule)
       end
-      Response.created(view(rule))
+      view(rule)
     end
 
-    private def toggle(req : Request) : Response
-      rule = find_rule(req)
-      enabled = req.object["enabled"]?.try(&.as_bool?)
+    def find_rule(id : String) : JoobQPro::Alerting::AlertRule
+      @manager.get_rule(id) || raise NotFound.new("No such rule")
+    end
+
+    def toggle(req : Request, rule : JoobQPro::Alerting::AlertRule, enabled : Bool?) : Views::AlertRule
       req.audit(enabled == false ? "alert.rule.disable" : "alert.rule.enable", Api.clean(rule.name, 120))
       raise Invalid.new("enabled must be true or false") if enabled.nil?
 
@@ -164,11 +172,10 @@ module JoobQUI::Api::Resources
         @manager.retire_rule(rule.id) unless enabled
         @manager.add_rule(changed)
       end
-      Response.ok(view(changed))
+      view(changed)
     end
 
-    private def delete(req : Request) : Response
-      rule = find_rule(req)
+    def delete(req : Request, rule : JoobQPro::Alerting::AlertRule) : Nil
       req.audit("alert.rule.delete", Api.clean(rule.name, 120), @manager.active_alerts.any? { |a| a.rule_id == rule.id } ? "was firing" : nil)
       @lock.synchronize do
         @redis.hdel(RULES_KEY, rule.id) if @custom.includes?(rule.id)
@@ -176,17 +183,16 @@ module JoobQUI::Api::Resources
         @manager.remove_rule(rule.id)
         @custom.delete(rule.id)
       end
-      Response.no_content
     end
 
-    private def acknowledge(req : Request) : Response
-      req.audit("alert.acknowledge", Api.clean(@manager.active_alerts.find { |a| a.id == req.params["id"] }.try(&.rule_name) || req.params["id"], 120))
-      alert = @manager.acknowledge_alert(req.params["id"], req.principal.name) || raise NotFound.new("No such active alert")
-      Response.ok(Views::Alert.from(alert))
+    def acknowledge(req : Request, id : String) : Views::Alert
+      req.audit("alert.acknowledge", Api.clean(@manager.active_alerts.find { |a| a.id == id }.try(&.rule_name) || id, 120))
+      alert = @manager.acknowledge_alert(id, req.principal.name) || raise NotFound.new("No such active alert")
+      Views::Alert.from(alert)
     end
 
-    private def find_rule(req : Request) : JoobQPro::Alerting::AlertRule
-      @manager.get_rule(req.params["id"]) || raise NotFound.new("No such rule")
+    private def string(body : Hash(String, JSON::Any), field : String) : String
+      body[field]?.try(&.as_s?).presence || raise Invalid.new("#{field} is required")
     end
 
     private def view(rule : JoobQPro::Alerting::AlertRule) : Views::AlertRule

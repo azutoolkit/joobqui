@@ -37,28 +37,25 @@ module JoobQUI::Api::Resources
     def initialize(@governance : Api::Governance, @audit : AuditLog)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/users/:id/export", role: Role::Admin, summary: "Export an account (without its hash) and the audit events that name it", returns: OpenApi.of(AccountExport), errors: [404]) { |req| export(req) }
-      router.post("/users/:id/erase", role: Role::Admin, summary: "Erase an account for good: tombstone its email and username, end its sessions, revoke its tokens", returns: OpenApi.of(Erased), errors: [404, 409]) { |req| erase(req) }
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Governance::ExportEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Governance::EraseEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # The account row without its hash and the audit events that name it as actor or target. It holds personal data,
     # so reading it is itself audited (the target is the id, not the address). The handler records only unsafe methods,
     # so this GET writes its own row, after the account is known to exist.
-    private def export(req : Request) : Response
-      id = account_id(req)
+    def export(req : Request, id : Int64) : AccountExport
       data = @governance.export(id) || raise NotFound.new("No such account")
       principal = req.principal
       @audit.record(principal.name, principal.role.wire, req.client, "user.export", "account #{id}")
-      Response.ok(data)
+      data
     end
 
     # Deactivates the account, ends its sessions, revokes its tokens and replaces its email and username with
     # `erased-<id>@invalid`; the row and the audit trail stay, with the old email and username in audit rows rewritten
     # to the same text. Cannot be undone. Refused for the last active admin and for your own account.
-    private def erase(req : Request) : Response
-      Api.require_admin_session(req.principal)
-      id = account_id(req)
+    def erase(req : Request, id : Int64) : Erased
       note = req.audit("user.erase", "account #{id}", critical: true)
       raise Conflict.new("You cannot erase your own account; ask another admin.") if req.principal.account_id == id
 
@@ -74,11 +71,7 @@ module JoobQUI::Api::Resources
       extras = ["#{erased.revoked_tokens} token#{"s" unless erased.revoked_tokens == 1} revoked", "#{erased.audit_rows} audit rows rewritten"]
       extras << "sessions not ended" unless erased.sessions_ended
       note.detail = extras.join(", ")
-      Response.ok(erased)
-    end
-
-    private def account_id(req : Request) : Int64
-      req.params["id"].to_i64? || raise NotFound.new("No such account")
+      erased
     end
   end
 end

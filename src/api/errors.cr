@@ -1,82 +1,121 @@
 require "json"
 
+# The API raises Azu's own errors. Azu renders what is raised, as the JSON envelope
+# `{ "error": { "code", "message", "details", "request_id" } }` that the console reads (`error_format = Envelope`, set
+# below), with the protocol headers each class knows (`Allow`, `Retry-After`).
+Azu::CONFIG.error_format = Azu::ErrorFormat::Envelope
+
+class Azu::Response::Error
+  # The status as a number, which the audit rows and the metrics use.
+  def http_status : Int32
+    status_code
+  end
+end
+
 module JoobQUI::Api
-  # Raised anywhere in an action; the handler turns it into the JSON error envelope
-  # `{ "error": { "code", "message", "details", "request_id" } }`.
-  class Error < Exception
-    # Not named `status`: Azu's error logger treats any exception with a `status` as an HTTP error.
-    getter http_status : Int32
-    getter code : String
-    getter details : JSON::Any?
+  # What to rescue: every error Azu can render.
+  alias Error = Azu::Response::Error
 
-    def initialize(@http_status : Int32, @code : String, message : String, @details : JSON::Any? = nil)
-      super(message)
+  # An Azu error keeps its message in `detail` and gives the exception a fixed title; what a caller of the API reads
+  # (and what a log line shows) is the message the raising code wrote.
+  module ClientMessage
+    def message : String?
+      detail
     end
   end
 
-  class Unauthenticated < Error
+  # An error with a status and a code of the API's own (`history_too_large`, `build_in_use`, ...), for the answers
+  # that have no class of their own.
+  def self.error(status : Int32, code : String, message : String, details : JSON::Any? = nil) : Error
+    Error.new(message, HTTP::Status.from_value?(status) || HTTP::Status::INTERNAL_SERVER_ERROR, [] of String, code: code, details: details, detail: message)
+  end
+
+  class Unauthenticated < Azu::Response::AuthenticationError
+    include ClientMessage
+
     def initialize(message : String = "Sign in required.")
-      super(401, "unauthenticated", message)
+      super(message, code: "unauthenticated", www_authenticate: nil)
     end
   end
 
-  class Forbidden < Error
+  class Forbidden < Azu::Response::AuthorizationError
+    include ClientMessage
+
     def initialize(message : String, code : String = "forbidden")
-      super(403, code, message)
+      super(message, code: code)
     end
   end
 
-  class NotFound < Error
+  class NotFound < Azu::Response::NotFound
+    include ClientMessage
+
     def initialize(message : String)
-      super(404, "not_found", message)
+      super("", message: message)
     end
   end
 
-  class MethodNotAllowed < Error
+  class MethodNotAllowed < Azu::Response::MethodNotAllowed
+    include ClientMessage
+
     # The pattern of the route the path matched under another method (for metrics labels).
     getter pattern : String?
 
     def initialize(allowed : Array(String), @pattern : String? = nil)
-      super(405, "method_not_allowed", "Allowed: #{allowed.join(", ")}")
+      super(allowed, "Allowed: #{allowed.join(", ")}")
     end
   end
 
-  class Conflict < Error
+  class Conflict < Azu::Response::Conflict
+    include ClientMessage
+
     def initialize(message : String)
-      super(409, "conflict", message)
+      super(message, code: "conflict")
     end
   end
 
-  class PayloadTooLarge < Error
+  class PayloadTooLarge < Azu::Response::PayloadTooLarge
+    include ClientMessage
+
     def initialize(limit : Int32)
-      super(413, "payload_too_large", "Request body is larger than #{limit} bytes.")
+      super("Request body is larger than #{limit} bytes.", code: "payload_too_large")
     end
   end
 
   # The request was understood but its content is not acceptable.
-  class Invalid < Error
+  class Invalid < Azu::Response::ValidationError
+    include ClientMessage
+
     def initialize(message : String, details : JSON::Any? = nil)
-      super(422, "invalid_request", message, details)
+      super(message, code: "invalid_request", details: details)
     end
   end
 
-  class UpgradeRequired < Error
+  class UpgradeRequired < Azu::Response::UpgradeRequired
+    include ClientMessage
+
     def initialize
-      super(426, "upgrade_required", "This endpoint is a WebSocket: connect with a WebSocket client.")
+      super("This endpoint is a WebSocket: connect with a WebSocket client.", code: "upgrade_required")
     end
   end
 
-  class TooManyRequests < Error
-    getter retry_after : Int32
+  class TooManyRequests < Azu::Response::RateLimitError
+    include ClientMessage
 
-    def initialize(@retry_after : Int32)
-      super(429, "rate_limited", "Too many attempts. Try again in #{@retry_after} second#{@retry_after == 1 ? "" : "s"}.")
+    def initialize(retry_after : Int32)
+      super(retry_after, message: "Too many attempts. Try again in #{retry_after} second#{retry_after == 1 ? "" : "s"}.", code: "rate_limited")
+    end
+
+    # Always set here, where Azu's error may have none.
+    def retry_after : Int32
+      super.not_nil!
     end
   end
 
-  class Unavailable < Error
+  class Unavailable < Azu::Response::ServiceUnavailable
+    include ClientMessage
+
     def initialize(message : String)
-      super(503, "unavailable", message)
+      super(message, code: "unavailable")
     end
   end
 end

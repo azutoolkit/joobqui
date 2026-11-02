@@ -260,16 +260,15 @@ module JoobQUI::Api::Stream
     end
   end
 
-  # Opens a socket for a caller that has been authenticated and pumps events to it until it closes. One
-  # fiber writes each socket (events, text pongs and pings go through its queue; the standard library
-  # answers protocol pings itself), so our frames never interleave. Every `ping_every` it also asks whether
-  # the caller's session still holds and whether the peer is still there (nothing heard for three intervals
-  # drops it). A socket we close is really closed (`sync_close`), and a write that cannot complete in
-  # `WRITE_TIMEOUT` ends the connection instead of blocking the writer.
-  class Upgrader
-    PING_EVERY    = 25.seconds
-    WRITE_TIMEOUT = 15.seconds
-    MAX_CLIENTS   = 1_000
+  # What the channel needs from the call that opened it: the hub to join, the caller (whose session is re-checked every
+  # `ping_every`), and how often to check. Azu builds a channel with the socket alone, so this travels on the call.
+  record Session, hub : Hub, principal : Principal, ping_every : Time::Span
+
+  # What stands between an authenticated caller and the stream: how many connections are live (too many are refused with
+  # 503 before the upgrade) and the session the channel will be given. Azu's channel upgrader does the handshake.
+  class Gate
+    PING_EVERY  = 25.seconds
+    MAX_CLIENTS = 1_000
 
     def initialize(@hub : Hub, @ping_every : Time::Span = PING_EVERY, @max_clients : Int32 = MAX_CLIENTS)
     end
@@ -278,101 +277,13 @@ module JoobQUI::Api::Stream
       @hub.size >= @max_clients
     end
 
-    def call(context : HTTP::Server::Context, principal : Principal) : Nil
-      request = context.request
-      raise UpgradeRequired.new unless upgrade?(request)
-      raise Error.new(400, "bad_request", "Not a valid WebSocket handshake.") unless request.version == "HTTP/1.1" && request.headers.has_key?("Host")
-
-      key = request.headers["Sec-WebSocket-Key"]? || raise Error.new(400, "bad_request", "Sec-WebSocket-Key is missing.")
-      unless request.headers["Sec-WebSocket-Version"]? == HTTP::WebSocket::Protocol::VERSION
-        context.response.headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION
-        raise UpgradeRequired.new
-      end
-      raise Unavailable.new("Too many live connections; try again shortly.") if full?
-
-      response = context.response
-      response.status = :switching_protocols
-      response.headers["Upgrade"] = "websocket"
-      response.headers["Connection"] = "Upgrade"
-      response.headers["Sec-WebSocket-Accept"] = HTTP::WebSocket::Protocol.key_challenge(key)
-      response.upgrade do |io|
-        io.write_timeout = WRITE_TIMEOUT if io.responds_to?(:write_timeout=)
-        socket = HTTP::WebSocket.new(io, sync_close: true)
-        serve(socket, context, principal)
-        socket.run
-      end
-    end
-
-    private def upgrade?(request : HTTP::Request) : Bool
-      !!request.headers["Upgrade"]?.try(&.compare("websocket", case_insensitive: true).zero?) && request.headers.includes_word?("Connection", "Upgrade")
-    end
-
-    private def serve(socket : HTTP::WebSocket, context : HTTP::Server::Context, principal : Principal) : Nil
-      client = Client.new
-      socket.on_close { @hub.remove(client) }
-      @hub.add(client)
-      begin
-        context.request.query_params["since"]?.try { |since| catch_up(client, socket, since) }
-      rescue ex
-        Hub::Log.warn { "Stream replay failed: #{ex.message}" }
-        @hub.remove(client)
-        socket.close rescue nil
-        return
-      end
-
-      socket.on_message { |text| client.heard; client.offer(Entry.new("", "pong")) if text == "ping" }
-      socket.on_pong { |_| client.heard }
-      socket.on_ping { |_| client.heard } # the standard library replies
-      spawn(name: "api-stream-writer") { pump(client, socket, principal) }
-    end
-
-    private def catch_up(client : Client, socket : HTTP::WebSocket, since : String) : Nil
-      entries, gap = @hub.replay(since)
-      socket.send(Wire.local(since, "stream.gap", {missed: 0}.to_json)) if gap
-      entries.each { |entry| socket.send(entry.message) }
-      client.floor = entries.last?.try { |e| EntryId.parse?(e.id) } || EntryId.parse?(since)
-    end
-
-    # Waits for the next event, but never past the next check: the check is due every `ping_every` however
-    # busy the stream is (a timer restarted by each event would never fire while events flow).
-    private def pump(client : Client, socket : HTTP::WebSocket, principal : Principal) : Nil
-      next_check = Time.instant + @ping_every
-      ended = false
-      loop do
-        select
-        when entry = client.queue.receive?
-          break unless entry
-
-          write(client, socket, entry)
-        when timeout({next_check - Time.instant, 0.seconds}.max)
-        end
-        next if Time.instant < next_check
-
-        next_check = Time.instant + @ping_every
-        unless principal.alive?
-          ended = true
-          break
-        end
-        if client.silent_for > @ping_every * 3
-          Hub::Log.info { "Dropping a live connection that went quiet" }
-          break
-        end
-        socket.ping
-      end
-      socket.close(HTTP::WebSocket::CloseCode::PolicyViolation, "session ended") if ended
-    rescue IO::Error
-      # the browser went away, or stopped reading
-    ensure
-      @hub.remove(client)
-      socket.close rescue nil
-    end
-
-    private def write(client : Client, socket : HTTP::WebSocket, entry : Entry) : Nil
-      return if client.stale?(entry)
-
-      missed = client.take_missed
-      socket.send(Wire.local(entry.id, "stream.gap", {missed: missed}.to_json)) if missed > 0
-      socket.send(entry.message)
+    def session(principal : Principal) : Session
+      Session.new(@hub, principal, @ping_every)
     end
   end
+end
+
+class HTTP::Server::Context
+  # Set by the routing hook for `StreamChannel`, which Azu builds with the socket alone.
+  property joobqui_stream_session : JoobQUI::Api::Stream::Session?
 end

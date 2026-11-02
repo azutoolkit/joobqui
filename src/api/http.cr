@@ -19,8 +19,16 @@ module JoobQUI::Api
     getter content_type : String
     getter headers : Hash(String, String)
 
+    # True when an Azu endpoint already wrote the answer on the context (a served endpoint): nothing is left to write.
+    getter? written : Bool
+
     def initialize(@status : Int32, @body : String? = nil, @content_type : String = "application/json",
-                   @headers : Hash(String, String) = {} of String => String)
+                   @headers : Hash(String, String) = {} of String => String, @written : Bool = false)
+    end
+
+    # `status` is the one the endpoint wrote, for a caller that inspects the action's return value (the handler reads the context).
+    def self.written(status : Int32 = 0) : Response
+      new(status, written: true)
     end
 
     # A body the browser saves as `filename` instead of showing.
@@ -41,6 +49,8 @@ module JoobQUI::Api
     end
 
     def write_to(context : HTTP::Server::Context) : Nil
+      return if written?
+
       context.response.status_code = status
       headers.each { |name, value| context.response.headers[name] = value }
       body.try do |text|
@@ -153,76 +163,6 @@ module JoobQUI::Api
       text.blank? ? JSON::Any.new(nil) : JSON.parse(text)
     rescue JSON::ParseException
       raise Invalid.new("Request body is not valid JSON")
-    end
-  end
-
-  alias Action = Request -> Response
-
-  # Maps `METHOD /path/:param` to actions. Segments are matched before decoding,
-  # so an id containing an encoded slash (`wf%2F1`) stays one segment.
-  class Router
-    private record Route, method : String, segments : Array(String), action : Action, role : Role, doc : OpenApi::Doc
-
-    # A route as the API description lists it: the pattern is `/queues/:name/pause`.
-    record Entry, method : String, pattern : String, role : Role, doc : OpenApi::Doc
-
-    def initialize
-      @routes = [] of Route
-    end
-
-    # `role` is the least a caller needs: reading is for viewers, and anything that changes state needs an operator
-    # unless the route says otherwise.
-    # `summary` (and the rest of `OpenApi::Doc`) is what the API description says about the route; every route needs a summary.
-    {% for verb in %w[get post put delete] %}
-      def {{ verb.id }}(path : String, role : Role? = nil, summary : String? = nil, tag : String? = nil, description : String? = nil,
-                        body : OpenApi::Schema? = nil, returns : OpenApi::Schema? = nil, status : Int32? = nil,
-                        query : Hash(String, String)? = nil, errors : Array(Int32) = [] of Int32, &action : Action) : Nil
-        doc = OpenApi::Doc.new(summary, tag, description, body, returns, status, query, errors)
-        @routes << Route.new({{ verb.upcase }}, path.split('/', remove_empty: true), action, role || ({{ verb == "get" }} ? Role::Viewer : Role::Operator), doc)
-      end
-    {% end %}
-
-    # Every route in the order it was registered, for the API description.
-    def entries : Array(Entry)
-      @routes.map { |route| Entry.new(route.method, "/#{route.segments.join('/')}", route.role, route.doc) }
-    end
-
-    # The action for a call, its path parameters, the least role that may make it, and the route's pattern
-    # (`/queues/:name/pause`), which metrics label by because it does not grow with the ids in the path.
-    def route(method : String, raw_path : String) : {Action, Hash(String, String), Role, String}
-      parts = raw_path.split('/', remove_empty: true)
-      allowed = [] of String
-      known = nil.as(String?)
-
-      @routes.each do |route|
-        params = extract(route.segments, parts) || next
-        return {route.action, params, route.role, "/#{route.segments.join('/')}"} if route.method == method
-
-        allowed << route.method
-        known ||= "/#{route.segments.join('/')}"
-      end
-      raise MethodNotAllowed.new(allowed.uniq, known) unless allowed.empty?
-
-      raise NotFound.new("No such endpoint: #{method} #{raw_path}")
-    end
-
-    def match(method : String, raw_path : String) : {Action, Hash(String, String)}
-      action, params, _, _ = route(method, raw_path)
-      {action, params}
-    end
-
-    private def extract(pattern : Array(String), parts : Array(String)) : Hash(String, String)?
-      return unless pattern.size == parts.size
-
-      params = {} of String => String
-      pattern.zip(parts) do |expected, actual|
-        if expected.starts_with?(':')
-          params[expected[1..]] = URI.decode(actual)
-        elsif expected != actual
-          return
-        end
-      end
-      params
     end
   end
 end

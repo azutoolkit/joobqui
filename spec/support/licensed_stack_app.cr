@@ -78,9 +78,9 @@ identity = StackLicenseFixture::Identity.new(ENV["E2E_TOKEN"])
 settings = JoobQUI::Licensing::Settings.new("https://issuer.example", "https://localhost", identity.organization_id, identity.deployment_id, "b" * 64)
 auth = JoobQUI::Licensing::LicensedAuthenticator.new(identity)
 api = JoobQUI.api_server(auth, shared_saas_identity: true).start
-stack = JoobQUI.handler_stack(api)
-stack[1] = JoobQUI::Licensing::SafeRequestLog.new
-stack.insert(3, JoobQUI::Licensing::LicensedGate.new(settings, identity, auth))
-stack.insert(0, StackLicenseFixture::ProviderCompletion.new(identity))
+stack = JoobQUI.handler_stack(api,
+  request_log: JoobQUI::Licensing::SafeRequestLog.new,
+  before_console: JoobQUI::Licensing::LicensedGate.new(settings, identity, auth),
+  outermost: StackLicenseFixture::ProviderCompletion.new(identity))
 JoobQUI.start stack
 exit 3 unless JoobQUI::Shutdown.run(JoobQUI::Shutdown.steps(-> { api.stop }))

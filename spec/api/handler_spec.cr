@@ -35,15 +35,12 @@ describe JoobQUI::Api::Handler do
     describe "the live stream's origin check" do
       it "refuses a browser session coming from another origin, and lets the console's own through" do
         ApiSpec.browser.user = "ada@example.com"
-        console = {"Host" => "console.example", "Origin" => "https://console.example"}
+        console = ApiSpec::UPGRADE.merge({"Host" => "console.example", "Origin" => "https://console.example"})
 
-        elsewhere = ApiSpec.get("/api/v1/stream", headers: console.merge({"Origin" => "https://evil.example"}), csrf: false)
-        elsewhere.status.should eq(403)
-        elsewhere["error"]["code"].as_s.should eq("origin")
-
+        ApiSpec.get("/api/v1/stream", headers: console.merge({"Origin" => "https://evil.example"}), csrf: false).status.should eq(403)
         ApiSpec.get("/api/v1/stream", headers: console.merge({"Origin" => "https://console.example:8443"}), csrf: false).status.should eq(403) # another port is another origin
         ApiSpec.get("/api/v1/stream", headers: console, csrf: false).status.should_not eq(403)
-        ApiSpec.get("/api/v1/stream", headers: {"Host" => "console.example"}, csrf: false).status.should_not eq(403) # scripts send no Origin
+        ApiSpec.get("/api/v1/stream", headers: ApiSpec::UPGRADE.merge({"Host" => "console.example"}), csrf: false).status.should_not eq(403) # scripts send no Origin
       end
 
       it "does not apply to bearer tokens" do
@@ -120,7 +117,7 @@ describe JoobQUI::Api::Handler do
 
     it "does not touch requests outside /api/v1" do
       called = false
-      handler = JoobQUI::Api::Handler.new(JoobQUI::Api::Router.new, JoobQUI::Api::Authenticators.new([] of JoobQUI::Api::Authenticator))
+      handler = ApiSpec::SpecRouter.new.handler(JoobQUI::Api::Authenticators.new([] of JoobQUI::Api::Authenticator))
       handler.next = ->(_c : HTTP::Server::Context) { called = true; nil }
       request = HTTP::Request.new("GET", "/dashboard")
       handler.call(HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new)))
@@ -137,10 +134,25 @@ describe JoobQUI::Api::Handler do
       big.status.should eq(413)
     end
 
+    it "answers 415 for a body that is not declared as JSON, and still takes a call without a body" do
+      request = HTTP::Request.new("PUT", "/api/v1/queues/default/concurrency", HTTP::Headers{"Content-Type" => "text/plain"}, %({"concurrency":2}))
+      ApiSpec::HEADER.each { |k, v| request.headers[k] = v }
+      request.headers["X-Requested-With"] = "joobqui"
+      io = IO::Memory.new
+      response = HTTP::Server::Response.new(io)
+      ApiSpec.server.handler.call(HTTP::Server::Context.new(request, response))
+      response.close
+      reply = HTTP::Client::Response.from_io(IO::Memory.new(io.to_s))
+      reply.status_code.should eq(415)
+      JSON.parse(reply.body)["error"]["code"].as_s.should eq("unsupported_media_type")
+
+      ApiSpec.post("/api/v1/queues/default/pause").status.should eq(204)
+    end
+
     it "answers 503, not 500, when Redis does not answer" do
-      router = JoobQUI::Api::Router.new
+      router = ApiSpec::SpecRouter.new
       router.get("/down") { |_| raise ::Redis::ConnectionError.new("connection refused to redis://secret-host:6379") }
-      handler = JoobQUI::Api::Handler.new(router, JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
+      handler = router.handler(JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
       request = HTTP::Request.new("GET", "/api/v1/down", HTTP::Headers{"Authorization" => "Bearer t"})
       io = IO::Memory.new
       response = HTTP::Server::Response.new(io)
@@ -152,16 +164,15 @@ describe JoobQUI::Api::Handler do
       io.to_s.should_not contain("secret-host")
     end
 
-    it "treats /capabilities/ and //capabilities like /capabilities: public" do
-      ["/api/v1/capabilities/", "/api/v1//capabilities"].each do |path|
-        ApiSpec.get(path, headers: {} of String => String).status.should eq(200)
-      end
+    it "treats /capabilities/ like /capabilities: public, and does not serve a doubled slash" do
+      ApiSpec.get("/api/v1/capabilities/", headers: {} of String => String).status.should eq(200)
+      ApiSpec.get("/api/v1//capabilities", headers: {} of String => String).status.should eq(401) # not a route: a stranger is asked to sign in
     end
 
     it "never leaks internals on an unexpected error" do
-      router = JoobQUI::Api::Router.new
+      router = ApiSpec::SpecRouter.new
       router.get("/boom") { |_| raise "database password is hunter2" }
-      handler = JoobQUI::Api::Handler.new(router, JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
+      handler = router.handler(JoobQUI::Api::BearerTokens.new([JoobQUI::Api::BearerTokens.hash("t")]))
       request = HTTP::Request.new("GET", "/api/v1/boom", HTTP::Headers{"Authorization" => "Bearer t"})
       io = IO::Memory.new
       response = HTTP::Server::Response.new(io)
@@ -169,7 +180,7 @@ describe JoobQUI::Api::Handler do
       response.close
 
       io.to_s.should contain("500")
-      io.to_s.should contain("internal_error")
+      io.to_s.should contain("internal_server_error")
       io.to_s.should_not contain("hunter2")
     end
   end

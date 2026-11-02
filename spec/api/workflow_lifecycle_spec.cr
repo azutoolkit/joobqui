@@ -351,8 +351,8 @@ describe "workflow lifecycle API" do
   describe "limits" do
     # Calls the action of a route of a resource built with the given limits, as the handler would.
     call = ->(lifecycle : JoobQUI::Api::Resources::WorkflowLifecycle, path : String, body : String?) do
-      router = JoobQUI::Api::Router.new
-      lifecycle.routes(router)
+      router = ApiSpec::SpecRouter.new
+      lifecycle.routes(router.azu)
       action, params, _, _ = router.route("POST", path)
       context = HTTP::Server::Context.new(HTTP::Request.new("POST", path, body: body), HTTP::Server::Response.new(IO::Memory.new))
       action.call(JoobQUI::Api::Request.new(context, params))
@@ -392,8 +392,8 @@ describe "workflow lifecycle API" do
 
   describe "bounds on the heavy and the shared calls" do
     run = ->(resource : JoobQUI::Api::Resources::WorkflowLifecycle, method : String, path : String, body : String?) do
-      router = JoobQUI::Api::Router.new
-      resource.routes(router)
+      router = ApiSpec::SpecRouter.new
+      resource.routes(router.azu)
       action, params, _, _ = router.route(method, path)
       context = HTTP::Server::Context.new(HTTP::Request.new(method, path, body: body), HTTP::Server::Response.new(IO::Memory.new))
       request = JoobQUI::Api::Request.new(context, params)
@@ -470,8 +470,8 @@ describe "workflow lifecycle API" do
       client = WfSpec::Engine::Client.new(store)
       resource = JoobQUI::Api::Resources::Workflows.new(client, store, JoobQUI::Api::Resources::WorkflowPresenter.new(WfSpec::Engine::DefinitionCache.new(store)),
         JoobQUI::Api::LoginThrottle.new(limit: 2, window: 1.minute))
-      router = JoobQUI::Api::Router.new
-      resource.routes(router)
+      router = ApiSpec::SpecRouter.new
+      resource.routes(router.azu)
       search = -> do
         path = "/workflows?eq=customer:acme"
         action, params, _, _ = router.route("GET", "/workflows")

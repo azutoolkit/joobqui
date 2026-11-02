@@ -30,30 +30,22 @@ module JoobQUI::Api::Resources
       @heavy = Gate.new(max_heavy)
     end
 
-    def routes(router : Router) : Nil
-      router.get("/workflows/:id/runs", summary: "The runs of the continue-as-new chain a run belongs to", returns: OpenApi.of(Views::Runs), errors: [404, 429]) { |req| runs(req) }
-      router.post("/workflows/:id/continue-as-new", summary: "Close the open run and start its successor now", returns: OpenApi.of(Views::WorkflowSummary), status: 201, errors: [404, 409],
-        description: "Not possible for a finished run, a child, or while activities run. The new run's input is the given one, else the run's current input.",
-        body: OpenApi.object({"input" => {description: "Any JSON value"}})) { |req| continue_as_new(req) }
-      router.post("/workflows/:id/replay", summary: "Replay a run's history against the definition registered now", returns: OpenApi.of(Views::ReplayView), errors: [404, 422, 429],
-        description: "Changes nothing. A divergence is an answer (ok: false), not an error.") { |req| replay(req) }
-      router.post("/workflows/:id/migrate", summary: "Move an open run onto the latest definition after a clean replay", returns: OpenApi.of(Views::MigrationView), errors: [403, 404, 409, 422, 429],
-        description: "force needs the admin role. dry_run only replays.",
-        body: OpenApi.object({"force" => {type: "boolean"}, "dry_run" => {type: "boolean"}})) { |req| migrate(req) }
-      router.post("/workflows/:id/updates/:name", summary: "Send a validated update to a running workflow and wait for its answer", returns: OpenApi.of(Views::UpdateOutcome),
-        errors: [404, 422, 429], description: "Answers 200 with the outcome (completed, rejected or failed) or 202 with status accepted when no answer came within timeout_ms. A reused update_id returns the first outcome.",
-        body: OpenApi.object({"input" => {description: "Any JSON value"}, "update_id" => {type: "string"},
-                              "timeout_ms" => {type: "integer", minimum: WAIT_RANGE.begin, maximum: WAIT_RANGE.end}})) { |req| update(req) }
-      router.get("/workflows/:id/updates/:update_id", summary: "The recorded outcome of an update", returns: OpenApi.of(Views::UpdateOutcome), errors: [404]) { |req| outcome(req) }
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::WorkflowLifecycle::RunsEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowLifecycle::ContinueEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowLifecycle::ReplayEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowLifecycle::MigrateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowLifecycle::UpdateEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::WorkflowLifecycle::OutcomeEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     # ---- runs -----------------------------------------------------------------------------
 
-    private def runs(req : Request) : Response
-      if wait = @lookups.attempt(Api.client_network(req.client))
+    # `client` is who is asking, for the rate limit.
+    def runs(id : String, client : String) : Views::Runs
+      if wait = @lookups.attempt(Api.client_network(client))
         raise TooManyRequests.new(wait)
       end
-      id = req.params["id"]
       ids = EngineErrors.translate { @client.runs(id) }
       shown = ids.last(MAX_RUNS)
       last = shown.size - 1
@@ -61,26 +53,23 @@ module JoobQUI::Api::Resources
         state = @store.load(run).try(&.first) || next
         Views::RunLink.new(run, state.run, @presenter.wire(state.status), state.started_at || 0_i64, state.closed_at, index == last)
       end.to_a
-      Response.ok(Views::Runs.new(links, ids.size > MAX_RUNS))
+      Views::Runs.new(links, ids.size > MAX_RUNS)
     end
 
-    private def continue_as_new(req : Request) : Response
-      id = req.params["id"]
-      input = req.object["input"]?
+    def continue_as_new(id : String, input : JSON::Any?, req : Request) : Views::WorkflowSummary
       input = nil if input && input.raw.nil?
       req.audit("workflow.continue_as_new", Api.clean(id, 200))
       following = EngineErrors.translate { @client.continue_as_new(id, input) }
       raise Conflict.new("Only an open run without activities in flight can continue as new (not a finished run or a child)") unless following
 
-      Response.created(@presenter.summary(EngineErrors.translate { @client.describe(following) }))
+      @presenter.summary(EngineErrors.translate { @client.describe(following) })
     end
 
     # ---- replay and migration -------------------------------------------------------------
 
-    private def replay(req : Request) : Response
-      id = req.params["id"]
+    def replay(id : String, req : Request) : Views::ReplayView
       req.audit("workflow.replay", Api.clean(id, 200))
-      @heavy.hold(2) { Response.ok(replayed(id)) }
+      @heavy.hold(2) { replayed(id) }
     end
 
     private def replayed(id : String) : Views::ReplayView
@@ -94,11 +83,7 @@ module JoobQUI::Api::Resources
       replay_view(result)
     end
 
-    private def migrate(req : Request) : Response
-      id = req.params["id"]
-      body = req.object
-      force = (req.optional_bool("force") || false)
-      dry_run = (req.optional_bool("dry_run") || false)
+    def migrate(id : String, force : Bool, dry_run : Bool, req : Request) : Views::MigrationView
       raise Forbidden.new("Forcing a migration needs the admin role.", "forbidden_role") if force && !req.principal.role.admin?
 
       note = req.audit("workflow.migrate", Api.clean(id, 200), force ? "force" : (dry_run ? "dry run" : nil))
@@ -107,13 +92,13 @@ module JoobQUI::Api::Resources
         latest = @store.latest_definition(state.name) || raise NotFound.new("Workflow #{Api.clean(state.name, 100).inspect} is not registered")
         if dry_run
           note.detail = "dry run"
-          next Response.ok(Views::MigrationView.new(false, state.def_hash, latest.hash_id, replayed(id)))
+          next Views::MigrationView.new(false, state.def_hash, latest.hash_id, replayed(id))
         end
 
         events, bytes = replay_limits
         result = EngineErrors.translate { @client.migrate(id, nil, force, events, bytes) }
         note.detail = "#{force ? "force, " : ""}#{result.migrated ? "migrated" : "not migrated"}"
-        Response.ok(Views::MigrationView.new(result.migrated, result.from, result.to, replay_view(result.replay)))
+        Views::MigrationView.new(result.migrated, result.from, result.to, replay_view(result.replay))
       end
     end
 
@@ -124,32 +109,30 @@ module JoobQUI::Api::Resources
 
     # ---- updates --------------------------------------------------------------------------
 
-    private def update(req : Request) : Response
-      id, name = req.params["id"], req.params["name"]
-      body = req.object
-      update_id = req.optional_string("update_id") || UUID.random.to_s
-      wait = wait_of(body["timeout_ms"]?)
+    # The outcome of the update and the status to answer with: 200, or 202 when no answer came within the time asked.
+    def update(id : String, name : String, update_id : String?, input : JSON::Any?, timeout_ms : JSON::Any?, req : Request) : {Views::UpdateOutcome, Int32}
+      update_id ||= UUID.random.to_s
+      wait = wait_of(timeout_ms)
       note = req.audit("workflow.update", Api.clean("#{id} #{name}", 300), "update_id #{Api.clean(update_id, 64)}")
       @waiting.enter(1)
       begin
-        result = EngineErrors.translate { @client.update(id, name, body["input"]?, update_id: update_id, timeout: wait.milliseconds) }
+        result = EngineErrors.translate { @client.update(id, name, input, update_id: update_id, timeout: wait.milliseconds) }
         note.detail = "update_id #{Api.clean(update_id, 64)}: #{@presenter.wire(result.status)}"
-        Response.ok(@presenter.outcome(result))
+        {@presenter.outcome(result), 200}
       rescue UpdateTimeout
         note.detail = "update_id #{Api.clean(update_id, 64)}: still running"
-        Response.new(202, Views::UpdateOutcome.new(update_id, name, "accepted", nil, nil, nil, nil).to_json)
+        {Views::UpdateOutcome.new(update_id, name, "accepted", nil, nil, nil, nil), 202}
       ensure
         @waiting.leave
       end
     end
 
-    private def outcome(req : Request) : Response
-      id, update_id = req.params["id"], req.params["update_id"]
+    def outcome(id : String, update_id : String) : Views::UpdateOutcome
       found = EngineErrors.translate do
         known = @client.update_outcome(id, update_id)
         known || (@client.describe(id).status.continued_as_new? ? @client.update_outcome(@client.current_run(id), update_id) : nil)
       end
-      Response.ok(@presenter.outcome(found || raise NotFound.new("Workflow #{Api.clean(id, 200).inspect} has no update #{Api.clean(update_id, 64).inspect}")))
+      @presenter.outcome(found || raise NotFound.new("Workflow #{Api.clean(id, 200).inspect} has no update #{Api.clean(update_id, 64).inspect}"))
     end
 
     private def wait_of(value : JSON::Any?) : Int64

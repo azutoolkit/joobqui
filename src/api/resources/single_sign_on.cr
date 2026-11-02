@@ -16,16 +16,13 @@ module JoobQUI::Api::Resources
                    @callback_throttle : LoginThrottle = LoginThrottle.shared("sso-callback", 120, 10.minutes))
     end
 
-    def routes(router : Router) : Nil
-      tag = "Single sign-on"
-      router.get("/auth/oidc/start", role: Role::Viewer, summary: "Begin single sign-on: redirects to the identity provider", tag: tag, status: 302, errors: [429, 503],
-        description: "Meant for a browser. Keeps a one-time state, nonce and PKCE verifier for ten minutes and ties them to this browser with a cookie.") { |req| start(req) }
-      router.get("/auth/oidc/callback", role: Role::Viewer, summary: "Where the identity provider sends the browser back; signs the person in and redirects to the console", tag: tag, status: 302, errors: [429],
-        query: {"code" => "The authorization code", "state" => "The state from the start", "error" => "The provider's error code, if it refused"},
-        description: "Meant for a browser. A refusal redirects to the sign-in page with `sso_error`.") { |req| callback(req) }
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::SingleSignOn::StartEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::SingleSignOn::CallbackEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
-    private def start(req : Request) : Response
+    # Where to send the browser: the provider.
+    def start(req : Request) : String
       @start_throttle.attempt(Api.client_network(req.client)).try { |seconds| raise TooManyRequests.new(seconds) }
       started = begin
         @flow.start
@@ -35,10 +32,11 @@ module JoobQUI::Api::Resources
       end
 
       set_binding(req, started.binding)
-      Response.new(302, headers: {"Location" => started.url})
+      started.url
     end
 
-    private def callback(req : Request) : Response
+    # Where to send the browser: the console, or its sign-in page when the sign-in was refused.
+    def callback(req : Request) : String
       note = req.audit("sso.sign_in", "", actor: "anonymous")
       @callback_throttle.attempt(Api.client_network(req.client)).try { |seconds| raise TooManyRequests.new(seconds) }
       binding = req.context.request.cookies[Sso::Flow::COOKIE]?.try(&.value)
@@ -70,7 +68,7 @@ module JoobQUI::Api::Resources
       note.detail = describe(signed)
       record_side_effects(req, signed)
       # A role that must have a second factor and has none goes to set it up (the session allows nothing else).
-      Response.new(302, headers: {"Location" => result.enrolling ? "#{HOME}security" : HOME})
+      result.enrolling ? "#{HOME}security" : HOME
     end
 
     # What happened, in words fixed here.
@@ -96,7 +94,7 @@ module JoobQUI::Api::Resources
       signed.role_from.try { |before| @audit.record(actor, person.role.wire, client, "account.role", person.email, "#{before.wire} -> #{person.role.wire} (provider groups); sessions ended", "success", request_id) }
     end
 
-    private def refuse(note : AuditNote, reason : String, email : String?) : Response
+    private def refuse(note : AuditNote, reason : String, email : String?) : String
       clean = email.try { |text| Api.clean(text, 254) }
       note.actor = clean.presence || "anonymous"
       note.target = clean || ""
@@ -111,7 +109,7 @@ module JoobQUI::Api::Resources
              else
                "failed"
              end
-      Response.new(302, headers: {"Location" => "#{LOGIN}?sso_error=#{code}"})
+      "#{LOGIN}?sso_error=#{code}"
     end
 
     # Ties the flow to this browser: a callback that arrives in another browser has no such cookie. SameSite=Lax because
