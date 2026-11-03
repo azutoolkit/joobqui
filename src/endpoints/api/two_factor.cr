@@ -1,5 +1,3 @@
-require "../../requests/api/two_factor_requests"
-
 module JoobQUI::Api::Endpoints::TwoFactor
   # The account behind the session, or the 403 of a token: checked before the body is read.
   def self.account(two_factor : Resources::TwoFactor, context : HTTP::Server::Context) : Int64

@@ -1,6 +1,3 @@
-require "digest/sha256"
-require "random/secure"
-
 module JoobQUI::Api
   # Slows password guessing: after `limit` failures from one client for one user within `window`, that pair
   # is refused until the oldest failure ages out. A success clears it.

@@ -1,6 +1,3 @@
-require "../../src/services/api"
-require "../../src/workflows/smoke_test"
-
 module JoobQUI
   # Signing in through the existing account system, so API sessions are ordinary app sessions.
   class AccountCredentials < Api::Credentials

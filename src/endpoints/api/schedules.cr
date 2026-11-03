@@ -1,5 +1,3 @@
-require "../../services/api/resources/schedule_presenter"
-
 module JoobQUI::Api::Endpoints::Schedules
   alias Many = Api::Json(Views::Items(Views::Schedule))
   alias One = Api::Json(Views::Schedule)

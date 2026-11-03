@@ -1,6 +1,3 @@
-require "json"
-require "uri"
-
 module JoobQUI::Api::Sso
   # The single sign-on settings are wrong (a missing value, a role map that cannot be read).
   class ConfigError < Exception

@@ -1,6 +1,3 @@
-require "azu"
-require "../../responses/control_plane/json_response"
-
 module JoobQUI::Identity
   struct OAuthTokenEndpoint
     include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)

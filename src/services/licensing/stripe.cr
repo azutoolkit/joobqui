@@ -1,8 +1,3 @@
-require "http/client"
-require "openssl/hmac"
-require "crypto/subtle"
-require "./contracts"
-
 module JoobQUI::Licensing
   abstract class BillingHTTP
     abstract def call(method : String, path : String, params : URI::Params, key : String? = nil) : JSON::Any

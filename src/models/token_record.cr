@@ -1,5 +1,3 @@
-require "./persistence/atomic_writes"
-
 module JoobQUI
   struct TokenRecord
     include CQL::Model(Int64)

@@ -1,12 +1,3 @@
-require "./protocol"
-require "base64"
-require "crypto/subtle"
-require "digest/sha256"
-require "http/headers"
-require "json"
-require "random/secure"
-require "uri"
-
 module JoobQUI::Api::Sso
   # A person the provider vouched for, and how they came to have this account. `after` is set when the role changed: an instant
   # (unix ms) taken after the account's sessions were ended, which the new session must start later than.

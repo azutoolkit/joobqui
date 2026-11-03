@@ -1,5 +1,3 @@
-require "cron_parser"
-
 module JoobQUI::Schedules
   # When a schedule fires next. The console's "next runs" and the runner both use these, so what the page promises is
   # what happens.

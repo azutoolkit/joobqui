@@ -1,6 +1,3 @@
-require "azu"
-require "../../responses/control_plane/json_response"
-
 module JoobQUI::ControlPlane
   class OpenApiEndpoint
     include Azu::Endpoint(Azu::Request, JsonResponse)

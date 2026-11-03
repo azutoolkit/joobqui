@@ -1,7 +1,3 @@
-require "azu"
-require "uuid"
-require "../../services/control_plane/job_ports"
-
 module JoobQUI::ControlPlane
   struct ConsoleRequest
     include Azu::Request

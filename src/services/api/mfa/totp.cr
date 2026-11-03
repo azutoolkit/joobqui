@@ -1,8 +1,3 @@
-require "crypto/subtle"
-require "openssl/hmac"
-require "random/secure"
-require "uri"
-
 module JoobQUI::Api::Mfa
   # RFC 4648 base32, without padding: the form authenticator apps take a secret in.
   module Base32

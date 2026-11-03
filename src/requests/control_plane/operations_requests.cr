@@ -1,6 +1,3 @@
-require "azu"
-require "./auth_requests"
-
 module JoobQUI::ControlPlane
   struct TenantOperationsRequest
     include Azu::Request

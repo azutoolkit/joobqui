@@ -1,5 +1,3 @@
-require "../../requests/api/search_attributes_requests"
-
 module JoobQUI::Api::Endpoints::SearchAttributeRoutes
   # A text field that must be present: a missing, empty or mistyped one is "<name> is required", as the console has always shown.
   def self.required(raw : JSON::Any?, name : String) : String

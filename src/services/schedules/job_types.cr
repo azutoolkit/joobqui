@@ -1,5 +1,3 @@
-require "json"
-
 module JoobQUI::Schedules
   # The job classes a schedule may name. Crystal cannot turn a class name from the configuration into a class at run
   # time, so each one is registered where it is compiled in (`JoobQUI::Schedules::JobTypes.register(EmailJob)`), next

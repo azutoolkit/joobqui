@@ -1,5 +1,3 @@
-require "../../requests/api/workflow_schedules_requests"
-
 module JoobQUI::Api::Endpoints::WorkflowSchedules
   alias Schedule = Views::WorkflowSchedule
 

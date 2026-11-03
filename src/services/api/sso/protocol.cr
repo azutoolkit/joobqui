@@ -1,7 +1,3 @@
-require "./config"
-require "./jose"
-require "./provider"
-
 module JoobQUI::Api::Sso
   # How an attempt ended when it did not sign anyone in. `reason` is one of a fixed set of words (never text from the
   # provider), safe for the audit log and for the address the browser is sent back to; `email` is who the provider said

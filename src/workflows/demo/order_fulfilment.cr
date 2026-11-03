@@ -1,5 +1,3 @@
-require "joobq_pro"
-
 # A showcase workflow for trying the console against a real engine: it retries a flaky payment,
 # waits for a manager's approval signal, and undoes earlier steps (a saga) when packing fails.
 module JoobQUI::Demo

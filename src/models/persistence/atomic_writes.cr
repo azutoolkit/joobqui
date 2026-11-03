@@ -1,5 +1,3 @@
-require "cql"
-
 module JoobQUI
   # Compound predicates beyond CQL 1.0.2's equality-only update_by/delete_by!.
   # Set-based writes for ActiveRecord models. Unlike a read followed by save or

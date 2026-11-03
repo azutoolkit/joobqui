@@ -1,6 +1,3 @@
-require "azu"
-require "../../services/control_plane/request_context"
-
 module JoobQUI::ControlPlane
   class AuthHandler
     include HTTP::Handler

@@ -1,5 +1,3 @@
-require "../../requests/api/notification_channels_requests"
-
 module JoobQUI::Api::Endpoints::NotificationChannels
   alias One = Json(Views::Channel)
 

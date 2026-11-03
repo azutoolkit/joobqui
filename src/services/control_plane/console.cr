@@ -1,8 +1,3 @@
-require "./api"
-require "uuid/json"
-require "./browser_sessions"
-require "./fleet_reader"
-
 module JoobQUI::ControlPlane
   record OrganizationAccess, id : UUID, slug : String, name : String, role : String do
     include JSON::Serializable
@@ -139,5 +134,3 @@ module JoobQUI::ControlPlane
     end
   end
 end
-
-require "../../endpoints/control_plane/console_endpoints"

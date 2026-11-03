@@ -1,8 +1,3 @@
-require "azu"
-require "../../responses/control_plane/json_response"
-require "../../requests/control_plane/onboarding_requests"
-require "../../services/control_plane/onboarding"
-
 module JoobQUI::ControlPlane
   module EnvironmentOnboardingAction
     private def execute_onboarding(service : EnvironmentOnboarding, action : String, include_id : Bool = false) : JsonResponse

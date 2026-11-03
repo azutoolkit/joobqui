@@ -1,5 +1,3 @@
-require "./management"
-
 module JoobQUI::ControlPlane
   record AlertTarget, id : UUID, organization : UUID, environment : UUID, revision : Int64, definition : String
 

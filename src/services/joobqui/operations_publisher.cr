@@ -1,5 +1,3 @@
-require "json"
-
 module JoobQUI
   module OperationsPublisher
     # Call only AFTER successful durable archive.write. Publishes no histories,

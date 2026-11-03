@@ -1,5 +1,3 @@
-require "../../requests/api/users_requests"
-
 module JoobQUI::Api::Endpoints::Users
   alias Listing = Json(Views::Page(Member))
 

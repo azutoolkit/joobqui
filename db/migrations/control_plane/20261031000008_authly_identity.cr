@@ -1,5 +1,3 @@
-require "../../../src/db/identity_schema"
-
 module JoobQUI::ControlPlane::Migrations
   class AuthlyIdentity < CQL::Migration(20261031000008_i64)
     def up

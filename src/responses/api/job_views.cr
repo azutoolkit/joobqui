@@ -1,6 +1,3 @@
-require "json"
-require "../../services/api/job_payload"
-
 module JoobQUI::Api
   # Where a job is in its life. `Retrying` jobs sit in the delayed set like `Delayed` ones, marked by their status.
   enum JobState

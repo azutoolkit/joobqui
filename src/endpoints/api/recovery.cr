@@ -1,5 +1,3 @@
-require "../../requests/api/recovery_requests"
-
 module JoobQUI::Api::Endpoints::Recovery
   # The same words for every address (see `Resources::Recovery`).
   alias Notice = Json(NamedTuple(message: String))

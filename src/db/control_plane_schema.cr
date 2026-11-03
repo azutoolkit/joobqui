@@ -219,6 +219,5 @@ module JoobQUI::ControlPlane::Records
   end
 end
 
-require "./identity_schema"
 JoobQUI::Identity.tables(JoobQUI::ControlPlane::Records::SCHEMA)
 JoobQUI::Identity.factor_tables(JoobQUI::ControlPlane::Records::SCHEMA)

@@ -1,7 +1,3 @@
-require "../api/mfa/totp"
-require "../api/notifications/secret_box"
-require "./auth"
-
 module JoobQUI::ControlPlane
   class IdentityMfa
     def initialize(@db : DB::Database, @limits : RateLimiter, @box : Api::Notifications::SecretBox); end

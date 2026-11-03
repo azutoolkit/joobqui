@@ -1,6 +1,3 @@
-require "digest/sha256"
-require "random/secure"
-
 module JoobQUI
   # Single-use secrets mailed to an address (a password reset, an email confirmation). Redis keeps only a hash of each
   # token, with the value it stands for, and the token expires; whoever holds the mail holds the token, so it is never

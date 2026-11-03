@@ -1,5 +1,3 @@
-require "../persistence/atomic_writes"
-
 module JoobQUI
   struct AuthlyRequestReplayRecord
     include CQL::Model(String)

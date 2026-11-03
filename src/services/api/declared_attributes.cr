@@ -1,5 +1,3 @@
-require "log"
-
 module JoobQUI::Api
   # The search attribute names a deployment declares in `JOOBQUI_WORKFLOW_ATTRIBUTES` (`customer:keyword,total:int`),
   # registered with the workflow engine when the server starts. A name's type is final once registered, and registering

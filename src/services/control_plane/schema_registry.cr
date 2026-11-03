@@ -1,6 +1,3 @@
-require "json"
-require "./job_ports"
-
 module JoobQUI::ControlPlane
   # An explicit supported JSON Schema subset, not a permissive partial validator.
   # Unsupported keywords fail closed; no reference loading or regex evaluation.

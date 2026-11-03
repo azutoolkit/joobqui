@@ -1,9 +1,3 @@
-require "azu"
-require "uuid"
-require "uri"
-require "random/secure"
-require "json"
-
 module JoobQUI::Licensing
   class Failure < Exception
     getter http_status : Int32

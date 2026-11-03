@@ -1,9 +1,3 @@
-require "socket"
-require "openssl"
-require "uri"
-require "./job_ports"
-require "../joobqui/redis_endpoint"
-
 module JoobQUI::ControlPlane
   alias RedisEndpoint = JoobQ::RedisStore::Endpoint
 

@@ -1,5 +1,3 @@
-require "cql"
-
 module JoobQUI::Migrations
   class CreateTokens < CQL::Migration(20261023004001_i64)
     def up

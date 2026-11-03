@@ -1,7 +1,3 @@
-require "digest/sha256"
-require "json"
-require "random/secure"
-
 module JoobQUI::Api
   # An API token as listed: never the token itself (only its hash is kept), so a lost one is revoked and replaced.
   # `status` is `active`, `expired` or `revoked`, as of the moment of the listing. Times are unix milliseconds.

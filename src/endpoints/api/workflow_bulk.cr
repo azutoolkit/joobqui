@@ -1,6 +1,3 @@
-require "../../requests/api/workflow_body"
-require "../../services/api/resources/workflow_bulk" # declares Views::WorkflowBulkResult, which the endpoint answers with
-
 module JoobQUI::Api::Endpoints::WorkflowBulk
   # `POST /api/v1/workflows/bulk`: terminate, cancel, signal or re-drive many runs; one call, one audit event. Every field
   # is checked by the action, in the order the console has always been told about them.

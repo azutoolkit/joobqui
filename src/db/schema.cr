@@ -1,5 +1,3 @@
-require "../../config/initializers/database"
-
 JOOBQ_DB = CQL::Schema.define(
   :joobqui_db,
   adapter: CQL::Adapter::Postgres,
@@ -80,5 +78,4 @@ JOOBQ_DB = CQL::Schema.define(
   end
 end
 
-require "./identity_schema"
 JoobQUI::Identity.replay_table(JOOBQ_DB)

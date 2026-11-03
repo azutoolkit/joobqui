@@ -1,13 +1,3 @@
-require "json"
-require "redis"
-require "joobq/store"
-require "joobq/redis_endpoint"
-require "joobq/redis_health"
-require "joobq/redis_pipeline"
-require "joobq/redis_metrics"
-require "joobq/redis_store"
-require "uri"
-
 # Strict SaaS parser extension; parsing does not authorize a destination.
 # Loading the engine types does not configure or instantiate an engine store.
 module JoobQ

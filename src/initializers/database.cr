@@ -1,6 +1,3 @@
-require "cql"
-require "uuid"
-
 module JoobQUI
   # crystal-db's pool defaults are unbounded (any number of connections) with one idle, which a burst turns into a
   # connection storm and then into a pile of reconnects. `DATABASE_URL` is given these limits unless its query string
@@ -22,9 +19,6 @@ module JoobQUI
 end
 
 # Keep the self-hosted pool in db/schema out of control-plane startup.
-require "../../src/db/control_plane_schema"
-require "../../db/migrations/*"
-require "../../db/migrations/control_plane/*"
 
 module JoobQUI::Migrations
   def self.run(connection : DB::Connection | DB::Transaction) : Nil

@@ -1,8 +1,3 @@
-require "../services/operations/grant"
-require "authly"
-require "db"
-require "../endpoints/api/operations_endpoints"
-
 class HTTP::Server::Context
   property operations_claims : JoobQUI::Operations::Claims?
 end

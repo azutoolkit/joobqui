@@ -1,5 +1,3 @@
-require "./smtp_client"
-
 module JoobQUI
   class EmailService < BaseService
     class_getter smtp_host : String { ENV.fetch("SMTP_HOST", "smtp.example.com") }

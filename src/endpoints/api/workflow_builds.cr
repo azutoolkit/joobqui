@@ -1,5 +1,3 @@
-require "../../requests/api/workflow_builds_requests"
-
 module JoobQUI::Api::Endpoints::WorkflowBuilds
   # `GET /api/v1/workflow-builds`
   struct ListEndpoint

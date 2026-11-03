@@ -1,5 +1,3 @@
-require "../../requests/api/queues_requests"
-
 module JoobQUI::Api::Endpoints::Queues
   alias Page = Azu::Response::Json(Views::Items(Views::Queue))
 

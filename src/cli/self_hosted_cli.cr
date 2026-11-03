@@ -1,6 +1,3 @@
-require "io/console"
-require "../services/api"
-
 module JoobQUI
   # One-off tasks that run instead of the server, e.g. `bin/joobqui accounts:create ada@example.com ada`. They go
   # straight to the account system, so they work whatever `JOOBQUI_SIGNUP` says.

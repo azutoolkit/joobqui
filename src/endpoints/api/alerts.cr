@@ -1,5 +1,3 @@
-require "../../requests/api/alerts_requests"
-
 module JoobQUI::Api::Endpoints::Alerts
   alias AlertList = Json(Views::Items(Views::Alert))
   alias Rule = Json(Views::AlertRule)

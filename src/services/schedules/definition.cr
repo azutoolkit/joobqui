@@ -1,6 +1,3 @@
-require "digest/sha256"
-require "json"
-
 module JoobQUI::Schedules
   enum Kind
     Cron

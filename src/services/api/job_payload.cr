@@ -1,5 +1,3 @@
-require "json"
-
 module JoobQUI::Api
   # What the console shows of a job's stored JSON. `redact` and `redact_text` are the one place to change what is
   # hidden: everything that returns or exports a payload or an error goes through them (jobs, lookups, dead letters

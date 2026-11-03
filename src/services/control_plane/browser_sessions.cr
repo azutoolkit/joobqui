@@ -1,6 +1,3 @@
-require "./postgres"
-require "../identity/runtime"
-
 module JoobQUI::ControlPlane
   abstract class BrowserSessions
     abstract def issue(principal : Principal, source : String) : String

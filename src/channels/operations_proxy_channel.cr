@@ -1,7 +1,3 @@
-require "azu"
-require "http/web_socket"
-require "../services/control_plane/auth"
-
 module JoobQUI::ControlPlane
   class OperationsProxyChannel < Azu::Channel
     @upstream : HTTP::WebSocket?

@@ -1,8 +1,3 @@
-require "authly"
-require "db"
-require "digest/sha256"
-require "../../models/control_plane"
-
 module JoobQUI::Identity
   alias Records = JoobQUI::ControlPlane::Records
 

@@ -1,11 +1,7 @@
 # Private operational runtime. No browser login, static console, or license gate.
-require "../config/initializers/secret_files"
+require "./initializers/secret_files"
 JoobQUI::SecretFiles.load(%w[DATABASE_URL SESSION_SECRET REDIS_URL JOOBQUI_SECRETS_KEY]).try { |problem| abort problem }
 require "./joobqui"
-require "../config/initializers/api"
-require "./services/operations/agent"
-require "./services/operations/authly_grant"
-require "./handlers/licensed_gate"
 
 org = UUID.new(ENV["JOOBQUI_OPERATIONS_ORGANIZATION_ID"])
 env = UUID.new(ENV["JOOBQUI_OPERATIONS_ENVIRONMENT_ID"])

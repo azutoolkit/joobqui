@@ -1,5 +1,3 @@
-require "http/cookie"
-
 module JoobQUI
   module SessionCookies
     CONTROL_SESSION_COOKIE = "joobqui.control_session"

@@ -1,6 +1,3 @@
-require "log"
-require "random/secure"
-
 module JoobQUI::Api
   # Removes data that has outlived its keeping period, from Redis, in small steps.
   #

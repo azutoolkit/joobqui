@@ -1,5 +1,3 @@
-require "json"
-
 # The API raises Azu's own errors. Azu renders what is raised, as the JSON envelope
 # `{ "error": { "code", "message", "details", "request_id" } }` that the console reads (`error_format = Envelope`, set
 # below), with the protocol headers each class knows (`Allow`, `Retry-After`).

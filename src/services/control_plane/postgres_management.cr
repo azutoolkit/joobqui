@@ -1,5 +1,3 @@
-require "./management"
-
 module JoobQUI::ControlPlane
   class PostgresManagement < ManagementStore
     def initialize(@db : DB::Database); end

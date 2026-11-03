@@ -1,5 +1,3 @@
-require "http"
-
 module JoobQUI::Api
   class Handler
     # Every state-changing call is recorded: who (the principal, or the name a sign-in tried), what, and how it ended.

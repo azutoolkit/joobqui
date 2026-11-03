@@ -1,5 +1,3 @@
-require "log"
-
 module JoobQUI::Api
   # The optional archive of finished workflows (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`): with it, retention
   # (`JOOBQUI_WORKFLOW_RETENTION_DAYS`) writes each run to a gzip JSON file there before it deletes the run from Redis, and

@@ -1,5 +1,3 @@
-require "http"
-
 module JoobQUI::Api
   # The live feed (`GET /api/v1/stream`) as an Azu channel. Azu has authenticated the caller and done the handshake
   # (`Channel::Upgrader`, with `origin_allowed?` below); the handler's routing hook has checked the cap and left the caller's

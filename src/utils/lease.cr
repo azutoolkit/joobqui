@@ -1,7 +1,3 @@
-require "redis"
-require "log"
-require "sync/mutex"
-
 module JoobQUI
   # A lock in Redis that expires by itself: whoever holds it does a job that only one instance of the console should
   # do. The value is a random token, so only the holder can extend or give up the lock, never an instance whose

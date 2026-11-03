@@ -1,6 +1,3 @@
-require "./durability"
-require "../../requests/control_plane/onboarding_requests"
-
 module JoobQUI::ControlPlane
   abstract class CredentialReader
     abstract def open(sealed : String, scope : JoobQPro::Tenancy::Scope) : String

@@ -1,6 +1,3 @@
-require "./console"
-require "../../requests/control_plane/management_requests"
-
 module JoobQUI::ControlPlane
   module MembershipManagement
     abstract def members(principal : Principal, offset : Int32) : String
@@ -77,5 +74,3 @@ module JoobQUI::ControlPlane
     end
   end
 end
-
-require "../../endpoints/control_plane/management_endpoints"

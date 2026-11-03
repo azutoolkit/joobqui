@@ -1,10 +1,3 @@
-require "joobq"
-require "joobq_pro"
-require "../../src/jobs/*"
-require "../../src/services/schedules"
-require "./redis/store"
-require "./payload_keys"
-
 # Register job types with QueueFactory before loading YAML config
 JoobQ::QueueFactory.register_job_type(EmailJob)
 JoobQ::QueueFactory.register_job_type(FailJob)

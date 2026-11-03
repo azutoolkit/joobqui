@@ -1,9 +1,3 @@
-require "./settings"
-require "../../../config/initializers/authly"
-require "./clients"
-require "../../endpoints/identity/oauth_endpoints"
-require "crypto/subtle"
-
 module JoobQUI::Identity
   enum Kind
     Human

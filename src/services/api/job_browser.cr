@@ -1,6 +1,3 @@
-require "json"
-require "digest/sha1"
-
 module JoobQUI::Api
   # Reads and changes individual jobs wherever they sit: a queue's list (waiting), its processing list, the delayed
   # set (delayed and retrying) and the dead-letter set.

@@ -1,9 +1,3 @@
-require "../../models/control_plane"
-require "digest/sha256"
-require "./tenancy"
-require "./job_ports"
-require "./secret_box"
-
 module JoobQUI::ControlPlane
   alias T = JoobQPro::Tenancy
 

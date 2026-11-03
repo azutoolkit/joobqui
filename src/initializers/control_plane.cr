@@ -1,7 +1,3 @@
-require "uri"
-require "../../src/services/control_plane/secret_box"
-require "../../src/services/control_plane/redis_runtime"
-
 module JoobQUI::ControlPlane
   class Configuration
     getter database_url : String

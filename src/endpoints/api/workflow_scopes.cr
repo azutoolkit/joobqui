@@ -1,5 +1,3 @@
-require "../../requests/api/workflow_scopes_requests"
-
 module JoobQUI::Api::Endpoints::WorkflowScopes
   # `POST /api/v1/workflows/:id/scopes/:scope/cancel`
   struct CancelEndpoint

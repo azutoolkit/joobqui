@@ -1,8 +1,3 @@
-require "azu"
-require "../../responses/control_plane/json_response"
-require "../../requests/control_plane/operations_requests"
-require "../../services/control_plane/operations"
-
 module JoobQUI::ControlPlane
   struct TenantOperationsReadEndpoint
     include Azu::Endpoint(TenantOperationsRequest, JsonResponse)

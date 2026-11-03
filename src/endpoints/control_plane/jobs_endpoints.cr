@@ -1,8 +1,3 @@
-require "azu"
-require "../../responses/control_plane/json_response"
-require "../../requests/control_plane/jobs_requests"
-require "../../services/control_plane/jobs"
-
 module JoobQUI::ControlPlane
   struct JobsEndpoint
     include Azu::Endpoint(JobRequest, JsonResponse)

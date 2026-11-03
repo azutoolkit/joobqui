@@ -1,5 +1,3 @@
-require "../../requests/api/workflow_body"
-
 module JoobQUI::Api::Endpoints::Workflows
   alias Listed = Json(Views::Page(Views::WorkflowSummary) | Views::WorkflowSearchPage)
   alias Summary = Json(Views::WorkflowSummary)

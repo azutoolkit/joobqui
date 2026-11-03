@@ -1,7 +1,3 @@
-require "session"
-require "./cookies"
-require "../../src/models/user_session.cr"
-
 module JoobQUI
   # How long a session lasts (`JOOBQUI_SESSION_TTL_MINUTES`): an hour unless told otherwise, and never less than 5
   # minutes or more than a day, whatever the value says. A value that is not a number is the default.

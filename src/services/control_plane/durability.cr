@@ -1,7 +1,3 @@
-require "./redis_store"
-require "json"
-require "time"
-
 module JoobQUI::ControlPlane
   struct DurabilityReport
     include JSON::Serializable

@@ -1,5 +1,3 @@
-require "./postgres"
-
 module JoobQUI::ControlPlane
   # Bounded retention work, elected across replicas with a transaction lock.
   class Maintenance

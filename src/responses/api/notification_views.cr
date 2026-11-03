@@ -1,5 +1,3 @@
-require "json"
-
 # Wire shapes of alerts, their rules and the channels they are sent to. Times are Unix milliseconds, as elsewhere.
 # `Channel` has no field for a URL or key: only the host of the URL and whether a key is set.
 module JoobQUI::Api::Views

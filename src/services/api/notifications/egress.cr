@@ -1,8 +1,3 @@
-require "http/client"
-require "openssl"
-require "socket"
-require "uri"
-
 module JoobQUI::Api::Notifications
   # The destination may not be called: wrong scheme, or an address inside the network.
   class Refused < Exception

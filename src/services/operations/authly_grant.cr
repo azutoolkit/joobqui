@@ -1,6 +1,3 @@
-require "./grant"
-require "../identity/runtime"
-
 module JoobQUI::Operations
   # A delegated JWT is authority for precisely one operation. Its signature is
   # checked by Authly; a durable unique insertion prevents replay across replicas.

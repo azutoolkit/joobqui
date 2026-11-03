@@ -1,10 +1,3 @@
-require "../../models/control_plane"
-require "digest/sha256"
-require "base64"
-require "crypto/subtle"
-require "./contracts"
-require "../identity/runtime"
-
 module JoobQUI::Licensing
   # One bounded control-plane pool. All ownership predicates are explicit;
   # the customer Redis connection never participates in identity or billing.

@@ -1,5 +1,3 @@
-require "../../requests/api/accounts_requests"
-
 module JoobQUI::Api::Endpoints::Accounts
   # `POST /api/v1/accounts`
   struct CreateEndpoint

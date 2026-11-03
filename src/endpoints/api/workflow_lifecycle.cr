@@ -1,5 +1,3 @@
-require "../../requests/api/workflow_body"
-
 module JoobQUI::Api::Endpoints::WorkflowLifecycle
   # `GET /api/v1/workflows/:id/runs`: the continue-as-new chain a run belongs to.
   struct RunsEndpoint

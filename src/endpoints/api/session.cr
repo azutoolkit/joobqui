@@ -1,5 +1,3 @@
-require "../../requests/api/session_requests"
-
 module JoobQUI::Api::Endpoints::Session
   alias Answer = Json(Views::Session)
 

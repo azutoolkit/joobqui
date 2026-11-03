@@ -1,7 +1,3 @@
-require "azu"
-require "uuid"
-require "./auth_requests"
-
 module JoobQUI::ControlPlane
   struct ManagementRequest
     include Azu::Request

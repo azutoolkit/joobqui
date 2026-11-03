@@ -1,7 +1,3 @@
-require "authly"
-require "openssl"
-require "uri"
-
 module JoobQUI::Identity
   class Settings
     getter mode : String

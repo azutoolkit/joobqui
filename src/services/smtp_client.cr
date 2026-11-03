@@ -1,7 +1,3 @@
-require "base64"
-require "openssl"
-require "socket"
-
 module JoobQUI
   # Sends one message over SMTP, checking what the server answers at every step. A refusal raises `SmtpClient::Error`:
   # a 4xx answer (or a network failure) is `retry?`, a 5xx answer is not.

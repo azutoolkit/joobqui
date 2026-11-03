@@ -1,5 +1,5 @@
 require "spec"
-require "../../src/services/control_plane/api"
+require "../../src/cli/control_plane_cli"
 require "azu/testing"
 require "joobq"
 

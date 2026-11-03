@@ -1,6 +1,3 @@
-require "./onboarding"
-require "./postgres"
-
 module JoobQUI::ControlPlane
   class PostgresEnvironmentRegistration < EnvironmentRegistration
     def initialize(@db : DB::Database, @box : SecretBox); end

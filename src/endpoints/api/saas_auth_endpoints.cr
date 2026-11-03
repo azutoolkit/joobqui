@@ -1,6 +1,3 @@
-require "../../../config/initializers/cookies"
-require "../../services/licensing/client"
-
 module JoobQUI::Api::Endpoints::SaasAuth
   def self.clear_cookie(context : HTTP::Server::Context, name : String, path : String) : Nil
     cookie = name == JoobQUI::SessionCookies::SAAS_ACCESS_COOKIE ? JoobQUI::SessionCookies.clear_saas_access : JoobQUI::SessionCookies.clear_saas_state

@@ -1,5 +1,3 @@
-require "../../requests/api/tokens_requests"
-
 module JoobQUI::Api::Endpoints::Tokens
   alias Listing = Json(Views::Page(ApiToken))
 

@@ -1,7 +1,3 @@
-require "azu"
-require "json"
-require "uuid"
-
 module JoobQUI::ControlPlane
   module Views
     struct EmptyObject

@@ -1,5 +1,3 @@
-require "log"
-
 module JoobQUI::Schedules
   # Fires the catalog's schedules in a worker process. JoobQ's own YAML schedules only log what they would enqueue, and
   # its code-registered ones cannot be paused, so this is what makes a configured schedule actually enqueue its job,

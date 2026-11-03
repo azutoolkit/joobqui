@@ -1,6 +1,3 @@
-require "digest/sha256"
-require "random/secure"
-
 module JoobQUI::Api
   # Who may create an account through the API (`JOOBQUI_SIGNUP`): anyone (`open`), anyone holding an invite code
   # (`invite`), or nobody (`closed`, the default, so a new deployment cannot be joined by strangers). Accounts can

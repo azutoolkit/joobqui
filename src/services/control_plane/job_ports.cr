@@ -1,7 +1,3 @@
-require "azu"
-require "authly"
-require "./tenancy"
-
 module JoobQUI::ControlPlane
   class ApiFailure < Azu::Response::Error
     getter http_status : Int32

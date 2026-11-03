@@ -1,5 +1,3 @@
-require "joobq"
-
 module JoobQUI
   # The keys for `encrypted_property` job arguments, which the JoobQ library seals and opens itself (see
   # `JoobQ::Encryption`). JoobQUI only decides where the keys come from and refuses to start with a setup that cannot work.

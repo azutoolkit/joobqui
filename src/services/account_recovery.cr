@@ -1,5 +1,3 @@
-require "digest/sha256"
-
 module JoobQUI
   # Forgotten passwords and unconfirmed email addresses. Each starts with a single-use token mailed as a link: Redis
   # keeps only a hash of it (`AccountTokens`), it expires, and it is never logged. Without SMTP (or

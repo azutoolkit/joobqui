@@ -1,12 +1,3 @@
-require "http/client"
-require "crypto/subtle"
-require "authly"
-require "../control_plane/secret_box"
-require "../api/sso/jose"
-require "../api/auth"
-require "../api/role"
-require "./contracts"
-
 module JoobQUI::Licensing
   class Settings
     getter issuer : String

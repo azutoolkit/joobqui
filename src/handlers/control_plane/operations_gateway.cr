@@ -1,10 +1,3 @@
-require "http/client"
-require "http/web_socket"
-require "../../channels/operations_proxy_channel"
-require "../../services/operations/authly_grant"
-require "../../services/control_plane/auth"
-require "../../services/control_plane/fleet_reader"
-
 module JoobQUI::ControlPlane
   # Operator-provisioned destinations, never URLs supplied by browser requests.
   # A separate secret binds each service to exactly one organization/environment.

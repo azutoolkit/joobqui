@@ -1,5 +1,3 @@
-require "azu"
-
 module JoobQUI::Api
   # The API's authentication rules written as an Azu configuration: who is refused with which code, the role order, the
   # second-factor enrolment gate and the CSRF header. The API owns a private `Azu::Configuration` (not the global one) so

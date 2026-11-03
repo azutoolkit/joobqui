@@ -1,5 +1,3 @@
-require "./job_ports"
-
 module JoobQUI::ControlPlane
   class RedisLimits
     getter per_environment : Int32

@@ -1,5 +1,3 @@
-require "../../requests/api/dead_letters_requests"
-
 module JoobQUI::Api::Endpoints::DeadLetters
   alias Page = Api::Json(Views::Page(Views::DeadLetter))
   alias Outcome = Api::Json(JoobQ::DeadLetterQueue::Outcome)

@@ -1,6 +1,3 @@
-require "azu"
-require "./auth_requests"
-
 module JoobQUI::ControlPlane
   struct OnboardingRequest
     include Azu::Request

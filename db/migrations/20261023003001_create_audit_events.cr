@@ -1,5 +1,3 @@
-require "cql"
-
 module JoobQUI::Migrations
   class CreateAuditEvents < CQL::Migration(20261023003001_i64)
     def up

@@ -1,8 +1,3 @@
-require "base64"
-require "digest/sha256"
-require "openssl/cipher"
-require "openssl/pkcs5"
-
 module JoobQUI::Api::Notifications
   # Seals the webhook URLs and keys kept in the database (a Slack URL is a password), so a database dump or a backup
   # does not hand them out. AES-256-GCM under a key stretched (PBKDF2-HMAC-SHA256) from `JOOBQUI_SECRETS_KEY`.

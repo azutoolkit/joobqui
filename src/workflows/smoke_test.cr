@@ -1,5 +1,3 @@
-require "joobq_pro"
-
 module JoobQUI::Workflows
   extend JoobQPro::Workflows::DSL
 

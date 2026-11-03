@@ -1,6 +1,3 @@
-require "authly"
-require "../../src/services/identity/settings"
-
 module Authly
   class JWTTokenGenerator
     def store_token_metadata(jti : String, client_id : String, scope : String, sub : String, expires_at : Time, cert_thumbprint : String? = nil)

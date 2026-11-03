@@ -1,7 +1,3 @@
-require "./postgres"
-require "../identity/runtime"
-require "./identity_mfa"
-
 module JoobQUI::ControlPlane
   class PostgresAuthenticator < Authenticator
     getter identity : Identity::Runtime
@@ -77,5 +73,3 @@ module JoobQUI::ControlPlane
     end
   end
 end
-
-require "../../handlers/control_plane/auth_handler"

@@ -1,7 +1,3 @@
-require "../smtp_client"
-require "../../responses/control_plane/json_response"
-require "html"
-
 module JoobQUI::ControlPlane
   class IdentityRecovery
     @mailer : JoobQUI::SmtpClient?

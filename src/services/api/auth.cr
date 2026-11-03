@@ -1,7 +1,3 @@
-require "digest/sha256"
-require "crypto/subtle"
-require "http"
-
 module JoobQUI::Api
   # Who is calling, and how they proved it. Cookie sessions need the CSRF header; bearer tokens do not.
   # `alive` lets a long-lived connection ask later whether the proof still holds (session expired or signed out).

@@ -1,6 +1,3 @@
-require "./redis_store"
-require "../../requests/control_plane/operations_requests"
-
 module JoobQUI::ControlPlane
   class RedisOperations < OperationsPort
     READ    = {{ read_file("#{__DIR__}/lua/operations_read.lua") }}
@@ -138,5 +135,3 @@ module JoobQUI::ControlPlane
     end
   end
 end
-
-require "../../endpoints/control_plane/operations_endpoints"

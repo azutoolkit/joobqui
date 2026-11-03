@@ -1,6 +1,3 @@
-require "../../responses/api/job_views"
-require "../../requests/api/jobs_requests"
-
 module JoobQUI::Api::Endpoints::Jobs
   alias Page = Api::Json(Views::JobPage)
   alias One = Api::Json(Views::Job)

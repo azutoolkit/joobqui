@@ -1,5 +1,4 @@
 require "./flows_spec"
-require "../../src/endpoints/control_plane/identity_endpoints"
 
 if url = ENV["CONTROL_TEST_DATABASE_URL"]?
   describe "Authly HTTP integration" do

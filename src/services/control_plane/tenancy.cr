@@ -1,6 +1,3 @@
-require "uuid"
-require "json"
-
 # Portable contracts: no Azu, Redis or SQL dependency. Kept in this application
 # until a joobq-pro release publishes them; never reopen engine singleton state.
 module JoobQPro::Tenancy

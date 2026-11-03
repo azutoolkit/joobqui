@@ -1,9 +1,3 @@
-require "./grant"
-require "authly"
-require "db"
-require "../api/auth"
-require "../../handlers/operations_gate"
-
 module JoobQUI::Operations
   class Authenticator < JoobQUI::Api::Authenticator
     def authenticate(context : HTTP::Server::Context) : JoobQUI::Api::Principal?

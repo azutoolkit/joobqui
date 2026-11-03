@@ -1,9 +1,3 @@
-require "authly"
-require "crypto/subtle"
-require "uuid"
-require "../../models/control_plane"
-require "./stores"
-
 module JoobQUI::Identity
   record Client, id : UUID, name : String, secret_hash : String, organization_id : UUID?, environment_id : UUID?, account_id : Int64?, scopes : String, revision : Int64
 

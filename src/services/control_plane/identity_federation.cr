@@ -1,11 +1,3 @@
-require "../../../config/initializers/cookies"
-require "../../responses/control_plane/json_response"
-require "../api/role"
-require "../api/audit"
-require "../api/notifications/egress"
-require "../api/sso/protocol"
-require "./password_login"
-
 module JoobQUI::ControlPlane
   # Providers are explicitly attached to a tenant. Email domains never select
   # an organization or establish membership.

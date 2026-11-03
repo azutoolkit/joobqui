@@ -1,6 +1,3 @@
-require "http"
-require "mime"
-
 module JoobQUI::Api
   # Serves the built console (Nuxt `generate` output) under `/ui/`, with an SPA fallback for client-side
   # routes. Fingerprinted assets are cached for a year; HTML never is, so a deploy takes effect at once.

@@ -1,5 +1,3 @@
-require "./admin_body"
-
 module JoobQUI::Api::Endpoints::Alerts
   struct CreateRequest
     include Contract

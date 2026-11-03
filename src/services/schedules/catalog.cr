@@ -1,6 +1,3 @@
-require "yaml"
-require "json"
-
 module JoobQUI::Schedules
   # The schedules this deployment knows about: the `schedulers:` section of JoobQ's YAML configuration (read the same
   # way by the API server and the workers, which is how the console can list what a separate worker process runs).

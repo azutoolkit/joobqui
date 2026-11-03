@@ -1,6 +1,3 @@
-require "json"
-require "openssl/hmac"
-
 module JoobQUI::Api::Notifications
   # What one send came to.
   record Delivery, ok : Bool, attempts : Int32, status : Int32?, error : String?

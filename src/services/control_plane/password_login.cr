@@ -1,8 +1,3 @@
-require "crypto/bcrypt/password"
-require "./browser_sessions"
-require "./console"
-require "./identity_mfa"
-
 module JoobQUI::ControlPlane
   # First-party SaaS sign-in. Self-hosted passwords never pass through this API.
   class PasswordLogin
@@ -50,5 +45,3 @@ module JoobQUI::ControlPlane
     end
   end
 end
-
-require "../../endpoints/control_plane/identity_endpoints"

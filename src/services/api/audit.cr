@@ -1,7 +1,3 @@
-require "csv"
-require "json"
-require "log"
-
 module JoobQUI::Api
   # Text for a log line or an audit row. Invalid UTF-8 is replaced first (the pattern would raise on it), then control
   # characters (a NUL, a newline that forges a second log line, a terminal escape), line and paragraph separators,

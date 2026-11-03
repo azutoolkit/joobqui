@@ -1,5 +1,3 @@
-require "sync/mutex"
-
 module JoobQUI
   # Thread-safe, bounded in-memory cache with fixed TTL expiry.
   # Used by hot-path standing and MFA checks so each active account costs at most

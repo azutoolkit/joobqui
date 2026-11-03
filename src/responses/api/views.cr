@@ -1,5 +1,3 @@
-require "json"
-
 # Wire shapes. They mirror `frontend/types/*.ts`; null fields are emitted (not omitted), as the contract says.
 module JoobQUI::Api::Views
   record Throttle, limit : Int32, period_ms : Int64 do

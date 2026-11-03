@@ -1,9 +1,3 @@
-require "./redis_transport"
-require "./bounded_json"
-require "./schema_registry"
-require "./secret_box"
-require "./redis_runtime"
-
 module JoobQUI::ControlPlane
   class RedisStore < EngineStore
     ADMIT = <<-LUA

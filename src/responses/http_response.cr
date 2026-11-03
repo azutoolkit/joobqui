@@ -1,8 +1,3 @@
-require "azu"
-require "http"
-require "json"
-require "uri"
-
 module JoobQUI::Api
   # A JSON boolean; any other type is a 422 naming the field (`false` is accepted).
   def self.bool_value(value : JSON::Any, name : String) : Bool

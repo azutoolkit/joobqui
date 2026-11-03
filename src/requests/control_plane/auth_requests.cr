@@ -1,7 +1,3 @@
-require "azu"
-require "uuid"
-require "./identity_requests"
-
 Schema::Validation.predicates do
   def stripped_bytesize?(value : String, range : Range) : Bool
     range.includes?(value.strip.bytesize)

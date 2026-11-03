@@ -1,13 +1,3 @@
-require "azu"
-require "crypto/subtle"
-require "../../services/control_plane/tenancy"
-require "../../services/control_plane/redis_transport"
-require "../../services/control_plane/redis_runtime"
-require "../../services/control_plane/bounded_json"
-require "../../services/control_plane/job_ports"
-require "../../endpoints/control_plane/health_endpoint"
-require "../static_ui_handler"
-
 module JoobQUI::ControlPlane
   class OperationsHandler
     include HTTP::Handler

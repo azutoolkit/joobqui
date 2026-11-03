@@ -1,8 +1,3 @@
-require "http/headers"
-require "json"
-require "log"
-require "uri"
-
 module JoobQUI::Api::Sso
   # The identity provider cannot be reached or answers nonsense. Never carries the answer itself.
   class Unavailable < Exception

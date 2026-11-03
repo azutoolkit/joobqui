@@ -1,5 +1,3 @@
-require "json"
-
 module JoobQUI::Schedules
   # What the console and the runner share about schedules, kept in Redis so every process sees it: which are paused,
   # when each last ran, which tick has been taken, and the limits on "run now".

@@ -1,11 +1,3 @@
-require "azu"
-require "authly"
-require "../../../config/initializers/cookies"
-require "../../responses/control_plane/json_response"
-require "../../requests/control_plane/licensing_requests"
-require "../../services/licensing/billing"
-require "../../services/control_plane/jobs"
-
 module JoobQUI::ControlPlane
   class LicensingHTTP
     include Azu::Endpoint(LicensingRequest, JsonResponse)

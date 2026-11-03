@@ -1,8 +1,3 @@
-require "azu"
-require "../../responses/control_plane/json_response"
-require "../../requests/control_plane/management_requests"
-require "../../services/control_plane/management"
-
 module JoobQUI::ControlPlane
   module ManagementEndpointAction
     private def execute_management(service : TenantManagement, resource : String, action : String = "read") : JsonResponse

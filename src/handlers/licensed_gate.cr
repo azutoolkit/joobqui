@@ -1,6 +1,3 @@
-require "../services/licensing/client"
-require "../endpoints/api/saas_auth_endpoints"
-
 module JoobQUI::Licensing
   class SafeRequestLog
     include ::HTTP::Handler

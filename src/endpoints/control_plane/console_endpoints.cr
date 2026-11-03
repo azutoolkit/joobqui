@@ -1,9 +1,3 @@
-require "azu"
-require "../../../config/initializers/cookies"
-require "../../responses/control_plane/json_response"
-require "../../requests/control_plane/console_requests"
-require "../../services/control_plane/console"
-
 module JoobQUI::ControlPlane
   struct ConsoleSessionGetEndpoint
     include Azu::Endpoint(ConsoleRequest, JsonResponse)

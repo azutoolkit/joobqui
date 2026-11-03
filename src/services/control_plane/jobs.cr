@@ -1,10 +1,3 @@
-require "azu"
-require "digest/sha256"
-require "./request_context"
-require "./bounded_json"
-require "./schema_registry"
-require "../../requests/control_plane/jobs_requests"
-
 module JoobQUI::ControlPlane
   class SubmitJob
     def initialize(@idempotency : JoobQPro::Tenancy::IdempotencyStore, @limiter : RateLimiter, @audit : JoobQPro::Tenancy::AuditStore); end
@@ -75,6 +68,3 @@ module JoobQUI::ControlPlane
     end
   end
 end
-
-require "../../handlers/control_plane/http"
-require "../../endpoints/control_plane/jobs_endpoints"

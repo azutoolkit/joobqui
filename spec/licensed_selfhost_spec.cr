@@ -1,8 +1,7 @@
 require "spec"
 require "./api/route_support"
 require "../src/services/api"
-require "../src/handlers/licensed_gate"
-require "../src/services/identity/runtime"
+require "../src/cli/control_plane_cli"
 require "azu/testing"
 
 module LicensedSelfhostSpec

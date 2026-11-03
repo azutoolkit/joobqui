@@ -1,9 +1,3 @@
-require "base64"
-require "crypto/subtle"
-require "digest/sha256"
-require "json"
-require "openssl_ext"
-
 # Reuse the OpenSSL bindings supplied by Authly; these additional calls verify
 # external-provider RS256 and ES256 signatures without changing their trust policy.
 lib LibCrypto

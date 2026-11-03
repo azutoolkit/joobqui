@@ -1,9 +1,3 @@
-require "azu"
-require "crypto/subtle"
-require "../../responses/control_plane/json_response"
-require "../../services/control_plane/tenancy"
-require "../../services/control_plane/redis_runtime"
-
 module JoobQUI::ControlPlane
   struct HealthLiveEndpoint
     include Azu::Endpoint(Azu::Request, JsonResponse)

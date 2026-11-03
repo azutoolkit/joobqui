@@ -1,6 +1,3 @@
-require "./ledger"
-require "./stripe"
-
 module JoobQUI::Licensing
   class Billing
     def initialize(@ledger : BillingStore, @gateway : BillingGateway)

@@ -1,6 +1,3 @@
-require "joobq"
-require "./config"
-
 # Legacy self-hosted compatibility only. Current JoobQ resolves its configured
 # store before its fallback singleton, so installation must update both.
 class JoobQ::RedisStore

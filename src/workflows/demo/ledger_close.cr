@@ -1,5 +1,3 @@
-require "joobq_pro"
-
 # A showcase workflow that outlasts its own time limit: reconciling takes longer than the run may take, so the
 # engine asks it to stop because of the timeout, undoes the books it opened, and ends it timed out. The run
 # cannot close while the reconcile activity is still in flight (it ignores the stop request on purpose), so the

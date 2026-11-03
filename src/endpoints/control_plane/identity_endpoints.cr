@@ -1,12 +1,3 @@
-require "azu"
-require "../../../config/initializers/cookies"
-require "../../responses/control_plane/json_response"
-require "../../requests/control_plane/identity_requests"
-require "../../requests/control_plane/auth_requests"
-require "../../services/control_plane/identity_federation"
-require "../../services/control_plane/identity_recovery"
-require "../../services/control_plane/identity_mfa"
-
 module JoobQUI::ControlPlane
   RECOVERY_PATHS = %w[/auth/accounts /auth/password/forgot /auth/password/reset /auth/email/resend /auth/email/verify /reset /verify]
 

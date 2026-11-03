@@ -1,5 +1,3 @@
-require "cql"
-
 module JoobQUI::Migrations
   class CreateAccounts < CQL::Migration(20261023000000_i64)
     def up

@@ -1,5 +1,3 @@
-require "http"
-
 module JoobQUI::Api::Metrics
   CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
