@@ -1,3 +1,3 @@
 # SaaS entrypoint deliberately excludes legacy config initializers and workers.
-require "./control_plane/cli"
+require "./cli/control_plane_cli"
 exit JoobQUI::ControlPlane::CLI.run(ARGV)

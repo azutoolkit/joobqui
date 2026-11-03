@@ -1,5 +1,5 @@
 require "spec"
-require "../../src/control_plane/cli"
+require "../../src/cli/control_plane_cli"
 require "azu/testing"
 require "./jobs_spec"
 require "./redis_tls_spec"

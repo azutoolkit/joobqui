@@ -1,4 +1,4 @@
-require "../src/control_plane/cli"
+require "../src/cli/control_plane_cli"
 alias CP = JoobQUI::ControlPlane
 begin
   config = CP::Configuration.new

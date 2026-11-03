@@ -222,7 +222,7 @@ describe "Mandatory shared login and license enforcement" do
   end
 end
 
-require "../src/control_plane/cli"
+require "../src/cli/control_plane_cli"
 
 module LicensedSelfhostSpec
   class Gateway < L::BillingGateway
