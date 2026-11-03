@@ -353,26 +353,22 @@ Several web instances can run behind a load balancer: sessions are cookies, and 
 ```
 joobqui/
 ├── src/
-│   ├── app.cr              # Entry point: builds the schema, applies migrations, runs a command-line task or starts the server
-│   ├── cli.cr              # The tasks accounts:create|role|erase|mfa:reset and invites:create
-│   ├── joobqui.cr          # Main module: includes Azu, the sign-in whitelist
-│   ├── db/                 # CQL schema.cr, migration runner, migrations/ (control-plane profile in its own subdirectory)
-│   ├── lease.cr            # Redis leases and leaders (alerts, retention)
-│   ├── schedules.cr, schedules/    # Schedules: catalog from the YAML, timing, state, the runner worker processes use
-│   ├── api.cr, api/        # The /api/v1 server: handler, router, roles, audit, tokens, metrics, OpenAPI, sign-up policy and invites, live stream, resources/, notifications/, mfa/, sso/
-│   ├── config/             # api (credentials, authenticators, server), database, joobq, sessions, secret_check, boot_checks
-│   ├── crypto/             # Field-level encryption for job arguments
-│   ├── redis/              # Redis settings (URL, TLS, ACL user) and the store that uses them
-│   ├── endpoints/          # The two redirects: / and /accounts/new
-│   ├── handlers/           # Request pipeline (stack), session handlers, security headers, JoobQ guard
-│   ├── models/             # AccountRecord, UserSession
-│   ├── services/           # Accounts, sessions, recovery, directory, governance, audit store, channel store, mail, MFA and SSO storage
-│   ├── utils/              # SessionRevocations, AccountTokens
-│   ├── workflows/          # The smoke-test workflow the API can start
-│   ├── demo/, demo_worker.cr  # Demo workflows and a worker for them (not part of the Docker image)
+│   ├── joobqui.cr  app.cr  self_hosted.cr  control.cr  operations_agent.cr  queue_worker.cr  demo_worker.cr
+│   ├── config/             # api, azu_auth, control_plane, database, joobq, sessions, secret_check, boot_checks, redis/{config,store}
+│   ├── db/                 # CQL schema.cr, control_plane_schema.cr, identity_schema.cr, migrations/ (plus migrations/control_plane/)
+│   ├── models/             # AccountRecord, AuditEventRecord, MfaRecoveryCodeRecord, NotificationChannelRecord, TokenRecord, UserSession, control_plane/
+│   ├── requests/           # NoInput, Api::Contract, api/ (*_requests.cr), control_plane/ (*_requests.cr)
+│   ├── responses/          # Api::Json(T), Api::Request & Api::Response, api/ (*views.cr), control_plane/ (json_response.cr)
+│   ├── endpoints/          # web/ (main, account), api/ (/api/v1 endpoints), control_plane/ (SaaS control-plane endpoints)
+│   ├── channels/           # stream_channel.cr (StreamChannel < Azu::Channel)
+│   ├── handlers/           # stack, session_handlers, joobq_guard, static_ui_handler, licensed_gate, operations_gate, api/, control_plane/
+│   ├── services/           # Accounts, sessions, recovery, directory, governance, audit, mail, api.cr & api/, control_plane/, identity/, licensing/, operations/, schedules.cr & schedules/, joobqui/
+│   ├── jobs/               # Job definitions (email_job, fail_job, sealed_email_job, test_job)
+│   ├── workflows/          # smoke_test.cr and demo/ (ledger_close, order_fulfilment)
+│   ├── cli/                # self_hosted_cli.cr and control_plane_cli.cr
+│   └── utils/              # AccountTokens, BoundedTtlCache, Lease (leaders), SessionRevocations
 ├── frontend/               # The Nuxt console (see frontend/README.md)
 ├── config/                 # JoobQ YAML configuration (joobq.production.yml)
-├── jobs/                   # Job definitions (email, fail, test, and a sealed-field example)
 ├── public/                 # templates/error.html (Azu's error page); the Docker image adds public/ui (the built console)
 ├── script/e2e              # The end to end run against the real stack
 ├── OPERATIONS.md           # Runbook: backup, recovery, secrets, retention, incidents, leases, metrics

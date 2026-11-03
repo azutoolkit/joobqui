@@ -12,9 +12,9 @@ This repository builds three products from one source tree (targets in `shard.ym
 
 | Product | Target / entry | Image | What it is |
 |---------|----------------|-------|------------|
-| SaaS control plane | `joobqui`, `joobqui-control` / `src/control.cr` | `Dockerfile` (`CMD serve`) | Multi-tenant console backend: `src/control_plane/` (organizations, environments, fleet, tenant operations, the `ControlPlane::CLI` commands), `src/identity/` (Authly sign-in), `src/licensing/` (billing, deployments). Already uses Azu endpoints/`Routable`s registered on `app.router` |
-| Licensed self-hosted | `joobqui-selfhosted` / `src/self_hosted.cr` (builds on `src/app.cr`) | `Dockerfile.selfhosted` | The legacy `/api/v1` stack in `src/api/` (below) behind `Licensing::LicensedGate`; accounts in PostgreSQL (`JOOBQ_DB`, `src/db/schema.cr`) |
-| Operations agent | `joobqui-agent` / `src/operations_agent.cr`, plus `joobqui-worker` / `src/queue_worker.cr` | `Dockerfile.agent` | The same `Api::Server` without browser login, static console or license gate; the worker runs JoobQ queues (`--worker`) |
+| SaaS control plane | `joobqui`, `joobqui-control` / `src/control.cr` | `Dockerfile` (`CMD serve`) | Multi-tenant console backend: `src/endpoints/control_plane/`, `src/handlers/control_plane/`, `src/services/control_plane/` (organizations, environments, fleet, tenant operations, `ControlPlane::CLI`), `src/services/identity/` (Authly sign-in), `src/services/licensing/` (billing, deployments). Uses `Azu::Auth` + `Authly` and `Azu::Endpoint` structs on `app.router` |
+| Licensed self-hosted | `joobqui-selfhosted` / `src/self_hosted.cr` (builds on `src/app.cr`) | `Dockerfile.selfhosted` | The `/api/v1` stack (`src/endpoints/api/`, `src/handlers/api/`, `src/services/api/`) behind `Licensing::LicensedGate` (`src/handlers/licensed_gate.cr`); accounts in PostgreSQL (`JOOBQ_DB`, `src/db/schema.cr`) |
+| Operations agent | `joobqui-agent` / `src/operations_agent.cr`, plus `joobqui-worker` / `src/queue_worker.cr` | `Dockerfile.agent` | The same `Api::Server` behind `Operations::Gate` (`src/handlers/operations_gate.cr`) without browser login, static console or license gate; the worker runs JoobQ queues (`--worker`) |
 
 `joobqui-demo-worker` (`src/demo_worker.cr`) is a workflow worker for trying the console and is not in any image. The control plane and the
 self-hosted/agent products have separate schemas, migration runners (`ControlPlane::Migrations`, `JoobQUI.migrate!`) and error types; most of
@@ -88,61 +88,24 @@ fly deploy --build-secret github_token="$GITHUB_TOKEN"
 
 ```
 src/
-├── app.cr              # Entry point - start-up checks, builds the schema and applies migrations, runs a command-line task (cli.cr) or starts the server with the handler stack
-├── cli.cr              # Tasks: accounts:create|role|erase|mfa:reset, invites:create
-├── joobqui.cr          # Main module - includes Azu, SESSION_WHITELIST_REGEX
-├── db/                 # schema.cr, control_plane_schema.cr, CQL migration runner and timestamped migrations/
-├── lease.cr            # Lease (Redis lock with an owner token), Leader (renewing fiber), Leaders (by role: alerts, retention)
-├── schedules.cr, schedules/  # Catalog (from the YAML `schedulers:`), Definition, JobTypes, Timing (cron with DST rules), State (Redis), Runner (worker processes)
-├── api.cr, api/        # The /api/v1 server (see "API Resource Pattern")
-│   ├── server.cr       # Wires resources, handler, metrics, live stream, samplers, leaders and retention
-│   ├── handler.cr      # Api::Handler: the constants (PREFIX, PUBLIC, ENROLMENT, CSRF_HEADER, ...) and the chain below; takes the API's Azu configuration and app
-│   ├── handler/        # `Api::Handler::AuditRecorder` (audit.cr holds the log and its types; this is the handler that writes the rows), after Azu's `handler/` layout. `Handler.request_id/path/principal` read the call from the context; there is no per-call state class
-│   ├── endpoint.cr     # NoInput, Api::Json (a JSON answer built whole; Azu describes it by the type it wraps)
-│   ├── contract.cr     # Api::Contract (request contracts), Served (body check + the call's Api::Request), Api::Json
-│   ├── endpoints/      # One Azu::Endpoint struct per action, by resource
-│   ├── channels/       # StreamChannel < Azu::Channel (the live feed)
-│   ├── http.cr         # Request (incl. #audit), Response
-│   ├── role.cr         # Role: viewer < operator < admin
-│   ├── auth.cr         # Principal, Authenticators, BearerTokens (JOOBQUI_API_TOKENS), Credentials
-│   ├── access.cr       # Stored API tokens (StoredTokens), Directory (accounts as admins manage them)
-│   ├── audit.cr        # AuditLog, AuditEvent, AuditNote, throttle, CSV; Api.clean; Api.refuse_env_token_admin
-│   ├── azu_auth.cr     # The API's Azu configuration: error format, role order, enrolment gate, CSRF header guard
-│   ├── metrics.cr      # GET /metrics (Prometheus text) and the request counters
-│   ├── signup.cr       # SignUp policy (JOOBQUI_SIGNUP) and one-use Invites
-│   ├── login_throttle.cr  # Redis-backed rate limits (in-memory fallback)
-│   ├── retention.cr    # Dead-letter and finished-workflow retention (a lease in Redis; workflows via the engine's Client#prune)
-│   ├── workflow_views.cr, workflow_build_views.cr, declared_attributes.cr, workflow_scheduler.cr  # Wire shapes of the workflow features (build ids, scopes, archive in the second); JOOBQUI_WORKFLOW_ATTRIBUTES; the optional in-process schedule scheduler (JOOBQUI_WORKFLOW_SCHEDULER)
-│   ├── workflow_archive.cr  # The optional FileArchive (JOOBQUI_WORKFLOW_ARCHIVE_*): redacting hooks, limits, start-up checks
-│   ├── job_browser.cr, job_payload.cr, job_views.cr  # Job reads/actions with search caps, and payload redaction
-│   ├── static_ui.cr    # Serves the built console under /ui/
-│   ├── stream.cr       # Live stream: Hub (one Redis reader), Client, Wire, EntryId, and Gate (the connection cap and the session); the route is `ws` + StreamChannel, Azu does the handshake
-│   ├── resources/      # One class per resource (queues, jobs, dead_letters, workflows, workflow_bulk, search_attribute_routes, workflow_lifecycle (runs, replay, migrate, updates), workflow_schedules (`/workflow-schedules`, not the JoobQ `schedules`), workflow_retention, workflow_definitions, workflow_builds (build sets, promote/retire/re-pin), workflow_scopes (cancel a scope), workflow_archive_routes (list/read/replay archived runs), gate (a ceiling on heavy calls), replay_presentation, engine_errors, workflow_search, schedules, alerts, notification_channels, session, two_factor, single_sign_on, recovery, accounts, users, tokens, audit_trail, governance, exports, telemetry, capabilities, api_description, ...)
-│   ├── notifications/  # Egress (SSRF-safe HTTP), SecretBox, Dispatcher, channel destinations
-│   ├── mfa/            # TOTP, the second-factor Service and its Store
-│   ├── sso/            # OpenID Connect: Config, Provider, Jose (RS256/ES256), Flow, Accounts
-│   └── ...             # errors, views, pagination, telemetry, latency_sampler, queue_catalog, csv, background
-├── config/             # Configuration files
-│   ├── api.cr          # AccountCredentials, API authenticators, security warnings, Api::Server construction
-│   ├── boot_checks.cr  # Production start-up refusals and warnings
-│   ├── secret_check.cr # SESSION_SECRET rules (production)
-│   ├── boot.cr         # Boot.retry: waits (JOOBQUI_BOOT_WAIT_SECONDS) for PostgreSQL and Redis at start, then exits 1 with one line
-│   ├── database.cr     # CQL schema definition (JOOBQ_DB): the accounts table only, and the DATABASE_URL pool limits
-│   ├── sessions.cr     # Session configuration (JOOBQUI_SESSION_TTL_MINUTES)
-│   └── joobq.cr        # JoobQ integration (loads config/joobq.production.yml, registers job types, --worker mode)
-├── redis/              # RedisConfig (REDIS_URL, user, TLS) and the JoobQ store that uses it
-├── endpoints/          # Azu endpoints: only the redirects GET / -> /ui/ and GET /accounts/new -> /ui/signup
-├── handlers/           # stack.cr (the pipeline), session_handlers.cr, security_headers_handler.cr, joobq_guard.cr
-├── services/           # AccountService, AccountDirectory, AccountGovernance, AccountRecovery, SessionsService, AccountStanding, MfaGate, SecurityReset, AuditStore, ChannelStore, TokenRepository, EmailService, SmtpClient, SsoAccounts, BaseService
-├── models/             # CQL model (struct): AccountRecord; UserSession
-├── utils/              # SessionRevocations, AccountTokens
-├── workflows/          # smoke_test.cr: the workflow the API can start
-├── demo/, demo_worker.cr  # Demo workflows and a worker for them (not in the Docker image)
+├── joobqui.cr  app.cr  self_hosted.cr  control.cr  operations_agent.cr  queue_worker.cr  demo_worker.cr
+├── config/             # api.cr, azu_auth.cr, boot.cr, boot_checks.cr, control_plane.cr, database.cr, joobq.cr, payload_keys.cr, secret_check.cr, secret_files.cr, sessions.cr, shutdown.cr, redis/{config.cr,store.cr}
+├── db/                 # schema.cr, control_plane_schema.cr, identity_schema.cr, CQL migration runner and timestamped migrations/ (plus migrations/control_plane/)
+├── models/             # CQL models (structs): AccountRecord, AuditEventRecord, MfaRecoveryCodeRecord, NotificationChannelRecord, TokenRecord; UserSession; persistence/atomic_writes; control_plane.cr and control_plane/
+├── requests/           # NoInput (no_input.cr), Api::Contract & Served (contract.cr), api/ (*_requests.cr, admin_body.cr, reread_body.cr, workflow_body.cr), control_plane/ (*_requests.cr)
+├── responses/          # Api::Json(T) (json.cr), Api::Request & Api::Response (http_response.cr), api/ (views.cr, job_views.cr, workflow_views.cr, workflow_build_views.cr, notification_views.cr), control_plane/ (json_response.cr)
+├── endpoints/          # web/ (main.cr, account.cr), api/ (/api/v1 Azu::Endpoint structs, saas_auth_endpoints.cr, operations_endpoints.cr), control_plane/ (health, openapi, oauth, identity, onboarding, console, management, operations, jobs, licensing endpoints)
+├── channels/           # stream_channel.cr (StreamChannel < Azu::Channel for the live feed)
+├── handlers/           # stack.cr, session_handlers.cr, joobq_guard.cr, static_ui_handler.cr, licensed_gate.cr, operations_gate.cr, api/ (handler.cr, rescuer.cr, audit_recorder.cr, metrics_handler.cr), control_plane/ (http.cr, auth_handler.cr, identity_http.cr, operations_gateway.cr)
+├── services/           # AccountService, AccountDirectory, AccountGovernance, AccountRecovery, SessionsService, AccountStanding, MfaGate, MfaStore, SecurityReset, AuditStore, ChannelStore, TokenRepository, EmailService, SmtpClient, SsoAccounts, BaseService, api.cr & api/ (server, errors, role, auth, access, audit, mfa/, notifications/, sso/, resources/, ...), control_plane/, identity/, licensing/, operations/, schedules.cr & schedules/, joobqui/
+├── jobs/               # Job definitions (JoobQ::Job): email_job.cr, fail_job.cr, sealed_email_job.cr, test_job.cr
+├── workflows/          # smoke_test.cr and demo/ (ledger_close.cr, order_fulfilment.cr)
+├── cli/                # self_hosted_cli.cr (accounts/invites tasks) and control_plane_cli.cr (ControlPlane::CLI)
+└── utils/              # account_tokens.cr, bounded_ttl_cache.cr, lease.cr (Lease, Leader, Leaders), session_revocations.cr
 frontend/               # The Nuxt console (pages, components, stores, services/api, docs/)
 config/                 # JoobQ YAML configuration (joobq.production.yml)
-jobs/                   # Job definitions (JoobQ::Job): email, fail, test, and a sealed-field example
 script/e2e              # End to end run against the real stack
-spec/                   # Crystal specs (spec/api, spec/handlers, spec/services, spec/schedules, spec/crypto, and top-level cli/config/lease/redis specs)
+spec/                   # Crystal specs (spec/api, spec/control_plane, spec/identity, spec/operations, spec/handlers, spec/services, spec/schedules, spec/crypto, spec/golden, and top-level specs)
 OPERATIONS.md           # Runbook for operators
 public/                 # templates/error.html (Azu's error page); the Dockerfile adds public/ui (the built console)
 ```
@@ -151,9 +114,9 @@ public/                 # templates/error.html (Azu's error page); the Dockerfil
 
 ### 1. API Resource Pattern
 
-Resources live in `src/api/resources/`. Each is a plain class whose `routes(router : Azu::Router)` method registers its endpoints on the API's private Azu router; `Api::Server#initialize` (`src/api/server.cr`) builds that router (an `Azu::Configuration` and `Azu::App` of the API's own), creates every resource and calls `routes`.
+Resources live in `src/services/api/resources/`. Each is a plain class whose `routes(router : Azu::Router)` method registers its endpoints on the API's private Azu router; `Api::Server#initialize` (`src/services/api/server.cr`) builds that router (an `Azu::Configuration` and `Azu::App` of the API's own), creates every resource and calls `routes`.
 
-- An action is an `Azu::Endpoint(Request, Response)` struct in `src/api/endpoints/<resource>.cr` (`include Served` after it), built with its dependencies, and registered with `router.endpoint(Endpoints::X::YEndpoint.new(self), prefix: Handler::PREFIX)`. The struct declares its own route and rules next to the includes (see below). A request body is a struct that includes `Api::Contract` (required fields non-nilable, one `validate` per field); an endpoint with no input uses `NoInput`
+- An action is an `Azu::Endpoint(Request, Response)` struct in `src/endpoints/api/<resource>.cr` (`include Served` after it), built with its dependencies, and registered with `router.endpoint(Endpoints::X::YEndpoint.new(self), prefix: Handler::PREFIX)`. The struct declares its own route and rules next to the includes (see below). A request body is a struct in `src/requests/api/` that includes `Api::Contract` (required fields non-nilable, one `validate` per field); an endpoint with no input uses `NoInput` (`src/requests/no_input.cr`)
 - Route parameters: `params["name"]` in an endpoint (already URL-decoded); query: `api.int`, `api.text`; the call's `Api::Request` (principal, audit) is `api`
 - Wire shapes are `JSON::Serializable` records in `Api::Views` (mirroring `frontend/types/`), null fields emitted
 - Failures: raise a subclass of `Api::Error` (`Invalid` 422, `NotFound`, `Conflict`, `Forbidden`, `TooManyRequests`, `Unavailable`, ...). Azu's error format turns it into `{ "error": { "code", "message", "details", "request_id" } }`
