@@ -1,4 +1,4 @@
-require "../api"
+require "../services/api"
 require "../workflows/smoke_test"
 
 module JoobQUI

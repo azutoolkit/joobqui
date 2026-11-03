@@ -1,6 +1,6 @@
 require "spec"
 require "azu/testing"
-require "../../src/api"
+require "../../src/services/api"
 require "../../src/workflows/smoke_test"
 
 # A job that can sit in queues and the dead-letter set.
