@@ -20,28 +20,28 @@ module JoobQUI::ControlPlane
   end
 
   struct IdentityCapabilitiesEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::Capabilities))
 
     get "/auth/capabilities"
     public!
     summary "Identity and authentication capabilities"
 
     def initialize(
-      @identity : Identity::Runtime,
+      @identity : Identity::Runtime?,
       @mfa : IdentityMfa? = nil,
       @federation : IdentityFederation? = nil,
       @recovery : IdentityRecovery? = nil,
     )
     end
 
-    def call : JsonResponse
-      JsonResponse.new(
+    def call : Json(Views::Capabilities)
+      Json(Views::Capabilities).new(
         Views::Capabilities.new(
           sign_up: @recovery.try(&.signup) ? "open" : "closed",
           sso: Views::CapabilitiesSso.new(enabled: @federation.try(&.enabled?) || false),
           recovery: @recovery.try(&.enabled?) || false,
           mfa: !@mfa.nil?,
-          access_credential_login: @identity.settings.mode == "dual",
+          access_credential_login: @identity.not_nil!.settings.mode == "dual",
         )
       )
     end
@@ -53,6 +53,7 @@ module JoobQUI::ControlPlane
     get "/auth/oidc/start"
     public!
     summary "Start OIDC federation login"
+    success_status 302
 
     def initialize(@federation : IdentityFederation?)
     end
@@ -69,6 +70,7 @@ module JoobQUI::ControlPlane
     get "/auth/oidc/callback"
     public!
     summary "Handle OIDC federation callback"
+    success_status 302
 
     def initialize(@federation : IdentityFederation?)
     end
@@ -82,7 +84,7 @@ module JoobQUI::ControlPlane
   alias IdentityOidcEndpoint = IdentityOidcStartEndpoint
 
   struct IdentityRecoveryEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::EmptyObject))
 
     {% for path in RECOVERY_PATHS %}
       post {{ path }}
@@ -93,14 +95,14 @@ module JoobQUI::ControlPlane
     def initialize(@recovery : IdentityRecovery?)
     end
 
-    def call : JsonResponse
+    def call : Json(Views::EmptyObject)
       service = @recovery || raise ApiFailure.new(503, "recovery_unavailable")
-      service.call(context)
+      Json(Views::EmptyObject).new(service.call(context))
     end
   end
 
   struct IdentityMfaStatusEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::MfaStatus))
     include IdentityMfaAccess
 
     get "/auth/mfa"
@@ -112,15 +114,15 @@ module JoobQUI::ControlPlane
     def initialize(@mfa : IdentityMfa?)
     end
 
-    def call : JsonResponse
+    def call : Json(Views::MfaStatus)
       user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
-      JsonResponse.new(service.status(user.account_id))
+      Json(Views::MfaStatus).new(service.status(user.account_id))
     end
   end
 
   struct IdentityMfaSetupEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::MfaSetup))
     include IdentityMfaAccess
 
     post "/auth/mfa/setup"
@@ -133,18 +135,18 @@ module JoobQUI::ControlPlane
     def initialize(@mfa : IdentityMfa?)
     end
 
-    def call : JsonResponse
+    def call : Json(Views::MfaSetup)
       user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       JSON.parse(RequestBoundedBody.read(context, "application/json", 4096, pre_read: @params.try(&.json)))
-      JsonResponse.new(service.setup(user.account_id))
+      Json(Views::MfaSetup).new(service.setup(user.account_id))
     rescue JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_mfa_request")
     end
   end
 
   struct IdentityMfaEnableEndpoint
-    include Azu::Endpoint(IdentityMfaCodeRequest, JsonResponse)
+    include Azu::Endpoint(IdentityMfaCodeRequest, Json(Views::MfaRecoveryCodes))
     include IdentityMfaAccess
 
     post "/auth/mfa/enable"
@@ -157,40 +159,41 @@ module JoobQUI::ControlPlane
     def initialize(@mfa : IdentityMfa?, @login : PasswordLogin? = nil)
     end
 
-    def call : JsonResponse
+    def call : Json(Views::MfaRecoveryCodes)
       user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       req = IdentityMfaCodeRequest.from_context(context, pre_read: @params.try(&.json))
       codes = service.enable(user.account_id, req.code)
       cookie, _ = @login.not_nil!.finish(user.account_id, user.organization_id.to_s, mfa_verified: true)
       cookies JoobQUI::SessionCookies.control_session(cookie)
-      JsonResponse.new(codes)
+      Json(Views::MfaRecoveryCodes).new(codes)
     end
   end
 
   struct IdentityMfaRecoveryCodesEndpoint
-    include Azu::Endpoint(IdentityMfaCodeRequest, JsonResponse)
+    include Azu::Endpoint(IdentityMfaCodeRequest, Json(Views::MfaRecoveryCodes))
     include IdentityMfaAccess
 
     post "/auth/mfa/recovery-codes"
     require_role :viewer
     require_scopes "console:write"
+    enrolment_exempt!
     audit! critical: true
     summary "Regenerate MFA recovery codes"
 
     def initialize(@mfa : IdentityMfa?)
     end
 
-    def call : JsonResponse
+    def call : Json(Views::MfaRecoveryCodes)
       user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       req = IdentityMfaCodeRequest.from_context(context, pre_read: @params.try(&.json))
-      JsonResponse.new(service.regenerate(user.account_id, req.code))
+      Json(Views::MfaRecoveryCodes).new(service.regenerate(user.account_id, req.code))
     end
   end
 
   struct IdentityMfaDisableEndpoint
-    include Azu::Endpoint(IdentityMfaCodeRequest, JsonResponse)
+    include Azu::Endpoint(IdentityMfaCodeRequest, Json(Views::EmptyObject))
     include IdentityMfaAccess
 
     post "/auth/mfa/disable"
@@ -202,17 +205,17 @@ module JoobQUI::ControlPlane
     def initialize(@mfa : IdentityMfa?)
     end
 
-    def call : JsonResponse
+    def call : Json(Views::EmptyObject)
       user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       req = IdentityMfaCodeRequest.from_context(context, require_password: true, pre_read: @params.try(&.json))
       service.disable(user.account_id, req.password.not_nil!, req.code)
-      JsonResponse.empty
+      Json(Views::EmptyObject).empty
     end
   end
 
   struct IdentityClientsListEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::ClientList))
     include IdentityClientAdminAccess
 
     get "/v1/tenant/security/clients"
@@ -221,12 +224,12 @@ module JoobQUI::ControlPlane
     require_scopes "console:read"
     summary "List OAuth2 machine clients for the organization"
 
-    def initialize(@db : DB::Database, @limits : RateLimiter)
+    def initialize(@db : DB::Database?, @limits : RateLimiter?)
     end
 
-    def call : JsonResponse
-      user = require_client_admin!(@limits)
-      rows = Records::AuthlyClient.on(@db).where(organization_id: user.organization_id.to_s).order(created_at: :desc).limit(100).all.map do |r|
+    def call : Json(Views::ClientList)
+      user = require_client_admin!(@limits.not_nil!)
+      rows = Records::AuthlyClient.on(@db.not_nil!).where(organization_id: user.organization_id.to_s).order(created_at: :desc).limit(100).all.map do |r|
         Views::ClientItem.new(
           id: r.id!,
           name: r.name,
@@ -237,12 +240,12 @@ module JoobQUI::ControlPlane
           revoked_at: r.revoked_at,
         )
       end
-      JsonResponse.new(Views::ClientList.new(rows))
+      Json(Views::ClientList).new(Views::ClientList.new(rows))
     end
   end
 
   struct IdentityClientCreateEndpoint
-    include Azu::Endpoint(IdentityClientCreateRequest, JsonResponse)
+    include Azu::Endpoint(IdentityClientCreateRequest, Json(Views::ClientCreated))
     include IdentityClientAdminAccess
 
     post "/v1/tenant/security/clients"
@@ -253,19 +256,20 @@ module JoobQUI::ControlPlane
     summary "Create an OAuth2 machine client"
     success_status 201
 
-    def initialize(@identity : Identity::Runtime, @limits : RateLimiter)
+    def initialize(@identity : Identity::Runtime?, @limits : RateLimiter?)
     end
 
-    def call : JsonResponse
-      user = require_client_admin!(@limits)
+    def call : Json(Views::ClientCreated)
+      user = require_client_admin!(@limits.not_nil!)
+      identity = @identity.not_nil!
       req = IdentityClientCreateRequest.from_context(context, pre_read: @params.try(&.json))
-      client, secret = @identity.clients.create(req.name, user.organization_id, user.account_id, req.environment_uuid, req.scopes, user.account_id)
-      JsonResponse.new(
+      client, secret = identity.clients.create(req.name, user.organization_id, user.account_id, req.environment_uuid, req.scopes, user.account_id)
+      Json(Views::ClientCreated).new(
         Views::ClientCreated.new(
           client_id: client.id,
           client_secret: secret,
           scopes: client.scopes,
-          token_url: "#{@identity.settings.issuer}/oauth/token",
+          token_url: "#{identity.settings.issuer}/oauth/token",
         ),
         status: 201,
       )
@@ -275,7 +279,7 @@ module JoobQUI::ControlPlane
   end
 
   struct IdentityClientRotateEndpoint
-    include Azu::Endpoint(IdentityClientIdRequest, JsonResponse)
+    include Azu::Endpoint(IdentityClientIdRequest, Json(Views::ClientRotated))
     include IdentityClientAdminAccess
 
     post "/v1/tenant/security/clients/:id/rotate"
@@ -285,19 +289,19 @@ module JoobQUI::ControlPlane
     audit! critical: true
     summary "Rotate an OAuth2 machine client secret"
 
-    def initialize(@identity : Identity::Runtime, @limits : RateLimiter)
+    def initialize(@identity : Identity::Runtime?, @limits : RateLimiter?)
     end
 
-    def call : JsonResponse
-      user = require_client_admin!(@limits)
+    def call : Json(Views::ClientRotated)
+      user = require_client_admin!(@limits.not_nil!)
       req = IdentityClientIdRequest.from_path(params.path["id"]? || /\A\/(?:v1\/tenant\/security|auth)\/clients\/([0-9a-fA-F-]{36})\/rotate\z/.match(context.request.path).try(&.[1]))
       id = req.client_uuid
-      JsonResponse.new(Views::ClientRotated.new(client_id: id, client_secret: @identity.clients.rotate(id, user.organization_id, user.account_id)))
+      Json(Views::ClientRotated).new(Views::ClientRotated.new(client_id: id, client_secret: @identity.not_nil!.clients.rotate(id, user.organization_id, user.account_id)))
     end
   end
 
   struct IdentityClientRevokeEndpoint
-    include Azu::Endpoint(IdentityClientIdRequest, JsonResponse)
+    include Azu::Endpoint(IdentityClientIdRequest, Json(Views::EmptyObject))
     include IdentityClientAdminAccess
 
     delete "/v1/tenant/security/clients/:id"
@@ -307,14 +311,14 @@ module JoobQUI::ControlPlane
     audit! critical: true
     summary "Revoke an OAuth2 machine client"
 
-    def initialize(@identity : Identity::Runtime, @limits : RateLimiter)
+    def initialize(@identity : Identity::Runtime?, @limits : RateLimiter?)
     end
 
-    def call : JsonResponse
-      user = require_client_admin!(@limits)
+    def call : Json(Views::EmptyObject)
+      user = require_client_admin!(@limits.not_nil!)
       req = IdentityClientIdRequest.from_path(params.path["id"]? || /\A\/(?:v1\/tenant\/security|auth)\/clients\/([0-9a-fA-F-]{36})\z/.match(context.request.path).try(&.[1]))
-      @identity.clients.revoke(req.client_uuid, user.organization_id, user.account_id)
-      JsonResponse.empty
+      @identity.not_nil!.clients.revoke(req.client_uuid, user.organization_id, user.account_id)
+      Json(Views::EmptyObject).empty
     end
   end
 
@@ -329,7 +333,7 @@ module JoobQUI::ControlPlane
     recovery : IdentityRecovery? = nil,
   ) : Nil
     configure_auth!(app)
-    app.router.mount_authly
+    mount_oauth_endpoints(app)
     app.routes do
       endpoint IdentityCapabilitiesEndpoint.new(identity, mfa, federation, recovery)
       endpoint IdentityOidcStartEndpoint.new(federation)
@@ -348,56 +352,57 @@ module JoobQUI::ControlPlane
   end
 
   class PasswordLoginEndpoint
-    include Azu::Endpoint(PasswordLoginRequest, JsonResponse)
+    include Azu::Endpoint(PasswordLoginRequest, Json(Views::OrganizationList))
 
     post "/auth/login"
     public!
     summary "Authenticate with email and password"
 
-    def initialize(@service : PasswordLogin, @mfa : IdentityMfa? = nil); end
+    def initialize(@service : PasswordLogin?, @mfa : IdentityMfa? = nil); end
 
-    def call : JsonResponse
+    def call : Json(Views::OrganizationList)
       raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
       peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
+      login = @service.not_nil!
       cookie, response = if context.request.path == "/auth/login/mfa"
                            mfa_req = MfaLoginChallengeRequest.from_context(context, pre_read: @params.try(&.json))
                            service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
                            challenge = mfa_req.challenge == "browser" ? cookies[JoobQUI::SessionCookies::MFA_CHALLENGE_COOKIE]?.try(&.value).to_s : mfa_req.challenge
                            account, organization = service.complete(challenge, mfa_req.code, peer)
-                           @service.finish(account, organization, mfa_verified: true)
+                           login.finish(account, organization, mfa_verified: true)
                          else
                            login_req = PasswordLoginRequest.from_context(context, pre_read: @params.try(&.json))
-                           @service.call(login_req.email, login_req.password, login_req.organization_id, peer)
+                           login.call(login_req.email, login_req.password, login_req.organization_id, peer)
                          end
       cookies JoobQUI::SessionCookies.control_session(cookie)
-      JsonResponse.new(response)
+      Json(Views::OrganizationList).new(response)
     end
   end
 
   class PasswordLoginMfaEndpoint
-    include Azu::Endpoint(MfaLoginChallengeRequest, JsonResponse)
+    include Azu::Endpoint(MfaLoginChallengeRequest, Json(Views::OrganizationList))
 
     post "/auth/login/mfa"
     public!
     summary "Complete MFA step-up challenge for password login"
 
-    def initialize(@service : PasswordLogin, @mfa : IdentityMfa? = nil); end
+    def initialize(@service : PasswordLogin?, @mfa : IdentityMfa? = nil); end
 
-    def call : JsonResponse
+    def call : Json(Views::OrganizationList)
       raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
       peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
       mfa_req = MfaLoginChallengeRequest.from_context(context, pre_read: @params.try(&.json))
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       challenge = mfa_req.challenge == "browser" ? cookies[JoobQUI::SessionCookies::MFA_CHALLENGE_COOKIE]?.try(&.value).to_s : mfa_req.challenge
       account, organization = service.complete(challenge, mfa_req.code, peer)
-      cookie, response = @service.finish(account, organization, mfa_verified: true)
+      cookie, response = @service.not_nil!.finish(account, organization, mfa_verified: true)
       cookies JoobQUI::SessionCookies.control_session(cookie)
-      JsonResponse.new(response)
+      Json(Views::OrganizationList).new(response)
     end
   end
 
   class LegacyCapabilitiesEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::Capabilities))
 
     get "/auth/capabilities"
     public!
@@ -406,8 +411,8 @@ module JoobQUI::ControlPlane
     def initialize(@mfa_enabled : Bool)
     end
 
-    def call : JsonResponse
-      JsonResponse.new(
+    def call : Json(Views::Capabilities)
+      Json(Views::Capabilities).new(
         Views::Capabilities.new(
           sign_up: "closed",
           sso: Views::CapabilitiesSso.new(enabled: false),

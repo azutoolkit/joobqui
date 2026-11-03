@@ -8,13 +8,17 @@ module JoobQUI::Api::Resources
       @lock = Sync::Mutex.new
     end
 
+    def self.document(app : Azu::App, version : String) : Azu::OpenAPI::Document
+      Azu::OpenAPI.document(app, Azu::OpenAPI::Info.new("JoobQUI API", version, DESCRIPTION), [Azu::OpenAPI::Server.new(Handler::PREFIX)])
+    end
+
     def routes(router : Azu::Router) : Nil
       router.endpoint(Endpoints::ApiDescription::ShowEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def body : String
       @lock.synchronize do
-        @text ||= Azu::OpenAPI.document(@app, Azu::OpenAPI::Info.new("JoobQUI API", @version, DESCRIPTION), [Azu::OpenAPI::Server.new(Handler::PREFIX)]).to_json
+        @text ||= ApiDescription.document(@app, @version).to_json
       end
     end
 

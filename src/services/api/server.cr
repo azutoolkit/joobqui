@@ -140,6 +140,20 @@ module JoobQUI::Api
       self
     end
 
+    # Builds the canonical OpenAPI 3.1 document for the Console API (`/api/v1`) from an in-memory server instance.
+    def self.openapi_document(version : String = "spec") : Azu::OpenAPI::Document
+      server = new(
+        Authenticators.new([] of Authenticator),
+        {"joobqui" => version},
+        catalog: StaticQueues.new({"default" => 4}),
+        sign_up: SignUp::Open,
+        audit: MemoryAuditLog.new,
+        tokens: MemoryTokenStore.new,
+        directory: MemoryDirectory.new
+      )
+      Resources::ApiDescription.document(server.app, version)
+    end
+
     # `JOOBQUI_ALERT_NOTIFICATIONS=off` (also false, 0, no, disabled) keeps this instance from sending alert notifications.
     def self.notifications_off?(value : String? = ENV["JOOBQUI_ALERT_NOTIFICATIONS"]?) : Bool
       {"off", "false", "0", "no", "disabled"}.includes?(value.try(&.strip.downcase))

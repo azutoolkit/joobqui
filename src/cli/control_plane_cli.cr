@@ -142,13 +142,17 @@ module JoobQUI::ControlPlane
     # Serialize account creation shared by bootstrap and member-add.
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
     CREDENTIAL_TABLES         = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
-    COMMANDS                  = %w[serve doctor migrate bootstrap register-service token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
+    COMMANDS                  = %w[serve doctor migrate openapi bootstrap register-service token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
     def self.run(args : Array(String), stdout : IO = STDOUT, err : IO = STDERR) : Int32
       command = args.first? || "serve"
       return healthcheck if command == "healthcheck"
       if command == "version"
         stdout.puts({joobqui: VERSION, azu: Azu::VERSION, crystal: Crystal::VERSION}.to_json)
+        return 0
+      end
+      if command == "openapi"
+        stdout.puts ControlPlane.openapi_document.to_json(pretty: true)
         return 0
       end
       unless COMMANDS.includes?(command)

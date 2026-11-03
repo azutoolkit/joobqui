@@ -1,16 +1,17 @@
 module JoobQUI::Identity
   struct OAuthTokenEndpoint
-    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse))
 
     post "/oauth/token"
     public!
     csrf_exempt!
+    content_types "application/x-www-form-urlencoded", "application/json"
     summary "OAuth 2.0 token issuance and exchange endpoint"
 
     def initialize(@flow : String)
     end
 
-    def call : JoobQUI::ControlPlane::JsonResponse
+    def call : JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse)
       params = context.request.form_params
       grant_type = params.fetch("grant_type", "")
       raise Authly::Error.unsupported_grant_type unless Authly.config.grant_types.includes?(grant_type)
@@ -24,7 +25,7 @@ module JoobQUI::Identity
 
       if grant_type == "authorization_code" && (runtime = Runtime.current) && runtime.clients.deployment(client_id)
         body = runtime.exchange_deployment_code(client_id, client_secret.to_s, code, code_verifier, redirect_uri)
-        return JoobQUI::ControlPlane::JsonResponse.new(body)
+        return JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse).new(body)
       end
 
       access_token = Authly.access_token(
@@ -44,13 +45,13 @@ module JoobQUI::Identity
       if runtime = Runtime.current
         runtime.store.store(access_token.jti, Authly.jwt_decode(access_token.access_token)[0].as_h)
       end
-      JoobQUI::ControlPlane::JsonResponse.new(access_token.to_json)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse).new(access_token.to_json)
     rescue e : Azu::Response::Error
-      JoobQUI::ControlPlane::JsonResponse.new({error: e.code}.to_json, status: e.status_code)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse).new({error: e.code}.to_json, status: e.status_code)
     rescue e : Authly::Error
-      JoobQUI::ControlPlane::JsonResponse.new({error: e.type.to_s}.to_json, status: e.code)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse).new({error: e.type.to_s}.to_json, status: e.code)
     rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
-      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthTokenResponse).new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
     end
 
     private def extract_certificate_thumbprint(context : HTTP::Server::Context) : String?
@@ -68,7 +69,9 @@ module JoobQUI::Identity
     get "/oauth/authorize"
     post "/oauth/authorize"
     public!
+    content_types "application/x-www-form-urlencoded", "application/json"
     summary "OAuth 2.0 / OIDC authorization endpoint"
+    success_status 303
 
     def initialize(@flow : String)
     end
@@ -110,7 +113,7 @@ module JoobQUI::Identity
   end
 
   struct OAuthUserInfoEndpoint
-    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OidcUserInfoResponse))
 
     get "/oauth/userinfo"
     public!
@@ -120,84 +123,86 @@ module JoobQUI::Identity
     def initialize(@flow : String)
     end
 
-    def call : JoobQUI::ControlPlane::JsonResponse
+    def call : JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OidcUserInfoResponse)
       if runtime = Runtime.current
         status_code, body = runtime.userinfo_response(context.request.headers["Authorization"]?.to_s)
-        return JoobQUI::ControlPlane::JsonResponse.new(body, status: status_code)
+        return JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OidcUserInfoResponse).new(body, status: status_code)
       end
-      JoobQUI::ControlPlane::JsonResponse.new({error: "invalid_token"}.to_json, status: 401)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OidcUserInfoResponse).new({error: "invalid_token"}.to_json, status: 401)
     rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
-      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OidcUserInfoResponse).new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
     end
   end
 
   struct OAuthIntrospectEndpoint
-    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthIntrospectResponse))
 
     post "/oauth/introspect"
     post "/introspect"
     public!
     csrf_exempt!
+    content_types "application/x-www-form-urlencoded", "application/json"
     summary "OAuth 2.0 token introspection endpoint (RFC 7662)"
 
     def initialize(@flow : String)
     end
 
-    def call : JoobQUI::ControlPlane::JsonResponse
+    def call : JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthIntrospectResponse)
       client_id = Authly::ClientAuthentication.authenticate(context)
       halt!(context.response.status_code) unless client_id
       token = context.request.form_params["token"]? || ""
       if runtime = Runtime.current
-        JoobQUI::ControlPlane::JsonResponse.new(runtime.introspect_token(client_id, token))
+        JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthIntrospectResponse).new(runtime.introspect_token(client_id, token))
       else
-        JoobQUI::ControlPlane::JsonResponse.new(Authly.introspect(token).to_json)
+        JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthIntrospectResponse).new(Authly.introspect(token).to_json)
       end
     rescue e : Azu::Response::Error
-      JoobQUI::ControlPlane::JsonResponse.new({error: e.code}.to_json, status: e.status_code)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthIntrospectResponse).new({error: e.code}.to_json, status: e.status_code)
     rescue e : Authly::Error
-      JoobQUI::ControlPlane::JsonResponse.new({error: e.type.to_s}.to_json, status: e.code)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthIntrospectResponse).new({error: e.type.to_s}.to_json, status: e.code)
     rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
-      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthIntrospectResponse).new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
     end
   end
 
   struct OAuthRevokeEndpoint
-    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthRevokeResponse))
 
     post "/oauth/revoke"
     post "/revoke"
     public!
     csrf_exempt!
+    content_types "application/x-www-form-urlencoded", "application/json"
     summary "OAuth 2.0 token revocation endpoint (RFC 7009)"
 
     def initialize(@flow : String)
     end
 
-    def call : JoobQUI::ControlPlane::JsonResponse
+    def call : JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthRevokeResponse)
       unless context.request.method == "POST"
-        return JoobQUI::ControlPlane::JsonResponse.new("Method not allowed", status: 405, content_type: "text/plain")
+        return JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthRevokeResponse).new("Method not allowed", status: 405, content_type: "text/plain")
       end
       client_id = Authly::ClientAuthentication.authenticate(context)
       halt!(context.response.status_code) unless client_id
       token = context.request.form_params["token"]? || ""
       if runtime = Runtime.current
         runtime.revoke_token(client_id, token)
-        JoobQUI::ControlPlane::JsonResponse.new({revoked: true}.to_json)
+        JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthRevokeResponse).new(JoobQUI::ControlPlane::Views::OAuthRevokeResponse.new(true))
       else
         Authly.revoke(token) if Authly::TokenManager.instance.issued_to?(token, client_id)
-        JoobQUI::ControlPlane::JsonResponse.new("Token revoked successfully", content_type: "text/plain")
+        JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthRevokeResponse).new("Token revoked successfully", content_type: "text/plain")
       end
     rescue e : Azu::Response::Error
-      JoobQUI::ControlPlane::JsonResponse.new({error: e.code}.to_json, status: e.status_code)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthRevokeResponse).new({error: e.code}.to_json, status: e.status_code)
     rescue e : Authly::Error
-      JoobQUI::ControlPlane::JsonResponse.new({error: e.type.to_s}.to_json, status: e.code)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthRevokeResponse).new({error: e.type.to_s}.to_json, status: e.code)
     rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
-      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OAuthRevokeResponse).new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
     end
   end
 
   struct OidcDiscoveryEndpoint
-    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OidcDiscoveryMetadata))
 
     get "/.well-known/openid-configuration"
     get "/.well-known/oauth-authorization-server"
@@ -208,7 +213,7 @@ module JoobQUI::Identity
     def initialize(@flow : String)
     end
 
-    def call : JoobQUI::ControlPlane::JsonResponse
+    def call : JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OidcDiscoveryMetadata)
       base_url = Authly.config.base_url
       pkce_methods = Authly.config.enforce_pkce_s256? ? ["S256"] : ["S256", "plain"]
       metadata = Hash(String, JSON::Any).new
@@ -228,9 +233,67 @@ module JoobQUI::Identity
       metadata["id_token_signing_alg_values_supported"] = JSON.parse(["RS256"].to_json)
       metadata["token_endpoint_auth_methods_supported"] = JSON.parse(["client_secret_basic", "client_secret_post"].to_json)
       metadata["code_challenge_methods_supported"] = JSON.parse(pkce_methods.to_json)
-      JoobQUI::ControlPlane::JsonResponse.new(metadata.to_json)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OidcDiscoveryMetadata).new(metadata.to_json)
     rescue e : Exception
-      JoobQUI::ControlPlane::JsonResponse.new({error: "server_error", error_description: e.message}.to_json, status: 500)
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::OidcDiscoveryMetadata).new({error: "server_error", error_description: e.message}.to_json, status: 500)
+    end
+  end
+
+  struct OidcJwksEndpoint
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::JwksDocument))
+
+    get "/.well-known/jwks.json"
+    public!
+    csrf_exempt!
+    summary "JSON Web Key Set (JWKS)"
+
+    def initialize(@flow : String)
+    end
+
+    def call : JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::JwksDocument)
+      body = Authly::JWKS.new.to_json
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::JwksDocument).new(
+        body,
+        content_type: "application/jwk-set+json",
+        headers: {"Cache-Control" => "public, max-age=300"}
+      )
+    rescue ArgumentError
+      JoobQUI::ControlPlane::Json(JoobQUI::ControlPlane::Views::JwksDocument).new(
+        {error: "server_error", error_description: "The signing key cannot be published"}.to_json,
+        status: 500,
+        headers: {"Cache-Control" => "no-store"}
+      )
+    end
+  end
+end
+
+module JoobQUI::ControlPlane
+  def self.mount_oauth_endpoints(app : Azu::App) : Nil
+    return if app.router.registered_routes.any? { |route| route.path == "/oauth/token" }
+
+    app.routes do
+      endpoint JoobQUI::Identity::OAuthTokenEndpoint.new("token")
+      endpoint JoobQUI::Identity::OAuthAuthorizeEndpoint.new("authorize")
+      endpoint JoobQUI::Identity::OAuthUserInfoEndpoint.new("userinfo")
+      endpoint JoobQUI::Identity::OAuthIntrospectEndpoint.new("introspect")
+      endpoint JoobQUI::Identity::OAuthRevokeEndpoint.new("revoke")
+      endpoint JoobQUI::Identity::OidcDiscoveryEndpoint.new("discovery")
+      endpoint JoobQUI::Identity::OidcJwksEndpoint.new("jwks")
+    end
+
+    handler = Authly::Handler.new
+    target = Azu::Router::Target.wrap(Azu::Router::HandlerAdapter.new(handler, handler.class.name, ""))
+    oauth_content_types = ["application/x-www-form-urlencoded", "application/json"]
+    browser_opts = Azu::RouteOptions.new(public: true, content_types: oauth_content_types)
+    api_opts = Azu::RouteOptions.new(public: true, csrf_exempt: true, content_types: oauth_content_types)
+
+    app.router.get "/device", target, browser_opts
+    app.router.post "/device", target, browser_opts
+    app.router.get "/oauth/social/:provider", target, browser_opts
+    app.router.get "/oauth/social/:provider/callback", target, api_opts
+    app.router.post "/oauth/social/:provider/callback", target, api_opts
+    ["/oauth/challenge", "/oauth/par", "/oauth/device/code", "/oauth/register"].each do |route_path|
+      app.router.post route_path, target, api_opts
     end
   end
 end
@@ -275,6 +338,12 @@ module Authly
   class DiscoveryHandler
     def self.handle(context)
       JoobQUI::Identity::OidcDiscoveryEndpoint.new("discovery").call(context)
+    end
+  end
+
+  class JWKSHandler
+    def self.handle(context)
+      JoobQUI::Identity::OidcJwksEndpoint.new("jwks").call(context)
     end
   end
 end

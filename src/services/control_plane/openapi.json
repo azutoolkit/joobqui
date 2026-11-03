@@ -1,0 +1,6298 @@
+{
+  "components": {
+    "responses": {
+      "BadRequest": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          }
+        },
+        "description": "The request could not be parsed."
+      },
+      "Forbidden": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          }
+        },
+        "description": "The authenticated principal is not allowed to perform this action."
+      },
+      "NotFound": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          }
+        },
+        "description": "Nothing is routed there, or the endpoint found nothing."
+      },
+      "Unauthorized": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          }
+        },
+        "description": "Authentication is required or failed.",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UnsupportedMediaType": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.Error"
+            }
+          }
+        },
+        "description": "The request Content-Type is not supported.",
+        "headers": {
+          "Accept": {
+            "schema": {
+              "type": "string"
+            }
+          },
+          "Accept-Post": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ValidationFailed": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.ValidationProblem"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Azu.ValidationProblem"
+            }
+          }
+        },
+        "description": "The request broke its contract."
+      }
+    },
+    "schemas": {
+      "Azu.Error": {
+        "properties": {
+          "backtrace": {
+            "description": "Development only.",
+            "type": "string"
+          },
+          "context": {
+            "description": "Development only.",
+            "type": "object"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "error_id": {
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "instance": {
+            "description": "The request path.",
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "errors",
+          "error_id"
+        ],
+        "type": "object"
+      },
+      "Azu.ValidationProblem": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "errors": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "instance": {
+            "description": "The request path.",
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "errors"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.AlertRuleDefinition": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "threshold": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "metric",
+          "threshold",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.AlertRuleItem": {
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.AlertRuleDefinition"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "observation": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "environment_id",
+          "definition",
+          "revision",
+          "observation"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.AlertRulePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.AlertRuleItem"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "observed_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.AuditItem": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "action",
+          "outcome",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.AuditPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.AuditItem"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "observed_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.Capabilities": {
+        "properties": {
+          "access_credential_login": {
+            "type": "boolean"
+          },
+          "mfa": {
+            "type": "boolean"
+          },
+          "recovery": {
+            "type": "boolean"
+          },
+          "sign_up": {
+            "type": "string"
+          },
+          "sso": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.CapabilitiesSso"
+          }
+        },
+        "required": [
+          "sign_up",
+          "sso",
+          "recovery",
+          "mfa",
+          "access_credential_login"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.CapabilitiesSso": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "name",
+          "only"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.ClientCreated": {
+        "properties": {
+          "client_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "client_secret": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "string"
+          },
+          "token_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_secret",
+          "scopes",
+          "token_url"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.ClientItem": {
+        "properties": {
+          "account_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "scopes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scopes",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.ClientList": {
+        "properties": {
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.ClientItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "clients"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.ClientRotated": {
+        "properties": {
+          "client_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "client_secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_secret"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.CreatedToken": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "id"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.EmptyObject": {
+        "properties": {},
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.EnvironmentObservation": {
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": "string"
+          },
+          "maxmemory_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxmemory_policy": {
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "used_memory_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.EnvironmentOnboarded": {
+        "properties": {
+          "credential_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.ProbeReport"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment_id",
+          "slug",
+          "name",
+          "credential_revision",
+          "status",
+          "report"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.EnvironmentPage": {
+        "properties": {
+          "environments": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentSummary"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "environments"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.EnvironmentProbeResult": {
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.ProbeReport"
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.EnvironmentSettingsItem": {
+        "properties": {
+          "credential_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "status",
+          "revision",
+          "credential_revision"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.EnvironmentSummary": {
+        "properties": {
+          "credential_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "observation": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentObservation"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "organization_id",
+          "slug",
+          "name",
+          "status",
+          "credential_revision",
+          "observation"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.FleetCounters": {
+        "properties": {
+          "completed_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "dead": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "delayed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "processed_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "retries_total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "processed_total",
+          "completed_total",
+          "retries_total",
+          "delayed",
+          "dead"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.FleetEnvironmentSample": {
+        "properties": {
+          "counters": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.FleetCounters"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentSummary"
+          },
+          "error": {
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "observed_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.FleetSummary": {
+        "properties": {
+          "environments": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.FleetEnvironmentSample"
+            },
+            "type": "array"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "partial_failure": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "observed_at",
+          "environments",
+          "partial_failure"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.HealthStatus": {
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.JobEnqueued": {
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.JwksDocument": {
+        "properties": {
+          "keys": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingAuthorization": {
+        "properties": {
+          "callback_uri": {
+            "type": "string"
+          },
+          "deployment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deployment_id",
+          "origin",
+          "callback_uri",
+          "eligible"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingDeploymentSummary": {
+        "properties": {
+          "disabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "origin",
+          "disabled"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingRedirect": {
+        "properties": {
+          "redirect_uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_uri"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingRegistered": {
+        "properties": {
+          "callback_uri": {
+            "type": "string"
+          },
+          "client_secret": {
+            "type": "string"
+          },
+          "deployment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deployment_id",
+          "organization_id",
+          "client_secret",
+          "callback_uri"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingStatus": {
+        "properties": {
+          "deployments": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingDeploymentSummary"
+            },
+            "type": "array"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "eligible",
+          "status",
+          "deployments"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingUrl": {
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.MemberItem": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "role",
+          "active"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.MemberPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.MemberItem"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "observed_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.MfaRecoveryCodes": {
+        "properties": {
+          "recovery_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "recovery_codes"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.MfaSetup": {
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "uri"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.MfaStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "pending_setup": {
+            "type": "boolean"
+          },
+          "recovery_codes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "recovery_codes",
+          "required",
+          "pending_setup"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.OAuthIntrospectResponse": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "exp": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "sub": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.OAuthRevokeResponse": {
+        "properties": {
+          "revoked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.OAuthTokenResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id_token": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.OidcDiscoveryMetadata": {
+        "properties": {
+          "authorization_endpoint": {
+            "type": "string"
+          },
+          "code_challenge_methods_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "grant_types_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id_token_signing_alg_values_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "introspection_endpoint": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "jwks_uri": {
+            "type": "string"
+          },
+          "pushed_authorization_request_endpoint": {
+            "type": "string"
+          },
+          "registration_endpoint": {
+            "type": "string"
+          },
+          "response_types_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revocation_endpoint": {
+            "type": "string"
+          },
+          "scopes_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "subject_types_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "token_endpoint": {
+            "type": "string"
+          },
+          "token_endpoint_auth_methods_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "userinfo_endpoint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issuer",
+          "authorization_endpoint",
+          "token_endpoint",
+          "userinfo_endpoint",
+          "jwks_uri",
+          "revocation_endpoint",
+          "introspection_endpoint",
+          "pushed_authorization_request_endpoint",
+          "scopes_supported",
+          "response_types_supported",
+          "grant_types_supported",
+          "subject_types_supported",
+          "id_token_signing_alg_values_supported",
+          "token_endpoint_auth_methods_supported",
+          "code_challenge_methods_supported"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.OidcUserInfoResponse": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sub": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sub"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.Ok": {
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.OperationsPage": {
+        "properties": {
+          "catalog_status": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "next_offset": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "queue": {
+            "type": "string"
+          },
+          "queues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schedule_controls": {
+            "type": "boolean"
+          },
+          "skipped": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "skipped",
+          "queue",
+          "queues",
+          "catalog_status",
+          "schedule_controls",
+          "observed_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.OrganizationAccessItem": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "role"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.OrganizationList": {
+        "properties": {
+          "account_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mfa_enrolling": {
+            "type": "boolean"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "organization_locked": {
+            "type": "boolean"
+          },
+          "organizations": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OrganizationAccessItem"
+            },
+            "type": "array"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizations",
+          "organization_id",
+          "account_id",
+          "role",
+          "organization_locked",
+          "mfa_enrolling"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.OrganizationSettingsSummary": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.ProbeReport": {
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": "string"
+          },
+          "maxmemory_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxmemory_policy": {
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "used_memory_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "reasons",
+          "observed_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.SecurityPolicy": {
+        "properties": {
+          "browser_session_minutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "local_self_hosted_login": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string"
+          },
+          "shared_login": {
+            "type": "boolean"
+          },
+          "token_lifetime_days": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shared_login",
+          "token_lifetime_days",
+          "browser_session_minutes",
+          "role",
+          "local_self_hosted_login"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.SecurityTokenItem": {
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "revoked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "account_id",
+          "created_at",
+          "expires_at",
+          "revoked"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.SecurityView": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.SecurityTokenItem"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.SecurityPolicy"
+          }
+        },
+        "required": [
+          "items",
+          "observed_at",
+          "policy"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.SettingsView": {
+        "properties": {
+          "environments": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentSettingsItem"
+            },
+            "type": "array"
+          },
+          "environments_limit": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OrganizationSettingsSummary"
+          }
+        },
+        "required": [
+          "organization",
+          "environments",
+          "environments_limit",
+          "observed_at"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Multi-tenant SaaS control plane API for JoobQ background job queues and joobq-pro workflows.",
+    "title": "JoobQUI tenant API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.RootRedirectEndpoint",
+        "responses": {
+          "302": {
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Redirect root to UI console",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/.well-known/jwks.json": {
+      "get": {
+        "operationId": "JoobQUI.Identity.OidcJwksEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.JwksDocument"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "JSON Web Key Set (JWKS)",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "operationId": "JoobQUI.Identity.OidcDiscoveryEndpoint2",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OidcDiscoveryMetadata"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "OpenID Connect and OAuth 2.0 discovery metadata",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/.well-known/openid-configuration": {
+      "get": {
+        "operationId": "JoobQUI.Identity.OidcDiscoveryEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OidcDiscoveryMetadata"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "OpenID Connect and OAuth 2.0 discovery metadata",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/auth/accounts": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityRecoveryEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Account registration, password reset, and email verification",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/auth/capabilities": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.IdentityCapabilitiesEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.Capabilities"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Identity and authentication capabilities",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/auth/clients": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.IdentityClientsListEndpoint2",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.ClientList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "List OAuth2 machine clients for the organization",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "admin"
+      },
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityClientCreateEndpoint2",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "environment_id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "scopes": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "scopes"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "environment_id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "scopes": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "scopes"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.ClientCreated"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Create an OAuth2 machine client",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/auth/clients/{id}": {
+      "delete": {
+        "operationId": "JoobQUI.ControlPlane.IdentityClientRevokeEndpoint2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Revoke an OAuth2 machine client",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/auth/clients/{id}/rotate": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityClientRotateEndpoint2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.ClientRotated"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Rotate an OAuth2 machine client secret",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/auth/email/resend": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityRecoveryEndpoint4",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Account registration, password reset, and email verification",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/auth/email/verify": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityRecoveryEndpoint5",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Account registration, password reset, and email verification",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.PasswordLoginEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "organization_id": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "organization_id": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OrganizationList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [],
+        "summary": "Authenticate with email and password",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/auth/login/mfa": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.PasswordLoginMfaEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "challenge",
+                  "code"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "challenge",
+                  "code"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OrganizationList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [],
+        "summary": "Complete MFA step-up challenge for password login",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/auth/mfa": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.IdentityMfaStatusEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.MfaStatus"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read MFA enrollment status for the active human account",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-enrolment-exempt": true,
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/auth/mfa/disable": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityMfaDisableEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Disable MFA on the active human account",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/auth/mfa/enable": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityMfaEnableEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.MfaRecoveryCodes"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Verify TOTP code, enable MFA, and issue recovery codes",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-enrolment-exempt": true,
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/auth/mfa/recovery-codes": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityMfaRecoveryCodesEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.MfaRecoveryCodes"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Regenerate MFA recovery codes",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-enrolment-exempt": true,
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/auth/mfa/setup": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityMfaSetupEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.MfaSetup"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Generate a new TOTP secret for MFA enrollment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-enrolment-exempt": true,
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/auth/oidc/callback": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.IdentityOidcCallbackEndpoint",
+        "responses": {
+          "302": {
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Handle OIDC federation callback",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/auth/oidc/start": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.IdentityOidcStartEndpoint",
+        "responses": {
+          "302": {
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Start OIDC federation login",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/auth/password/forgot": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityRecoveryEndpoint2",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Account registration, password reset, and email verification",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/auth/password/reset": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityRecoveryEndpoint3",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Account registration, password reset, and email verification",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/billing/stripe/webhook": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingStripeWebhookEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Receive and verify Stripe billing webhook events",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/health/live": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.HealthLiveEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.HealthStatus"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Liveness probe",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.HealthReadyEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.HealthStatus"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Readiness probe",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/introspect": {
+      "post": {
+        "operationId": "JoobQUI.Identity.OAuthIntrospectEndpoint2",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OAuthIntrospectResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          }
+        },
+        "security": [],
+        "summary": "OAuth 2.0 token introspection endpoint (RFC 7662)",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.MetricsEndpoint",
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Prometheus metrics scrape endpoint",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/oauth/authorize": {
+      "get": {
+        "operationId": "JoobQUI.Identity.OAuthAuthorizeEndpoint",
+        "responses": {
+          "303": {
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "OAuth 2.0 / OIDC authorization endpoint",
+        "tags": [
+          "Identity"
+        ]
+      },
+      "post": {
+        "operationId": "JoobQUI.Identity.OAuthAuthorizeEndpoint2",
+        "responses": {
+          "303": {
+            "description": "Successful response"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          }
+        },
+        "security": [],
+        "summary": "OAuth 2.0 / OIDC authorization endpoint",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/oauth/introspect": {
+      "post": {
+        "operationId": "JoobQUI.Identity.OAuthIntrospectEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OAuthIntrospectResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          }
+        },
+        "security": [],
+        "summary": "OAuth 2.0 token introspection endpoint (RFC 7662)",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/oauth/revoke": {
+      "post": {
+        "operationId": "JoobQUI.Identity.OAuthRevokeEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OAuthRevokeResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          }
+        },
+        "security": [],
+        "summary": "OAuth 2.0 token revocation endpoint (RFC 7009)",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/oauth/token": {
+      "post": {
+        "operationId": "JoobQUI.Identity.OAuthTokenEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OAuthTokenResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          }
+        },
+        "security": [],
+        "summary": "OAuth 2.0 token issuance and exchange endpoint",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/oauth/userinfo": {
+      "get": {
+        "operationId": "JoobQUI.Identity.OAuthUserInfoEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OidcUserInfoResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "OIDC UserInfo endpoint",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/reset": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityRecoveryEndpoint6",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Account registration, password reset, and email verification",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
+    "/revoke": {
+      "post": {
+        "operationId": "JoobQUI.Identity.OAuthRevokeEndpoint2",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OAuthRevokeResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          }
+        },
+        "security": [],
+        "summary": "OAuth 2.0 token revocation endpoint (RFC 7009)",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/v1/console/session": {
+      "delete": {
+        "operationId": "JoobQUI.ControlPlane.ConsoleSessionCloseEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Revoke the active browser session cookie",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-enrolment-exempt": true,
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "viewer"
+      },
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ConsoleSessionGetEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OrganizationList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read the active console session and accessible organizations",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-enrolment-exempt": true,
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      },
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.ConsoleSessionOpenEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OrganizationList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Exchange a human bearer credential for a scoped browser session cookie",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/environments": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ConsoleEnvironmentsEndpoint",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "List environments in the active organization",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      },
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.EnvironmentCreateEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "redis_url": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "redis_url"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "redis_url": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "redis_url"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentOnboarded"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Register and seal a tenant Redis environment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/environments/probe": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.EnvironmentProbeEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "redis_url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "redis_url"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "redis_url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "redis_url"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentProbeResult"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Probe Redis connectivity for a candidate environment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/environments/{env}/credentials": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.EnvironmentRotateCredentialsEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "expected_revision": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "redis_url": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "expected_revision": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "redis_url": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentOnboarded"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Rotate sealed Redis credentials for an environment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/environments/{env}/dlq": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsReadEndpoint3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,100})?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "waiting",
+                "processing",
+                "delayed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,200})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OperationsPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant environment operational resources",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/environments/{env}/dlq/{id}/redrive": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsRedriveEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "position": {
+                    "format": "int32",
+                    "maximum": 100000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "revision": {
+                    "pattern": "^[0-9a-f]{40}$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "position": {
+                    "format": "int32",
+                    "maximum": 100000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "revision": {
+                    "pattern": "^[0-9a-f]{40}$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.JobEnqueued"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Redrive a dead-lettered job back into its queue",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/v1/environments/{env}/jobs": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsReadEndpoint2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,100})?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "waiting",
+                "processing",
+                "delayed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,200})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OperationsPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant environment operational resources",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      },
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.JobsEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "job_type": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_:]{0,199}$",
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  },
+                  "queue": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "job_type": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_:]{0,199}$",
+                    "type": "string"
+                  },
+                  "queue": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.JobEnqueued"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Enqueue a job into a tenant environment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/v1/environments/{env}/probe": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.EnvironmentRefreshProbeEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentProbeResult"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Refresh the cached health probe for an environment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/environments/{env}/queues": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsReadEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,100})?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "waiting",
+                "processing",
+                "delayed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,200})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OperationsPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant environment operational resources",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/environments/{env}/queues/{id}/pause": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.TenantQueuePauseEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.Ok"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Pause a tenant queue",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/v1/environments/{env}/queues/{id}/resume": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.TenantQueueResumeEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.Ok"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Resume a paused tenant queue",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/v1/environments/{env}/schedules": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsReadEndpoint5",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,100})?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "waiting",
+                "processing",
+                "delayed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,200})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OperationsPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant environment operational resources",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/environments/{env}/schedules/{id}/pause": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.TenantSchedulePauseEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.Ok"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Pause a tenant recurring schedule",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/v1/environments/{env}/schedules/{id}/resume": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.TenantScheduleResumeEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.Ok"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Resume a paused tenant recurring schedule",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/v1/environments/{env}/workers": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsReadEndpoint4",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,100})?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "waiting",
+                "processing",
+                "delayed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,200})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OperationsPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant environment operational resources",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/environments/{env}/workflow-archive": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsReadEndpoint8",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,100})?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "waiting",
+                "processing",
+                "delayed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,200})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OperationsPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant environment operational resources",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/environments/{env}/workflow-builds": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsReadEndpoint7",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,100})?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "waiting",
+                "processing",
+                "delayed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,200})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OperationsPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant environment operational resources",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/environments/{env}/workflow-schedules": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsReadEndpoint9",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,100})?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "waiting",
+                "processing",
+                "delayed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,200})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OperationsPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant environment operational resources",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/environments/{env}/workflows": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.TenantOperationsReadEndpoint6",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,100})?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "waiting",
+                "processing",
+                "delayed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9_.:-]{1,200})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OperationsPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant environment operational resources",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/fleet": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ConsoleFleetEndpoint",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.FleetSummary"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read aggregated fleet telemetry across organization environments",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/licensing": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.LicensingSubscriptionEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingStatus"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read licensing subscription status and registered self-hosted deployments",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/licensing/authorization": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.LicensingAuthorizationReadEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingAuthorization"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Inspect pending OIDC authorization details for a licensed deployment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/licensing/authorizations": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingAuthorizeEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "redirect_uri": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "challenge",
+                  "redirect_uri",
+                  "state"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "redirect_uri": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "challenge",
+                  "redirect_uri",
+                  "state"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingRedirect"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Approve OIDC authorization for a licensed self-hosted deployment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/licensing/checkout": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingCheckoutEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingUrl"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Create a Stripe checkout session for self-hosted licensing",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/deployments": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingRegisterDeploymentEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "origin": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "origin"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "origin": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "origin"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingRegistered"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Register a licensed self-hosted deployment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/deployments/{id}/disable": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingDisableDeploymentEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Disable a licensed self-hosted deployment",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/portal": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingPortalEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingUrl"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Create a Stripe billing portal session",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/openapi.json": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.OpenApiEndpoint",
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "OpenAPI 3.1 specification",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/organizations": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ConsoleOrganizationsEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OrganizationList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "List organizations accessible to the principal",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/tenant/access": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ManagementAccessReadEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.MemberPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "List organization members and roles",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "admin"
+      },
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.ManagementAccessSaveEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "email": {
+                    "maxLength": 254,
+                    "minLength": 3,
+                    "pattern": "@",
+                    "type": "string"
+                  },
+                  "role": {
+                    "enum": [
+                      "viewer",
+                      "operator",
+                      "admin"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "email": {
+                    "maxLength": 254,
+                    "minLength": 3,
+                    "pattern": "@",
+                    "type": "string"
+                  },
+                  "role": {
+                    "enum": [
+                      "viewer",
+                      "operator",
+                      "admin"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Grant or update an organization membership role",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/access/{id}": {
+      "delete": {
+        "operationId": "JoobQUI.ControlPlane.ManagementAccessRemoveEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Remove a member from the organization",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/alerts": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ManagementAlertsReadEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.AlertRulePage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "List configured alert rules and recent observations",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/tenant/alerts/{id}": {
+      "delete": {
+        "operationId": "JoobQUI.ControlPlane.ManagementAlertRemoveEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Delete an alert rule",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      },
+      "put": {
+        "operationId": "JoobQUI.ControlPlane.ManagementAlertSaveEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "environment_id": {
+                    "type": "string"
+                  },
+                  "metric": {
+                    "enum": [
+                      "dead",
+                      "delayed",
+                      "processed_total",
+                      "completed_total",
+                      "retries_total"
+                    ],
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "threshold": {
+                    "format": "int64",
+                    "maximum": 1000000000000,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "environment_id": {
+                    "type": "string"
+                  },
+                  "metric": {
+                    "enum": [
+                      "dead",
+                      "delayed",
+                      "processed_total",
+                      "completed_total",
+                      "retries_total"
+                    ],
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "threshold": {
+                    "format": "int64",
+                    "maximum": 1000000000000,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Create or update an alert rule",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/audit": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ManagementAuditReadEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.AuditPage"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read tenant control plane audit log",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/v1/tenant/security": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ManagementSecurityReadEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.SecurityView"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "List organization security tokens",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/v1/tenant/security/clients": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.IdentityClientsListEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.ClientList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "List OAuth2 machine clients for the organization",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "admin"
+      },
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityClientCreateEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "environment_id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "scopes": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "scopes"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "environment_id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "scopes": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "scopes"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.ClientCreated"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Create an OAuth2 machine client",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/security/clients/{id}": {
+      "delete": {
+        "operationId": "JoobQUI.ControlPlane.IdentityClientRevokeEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Revoke an OAuth2 machine client",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/security/clients/{id}/rotate": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityClientRotateEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.ClientRotated"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Rotate an OAuth2 machine client secret",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/security/tokens": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.ManagementTokenCreateEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "environment_id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "environment_id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.CreatedToken"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Issue a legacy control plane access token",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/security/tokens/{id}": {
+      "delete": {
+        "operationId": "JoobQUI.ControlPlane.ManagementTokenRevokeEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Revoke a control plane access token",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/settings": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.ManagementSettingsReadEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.SettingsView"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Read organization settings and environment summaries",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "viewer"
+      },
+      "patch": {
+        "operationId": "JoobQUI.ControlPlane.ManagementSettingsSaveEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Update organization settings with optimistic concurrency",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/tenant/settings/environments/{id}": {
+      "patch": {
+        "operationId": "JoobQUI.ControlPlane.ManagementEnvironmentSettingsEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Update environment display name and enabled status",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/verify": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.IdentityRecoveryEndpoint7",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Account registration, password reset, and email verification",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    }
+  }
+}

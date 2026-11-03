@@ -1,14 +1,17 @@
 module JoobQUI::ControlPlane
   module LicensingEndpointAction
     private def execute_licensing(
-      ledger : JoobQUI::Licensing::LicenseStore,
-      billing : JoobQUI::Licensing::Billing,
-      limiter : RateLimiter,
+      ledger : JoobQUI::Licensing::LicenseStore?,
+      billing : JoobQUI::Licensing::Billing?,
+      limiter : RateLimiter?,
       action : String,
       signature : JoobQUI::Licensing::StripeSignature? = nil,
     ) : JsonResponse
       header "Cache-Control", "no-store"
       header "Pragma", "no-cache"
+      ledger = ledger.not_nil!
+      billing = billing.not_nil!
+      limiter = limiter.not_nil!
       if action == "webhook"
         text = bounded_body(65536)
         event = signature.not_nil!.verify(text, header["Stripe-Signature"]?.to_s)
@@ -102,7 +105,7 @@ module JoobQUI::ControlPlane
   end
 
   struct LicensingSubscriptionEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::LicensingStatus))
     include LicensingEndpointAction
 
     get "/v1/licensing"
@@ -110,16 +113,16 @@ module JoobQUI::ControlPlane
     require_scopes "console:read"
     summary "Read licensing subscription status and registered self-hosted deployments"
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore, @billing : JoobQUI::Licensing::Billing, @limiter : RateLimiter)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
     end
 
-    def call : JsonResponse
-      execute_licensing(@ledger, @billing, @limiter, "status")
+    def call : Json(Views::LicensingStatus)
+      Json(Views::LicensingStatus).new(execute_licensing(@ledger, @billing, @limiter, "status"))
     end
   end
 
   struct LicensingCheckoutEndpoint
-    include Azu::Endpoint(LicensingRequest, JsonResponse)
+    include Azu::Endpoint(LicensingRequest, Json(Views::LicensingUrl))
     include LicensingEndpointAction
 
     post "/v1/licensing/checkout"
@@ -128,16 +131,16 @@ module JoobQUI::ControlPlane
     audit! critical: true
     summary "Create a Stripe checkout session for self-hosted licensing"
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore, @billing : JoobQUI::Licensing::Billing, @limiter : RateLimiter)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
     end
 
-    def call : JsonResponse
-      execute_licensing(@ledger, @billing, @limiter, "checkout")
+    def call : Json(Views::LicensingUrl)
+      Json(Views::LicensingUrl).new(execute_licensing(@ledger, @billing, @limiter, "checkout"))
     end
   end
 
   struct LicensingPortalEndpoint
-    include Azu::Endpoint(LicensingRequest, JsonResponse)
+    include Azu::Endpoint(LicensingRequest, Json(Views::LicensingUrl))
     include LicensingEndpointAction
 
     post "/v1/licensing/portal"
@@ -146,16 +149,16 @@ module JoobQUI::ControlPlane
     audit! critical: true
     summary "Create a Stripe billing portal session"
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore, @billing : JoobQUI::Licensing::Billing, @limiter : RateLimiter)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
     end
 
-    def call : JsonResponse
-      execute_licensing(@ledger, @billing, @limiter, "portal")
+    def call : Json(Views::LicensingUrl)
+      Json(Views::LicensingUrl).new(execute_licensing(@ledger, @billing, @limiter, "portal"))
     end
   end
 
   struct LicensingRegisterDeploymentEndpoint
-    include Azu::Endpoint(LicensingRegisterDeploymentRequest, JsonResponse)
+    include Azu::Endpoint(LicensingRegisterDeploymentRequest, Json(Views::LicensingRegistered))
     include LicensingEndpointAction
 
     post "/v1/licensing/deployments"
@@ -165,16 +168,16 @@ module JoobQUI::ControlPlane
     summary "Register a licensed self-hosted deployment"
     success_status 201
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore, @billing : JoobQUI::Licensing::Billing, @limiter : RateLimiter)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
     end
 
-    def call : JsonResponse
-      execute_licensing(@ledger, @billing, @limiter, "register")
+    def call : Json(Views::LicensingRegistered)
+      Json(Views::LicensingRegistered).new(execute_licensing(@ledger, @billing, @limiter, "register"))
     end
   end
 
   struct LicensingDisableDeploymentEndpoint
-    include Azu::Endpoint(LicensingRequest, JsonResponse)
+    include Azu::Endpoint(LicensingRequest, Json(Views::EmptyObject))
     include LicensingEndpointAction
 
     post "/v1/licensing/deployments/:id/disable"
@@ -183,16 +186,16 @@ module JoobQUI::ControlPlane
     audit! critical: true
     summary "Disable a licensed self-hosted deployment"
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore, @billing : JoobQUI::Licensing::Billing, @limiter : RateLimiter)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
     end
 
-    def call : JsonResponse
-      execute_licensing(@ledger, @billing, @limiter, "disable")
+    def call : Json(Views::EmptyObject)
+      Json(Views::EmptyObject).new(execute_licensing(@ledger, @billing, @limiter, "disable"))
     end
   end
 
   struct LicensingAuthorizationReadEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::LicensingAuthorization))
     include LicensingEndpointAction
 
     get "/v1/licensing/authorization"
@@ -200,16 +203,16 @@ module JoobQUI::ControlPlane
     require_scopes "console:read"
     summary "Inspect pending OIDC authorization details for a licensed deployment"
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore, @billing : JoobQUI::Licensing::Billing, @limiter : RateLimiter)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
     end
 
-    def call : JsonResponse
-      execute_licensing(@ledger, @billing, @limiter, "authorization")
+    def call : Json(Views::LicensingAuthorization)
+      Json(Views::LicensingAuthorization).new(execute_licensing(@ledger, @billing, @limiter, "authorization"))
     end
   end
 
   struct LicensingAuthorizeEndpoint
-    include Azu::Endpoint(LicensingAuthorizeRequest, JsonResponse)
+    include Azu::Endpoint(LicensingAuthorizeRequest, Json(Views::LicensingRedirect))
     include LicensingEndpointAction
 
     post "/v1/licensing/authorizations"
@@ -218,16 +221,16 @@ module JoobQUI::ControlPlane
     audit! critical: true
     summary "Approve OIDC authorization for a licensed self-hosted deployment"
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore, @billing : JoobQUI::Licensing::Billing, @limiter : RateLimiter)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
     end
 
-    def call : JsonResponse
-      execute_licensing(@ledger, @billing, @limiter, "authorize")
+    def call : Json(Views::LicensingRedirect)
+      Json(Views::LicensingRedirect).new(execute_licensing(@ledger, @billing, @limiter, "authorize"))
     end
   end
 
   struct LicensingStripeWebhookEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::EmptyObject))
     include LicensingEndpointAction
 
     post "/billing/stripe/webhook"
@@ -236,15 +239,15 @@ module JoobQUI::ControlPlane
     summary "Receive and verify Stripe billing webhook events"
 
     def initialize(
-      @ledger : JoobQUI::Licensing::LicenseStore,
-      @billing : JoobQUI::Licensing::Billing,
-      @limiter : RateLimiter,
-      @signature : JoobQUI::Licensing::StripeSignature,
+      @ledger : JoobQUI::Licensing::LicenseStore?,
+      @billing : JoobQUI::Licensing::Billing?,
+      @limiter : RateLimiter?,
+      @signature : JoobQUI::Licensing::StripeSignature?,
     )
     end
 
-    def call : JsonResponse
-      execute_licensing(@ledger, @billing, @limiter, "webhook", @signature)
+    def call : Json(Views::EmptyObject)
+      Json(Views::EmptyObject).new(execute_licensing(@ledger, @billing, @limiter, "webhook", @signature))
     end
   end
 
@@ -284,7 +287,7 @@ module JoobQUI::ControlPlane
       gateway = JoobQUI::Licensing::StripeGateway.new(JoobQUI::Licensing::StripeHTTP.new(secret), price, origin, ENV["JOOBQUI_STRIPE_LIVE_MODE"]? != "false")
       billing = JoobQUI::Licensing::Billing.new(ledger, gateway)
       signature = JoobQUI::Licensing::StripeSignature.new(webhook)
-      app.router.mount_authly
+      mount_oauth_endpoints(app)
       app.routes do
         endpoint LicensingSubscriptionEndpoint.new(ledger, billing, limiter)
         endpoint LicensingCheckoutEndpoint.new(ledger, billing, limiter)

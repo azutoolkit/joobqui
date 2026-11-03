@@ -1,6 +1,6 @@
 module JoobQUI::ControlPlane
   struct HealthLiveEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::HealthStatus))
 
     get "/health/live"
     public!
@@ -9,24 +9,24 @@ module JoobQUI::ControlPlane
     def initialize(@status : String)
     end
 
-    def call : JsonResponse
-      JsonResponse.new(Views::HealthStatus.new(@status))
+    def call : Json(Views::HealthStatus)
+      Json(Views::HealthStatus).new(Views::HealthStatus.new(@status))
     end
   end
 
   struct HealthReadyEndpoint
-    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include Azu::Endpoint(Azu::Request, Json(Views::HealthStatus))
 
     get "/health/ready"
     public!
     summary "Readiness probe"
 
-    def initialize(@readiness : JoobQPro::Tenancy::Readiness)
+    def initialize(@readiness : JoobQPro::Tenancy::Readiness?)
     end
 
-    def call : JsonResponse
-      ready = @readiness.ready?
-      JsonResponse.new(Views::HealthStatus.new(ready ? "ready" : "unavailable"), status: ready ? 200 : 503)
+    def call : Json(Views::HealthStatus)
+      ready = @readiness.try(&.ready?) || false
+      Json(Views::HealthStatus).new(Views::HealthStatus.new(ready ? "ready" : "unavailable"), status: ready ? 200 : 503)
     end
   end
 
@@ -38,7 +38,7 @@ module JoobQUI::ControlPlane
     summary "Prometheus metrics scrape endpoint"
 
     def initialize(
-      @readiness : JoobQPro::Tenancy::Readiness,
+      @readiness : JoobQPro::Tenancy::Readiness?,
       @metrics_token : String,
       @redis_metrics : MetricsSource? = nil,
     )
@@ -57,7 +57,7 @@ module JoobQUI::ControlPlane
       unless authenticated
         return JsonResponse.new("", status: 401, content_type: "", headers: {"WWW-Authenticate" => "Bearer"})
       end
-      body = "# TYPE joobqui_control_ready gauge\njoobqui_control_ready #{@readiness.ready? ? 1 : 0}\n" + @redis_metrics.try(&.render).to_s
+      body = "# TYPE joobqui_control_ready gauge\njoobqui_control_ready #{@readiness.try(&.ready?) ? 1 : 0}\n" + @redis_metrics.try(&.render).to_s
       JsonResponse.new(body, content_type: "text/plain; version=0.0.4")
     end
   end
@@ -68,6 +68,7 @@ module JoobQUI::ControlPlane
     get "/"
     public!
     summary "Redirect root to UI console"
+    success_status 302
 
     def initialize(@target : String)
     end
