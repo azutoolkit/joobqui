@@ -1,5 +1,5 @@
 require "spec"
-require "../../src/schedules"
+require "../../src/services/schedules"
 
 private def utc(text : String) : Time
   Time.parse_rfc3339(text)

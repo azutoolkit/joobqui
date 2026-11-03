@@ -1,6 +1,6 @@
 require "http/client"
 require "crypto/subtle"
-require "../control_plane/secret_box"
+require "../../control_plane/secret_box"
 require "./contracts"
 require "./proof"
 

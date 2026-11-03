@@ -6,7 +6,7 @@
 {% end %}
 require "../../src/joobqui"
 require "../../src/config/api"
-require "../../src/licensing/legacy"
+require "../../src/services/licensing/legacy"
 
 module StackLicenseFixture
   class Identity < JoobQUI::Licensing::RemoteIdentity

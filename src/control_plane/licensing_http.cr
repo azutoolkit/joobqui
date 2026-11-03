@@ -1,5 +1,5 @@
-require "../licensing/billing"
-require "../licensing/proof"
+require "../services/licensing/billing"
+require "../services/licensing/proof"
 require "./jobs"
 
 module JoobQUI::ControlPlane

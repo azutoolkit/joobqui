@@ -1,6 +1,6 @@
 require "http/client"
 require "http/web_socket"
-require "../operations/authly_grant"
+require "../services/operations/authly_grant"
 require "./auth"
 require "./fleet_reader"
 
