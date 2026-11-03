@@ -109,13 +109,7 @@ module JoobQUI::ControlPlane
         raise ApiFailure.new(403, "human_session_required") if path == "/v1/console/session" || path.starts_with?("/v1/licensing/authorization") || path.starts_with?("/auth/mfa")
       end
     end
-
-    def self.authorize(principal : Principal, method : String, path : String) : Nil
-      principal.authorize!(method, path)
-    end
   end
-
-  alias IdentityPolicy = Principal
 
   abstract class Authenticator < Azu::Auth::Authenticator
     COOKIE = "joobqui.control_session"

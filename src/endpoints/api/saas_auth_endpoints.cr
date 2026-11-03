@@ -5,43 +5,26 @@ module JoobQUI::Api::Endpoints::SaasAuth
     context.response.cookies << HTTP::Cookie.new(name, "", path: path, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Lax, max_age: 0.seconds)
   end
 
-  struct SeeOther
-    include Azu::Response
-
-    def initialize(@location : String)
-    end
-
-    def render : String
-      ""
-    end
-
-    def write_to(context : HTTP::Server::Context) : Nil
-      context.response.status_code = 303
-      context.response.headers["Cache-Control"] = "no-store"
-      context.response.headers["Location"] = @location
-    end
-  end
-
   struct StartEndpoint
-    include Azu::Endpoint(NoInput, SeeOther)
+    include Azu::Endpoint(NoInput, Redirect)
 
     def initialize(@login : Licensing::LoginState)
     end
 
-    def call : SeeOther
+    def call : Redirect
       url, state = @login.start
       cookies HTTP::Cookie.new(Licensing::LicensedGate::STATE_COOKIE, state, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Lax, path: "/api/v1/saas", max_age: 5.minutes)
-      SeeOther.new(url)
+      Redirect.new(url, 303, no_store: true)
     end
   end
 
   struct CallbackEndpoint
-    include Azu::Endpoint(NoInput, SeeOther)
+    include Azu::Endpoint(NoInput, Redirect)
 
     def initialize(@login : Licensing::LoginState, @identity : Licensing::RemoteIdentity)
     end
 
-    def call : SeeOther
+    def call : Redirect
       query = params.query
       state = cookies[Licensing::LicensedGate::STATE_COOKIE]?.try(&.value)
       verifier = @login.finish(state, query["state"]?)
@@ -50,7 +33,7 @@ module JoobQUI::Api::Endpoints::SaasAuth
       token = @identity.exchange(query["code"]?.to_s, verifier)
       raise Licensing::Failure.new(402, "paid_license_required") unless @identity.identity(token)
       cookies HTTP::Cookie.new(Licensing::LicensedGate::ACCESS_COOKIE, token, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: "/", max_age: 1.hour)
-      SeeOther.new("/ui/")
+      Redirect.new("/ui/", 303, no_store: true)
     end
   end
 

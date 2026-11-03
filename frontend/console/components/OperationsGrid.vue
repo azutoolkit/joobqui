@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, Database, MoreHorizontal, Pause, Play, RefreshCw, RotateCcw, Search, ShieldCheck, TriangleAlert } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Database, MoreHorizontal, Pause, Play, RefreshCw, RotateCcw, Search, ShieldCheck } from 'lucide-vue-next'
 import type { OperationResource, OperationRow, OperationsPage } from '../types/operations'
 import { operationColumns, operationLabels } from '../types/operations'
 import { operationIdentity } from '../utils/operationState'

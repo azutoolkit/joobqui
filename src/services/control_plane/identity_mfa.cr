@@ -7,7 +7,7 @@ module JoobQUI::ControlPlane
     def initialize(@db : DB::Database, @limits : RateLimiter, @box : Api::Notifications::SecretBox); end
 
     def self.required?(db : DB::Database, account : Int64) : Bool
-      Identity::Policy.mfa_required?(db, account)
+      Identity::Runtime.mfa_required?(db, account)
     end
 
     def challenge(account : Int64, organization : String?) : String

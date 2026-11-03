@@ -4,7 +4,6 @@ import argparse
 import base64
 import json
 import hashlib
-import hmac
 import os
 from pathlib import Path
 import secrets
@@ -70,7 +69,16 @@ def main():
         (PRIVATE / "tls-v1").touch()
     env.update(SSL_CERT=str(PRIVATE / "localhost.pem"), SSL_KEY=str(PRIVATE / "localhost.key"),
                SSL_CA=str(PRIVATE / "ca.pem"), SSL_CERT_FILE=str(PRIVATE / "ca.pem"))
+    if not (PRIVATE / "authly_signing.pem").exists():
+        run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", PRIVATE / "authly_signing.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        run(["openssl", "pkey", "-in", PRIVATE / "authly_signing.pem", "-pubout", "-out", PRIVATE / "authly_public.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        (PRIVATE / "authly_public_keys.json").write_text(json.dumps({"local": (PRIVATE / "authly_public.pem").read_text()}))
+    secrets_key_file = once("secrets_key", secrets.token_hex(32))
     issuer_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_issuer", PORT="4443",
+                      JOOBQUI_AUTH_MODE="authly", JOOBQUI_AUTH_ISSUER=ISSUER, JOOBQUI_AUTH_KEY_ID="local",
+                      JOOBQUI_AUTH_SIGNING_KEY_FILE=str(PRIVATE / "authly_signing.pem"),
+                      JOOBQUI_AUTH_PUBLIC_KEYS_FILE=str(PRIVATE / "authly_public_keys.json"),
+                      JOOBQUI_SECRETS_KEY_FILE=secrets_key_file,
                       JOOBQUI_ENCRYPTION_KEYS_FILE=once("encryption_keys", "local:" + base64.b64encode(secrets.token_bytes(32)).decode()),
                       JOOBQUI_METRICS_TOKEN_FILE=once("metrics_token", secrets.token_hex(32)),
                       JOOBQUI_BOOTSTRAP_PASSWORD_FILE=once("password", secrets.token_urlsafe(24)),
@@ -107,8 +115,7 @@ def main():
             shutil.copytree(ROOT / "frontend/.output/public", target, dirs_exist_ok=True)
     run([STATE / "prepare"], env=issuer_env)
     deployment = json.loads((PRIVATE / "environment.json").read_text())
-    service_secret = once("operations_secret", secrets.token_hex(32))
-    (PRIVATE / "operations_services.json").write_text(json.dumps([{**deployment, "origin": AGENT, "secret_file": service_secret}]))
+    (PRIVATE / "operations_services.json").write_text(json.dumps([{**deployment, "origin": AGENT, "auth_protocol": "authly"}]))
     queue_config = STATE / "joobq.yml"
     if not queue_config.exists():
         queue_config.write_text('''joobq:
@@ -140,11 +147,12 @@ def main():
 ''')
     selfhost_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_selfhost", PORT="4445",
                         SESSION_SECRET_FILE=once("session_secret", secrets.token_hex(32)),
-                        JOOBQUI_SECRETS_KEY=Path(once("secrets_key", secrets.token_hex(32))).read_text().strip(),
+                        JOOBQUI_SECRETS_KEY=Path(secrets_key_file).read_text().strip(),
+                        JOOBQUI_AUTH_MODE="authly", JOOBQUI_AUTH_ISSUER=ISSUER,
+                        JOOBQUI_AUTH_PUBLIC_KEYS_FILE=str(PRIVATE / "authly_public_keys.json"),
                         REDIS_HOST="127.0.0.1", REDIS_PORT="6392", JOOBQ_CONFIG_FILE=str(queue_config),
                         JOOBQUI_OPERATIONS_ORGANIZATION_ID=deployment["organization_id"],
-                        JOOBQUI_OPERATIONS_ENVIRONMENT_ID=deployment["environment_id"],
-                        JOOBQUI_OPERATIONS_SECRET_FILE=service_secret)
+                        JOOBQUI_OPERATIONS_ENVIRONMENT_ID=deployment["environment_id"])
     print(f"Console: {ISSUER}/ui/\nEmail: developer@example.test\nPassword file: {PRIVATE / 'password'}\nLocal CA certificate: {PRIVATE / 'ca.pem'}", flush=True)
     if args.setup_only:
         return
@@ -157,6 +165,24 @@ def main():
         process = subprocess.Popen([str(arg) for arg in command], cwd=cwd, env=process_env, stdout=log, stderr=subprocess.STDOUT)
         processes.append((name, process))
 
+    def b64url(data):
+        return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+    def sign_grant():
+        now = int(time.time())
+        env_id = deployment["environment_id"]
+        header = b64url(json.dumps({"alg": "RS256", "typ": "JWT", "kid": "local"}).encode())
+        claims = {**deployment, "iss": ISSUER, "aud": f"{ISSUER}/agents/{env_id}",
+                  "sub": "fleet", "client_id": "gateway", "scope": "operations:request",
+                  "purpose": f"agents/{env_id}", "kind": "internal_service",
+                  "role": "viewer", "browser": False, "iat": now, "exp": now + 30,
+                  "jti": secrets.token_hex(16), "method": "GET",
+                  "target": "/internal/telemetry", "digest": hashlib.sha256(b"").hexdigest()}
+        signing_input = f"{header}.{b64url(json.dumps(claims).encode())}"
+        sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(PRIVATE / "authly_signing.pem")],
+                             input=signing_input.encode(), capture_output=True, check=True).stdout
+        return {"X-JoobQUI-Operations-Grant": f"{signing_input}.{b64url(sig)}"}
+
     def wait_for(url, headers=None):
         context = ssl.create_default_context(cafile=str(PRIVATE / "ca.pem"))
         last_error = None
@@ -165,7 +191,8 @@ def main():
                 if process.poll() is not None:
                     raise RuntimeError(f"{name} exited; see {STATE / (name + '.log')}")
             try:
-                with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), context=context, timeout=1) as response:
+                req_headers = headers() if callable(headers) else (headers or {})
+                with urllib.request.urlopen(urllib.request.Request(url, headers=req_headers), context=context, timeout=1) as response:
                     if response.status == 200:
                         return
             except OSError as error:
@@ -178,19 +205,13 @@ def main():
 
     signal.signal(signal.SIGTERM, stop)
     try:
-        previous_redis = ROOT / "tmp/licensed-dev/redis"
-        redis_dir = previous_redis if previous_redis.exists() else STATE / "redis"
+        redis_dir = STATE / "redis"
         redis_dir.mkdir(exist_ok=True)
         start("redis", ["redis-server", "--bind", "127.0.0.1", "--port", "6392", "--dir", redis_dir, "--appendonly", "yes"])
         start("console", [STATE / "console"], issuer_env)
         wait_for(ISSUER + "/health/ready")
         start("agent", [STATE / "agent"], selfhost_env)
-        claims = {**deployment, "subject": "startup", "role": "viewer", "browser": False,
-                  "expires_at": int(time.time()) + 30, "nonce": secrets.token_hex(16),
-                  "method": "GET", "target": "/internal/telemetry", "digest": hashlib.sha256(b"").hexdigest()}
-        encoded = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
-        signature = hmac.new(Path(service_secret).read_text().strip().encode(), encoded.encode(), hashlib.sha256).hexdigest()
-        wait_for(AGENT + "/internal/telemetry", {"X-JoobQUI-Operations-Grant": encoded + "." + signature})
+        wait_for(AGENT + "/internal/telemetry", sign_grant)
         # Demo worker loads the shared environment directly, without self_hosted.cr's file adapter.
         worker_env = dict(selfhost_env, SESSION_SECRET=Path(selfhost_env["SESSION_SECRET_FILE"]).read_text().strip())
         del worker_env["SESSION_SECRET_FILE"]

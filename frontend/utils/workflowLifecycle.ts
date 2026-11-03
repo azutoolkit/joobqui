@@ -1,10 +1,9 @@
 import { ApiError } from '~/types/api'
 import type { DivergenceKind, ReplayResult, RunInfo, UpdateOutcome } from '~/types/workflowFeatures'
-import type { UpdateStatus } from '~/types/workflow'
 
 export const UPDATE_ID = /^[A-Za-z0-9_-]{1,64}$/
-export const MIN_UPDATE_WAIT_MS = 100
-export const MAX_UPDATE_WAIT_MS = 30_000
+const MIN_UPDATE_WAIT_MS = 100
+const MAX_UPDATE_WAIT_MS = 30_000
 export const DEFAULT_UPDATE_WAIT_MS = 10_000
 
 /** A fresh update id (the call is idempotent per id, so a retry of the same form must reuse it, and a new attempt takes a new one). */
@@ -30,10 +29,6 @@ const REJECTION: Record<string, string> = {
 
 /** Why an update was rejected, in words (the handler’s own `message` goes next to it). */
 export const rejectionText = (reason: string | null): string => (reason ? (REJECTION[reason] ?? `Rejected (${reason}).`) : 'Rejected.')
-
-export const UPDATE_TONE: Record<UpdateStatus, 'success' | 'warning' | 'danger' | 'active'> = {
-  completed: 'success', rejected: 'warning', failed: 'danger', accepted: 'active',
-}
 
 /** `accepted` means the wait ran out: the update is recorded and still running, so the outcome is asked for again. */
 export const isPending = (o: Pick<UpdateOutcome, 'status'>): boolean => o.status === 'accepted'
@@ -84,8 +79,6 @@ export function openRunOf(chain: { items: RunInfo[] } | null | undefined): RunIn
 
 /** A 409: the run (or, for terminate and cancel, the whole chain) has finished. */
 export const isConflict = (error: unknown): boolean => error instanceof ApiError && (error.status === 409 || error.code === 'conflict')
-
-export const CONTINUED_EXPLANATION = 'This run closed by continuing as a new run. Terminate and cancel act on the chain’s open run; re-drive is not offered for it.'
 
 /** Words for what a 409 from continue-as-new means (finished, a child, or activities still running). */
 export const CONTINUE_REFUSED = 'The run cannot continue as new right now: it has finished, is a child of another workflow, or still has activities running (wait for them or cancel).'

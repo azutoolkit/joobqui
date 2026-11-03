@@ -7,8 +7,6 @@ authors:
 targets:
   joobqui:
     main: src/control.cr
-  joobqui-control:
-    main: src/control.cr
   joobqui-agent:
     main: src/operations_agent.cr
   joobqui-worker:

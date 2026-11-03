@@ -27,8 +27,6 @@ export interface AuditFilter {
   limit?: number
 }
 
-export type ExportFormat = 'csv' | 'json'
-
 export type TokenStatus = 'active' | 'expired' | 'revoked'
 
 /** A managed API token as listed: the token itself is shown once, when it is created. */

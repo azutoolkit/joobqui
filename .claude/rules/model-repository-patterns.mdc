@@ -1,16 +1,18 @@
 ---
 description: Rules for CQL models and the database schema
-globs: ["src/models/**/*.cr", "src/config/database.cr"]
+globs: ["src/models/**/*.cr", "src/db/**/*.cr", "src/config/database.cr"]
 alwaysApply: false
 ---
 
-# Model Patterns
+# Model and Migration Patterns
 
-PostgreSQL holds `accounts`, `tokens`, `audit_events`, `notification_channels`, `mfa_recovery_codes` and `joobqui_migrations`. Everything else (jobs, queues, workflows, session revocations, invites, throttles, schedule state, leases) lives in Redis. `accounts` is the only CQL model; the other tables are read and written with SQL through `JOOBQ_DB.exec_query` in the stores of `src/services/` (`AuditStore`, `TokenRepository`, `ChannelStore`, `PgMfaStore`). There is no repository layer for accounts: code calls the model's CQL class methods directly (`AccountRecord.find_by(email: email)`, `find_by!`, `find!`) and `save`, and role/activity changes go through `AccountDirectory`.
+Self-hosted PostgreSQL holds `accounts`, `tokens`, `audit_events`, `notification_channels`, `mfa_recovery_codes`, `authly_request_replays` and `cql_schema_migrations`. Control-plane tables live in `src/db/control_plane_schema.cr` and `src/db/identity_schema.cr`. Everything else for self-hosted queues/workflows (jobs, queues, workflows, session revocations, invites, throttles, schedule state, leases) lives in Redis.
 
 ## CQL Model Pattern
 
-Models in JoobQUI use CQL ORM and **must be structs**. `AccountRecord` (`src/models/account_record.cr`) is the only one (abridged here):
+Models in JoobQUI use CQL and **must be structs**:
+- Self-hosted models (`src/models/`): `AccountRecord`, `AuditEventRecord`, `MfaRecoveryCodeRecord`, `NotificationChannelRecord`, `TokenRecord` (mapped against `JOOBQ_DB` in `src/db/schema.cr`).
+- Control-plane models (`src/models/control_plane/`): `JoobQUI::ControlPlane::Records::*` (mapped against `CONTROL_PLANE_DB` in `src/db/control_plane_schema.cr` and `src/db/identity_schema.cr`).
 
 ```crystal
 require "cql"
@@ -30,65 +32,21 @@ module JoobQUI
     property role : String = "viewer"   # `access` gives the Api::Role
     property created_at : Time = Time.utc
     property updated_at : Time = Time.utc
-
-    def initialize(@email : String, @username : String, password : String)
-      @password_hash = Crypto::Bcrypt::Password.create(password).to_s
-    end
-
-    def authenticate(password : String) : Bool
-      Crypto::Bcrypt::Password.new(password_hash).verify(password)
-    end
   end
 end
 ```
 
-- The initializer takes the plain password (and a role) and stores only the bcrypt hash
-- `active` defaults to `true` on the struct (the column default in the schema is `false`), so a new account can sign in
-- `AccountRecord.validate_password(password)` and `#validate` return arrays of messages (an empty array is valid). `AccountService#create` joins them into an `AccountService::Error`
-- Saving does not hand back the id: reload with `find_by!` when you need it
+- `AccountRecord.validate_password(password)` and `#validate` return arrays of messages (an empty array is valid). `AccountService#create` joins them into an `AccountService::Error`.
+- Role/activity changes go through `AccountDirectory` (last-admin guard under a PostgreSQL advisory lock).
 
-## Database Schema Definition
+## Database Schema and Migrations
 
-The `accounts` table is in `src/config/database.cr` (`JOOBQ_DB`); Only `accounts` is defined there (the model needs it before the first migration); `notification_channels`, `audit_events`, `tokens` and `mfa_recovery_codes` are created by migrations in `src/migrations`, so a new install and an upgraded database get identical definitions (the schema DSL has no `TIMESTAMPTZ DEFAULT now()`, no foreign keys and no index names). `src/app.cr` calls `JoobQUI.migrate!` at start, which, under the migrations' advisory lock, runs `JOOBQ_DB.build`, which runs `CREATE TABLE IF NOT EXISTS` for each table: it creates what is missing and never alters a table that exists.
+Shared database pool and `CQL::MigratorConfig` helpers live in `src/config/database.cr`:
+- Self-hosted schema: `src/db/schema.cr`; migrations in `src/db/migrations/` under `JoobQUI::Migrations`, applied by `JoobQUI.migrate!`.
+- Control-plane schema: `src/db/control_plane_schema.cr` and `src/db/identity_schema.cr`; migrations in `src/db/migrations/control_plane/` under `JoobQUI::ControlPlane::Migrations`, applied by `JoobQUI::ControlPlane::Migrations.run(db)`.
 
-```crystal
-JOOBQ_DB = CQL::Schema.define(
-  :joobqui_db,
-  adapter: CQL::Adapter::Postgres,
-  uri: ENV["DATABASE_URL"],
-) do
-  table :accounts do
-    primary :id, Int64
-    varchar :email, size: 255, unique: true
-    varchar :password_hash, size: 255
-    varchar :username, size: 100
-    boolean :active, default: false
-    boolean :email_verified, default: true
-    varchar :role, size: 20, default: "viewer"
-    # oidc_issuer, oidc_subject, mfa_secret, mfa_enabled, mfa_last_step ...
-    timestamps
-  end
-  # notification_channels, audit_events (append-only), tokens, mfa_recovery_codes
-end
-```
-
-The `subscriptions` and `feedback` tables of the old app are no longer defined here. Databases that already have them keep them; nothing reads them.
-
-## Column Methods
-
-The schema DSL (`lib/cql/src/table.cr`) offers `primary`, `integer`, `bigint`, `float`, `double`, `text`, `varchar`, `boolean`, `timestamp` and `timestamps`. Options on the column methods: `null:`, `default:`, `unique:`, `index:` (and `size:` on `varchar` and `text`).
-
-```crystal
-varchar :email, size: 255, unique: true
-varchar :name, size: 100, null: false
-boolean :active, default: true
-bigint :ref_id, index: true
-```
-
-## Changing an Existing Table
-
-`JOOBQ_DB.build` does not alter a table that exists. A change to one is a migration in `src/migrations/<YYYYMMDDNNNNNN>_<what>.cr`, registered with `JoobQUI::Migrations.register(version_i64, "what", [sql, ...])`: it runs once, in version order, in one transaction under an advisory lock, at the start of the web process and of every command-line task, and is recorded in `joobqui_migrations`. Use idempotent SQL, a version later than every existing one, for `accounts` add the same column to `src/config/database.cr` (the model reads it; any other table is migrations only), never edit a shipped migration, and test it like `spec/services/migrations_spec.cr`. There are no down migrations.
+Every change to an existing table requires a timestamped `CQL::Migration(<version>_i64)` class in `src/db/migrations/` (or `src/db/migrations/control_plane/`) implementing `up` and `down`, plus corresponding updates to the schema file and model struct.
 
 ## Specs
 
-Specs such as `spec/services/account_service_spec.cr` and `spec/services/migrations_spec.cr` call `JoobQUI.migrate!` (or `JOOBQ_DB.build`) in `before_each`, because the specs run against a throwaway database named by `DATABASE_URL`. Never point `DATABASE_URL` at a database you care about when running `crystal spec`.
+Specs such as `spec/services/account_service_spec.cr` and `spec/db/migrations_spec.cr` call `JoobQUI.migrate!` against a throwaway database named by `DATABASE_URL` (or `CONTROL_TEST_DATABASE_URL`). Never point test database URLs at a non-disposable database.

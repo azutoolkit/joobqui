@@ -3,16 +3,6 @@ module JoobQUI
     # A hash nobody has the password of, checked when there is no account to check against.
     DUMMY_HASH = ::Crypto::Bcrypt::Password.create(Random::Secure.hex(16))
 
-    # Authenticate user and create session
-    # Returns true on success, false on failure
-    def create(email : String, password : String) : Bool
-      account = authenticate(email, password) || return false
-
-      # Success - create session and log
-      establish(account)
-      true
-    end
-
     # The account these credentials belong to, or nil: the password is right and the account is active. Signs nobody in
     # (`establish` does), so a sign-in that needs a second factor can stop here.
     def authenticate(email : String, password : String) : AccountRecord?

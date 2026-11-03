@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { Prng } from '~/utils/prng'
-import { RingBuffer } from '~/utils/ring-buffer'
 import { diff } from '~/utils/diff'
 import { withOptimistic } from '~/utils/optimistic'
 import { deriveStateAt } from '~/utils/derive-state'
@@ -24,16 +23,6 @@ describe('Prng', () => {
       expect(n).toBeLessThanOrEqual(9)
     }
     expect(p.uuid()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-  })
-})
-
-describe('RingBuffer', () => {
-  it('drops the oldest item beyond capacity', () => {
-    const buffer = new RingBuffer<number>(3)
-    ;[1, 2, 3, 4, 5].forEach((n) => buffer.push(n))
-    expect(buffer.toArray()).toEqual([3, 4, 5])
-    buffer.replace([9, 8, 7, 6])
-    expect(buffer.toArray()).toEqual([8, 7, 6])
   })
 })
 

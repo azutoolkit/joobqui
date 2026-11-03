@@ -8,7 +8,6 @@ export const useWorkflowScheduleStore = defineStore('workflow-schedules', () => 
   const environmentApi = getApi()
   const list = ref<WorkflowSchedule[]>([])
   const scheduler = ref<SchedulerStatus | null>(null)
-  const loading = ref(false)
   const loaded = ref(false)
   const error = ref<string | null>(null)
   /** Ids with a request in flight, so a control cannot be pressed twice. */
@@ -30,7 +29,6 @@ export const useWorkflowScheduleStore = defineStore('workflow-schedules', () => 
   }
 
   async function load(): Promise<void> {
-    loading.value = true
     try {
       // The banner is worth showing even when it cannot be read, so its failure does not fail the list.
       const [items, status] = await Promise.all([allSchedules(), environmentApi.workflowSchedules.scheduler().catch(() => null)])
@@ -40,8 +38,6 @@ export const useWorkflowScheduleStore = defineStore('workflow-schedules', () => 
       loaded.value = true
     } catch (e) {
       error.value = e instanceof Error ? e.message : 'Could not load the schedules'
-    } finally {
-      loading.value = false
     }
   }
 
@@ -104,5 +100,5 @@ export const useWorkflowScheduleStore = defineStore('workflow-schedules', () => 
     return result
   }
 
-  return { list, scheduler, loading, loaded, error, busy, activeCount, pausedCount, load, refreshScheduler, create, update, remove, setPaused, trigger, backfill }
+  return { list, scheduler, loaded, error, busy, activeCount, pausedCount, load, refreshScheduler, create, update, remove, setPaused, trigger, backfill }
 })

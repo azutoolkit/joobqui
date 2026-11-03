@@ -30,7 +30,7 @@ def main():
     parser.add_argument('--redis-url-file', type=Path, required=True)
     args = parser.parse_args()
     version = json.loads(docker('run', '--rm', args.image, './joobqui', 'version').stdout)
-    assert version['license_mode'] == 'live' and version['license_trust'] == 'embedded'
+    assert version['license_mode'] == 'authly' and version['license_trust'] == 'oidc_jwks'
     assert version['licensing'] == 'required' and version['authentication'] == 'saas'
     config = json.loads(docker('image', 'inspect', args.image).stdout)[0]['Config']
     assert config['User'] in ('10001', '10001:10001'), 'Image must run as the application user'

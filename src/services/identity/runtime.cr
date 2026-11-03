@@ -354,16 +354,6 @@ module JoobQUI::Identity
       {claims, client}
     end
 
-    def machine_token(id : String, secret : String, scope : String) : String
-      scope = scope.split.uniq.sort.join(' ')
-      raise Authly::Error.unauthorized_client unless clients.authorized?(id, secret)
-      raise Authly::Error.invalid_scope unless clients.allowed_scopes?(id, scope)
-      options = Authly.config.issuance_options.not_nil!.call(id, "client_credentials")
-      token = Authly.access_token("client_credentials", client_id: id, client_secret: secret, scope: scope, options: options)
-      @store.store(token.jti, Authly.jwt_decode(token.access_token)[0].as_h)
-      token.to_json
-    end
-
     def exchange_deployment_code(client_id : String, client_secret : String, code : String, verifier : String, redirect_uri : String) : String
       dep = @clients.deployment(client_id) || raise Authly::Error.unauthorized_client
       target_id = UUID.new(client_id)
@@ -495,6 +485,4 @@ module JoobQUI::Identity
       Digest::SHA256.hexdigest(value)
     end
   end
-
-  alias Policy = Runtime
 end

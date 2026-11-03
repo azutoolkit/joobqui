@@ -51,7 +51,6 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
   const events = ref<HistoryEvent[]>([])
   const nextAfter = ref<number | null>(null)
   const total = ref(0)
-  const runLoading = ref(false)
   const eventsLoading = ref(false)
   const runError = ref<string | null>(null)
   /** 404: nothing archived under this id. */
@@ -64,7 +63,6 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
 
   async function open(id: string): Promise<void> {
     const mine = ++runToken
-    runLoading.value = true
     run.value = null
     events.value = []
     nextAfter.value = null
@@ -84,8 +82,6 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
       if (e instanceof ApiError && e.status === 404) missing.value = true
       else if (e instanceof ApiError && e.status === 503) unreadable.value = true
       else runError.value = e instanceof Error ? e.message : 'Could not load the archived run'
-    } finally {
-      if (mine === runToken) runLoading.value = false
     }
   }
 
@@ -118,5 +114,5 @@ export const useWorkflowArchiveStore = defineStore('workflow-archive', () => {
     nextAfter.value = null
   }
 
-  return { items, cursor, listLoading, listLoaded, listError, notConfigured, loadList, run, events, total, nextAfter, hasMore, runLoading, eventsLoading, runError, missing, unreadable, open, loadMoreEvents, replay, close }
+  return { items, cursor, listLoading, listLoaded, listError, notConfigured, loadList, run, events, total, hasMore, eventsLoading, runError, missing, unreadable, open, loadMoreEvents, replay, close }
 })

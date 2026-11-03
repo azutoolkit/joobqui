@@ -1,5 +1,47 @@
 require "./support"
 
+module JoobQUI::Api
+  # Spec-only response value for closure routes registered on `ApiSpec::SpecRouter`.
+  struct Response
+    getter status : Int32
+    getter body : String?
+    getter content_type : String
+    getter headers : Hash(String, String)
+    getter? written : Bool
+
+    def initialize(@status : Int32, @body : String? = nil, @content_type : String = "application/json",
+                   @headers : Hash(String, String) = {} of String => String, @written : Bool = false)
+    end
+
+    def self.written(status : Int32 = 0) : Response
+      new(status, written: true)
+    end
+
+    def self.ok(data) : Response
+      new(200, data.to_json)
+    end
+
+    def self.created(data) : Response
+      new(201, data.to_json)
+    end
+
+    def self.no_content : Response
+      new(204)
+    end
+
+    def write_to(context : HTTP::Server::Context) : Nil
+      return if written?
+
+      context.response.status_code = status
+      headers.each { |name, value| context.response.headers[name] = value }
+      body.try do |text|
+        context.response.content_type = content_type
+        context.response.print(text)
+      end
+    end
+  end
+end
+
 # What the specs need to know about the API's routes now that Azu's router holds them.
 module ApiSpec
   alias Action = JoobQUI::Api::Request -> JoobQUI::Api::Response

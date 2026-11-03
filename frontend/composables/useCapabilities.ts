@@ -4,5 +4,5 @@ import type { Capabilities } from '~/types/api'
 export function useCapabilities() {
   const ui = useUiStore()
   const supports = (feature: keyof Capabilities['features']) => ui.supports(feature)
-  return { supports, capabilities: computed(() => ui.capabilities), mode: computed(() => ui.mode) }
+  return { supports, capabilities: computed(() => ui.capabilities) }
 }

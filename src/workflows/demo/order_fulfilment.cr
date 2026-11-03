@@ -4,7 +4,6 @@ require "joobq_pro"
 # waits for a manager's approval signal, and undoes earlier steps (a saga) when packing fails.
 module JoobQUI::Demo
   extend JoobQPro::Workflows::DSL
-  alias WF = JoobQPro::Workflows
 
   struct Order
     include JSON::Serializable
@@ -13,12 +12,6 @@ module JoobQUI::Demo
     getter amount : Int32 = 100
     # "charge" fails the first payment attempt (a retry fixes it); "pack" fails for good (compensation runs).
     getter fault : String? = nil
-  end
-
-  struct Ref
-    include JSON::Serializable
-
-    getter ref : String = ""
   end
 
   class ReserveInventory

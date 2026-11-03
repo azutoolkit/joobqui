@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, CheckCheck, KeyRound, LockKeyhole, PlugZap, ShieldCheck } from 'lucide-vue-next'
+import { ArrowRight, CheckCheck, PlugZap, ShieldCheck } from 'lucide-vue-next'
 import type { Observation } from '../types/console'
 defineProps<{ name: string; slug: string; url: string; pending: boolean; error: string; report: Observation | null; saved: boolean; allowed: boolean; demo: boolean }>()
 const emit = defineEmits<{ 'update:name': [value: string]; 'update:slug': [value: string]; 'update:url': [value: string]; probe: []; save: []; reset: [] }>()

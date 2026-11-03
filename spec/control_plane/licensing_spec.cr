@@ -127,14 +127,14 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       ledger.attach_customer(org.id, gateway.customer_id)
       ledger.update(gateway.subscription(gateway.subscription_id))
       target, secret = ledger.register(actor, "https://queues.example")
-      ledger.client(target.id, secret).organization_id.should eq(org.id)
+      ledger.identity_runtime.clients.authorized?(target.id.to_s, secret).should be_true
       http_app = Azu::App.new
       http_app.router.mount_authly
       http_client = Azu::Testing::Client.new(http_app, [PL::CP::ApiBoundary.new] of HTTP::Handler)
       begin
         verifier = Random::Secure.urlsafe_base64(48)
         challenge = Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)
-        callback = ledger.authorize(actor, target.id, browser, challenge, Random::Secure.urlsafe_base64(32), target.callback)
+        callback = ledger.authorize_oidc(actor, target.id, browser, challenge, Random::Secure.urlsafe_base64(32), target.callback, "selfhost:operate", "")
         headers = HTTP::Headers{"Authorization" => "Basic #{Base64.strict_encode("#{target.id}:#{secret}")}", "Content-Type" => "application/x-www-form-urlencoded"}
         params = URI::Params{"grant_type" => "authorization_code", "code" => URI.parse(callback).query_params["code"], "code_verifier" => verifier, "redirect_uri" => target.callback}
         granted = http_client.post("/oauth/token", headers: headers, body: params.to_s)
@@ -153,7 +153,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         http_client.close
       end
 
-      expect_raises(PL::L::Failure, "invalid_client") { ledger.client(target.id, "b" * 64) }
+      ledger.identity_runtime.clients.authorized?(target.id.to_s, "b" * 64).should be_false
       expect_raises(PL::L::Failure, "deployment_not_found") { ledger.deployment(actor.copy_with(organization_id: other.id), target.id) }
       expect_raises(PL::L::Failure, "organization_credential_required") { ledger.deployment(actor.copy_with(restricted: true), target.id) }
       %w[http://queues.example https://user:pass@queues.example https://queues.example/path https://queues.example?x=1].each do |origin|
@@ -166,18 +166,18 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       verifier = Random::Secure.urlsafe_base64(48)
       challenge = Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)
       state_value = Random::Secure.urlsafe_base64(32)
-      expect_raises(PL::L::Failure, "invalid_authorization_request") { ledger.authorize(actor, target.id, browser, challenge, state_value, "https://evil.example/callback") }
-      callback_url = ledger.authorize(actor, target.id, browser, challenge, state_value, target.callback)
+      expect_raises(PL::L::Failure, "invalid_authorization_request") { ledger.authorize_oidc(actor, target.id, browser, challenge, state_value, "https://evil.example/callback", "selfhost:operate", "") }
+      callback_url = ledger.authorize_oidc(actor, target.id, browser, challenge, state_value, target.callback, "selfhost:operate", "")
       code = URI.parse(callback_url).query_params["code"]
-      expect_raises(PL::L::Failure, "invalid_grant") { ledger.exchange(target, code, "wrong" * 12, target.callback) }
-      token = ledger.exchange(target, code, verifier, target.callback)
-      expect_raises(PL::L::Failure, "invalid_grant") { ledger.exchange(target, code, verifier, target.callback) }
-      ledger.identity(target, token).not_nil!.role.should eq("admin")
+      expect_raises(Authly::Error) { ledger.identity_runtime.exchange_deployment_code(target.id.to_s, "", code, "wrong" * 12, target.callback) }
+      token = JSON.parse(ledger.identity_runtime.exchange_deployment_code(target.id.to_s, "", code, verifier, target.callback))["access_token"].as_s
+      expect_raises(Authly::Error) { ledger.identity_runtime.exchange_deployment_code(target.id.to_s, "", code, verifier, target.callback) }
+      JSON.parse(ledger.identity_runtime.introspect_token(target.id.to_s, token))["identity"]["role"].as_s.should eq("admin")
       state.organizations.grant(org.id, account, PL::T::Role::Viewer)
-      ledger.identity(target, token).not_nil!.role.should eq("viewer")
+      JSON.parse(ledger.identity_runtime.introspect_token(target.id.to_s, token))["identity"]["role"].as_s.should eq("viewer")
       state.organizations.grant(org.id, account, PL::T::Role::Admin)
-      ledger.revoke(target, token)
-      ledger.identity(target, token).should be_nil
+      ledger.identity_runtime.revoke_token(target.id.to_s, token)
+      JSON.parse(ledger.identity_runtime.introspect_token(target.id.to_s, token))["active"].as_bool.should be_false
     end
 
     it "handles duplicate and out-of-order Stripe deliveries from canonical evidence, not event status" do
@@ -243,21 +243,21 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "revokes access on deployment disable and rotates a re-registered origin" do
       target = ledger.deployments(org.id).first
       ledger.disable(actor, target.id)
-      expect_raises(PL::L::Failure, "invalid_client") { ledger.client(target.id, "b" * 64) }
+      ledger.identity_runtime.clients.authorized?(target.id.to_s, "b" * 64).should be_false
       restored, secret = ledger.register(actor, target.origin)
       restored.id.should eq(target.id)
-      ledger.client(restored.id, secret).id.should eq(target.id)
+      ledger.identity_runtime.clients.authorized?(restored.id.to_s, secret).should be_true
     end
 
     it "invalidates licensed credentials when an organization membership is removed" do
       target = ledger.deployments(org.id).first
       verifier = Random::Secure.urlsafe_base64(48)
       challenge = Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)
-      callback = ledger.authorize(actor, target.id, browser, challenge, Random::Secure.urlsafe_base64(32), target.callback)
-      access = ledger.exchange(target, URI.parse(callback).query_params["code"], verifier, target.callback)
-      ledger.identity(target, access).should_not be_nil
+      callback = ledger.authorize_oidc(actor, target.id, browser, challenge, Random::Secure.urlsafe_base64(32), target.callback, "selfhost:operate", "")
+      access = JSON.parse(ledger.identity_runtime.exchange_deployment_code(target.id.to_s, "", URI.parse(callback).query_params["code"], verifier, target.callback))["access_token"].as_s
+      JSON.parse(ledger.identity_runtime.introspect_token(target.id.to_s, access))["active"].as_bool.should be_true
       db.exec("DELETE FROM organization_memberships WHERE organization_id=$1 AND account_id=$2", org.id, account)
-      ledger.identity(target, access).should be_nil
+      JSON.parse(ledger.identity_runtime.introspect_token(target.id.to_s, access))["active"].as_bool.should be_false
       db.query_one("SELECT count(*) FROM licensed_access_tokens WHERE organization_id=$1 AND account_id=$2", org.id, account, as: Int64).should eq(0)
       state.organizations.grant(org.id, account, PL::T::Role::Admin)
     end

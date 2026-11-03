@@ -1,33 +1,26 @@
 ---
 description: Rules for validating input at the API boundary and in the account model
-globs: ["src/api/**/*.cr", "src/models/**/*.cr", "src/services/account_service.cr"]
+globs: ["src/requests/**/*.cr", "src/endpoints/api/**/*.cr", "src/services/api/**/*.cr", "src/models/**/*.cr", "src/services/account_service.cr"]
 alwaysApply: false
 ---
 
 # Input Validation Patterns
 
-There are no request classes any more (`Azu::Request`, `validate field, ...`, and `src/requests/` were removed with the server-rendered app). Input is checked in two places.
+Input is checked in two places: at the HTTP/API boundary via `Api::Contract` request structs and `Api::Request` helpers, and in domain models/services.
 
-## At the API Boundary: `Api::Request`
+## At the API Boundary: `Api::Contract` and `Api::Request`
 
-An action reads what it needs through `Api::Request` (`src/api/http.cr`), and a bad input raises `Api::Invalid` (422 `invalid_request`, the message names the field):
+Endpoints with a JSON request body declare a request struct in `src/requests/api/` that includes `Api::Contract` (`src/requests/contract.cr`). Required fields are non-nilable properties, and field constraints use `validate`:
 
-| Helper | Behavior |
-|--------|----------|
-| `req.string("email")` | The body's string field; `"email is required"` when missing, not a string or blank |
-| `req.optional_string("invite")` | The same, but `nil` instead of an error |
-| `req.object` | The JSON object body (an empty body is `{}`); `"Request body must be a JSON object"` otherwise |
-| `req.int("limit", 50)` | A positive integer query parameter, clamped to `1..MAX_PAGE` (200); `"limit must be a number"` otherwise |
-| `req.text("status")` | A query parameter, `nil` when empty |
+- Missing required fields, wrong JSON types, or failed `validate` rules raise `Api::Invalid` (422 `invalid_request`).
+- Bodies over `MAX_BODY_BYTES` (262,144) raise `PayloadTooLarge` (413).
+- Endpoints with no body use `NoInput` (`src/requests/no_input.cr`).
+- Query parameters and dynamic JSON bodies are read through `api` (`Api::Request` in `src/responses/http_response.cr`):
+  - `api.int("limit", 50)`: positive integer query parameter clamped to `1..MAX_PAGE` (200); `"limit must be a number"` otherwise
+  - `api.text("status")`: query parameter, `nil` when empty
+  - `api.string("field")`, `api.optional_string("field")`, `api.object`: dynamic JSON object helpers
 
-Bodies over `MAX_BODY_BYTES` (262,144) raise `PayloadTooLarge` (413); a body that is not JSON raises `Invalid` ("Request body is not valid JSON"). Check anything more specific in the action, as `Resources::Queues#resize` does for `concurrency`:
-
-```crystal
-wanted = req.object["concurrency"]?.try(&.as_i64?) || raise Invalid.new("concurrency must be a whole number")
-raise Invalid.new("concurrency must be between 1 and #{MAX_CONCURRENCY}") unless (1_i64..MAX_CONCURRENCY.to_i64).includes?(wanted)
-```
-
-A bad cursor is `Invalid.new("Bad cursor")` (`Api::Cursor`). Other checks live next to the route that needs them: a role word is `Role.from_wire?(text) || raise Invalid.new("role must be viewer, operator or admin")`; a token name must match `Resources::Tokens::NAME`; `expires_in_days` is 1 to 3650; an alert rule's metric and operator come from `Resources::Alerts::METRICS` and `OPERATORS`; a channel URL is checked by `Notifications::Egress#check` (https, no credentials in the URL, nothing that resolves to an internal address). Text that came from a caller and goes into a log line or an audit row is cut and cleaned with `Api.clean(text, max)`; text that must not hold control or invisible characters at all (rule names and descriptions) is refused with `Api::INVISIBLE`. The console's types in `frontend/types/` and the key names the drivers send (`frontend/services/api/liveDriver.ts`) must match the keys the action reads.
+A bad cursor is `Invalid.new("Bad cursor")` (`Api::Cursor`). Text that comes from a caller and goes into a log line or an audit row is cut and cleaned with `Api.clean(text, max)`; text that must not hold control or invisible characters at all (rule names and descriptions) is refused with `Api::INVISIBLE`. The console's types in `frontend/types/` and the key names the drivers send (`frontend/services/api/liveDriver.ts`) must match the request struct properties.
 
 ## In the Account Model and Service
 
@@ -37,10 +30,6 @@ Account rules live on `AccountRecord` and are applied by `AccountService#create`
 - `AccountRecord#validate`: the email is present, at most 254 characters and shaped like an email; the username is present, 3 to 30 characters, and only letters, digits and underscores
 - Both return an array of messages. `AccountService#create` also refuses an email that is already registered, and raises `AccountService::Error` with the messages joined by `", "`. `AccountCredentials#sign_up` (`src/config/api.cr`) turns that into `Api::Invalid`, so the console shows the reasons
 
-## Request Bodies Are Described Too
-
-A route with a body says so for the OpenAPI document: `body: OpenApi.object({"name" => {type: "string", maxLength: 64}, "role" => {type: "string", enum: %w[viewer operator admin]}}, required: ["name", "role"])`. Keep it in step with what the action reads (the schema is documentation; the action's checks are the authority).
-
 ## Sign-Up Policy
 
-Whether a caller may create an account at all is decided before any of this, in `Resources::Accounts`, by `Api::SignUp` (`JOOBQUI_SIGNUP`: `open`, `invite`, `closed`; closed by default) and, under `invite`, by a one-use `invite` code (`Api::Invites`). See `src/api/signup.cr`.
+Whether a caller may create an account at all is decided in `Resources::Accounts` by `Api::SignUp` (`JOOBQUI_SIGNUP`: `open`, `invite`, `closed`; closed by default) and, under `invite`, by a one-use `invite` code (`Api::Invites`). See `src/services/api/signup.cr`.

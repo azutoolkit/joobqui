@@ -6,7 +6,6 @@ import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 export const useScheduleStore = defineStore('schedules', () => {
   const environmentApi = getApi()
   const list = ref<Schedule[]>([])
-  const loading = ref(false)
   const loaded = ref(false)
   const error = ref<string | null>(null)
   /** Ids with a request in flight, so a control cannot be pressed twice. */
@@ -15,15 +14,12 @@ export const useScheduleStore = defineStore('schedules', () => {
   const pausedCount = computed(() => list.value.filter((s) => s.paused).length)
 
   async function load(): Promise<void> {
-    loading.value = true
     try {
       list.value = await environmentApi.schedules.list()
       error.value = null
       loaded.value = true
     } catch (e) {
       error.value = e instanceof Error ? e.message : 'Could not load schedules'
-    } finally {
-      loading.value = false
     }
   }
 
@@ -54,5 +50,5 @@ export const useScheduleStore = defineStore('schedules', () => {
     return result
   }
 
-  return { list, loading, loaded, error, busy, pausedCount, load, setPaused, runNow }
+  return { list, loaded, error, busy, pausedCount, load, setPaused, runNow }
 })

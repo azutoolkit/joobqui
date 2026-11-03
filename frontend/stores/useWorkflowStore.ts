@@ -81,7 +81,6 @@ export const useWorkflowStore = defineStore('workflows', () => {
   /** Latest detail from the server: provides the (static) topology of the graph. */
   const current = shallowRef<WorkflowDetail | null>(null)
   const events = shallowRef<HistoryEvent[]>([])
-  const detailLoading = ref(false)
   const detailError = ref<string | null>(null)
   const selectedStepId = ref<string | null>(null)
   /** The continue-as-new chain of the open workflow (null until loaded, or when the server has no such feature). */
@@ -106,7 +105,6 @@ export const useWorkflowStore = defineStore('workflows', () => {
   /** Loads a workflow; resolves false when it failed or a newer request superseded it. */
   async function open(id: string, silent = false): Promise<boolean> {
     if (!silent) {
-      detailLoading.value = true
       current.value = null
       events.value = []
       chain.value = null
@@ -127,8 +125,6 @@ export const useWorkflowStore = defineStore('workflows', () => {
       // A failed background refresh keeps the view that is already on screen.
       if (fresh() && !silent) detailError.value = e instanceof Error ? e.message : 'Could not load the workflow'
       return false
-    } finally {
-      if (fresh()) detailLoading.value = false
     }
   }
 
@@ -356,7 +352,7 @@ export const useWorkflowStore = defineStore('workflows', () => {
   return {
     items, cursor, filters, matched, truncated, listLoading, listLoaded, listStale, error, counts, loadList,
     chain, chainEnabled, upsertAttributes, continueAsNew, replay, migrate, sendUpdate, updateStatus, cancelScope, repin,
-    current, events, detailLoading, detailError, selectedStepId, scrubSeq, maxSeq, live, view, selectedStep, isOpen,
+    current, events, detailError, selectedStepId, scrubSeq, maxSeq, live, view, selectedStep, isOpen,
     open, close, terminate, cancel, retryStep, redrive, signal, query, start, applyEvent,
     definitions, definitionsTotal, definitionsCursor, definitionsTruncated, definitionsQuery, definitionsApplied, definitionsOverall, definitionsLoaded, definitionsLoading, definitionsFailed,
     loadDefinitions, suggestDefinitions,

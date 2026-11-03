@@ -4,7 +4,7 @@
 
 The main application is the **SaaS console**, served at `/ui/`. Sign in once and
 select an organization and environment to operate queues, jobs, workflows,
-schedules, alerts, worker builds and archives. The existing API in `src/api/`
+schedules, alerts, worker builds and archives. The existing API in `src/services/api/`
 runs as a private operations service beside the workers; SaaS forwards authorized,
 environment-scoped requests to it. It has no browser UI or separate login.
 
@@ -323,7 +323,7 @@ Series: `joobqui_queue_size|processing|dead|paused|concurrency{queue}`, `joobqui
 
 ### Payload encryption (what it is and is not)
 
-A job class can declare chosen properties encrypted with JoobQ's `encrypted_property` (example `jobs/sealed_email_job.cr`, with its queue `sealed_email` commented out in `config/joobq.production.yml`): they are stored in Redis as AES-256-GCM text under the keys of `JOOBQUI_PAYLOAD_KEYS` (`id:key,id2:key2`; the first seals, all open; `JOOBQUI_PAYLOAD_KEY` is still read) and read back in plain text by the worker. A worker refuses to start a queue of such a class without a key. This protects those fields **at rest** in Redis, backups, dead letters and the console, which shows `[encrypted]`. It is **not** encryption of jobs in general, it does not protect a job while it runs or what your code logs, and it does not hide how long a value is. Renaming the class or the field makes existing values unreadable. To rotate, add the new key first and drop the old one when no job sealed with it can still exist.
+A job class can declare chosen properties encrypted with JoobQ's `encrypted_property` (example `src/jobs/sealed_email_job.cr`, with its queue `sealed_email` commented out in `config/joobq.production.yml`): they are stored in Redis as AES-256-GCM text under the keys of `JOOBQUI_PAYLOAD_KEYS` (`id:key,id2:key2`; the first seals, all open; `JOOBQUI_PAYLOAD_KEY` is still read) and read back in plain text by the worker. A worker refuses to start a queue of such a class without a key. This protects those fields **at rest** in Redis, backups, dead letters and the console, which shows `[encrypted]`. It is **not** encryption of jobs in general, it does not protect a job while it runs or what your code logs, and it does not hide how long a value is. Renaming the class or the field makes existing values unreadable. To rotate, add the new key first and drop the old one when no job sealed with it can still exist.
 
 ---
 
@@ -358,7 +358,7 @@ joobqui/
 │   ├── db/                 # CQL schema.cr, control_plane_schema.cr, identity_schema.cr, migrations/ (plus migrations/control_plane/)
 │   ├── models/             # AccountRecord, AuditEventRecord, MfaRecoveryCodeRecord, NotificationChannelRecord, TokenRecord, UserSession, control_plane/
 │   ├── requests/           # NoInput, Api::Contract, api/ (*_requests.cr), control_plane/ (*_requests.cr)
-│   ├── responses/          # Api::Json(T), Api::Request & Api::Response, api/ (*views.cr), control_plane/ (json_response.cr)
+│   ├── responses/          # Api::Json(T), Api::Request & Api::Redirect, api/ (*views.cr), control_plane/ (json_response.cr)
 │   ├── endpoints/          # web/ (main, account), api/ (/api/v1 endpoints), control_plane/ (SaaS control-plane endpoints)
 │   ├── channels/           # stream_channel.cr (StreamChannel < Azu::Channel)
 │   ├── handlers/           # stack, session_handlers, joobq_guard, static_ui_handler, licensed_gate, operations_gate, api/, control_plane/
@@ -448,7 +448,7 @@ Signing out records the session in Redis (`joobqui:revoked:<session id>`), so a 
 
 ### JoobQ Configuration
 
-Queues come from `config/joobq.production.yml`, and each queue's `job_class` must be registered in `src/config/joobq.cr` (`EmailJob`, `FailJob` and `TestJob`, defined in `jobs/`). See [`config/README.md`](config/README.md).
+Queues come from `config/joobq.production.yml`, and each queue's `job_class` must be registered in `src/config/joobq.cr` (`EmailJob`, `FailJob` and `TestJob`, defined in `src/jobs/`). See [`config/README.md`](config/README.md).
 
 ### Redis Options
 

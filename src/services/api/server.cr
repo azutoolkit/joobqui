@@ -54,7 +54,7 @@ module JoobQUI::Api
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
-      connect ||= -> { Server.connect(store) }
+      connect ||= -> { Server.connect }
       dead = JoobQ::DeadLetterQueue.new(redis)
       workers = -> { JoobQ::WorkerRegistry.all(redis) }
       configured = catalog
@@ -200,7 +200,7 @@ module JoobQUI::Api
     # A dedicated (non-pooled) connection for blocking reads. It must reach the same database as
     # `RedisStore`, which connects to database 0 with these same settings. The command timeout outlasts
     # the reader's `XREAD BLOCK`, so a half-open connection fails and is replaced instead of hanging.
-    def self.connect(store : JoobQ::RedisStore) : ::Redis
+    def self.connect : ::Redis
       RedisConfig.current.client(connect_timeout: 5.seconds, command_timeout: Stream::Hub::BLOCK_MS.milliseconds + 8.seconds)
     end
 

@@ -2,8 +2,8 @@
 # Generate keys first with scripts/init-authly-signing.py; preserve the original
 # JOOBQUI_SECRETS_KEY in secrets/identity_encryption_key when importing factors.
 x-identity: &identity
-  JOOBQUI_AUTH_ISSUE: ${JOOBQUI_AUTH_ISSUE:-false}
-  JOOBQUI_AUTH_MODE: ${JOOBQUI_AUTH_MODE:-dual}
+  JOOBQUI_AUTH_ISSUE: ${JOOBQUI_AUTH_ISSUE:-true}
+  JOOBQUI_AUTH_MODE: ${JOOBQUI_AUTH_MODE:-authly}
   JOOBQUI_AUTH_ISSUER: ${JOOBQUI_AUTH_ISSUER:?Set the central HTTPS identity origin}
   JOOBQUI_AUTH_KEY_ID: ${JOOBQUI_AUTH_KEY_ID:-identity-v1}
   JOOBQUI_AUTH_SIGNING_KEY_FILE: /run/secrets/authly_signing_key

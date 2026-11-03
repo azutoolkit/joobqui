@@ -2,8 +2,6 @@ require "azu"
 require "../../services/control_plane/request_context"
 
 module JoobQUI::ControlPlane
-  alias AzuAuthenticator = Authenticator
-
   class AuthHandler
     include HTTP::Handler
     include Azu::Auth::AuthenticationStage

@@ -114,18 +114,6 @@ module JoobQUI::Api
     end
   end
 
-  # Hands the API's own authenticators to Azu's authentication stage (`Azu::Handler::Authentication`), which asks for a
-  # principal and answers 401 before routing when there is none. The chain stays ours: environment tokens, stored
-  # tokens, sessions.
-  class AzuAuthenticator < Azu::Auth::Authenticator
-    def initialize(@inner : Authenticator)
-    end
-
-    def authenticate(context : HTTP::Server::Context) : Azu::Auth::Principal?
-      @inner.authenticate(context)
-    end
-  end
-
   # Who signed in: the name the account signs in as (what `GET /session` reports) and what it may do. `enrolling` says the
   # session may only set up its second factor for now (see `Principal`).
   record SignedIn, name : String, role : Role, enrolling : Bool = false

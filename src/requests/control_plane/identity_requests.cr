@@ -58,10 +58,5 @@ module JoobQUI::ControlPlane
 
   struct IdentityClientIdRequest
     include Azu::Request
-
-    getter id : String
-
-    def initialize(@id : String = "")
-    end
   end
 end

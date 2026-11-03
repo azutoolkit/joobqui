@@ -57,10 +57,6 @@ module JoobQUI::Licensing
       Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.state) || "unlicensed"
     end
 
-    def customer_subscription(customer : String, sql : DB::Database | DB::Connection = @db) : String?
-      Records::BillingAccount.on(sql).where(customer_id: customer).first.try(&.subscription_id)
-    end
-
     def financial_hold(customer : String) : Nil
       Records::BillingAccount.update(@db).set(financial_hold: true, verified_at: Records.database_time(@db)).where(customer_id: customer).commit
     end
@@ -163,17 +159,6 @@ module JoobQUI::Licensing
       Deployment.new(record.id!, record.organization_id, record.origin)
     end
 
-    def client(id : UUID, secret : String) : Deployment
-      raise Failure.new(401, "invalid_client") unless /\A[0-9a-f]{64}\z/.matches?(secret)
-      record = Records::LicensedDeployment.on(@db).where(id: id.to_s, disabled_at: nil).first || raise Failure.new(401, "invalid_client")
-      raise Failure.new(401, "invalid_client") unless Crypto::Subtle.constant_time_compare(record.secret_hash, sha(secret))
-      Deployment.new(id, record.organization_id, record.origin)
-    end
-
-    def authorize(actor : Actor, id : UUID, browser : String, challenge : String, state : String, redirect : String) : String
-      authorize_oidc(actor, id, browser, challenge, state, redirect, "selfhost:operate", "")
-    end
-
     def authorize_oidc(actor : Actor, id : UUID, browser : String, challenge : String, state : String, redirect : String, scope : String, nonce : String) : String
       target = deployment(actor, id)
       raise Failure.new(402, "paid_license_required") unless eligible?(target.organization_id)
@@ -191,34 +176,6 @@ module JoobQUI::Licensing
         audit(tx.connection, actor, "license.login.authorize", id.to_s)
       end
       target.callback + "?" + URI::Params{"code" => code, "state" => state}.to_s
-    end
-
-    def exchange(target : Deployment, code : String, verifier : String, redirect : String) : String
-      exchange(target, code, verifier, redirect, "")
-    end
-
-    def exchange(target : Deployment, code : String, verifier : String, redirect : String, client_secret : String) : String
-      JSON.parse(exchange_response(target, code, verifier, redirect, client_secret))["access_token"].as_s
-    end
-
-    def exchange_response(target : Deployment, code : String, verifier : String, redirect : String, client_secret : String) : String
-      raise Failure.new(402, "paid_license_required") unless eligible?(target.organization_id)
-      @identity_runtime.exchange_deployment_code(target.id.to_s, client_secret, code, verifier, redirect)
-    rescue Authly::Error
-      raise Failure.new(400, "invalid_grant")
-    end
-
-    def identity(target : Deployment, token : String) : Identity?
-      return nil unless eligible?(target.organization_id)
-      claims = @identity_runtime.verify(token, "deployments/#{target.id}") || return nil
-      return nil unless claims.client_id == target.id.to_s && claims["kind"]?.try(&.as_s?) == "human"
-      row = @db.query_one?("SELECT t.account_id,t.browser_hash,a.username,m.role,LEAST(t.expires_at,ba.paid_until,bs.expires_at) FROM licensed_access_tokens t JOIN billing_accounts ba ON ba.organization_id=t.organization_id JOIN control_browser_sessions bs ON bs.token_hash=t.browser_hash JOIN accounts a ON a.id=t.account_id JOIN organization_memberships m ON m.account_id=t.account_id AND m.organization_id=t.organization_id WHERE t.token_hash=$1 AND t.deployment_id=$2 AND t.organization_id=$3 AND t.revoked_at IS NULL AND t.expires_at>now() AND a.active=true", sha(token), target.id, target.organization_id, as: {Int64, String, String, String, Time}) || return nil
-      return nil unless @identity_runtime.deployment_session_valid?(row[1], row[0], target.organization_id)
-      Identity.new(row[0].to_s, target.organization_id, target.id, row[2], row[3], row[4].to_unix)
-    end
-
-    def revoke(target : Deployment, token : String) : Nil
-      @identity_runtime.revoke_token(target.id.to_s, token)
     end
 
     def admin(actor : Actor) : Nil

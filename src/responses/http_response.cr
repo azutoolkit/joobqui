@@ -1,3 +1,4 @@
+require "azu"
 require "http"
 require "json"
 require "uri"
@@ -12,51 +13,22 @@ module JoobQUI::Api
   MAX_BODY_BYTES = 262_144
   MAX_PAGE       =     200
 
-  # What an action returns: a status and (optionally) a JSON body.
-  struct Response
-    getter status : Int32
-    getter body : String?
-    getter content_type : String
-    getter headers : Hash(String, String)
+  # A redirect with nothing in the body: the browser goes to `location`. Cookies set on the response before it is written go
+  # with it.
+  struct Redirect
+    include Azu::Response
 
-    # True when an Azu endpoint already wrote the answer on the context (a served endpoint): nothing is left to write.
-    getter? written : Bool
-
-    def initialize(@status : Int32, @body : String? = nil, @content_type : String = "application/json",
-                   @headers : Hash(String, String) = {} of String => String, @written : Bool = false)
+    def initialize(@location : String, @status : Int32 = 302, @no_store : Bool = false)
     end
 
-    # `status` is the one the endpoint wrote, for a caller that inspects the action's return value (the handler reads the context).
-    def self.written(status : Int32 = 0) : Response
-      new(status, written: true)
-    end
-
-    # A body the browser saves as `filename` instead of showing.
-    def self.download(body : String, content_type : String, filename : String, headers : Hash(String, String) = {} of String => String) : Response
-      new(200, body, content_type, headers.merge({"Content-Disposition" => %(attachment; filename="#{filename}"), "X-Content-Type-Options" => "nosniff"}))
-    end
-
-    def self.ok(data) : Response
-      new(200, data.to_json)
-    end
-
-    def self.created(data) : Response
-      new(201, data.to_json)
-    end
-
-    def self.no_content : Response
-      new(204)
+    def render : String
+      ""
     end
 
     def write_to(context : HTTP::Server::Context) : Nil
-      return if written?
-
-      context.response.status_code = status
-      headers.each { |name, value| context.response.headers[name] = value }
-      body.try do |text|
-        context.response.content_type = content_type
-        context.response.print(text)
-      end
+      context.response.status_code = @status
+      context.response.headers["Cache-Control"] = "no-store" if @no_store
+      context.response.headers["Location"] = @location
     end
   end
 

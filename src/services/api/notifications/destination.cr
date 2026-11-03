@@ -12,10 +12,6 @@ module JoobQUI::Api::Notifications
     def self.from_wire?(text : String?) : Kind?
       text.try { |name| parse?(name.strip) }
     end
-
-    def url_based? : Bool
-      !email?
-    end
   end
 
   PAGERDUTY_URL = "https://events.pagerduty.com/v2/enqueue"
