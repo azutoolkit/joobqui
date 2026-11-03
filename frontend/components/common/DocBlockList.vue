@@ -438,63 +438,10 @@ function hintConfig(style: 'info' | 'success' | 'warning' | 'danger') {
       </div>
 
       <!-- Mermaid Visual Architecture / Flow Diagram -->
-      <div
+      <MermaidDiagram
         v-else-if="block.type === 'mermaid'"
-        class="overflow-hidden rounded-xl border border-primary/30 bg-card/80 shadow-xs"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-secondary/50 px-4 py-2.5">
-          <div class="flex items-center gap-2">
-            <GitBranch class="size-4 text-primary" />
-            <span class="text-xs font-semibold text-foreground">
-              {{ block.summary.diagramKind }}
-            </span>
-          </div>
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              class="rounded-md border border-border bg-background/80 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-              @click="toggleMermaidSource(bIdx)"
-            >
-              {{ showMermaidRaw[bIdx] ? 'Show Visual Flow' : 'View Mermaid Source' }}
-            </button>
-          </div>
-        </div>
-
-        <div v-if="!showMermaidRaw[bIdx]" class="p-4">
-          <div
-            v-if="block.summary.steps.length > 0"
-            class="grid gap-2.5 sm:grid-cols-2"
-          >
-            <div
-              v-for="(edge, eIdx) in block.summary.steps"
-              :key="eIdx"
-              class="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-background/70 px-3 py-2 text-xs"
-            >
-              <span class="font-medium text-foreground">{{ edge.from }}</span>
-              <div class="flex flex-col items-center px-1 text-center">
-                <span
-                  v-if="edge.label"
-                  class="max-w-[160px] truncate text-[10px] font-mono text-primary"
-                  :title="edge.label"
-                >
-                  {{ edge.label }}
-                </span>
-                <ArrowRight class="size-3.5 text-muted-foreground" />
-              </div>
-              <span class="text-right font-medium text-foreground">{{ edge.to }}</span>
-            </div>
-          </div>
-          <pre
-            v-else
-            class="overflow-x-auto font-mono text-xs leading-relaxed text-muted-foreground"
-          ><code>{{ block.code }}</code></pre>
-        </div>
-
-        <pre
-          v-else
-          class="overflow-x-auto bg-slate-950/90 p-4 font-mono text-xs leading-relaxed text-slate-200"
-        ><code>{{ block.code }}</code></pre>
-      </div>
+        :code="block.code"
+      />
 
       <!-- Code Block -->
       <div

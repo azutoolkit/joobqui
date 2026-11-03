@@ -32,15 +32,15 @@ JoobQUI provides three distinct layers of protection for job and workflow payloa
 ```mermaid
 flowchart LR
     subgraph Layer1["1. Field Encryption at Rest (Optional)"]
-        E1["encrypted_property + JOOBQUI_PAYLOAD_KEYS<br/>(AES-256-GCM in Redis, DLQ & Backups)"]
+        E1["encrypted_property + JOOBQUI_PAYLOAD_KEYS · (AES-256-GCM in Redis, DLQ & Backups)"]
     end
 
     subgraph Layer2["2. Automatic Key Redaction (Always On)"]
-        E2["JobPayload::SECRET_KEYS Substring Match<br/>(Masks password, token, secret, auth, key...)"]
+        E2["JobPayload::SECRET_KEYS Substring Match · (Masks password, token, secret, auth, key...)"]
     end
 
     subgraph Layer3["3. Archive Redaction (Default On)"]
-        E3["JOOBQUI_WORKFLOW_ARCHIVE_REDACT=true<br/>(Strips payloads & masks errors on disk)"]
+        E3["JOOBQUI_WORKFLOW_ARCHIVE_REDACT=true · (Strips payloads & masks errors on disk)"]
     end
 
     Layer1 --> Layer2 --> Layer3
@@ -73,7 +73,7 @@ sequenceDiagram
     User->>SaaS: POST /v1/environments/:env/console/api/v1/queues/email/pause
     SaaS->>SaaS: 1. Verify session, MFA, org membership & operator role
     SaaS->>SaaS: 2. Write "pending" audit intent row in SaaS PostgreSQL
-    SaaS->>SaaS: 3. Mint 30s single-use Grant signed with env's secret:<br/>HMAC(org_id + env_id + actor + role + method + path + query + sha256(body) + nonce + exp)
+    SaaS->>SaaS: 3. Mint 30s single-use Grant signed with env's secret: · HMAC(org_id + env_id + actor + role + method + path + query + sha256(body) + nonce + exp)
     SaaS->>Agent: Forward HTTPS request + Signed Grant Header
     Agent->>Agent: 4. Verify TLS, org/env match, 30s expiry, body hash & non-replay ledger
     Agent->>Agent: 5. Execute queue pause & return response

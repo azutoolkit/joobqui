@@ -39,9 +39,9 @@ sequenceDiagram
     participant Queue as Activity / Timer Queue
     participant Worker as Activity Worker
 
-    Store->>Decider: Load History Events [1..N]<br/>(WorkflowStarted, StepCompleted, ...)
+    Store->>Decider: Load History Events [1..N] · (WorkflowStarted, StepCompleted, ...)
     Decider->>Decider: Fold events into State & compare with Blueprint
-    Decider->>Store: Append Next Command Events<br/>(e.g., StepScheduled "charge_card")
+    Decider->>Store: Append Next Command Events · (e.g., StepScheduled "charge_card")
     Store->>Queue: Enqueue Activity Task
     Queue->>Worker: Execute ChargeCard#perform
     Worker->>Store: Append StepCompleted (output: {"charge": "ch-1"})

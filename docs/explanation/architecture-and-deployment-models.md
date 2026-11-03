@@ -32,17 +32,17 @@ A common temptation in Redis-backed job systems is to put *everything*—user ac
 ```mermaid
 flowchart TB
     subgraph Governance["🐘 PostgreSQL (Durable Governance & Identity)"]
-        Accounts["accounts & memberships<br/>(bcrypt, MFA, OIDC links, role locks)"]
-        Tokens["tokens & authly_clients<br/>(SHA-256 hashes, expiry, revocation)"]
-        Audit["audit_events / control_audit<br/>(Append-only compliance trail)"]
-        Channels["notification_channels<br/>(AES-256-GCM sealed URLs & keys)"]
+        Accounts["accounts & memberships · (bcrypt, MFA, OIDC links, role locks)"]
+        Tokens["tokens & authly_clients · (SHA-256 hashes, expiry, revocation)"]
+        Audit["audit_events / control_audit · (Append-only compliance trail)"]
+        Channels["notification_channels · (AES-256-GCM sealed URLs & keys)"]
     end
 
     subgraph Runtime["⚡ Redis (High-Throughput Operational State)"]
-        Queues["Queues, Delayed Jobs & Dead Letters<br/>(joobq:*)"]
-        Workflows["Durable Workflows, Indexes & Builds<br/>(joobq_pro:wf:*)"]
-        Schedules["Schedule State & Tick Claims<br/>(joobqui:schedules:*)"]
-        Ephemeral["Session Revocations, Throttles & Leader Leases<br/>(joobqui:revoked:*, joobqui:lease:*)"]
+        Queues["Queues, Delayed Jobs & Dead Letters · (joobq:*)"]
+        Workflows["Durable Workflows, Indexes & Builds · (joobq_pro:wf:*)"]
+        Schedules["Schedule State & Tick Claims · (joobqui:schedules:*)"]
+        Ephemeral["Session Revocations, Throttles & Leader Leases · (joobqui:revoked:*, joobqui:lease:*)"]
     end
 
     App["JoobQUI Runtime (Crystal + Azu)"] --> Governance
@@ -65,18 +65,18 @@ JoobQUI compiles three distinct operational targets from one Crystal codebase (`
 ```mermaid
 flowchart LR
     subgraph Topology1["1. SaaS + Private Operations Agent (Recommended)"]
-        B1["Browser"] --> SaaS1["bin/joobqui<br/>(SaaS Control Plane)"]
-        SaaS1 -->|"Signed 30s Grant"| Agent1["bin/joobqui-agent<br/>(Customer VPC)"]
+        B1["Browser"] --> SaaS1["bin/joobqui · (SaaS Control Plane)"]
+        SaaS1 -->|"Signed 30s Grant"| Agent1["bin/joobqui-agent · (Customer VPC)"]
         Agent1 --> R1[("Customer Redis & Archive")]
     end
 
     subgraph Topology2["2. SaaS + Direct TLS/ACL Redis"]
-        B2["Browser"] --> SaaS2["bin/joobqui<br/>(SaaS Control Plane)"]
+        B2["Browser"] --> SaaS2["bin/joobqui · (SaaS Control Plane)"]
         SaaS2 -->|"Bounded Lua & ACLs"| R2[("Customer TLS Redis")]
     end
 
     subgraph Topology3["3. Licensed Self-Hosted"]
-        B3["Browser"] --> SH["bin/joobqui-selfhosted<br/>(LicensedGate in Customer VPC)"]
+        B3["Browser"] --> SH["bin/joobqui-selfhosted · (LicensedGate in Customer VPC)"]
         SH -->|"5s OAuth/License Check"| SaaS3["JoobQUI SaaS"]
         SH --> R3[("Customer Redis & Postgres")]
     end

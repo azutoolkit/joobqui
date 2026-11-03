@@ -25,11 +25,11 @@ This guide shows you how to handle a dead-letter incident step by step, both in 
 
 ```mermaid
 flowchart TD
-    Incident["🚨 Dead Letters Spiking!"] --> Step1["1. Pause the Affected Queue<br/>(Stop creating more dead letters)"]
-    Step1 --> Step2["2. Inspect Error & Masked Payload<br/>(Identify root cause)"]
+    Incident["🚨 Dead Letters Spiking!"] --> Step1["1. Pause the Affected Queue · (Stop creating more dead letters)"]
+    Step1 --> Step2["2. Inspect Error & Masked Payload · (Identify root cause)"]
     Step2 --> Step3{"What caused the failure?"}
-    Step3 -->|"Downstream outage<br/>(Now recovered)"| Redrive["3a. Redrive Single or Bulk Jobs<br/>(Resets retries & re-enqueues)"]
-    Step3 -->|"Poison / invalid payload<br/>(Should never run)"| Purge["3b. Purge Bad Dead Letters<br/>(Export CSV/JSON first!)"]
+    Step3 -->|"Downstream outage · (Now recovered)"| Redrive["3a. Redrive Single or Bulk Jobs · (Resets retries & re-enqueues)"]
+    Step3 -->|"Poison / invalid payload · (Should never run)"| Purge["3b. Purge Bad Dead Letters · (Export CSV/JSON first!)"]
     Redrive --> Step4["4. Resume the Queue & Monitor"]
     Purge --> Step4
 ```

@@ -191,7 +191,7 @@ sequenceDiagram
     IdP-->>Console: GET /api/v1/auth/oidc/callback?code=...&state=...
     Console->>IdP: Exchange code + PKCE code_verifier for ID Token
     IdP-->>Console: Signed ID Token (RS256/ES256, email_verified: true, groups: ["sre-oncall"])
-    Console->>Console: Map group "sre-oncall" -> role "operator"<br/>(unless admin manually locked role)
+    Console->>Console: Map group "sre-oncall" -> role "operator" · (unless admin manually locked role)
     Console-->>User: Set encrypted session cookie & redirect to /ui/
 ```
 

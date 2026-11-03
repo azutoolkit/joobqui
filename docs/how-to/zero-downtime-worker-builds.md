@@ -28,17 +28,17 @@ JoobQUI and `joobq-pro` solve this with **Worker Build IDs (`JOOBQ_PRO_BUILD_ID`
 flowchart LR
     subgraph OldSet["Build Set: v1.0"]
         W1["Workers (v1.0)"]
-        RunA["In-Flight Run #101<br/>(Pinned to v1.0)"]
+        RunA["In-Flight Run #101 · (Pinned to v1.0)"]
         RunA --> W1
     end
 
     subgraph NewSet["Build Set: v2.0 (Promoted Default 🌟)"]
         W2["Workers (v2.0)"]
-        RunB["New Run #102<br/>(Pinned to v2.0 at start)"]
+        RunB["New Run #102 · (Pinned to v2.0 at start)"]
         RunB --> W2
     end
 
-    Drain["Once Run #101 finishes<br/>(pinned = 0)"] -.->|"Stop v1.0 workers &<br/>POST /workflow-builds/v1.0/retire"| OldSet
+    Drain["Once Run #101 finishes · (pinned = 0)"] -.->|"Stop v1.0 workers & · POST /workflow-builds/v1.0/retire"| OldSet
 ```
 
 ---

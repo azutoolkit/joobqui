@@ -25,26 +25,26 @@ Instead, you can connect each environment (`production`, `staging`, etc.) in one
 
 ```mermaid
 flowchart TB
-    Browser["👩‍💻 Operator Browser<br/>(/ui/ Single Console)"] --> SaaS["☁️ JoobQUI SaaS Control Plane<br/>(Identity, RBAC, Central Audit)"]
+    Browser["👩‍💻 Operator Browser · (/ui/ Single Console)"] --> SaaS["☁️ JoobQUI SaaS Control Plane · (Identity, RBAC, Central Audit)"]
 
     subgraph OptionA["Option A: Private Operations Service (Full Controls)"]
         direction LR
-        Agent["🛡️ joobqui-agent<br/>(Verifies 30s signed grants)"]
-        RedisA[("Redis<br/>(Queues & Workflows)")]
-        ArchiveA[("Workflow Archive<br/>(Local Volume)")]
+        Agent["🛡️ joobqui-agent · (Verifies 30s signed grants)"]
+        RedisA[("Redis · (Queues & Workflows)")]
+        ArchiveA[("Workflow Archive · (Local Volume)")]
         Agent --> RedisA
         Agent --> ArchiveA
     end
 
     subgraph OptionB["Option B: Direct Redis + Worker Publishers (Lightweight)"]
         direction LR
-        RedisB[("TLS / ACL Redis<br/>(Bounded Lua reads & controls)")]
-        WorkerB["⚙️ Customer Worker<br/>(Publishes schemas & catalogs)"]
-        WorkerB -.->|"JobRegistryPublisher<br/>OperationsPublisher"| RedisB
+        RedisB[("TLS / ACL Redis · (Bounded Lua reads & controls)")]
+        WorkerB["⚙️ Customer Worker · (Publishes schemas & catalogs)"]
+        WorkerB -.->|"JobRegistryPublisher · OperationsPublisher"| RedisB
     end
 
-    SaaS -->|"1. Signed HTTPS Proxy<br/>(/v1/environments/:id/console/api/v1)"| Agent
-    SaaS -->|"2. Direct TLS + ACL<br/>(/v1/environments/:id/...)"| RedisB
+    SaaS -->|"1. Signed HTTPS Proxy · (/v1/environments/:id/console/api/v1)"| Agent
+    SaaS -->|"2. Direct TLS + ACL · (/v1/environments/:id/...)"| RedisB
 ```
 
 | Capability | Option A: Private Operations Service (`joobqui-agent`) | Option B: Direct Redis + Publishers |

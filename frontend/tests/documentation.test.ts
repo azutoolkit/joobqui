@@ -5,7 +5,25 @@ import {
   getDocById,
   resolveRelativeDocLink,
   searchDocumentation,
+  type DocBlock,
 } from '../utils/documentation'
+import { buildMermaidLayout } from '../utils/mermaidSvg'
+
+function collectMermaidBlocks(blocks: DocBlock[]): { code: string }[] {
+  const out: { code: string }[] = []
+  for (const b of blocks) {
+    if (b.type === 'mermaid') {
+      out.push({ code: b.code })
+    } else if (b.type === 'stepper') {
+      for (const s of b.steps) out.push(...collectMermaidBlocks(s.blocks))
+    } else if (b.type === 'tabs') {
+      for (const t of b.tabs) out.push(...collectMermaidBlocks(t.blocks))
+    } else if (b.type === 'details') {
+      out.push(...collectMermaidBlocks(b.blocks))
+    }
+  }
+  return out
+}
 
 describe('documentation catalog and parser', () => {
   it('loads all 27 Diátaxis and runbook documentation guides', () => {
@@ -32,6 +50,47 @@ describe('documentation catalog and parser', () => {
     expect(stepper).toBeDefined()
     if (stepper && stepper.type === 'stepper') {
       expect(stepper.steps.length).toBeGreaterThanOrEqual(4)
+    }
+  })
+
+  it('lays out all 19 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {
+    const docs = getAllDocumentation()
+    const mermaidBlocks = docs.flatMap((d) =>
+      collectMermaidBlocks(d.blocks).map((m) => ({ docId: d.id, code: m.code })),
+    )
+    expect(mermaidBlocks.length).toBe(19)
+
+    for (const item of mermaidBlocks) {
+      const layout = buildMermaidLayout(item.code)
+      expect(layout.width, `width for ${item.docId}`).toBeGreaterThan(200)
+      expect(layout.height, `height for ${item.docId}`).toBeGreaterThan(100)
+
+      if (layout.kind === 'flow') {
+        expect(layout.nodes.length, `nodes for ${item.docId}`).toBeGreaterThanOrEqual(2)
+        expect(layout.edges.length, `edges for ${item.docId}`).toBeGreaterThanOrEqual(1)
+        for (const node of layout.nodes) {
+          expect(Number.isFinite(node.x)).toBe(true)
+          expect(Number.isFinite(node.y)).toBe(true)
+          expect(node.lines.join(' ')).not.toContain('<br')
+        }
+        for (const edge of layout.edges) {
+          expect(edge.pathD).toMatch(/^M\s+[\d.-]+\s+[\d.-]+/)
+          expect(edge.pathD).not.toContain('NaN')
+          expect(edge.labelLines.join(' ')).not.toContain('<br')
+        }
+        for (const sg of layout.subgraphs) {
+          expect(sg.width).toBeGreaterThan(100)
+          expect(sg.height).toBeGreaterThan(50)
+          expect(sg.title).not.toContain('<br')
+        }
+      } else {
+        expect(layout.participants.length, `participants for ${item.docId}`).toBeGreaterThanOrEqual(2)
+        expect(layout.events.length, `events for ${item.docId}`).toBeGreaterThanOrEqual(3)
+        for (const ev of layout.events) {
+          expect(Number.isFinite(ev.y)).toBe(true)
+          expect(ev.lines.join(' ')).not.toContain('<br')
+        }
+      }
     }
   })
 

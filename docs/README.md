@@ -70,10 +70,10 @@ Whether you are rescuing a failed dead-letter job at 2:00 AM, orchestrating mult
 flowchart TD
     Start["👋 What are you trying to do?"]
 
-    Start -->|"Learn by doing<br/>(Hands-on & guided)"| Tutorials["🎓 Tutorials<br/>Step-by-step lessons"]
-    Start -->|"Solve a specific task<br/>(Practical recipes)"| HowTo["🛠️ How-To Guides<br/>Goal-oriented playbooks"]
-    Start -->|"Look up exact facts<br/>(Flags, APIs, permissions)"| Reference["📖 Reference<br/>Tables, CLI & SDK specs"]
-    Start -->|"Understand the big picture<br/>(Why & how it works)"| Explanation["💡 Explanation<br/>Architecture & mental models"]
+    Start -->|"Learn by doing · (Hands-on & guided)"| Tutorials["🎓 Tutorials · Step-by-step lessons"]
+    Start -->|"Solve a specific task · (Practical recipes)"| HowTo["🛠️ How-To Guides · Goal-oriented playbooks"]
+    Start -->|"Look up exact facts · (Flags, APIs, permissions)"| Reference["📖 Reference · Tables, CLI & SDK specs"]
+    Start -->|"Understand the big picture · (Why & how it works)"| Explanation["💡 Explanation · Architecture & mental models"]
 
     Tutorials --> T1["01. Your First 10 Minutes"]
     Tutorials --> T2["02. Your First Durable Workflow"]

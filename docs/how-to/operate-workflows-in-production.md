@@ -118,10 +118,10 @@ When you need to stop work in progress, choose the right level of surgical preci
 ```mermaid
 flowchart TD
     Stop["Need to stop a running workflow?"] --> Q1{"Only want to stop a sub-group of steps?"}
-    Q1 -->|"Yes"| Scope["✂️ Cancel Scope<br/>POST /workflows/:id/scopes/:scope/cancel<br/>(Compensates just that scope; workflow continues)"]
+    Q1 -->|"Yes"| Scope["✂️ Cancel Scope · POST /workflows/:id/scopes/:scope/cancel · (Compensates just that scope; workflow continues)"]
     Q1 -->|"No, stop the whole run"| Q2{"Should completed steps undo their work (Saga)?"}
-    Q2 -->|"Yes (Graceful)"| Cancel["🔄 Cancel Workflow<br/>POST /workflows/:id/cancel<br/>(Runs compensations newest-first, then closes Cancelled)"]
-    Q2 -->|"No (Immediate kill)"| Terminate["🛑 Terminate Workflow<br/>POST /workflows/:id/terminate<br/>(Stops immediately; NO compensations run)"]
+    Q2 -->|"Yes (Graceful)"| Cancel["🔄 Cancel Workflow · POST /workflows/:id/cancel · (Runs compensations newest-first, then closes Cancelled)"]
+    Q2 -->|"No (Immediate kill)"| Terminate["🛑 Terminate Workflow · POST /workflows/:id/terminate · (Stops immediately; NO compensations run)"]
 ```
 
 {% tabs %}

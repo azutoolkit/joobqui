@@ -162,12 +162,12 @@ flowchart LR
     subgraph Forward["1. Forward Execution"]
         R1["reserve_inventory ✅"] --> C1["charge_card ✅"]
         C1 --> A1["manager_approval ✅"]
-        A1 --> P1["pack_items ❌<br/>(Out of stock!)"]
+        A1 --> P1["pack_items ❌ · (Out of stock!)"]
     end
 
     subgraph Saga["2. Reverse Saga Compensation"]
-        P1 -.->|"Unwind in reverse"| C2["RefundCard 🔄<br/>(Undoes charge_card)"]
-        C2 --> R2["ReleaseInventory 🔄<br/>(Undoes reserve_inventory)"]
+        P1 -.->|"Unwind in reverse"| C2["RefundCard 🔄 · (Undoes charge_card)"]
+        C2 --> R2["ReleaseInventory 🔄 · (Undoes reserve_inventory)"]
     end
 ```
 

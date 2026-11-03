@@ -28,8 +28,8 @@ JoobQUI enforces a linear role hierarchy on every route:
 
 ```mermaid
 flowchart LR
-    Viewer["👁️ viewer<br/>(Read-only + Exports + Own 2FA)"] --> Operator["🛠️ operator<br/>(All viewer + Queue/Job/DLQ/Workflow/Schedule/Alert actions)"]
-    Operator --> Admin["🔐 admin<br/>(All operator + Users/Tokens/Builds/Channels/Audit)"]
+    Viewer["👁️ viewer · (Read-only + Exports + Own 2FA)"] --> Operator["🛠️ operator · (All viewer + Queue/Job/DLQ/Workflow/Schedule/Alert actions)"]
+    Operator --> Admin["🔐 admin · (All operator + Users/Tokens/Builds/Channels/Audit)"]
 ```
 
 - Default required role by HTTP verb:

@@ -30,12 +30,12 @@ sequenceDiagram
     participant Console as JoobQUI Console
     participant Worker as Queue Worker
 
-    App->>App: Seal @email & @note with AES-256-GCM<br/>(First key in JOOBQUI_PAYLOAD_KEYS)
+    App->>App: Seal @email & @note with AES-256-GCM · (First key in JOOBQUI_PAYLOAD_KEYS)
     App->>Redis: Store ciphertext (bound to job_name + field)
     Redis-->>Console: Inspect Job / Dead Letter
     Console-->>Console: Displays "[encrypted]" 🔒
     Redis->>Worker: Claim Job
-    Worker->>Worker: Decrypt @email & @note in memory<br/>before calling #perform
+    Worker->>Worker: Decrypt @email & @note in memory · before calling #perform
 ```
 
 ---
