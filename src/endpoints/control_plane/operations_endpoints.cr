@@ -19,14 +19,15 @@ module JoobQUI::ControlPlane
         body = JSON.parse(context.request.body.try(&.gets_to_end) || "{}")
         raise ApiFailure.new(422, "invalid_control_request") unless body.as_h?.try(&.empty?)
       end
+      resource_id = params.path["id"]? || context.request.path.split('/')[-2]
       response = if paused = @paused
-                   @service.pause(tenant, @resource, context.request.path.split('/')[-2], paused)
+                   @service.pause(tenant, @resource, resource_id, paused)
                    {ok: true}.to_json
                  elsif @paused == false
-                   @service.pause(tenant, @resource, context.request.path.split('/')[-2], false)
+                   @service.pause(tenant, @resource, resource_id, false)
                    {ok: true}.to_json
                  else
-                   @service.read(tenant, @resource, context.request.query_params).to_json
+                   @service.read(tenant, @resource, params.query).to_json
                  end
       JsonResponse.new(response)
     rescue JSON::ParseException
@@ -46,8 +47,9 @@ module JoobQUI::ControlPlane
     def call : JsonResponse
       tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
       body = JSON.parse(context.request.body.try(&.gets_to_end) || "{}")
-      status, response = @service.redrive(tenant, context.request.headers["Idempotency-Key"]?.to_s, context.request.path.split('/')[-2], body)
-      JsonResponse.new(response, status: status)
+      resource_id = params.path["id"]? || context.request.path.split('/')[-2]
+      status_code, response = @service.redrive(tenant, header["Idempotency-Key"]?.to_s, resource_id, body)
+      JsonResponse.new(response, status: status_code)
     rescue JSON::ParseException
       raise ApiFailure.new(422, "invalid_json")
     end

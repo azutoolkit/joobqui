@@ -10,17 +10,12 @@ module JoobQUI::Licensing
   # the customer Redis connection never participates in identity or billing.
   class Ledger < LicenseStore
     alias Records = JoobQUI::ControlPlane::Records
-    SESSION_VALID = <<-SQL
-      EXISTS(SELECT 1 FROM control_browser_sessions b WHERE b.token_hash=$1 AND b.account_id=$2
-      AND b.revoked_at IS NULL AND b.expires_at>now() AND b.environment_id IS NULL
-      AND (b.organization_id IS NULL OR b.organization_id=$3)
-      AND (EXISTS(SELECT 1 FROM control_tokens t WHERE t.token_hash=b.source_token_hash AND t.account_id=b.account_id
-      AND t.organization_id=$3 AND t.environment_id IS NULL AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()))
-      OR EXISTS(SELECT 1 FROM control_sessions s WHERE s.token_hash=b.source_token_hash AND s.account_id=b.account_id AND s.revoked_at IS NULL AND s.expires_at>now())))
-      SQL
 
-    def initialize(@db : DB::Database, @max_deployments : Int32 = 1, @identity : JoobQUI::Identity::Runtime? = nil)
+    getter identity_runtime : JoobQUI::Identity::Runtime
+
+    def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil)
       raise Failure.new(503, "invalid_deployment_limit") unless (1..100).includes?(@max_deployments)
+      @identity_runtime = identity || JoobQUI::Identity::Runtime.default(@db)
     end
 
     def customer(org : UUID) : String?
@@ -108,9 +103,6 @@ module JoobQUI::Licensing
                   update(evidence, c)
                 rescue ex : Failure
                   failure = ex
-                  # Signed billing changes invalidate old evidence while Stripe
-                  # is unavailable. Do not acknowledge the event; a retry can
-                  # reconcile it, and normal reads also retry canonical evidence.
                   if subscription.nil? || row[1].nil? || row[1] == subscription
                     c.exec("UPDATE billing_accounts SET state='unverified',verified_at=NULL WHERE customer_id=$1", customer)
                     c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe','billing.verification','unavailable')", row[0])
@@ -139,9 +131,9 @@ module JoobQUI::Licensing
           id = previous
           Records::LicensedOauthCode.delete(c).where(deployment_id: id.to_s).commit
           Records::LicensedAccessToken.update(c).set(revoked_at: Records.database_time(c)).where(deployment_id: id.to_s, revoked_at: nil).commit
-          c.exec("UPDATE licensed_deployments SET secret_hash=$2,disabled_at=NULL,created_at=now() WHERE id=$1", id, sha(secret))
+          c.exec("UPDATE licensed_deployments SET secret_hash=$2,disabled_at=NULL,auth_protocol='authly',created_at=now() WHERE id=$1", id, sha(secret))
         else
-          Records::LicensedDeployment.insert(c).values(id: id.to_s, organization_id: actor.organization_id.to_s, origin: normalized, secret_hash: sha(secret)).commit
+          c.exec("INSERT INTO licensed_deployments(id,organization_id,origin,secret_hash,auth_protocol) VALUES($1,$2,$3,$4,'authly')", id, actor.organization_id, normalized, sha(secret))
         end
         audit(c, actor, "license.deployment.register", id.to_s)
       end
@@ -160,6 +152,7 @@ module JoobQUI::Licensing
       admin(actor)
       @db.transaction do |tx|
         Records::LicensedDeployment.update(tx.connection).set(disabled_at: Records.database_time(tx.connection)).where(organization_id: actor.organization_id.to_s, id: id.to_s).commit
+        tx.connection.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'cid'=$1 AND revoked=false", id.to_s)
         audit(tx.connection, actor, "license.deployment.disable", id.to_s)
       end
     end
@@ -185,14 +178,14 @@ module JoobQUI::Licensing
       target = deployment(actor, id)
       raise Failure.new(402, "paid_license_required") unless eligible?(target.organization_id)
       raise Failure.new(422, "invalid_authorization_request") unless /\A[A-Za-z0-9_-]{43}\z/.matches?(challenge) && /\A[A-Za-z0-9_-]{32,128}\z/.matches?(state) && redirect == target.callback
-      raise Failure.new(401, "browser_session_required") unless session_valid?(sha(browser), actor.account_id, actor.organization_id)
+      raise Failure.new(401, "browser_session_required") unless @identity_runtime.deployment_session_valid?(sha(browser), actor.account_id, actor.organization_id)
       if scope.split.includes?("openid")
-        raise Failure.new(400, "invalid_request") unless authly?(target) && @identity.not_nil!.clients.allowed_scopes?(id.to_s, scope) && /\A[A-Za-z0-9_-]{16,128}\z/.matches?(nonce)
+        raise Failure.new(400, "invalid_request") unless @identity_runtime.clients.allowed_scopes?(id.to_s, scope) && /\A[A-Za-z0-9_-]{16,128}\z/.matches?(nonce)
       else
         raise Failure.new(400, "invalid_scope") unless scope == "selfhost:operate"
       end
-      @identity.not_nil!.begin_issuance! if authly?(target)
-      code = authly?(target) ? Authly::Code.new(id.to_s, scope, redirect, challenge, "S256", "account:#{actor.account_id}", nonce).jwt : Random::Secure.hex(32)
+      @identity_runtime.begin_issuance!
+      code = Authly::Code.new(id.to_s, scope, redirect, challenge, "S256", "account:#{actor.account_id}", nonce).jwt
       @db.transaction do |tx|
         Records::LicensedOauthCode.insert(tx).values(code_hash: sha(code), organization_id: actor.organization_id.to_s, deployment_id: id.to_s, account_id: actor.account_id, browser_hash: sha(browser), challenge: challenge, expires_at: Records.database_time(tx.connection) + 60.seconds).commit
         audit(tx.connection, actor, "license.login.authorize", id.to_s)
@@ -209,74 +202,27 @@ module JoobQUI::Licensing
     end
 
     def exchange_response(target : Deployment, code : String, verifier : String, redirect : String, client_secret : String) : String
-      issued_response = nil.as(String?)
-      raise Failure.new(400, "invalid_grant") unless (authly?(target) ? code.bytesize <= 4096 && code.count('.') == 2 : /\A[0-9a-f]{64}\z/.matches?(code)) && /\A[A-Za-z0-9._~-]{43,128}\z/.matches?(verifier) && redirect == target.callback
       raise Failure.new(402, "paid_license_required") unless eligible?(target.organization_id)
-      token = Random::Secure.hex(32)
-      @db.transaction do |tx|
-        c = tx.connection
-        row = c.query_one?("DELETE FROM licensed_oauth_codes WHERE code_hash=$1 AND deployment_id=$2 AND organization_id=$3 AND expires_at>now() RETURNING account_id,browser_hash,challenge", sha(code), target.id, target.organization_id, as: {Int64, String, String}) || raise Failure.new(400, "invalid_grant")
-        challenge = Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)
-        raise Failure.new(400, "invalid_grant") unless Crypto::Subtle.constant_time_compare(row[2], challenge)
-        raise Failure.new(401, "session_revoked") unless session_valid?(row[1], row[0], target.organization_id)
-        expires = c.query_one("SELECT LEAST(b.expires_at,ba.paid_until,now()+interval '1 hour',COALESCE(s.expires_at,t.expires_at,b.expires_at)) FROM control_browser_sessions b JOIN billing_accounts ba ON ba.organization_id=$2 LEFT JOIN control_sessions s ON s.token_hash=b.source_token_hash LEFT JOIN control_tokens t ON t.token_hash=b.source_token_hash WHERE b.token_hash=$1", row[1], target.organization_id, as: Time)
-        if authly?(target)
-          @identity.not_nil!.begin_issuance!
-          purpose = "deployments/#{target.id}"
-          options = Authly::IssuanceOptions.new(@identity.not_nil!.audience(purpose), expires, {"kind" => "human", "session_hash" => row[1], "purpose" => purpose} of String => Authly::AdditionalClaim)
-          issued = Authly.access_token("authorization_code", client_id: target.id.to_s, client_secret: client_secret, code: code, verifier: verifier, redirect_uri: redirect, options: options)
-          payload = Authly.jwt_decode(issued.access_token)[0].as_h
-          raise Failure.new(400, "invalid_grant") unless payload["sub"].as_s == "account:#{row[0]}"
-          @identity.not_nil!.store.store(issued.jti, payload)
-          token = issued.access_token
-          issued_response = issued.to_json
-        end
-        Records::LicensedAccessToken.insert(c).values(token_hash: sha(token), organization_id: target.organization_id.to_s, deployment_id: target.id.to_s, account_id: row[0], browser_hash: row[1], expires_at: expires).commit
-      end
-      issued_response || {access_token: token, token_type: "Bearer", expires_in: 3600, scope: "selfhost:operate"}.to_json
+      @identity_runtime.exchange_deployment_code(target.id.to_s, client_secret, code, verifier, redirect)
     rescue Authly::Error
       raise Failure.new(400, "invalid_grant")
     end
 
     def identity(target : Deployment, token : String) : Identity?
       return nil unless eligible?(target.organization_id)
-      if token.includes?('.')
-        runtime = @identity || return nil
-        claims = runtime.verify(token, "deployments/#{target.id}") || return nil
-        return nil unless claims.client_id == target.id.to_s && claims["kind"]?.try(&.as_s?) == "human"
-      else
-        return nil unless /\A[0-9a-f]{64}\z/.matches?(token)
-        return nil if @identity && !@identity.not_nil!.legacy!
-      end
+      claims = @identity_runtime.verify(token, "deployments/#{target.id}") || return nil
+      return nil unless claims.client_id == target.id.to_s && claims["kind"]?.try(&.as_s?) == "human"
       row = @db.query_one?("SELECT t.account_id,t.browser_hash,a.username,m.role,LEAST(t.expires_at,ba.paid_until,bs.expires_at) FROM licensed_access_tokens t JOIN billing_accounts ba ON ba.organization_id=t.organization_id JOIN control_browser_sessions bs ON bs.token_hash=t.browser_hash JOIN accounts a ON a.id=t.account_id JOIN organization_memberships m ON m.account_id=t.account_id AND m.organization_id=t.organization_id WHERE t.token_hash=$1 AND t.deployment_id=$2 AND t.organization_id=$3 AND t.revoked_at IS NULL AND t.expires_at>now() AND a.active=true", sha(token), target.id, target.organization_id, as: {Int64, String, String, String, Time}) || return nil
-      return nil unless session_valid?(row[1], row[0], target.organization_id)
+      return nil unless @identity_runtime.deployment_session_valid?(row[1], row[0], target.organization_id)
       Identity.new(row[0].to_s, target.organization_id, target.id, row[2], row[3], row[4].to_unix)
     end
 
     def revoke(target : Deployment, token : String) : Nil
-      Records::LicensedAccessToken.update(@db).set(revoked_at: Records.database_time(@db)).where(token_hash: sha(token), deployment_id: target.id.to_s, organization_id: target.organization_id.to_s).commit
+      @identity_runtime.revoke_token(target.id.to_s, token)
     end
 
     def admin(actor : Actor) : Nil
       raise Failure.new(403, "admin_required") unless actor.role == "admin" && !actor.restricted
-    end
-
-    private def authly?(target : Deployment) : Bool
-      protocol = @db.query_one("SELECT auth_protocol FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL", target.id, as: String)
-      if protocol == "authly"
-        raise Failure.new(503, "identity_unavailable") unless @identity
-        true
-      else
-        raise Failure.new(401, "legacy_authentication_retired") if @identity && !@identity.not_nil!.legacy!
-        false
-      end
-    end
-
-    private def session_valid?(hash, account, org) : Bool
-      if @identity && JoobQUI::Identity::Policy.mfa_required?(@db, account)
-        return false unless @db.query_one?("SELECT true FROM accounts WHERE id=$1 AND mfa_enabled=true", account, as: Bool)
-      end
-      @db.query_one("SELECT #{SESSION_VALID} AND EXISTS(SELECT 1 FROM accounts a JOIN organization_memberships m ON m.account_id=a.id WHERE a.id=$2 AND a.active=true AND a.email_verified=true AND m.organization_id=$3)", hash, account, org, as: Bool)
     end
 
     private def audit(c, actor, action, resource)

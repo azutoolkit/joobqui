@@ -14,40 +14,39 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = context.joobqui_principal || raise ApiFailure.new(401, "unauthenticated")
-      response = context.response
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
       if @action == "session"
-        if context.request.method == "POST"
+        if method.post?
           raise ApiFailure.new(410, "credential_login_retired") if ENV["JOOBQUI_AUTH_MODE"]? == "authly"
-          raise ApiFailure.new(403, "human_session_required") if principal.kind != "human"
+          raise ApiFailure.new(403, "human_session_required") if user.kind != "human"
           begin
             body = context.request.body || raise ApiFailure.new(422, "invalid_session_request")
             raise ApiFailure.new(422, "invalid_session_request") unless JSON.parse(body.gets_to_end).as_h.empty?
           rescue JSON::ParseException | TypeCastError
             raise ApiFailure.new(422, "invalid_session_request")
           end
-          header = context.request.headers["Authorization"]?.to_s
-          raise ApiFailure.new(401, "unauthenticated") unless header.starts_with?("Bearer ") && header.bytesize == 71
+          auth_header = header["Authorization"]?.to_s
+          raise ApiFailure.new(401, "unauthenticated") unless auth_header.starts_with?("Bearer ") && (8..8192).includes?(auth_header.bytesize)
           # Issue a separate, scoped browser session; parent expiry/revocation
           # is checked on every request. Logout never revokes automation tokens.
-          response.cookies << HTTP::Cookie.new("joobqui.control_session", @sessions.issue(principal, header.byte_slice(7)), path: "/", secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, max_age: 1.hour)
-        elsif context.request.method == "DELETE"
-          @sessions.revoke(context.request.cookies["joobqui.control_session"]?.try(&.value).to_s, principal)
-          response.cookies << HTTP::Cookie.new("joobqui.control_session", "", path: "/", secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, max_age: 0.seconds)
+          cookies HTTP::Cookie.new("joobqui.control_session", @sessions.issue(user, auth_header.byte_slice(7)), path: "/", secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, max_age: 1.hour)
+        elsif method.delete?
+          @sessions.revoke(cookies["joobqui.control_session"]?.try(&.value).to_s, user)
+          cookies HTTP::Cookie.new("joobqui.control_session", "", path: "/", secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, max_age: 0.seconds)
           return JsonResponse.new("{}")
         end
-        JsonResponse.new(@directory.organizations(principal))
+        JsonResponse.new(@directory.organizations(user))
       elsif @action == "organizations"
-        JsonResponse.new(@directory.organizations(principal))
+        JsonResponse.new(@directory.organizations(user))
       else
-        offset = (context.request.query_params["offset"]? || "0").to_i?
+        offset = (params.query["offset"]? || "0").to_i?
         raise ApiFailure.new(422, "invalid_offset") unless offset && (0..100000).includes?(offset)
-        id = context.request.query_params["environment"]?
-        environments = id ? [@directory.environment(principal, UUID.new(id))] : @directory.environments(principal, offset)
+        id = params.query["environment"]?
+        environments = id ? [@directory.environment(user, UUID.new(id))] : @directory.environments(user, offset)
         if @action == "environments"
           JsonResponse.new({environments: environments.first(8).map { |row| ConsoleDirectory.present(row) }, next_offset: environments.size > 8 ? offset + 8 : nil}.to_json)
         else
-          JsonResponse.new(@fleet.call(principal, environments.first(8)))
+          JsonResponse.new(@fleet.call(user, environments.first(8)))
         end
       end
     rescue ArgumentError

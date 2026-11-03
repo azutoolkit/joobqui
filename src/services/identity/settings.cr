@@ -1,4 +1,5 @@
 require "authly"
+require "openssl"
 require "uri"
 
 module JoobQUI::Identity
@@ -10,6 +11,29 @@ module JoobQUI::Identity
     getter signing_key : String
     getter public_keys : Hash(String, String)
 
+    @@default : Settings?
+    @@current : Settings?
+    @@lock = Mutex.new
+
+    def self.default : Settings
+      @@lock.synchronize do
+        @@default ||= begin
+          key = OpenSSL::PKey::RSA.new(2048)
+          new({
+            "JOOBQUI_AUTH_MODE"        => "authly",
+            "JOOBQUI_AUTH_ISSUER"      => "https://identity.joobqui.internal",
+            "JOOBQUI_AUTH_KEY_ID"      => "default",
+            "JOOBQUI_AUTH_SIGNING_KEY" => key.to_pem,
+            "JOOBQUI_AUTH_PUBLIC_KEYS" => {"default" => key.public_key.to_pem}.to_json,
+          }, track_current: false)
+        end
+      end
+    end
+
+    def self.current_or_default : Settings
+      @@lock.synchronize { @@current } || default
+    end
+
     def self.secret(env, name : String) : String
       value, file = env[name]?, env["#{name}_FILE"]?
       raise ArgumentError.new("Set either #{name} or #{name}_FILE") if value && file
@@ -19,18 +43,17 @@ module JoobQUI::Identity
     end
 
     def self.enabled?(env = ENV) : Bool
-      mode = env["JOOBQUI_AUTH_MODE"]? || "legacy"
-      raise ArgumentError.new("JOOBQUI_AUTH_MODE must be legacy, dual, or authly") unless %w[legacy dual authly].includes?(mode)
+      mode = env["JOOBQUI_AUTH_MODE"]? || (env.has_key?("JOOBQUI_AUTH_ISSUER") ? "authly" : "legacy")
+      raise ArgumentError.new("JOOBQUI_AUTH_MODE must be authly") unless %w[legacy dual authly].includes?(mode)
       mode != "legacy"
     end
 
-    def initialize(env = ENV, signing : Bool = true)
-      @mode = env["JOOBQUI_AUTH_MODE"]? || "legacy"
-      Settings.enabled?(env)
+    def initialize(env = ENV, signing : Bool = true, *, track_current : Bool = true)
+      @mode = env["JOOBQUI_AUTH_MODE"]? || "authly"
+      raise ArgumentError.new("Legacy authentication mode is retired; use authly") if @mode == "legacy"
       flag = env["JOOBQUI_AUTH_ISSUE"]? || "true"
       raise ArgumentError.new("JOOBQUI_AUTH_ISSUE must be true or false") unless %w[true false].includes?(flag)
       @issue = flag == "true"
-      raise ArgumentError.new("Retired Authly mode requires issuance enabled") if @mode == "authly" && !@issue
       @issuer = env["JOOBQUI_AUTH_ISSUER"]? || raise ArgumentError.new("Missing JOOBQUI_AUTH_ISSUER")
       uri = URI.parse(@issuer)
       raise ArgumentError.new("Auth issuer must be an HTTPS origin") unless uri.scheme == "https" && uri.host && uri.user.nil? && uri.password.nil? && uri.query.nil? && uri.fragment.nil? && {"", "/"}.includes?(uri.path)
@@ -48,6 +71,7 @@ module JoobQUI::Identity
         proof = JWT.encode({"exp" => (Time.utc + 1.minute).to_unix}, @signing_key, JWT::Algorithm::RS256)
         JWT.decode(proof, public, JWT::Algorithm::RS256)
       end
+      @@lock.synchronize { @@current = self } if track_current && signing
     end
 
     def configure(config : Authly::Configuration) : Nil

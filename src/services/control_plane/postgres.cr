@@ -155,25 +155,34 @@ module JoobQUI::ControlPlane
   # Opaque random session tokens are hashed before storage. Revocation is shared
   # across replicas and never depends on any customer's engine Redis.
   class PostgresSessions
-    def initialize(@db : DB::Database); end
+    def initialize(@db : DB::Database, @identity : Identity::Runtime? = nil); end
+
+    private def runtime : Identity::Runtime
+      @identity ||= Identity::Runtime.default(@db)
+    end
 
     def issue(account_id : Int64, ttl : Time::Span = 1.hour) : String
       raise ArgumentError.new("Invalid session lifetime") unless ttl > Time::Span.zero && ttl <= 24.hours
-      token = Random::Secure.hex(32)
-      Records::ControlSession.insert(@db).values(token_hash: Digest::SHA256.hexdigest(token), account_id: account_id, expires_at: Time.utc + ttl).commit
+      expires = Time.utc + ttl
+      token = runtime.issue("session", "account:#{account_id}", "console:read console:write", "api", expires,
+        {"kind" => "human", "mfa_verified" => false} of String => Authly::AdditionalClaim)
+      Records::ControlSession.insert(@db).values(token_hash: Digest::SHA256.hexdigest(token), account_id: account_id, expires_at: expires).commit
       token
     end
 
     def authenticate(token : String) : Int64?
+      return nil unless runtime.verify(token, "api")
       @db.query_one?("SELECT s.account_id FROM control_sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND a.active=true", Digest::SHA256.hexdigest(token), as: Int64)
     end
 
     def revoke(token : String) : Nil
       Records::ControlSession.update(@db).set(revoked_at: Records.database_time(@db)).where(token_hash: Digest::SHA256.hexdigest(token)).commit
+      Authly.revoke(token) if token.includes?('.')
     end
 
     def revoke_account(account_id : Int64) : Nil
       Records::ControlSession.update(@db).set(revoked_at: Records.database_time(@db)).where(account_id: account_id, revoked_at: nil).commit
+      @db.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'sub'=$1 AND revoked=false", "account:#{account_id}")
     end
   end
 

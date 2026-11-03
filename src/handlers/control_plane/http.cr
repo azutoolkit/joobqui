@@ -8,10 +8,6 @@ require "../../services/control_plane/job_ports"
 require "../../endpoints/control_plane/health_endpoint"
 require "../static_ui_handler"
 
-class HTTP::Server::Context
-  property joobqui_metrics_authenticated : Bool = false
-end
-
 module JoobQUI::ControlPlane
   class OperationsHandler
     include HTTP::Handler

@@ -1,7 +1,17 @@
 require "azu"
-require "./oauth_requests"
+require "../../services/control_plane/job_ports"
 
 module JoobQUI::ControlPlane
+  module RequestBoundedBody
+    def self.read(context : HTTP::Server::Context, expected_content_type : String, max_bytes : Int32) : String
+      raise ApiFailure.new(415, "unsupported_media_type") unless context.request.headers["Content-Type"]?.to_s.split(';').first == expected_content_type
+      io = IO::Memory.new
+      context.request.body.try { |body| IO.copy(body, io, max_bytes + 1) }
+      raise ApiFailure.new(413, "request_too_large") if io.size > max_bytes
+      io.to_s
+    end
+  end
+
   struct IdentityMfaCodeRequest
     include Azu::Request
 

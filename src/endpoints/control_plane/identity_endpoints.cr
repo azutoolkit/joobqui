@@ -7,21 +7,23 @@ require "../../services/control_plane/identity_recovery"
 require "../../services/control_plane/identity_mfa"
 
 module JoobQUI::ControlPlane
+  RECOVERY_PATHS = %w[/auth/accounts /auth/password/forgot /auth/password/reset /auth/email/resend /auth/email/verify /reset /verify]
+
   module IdentityMfaAccess
-    private def require_human_mfa_principal!(context : HTTP::Server::Context) : Principal
-      principal = context.joobqui_principal || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "human_session_required") unless principal.kind == "human" && context.request.headers["Authorization"]?.to_s.empty?
-      principal
+    private def require_human_mfa_principal! : Principal
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
+      raise ApiFailure.new(403, "human_session_required") unless user.kind == "human" && header["Authorization"]?.to_s.empty?
+      user
     end
   end
 
   module IdentityClientAdminAccess
-    private def require_client_admin!(context : HTTP::Server::Context, limits : RateLimiter) : Principal
-      principal = context.joobqui_principal || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "human_session_required") unless principal.kind == "human"
-      raise ApiFailure.new(403, "admin_required") unless principal.role == JoobQPro::Tenancy::Role::Admin && principal.environment_id.nil?
-      raise ApiFailure.new(429, "rate_limited") unless limits.allow?("clients:#{principal.organization_id}", 30)
-      principal
+    private def require_client_admin!(limits : RateLimiter) : Principal
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
+      raise ApiFailure.new(403, "human_session_required") unless user.kind == "human"
+      raise ApiFailure.new(403, "admin_required") unless user.has_role?(:admin) && user.environment_id.nil?
+      raise ApiFailure.new(429, "rate_limited") unless limits.allow?("clients:#{user.organization_id}", 30)
+      user
     end
   end
 
@@ -97,9 +99,9 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = require_human_mfa_principal!(context)
+      user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
-      JsonResponse.new(service.status(principal.account_id))
+      JsonResponse.new(service.status(user.account_id))
     end
   end
 
@@ -115,10 +117,10 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = require_human_mfa_principal!(context)
+      user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       JSON.parse(RequestBoundedBody.read(context, "application/json", 4096))
-      JsonResponse.new(service.setup(principal.account_id))
+      JsonResponse.new(service.setup(user.account_id))
     rescue JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_mfa_request")
     end
@@ -136,12 +138,12 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = require_human_mfa_principal!(context)
+      user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       req = IdentityMfaCodeRequest.from_context(context)
-      codes = service.enable(principal.account_id, req.code)
-      cookie, _ = @login.not_nil!.finish(principal.account_id, principal.organization_id.to_s, mfa_verified: true)
-      context.response.cookies << HTTP::Cookie.new("joobqui.control_session", cookie, path: "/", secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, max_age: 1.hour)
+      codes = service.enable(user.account_id, req.code)
+      cookie, _ = @login.not_nil!.finish(user.account_id, user.organization_id.to_s, mfa_verified: true)
+      cookies HTTP::Cookie.new("joobqui.control_session", cookie, path: "/", secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, max_age: 1.hour)
       JsonResponse.new(codes)
     end
   end
@@ -158,10 +160,10 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = require_human_mfa_principal!(context)
+      user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       req = IdentityMfaCodeRequest.from_context(context)
-      JsonResponse.new(service.regenerate(principal.account_id, req.code))
+      JsonResponse.new(service.regenerate(user.account_id, req.code))
     end
   end
 
@@ -177,10 +179,10 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = require_human_mfa_principal!(context)
+      user = require_human_mfa_principal!
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       req = IdentityMfaCodeRequest.from_context(context, require_password: true)
-      service.disable(principal.account_id, req.password.not_nil!, req.code)
+      service.disable(user.account_id, req.password.not_nil!, req.code)
       JsonResponse.new("{}")
     end
   end
@@ -197,8 +199,8 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = require_client_admin!(context, @limits)
-      rows = @db.query_all("SELECT id,name,account_id,environment_id,scopes,revision,revoked_at FROM authly_clients WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 100", principal.organization_id) do |r|
+      user = require_client_admin!(@limits)
+      rows = @db.query_all("SELECT id,name,account_id,environment_id,scopes,revision,revoked_at FROM authly_clients WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 100", user.organization_id) do |r|
         {id: r.read(UUID), name: r.read(String), account_id: r.read(Int64?), environment_id: r.read(UUID?), scopes: r.read(String), revision: r.read(Int64), revoked_at: r.read(Time?)}
       end
       JsonResponse.new({clients: rows}.to_json)
@@ -217,9 +219,9 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = require_client_admin!(context, @limits)
+      user = require_client_admin!(@limits)
       req = IdentityClientCreateRequest.from_context(context)
-      client, secret = @identity.clients.create(req.name, principal.organization_id, principal.account_id, req.environment_uuid, req.scopes, principal.account_id)
+      client, secret = @identity.clients.create(req.name, user.organization_id, user.account_id, req.environment_uuid, req.scopes, user.account_id)
       JsonResponse.new(
         {client_id: client.id, client_secret: secret, scopes: client.scopes, token_url: "#{@identity.settings.issuer}/oauth/token"}.to_json,
         status: 201,
@@ -241,10 +243,10 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = require_client_admin!(context, @limits)
-      match = /\A\/v1\/tenant\/security\/clients\/([0-9a-fA-F-]{36})\/rotate\z/.match(context.request.path) || raise ApiFailure.new(422, "invalid_client_request")
-      id = UUID.new(match[1])
-      JsonResponse.new({client_id: id, client_secret: @identity.clients.rotate(id, principal.organization_id, principal.account_id)}.to_json)
+      user = require_client_admin!(@limits)
+      raw_id = params.path["id"]? || /\A\/v1\/tenant\/security\/clients\/([0-9a-fA-F-]{36})\/rotate\z/.match(context.request.path).try(&.[1]) || raise ApiFailure.new(422, "invalid_client_request")
+      id = UUID.new(raw_id)
+      JsonResponse.new({client_id: id, client_secret: @identity.clients.rotate(id, user.organization_id, user.account_id)}.to_json)
     rescue ArgumentError
       raise ApiFailure.new(422, "invalid_client_request")
     end
@@ -262,10 +264,10 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = require_client_admin!(context, @limits)
-      match = /\A\/v1\/tenant\/security\/clients\/([0-9a-fA-F-]{36})\z/.match(context.request.path) || raise ApiFailure.new(422, "invalid_client_request")
-      id = UUID.new(match[1])
-      @identity.clients.revoke(id, principal.organization_id, principal.account_id)
+      user = require_client_admin!(@limits)
+      raw_id = params.path["id"]? || /\A\/v1\/tenant\/security\/clients\/([0-9a-fA-F-]{36})\z/.match(context.request.path).try(&.[1]) || raise ApiFailure.new(422, "invalid_client_request")
+      id = UUID.new(raw_id)
+      @identity.clients.revoke(id, user.organization_id, user.account_id)
       JsonResponse.new("{}")
     rescue ArgumentError
       raise ApiFailure.new(422, "invalid_client_request")
@@ -282,28 +284,18 @@ module JoobQUI::ControlPlane
     federation : IdentityFederation? = nil,
     recovery : IdentityRecovery? = nil,
   ) : Nil
-    app.router.get "/auth/capabilities", IdentityCapabilitiesEndpoint.new(identity, mfa, federation, recovery)
-    app.router.get "/auth/oidc/start", IdentityOidcEndpoint.new(federation)
-    app.router.get "/auth/oidc/callback", IdentityOidcEndpoint.new(federation)
-    IdentityHTTP::RECOVERY_PATHS.each do |path|
-      app.router.post path, IdentityRecoveryEndpoint.new(recovery)
+    app.router.mount_authly
+    app.router.get "/auth/capabilities", IdentityCapabilitiesEndpoint.new(identity, mfa, federation, recovery), public: true
+    app.router.get "/auth/oidc/start", IdentityOidcEndpoint.new(federation), public: true
+    app.router.get "/auth/oidc/callback", IdentityOidcEndpoint.new(federation), public: true
+    RECOVERY_PATHS.each do |path|
+      app.router.post path, IdentityRecoveryEndpoint.new(recovery), public: true
     end
-    app.router.get "/auth/mfa", IdentityMfaStatusEndpoint.new(mfa)
-    app.router.post "/auth/mfa/setup", IdentityMfaSetupEndpoint.new(mfa)
-    app.router.post "/auth/mfa/enable", IdentityMfaEnableEndpoint.new(mfa, login)
+    app.router.get "/auth/mfa", IdentityMfaStatusEndpoint.new(mfa), enrolment_exempt: true
+    app.router.post "/auth/mfa/setup", IdentityMfaSetupEndpoint.new(mfa), enrolment_exempt: true
+    app.router.post "/auth/mfa/enable", IdentityMfaEnableEndpoint.new(mfa, login), enrolment_exempt: true
     app.router.post "/auth/mfa/recovery-codes", IdentityMfaRecoveryCodesEndpoint.new(mfa)
     app.router.post "/auth/mfa/disable", IdentityMfaDisableEndpoint.new(mfa)
-    app.router.get "/oauth/authorize", OAuthAuthorizeEndpoint.new(db, identity)
-    app.router.get "/oauth/userinfo", OAuthUserinfoEndpoint.new(db, identity)
-    app.router.post "/oauth/token", OAuthTokenEndpoint.new(identity, limits)
-    app.router.post "/oauth/introspect", OAuthIntrospectEndpoint.new(identity, limits)
-    app.router.post "/oauth/revoke", OAuthRevokeEndpoint.new(identity, limits)
-    %w[/.well-known/openid-configuration /.well-known/oauth-authorization-server].each do |path|
-      app.router.get path, OAuthWellKnownMetadataEndpoint.new(identity)
-      app.router.head path, OAuthWellKnownMetadataEndpoint.new(identity)
-    end
-    app.router.get "/.well-known/jwks.json", OAuthWellKnownJwksEndpoint.new
-    app.router.head "/.well-known/jwks.json", OAuthWellKnownJwksEndpoint.new
     app.router.get "/v1/tenant/security/clients", IdentityClientsListEndpoint.new(db, limits)
     app.router.post "/v1/tenant/security/clients", IdentityClientCreateEndpoint.new(identity, limits)
     app.router.post "/v1/tenant/security/clients/:id/rotate", IdentityClientRotateEndpoint.new(identity, limits)
@@ -320,8 +312,8 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      raise ApiFailure.new(403, "csrf_required") unless context.request.headers["X-Requested-With"]? == "joobqui"
-      raise ApiFailure.new(415, "unsupported_media_type") unless context.request.headers["Content-Type"]?.to_s.split(';')[0] == "application/json"
+      raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
+      raise ApiFailure.new(415, "unsupported_media_type") unless header["Content-Type"]?.to_s.split(';')[0] == "application/json"
       text = IO::Memory.new
       context.request.body.try { |io| IO.copy(io, text, 4097) }
       raise ApiFailure.new(413, "request_too_large") if text.size > 4096
@@ -330,12 +322,12 @@ module JoobQUI::ControlPlane
       peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
       cookie, response = if context.request.path == "/auth/login/mfa"
                            service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
-                           account, organization = service.complete(body["challenge"].as_s == "browser" ? context.request.cookies["joobqui.mfa_challenge"]?.try(&.value).to_s : body["challenge"].as_s, body["code"].as_s, peer)
+                           account, organization = service.complete(body["challenge"].as_s == "browser" ? cookies["joobqui.mfa_challenge"]?.try(&.value).to_s : body["challenge"].as_s, body["code"].as_s, peer)
                            @service.finish(account, organization, mfa_verified: true)
                          else
                            @service.call(body["email"].as_s, body["password"].as_s, body["organization_id"]?.try(&.as_s), peer)
                          end
-      context.response.cookies << HTTP::Cookie.new("joobqui.control_session", cookie, path: "/", secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, max_age: 1.hour)
+      cookies HTTP::Cookie.new("joobqui.control_session", cookie, path: "/", secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, max_age: 1.hour)
       JsonResponse.new(response)
     rescue JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_login_request")

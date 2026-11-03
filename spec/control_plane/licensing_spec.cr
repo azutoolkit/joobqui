@@ -1,5 +1,4 @@
 require "./jobs_spec"
-require "../support/license_proof"
 require "../../src/services/licensing/billing"
 require "../../src/endpoints/control_plane/licensing_endpoints"
 require "../../src/services/control_plane/password_login"
@@ -130,9 +129,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       target, secret = ledger.register(actor, "https://queues.example")
       ledger.client(target.id, secret).organization_id.should eq(org.id)
       http_app = Azu::App.new
-      %w[token introspect revoke].each do |action|
-        http_app.router.post "/oauth/#{action}", PL::CP::LicensingHTTP.new(ledger, billing, limiter, action, signer: LicenseProofFixture.signer)
-      end
+      http_app.router.mount_authly
       http_client = Azu::Testing::Client.new(http_app, [PL::CP::ApiBoundary.new] of HTTP::Handler)
       begin
         verifier = Random::Secure.urlsafe_base64(48)

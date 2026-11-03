@@ -1,3 +1,4 @@
+require "azu"
 require "uuid"
 require "uri"
 require "random/secure"
@@ -8,7 +9,7 @@ module JoobQUI::Licensing
     getter http_status : Int32
     getter code : String
 
-    def initialize(@http_status, @code)
+    def initialize(@http_status : Int32, @code : String)
       super(@code)
     end
   end

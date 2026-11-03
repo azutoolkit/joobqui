@@ -11,7 +11,7 @@ require "../services/control_plane/postgres_onboarding"
 require "../services/control_plane/console"
 require "../endpoints/control_plane/licensing_endpoints"
 require "../services/control_plane/password_login"
-require "../handlers/control_plane/identity_http"
+require "../endpoints/control_plane/identity_endpoints"
 
 module JoobQUI::ControlPlane
   VERSION = "0.1.0"
@@ -261,7 +261,12 @@ module JoobQUI::ControlPlane
       ControlPlane.register_console(app, directory, FleetTelemetry.new(OperationsFleetReader.new(services, RedisFleetReader.new(provider)), limits, config.redis_limits.polling), sessions)
       mfa = identity && identity.settings.issue? ? IdentityMfa.new(db, limits, Api::Notifications::SecretBox.new(Identity::Settings.secret(ENV, "JOOBQUI_SECRETS_KEY"))) : nil
       login = PasswordLogin.new(db, limits, directory, sessions, mfa)
-      app.router.get "/auth/capabilities", LegacyCapabilitiesEndpoint.new unless identity
+      if identity
+        federation = mfa ? IdentityFederation.new(db, identity, limits, login, mfa) : nil
+        ControlPlane.register_identity(app, db, identity, limits, mfa, login, federation, IdentityRecovery.new(db, identity, limits))
+      else
+        app.router.get "/auth/capabilities", LegacyCapabilitiesEndpoint.new
+      end
       app.router.post "/auth/login", PasswordLoginEndpoint.new(login)
       app.router.post "/auth/login/mfa", PasswordLoginEndpoint.new(login, mfa) if mfa
       ControlPlane.register_licensing(app, db, limits, identity)
@@ -272,10 +277,6 @@ module JoobQUI::ControlPlane
         auth = PostgresAuthenticator.new(db, identity)
         gateway = OperationsGateway.new(services, state.environments, auth, state.audit)
         handlers = ControlPlane.api_handlers(PostgresReadiness.new(db), config.metrics_token, auth, state.environments, provider, PostgresConnectionMetrics.new(db, provider.telemetry), gateway)
-        if identity
-          federation = mfa ? IdentityFederation.new(db, identity, limits, login, mfa) : nil
-          handlers.insert(5, IdentityHTTP.new(db, identity, limits, config.metrics_token, mfa, login, federation, IdentityRecovery.new(db, identity, limits)))
-        end
         app.start(handlers)
       ensure
         maintenance.stop

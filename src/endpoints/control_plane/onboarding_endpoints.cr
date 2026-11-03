@@ -14,11 +14,11 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      principal = context.joobqui_principal || raise ApiFailure.new(401, "unauthenticated")
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
       text = context.request.body.try(&.gets_to_end).to_s
       input = text.empty? ? JSON.parse("{}") : JSON.parse(text)
-      id = {"rotate", "refresh"}.includes?(@action) ? context.request.path.split('/')[3]? : nil
-      code, body = @service.call(principal, @action, id, input)
+      id = {"rotate", "refresh"}.includes?(@action) ? (params.path["id"]? || context.request.path.split('/')[3]?) : nil
+      code, body = @service.call(user, @action, id, input)
       JsonResponse.new(body, status: code)
     rescue JSON::ParseException
       raise ApiFailure.new(422, "invalid_json")

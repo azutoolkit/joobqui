@@ -3,7 +3,11 @@ require "./stripe"
 
 module JoobQUI::Licensing
   class Billing
-    def initialize(@ledger : BillingStore, @gateway : BillingGateway); end
+    def initialize(@ledger : BillingStore, @gateway : BillingGateway)
+      if @ledger.is_a?(Ledger)
+        @ledger.as(Ledger).identity_runtime.billing_refresh = ->(org : UUID) { refresh(org) }
+      end
+    end
 
     def refresh(org : UUID) : Bool
       @ledger.reconcile(org) { |id| @gateway.subscription(id) }

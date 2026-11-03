@@ -15,7 +15,7 @@ module JoobQUI::Identity
       # grants), in addition to the idle maintenance sweep. Never remove live
       # replay/revocation records, and avoid waiting on other cleanup workers.
       @db.exec("DELETE FROM authly_tokens WHERE key_hash IN (SELECT key_hash FROM authly_tokens WHERE expires_at<now() ORDER BY expires_at LIMIT 2 FOR UPDATE SKIP LOCKED)")
-      @db.exec("INSERT INTO authly_tokens(key_hash,payload,expires_at) VALUES($1,$2::jsonb,$3)", key(token_id), json.to_json, expires)
+      @db.exec("INSERT INTO authly_tokens(key_hash,payload,expires_at) VALUES($1,$2::jsonb,$3) ON CONFLICT(key_hash) DO UPDATE SET payload=EXCLUDED.payload,expires_at=EXCLUDED.expires_at", key(token_id), json.to_json, expires)
     rescue DB::Error
       raise Authly::StoreUnavailable.new("Identity store unavailable")
     end

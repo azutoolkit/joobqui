@@ -30,7 +30,7 @@ module JoobQUI::Api::Endpoints::SaasAuth
 
     def call : SeeOther
       url, state = @login.start
-      context.response.cookies << HTTP::Cookie.new(Licensing::LicensedGate::STATE_COOKIE, state, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Lax, path: "/api/v1/saas", max_age: 5.minutes)
+      cookies HTTP::Cookie.new(Licensing::LicensedGate::STATE_COOKIE, state, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Lax, path: "/api/v1/saas", max_age: 5.minutes)
       SeeOther.new(url)
     end
   end
@@ -42,14 +42,14 @@ module JoobQUI::Api::Endpoints::SaasAuth
     end
 
     def call : SeeOther
-      params = context.request.query_params
-      state = context.request.cookies[Licensing::LicensedGate::STATE_COOKIE]?.try(&.value)
-      verifier = @login.finish(state, params["state"]?)
+      query = params.query
+      state = cookies[Licensing::LicensedGate::STATE_COOKIE]?.try(&.value)
+      verifier = @login.finish(state, query["state"]?)
       SaasAuth.clear_cookie(context, Licensing::LicensedGate::STATE_COOKIE, "/api/v1/saas")
-      raise Licensing::Failure.new(403, "login_denied") if params.has_key?("error")
-      token = @identity.exchange(params["code"]?.to_s, verifier)
+      raise Licensing::Failure.new(403, "login_denied") if query.has_key?("error")
+      token = @identity.exchange(query["code"]?.to_s, verifier)
       raise Licensing::Failure.new(402, "paid_license_required") unless @identity.identity(token)
-      context.response.cookies << HTTP::Cookie.new(Licensing::LicensedGate::ACCESS_COOKIE, token, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: "/", max_age: 1.hour)
+      cookies HTTP::Cookie.new(Licensing::LicensedGate::ACCESS_COOKIE, token, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: "/", max_age: 1.hour)
       SeeOther.new("/ui/")
     end
   end
@@ -61,7 +61,7 @@ module JoobQUI::Api::Endpoints::SaasAuth
     end
 
     def call : Json(NamedTuple(shared_login: Bool, issuer: String, configured: Bool))
-      context.response.headers["Cache-Control"] = "no-store"
+      header "Cache-Control", "no-store"
       Json.new({shared_login: true, issuer: @settings.issuer, configured: true})
     end
   end
@@ -73,8 +73,8 @@ module JoobQUI::Api::Endpoints::SaasAuth
     end
 
     def call : Azu::Response::Empty
-      raise Licensing::Failure.new(403, "csrf_required") unless context.request.headers["X-Requested-With"]? == "joobqui"
-      token = context.request.cookies[Licensing::LicensedGate::ACCESS_COOKIE]?.try(&.value)
+      raise Licensing::Failure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
+      token = cookies[Licensing::LicensedGate::ACCESS_COOKIE]?.try(&.value)
       SaasAuth.clear_cookie(context, Licensing::LicensedGate::ACCESS_COOKIE, "/")
       begin
         @identity.revoke(token) if token

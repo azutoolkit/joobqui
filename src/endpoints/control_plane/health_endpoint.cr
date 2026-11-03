@@ -48,8 +48,16 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      offered = context.request.headers["Authorization"]?.to_s
-      unless context.joobqui_metrics_authenticated || (!@metrics_token.empty? && Crypto::Subtle.constant_time_compare(offered, "Bearer #{@metrics_token}"))
+      offered = header["Authorization"]?.to_s
+      token = offered.starts_with?("Bearer ") ? offered.byte_slice(7) : ""
+      authenticated = if token.includes?('.') && (runtime = Identity::Runtime.current)
+                        pair = runtime.machine(token, "metrics") || return JsonResponse.new("", status: 401, content_type: "", headers: {"WWW-Authenticate" => "Bearer"})
+                        raise ApiFailure.new(403, "insufficient_scope") unless pair[1].organization_id.nil? && pair[0].scope?("metrics:read")
+                        true
+                      else
+                        !@metrics_token.empty? && Crypto::Subtle.constant_time_compare(offered, "Bearer #{@metrics_token}")
+                      end
+      unless authenticated
         return JsonResponse.new("", status: 401, content_type: "", headers: {"WWW-Authenticate" => "Bearer"})
       end
       body = "# TYPE joobqui_control_ready gauge\njoobqui_control_ready #{@readiness.ready? ? 1 : 0}\n" + @redis_metrics.try(&.render).to_s

@@ -44,7 +44,7 @@ module GatewaySpec
   def self.call(gateway, principal, env, path, method = "GET")
     io = IO::Memory.new
     context = HTTP::Server::Context.new(HTTP::Request.new(method, "/v1/environments/#{env}/console#{path}"), HTTP::Server::Response.new(io))
-    context.joobqui_principal = principal
+    context.principal = principal
     gateway.call(context)
   end
 end

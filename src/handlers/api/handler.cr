@@ -36,7 +36,7 @@ module JoobQUI::Api
                    requests : Metrics::Requests = Metrics::Requests.new, audit : AuditLog = NoAuditLog.new,
                    audit_throttle : AuditThrottle = OpenAuditThrottle.new)
       recorder = AuditRecorder.new(audit, audit_throttle)
-      config.auth.authenticator = AzuAuthenticator.new(authenticator)
+      config.auth.authenticator = authenticator
       # Runs before Azu's own hooks. It notes who is calling and which route matched, so the metrics and the audit row carry
       # its pattern even when a later check refuses the call. Azu's authentication stage skips the public routes, but the API
       # still wants to know a caller who sent valid credentials there: the audit row names them, and a bearer token is exempt

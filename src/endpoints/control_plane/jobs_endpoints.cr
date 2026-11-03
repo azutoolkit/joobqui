@@ -17,7 +17,7 @@ module JoobQUI::ControlPlane
       tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
       body = context.request.body || raise ApiFailure.new(422, "invalid_job_request")
       text = body.gets_to_end
-      result, response = @service.call(tenant, context.request.headers["Idempotency-Key"]?.to_s, JSON.parse(text))
+      result, response = @service.call(tenant, header["Idempotency-Key"]?.to_s, JSON.parse(text))
       status result
       content_type "application/json"
       JobResponse.new(response)

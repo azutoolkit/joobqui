@@ -5,7 +5,7 @@ require "./joobqui"
 require "./config/api"
 require "./services/operations/agent"
 require "./services/operations/authly_grant"
-require "./services/licensing/legacy"
+require "./handlers/licensed_gate"
 
 org = UUID.new(ENV["JOOBQUI_OPERATIONS_ORGANIZATION_ID"])
 env = UUID.new(ENV["JOOBQUI_OPERATIONS_ENVIRONMENT_ID"])
@@ -18,8 +18,7 @@ identity_db = nil.as(DB::Database?)
 grants = if JoobQUI::Identity::Settings.enabled?
            settings = JoobQUI::Identity::Settings.new(signing: false)
            identity_db = DB.open(JoobQUI.database_url)
-           old = settings.mode == "dual" ? JoobQUI::Operations::Grants.new(secret) : nil
-           JoobQUI::Operations::AuthlyGrants.new(identity_db.not_nil!, settings, legacy: old)
+           JoobQUI::Operations::AuthlyGrants.new(identity_db.not_nil!, settings)
          else
            JoobQUI::Operations::Grants.new(secret)
          end

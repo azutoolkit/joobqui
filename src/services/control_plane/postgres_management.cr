@@ -79,12 +79,13 @@ module JoobQUI::ControlPlane
           raise ApiFailure.new(409, "settings_changed") if changed == 0
         when "security"
           if action == "create"
-            raise ApiFailure.new(410, "use_registered_clients") if Identity::Settings.enabled?
             env = body["environment_id"]?.try(&.as_s?).try { |v| UUID.new(v) }
             owned(c, principal.organization_id, env) if env
-            token = Random::Secure.hex(32)
+            expires = Time.utc + 30.days
+            token = Identity::Runtime.default(@db).issue("token", "account:#{principal.account_id}", "console:read console:write", "api", expires,
+              {"kind" => "human", "mfa_verified" => true} of String => Authly::AdditionalClaim)
             key = UUID.random
-            c.exec("INSERT INTO control_tokens(id,token_hash,organization_id,account_id,environment_id,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '30 days')", key, Digest::SHA256.hexdigest(token), principal.organization_id, principal.account_id, env)
+            c.exec("INSERT INTO control_tokens(id,token_hash,organization_id,account_id,environment_id,expires_at) VALUES($1,$2,$3,$4,$5,$6)", key, Digest::SHA256.hexdigest(token), principal.organization_id, principal.account_id, env, expires)
             result = {token: token, id: key.to_s}.to_json
           else
             changed = c.exec("UPDATE control_tokens SET revoked_at=now() WHERE organization_id=$1 AND id=$2 AND revoked_at IS NULL", principal.organization_id, UUID.new(id)).rows_affected

@@ -43,7 +43,7 @@ module JoobQUI::Api
     end
   end
 
-  abstract class Authenticator
+  abstract class Authenticator < Azu::Auth::Authenticator
     abstract def authenticate(context : HTTP::Server::Context) : Principal?
   end
 

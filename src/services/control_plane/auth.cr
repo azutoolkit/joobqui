@@ -1,43 +1,33 @@
-require "./request_context"
 require "./postgres"
 require "../identity/runtime"
 require "./identity_mfa"
 
 module JoobQUI::ControlPlane
   class PostgresAuthenticator < Authenticator
-    def initialize(@db : DB::Database, @identity : Identity::Runtime? = nil); end
+    getter identity : Identity::Runtime
+
+    def initialize(@db : DB::Database, identity : Identity::Runtime? = nil)
+      @identity = identity || Identity::Runtime.default(@db)
+    end
 
     def authenticate(token : String, organization : String?) : Principal?
-      if token.includes?('.')
-        identity = @identity || return nil
-        claims = identity.verify(token, "api") || return nil
-        if claims["kind"]?.try(&.as_s?) == "machine"
-          pair = identity.machine(token, "api") || return nil
-          client = pair[1]
-          org, owner = client.organization_id, client.account_id
-          return nil unless org && owner && (!organization || organization == org.to_s)
-          role = @db.query_one?("SELECT m.role FROM organization_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.organization_id=$1 AND m.account_id=$2 AND a.active=true AND a.email_verified=true", org, owner, as: String) || return nil
-          return Principal.new(org, owner, JoobQPro::Tenancy::Role.parse(role), client.environment_id, kind: "machine", credential_id: client.id.to_s, scopes: claims.scopes, authly_claims: claims)
-        end
-        return nil unless claims["kind"]?.try(&.as_s?) == "human"
-        principal = authenticate_hash(token, organization) || return nil
-        return nil unless claims.subject == "account:#{principal.account_id}"
-        mfa = @db.query_one("SELECT mfa_enabled FROM accounts WHERE id=$1", principal.account_id, as: Bool)
-        verified = claims["mfa_verified"]?.try(&.as_bool?) == true
-        return nil if mfa && !verified
-        enrolling = !mfa && IdentityMfa.required?(@db, principal.account_id)
-        return Principal.new(principal.organization_id, principal.account_id, principal.role, principal.environment_id, principal.organization_locked, mfa_enrolling: enrolling, mfa_verified: verified, authly_claims: claims)
+      claims = @identity.verify(token, "api") || return nil
+      if claims["kind"]?.try(&.as_s?) == "machine"
+        pair = @identity.machine(token, "api") || return nil
+        client = pair[1]
+        org, owner = client.organization_id, client.account_id
+        return nil unless org && owner && (!organization || organization == org.to_s)
+        role = @db.query_one?("SELECT m.role FROM organization_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.organization_id=$1 AND m.account_id=$2 AND a.active=true AND a.email_verified=true", org, owner, as: String) || return nil
+        return Principal.new(org, owner, JoobQPro::Tenancy::Role.parse(role), client.environment_id, kind: "machine", credential_id: client.id.to_s, scopes: claims.scopes, authly_claims: claims)
       end
-      return nil unless /\A[0-9a-f]{64}\z/.matches?(token)
-      principal = authenticate_hash(token, organization)
-      if principal && @identity
-        return nil if @db.query_one("SELECT mfa_enabled FROM accounts WHERE id=$1", principal.account_id, as: Bool)
-        return nil unless @identity.not_nil!.legacy!
-        if IdentityMfa.required?(@db, principal.account_id)
-          principal = Principal.new(principal.organization_id, principal.account_id, principal.role, principal.environment_id, principal.organization_locked, mfa_enrolling: true)
-        end
-      end
-      principal
+      return nil unless claims["kind"]?.try(&.as_s?) == "human"
+      principal = authenticate_hash(token, organization) || return nil
+      return nil unless claims.subject == "account:#{principal.account_id}"
+      mfa = @db.query_one("SELECT mfa_enabled FROM accounts WHERE id=$1", principal.account_id, as: Bool)
+      verified = claims["mfa_verified"]?.try(&.as_bool?) == true
+      return nil if mfa && !verified
+      enrolling = !mfa && IdentityMfa.required?(@db, principal.account_id)
+      Principal.new(principal.organization_id, principal.account_id, principal.role, principal.environment_id, principal.organization_locked, scopes: claims.scopes, mfa_enrolling: enrolling, mfa_verified: verified, authly_claims: claims)
     rescue ArgumentError
       nil
     end
@@ -68,8 +58,10 @@ module JoobQUI::ControlPlane
     end
 
     def issue(organization_id : UUID, account_id : Int64, environment_id : UUID? = nil) : String
-      token = Random::Secure.hex(32)
-      Records::ControlToken.insert(@db).values(token_hash: Digest::SHA256.hexdigest(token), organization_id: organization_id.to_s, account_id: account_id, environment_id: environment_id.try(&.to_s), expires_at: Records.database_time(@db) + 30.days).commit
+      expires = Records.database_time(@db) + 30.days
+      token = @identity.issue("token", "account:#{account_id}", "console:read console:write", "api", expires,
+        {"kind" => "human", "mfa_verified" => true} of String => Authly::AdditionalClaim)
+      Records::ControlToken.insert(@db).values(token_hash: Digest::SHA256.hexdigest(token), organization_id: organization_id.to_s, account_id: account_id, environment_id: environment_id.try(&.to_s), expires_at: expires).commit
       token
     end
 
@@ -80,20 +72,7 @@ module JoobQUI::ControlPlane
           tx.connection.exec("UPDATE #{table} SET revoked_at=now() WHERE token_hash=$1", hash)
         end
       end
-    end
-  end
-
-  class IdentityPolicy
-    def self.authorize(principal : Principal, method : String, path : String) : Nil
-      if principal.mfa_enrolling
-        allowed = {"GET /v1/console/session", "DELETE /v1/console/session", "GET /auth/mfa", "POST /auth/mfa/setup", "POST /auth/mfa/enable"}
-        raise ApiFailure.new(403, "mfa_enrollment_required") unless allowed.includes?("#{method} #{path}")
-      end
-      if principal.kind == "machine"
-        required = %w[GET HEAD OPTIONS].includes?(method) ? "console:read" : "console:write"
-        raise ApiFailure.new(403, "insufficient_scope") unless principal.scopes.includes?(required)
-        raise ApiFailure.new(403, "human_session_required") if path == "/v1/console/session" || path.starts_with?("/v1/licensing/authorization") || path.starts_with?("/auth/mfa")
-      end
+      Authly.revoke(token) if token.includes?('.')
     end
   end
 end

@@ -8,7 +8,11 @@ module JoobQUI::ControlPlane
   end
 
   class PostgresBrowserSessions < BrowserSessions
-    def initialize(@db : DB::Database, @identity : Identity::Runtime? = nil); end
+    getter identity : Identity::Runtime
+
+    def initialize(@db : DB::Database, identity : Identity::Runtime? = nil)
+      @identity = identity || Identity::Runtime.default(@db)
+    end
 
     def issue(principal : Principal, source : String) : String
       hash = Digest::SHA256.hexdigest(source)
@@ -19,12 +23,8 @@ module JoobQUI::ControlPlane
                 end
       raise ApiFailure.new(401, "unauthenticated") unless expires
       expires = Math.min(expires, Time.utc + 1.hour)
-      token = if (identity = @identity) && identity.settings.issue?
-                identity.issue("browser", "account:#{principal.account_id}", "console:read console:write", "api", expires,
-                  {"kind" => "human", "sid" => hash, "mfa_verified" => principal.mfa_verified} of String => Authly::AdditionalClaim)
-              else
-                Random::Secure.hex(32)
-              end
+      token = @identity.issue("browser", "account:#{principal.account_id}", "console:read console:write", "api", expires,
+        {"kind" => "human", "sid" => hash, "mfa_verified" => principal.mfa_verified} of String => Authly::AdditionalClaim)
       org = principal.organization_locked ? principal.organization_id : nil
       @db.transaction do |tx|
         Records::ControlBrowserSession.insert(tx).values(token_hash: Digest::SHA256.hexdigest(token), source_token_hash: hash, account_id: principal.account_id, organization_id: org.try(&.to_s), environment_id: principal.environment_id.try(&.to_s), expires_at: Math.min(expires, Time.utc + 1.hour)).commit
@@ -40,6 +40,7 @@ module JoobQUI::ControlPlane
           tx.connection.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,$2,'session.close','success')", principal.organization_id, "account:#{principal.account_id}")
         end
       end
+      Authly.revoke(token) if token.includes?('.')
     end
   end
 end

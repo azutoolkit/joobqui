@@ -21,7 +21,7 @@ module JoobQUI::ControlPlane
     end
 
     def headers(method : String, target : String, body : String, subject : String, role : String, browser : Bool) : HTTP::Headers
-      raise ApiFailure.new(401, "legacy_authentication_retired") if @identity && @grants.is_a?(JoobQUI::Operations::Grants) && !@identity.not_nil!.legacy!
+      raise ApiFailure.new(401, "legacy_authentication_retired") if @identity && @grants.is_a?(JoobQUI::Operations::Grants)
       claims = JoobQUI::Operations::Claims.new(@organization_id, @environment_id, subject, role, browser, method, target, body)
       HTTP::Headers{JoobQUI::Operations::Grants::HEADER => @grants.sign(claims), "X-Requested-With" => "joobqui", "Content-Type" => "application/json"}
     end
@@ -93,7 +93,7 @@ module JoobQUI::ControlPlane
     def call(context : HTTP::Server::Context) : Nil
       match = ROUTE.match(context.request.path)
       return call_next(context) unless match
-      principal = context.joobqui_principal || raise ApiFailure.new(401, "unauthenticated")
+      principal = context.principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
       env = UUID.new(match[1])
       raise ApiFailure.new(404, "environment_not_found") unless accessible?(principal, env)
       service = @services.find(principal.organization_id, env) || raise ApiFailure.new(409, "operations_service_not_configured")

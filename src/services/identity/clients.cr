@@ -30,15 +30,17 @@ module JoobQUI::Identity
 
     def authorized?(client_id : String, client_secret : String) : Bool
       client = find(client_id)
-      expected = client.try(&.secret_hash) || deployment(client_id).try { |row| row[0] } || "0" * 64
+      dep = deployment(client_id)
+      expected = client.try(&.secret_hash) || dep.try { |row| row[0] } || "0" * 64
       valid = Crypto::Subtle.constant_time_compare(expected, Digest::SHA256.hexdigest(client_secret))
-      (!!client || !!deployment(client_id)) && valid && /\A[0-9a-f]{64}\z/.matches?(client_secret)
+      (!!client || !!dep) && valid && /\A[0-9a-f]{64}\z/.matches?(client_secret)
     end
 
     def allowed_scopes?(client_id : String, scopes : String) : Bool
+      return false if scopes.blank?
       client = find(client_id)
       return scopes.split.includes?("selfhost:operate") && scopes.split.all? { |scope| %w[selfhost:operate openid profile email].includes?(scope) } if deployment(client_id)
-      !!client && !scopes.blank? && scopes.split.all? { |scope| client.scopes.split.includes?(scope) }
+      !!client && scopes.split.all? { |scope| client.scopes.split.includes?(scope) }
     end
 
     def allowed_grant_type?(id : String, grant : String) : Bool
@@ -50,8 +52,8 @@ module JoobQUI::Identity
       !!row && redirect_uri == "#{row[1]}/api/v1/saas/callback"
     end
 
-    private def deployment(id : String) : {String, String}?
-      @db.query_one?("SELECT secret_hash,origin FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL AND auth_protocol='authly'", UUID.new(id), as: {String, String})
+    def deployment(id : String) : {String, String, UUID}?
+      @db.query_one?("SELECT secret_hash,origin,organization_id FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL", UUID.new(id), as: {String, String, UUID})
     rescue ArgumentError
       nil
     end
@@ -82,12 +84,18 @@ module JoobQUI::Identity
 
     def rotate(id : UUID, organization : UUID?, actor : Int64? = nil) : String
       secret = Random::Secure.hex(32)
-      mutate(id, organization, "rotate", actor) { |c| c.exec("UPDATE authly_clients SET secret_hash=$2,revision=revision+1 WHERE id=$1", id, Digest::SHA256.hexdigest(secret)) }
+      mutate(id, organization, "rotate", actor) do |c|
+        c.exec("UPDATE authly_clients SET secret_hash=$2,revision=revision+1 WHERE id=$1", id, Digest::SHA256.hexdigest(secret))
+        c.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'cid'=$1 AND revoked=false", id.to_s)
+      end
       secret
     end
 
     def revoke(id : UUID, organization : UUID?, actor : Int64? = nil) : Nil
-      mutate(id, organization, "revoke", actor) { |c| c.exec("UPDATE authly_clients SET revoked_at=now(),revision=revision+1 WHERE id=$1", id) }
+      mutate(id, organization, "revoke", actor) do |c|
+        c.exec("UPDATE authly_clients SET revoked_at=now(),revision=revision+1 WHERE id=$1", id)
+        c.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'cid'=$1 AND revoked=false", id.to_s)
+      end
     end
 
     private def admin!(c, organization, actor)
