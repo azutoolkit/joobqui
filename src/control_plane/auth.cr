@@ -17,7 +17,7 @@ module JoobQUI::ControlPlane
           org, owner = client.organization_id, client.account_id
           return nil unless org && owner && (!organization || organization == org.to_s)
           role = @db.query_one?("SELECT m.role FROM organization_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.organization_id=$1 AND m.account_id=$2 AND a.active=true AND a.email_verified=true", org, owner, as: String) || return nil
-          return Principal.new(org, owner, JoobQPro::Tenancy::Role.parse(role), client.environment_id, kind: "machine", credential_id: client.id.to_s, scopes: claims.scopes)
+          return Principal.new(org, owner, JoobQPro::Tenancy::Role.parse(role), client.environment_id, kind: "machine", credential_id: client.id.to_s, scopes: claims.scopes, authly_claims: claims)
         end
         return nil unless claims["kind"]?.try(&.as_s?) == "human"
         principal = authenticate_hash(token, organization) || return nil
@@ -26,7 +26,7 @@ module JoobQUI::ControlPlane
         verified = claims["mfa_verified"]?.try(&.as_bool?) == true
         return nil if mfa && !verified
         enrolling = !mfa && IdentityMfa.required?(@db, principal.account_id)
-        return Principal.new(principal.organization_id, principal.account_id, principal.role, principal.environment_id, principal.organization_locked, mfa_enrolling: enrolling, mfa_verified: verified)
+        return Principal.new(principal.organization_id, principal.account_id, principal.role, principal.environment_id, principal.organization_locked, mfa_enrolling: enrolling, mfa_verified: verified, authly_claims: claims)
       end
       return nil unless /\A[0-9a-f]{64}\z/.matches?(token)
       principal = authenticate_hash(token, organization)
@@ -96,63 +96,6 @@ module JoobQUI::ControlPlane
       end
     end
   end
-
-  class AuthHandler
-    include HTTP::Handler
-
-    def initialize(@authenticator : Authenticator); end
-
-    def call(context : HTTP::Server::Context) : Nil
-      return call_next(context) unless context.request.path.starts_with?("/v1/") || context.request.path == "/auth/mfa" || context.request.path.starts_with?("/auth/mfa/")
-      value = context.request.headers["Authorization"]?.to_s
-      cookie = context.request.cookies["joobqui.control_session"]?.try(&.value)
-      if value.empty? && cookie
-        raise ApiFailure.new(403, "csrf_required") if !{"GET", "HEAD", "OPTIONS"}.includes?(context.request.method) && context.request.headers["X-Requested-With"]? != "joobqui"
-        token = cookie
-      else
-        raise ApiFailure.new(401, "unauthenticated") unless value.matches?(/\ABearer [A-Za-z0-9._-]{1,8192}\z/)
-        token = value.byte_slice(7)
-      end
-      organization = context.request.headers["X-Organization-ID"]?
-      # Downloads and browser WebSockets cannot attach custom headers. This is a
-      # selector, not authority: the authenticator still verifies membership.
-      if /\A\/v1\/environments\/[0-9a-fA-F-]{36}\/console\//.matches?(context.request.path)
-        organization ||= context.request.query_params["organization_id"]?
-      end
-      principal = @authenticator.authenticate(token, organization)
-      raise ApiFailure.new(401, "unauthenticated") unless principal
-      IdentityPolicy.authorize(principal, context.request.method, context.request.path)
-      context.joobqui_principal = principal
-      call_next(context)
-    ensure
-      context.joobqui_principal = nil
-    end
-  end
-
-  class EnvironmentHandler
-    include HTTP::Handler
-    ROUTE = /\A\/v1\/environments\/([0-9a-fA-F-]{36})\/(jobs|queues|dlq|workers|schedules|workflows|workflow-builds|workflow-archive|workflow-schedules)(?:\/[A-Za-z0-9_.:-]{1,200}\/(?:pause|resume|redrive))?\z/
-
-    def initialize(@directory : JoobQPro::Tenancy::Directory, @provider : StoreProvider); end
-
-    def call(context : HTTP::Server::Context) : Nil
-      match = ROUTE.match(context.request.path)
-      raise ApiFailure.new(404, "environment_not_found") if !match && context.request.path.starts_with?("/v1/environments/") && context.request.path.ends_with?("/jobs")
-      return call_next(context) unless match
-      principal = context.joobqui_principal || raise ApiFailure.new(401, "unauthenticated")
-      id = UUID.new(match[1]) rescue raise ApiFailure.new(404, "environment_not_found")
-      raise ApiFailure.new(404, "environment_not_found") if principal.environment_id && principal.environment_id != id
-      raise ApiFailure.new(403, "forbidden_role") if context.request.method != "GET" && principal.role == JoobQPro::Tenancy::Role::Viewer
-      environment = @directory.find(JoobQPro::Tenancy::Scope.new(principal.organization_id, id))
-      raise ApiFailure.new(404, "environment_not_found") unless environment && environment.id == id && environment.organization_id == principal.organization_id && environment.status != "disabled"
-      lease = @provider.acquire(environment)
-      begin
-        context.joobqui_tenant = TenantContext.new(principal, environment, lease.store)
-        call_next(context)
-      ensure
-        context.joobqui_tenant = nil
-        lease.close
-      end
-    end
-  end
 end
+
+require "../handlers/control_plane/auth_handler"
