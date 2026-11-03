@@ -11,7 +11,7 @@ require "../control_plane/postgres_onboarding"
 require "../control_plane/console"
 require "../control_plane/licensing_http"
 require "../control_plane/password_login"
-require "../control_plane/identity_http"
+require "../handlers/control_plane/identity_http"
 
 module JoobQUI::ControlPlane
   VERSION = "0.1.0"
