@@ -1,3 +1,22 @@
+---
+description: >-
+  Why JoobQUI splits state between PostgreSQL and Redis, how the three product
+  topologies compare, and how Redis leader leases coordinate multi-instance High
+  Availability.
+icon: sitemap
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
 # Architecture & Deployment Models
 
 Why does JoobQUI use both PostgreSQL and Redis? How does one source tree produce a multi-tenant SaaS Control Plane, a headless Private Operations Agent, and a Licensed Self-Hosted console? And how do multiple web instances coordinate without stepping on each other?
@@ -30,10 +49,12 @@ flowchart TB
     App --> Runtime
 ```
 
-### Why This Split Matters During an Incident
+{% hint style="success" %}
+**Why This Split Matters During an Incident**:
 If your Redis cluster suffers a catastrophic failover or restarts without persistence:
 - Your accounts, role assignments, API token revocations, notification channels, and compliance **audit trail in PostgreSQL remain 100% intact**.
 - Even if Redis loses its `joobqui:revoked:*` session keys, deactivated accounts, erased users, and demoted roles are checked against PostgreSQL (`AccountStanding`, cached for at most 30 seconds), so revoked users stay locked out.
+{% endhint %}
 
 ---
 
@@ -61,20 +82,30 @@ flowchart LR
     end
 ```
 
-1. **SaaS Control Plane (`bin/joobqui` / `src/control.cr`)**:
-   - Hosts multi-tenant identity (`Authly`), organizations, environment directories, Stripe licensing, and central audit logs.
-   - Never loads or executes customer Crystal job or workflow code.
-2. **Private Operations Agent (`bin/joobqui-agent` / `src/operations_agent.cr`)**:
-   - Runs headless inside the customer's private network right next to `bin/joobqui-worker --worker` and the workflow workers.
-   - Exposes the full `/api/v1` engine behind `Operations::Gate`, which accepts *only* short-lived, cryptographic request grants signed by the SaaS Control Plane for that specific organization and environment.
-3. **Licensed Self-Hosted (`bin/joobqui-selfhosted` / `src/self_hosted.cr`)**:
-   - Runs the complete `/ui/` console and `/api/v1` stack on customer infrastructure behind `Licensing::LicensedGate`, using first-party PKCE sign-in and active subscription verification against SaaS.
+{% tabs %}
+{% tab title="☁️ 1. SaaS Control Plane (bin/joobqui)" %}
+- Built from `src/control.cr` (`Dockerfile`).
+- Hosts multi-tenant identity (`Authly`), organizations, environment directories, Stripe licensing, and central audit logs.
+- **Never** loads or executes customer Crystal job or workflow code.
+{% endtab %}
+
+{% tab title="🛡️ 2. Private Operations Agent (bin/joobqui-agent)" %}
+- Built from `src/operations_agent.cr` (`Dockerfile.agent`).
+- Runs headless inside the customer's private network right next to `bin/joobqui-worker --worker` and the workflow workers.
+- Exposes the full `/api/v1` engine behind `Operations::Gate`, which accepts *only* short-lived, cryptographic request grants signed by the SaaS Control Plane for that specific organization and environment.
+{% endtab %}
+
+{% tab title="🏠 3. Licensed Self-Hosted (bin/joobqui-selfhosted)" %}
+- Built from `src/self_hosted.cr` (`Dockerfile.selfhosted`).
+- Runs the complete `/ui/` console and `/api/v1` stack on customer infrastructure behind `Licensing::LicensedGate`, using first-party PKCE sign-in and active subscription verification against SaaS.
+{% endtab %}
+{% endtabs %}
 
 ---
 
 ## 3. Multi-Instance High Availability & Leader Leases
 
-You can run multipleJoobQUI web replicas behind a load balancer out of the box:
+You can run multiple JoobQUI web replicas behind a load balancer out of the box:
 - **Stateless Cookie Sessions**: Browser sessions live in encrypted, signed cookies (`Session::CookieStore`), while sign-out revocations and rate-limit counters are shared in Redis.
 - **Leader Election via Redis Leases**: Certain background tasks must only execute on one instance at a time so your team doesn't receive duplicate Slack alerts or run overlapping retention passes. JoobQUI coordinates this with lightweight Redis leases (`SET key owner NX PX 30000`, renewed every 10 seconds):
 
@@ -85,4 +116,6 @@ You can run multipleJoobQUI web replicas behind a load balancer out of the box:
 | `joobqui:retention:lease` | Up to 5m per pass | Prunes expired dead letters and archives/prunes finished workflows in batches. |
 | `joobq_pro:wf:sched:leader` | 10s (renewed every 1s) | Fires recurring `joobq-pro` workflow schedules without double-starting runs. |
 
-When an instance receives `SIGINT` or `SIGTERM`, its shutdown hook stops background fibers and **immediately releases its leader leases** so a neighboring replica takes over without waiting for the 30-second TTL to expire.
+{% hint style="info" %}
+**Graceful Lease Handover**: When an instance receives `SIGINT` or `SIGTERM`, its shutdown hook stops background fibers and **immediately releases its leader leases** so a neighboring replica takes over without waiting for the 30-second TTL to expire.
+{% endhint %}

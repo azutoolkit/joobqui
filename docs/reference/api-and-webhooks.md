@@ -1,6 +1,24 @@
-# HTTP API, WebSockets, Metrics & Signed Webhooks Reference
+---
+description: >-
+  Quick reference for REST and WebSocket endpoints, standard error envelopes,
+  HMAC-SHA-256 webhook signature verification, and Prometheus /metrics series.
+icon: webhook
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
 
-JoobQUI exposes a structured JSON and WebSocket API. For the exhaustive route-by-route specification, see [`frontend/docs/api-contract.md`](../../frontend/docs/api-contract.md) or fetch the live OpenAPI 3.1 document at `GET /api/v1/openapi.json` (or `GET /v1/openapi.json` on the SaaS Control Plane).
+# HTTP API, WebSockets, Metrics & Webhooks
+
+JoobQUI exposes a structured JSON and WebSocket API. You can fetch the live OpenAPI 3.1 document at `GET /api/v1/openapi.json` (or `GET /v1/openapi.json` on the SaaS Control Plane).
 
 ---
 
@@ -16,6 +34,7 @@ JoobQUI exposes a structured JSON and WebSocket API. For the exhaustive route-by
 - **Content-Type**: Every request with a body must send `Content-Type: application/json` (otherwise `415 unsupported_media_type`). Requests without a body need no `Content-Type`.
 - **Correlation ID**: Every response echoes `X-Request-Id` and includes `request_id` in error payloads.
 - **Standard Error Envelope**:
+  {% code title="Error Response Envelope (JSON)" %}
   ```json
   {
     "error": {
@@ -26,6 +45,7 @@ JoobQUI exposes a structured JSON and WebSocket API. For the exhaustive route-by
     }
   }
   ```
+  {% endcode %}
 
 ### Common Error Codes
 
@@ -63,7 +83,9 @@ When an alert fires and delivers to a **Webhook** notification channel, JoobQUI 
 | `X-JoobQUI-Timestamp` | `1730658000` | Unix epoch timestamp (seconds) when signed. |
 | `X-JoobQUI-Signature` | `sha256=6f4e...` | Present when a webhook secret is configured: `HMAC-SHA-256(secret, "<timestamp>.<raw_body>")`. |
 
-### Verify Signature in Crystal
+{% tabs %}
+{% tab title="💎 Crystal Verification" %}
+{% code title="verify_webhook.cr" lineNumbers="true" %}
 ```crystal
 require "openssl/hmac"
 require "crypto/subtle"
@@ -78,8 +100,11 @@ def valid_joobqui_webhook?(raw_body : String, timestamp : String, signature_head
   Crypto::Subtle.constant_time_compare(expected, signature_header)
 end
 ```
+{% endcode %}
+{% endtab %}
 
-### Verify Signature in Node.js / TypeScript
+{% tab title="🟦 Node.js / TypeScript Verification" %}
+{% code title="verifyWebhook.ts" lineNumbers="true" %}
 ```ts
 import crypto from "node:crypto";
 
@@ -105,6 +130,9 @@ export function verifyJoobquiWebhook(
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 ```
+{% endcode %}
+{% endtab %}
+{% endtabs %}
 
 ---
 
@@ -113,6 +141,20 @@ export function verifyJoobquiWebhook(
 `GET /metrics` returns Prometheus text exposition format.
 - On **Self-Hosted / Agent**: Requires a `viewer` bearer token (or session).
 - On **SaaS Control Plane**: Requires `Authorization: Bearer <JOOBQUI_METRICS_TOKEN>`.
+
+{% code title="prometheus.yml" lineNumbers="true" %}
+```yaml
+scrape_configs:
+  - job_name: joobqui
+    metrics_path: /metrics
+    scheme: https
+    authorization:
+      type: Bearer
+      credentials: jq_your_viewer_token
+    static_configs:
+      - targets: ["queues.example.com"]
+```
+{% endcode %}
 
 | Metric Series | Type | Labels | Description |
 | :--- | :--- | :--- | :--- |

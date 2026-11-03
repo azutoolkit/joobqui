@@ -1,0 +1,15 @@
+root: ./docs/
+
+structure:
+  readme: README.md
+  summary: SUMMARY.md
+
+redirects:
+  getting-started: tutorials/01-first-10-minutes.md
+  quickstart: tutorials/01-first-10-minutes.md
+  workflows: tutorials/02-your-first-durable-workflow.md
+  configuration: reference/configuration-and-env-vars.md
+  cli: reference/cli-and-worker-sdk.md
+  api: reference/api-and-webhooks.md
+  architecture: explanation/architecture-and-deployment-models.md
+  security: explanation/security-audit-and-redaction.md

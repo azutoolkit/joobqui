@@ -1,4 +1,23 @@
-# Security Model, Zero-Trust Grants, and Data Governance
+---
+description: >-
+  How JoobQUI protects job payloads with substring masking and AES-256-GCM
+  encryption, signs 30-second zero-trust operations grants, enforces fail-closed
+  auditing, and prevents SSRF.
+icon: shield-halved
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
+# Security Model, Zero-Trust Grants & Governance
 
 Operating background job queues and workflows means handling high-privilege infrastructure: job payloads often contain customer data, and queue controls can pause production pipelines.
 
@@ -27,10 +46,12 @@ flowchart LR
     Layer1 --> Layer2 --> Layer3
 ```
 
-### Why Is My Argument Named `author` Masked?
+{% hint style="info" %}
+**Why Is My Argument Named `author` Masked?**
 To make sure no secret accidentally leaks into the console, WebSocket stream, or API responses, `JobPayload::SECRET_KEYS` checks every JSON key name by **case-insensitive substring** after normalizing `-` and spaces to `_`.
 Because `author` contains the substring `auth` (just like `authorization` or `oauth_token`), JoobQUI masks its value!
-- **Tip**: If a business field is not a secret and you want operators to read it in the console, name it `writer`, `created_by`, or `creator` instead of `author`.
+If a business field is not a secret and you want operators to read it in the console, name it `writer`, `created_by`, or `creator` instead of `author`.
+{% endhint %}
 
 ### Masking vs. Field Encryption (`encrypted_property`)
 - **Key Masking** happens when JoobQUI *reads* data from Redis to show in the console or API. The value in Redis is still plain text so workers can read it without keys.

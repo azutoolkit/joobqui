@@ -1,4 +1,23 @@
-# CLI Commands & Crystal Worker SDK Reference
+---
+description: >-
+  Command-line syntax for joobqui, joobqui-selfhosted, joobqui-agent, and
+  joobqui-worker, plus Crystal Worker SDK signatures for jobs, workflows, and
+  publishers.
+icon: terminal
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
+# CLI Commands & Crystal Worker SDK
 
 This reference covers the command-line interfaces for all JoobQUI binaries (`joobqui`, `joobqui-selfhosted`, `joobqui-agent`, `joobqui-worker`) and the Crystal APIs used inside customer workers.
 
@@ -8,18 +27,21 @@ This reference covers the command-line interfaces for all JoobQUI binaries (`joo
 
 | Binary | Entrypoint | Purpose |
 | :--- | :--- | :--- |
-| `bin/joobqui` | [`src/control.cr`](../../src/control.cr) | SaaS Control Plane HTTP server and administrative CLI (`ControlPlane::CLI`). |
-| `bin/joobqui-selfhosted` | [`src/self_hosted.cr`](../../src/self_hosted.cr) | Licensed Self-Hosted console server (`/api/v1`) and account/invite CLI (`JoobQUI::Cli`). |
-| `bin/joobqui-agent` | [`src/operations_agent.cr`](../../src/operations_agent.cr) | Headless Private Operations Service beside customer workers (`Operations::Gate`). |
-| `bin/joobqui-worker` | [`src/queue_worker.cr`](../../src/queue_worker.cr) | Runs JoobQ queues and YAML schedules (`--worker`); serves no HTTP. |
-| `bin/joobqui-demo-worker` | [`src/demo_worker.cr`](../../src/demo_worker.cr) | Runs sample `joobq-pro` workflows (`smoke-test`, `order-fulfilment`, `ledger-close`). |
+| `bin/joobqui` | `src/control.cr` | SaaS Control Plane HTTP server and administrative CLI (`ControlPlane::CLI`). |
+| `bin/joobqui-selfhosted` | `src/self_hosted.cr` | Licensed Self-Hosted console server (`/api/v1`) and account/invite CLI (`JoobQUI::Cli`). |
+| `bin/joobqui-agent` | `src/operations_agent.cr` | Headless Private Operations Service beside customer workers (`Operations::Gate`). |
+| `bin/joobqui-worker` | `src/queue_worker.cr` | Runs JoobQ queues and YAML schedules (`--worker`); serves no HTTP. |
+| `bin/joobqui-demo-worker` | `src/demo_worker.cr` | Runs sample `joobq-pro` workflows (`smoke-test`, `order-fulfilment`, `ledger-close`). |
 
 ---
 
-## 2. SaaS Control Plane CLI (`bin/joobqui`)
+## 2. Command-Line Tasks Reference
 
+{% tabs %}
+{% tab title="☁️ SaaS Control Plane CLI (bin/joobqui)" %}
 All commands (except `version` and `healthcheck`) require `DATABASE_URL`, `JOOBQUI_ENCRYPTION_KEYS`, and `JOOBQUI_METRICS_TOKEN` (or their `_FILE` equivalents).
 
+{% code title="bin/joobqui Commands" lineNumbers="true" %}
 ```sh
 # Start the SaaS Control Plane HTTP server (default when no argument is given)
 bin/joobqui serve
@@ -59,13 +81,13 @@ bin/joobqui client-create <NAME> <SCOPES> [<ORGANIZATION_UUID> <ACCOUNT_ID> [<EN
 bin/joobqui client-rotate <CLIENT_UUID> [<ORGANIZATION_UUID>]
 bin/joobqui client-revoke <CLIENT_UUID> [<ORGANIZATION_UUID>]
 ```
+{% endcode %}
+{% endtab %}
 
----
-
-## 3. Self-Hosted CLI (`bin/joobqui-selfhosted`)
-
+{% tab title="🏠 Self-Hosted CLI (bin/joobqui-selfhosted)" %}
 Any first argument containing a colon (`task:name`) runs as a one-off CLI task instead of starting the HTTP server, applies pending migrations first, and writes an audit row with actor `cli:<os-user>`:
 
+{% code title="bin/joobqui-selfhosted Commands" lineNumbers="true" %}
 ```sh
 # Create an account (reads JOOBQUI_ACCOUNT_PASSWORD or prompts twice; first account is admin, later ones operator)
 bin/joobqui-selfhosted accounts:create <EMAIL> <USERNAME> [--role viewer|operator|admin]
@@ -82,16 +104,21 @@ bin/joobqui-selfhosted accounts:mfa:reset <EMAIL>
 # Generate a single-use sign-up invite code valid for DAYS (1..365, default 7)
 bin/joobqui-selfhosted invites:create [DAYS] [--role viewer|operator|admin]
 ```
+{% endcode %}
 
-> [!NOTE]
-> Any unknown `task:name` argument prints the usage message and exits with status `1`—it never accidentally starts the HTTP server.
+{% hint style="info" %}
+Any unknown `task:name` argument prints the usage message and exits with status `1`—it never accidentally starts the HTTP server.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 
 ---
 
-## 4. Crystal Worker SDK Reference
+## 3. Crystal Worker SDK Reference
 
-### 4.1 Defining a Standard or Encrypted Job (`JoobQ::Job`)
-
+{% tabs %}
+{% tab title="📦 JoobQ::Job" %}
+{% code title="Standard & Encrypted Job Definition" lineNumbers="true" %}
 ```crystal
 struct InvoiceJob
   include JoobQ::Job
@@ -124,9 +151,11 @@ JoobQUI::Schedules::JobTypes.register("InvoiceJob", InvoiceJob) do |job|
   JoobQ.store.enqueue(job)
 end
 ```
+{% endcode %}
+{% endtab %}
 
-### 4.2 Defining a Durable Workflow (`JoobQPro::Workflows::DSL`)
-
+{% tab title="🔀 JoobQPro::Workflows::DSL" %}
+{% code title="Durable Workflow & Saga Blueprint" lineNumbers="true" %}
 ```crystal
 module MyWorkflows
   extend JoobQPro::Workflows::DSL
@@ -161,12 +190,14 @@ module MyWorkflows
   end
 end
 ```
+{% endcode %}
+{% endtab %}
 
-### 4.3 Publishing Metadata to Direct-Redis SaaS
-
+{% tab title="📡 Direct-Redis Publishers" %}
 #### `JoobQUI::ControlPlane::JobRegistryPublisher.publish`
 Publishes a job's JSON Schema (up to 256 KiB, max depth 24) and indexes its queue in Redis (`joobqui:registry:v1:<JobName>` and `joobqui:queues:v1`):
 
+{% code title="JobRegistryPublisher.publish" %}
 ```crystal
 JoobQUI::ControlPlane::JobRegistryPublisher.publish(
   connection,              # Redis or Redis::PooledClient
@@ -176,10 +207,12 @@ JoobQUI::ControlPlane::JobRegistryPublisher.publish(
   ttl : Time::Span = 24.hours # > 0 and <= 7.days
 ) : Nil
 ```
+{% endcode %}
 
 #### `JoobQUI::OperationsPublisher.publish`
 Publishes the configured queue list (max 100 queues) and schedule catalog (max 100 schedules, max 64 KiB total) to `joobqui:catalog:v1`:
 
+{% code title="OperationsPublisher.publish" %}
 ```crystal
 JoobQUI::OperationsPublisher.publish(
   connection,
@@ -188,11 +221,16 @@ JoobQUI::OperationsPublisher.publish(
   schedule_controls : Bool = false
 ) : Nil
 ```
+{% endcode %}
 
 #### `JoobQUI::OperationsPublisher.publish_archived` & `.remove_archived`
 Maintains the newest 10,000 archived workflow run summaries in `joobqui:archive:v1` without exposing payloads or local file paths:
 
+{% code title="OperationsPublisher.publish_archived" %}
 ```crystal
 JoobQUI::OperationsPublisher.publish_archived(connection, run) : Nil
 JoobQUI::OperationsPublisher.remove_archived(connection, id : String) : Nil
 ```
+{% endcode %}
+{% endtab %}
+{% endtabs %}

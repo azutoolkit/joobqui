@@ -1,4 +1,23 @@
-# Tutorial 2: Build & Operate Your First Durable Workflow
+---
+description: >-
+  Run an e-commerce Order Fulfilment workflow in joobq-pro, send a human
+  approval signal, watch Saga compensation unwind, and scrub the Time-Travel
+  history slider.
+icon: diagram-project
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
+# 2. Build & Operate Your First Durable Workflow
 
 Single background jobs are great for fire-and-forget work like sending a welcome email. But what happens when a business process spans multiple services, waits for a human manager's approval, and has to undo earlier steps if the final step fails?
 
@@ -10,8 +29,9 @@ In this tutorial, you will explore a real e-commerce **Order Fulfilment** workfl
 
 ## How the Order Fulfilment Workflow Works
 
-The sample worker started by `script/dev` registers a workflow named `order-fulfilment` (defined in [`src/workflows/demo/order_fulfilment.cr`](../../src/workflows/demo/order_fulfilment.cr)). Here is the complete blueprint:
+The sample worker started by `script/dev` registers a workflow named `order-fulfilment`. Here is the complete blueprint:
 
+{% code title="src/workflows/demo/order_fulfilment.cr" lineNumbers="true" %}
 ```crystal
 module JoobQUI::Demo
   extend JoobQPro::Workflows::DSL
@@ -47,6 +67,7 @@ module JoobQUI::Demo
   end
 end
 ```
+{% endcode %}
 
 ```mermaid
 sequenceDiagram
@@ -72,13 +93,18 @@ sequenceDiagram
 
 ---
 
-## Step 1: Start a Happy-Path Order Run
+## Step-by-Step Walkthrough
+
+{% stepper %}
+{% step %}
+### Start a Happy-Path Order Run
 
 Make sure your local stack (`script/dev`) is running and open **Workflows** (`/ui/workflows`) in the console.
 
 1. Click **Start Workflow** (or **New Run**).
 2. Select **`order-fulfilment`** as the workflow name.
 3. Enter the following JSON input:
+   {% code title="Workflow Input (JSON)" %}
    ```json
    {
      "order": "ord-42",
@@ -86,33 +112,36 @@ Make sure your local stack (`script/dev`) is running and open **Workflows** (`/u
      "fault": "charge"
    }
    ```
+   {% endcode %}
    *(Passing `"fault": "charge"` tells `ChargeCard` to simulate a transient payment gateway timeout on attempt 1 so you can see automatic activity retries in action!)*
 4. Click **Start** and open the new run's detail page.
 
-### Watch the Live Graph
 Within a couple of seconds, watch the workflow graph nodes transition in real time:
 - **`reserve_inventory`** turns green (`Completed`).
 - **`charge_card`** fails on attempt `1` (`payment gateway timed out`), waits `1.5s`, retries automatically on attempt `2`, and turns green (`Completed`).
-- **`manager_approval`** turns amber (`Waiting for signal: approve`). The workflow is now durably parked in Redis—consuming zero worker CPU while it waits!
+- **`manager_approval`** turns amber (`Waiting for signal: approve`).
 
----
+{% hint style="info" %}
+**Zero Idle Compute**: While the workflow waits at `manager_approval`, it is durably parked in Redis—consuming zero worker fibers or CPU!
+{% endhint %}
+{% endstep %}
 
-## Step 2: Send the Manager Approval Signal
+{% step %}
+### Send the Manager Approval Signal
 
 Your order is waiting for a manager's green light. Let's approve it right from the console:
 
 1. On the run's detail page, click **Send Signal**.
-2. Set the **Signal Name** to:
-   ```text
-   approve
-   ```
-3. Set the **Payload** (optional JSON) to:
+2. Set the **Signal Name** to `approve`.
+3. Set the **Payload** to:
+   {% code title="Signal Payload (JSON)" %}
    ```json
    {
      "approved_by": "alex@example.test",
      "note": "VIP customer, ship express"
    }
    ```
+   {% endcode %}
 4. Submit the signal.
 
 Watch what happens immediately on the graph:
@@ -121,10 +150,10 @@ Watch what happens immediately on the graph:
 - `cool_down` counts down for 2 seconds (`TimerFired`).
 - `notify_customer` runs and completes (`"notified ord-42"`).
 - The overall workflow status badge changes to **Completed**.
+{% endstep %}
 
----
-
-## Step 3: Trigger a Warehouse Failure & Watch Saga Compensation
+{% step %}
+### Trigger a Warehouse Failure & Watch Saga Compensation
 
 Now let's see what happens when everything goes right up through payment and manager approval, but the warehouse discovers the item is out of stock (`NonRetryableError`). We certainly don't want to keep the customer's money or hold the inventory reservation!
 
@@ -143,6 +172,7 @@ flowchart LR
 ```
 
 1. Return to **Workflows** (`/ui/workflows`) and start another **`order-fulfilment`** run with:
+   {% code title="Workflow Input (JSON)" %}
    ```json
    {
      "order": "ord-99",
@@ -150,6 +180,7 @@ flowchart LR
      "fault": "pack"
    }
    ```
+   {% endcode %}
 2. Once the run reaches **`manager_approval`**, send the **`approve`** signal just like before.
 3. Watch the graph closely:
    - **`pack_items`** fails with `NonRetryableError: warehouse reported the item is out of stock`.
@@ -158,10 +189,10 @@ flowchart LR
      1. **`RefundCard`** runs first to refund the \$99.00 payment.
      2. **`ReleaseInventory`** runs second to return the item to available stock.
    - Once both compensations succeed, the run finishes cleanly with status **Failed (Compensated)**.
+{% endstep %}
 
----
-
-## Step 4: Time-Travel Through the Event History
+{% step %}
+### Time-Travel Through the Event History
 
 Every state change in a `joobq-pro` workflow is recorded as an immutable sequence of events (`WorkflowStarted`, `StepScheduled`, `StepStarted`, `StepCompleted`, `SignalReceived`, `StepFailed`, `CompensationStarted`, etc.).
 
@@ -169,24 +200,41 @@ Every state change in a `joobq-pro` workflow is recorded as an immutable sequenc
 2. Drag the **Time Travel** scrubber slider backwards and forwards across the event sequence:
    - Drag it to right after `StepFailed` on `charge_card` (in `ord-42`) or `pack_items` (in `ord-99`).
    - Notice how the **Workflow Graph** and step state cards fold the event history *only up to your scrubbed position*, showing you the exact state of every step, input, output, and attempt counter at that millisecond in time!
+{% endstep %}
 
----
-
-## Step 5: Bonus — Watch a Workflow Timeout (`ledger-close`)
+{% step %}
+### Bonus — Watch a Workflow Timeout (`ledger-close`)
 
 Want to see what happens when a workflow takes longer than its overall deadline?
 
 1. Start a new run of **`ledger-close`** with `{}`.
 2. `ledger-close` has an overall `timeout: 2.seconds`, while its `reconcile_accounts` step takes 8 seconds.
 3. After 2 seconds, watch the status transition to **Timing Out**, wait for the in-flight activity to finish, run the `ReopenBooks` compensation for 3 seconds (**Compensating**), and finish as **Timed Out**.
+{% endstep %}
+{% endstepper %}
 
 ---
 
-## 🎉 What You Learned
+## 🎉 What You Learned & Next Steps
 
-You just ran a multi-step durable workflow, inspected live activity retries, unblocked a human-in-the-loop wait state with a signal, watched reverse Saga compensation automatically refund a failed order, and used Time-Travel debugging to inspect historical state.
-
-### Next Steps
-
-- Ready to put jobs and workflows on a recurring schedule and get alerted when things go wrong? Continue to [**Tutorial 3: Automate Schedules & Catch Trouble Early**](03-schedules-and-alerts.md).
-- Want to learn how to use bulk workflow actions, search attributes, and cancellation scopes in production? Check out [**How to Operate Workflows in Production**](../how-to/operate-workflows-in-production.md).
+<table data-view="cards">
+  <thead>
+    <tr>
+      <th>Next Step</th>
+      <th>Description</th>
+      <th data-card-target data-type="content-ref">Link</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Tutorial 3: Schedules & Alerts</strong></td>
+      <td>Put jobs and workflows on a recurring schedule and get alerted before queues back up.</td>
+      <td><a href="03-schedules-and-alerts.md">03-schedules-and-alerts.md</a></td>
+    </tr>
+    <tr>
+      <td><strong>How to Operate Workflows in Production</strong></td>
+      <td>Search attributes, validated updates, cancellation scopes, bulk dry-run actions, and archive replay.</td>
+      <td><a href="../how-to/operate-workflows-in-production.md">operate-workflows-in-production.md</a></td>
+    </tr>
+  </tbody>
+</table>

@@ -1,14 +1,70 @@
-# JoobQUI Documentation Hub
+---
+description: >-
+  Your live operator console and mission control for JoobQ background job queues
+  and joobq-pro durable workflows.
+icon: compass
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
 
-Welcome to **JoobQUI**—your live operator console and mission control for [JoobQ](https://github.com/azutoolkit/joobq) background job queues and [joobq-pro](https://github.com/azutoolkit/joobq-pro) durable workflows.
+# Welcome to JoobQUI
 
-Whether you're debugging a stubborn dead-letter job at 2:00 AM, orchestrating multi-step Saga workflows with human-in-the-loop approvals, or rolling out a new worker build without dropping a single in-flight activity, this documentation is organized to get you answers fast.
+**JoobQUI** is the real-time operator console and control plane for [JoobQ](https://github.com/azutoolkit/joobq) background job queues and [joobq-pro](https://github.com/azutoolkit/joobq-pro) durable workflows, built with Crystal and the Azu web framework.
+
+Whether you are rescuing a failed dead-letter job at 2:00 AM, orchestrating multi-step Saga workflows with human-in-the-loop approvals, or rolling out a new worker build without dropping a single in-flight activity, this documentation is structured using the [Diátaxis framework](https://diataxis.fr/) to get you answers fast.
+
+{% hint style="success" %}
+**New to JoobQUI?** Jump straight into [**Tutorial 1: Your First 10 Minutes with JoobQUI**](tutorials/01-first-10-minutes.md) to launch the local stack and take the console for a spin!
+{% endhint %}
 
 ---
 
-## 🧭 Where Should You Start?
+## 🧭 Explore by Diátaxis Quadrant
 
-This documentation follows the [Diátaxis framework](https://diataxis.fr/), organized into four distinct sections depending on what you need right now:
+<table data-view="cards">
+  <thead>
+    <tr>
+      <th>Quadrant</th>
+      <th>What You'll Find</th>
+      <th data-card-target data-type="content-ref">Link</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>🎓 Tutorials</strong></td>
+      <td>Guided, hands-on lessons that take you from zero to operating queues, durable workflows, schedules, and alerts in your browser.</td>
+      <td><a href="tutorials/README.md">Tutorials</a></td>
+    </tr>
+    <tr>
+      <td><strong>🛠️ How-To Guides</strong></td>
+      <td>Step-by-step recipes for connecting environments, triaging dead letters, rolling out worker builds, sealing job payloads, and configuring SSO/MFA.</td>
+      <td><a href="how-to/README.md">How-To Guides</a></td>
+    </tr>
+    <tr>
+      <td><strong>📖 Reference</strong></td>
+      <td>Authoritative lookup tables for all 15 console pages, RBAC roles, environment variables, CLI commands, Crystal SDKs, and signed webhooks.</td>
+      <td><a href="reference/README.md">Reference</a></td>
+    </tr>
+    <tr>
+      <td><strong>💡 Explanation</strong></td>
+      <td>Deep dives into how PostgreSQL and Redis split state, how deterministic workflow replay and Sagas work, and zero-trust security boundaries.</td>
+      <td><a href="explanation/README.md">Explanation</a></td>
+    </tr>
+  </tbody>
+</table>
+
+---
+
+## 🗺️ Visual Navigation Map
 
 ```mermaid
 flowchart TD
@@ -43,61 +99,33 @@ flowchart TD
 
 ---
 
-## 🎓 Tutorials — *Learn by Doing*
+## ⚡ Quick Tracks by Role
 
-New to JoobQUI? Start here. Each tutorial takes you through a complete, hands-on journey in a safe local environment with immediate visual feedback in the console.
+{% tabs %}
+{% tab title="👩‍💻 Application Developer" %}
+Writing Crystal jobs and durable workflows? Start here:
 
-| Tutorial | What You'll Build & Operate | Time |
-| :--- | :--- | :--- |
-| [**1. Your First 10 Minutes with JoobQUI**](tutorials/01-first-10-minutes.md) | Spin up the local stack, watch live WebSocket telemetry, pause and resize a queue, and rescue a failed job from the Dead Letter Queue. | ~10 min |
-| [**2. Build & Operate a Durable Workflow**](tutorials/02-your-first-durable-workflow.md) | Run an e-commerce order workflow in `joobq-pro`, send a live manager approval signal, scrub the Time-Travel history slider, and watch a Saga unwind when packing fails. | ~15 min |
-| [**3. Automate Schedules & Catch Trouble Early**](tutorials/03-schedules-and-alerts.md) | Trigger cron and interval schedules on demand, configure a recurring workflow schedule, and set up an alert rule that catches queue backlogs before users notice. | ~10 min |
+1. [**Build & Operate Your First Durable Workflow**](tutorials/02-your-first-durable-workflow.md) — Learn the `JoobQPro::Workflows::DSL`, retries, `wait_for` signals, and Saga compensations.
+2. [**Encrypt Sensitive Job Fields at Rest**](how-to/seal-sensitive-job-payloads.md) — Seal PII with `encrypted_property` and `JOOBQUI_PAYLOAD_KEYS`.
+3. [**CLI Commands & Crystal Worker SDK Reference**](reference/cli-and-worker-sdk.md) — Exact signatures for `JoobQ::Job`, `JobRegistryPublisher`, and `OperationsPublisher`.
+4. [**Durable Workflows, Event History & Sagas**](explanation/workflow-execution-and-sagas.md) — Understand deterministic replay and why Time-Travel debugging works.
+{% endtab %}
 
----
+{% tab title="🚒 On-Call Operator / SRE" %}
+Responding to alerts, queue backlogs, or stuck workflows? Start here:
 
-## 🛠️ How-To Guides — *Accomplish a Goal*
+1. [**Your First 10 Minutes with JoobQUI**](tutorials/01-first-10-minutes.md) — Master queue pause/resume, concurrency tuning, and dead-letter recovery.
+2. [**Triage, Redrive, and Export Dead Letters**](how-to/triage-and-redrive-dead-letters.md) — Safely recover failed jobs in bulk and export CSV/JSON incident reports.
+3. [**Signal, Cancel, Replay, and Bulk-Manage Workflows**](how-to/operate-workflows-in-production.md) — Use search attributes, cancellation scopes, and bulk `dry_run` actions.
+4. [**Roll Out Worker Builds Without Breaking In-Flight Runs**](how-to/zero-downtime-worker-builds.md) — Promote new worker builds and drain open runs cleanly.
+{% endtab %}
 
-Ready to wire up production, respond to an incident, or lock down security? Pick a recipe:
+{% tab title="🔐 Platform Administrator" %}
+Connecting environments, configuring SSO/2FA, or deploying JoobQUI? Start here:
 
-- [**Connect Your Workers & Environment to the SaaS Console**](how-to/connect-your-environment.md) — Choose between the full-featured Private Operations Service (`joobqui-agent`) and Direct Redis with Crystal metadata publishers (`JobRegistryPublisher` and `OperationsPublisher`).
-- [**Triage, Redrive, and Export Dead Letters**](how-to/triage-and-redrive-dead-letters.md) — Pause a struggling queue, inspect masked payloads, re-drive single or bulk dead letters safely, and export CSV/JSON incident reports.
-- [**Signal, Cancel, Replay, and Bulk-Manage Workflows**](how-to/operate-workflows-in-production.md) — Search runs by custom attributes, send validated updates, cancel an isolated scope, execute bulk operations with `dry_run`, and replay archived histories.
-- [**Roll Out Worker Builds Without Breaking In-Flight Runs**](how-to/zero-downtime-worker-builds.md) — Pin runs to worker build compatibility sets (`JOOBQ_PRO_BUILD_ID`), promote new code, drain open runs, and retire old builds cleanly.
-- [**Encrypt Sensitive Job Fields at Rest**](how-to/seal-sensitive-job-payloads.md) — Seal PII and secrets with AES-256-GCM (`encrypted_property` + `JOOBQUI_PAYLOAD_KEYS`) and rotate encryption keys with zero downtime.
-- [**Set Up Roles, API Tokens, TOTP 2FA, and OIDC Single Sign-On**](how-to/configure-rbac-sso-and-mfa.md) — Configure `viewer`, `operator`, and `admin` access, issue bearer tokens for scripts, enforce MFA, and connect Okta, Google Workspace, or Auth0.
-- [**Deploy & Activate Paid Self-Hosted JoobQUI**](how-to/deploy-licensed-self-hosted.md) — Purchase a self-hosted subscription in SaaS, register your HTTPS origin, and deploy `joobqui-selfhosted` with Docker Compose or Fly.io.
-
----
-
-## 📖 Reference — *Look Up the Facts*
-
-Need an exact environment variable name, CLI flag, Crystal method signature, or webhook header?
-
-- [**Console Pages & Role Permissions Matrix**](reference/console-and-rbac-matrix.md) — All 15 console destinations, required roles (`viewer`, `operator`, `admin`), session-only rules, and SaaS vs. Self-Hosted capability comparison.
-- [**Configuration & Environment Variables**](reference/configuration-and-env-vars.md) — Complete lookup tables for all `JOOBQUI_*`, `REDIS_*`, `SMTP_*`, and `DATABASE_URL` settings, plus `config/joobq.production.yml`.
-- [**CLI Commands & Crystal Worker SDK Reference**](reference/cli-and-worker-sdk.md) — Exact syntax for `bin/joobqui`, `bin/joobqui-selfhosted`, `bin/joobqui-agent`, `bin/joobqui-worker`, and Crystal classes (`JoobQ::Job`, `JoobQPro::Workflows::DSL`, `JobRegistryPublisher`, `OperationsPublisher`).
-- [**HTTP API, WebSockets, Metrics & Signed Webhooks**](reference/api-and-webhooks.md) — Scoped SaaS (`/v1/environments/:id/...`) and `/api/v1` endpoints, error codes, Prometheus `/metrics` series, and HMAC-SHA-256 webhook verification in Crystal and Node.js.
-  - For the exhaustive route-by-route wire schema, see [`frontend/docs/api-contract.md`](../frontend/docs/api-contract.md).
-
----
-
-## 💡 Explanation — *Understand How & Why*
-
-Curious about the design decisions and guarantees behind JoobQUI?
-
-- [**Architecture & Deployment Models**](explanation/architecture-and-deployment-models.md) — How PostgreSQL and Redis split responsibilities, how the SaaS Control Plane, Private Operations Agent, and Licensed Self-Hosted server fit together, and how Redis leader leases enable multi-instance High Availability.
-- [**Durable Workflows, Event History, and Sagas**](explanation/workflow-execution-and-sagas.md) — How deterministic event sourcing works in `joobq-pro`, why the console can scrub backwards in time, how Saga compensation unwinds failed runs, and why build pinning prevents non-deterministic crashes.
-- [**Security Model, Zero-Trust Grants, and Data Governance**](explanation/security-audit-and-redaction.md) — Why JoobQUI masks secret-looking keys by substring *and* supports field-level encryption, how 30-second signed operations grants protect your private network, and why critical mutations fail closed if the audit intent row cannot be written.
-
----
-
-## 🧰 Operator & Engineering Runbooks
-
-Looking for low-level infrastructure runbooks and release engineering notes?
-
-- [**Operations Runbook (`OPERATIONS.md`)**](../OPERATIONS.md) — Backup and restore procedures, Redis/PostgreSQL disaster recovery, secret rotation effects, retention mechanics, and incident checklists.
-- [**Local Development Stack**](local-development.md) — Running the single-console HTTPS stack locally with `script/dev`.
-- [**Private Operations Services**](operations-services.md) — Provisioning `bin/joobqui-agent` next to customer workers.
-- [**Hosted Tenant Operations**](tenant-operations.md) — Direct-Redis tenant operations, Lua script bounds, and Redis ACL requirements.
-- [**Paid Self-Hosted Deployment**](paid-self-hosted.md) — Stripe licensing, shared sign-in enforcement, and deployment rotation.
-- [**Control-Plane Operations**](control-plane-operations.md) — SaaS control-plane database setup, key rings, and bootstrapping.
+1. [**Connect Your Workers & Environment to the SaaS Console**](how-to/connect-your-environment.md) — Compare `joobqui-agent` (Private Operations Service) vs. Direct TLS/ACL Redis.
+2. [**Set Up Roles, API Tokens, TOTP 2FA, and OIDC Single Sign-On**](how-to/configure-rbac-sso-and-mfa.md) — Configure `viewer`/`operator`/`admin` access, require MFA, and wire up Okta/Auth0/Google.
+3. [**Deploy & Activate Paid Self-Hosted JoobQUI**](how-to/deploy-licensed-self-hosted.md) — Run `joobqui-selfhosted` in your own VPC with shared SaaS sign-in.
+4. [**Configuration & Environment Variables**](reference/configuration-and-env-vars.md) — Complete lookup tables for all settings and `_FILE` secrets.
+{% endtab %}
+{% endtabs %}

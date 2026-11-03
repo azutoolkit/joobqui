@@ -1,4 +1,22 @@
-# How to Deploy & Activate Paid Self-Hosted JoobQUI
+---
+description: >-
+  Purchase a self-hosted subscription in the JoobQUI SaaS Console, register your
+  HTTPS origin, and deploy joobqui-selfhosted with Docker Compose.
+icon: server
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
+# Deploy & Activate Paid Self-Hosted JoobQUI
 
 Want to run the full JoobQUI console and operational backend (`joobqui-selfhosted`) inside your own VPC or cluster while managing organization memberships and billing centrally through JoobQUI SaaS?
 
@@ -34,7 +52,11 @@ sequenceDiagram
 
 ---
 
-## Step 1: Purchase a License & Register Your Deployment Origin
+## Step-by-Step Deployment
+
+{% stepper %}
+{% step %}
+### Purchase a License & Register Your Deployment Origin
 
 1. Sign in to the **JoobQUI SaaS Console** as an organization **`admin`**.
 2. Navigate to **Self-hosted licenses** and click **Purchase license**.
@@ -45,15 +67,18 @@ sequenceDiagram
    ```
    *(The OAuth callback path is automatically fixed to `https://queues.example.com/api/v1/saas/callback`.)*
 5. **Save the returned Client ID (`JOOBQUI_SAAS_CLIENT_ID`) and Client Secret immediately!**
-   - SaaS stores only the hash of the client secret; the plaintext secret is shown once.
-   - If you lose the secret, simply revoke the deployment in SaaS and register the origin again.
 
----
+{% hint style="warning" %}
+SaaS stores only the hash of the client secret; the plaintext secret is shown once. If you lose the secret, simply revoke the deployment in SaaS and register the origin again.
+{% endhint %}
+{% endstep %}
 
-## Step 2: Prepare Your Environment and Secret Files
+{% step %}
+### Prepare Your Environment and Secret Files
 
 Create your `.env` configuration for `deploy/selfhosted.compose.yml`:
 
+{% code title=".env" lineNumbers="true" %}
 ```dotenv
 JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/azutoolkit/joobqui-selfhosted:latest
 JOOBQUI_SELF_HOSTED_PUBLIC_ORIGIN=https://queues.example.com
@@ -62,9 +87,11 @@ JOOBQUI_SAAS_ISSUER=https://console.example.com
 JOOBQUI_SAAS_ORGANIZATION_ID=0192e5a0-your-org-uuid
 JOOBQUI_SAAS_CLIENT_ID=0192e5b2-your-deployment-uuid
 ```
+{% endcode %}
 
 Next, populate the private `secrets/` directory (mode `0700`, files readable by container UID `10001`):
 
+{% code title="Create Secret Files" lineNumbers="true" %}
 ```sh
 mkdir -p secrets && chmod 700 secrets
 
@@ -83,32 +110,40 @@ printf "rediss://default:your-redis-pass@redis.internal:6379/0" > secrets/selfho
 
 chmod 444 secrets/*
 ```
+{% endcode %}
+{% endstep %}
 
----
-
-## Step 3: Run Migrations and Start the Server
+{% step %}
+### Run Migrations and Start the Server
 
 Run the database migrations and start the HTTPS stack:
 
+{% code title="Start Self-Hosted Stack" %}
 ```sh
 docker compose -f deploy/selfhosted.compose.yml run --rm migrate
 docker compose -f deploy/selfhosted.compose.yml --profile https up -d
 ```
+{% endcode %}
 
 Verify the running binary and version:
 
+{% code title="Verify Version" %}
 ```sh
 docker compose -f deploy/selfhosted.compose.yml run --rm app ./joobqui version
 ```
+{% endcode %}
+{% endstep %}
 
----
-
-## Step 4: Sign In and Operate
+{% step %}
+### Sign In and Operate
 
 Open **`https://queues.example.com/ui/`** in your browser:
 1. You will be redirected to the JoobQUI SaaS Console to sign in and consent to the deployment using S256 PKCE.
 2. Once authorized, you land back on your self-hosted console with your organization role (`viewer`, `operator`, or `admin`) enforced automatically!
 
-> [!NOTE]
-> **What happens if a subscription expires or a member is removed?**
-> `LicensedGate` caches positive identity and license checks for **5 seconds** (and checks active WebSocket streams every 5 seconds). Revoking a member in SaaS or canceling a subscription closes console access within seconds—while **never** deleting your jobs or stopping your external background workers.
+{% hint style="info" %}
+**What happens if a subscription expires or a member is removed?**
+`LicensedGate` caches positive identity and license checks for **5 seconds** (and checks active WebSocket streams every 5 seconds). Revoking a member in SaaS or canceling a subscription closes console access within seconds—while **never** deleting your jobs or stopping your external background workers.
+{% endhint %}
+{% endstep %}
+{% endstepper %}

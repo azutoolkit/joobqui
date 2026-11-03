@@ -1,3 +1,21 @@
+---
+description: >-
+  Complete reference matrix of all 15 console pages (/ui/*), required RBAC
+  roles (viewer, operator, admin), public routes, and session-only protections.
+icon: table-cells
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
 # Console Pages & Role Permissions Matrix
 
 This reference documents every page in the JoobQUI console (`/ui/*`), the minimum role required (`viewer`, `operator`, or `admin`), and how capabilities compare across connection modes.
@@ -59,7 +77,9 @@ flowchart LR
 
 ## 4. Session-Only Operations (`403 session_required`)
 
+{% hint style="warning" %}
 To prevent a leaked API token from escalating privileges or exfiltrating credentials, the following `admin` operations **refuse stored database API tokens** (`403 session_required`) and require an interactive browser session (or an environment token when `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true`):
+{% endhint %}
 
 - Creating or revoking API tokens (`POST /api/v1/tokens`, `DELETE /api/v1/tokens/:id`)
 - Modifying user roles or active status (`PUT /api/v1/users/:id`)

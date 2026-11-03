@@ -1,4 +1,22 @@
-# How to Configure RBAC, API Tokens, TOTP 2FA, and OIDC Single Sign-On
+---
+description: >-
+  Configure role-based access control (viewer, operator, admin), issue scoped
+  API tokens, enforce TOTP 2FA, and connect OpenID Connect (OIDC) SSO.
+icon: user-shield
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
+# Configure RBAC, API Tokens, 2FA & OIDC SSO
 
 JoobQUI is built for real engineering teams where some teammates only need visibility (`viewer`), on-call engineers need operational controls (`operator`), and platform leads manage access and security (`admin`).
 
@@ -18,10 +36,13 @@ Every route in JoobQUI enforces a strict role hierarchy (`viewer` < `operator` <
 
 ---
 
-## 2. Manage Organization Members (SaaS Console)
+## 2. Manage Accounts & Members
 
-In the SaaS Console, organization administrators manage members from the **Access** page (`/ui/access`), or deployment operators can provision accounts via the CLI:
+{% tabs %}
+{% tab title="☁️ SaaS Control Plane CLI" %}
+In the SaaS Console, organization administrators manage members from the **Access** page (`/ui/access`), or deployment operators can provision accounts via `bin/joobqui`:
 
+{% code title="SaaS Account & Member Provisioning" %}
 ```sh
 # Bootstrap the first organization and admin account
 JOOBQUI_BOOTSTRAP_PASSWORD_FILE=/run/secrets/bootstrap_pw \
@@ -31,15 +52,21 @@ JOOBQUI_BOOTSTRAP_PASSWORD_FILE=/run/secrets/bootstrap_pw \
 JOOBQUI_BOOTSTRAP_PASSWORD_FILE=/run/secrets/member_pw \
   ./bin/joobqui member-add ORGANIZATION_UUID grace@example.com grace operator
 ```
+{% endcode %}
+{% endtab %}
 
-### Self-Hosted Standalone CLI Equivalents
-On standalone self-hosted deployments (`bin/joobqui-selfhosted`), manage accounts with:
+{% tab title="🏠 Self-Hosted Standalone CLI" %}
+On standalone self-hosted deployments (`bin/joobqui-selfhosted`), manage accounts and one-use invite codes with:
 
+{% code title="Self-Hosted Account CLI" %}
 ```sh
 ./bin/joobqui-selfhosted accounts:create ada@example.com ada --role admin
 ./bin/joobqui-selfhosted accounts:role grace@example.com operator
 ./bin/joobqui-selfhosted invites:create 7 --role viewer
 ```
+{% endcode %}
+{% endtab %}
+{% endtabs %}
 
 ---
 
@@ -47,23 +74,29 @@ On standalone self-hosted deployments (`bin/joobqui-selfhosted`), manage account
 
 Never use a browser session cookie in automation scripts or monitoring scrapers. JoobQUI supports two kinds of bearer tokens:
 
-### Option A: Console-Managed Tokens (Recommended)
+{% tabs %}
+{% tab title="🔑 Option A: Console-Managed Tokens (Recommended)" %}
 1. Sign in as an **`admin`** in the browser console.
 2. Open **Access** (`/ui/access`) or **Security** (`/ui/security`).
 3. Create a token with a descriptive name (e.g., `prometheus-scraper` or `ci-deploy-bot`), select its role (`viewer` or `operator`), and set an expiration date.
 4. Copy the plaintext token immediately—JoobQUI only stores its **SHA-256 hash** in PostgreSQL and never displays the secret again.
 
+{% code title="Using a Bearer Token" %}
 ```sh
 curl -H "Authorization: Bearer $JOOBQUI_TOKEN" \
   https://queues.example.com/api/v1/queues
 ```
+{% endcode %}
 
-> [!IMPORTANT]
-> **Session-Only Admin Protection**: Even an `admin` API token stored in PostgreSQL is refused (`403 session_required`) if it tries to create/revoke tokens, modify/erase users, or edit notification channels. Account and channel governance always requires an interactive browser session.
+{% hint style="warning" %}
+**Session-Only Admin Protection**: Even an `admin` API token stored in PostgreSQL is refused (`403 session_required`) if it tries to create/revoke tokens, modify/erase users, or edit notification channels. Account and channel governance always requires an interactive browser session.
+{% endhint %}
+{% endtab %}
 
-### Option B: Environment Variable Tokens (`JOOBQUI_API_TOKENS`)
+{% tab title="⚙️ Option B: Environment Variable Tokens (JOOBQUI_API_TOKENS)" %}
 For stateless container deployments, pass comma-separated SHA-256 hashes (with an optional `:viewer`, `:operator`, or `:admin` suffix) in `JOOBQUI_API_TOKENS`:
 
+{% code title="Generate SHA-256 Token Hash" %}
 ```sh
 # Generate a token and its SHA-256 hash
 TOKEN="jq_$(openssl rand -hex 24)"
@@ -72,23 +105,32 @@ HASH=$(printf "%s" "$TOKEN" | shasum -a 256 | cut -d" " -f1)
 # Give $HASH:viewer to the server, and $TOKEN to Prometheus
 export JOOBQUI_API_TOKENS="${HASH}:viewer"
 ```
+{% endcode %}
+{% endtab %}
+{% endtabs %}
 
 ---
 
 ## 4. Enable and Require TOTP Two-Factor Authentication (2FA)
 
 1. **Set a dedicated secrets key**: In production, set `JOOBQUI_SECRETS_KEY` (32+ random characters) before anyone enrolls in 2FA:
+   {% code title="Environment Variable" %}
    ```sh
    export JOOBQUI_SECRETS_KEY="$(openssl rand -hex 32)"
    ```
+   {% endcode %}
 2. **Enroll from the Console**: Any signed-in user can open **Security** (`/ui/security`), scan the browser-rendered QR code with their authenticator app (1Password, Google Authenticator, Authy), enter a 6-digit code, and save their **10 one-time recovery codes**.
 3. **Require 2FA for Privileged Roles**: Force `admin` and `operator` accounts to enroll at their next sign-in:
+   {% code title="Environment Variable" %}
    ```sh
    export JOOBQUI_MFA_REQUIRED_ROLES="admin,operator"
    ```
+   {% endcode %}
 
-### Recovering a Lost Phone
-If a teammate loses their authenticator device and recovery codes, an admin can click **Reset 2FA** on the **Access** page, or run the CLI task:
+<details>
+<summary><strong>How to recover a teammate's lost phone or recovery codes</strong></summary>
+
+An admin can click **Reset 2FA** on the **Access** page, or run the CLI task:
 
 ```sh
 # SaaS Control Plane
@@ -97,7 +139,10 @@ If a teammate loses their authenticator device and recovery codes, an admin can 
 # Self-Hosted
 ./bin/joobqui-selfhosted accounts:mfa:reset user@example.com
 ```
-*(Resetting 2FA automatically ends all active sessions and revokes every API token that account created.)*
+
+Resetting 2FA automatically ends all active sessions and revokes every API token that account created.
+
+</details>
 
 ---
 
@@ -113,6 +158,7 @@ https://queues.example.com/api/v1/auth/oidc/callback
 
 ### 2. Configure OIDC Environment Variables
 
+{% code title=".env (OIDC Configuration)" lineNumbers="true" %}
 ```sh
 export JOOBQUI_PUBLIC_URL="https://queues.example.com"
 export JOOBQUI_OIDC_ISSUER="https://idp.example.com"
@@ -130,6 +176,7 @@ export JOOBQUI_OIDC_ALLOWED_DOMAINS="example.com,acme.io"
 # Optional: require SSO for everyone except admins (admins keep password login for IdP outages)
 export JOOBQUI_OIDC_ONLY="true"
 ```
+{% endcode %}
 
 ```mermaid
 sequenceDiagram
@@ -148,5 +195,6 @@ sequenceDiagram
     Console-->>User: Set encrypted session cookie & redirect to /ui/
 ```
 
-> [!TIP]
-> **Locking a Role**: Normally, JoobQUI updates a user's role from their OIDC `groups` claim at each sign-in. If an admin manually assigns a user's role in the console (`PUT /users/:id`), JoobQUI sets `role_locked = true` on that account so OIDC group changes will not overwrite the admin's decision.
+{% hint style="info" %}
+**Locking a Role**: Normally, JoobQUI updates a user's role from their OIDC `groups` claim at each sign-in. If an admin manually assigns a user's role in the console (`PUT /users/:id`), JoobQUI sets `role_locked = true` on that account so OIDC group changes will not overwrite the admin's decision.
+{% endhint %}

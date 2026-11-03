@@ -1,9 +1,28 @@
-# Configuration & Environment Variables Reference
+---
+description: >-
+  Complete reference tables for all JOOBQUI_*, REDIS_*, SMTP_*, and DATABASE_URL
+  environment variables, _FILE secret paths, and config/joobq.production.yml.
+icon: sliders
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
+# Configuration & Environment Variables
 
 JoobQUI reads server configuration from environment variables and JoobQ queue/schedule settings from `config/joobq.production.yml` (when `CRYSTAL_ENV=production`).
 
-> [!TIP]
-> **Secret File Support (`_FILE`)**: In the SaaS Control Plane, Private Operations Service (`joobqui-agent`), and Licensed Self-Hosted entrypoints, sensitive variables (`DATABASE_URL`, `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `REDIS_URL`, `JOOBQUI_ENCRYPTION_KEYS`, `JOOBQUI_METRICS_TOKEN`, `JOOBQUI_OPERATIONS_SECRET`) also accept a `<NAME>_FILE` path pointing to a secret file. Never set both the direct variable and `<NAME>_FILE` at the same time—ambiguous settings are rejected at startup.
+{% hint style="info" %}
+**Secret File Support (`_FILE`)**: In the SaaS Control Plane, Private Operations Service (`joobqui-agent`), and Licensed Self-Hosted entrypoints, sensitive variables (`DATABASE_URL`, `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `REDIS_URL`, `JOOBQUI_ENCRYPTION_KEYS`, `JOOBQUI_METRICS_TOKEN`, `JOOBQUI_OPERATIONS_SECRET`) also accept a `<NAME>_FILE` path pointing to a secret file. Never set both the direct variable and `<NAME>_FILE` at the same time—ambiguous settings are rejected at startup.
+{% endhint %}
 
 ---
 
@@ -126,6 +145,7 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 
 When `CRYSTAL_ENV=production` (or when `JOOBQ_CONFIG_FILE` points to a YAML file), JoobQ loads queues, middlewares, Redis pool defaults, and schedulers:
 
+{% code title="config/joobq.production.yml" lineNumbers="true" %}
 ```yaml
 joobq:
   settings:
@@ -158,3 +178,4 @@ joobq:
         - interval: "90 seconds"
           job: "TestJob"
 ```
+{% endcode %}

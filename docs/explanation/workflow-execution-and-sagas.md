@@ -1,4 +1,23 @@
-# Durable Workflows, Event History, and Sagas
+---
+description: >-
+  How deterministic event sourcing works in joobq-pro, why Time-Travel scrubbing
+  is exact, how reverse Saga compensation unwinds failures, and when to use
+  scopes and schedules.
+icon: bolt
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
+# Durable Workflows, Event History & Sagas
 
 What makes a **durable workflow** in `joobq-pro` different from chaining regular background jobs together? How can the JoobQUI console scrub backwards and forwards through time? And how does the engine guarantee that a failed multi-step order refunds the customer and releases inventory in the exact right order?
 
@@ -61,10 +80,11 @@ stateDiagram-v2
     Running --> Terminated: Operator terminates (skips compensation!)
 ```
 
-> [!IMPORTANT]
-> **Cancel vs. Terminate**:
-> - **Cancel** is graceful: it unwinds completed work by running your Saga compensations before closing as `Cancelled`.
-> - **Terminate** is an emergency brake: it closes the workflow immediately as `Terminated` and **never** runs compensations.
+{% hint style="warning" %}
+**Cancel vs. Terminate**:
+- **Cancel** is graceful: it unwinds completed work by running your Saga compensations before closing as `Cancelled`.
+- **Terminate** is an emergency brake: it closes the workflow immediately as `Terminated` and **never** runs compensations.
+{% endhint %}
 
 ---
 
@@ -88,7 +108,11 @@ JoobQUI shows both **Schedules** (`/ui/schedules`) and **Workflow Schedules** (`
 | **Who Fires It** | `bin/joobqui-worker --worker` (first worker to claim the tick in Redis wins) | Workflow worker scheduler (or web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`) holding `joobq_pro:wf:sched:leader` |
 | **Overlap Policy** | None (fires on every tick unless paused) | Aware of open runs (`skip`, `buffer_one`, `cancel_previous`, `allow_all`) + Backfill support |
 
-### How Daylight Saving Time (DST) is Handled in Job Schedules
+<details>
+<summary><strong>How Daylight Saving Time (DST) is handled in YAML cron schedules</strong></summary>
+
 Cron patterns in `config/joobq.production.yml` are evaluated as wall-clock time in their configured `timezone`:
 - **Spring forward (missing hour)**: A cron scheduled during a skipped DST hour fires once, shifted forward by the DST gap.
 - **Fall back (repeated hour)**: A daily cron scheduled during a repeated hour fires **once** (not twice), whereas an elapsed-time pattern with `*` or `*/1` in the hour field (such as `*/30 * * * *`) fires in both passes of the hour.
+
+</details>

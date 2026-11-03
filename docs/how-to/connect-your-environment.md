@@ -1,4 +1,23 @@
-# How to Connect Your Workers & Environment to the SaaS Console
+---
+description: >-
+  Connect your customer workers and Redis to the JoobQUI SaaS Console using a
+  Private Operations Service (joobqui-agent) or Direct TLS/ACL Redis with
+  Crystal publishers.
+icon: plug
+layout:
+  title:
+    visible: true
+  description:
+    visible: true
+  tableOfContents:
+    visible: true
+  outline:
+    visible: true
+  pagination:
+    visible: true
+---
+
+# Connect Your Workers & Environment
 
 The JoobQUI SaaS Console (`/ui/`) gives your team a single place to sign in, switch organizations and environments, and operate your queues and workflows. Crucially, **the SaaS process never executes your proprietary Crystal job or workflow classes**.
 
@@ -38,20 +57,27 @@ flowchart TB
 
 ---
 
-## Option A: Connect via a Private Operations Service (`joobqui-agent`)
+## Choose Your Connection Mode
 
+{% tabs %}
+{% tab title="🛡️ Option A: Private Operations Service (joobqui-agent)" %}
 Use this mode when you want the complete operational experience—live WebSocket streams, interactive workflow signals/updates, bulk actions, build promotions, and archive replay—while keeping your Redis, encryption keys, and workflow archive inside your private network.
 
-### 1. Register the Environment in SaaS
+{% stepper %}
+{% step %}
+### Register the Environment in SaaS
 
 On your SaaS control-plane host, register the environment to obtain its `environment_id`:
 
+{% code title="Terminal" %}
 ```sh
 bin/joobqui register-service ORGANIZATION_UUID production "Production"
 ```
+{% endcode %}
 
 This prints JSON containing your `organization_id` and `environment_id`:
 
+{% code title="Output (JSON)" %}
 ```json
 {
   "organization_id": "0192e5a0-...",
@@ -59,20 +85,28 @@ This prints JSON containing your `organization_id` and `environment_id`:
   "status": "pending_service_configuration"
 }
 ```
+{% endcode %}
+{% endstep %}
 
-### 2. Generate a Shared Operations Secret
+{% step %}
+### Generate a Shared Operations Secret
 
 Generate a dedicated 32-byte secret for this specific environment:
 
+{% code title="Terminal" %}
 ```sh
 umask 077
 openssl rand -hex 32 > /run/secrets/operations-secret
 ```
+{% endcode %}
+{% endstep %}
 
-### 3. Configure `joobqui-agent` Beside Your Workers
+{% step %}
+### Configure `joobqui-agent` Beside Your Workers
 
 Deploy `bin/joobqui-agent` (or `Dockerfile.agent`) in the same private network as your Redis and workflow archive, with your custom job and workflow classes compiled in if you use schedules, replay, or migration:
 
+{% code title="Environment & Startup" %}
 ```sh
 JOOBQUI_OPERATIONS_ORGANIZATION_ID=0192e5a0-...
 JOOBQUI_OPERATIONS_ENVIRONMENT_ID=0192e5a1-...
@@ -89,11 +123,15 @@ CRYSTAL_ENV=production
 
 ./bin/joobqui-agent
 ```
+{% endcode %}
+{% endstep %}
 
-### 4. Map the Environment on SaaS
+{% step %}
+### Map the Environment on SaaS
 
 Point `JOOBQUI_OPERATIONS_SERVICES_FILE` on the SaaS server to a JSON mapping file and restart SaaS:
 
+{% code title="operations-services.json" lineNumbers="true" %}
 ```json
 [
   {
@@ -104,20 +142,25 @@ Point `JOOBQUI_OPERATIONS_SERVICES_FILE` on the SaaS server to a JSON mapping fi
   }
 ]
 ```
+{% endcode %}
 
-> [!IMPORTANT]
-> Browser callers never see `https://operations.internal:4445` or the secret. Every request from SaaS is signed for that exact HTTP method, path, query, and body hash, expires in **30 seconds**, and cannot be replayed.
+{% hint style="warning" %}
+Browser callers never see `https://operations.internal:4445` or the secret. Every request from SaaS is signed for that exact HTTP method, path, query, and body hash, expires in **30 seconds**, and cannot be replayed.
+{% endhint %}
+{% endstep %}
+{% endstepper %}
+{% endtab %}
 
----
-
-## Option B: Connect via Direct Redis + Crystal Publishers
-
+{% tab title="⚡ Option B: Direct Redis + Crystal Publishers" %}
 If you prefer not to run `joobqui-agent` and only need queue monitoring, job inspection, validated job enqueuing, pause/resume controls, and single-item DLQ redrive, you can connect the SaaS console directly to your TLS/ACL-protected Redis and publish metadata from your Crystal workers.
 
-### 1. Publish Job Schemas (`JobRegistryPublisher`)
+{% stepper %}
+{% step %}
+### Publish Job Schemas (`JobRegistryPublisher`)
 
 Because the SaaS control plane never loads your Crystal code, your worker publishes a JSON Schema for each job class it wants operators or API callers to enqueue:
 
+{% code title="src/workers/boot.cr" lineNumbers="true" %}
 ```crystal
 require "joobq"
 require "./src/services/control_plane/schema_registry"
@@ -154,11 +197,15 @@ JoobQUI::ControlPlane::JobRegistryPublisher.publish(
   ttl: 24.hours
 )
 ```
+{% endcode %}
+{% endstep %}
 
-### 2. Publish Empty Queues and Schedules (`OperationsPublisher`)
+{% step %}
+### Publish Empty Queues and Schedules (`OperationsPublisher`)
 
 Live workers register their active queues automatically, but empty queues (with no active workers yet) and YAML schedules should be published explicitly at worker startup so the console discovers them without scanning the Redis keyspace:
 
+{% code title="src/workers/publish_catalog.cr" lineNumbers="true" %}
 ```crystal
 require "joobqui/operations_publisher"
 
@@ -181,11 +228,15 @@ JoobQUI::OperationsPublisher.publish(
   schedule_controls: true
 )
 ```
+{% endcode %}
+{% endstep %}
 
-### 3. Publish Archived Workflow Metadata (Optional)
+{% step %}
+### Publish Archived Workflow Metadata (Optional)
 
 If your workers archive finished `joobq-pro` workflow runs to disk (`JoobQPro::Workflows::FileArchive`), publish a lightweight metadata record *after* each durable write so the SaaS **Workflow archive** page can list them:
 
+{% code title="src/workers/archive_hook.cr" lineNumbers="true" %}
 ```crystal
 require "joobqui/operations_publisher"
 
@@ -198,6 +249,11 @@ if archive.delete(run_id)
   JoobQUI::OperationsPublisher.remove_archived(redis, run_id)
 end
 ```
+{% endcode %}
+{% endstep %}
+{% endstepper %}
+{% endtab %}
+{% endtabs %}
 
 ---
 
