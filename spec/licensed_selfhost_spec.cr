@@ -1,6 +1,6 @@
 require "spec"
 require "../src/api"
-require "../src/services/licensing/legacy"
+require "../src/handlers/licensed_gate"
 require "azu/testing"
 require "./support/license_proof"
 

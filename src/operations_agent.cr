@@ -3,9 +3,9 @@ require "./config/secret_files"
 JoobQUI::SecretFiles.load(%w[DATABASE_URL SESSION_SECRET REDIS_URL JOOBQUI_SECRETS_KEY]).try { |problem| abort problem }
 require "./joobqui"
 require "./config/api"
-require "./services/operations/agent"
+require "./handlers/operations_gate"
 require "./services/operations/authly_grant"
-require "./services/licensing/legacy"
+require "./handlers/licensed_gate"
 
 org = UUID.new(ENV["JOOBQUI_OPERATIONS_ORGANIZATION_ID"])
 env = UUID.new(ENV["JOOBQUI_OPERATIONS_ENVIRONMENT_ID"])

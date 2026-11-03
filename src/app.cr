@@ -1,7 +1,7 @@
 require "./joobqui"
 require "./config/api"
 require "./cli/self_hosted_cli"
-require "./services/licensing/legacy"
+require "./handlers/licensed_gate"
 
 license_settings = (JoobQUI::Cli.task?(ARGV) || ARGV == ["migrate"]) ? nil : JoobQUI::Licensing::Settings.from_env
 
