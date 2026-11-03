@@ -1,4 +1,12 @@
-# Paid self-hosted JoobQUI
+---
+description: >-
+  Creator architecture and runbook for the paid self-hosted licensing and
+  entitlement engine — Stripe billing webhooks, deployment origin binding, and
+  Licensing::LicensedGate.
+icon: key
+---
+
+# 🔑 Self-Hosted Licensing & Entitlement Engine (`LicensedGate`)
 
 Self-hosted operational access requires **both a SaaS user identity and a paid
 organization license**. Every user signs in through JoobQUI SaaS. Local passwords,

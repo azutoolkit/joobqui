@@ -1,9 +1,24 @@
-# JoobQUI control-plane foundation
+---
+description: >-
+  Creator architecture and production runbook for the JoobQUI SaaS Control Plane
+  (src/control.cr) — Authly OAuth 2.0/PKCE identity, multi-tenant organizations,
+  CQL migrations, key rotation, and CLI operations.
+icon: tower-observation
+---
 
-The SaaS binary serves the static console, operations endpoints and tenant job
-API. Environment onboarding, the new dashboard and SaaS sign-in UI arrive in
-subsequent gated phases. The existing console is served for packaging verification;
-its legacy APIs deliberately return 404.
+# 🗼 SaaS Control-Plane Architecture & Operations
+
+The SaaS binary (`bin/joobqui`, built from `src/control.cr`) serves the static multi-tenant console (`/ui/`), health & Prometheus metrics (`/health/live`, `/health/ready`, `/metrics`), first-party Authly OAuth 2.0 / OIDC / PKCE endpoints (`/oauth/*`, `/auth/*`), and the multi-tenant `/v1/*` control-plane and operations gateway API.
+
+```mermaid
+flowchart TB
+    Req["Incoming HTTP Request"] --> ReqId["Azu::Handler::RequestId & RequestLog"]
+    ReqId --> Ops["ControlPlane::OperationsHandler · /health/*, /metrics, /, /documentation"]
+    Ops --> Static["Api::StaticUi · Serves /ui/* Nuxt Console"]
+    Static --> Boundary["ControlPlane::ApiBoundary & RequestBodyLimiter"]
+    Boundary --> Auth["ControlPlane::AuthenticationHandler · Session, Bearer & CSRF"]
+    Auth --> Router["Azu::Router · /v1/console/*, /v1/organizations/*, /v1/environments/*, /oauth/*"]
+```
 
 ## Verified toolchain
 

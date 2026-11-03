@@ -83,8 +83,8 @@ const quadrantOrder: DocQuadrant[] = [
   'overview',
   'tutorials',
   'how-to',
-  'reference',
   'explanation',
+  'reference',
   'runbooks',
 ]
 
@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
             All
           </button>
           <button
-            v-for="roleKey in (['developer', 'operator', 'admin'] as DocRole[])"
+            v-for="roleKey in (['developer', 'operator', 'admin', 'creator'] as DocRole[])"
             :key="roleKey"
             type="button"
             :data-testid="`role-filter-${roleKey}`"
@@ -672,11 +672,11 @@ onBeforeUnmount(() => {
             </p>
             <div class="grid gap-1.5 pt-1">
               <button
-                v-for="q in (['tutorials', 'how-to', 'reference', 'explanation'] as DocQuadrant[])"
+                v-for="q in (['tutorials', 'how-to', 'explanation', 'reference', 'runbooks'] as DocQuadrant[])"
                 :key="q"
                 type="button"
                 class="flex items-center justify-between rounded-lg border border-border/70 bg-background/60 px-2.5 py-2 text-left text-xs transition-colors hover:border-primary/40 hover:bg-accent/40"
-                @click="selectDoc(`${q}/overview`)"
+                @click="selectDoc(q === 'runbooks' ? 'runbooks/local-development' : `${q}/overview`)"
               >
                 <div>
                   <div class="font-semibold text-foreground">{{ QUADRANT_META[q].label }}</div>

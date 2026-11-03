@@ -53,12 +53,12 @@ describe('documentation catalog and parser', () => {
     }
   })
 
-  it('lays out all 19 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {
+  it('lays out all 23 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {
     const docs = getAllDocumentation()
     const mermaidBlocks = docs.flatMap((d) =>
       collectMermaidBlocks(d.blocks).map((m) => ({ docId: d.id, code: m.code })),
     )
-    expect(mermaidBlocks.length).toBe(19)
+    expect(mermaidBlocks.length).toBe(23)
 
     for (const item of mermaidBlocks) {
       const layout = buildMermaidLayout(item.code)
@@ -118,6 +118,10 @@ describe('documentation catalog and parser', () => {
     const adminOnly = searchDocumentation('OIDC', { role: 'admin' })
     expect(adminOnly.length).toBeGreaterThan(0)
     expect(adminOnly.every((r) => r.doc.roles.includes('admin'))).toBe(true)
+
+    const creatorOnly = searchDocumentation('', { role: 'creator' })
+    expect(creatorOnly.length).toBeGreaterThanOrEqual(5)
+    expect(creatorOnly.every((r) => r.doc.roles.includes('creator'))).toBe(true)
   })
 
   it('provides previous and next navigation across the catalog', () => {

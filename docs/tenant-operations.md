@@ -1,4 +1,12 @@
-# Hosted tenant operations
+---
+description: >-
+  Creator architecture and runbook for multi-tenant SaaS operations — how
+  OperationsGateway, TenantRedisPool, bounded Lua scripts, and circuit breakers
+  isolate tenant environments.
+icon: building-shield
+---
+
+# 🏢 Multi-Tenant Gateway, Fleet Telemetry & Redis Isolation
 
 The hosted console is the customer's UI. Customers do not deploy the self-hosted
 console to use the SaaS offering. A separate SaaS-owner administration interface

@@ -1,180 +1,188 @@
 ---
 description: >-
-  Spin up a live JoobQUI environment on your machine, watch real-time WebSocket
-  telemetry, pause and resize a queue, and rescue a failed job from the Dead
-  Letter Queue.
+  Install the JoobQ SDK in your Crystal application, connect your worker to
+  JoobQUI, enqueue your first background job, and recover a dead letter.
 icon: rocket
-layout:
-  title:
-    visible: true
-  description:
-    visible: true
-  tableOfContents:
-    visible: true
-  outline:
-    visible: true
-  pagination:
-    visible: true
 ---
 
-# 1. Your First 10 Minutes with JoobQUI
+# 1. Quickstart: Connect Your App & Run Your First Job
 
-Welcome aboard! In this 10-minute guided tour, you will launch a live JoobQUI environment on your machine, watch real-time background job telemetry flow over WebSockets, pause and tune a live queue, and rescue a failed job from the **Dead Letter Queue (DLQ)**.
-
-By the end of this tutorial, you'll know your way around the operator console and understand the complete lifecycle of a JoobQ job.
+In this 10-minute quickstart, you will integrate **JoobQ** into your Crystal application, connect your environment to the **JoobQUI Console**, enqueue a background job, and see how JoobQUI helps you recover failed jobs with a single click.
 
 ```mermaid
 stateDiagram-v2
     direction LR
-    [*] --> Waiting: Job Enqueued
-    Waiting --> Processing: Worker Claims Job
+    [*] --> Waiting: Your App Enqueues Job
+    Waiting --> Processing: Your Worker Claims Job
     Processing --> Completed: perform succeeds
     Processing --> Retrying: perform raises error
-    Retrying --> Processing: Backoff timer fires
+    Retrying --> Processing: Exponential backoff
     Retrying --> DeadLetter: Retries exhausted
-    DeadLetter --> Waiting: Operator clicks Redrive 🚀
+    DeadLetter --> Waiting: Operator clicks Redrive in JoobQUI
     Completed --> [*]
 ```
 
 ---
 
-## Prerequisites
-
-Make sure you have the local development prerequisites installed:
-- **Crystal 1.22.2** (`shards install` completed in the repo root)
-- **PostgreSQL** running locally on `localhost:5432`
-- **Redis** (`redis-server` and `redis-cli` on your `PATH`)
-- **Node.js 20.19+ / 22.12+** and **pnpm** (`cd frontend && pnpm install --frozen-lockfile`)
-- **OpenSSL** and **Python 3**
-
----
-
-## Step-by-Step Walkthrough
+## 🛠️ Follow the Steps
 
 {% stepper %}
 {% step %}
-### Launch the Local Stack
+### Add `joobq` to Your Application's `shard.yml`
 
-From the root of the repository, run the single-command launcher:
+In your Crystal application project, add `joobq` (and `joobq_pro` if you also want durable workflows and console schema publishing) to your `shard.yml`:
 
-{% code title="Terminal" %}
-```sh
-script/dev
+{% code title="shard.yml" lineNumbers="true" %}
+```yaml
+dependencies:
+  joobq:
+    github: azutoolkit/joobq
+  joobq_pro:
+    github: azutoolkit/joobq-pro
 ```
 {% endcode %}
 
-Grab a sip of coffee while `script/dev` builds the SaaS console, starts an isolated Redis on port `6392`, provisions your local PostgreSQL databases, and spins up:
-1. **The SaaS Console** at `https://localhost:4443/ui/`
-2. **The Private Operations Service** (`joobqui-agent`) at `https://localhost:4445`
-3. **Sample Queue & Workflow Workers** generating realistic background traffic (`TestJob` every 10 seconds and `FailJob` every 30 seconds)
+Install your shards:
 
-In another terminal, read your generated local developer password:
+```bash
+shards install
+```
+{% endstep %}
 
-{% code title="Terminal" %}
-```sh
-cat secrets/local-development/password
+{% step %}
+### Define a Background Job in Your Application
+
+Create a job struct in your application (for example, `src/jobs/welcome_email_job.cr`). Every JoobQ job includes `JoobQ::Job`, declares its target `@queue` and `@retries`, and implements `#perform`:
+
+{% code title="src/jobs/welcome_email_job.cr" lineNumbers="true" %}
+```crystal
+require "joobq"
+
+struct WelcomeEmailJob
+  include JoobQ::Job
+
+  @queue   = "emails"
+  @retries = 3
+
+  property recipient : String
+  property customer_name : String
+  property api_token : String = ""
+
+  def initialize(@recipient : String, @customer_name : String, @api_token : String = "")
+  end
+
+  def perform
+    raise "SMTP gateway timeout for #{@recipient}" if @recipient.ends_with?("@bounce.test")
+    Log.info { "Delivered welcome email to #{@recipient} (#{@customer_name})" }
+  end
+end
 ```
 {% endcode %}
-
-Now open **https://localhost:4443/ui/** in your browser (accept the local self-signed certificate warning, or trust `secrets/local-development/ca.pem`) and sign in with:
-- **Email**: `developer@example.test`
-- **Password**: *(the password printed above)*
 
 {% hint style="success" %}
-Notice the green **Live** indicator in the top navigation bar. That means your browser is connected to the WebSocket event stream and receiving sub-second updates from the workers—no page refreshes required!
+**Automatic Secret Redaction**: Notice `@api_token` above? Because its field name contains `token`, JoobQUI automatically masks its value as `[REDACTED]` in every console view, WebSocket stream, and CSV/JSON export — with zero extra configuration!
 {% endhint %}
 {% endstep %}
 
 {% step %}
-### Watch Live Telemetry on the Overview Page
+### Configure Your Worker & Publish Job Schemas to JoobQUI
 
-When you land on **Overview** (`/ui/`), you are looking at the pulse of your selected environment:
+In your worker bootstrap file (`src/worker.cr`), configure your `"emails"` queue and enable `JoobQPro::JobRegistryPublisher` so the JoobQUI Console automatically discovers your job types and their example JSON payloads:
 
-1. **Live KPIs**: Watch the **Processed**, **Queue Depth**, and **Dead Letters** counters tick upward as `TestJob` and `FailJob` run in the background.
-2. **Latency Percentiles**: Check the **p50**, **p95**, and **p99** execution latency cards.
-3. **Time Window Selector**: Switch the time window in the top-right corner from **5m** to **15m** or **1h** to see historical throughput trends.
-4. **Queue Filter**: Filter the dashboard to just the `test` queue, then switch back to **All queues**.
+{% code title="src/worker.cr" lineNumbers="true" %}
+```crystal
+require "joobq"
+require "joobq_pro"
+require "./jobs/welcome_email_job"
+
+JoobQ.configure do
+  queue "emails", 10, WelcomeEmailJob
+end
+
+# Publish job schemas to Redis so JoobQUI Console can enqueue & validate them
+registry = JoobQPro::JobRegistry.new
+registry.register(WelcomeEmailJob, example: {
+  "recipient"     => JSON::Any.new("alex@acme.io"),
+  "customer_name" => JSON::Any.new("Alex Rivera"),
+})
+JoobQPro::JobRegistryPublisher.new(registry).start
+JoobQPro::OperationsPublisher.new.start
+
+JoobQ.start
+```
+{% endcode %}
 {% endstep %}
 
 {% step %}
-### Pause, Resize, and Resume a Queue
+### Connect Your Environment to JoobQUI
 
-Suppose a downstream API is having a bad day and you want to stop workers from picking up new jobs on the `test` queue without losing any enqueued work.
+Open the **JoobQUI Console**:
 
-1. Click **Queues** in the left sidebar (`/ui/queues`).
-2. Locate the **`test`** queue row. You'll see its current depth, throughput, worker concurrency (`3`), and status (`Active`).
-3. Click **Pause** on the `test` queue.
-   - **What just happened?** The status badge flips to **Paused**, and every worker process immediately stops claiming new jobs from `test`. Any job already in flight finishes normally, and newly scheduled `TestJob` instances wait safely in Redis.
-4. While the queue is paused, change its **Concurrency** from `3` to `5` and save.
-5. Click **Resume** on the `test` queue.
-   - Watch the waiting jobs drain immediately at the new concurrency!
+{% tabs %}
+{% tab title="☁️ JoobQUI Cloud" %}
+1. Sign in to your JoobQUI Cloud workspace and click **Connect environment** in the sidebar.
+2. Choose **Private Operations Agent** (recommended for production VPCs) or **Direct Redis TLS/ACL**, and connect the Redis instance your worker is using.
+3. Want to explore immediately before connecting your own Redis? Click **Explore the demo** (`?demo=1`) on the sign-in screen!
+{% endtab %}
 
-{% hint style="info" %}
-Every action you just took—pausing, changing concurrency, and resuming—was automatically recorded in the tamper-evident **Audit Log** with your email, role, timestamp, and request ID.
-{% endhint %}
+{% tab title="🏠 Self-Hosted / Local Docker" %}
+Run the JoobQUI console locally pointed at the same Redis instance as your application worker:
+
+```bash
+docker run --rm -p 8080:8080 \
+  -e REDIS_URL="redis://host.docker.internal:6379/0" \
+  -e DATABASE_URL="postgres://postgres@host.docker.internal:5432/joobqui_dev" \
+  -e SESSION_SECRET="$(openssl rand -hex 32)" \
+  ghcr.io/azutoolkit/joobqui-selfhosted:latest
+```
+
+Then open `http://localhost:8080/ui/` in your browser.
+{% endtab %}
+{% endtabs %}
 {% endstep %}
 
 {% step %}
-### Inspect Jobs and Secret Masking
+### Enqueue a Job from Your App (or the Console)
 
-Let's peek inside the jobs flowing through your queues:
+You can enqueue `WelcomeEmailJob` from anywhere in your application code (such as an HTTP controller or CLI):
 
-1. Click **Jobs** in the left sidebar (`/ui/jobs`).
-2. Switch between the **Waiting**, **Delayed**, **Retrying**, and **Running** tabs, or use the queue dropdown to filter by `test` or `fail`.
-3. Click on any job row to open its **Job Detail** view.
-4. Look at the **Payload** JSON panel:
-   - Regular fields (like `email` or `template`) are displayed clearly.
-   - Any argument whose key name looks like a secret (such as `password`, `api_key`, `token`, or `authorization`) is automatically redacted as `"[REDACTED]"` before it ever leaves the server.
-   - Fields encrypted at rest with `encrypted_property` appear as `"[encrypted]"`.
+{% code title="src/controllers/signup_controller.cr" %}
+```crystal
+# Enqueue immediately
+WelcomeEmailJob.new(
+  recipient: "alex@acme.io",
+  customer_name: "Alex Rivera",
+  api_token: "sk_live_secret_99"
+).enqueue
+
+# Or schedule for 5 minutes from now
+WelcomeEmailJob.new(recipient: "alex@acme.io", customer_name: "Alex Rivera")
+  .enqueue(delay: 5.minutes)
+```
+{% endcode %}
+
+Watch the **Overview** and **Queues → `emails`** pages in JoobQUI update in real time over WebSockets as your worker processes the job!
 {% endstep %}
 
 {% step %}
-### Rescue a Failed Job from the Dead Letter Queue
+### Simulate a Failure & Redrive from Dead Letters
 
-Remember `FailJob`? Every 30 seconds, the sample schedule enqueues a job designed to fail. Once a job exhausts its configured retries, JoobQ moves it to the **Dead Letter Queue (DLQ)** so it doesn't block healthy work.
+Now enqueue a job that triggers a failure (`recipient: "fail@bounce.test"`):
 
-Let's triage and re-drive one:
+```crystal
+WelcomeEmailJob.new(recipient: "fail@bounce.test", customer_name: "Bounce Test").enqueue
+```
 
-1. Click **Dead Letters** in the left sidebar (`/ui/dlq`).
-2. You'll see failed `FailJob` entries listed with their queue name (`fail`), error message, failure timestamp, and retry count.
-3. Click on a dead-letter entry to inspect its full error details and payload.
-4. Select one (or tick several checkboxes to reveal the **Bulk Action Bar**) and click **Re-drive**.
-   - **What just happened?** JoobQUI atomically removed the job from the Dead Letter set, reset its retry counter, cleared the old error, and pushed it back onto the `fail` queue for another run.
-5. Try clicking **Export CSV** or **Export JSON** in the top right of the Dead Letters page. You'll get an instant download of dead-letter metadata (up to 10,000 rows, with payloads excluded from CSVs for data safety).
-{% endstep %}
-
-{% step %}
-### Check Your Audit Trail
-
-Finally, let's verify that your operational footprint is accounted for:
-
-1. Click **Audit** in the left sidebar (`/ui/audit`).
-2. You'll see a chronological record of your sign-in, queue pause, concurrency update, queue resume, and dead-letter re-drive.
+1. In JoobQUI, open **Dead letters** (`/ui/dlq`) in the left sidebar.
+2. Click the failed `WelcomeEmailJob` row to inspect the exception (`SMTP gateway timeout for fail@bounce.test`), retry count, and redacted payload (`"api_token": "[REDACTED]"`).
+3. Click **Redrive** to reset its retry counter and send it right back to the `emails` queue!
 {% endstep %}
 {% endstepper %}
 
 ---
 
-## 🎉 You Did It! Where to Next?
+## 🎉 What's Next?
 
-<table data-view="cards">
-  <thead>
-    <tr>
-      <th>Next Step</th>
-      <th>Description</th>
-      <th data-card-target data-type="content-ref">Link</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><strong>Tutorial 2: Your First Durable Workflow</strong></td>
-      <td>Orchestrate multi-step pipelines with human approvals, Time-Travel debugging, and automatic Saga rollbacks.</td>
-      <td><a href="02-your-first-durable-workflow.md">02-your-first-durable-workflow.md</a></td>
-    </tr>
-    <tr>
-      <td><strong>How to Connect Your Environment</strong></td>
-      <td>Wire up your own Crystal workers and Redis to the JoobQUI SaaS Console.</td>
-      <td><a href="../how-to/connect-your-environment.md">connect-your-environment.md</a></td>
-    </tr>
-  </tbody>
-</table>
+Now that your application is enqueuing jobs and connected to JoobQUI, let's build a multi-step **Durable Workflow & Saga** that survives process crashes and automatically compensates on failure:
+
+➡️ **[Tutorial 2: Build a Durable Workflow & Saga in Your App](02-your-first-durable-workflow.md)**

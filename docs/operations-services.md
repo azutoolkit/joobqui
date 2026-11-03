@@ -1,4 +1,12 @@
-# Private operations services
+---
+description: >-
+  Creator architecture and runbook for joobqui-agent (src/operations_agent.cr) —
+  how Operations::Gate verifies 30-second signed Authly grants and exposes
+  Api::Server inside a customer VPC.
+icon: network-wired
+---
+
+# 🛡️ Private Operations Agent (`joobqui-agent`) Internals
 
 The SaaS app is the single console. Its identity, membership, environment
 selection, token revocation and audit live in `src/services/control_plane/`. The full
@@ -6,8 +14,11 @@ operational API remains in `src/services/api/`, started by `src/operations_agent
 Run one service per organization/environment, beside the workers that own its
 Redis data, workflow code, encryption keys and archive files.
 
-```text
-Browser → SaaS /ui/ and /v1 → private HTTPS operations service → Redis / workers / archive
+```mermaid
+flowchart LR
+    Browser["Operator Browser"] --> SaaS["SaaS Control Plane (/ui/ and /v1)"]
+    SaaS -->|"30s Signed Grant · HTTPS"| Agent["joobqui-agent (Operations::Gate)"]
+    Agent --> Redis[("Redis · Workers · Archive")]
 ```
 
 The browser receives neither the private service address nor its secret. Each
