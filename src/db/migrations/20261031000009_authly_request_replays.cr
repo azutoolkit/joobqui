@@ -1,4 +1,4 @@
-require "../../identity/schema"
+require "../identity_schema"
 
 module JoobQUI::Migrations
   class AuthlyRequestReplays < CQL::Migration(20261031000009_i64)

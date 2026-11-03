@@ -80,5 +80,5 @@ JOOBQ_DB = CQL::Schema.define(
   end
 end
 
-require "../identity/schema"
+require "./identity_schema"
 JoobQUI::Identity.replay_table(JOOBQ_DB)
