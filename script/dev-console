@@ -69,7 +69,7 @@ def main():
         run(["openssl", "x509", "-req", "-in", PRIVATE / "localhost.csr", "-CA", PRIVATE / "ca.pem", "-CAkey", PRIVATE / "ca.key", "-CAcreateserial", "-days", "365", "-extfile", extensions, "-out", PRIVATE / "localhost.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         (PRIVATE / "tls-v1").touch()
     env.update(SSL_CERT=str(PRIVATE / "localhost.pem"), SSL_KEY=str(PRIVATE / "localhost.key"),
-               SSL_CA=str(PRIVATE / "ca.pem"), SSL_CERT_FILE=str(PRIVATE / "cwwa.pem"))
+               SSL_CA=str(PRIVATE / "ca.pem"), SSL_CERT_FILE=str(PRIVATE / "ca.pem"))
     issuer_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_issuer", PORT="4443",
                       JOOBQUI_ENCRYPTION_KEYS_FILE=once("encryption_keys", "local:" + base64.b64encode(secrets.token_bytes(32)).decode()),
                       JOOBQUI_METRICS_TOKEN_FILE=once("metrics_token", secrets.token_hex(32)),
