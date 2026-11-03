@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 from openapi_spec_validator import validate
-path = Path(__file__).resolve().parents[1]/'src/control_plane/openapi.json'
+path = Path(__file__).resolve().parents[1]/'src/services/control_plane/openapi.json'
 document = json.loads(path.read_text())
 validate(document)
 required = {'/v1/console/session','/v1/organizations','/v1/environments','/v1/fleet','/v1/environments/probe','/v1/environments/{env}/probe','/v1/environments/{env}/credentials','/v1/environments/{env}/jobs'}

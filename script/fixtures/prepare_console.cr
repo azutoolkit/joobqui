@@ -1,5 +1,5 @@
 # Provision the dedicated local console database; never target a production DB.
-require "../../src/control_plane/cli"
+require "../../src/cli/control_plane_cli"
 
 config = JoobQUI::ControlPlane::Configuration.new
 uri = URI.parse(config.database_url)
