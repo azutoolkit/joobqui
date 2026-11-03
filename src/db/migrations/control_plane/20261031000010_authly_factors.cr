@@ -1,6 +1,5 @@
 require "../../identity_schema"
 
-
 module JoobQUI::ControlPlane::Migrations
   class AuthlyFactors < CQL::Migration(20261031000010_i64)
     def up

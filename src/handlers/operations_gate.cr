@@ -1,11 +1,14 @@
 require "../services/operations/agent"
 require "../services/operations/grant"
+require "../endpoints/api/operations_endpoints"
 
 module JoobQUI::Operations
   class Gate
     include HTTP::Handler
 
-    def initialize(@grants : GrantCodec, @org : UUID, @env : UUID); end
+    def initialize(@grants : GrantCodec, @org : UUID, @env : UUID)
+      @routes, @dispatch = Endpoints.router(-> { JoobQ::RedisStore.instance.redis })
+    end
 
     def call(context : HTTP::Server::Context) : Nil
       request = context.request
@@ -19,18 +22,8 @@ module JoobQUI::Operations
       claims = @grants.verify(request.headers[Grants::HEADER]?.to_s, @org, @env, request.method, request.resource, body.to_s)
       context.operations_claims = claims
       request.body = IO::Memory.new(body.to_s) unless body.empty?
-      if request.path == "/internal/telemetry"
-        redis = JoobQ::RedisStore.instance.redis
-        values = {"processed_total" => redis.hget("joobq:stats:total_processed", "global").try(&.to_i64) || 0_i64,
-                  "completed_total" => redis.hget("joobq:stats:total_completed", "global").try(&.to_i64) || 0_i64,
-                  "retries_total"   => redis.hget("joobq:stats:total_retries", "global").try(&.to_i64) || 0_i64,
-                  "delayed"         => redis.zcard("joobq:delayed_jobs").to_i64,
-                  "dead"            => redis.zcard("joobq:dead_letter").to_i64}
-        context.response.content_type = "application/json"
-        context.response << values.to_json
-      elsif request.path == "/api/v1/license"
-        context.response.content_type = "application/json"
-        context.response << {shared_login: true, configured: true}.to_json
+      if @routes.resolve(context)
+        @dispatch.call(context)
       else
         call_next(context)
       end

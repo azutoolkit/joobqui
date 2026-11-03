@@ -1,48 +1,21 @@
 require "../services/licensing/legacy"
+require "../endpoints/api/saas_auth_endpoints"
 
 module JoobQUI::Licensing
   class LicensedGate
     include HTTP::Handler
-    STATE_COOKIE   = "joobqui.saas_state"
-    ACCESS_COOKIE  = "joobqui.saas"
+    STATE_COOKIE   = Endpoints::STATE_COOKIE
+    ACCESS_COOKIE  = Endpoints::ACCESS_COOKIE
     LOCAL_IDENTITY = %r{\A/api/v1/(accounts|password|email|mfa|users|tokens|auth/oidc|sso)(/|$)}
 
     def initialize(@settings : Settings, @identity : RemoteIdentity, @authenticator : LicensedAuthenticator)
-      @login = LoginState.new(@settings)
+      @routes, @dispatch = Endpoints.router(@settings, @identity, LoginState.new(@settings))
     end
 
     def call(context : HTTP::Server::Context) : Nil
       path, method = context.request.path, context.request.method
       context.response.headers["Referrer-Policy"] = "no-referrer"
-      if path == "/api/v1/saas/start" && method == "GET"
-        url, state = @login.start
-        context.response.cookies << HTTP::Cookie.new(STATE_COOKIE, state, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Lax, path: "/api/v1/saas", max_age: 5.minutes)
-        return redirect(context, url)
-      elsif path == "/api/v1/saas/callback" && method == "GET"
-        params = context.request.query_params
-        state = context.request.cookies[STATE_COOKIE]?.try(&.value)
-        verifier = @login.finish(state, params["state"]?)
-        clear(context, STATE_COOKIE, "/api/v1/saas")
-        raise Failure.new(403, "login_denied") if params.has_key?("error")
-        token = @identity.exchange(params["code"]?.to_s, verifier)
-        raise Failure.new(402, "paid_license_required") unless @identity.identity(token)
-        context.response.cookies << HTTP::Cookie.new(ACCESS_COOKIE, token, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: "/", max_age: 1.hour)
-        return redirect(context, "/ui/")
-      elsif path == "/api/v1/license"
-        return json(context, {shared_login: true, issuer: @settings.issuer, configured: true}.to_json)
-      elsif path == "/api/v1/session" && method == "DELETE"
-        raise Failure.new(403, "csrf_required") unless context.request.headers["X-Requested-With"]? == "joobqui"
-        token = context.request.cookies[ACCESS_COOKIE]?.try(&.value)
-        clear(context, ACCESS_COOKIE, "/")
-        begin
-          @identity.revoke(token) if token
-        rescue Failure
-          # Local sign-out always clears its browser cookie. The server token
-          # still expires and can be revoked centrally; never preserve a cookie.
-        end
-        context.response.status_code = 204
-        return
-      end
+      return @dispatch.call(context) if @routes.resolve(context)
       if LOCAL_IDENTITY.matches?(path) || (path == "/api/v1/session" && method != "GET")
         raise Failure.new(403, "saas_managed_identity")
       end
@@ -54,7 +27,7 @@ module JoobQUI::Licensing
       call_next(context)
     rescue ex : Failure
       if context.request.path == "/api/v1/saas/callback"
-        clear(context, STATE_COOKIE, "/api/v1/saas")
+        Endpoints.clear(context, STATE_COOKIE, Endpoints::STATE_PATH)
         return redirect(context, "/ui/login?#{URI::Params{"saas_error" => ex.code}}")
       end
       # Never log provider errors, query strings, authorization codes or tokens.
@@ -68,10 +41,6 @@ module JoobQUI::Licensing
       when "saas_login_required"   then "Sign in through JoobQUI SaaS to continue."
       else                              "Shared sign-in or license verification could not be completed."
       end
-    end
-
-    private def clear(context, name, path)
-      context.response.cookies << HTTP::Cookie.new(name, "", path: path, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Lax, max_age: 0.seconds)
     end
 
     private def redirect(context, url)

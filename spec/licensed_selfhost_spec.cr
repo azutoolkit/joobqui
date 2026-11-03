@@ -197,6 +197,24 @@ describe "Mandatory shared login and license enforcement" do
     end
   end
 
+  it "answers the licence route itself, for any ordinary verb and without a session" do
+    remote = LS::Remote.new
+    settings = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
+    auth = LS::L::LicensedAuthenticator.new(remote)
+    client = Azu::Testing::Client.new(Azu::App.new, [LS::L::LicensedGate.new(settings, remote, auth)] of HTTP::Handler)
+    begin
+      %w[get post put patch delete].each do |verb|
+        response = client.request(verb.upcase, "/api/v1/license")
+        response.status_code.should eq(200)
+        response.headers["Cache-Control"].should eq("no-store")
+        response.headers["Referrer-Policy"].should eq("no-referrer")
+        JSON.parse(response.body).as_h.keys.sort!.should eq(%w[configured issuer shared_login])
+      end
+    ensure
+      client.close
+    end
+  end
+
   it "rejects an identity for the wrong deployment and never caches it" do
     remote = LS::Remote.new
     settings = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
