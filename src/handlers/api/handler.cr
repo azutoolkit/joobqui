@@ -2,7 +2,7 @@ require "http"
 require "log"
 require "uuid"
 require "./rescuer"
-require "./handler/*"
+require "./audit_recorder"
 
 module JoobQUI::Api
   # Serves `/api/v1/*` as one HTTP handler (JSON in, JSON out). It owns the constants the API's rules are written in and

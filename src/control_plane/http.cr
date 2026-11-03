@@ -3,7 +3,7 @@ require "crypto/subtle"
 require "./tenancy"
 require "./redis_transport"
 require "./redis_runtime"
-require "../api/static_ui"
+require "../handlers/static_ui_handler"
 
 class HTTP::Server::Context
   property joobqui_metrics_authenticated : Bool = false
