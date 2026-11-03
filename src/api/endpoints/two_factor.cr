@@ -1,4 +1,4 @@
-require "./admin_body"
+require "../../requests/api/admin_body"
 
 module JoobQUI::Api::Endpoints::TwoFactor
   # The account behind the session, or the 403 of a token: checked before the body is read.

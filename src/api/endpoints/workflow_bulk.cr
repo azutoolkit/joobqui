@@ -1,4 +1,4 @@
-require "./workflow_body"
+require "../../requests/api/workflow_body"
 require "../resources/workflow_bulk" # declares Views::WorkflowBulkResult, which the endpoint answers with
 
 module JoobQUI::Api::Endpoints::WorkflowBulk

@@ -1,4 +1,4 @@
-require "./admin_body"
+require "../../requests/api/admin_body"
 
 module JoobQUI::Api::Endpoints::Session
   alias Answer = Json(Views::Session)
