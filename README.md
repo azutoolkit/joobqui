@@ -31,6 +31,19 @@ JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com
 
 ---
 
+## 📚 Customer Documentation (Diátaxis)
+
+Explore the [**JoobQUI Documentation Hub (`docs/README.md`)**](docs/README.md), organized around the four quadrants of the [Diátaxis framework](https://diataxis.fr/):
+
+| Quadrant | Focus | Key Guides |
+| :--- | :--- | :--- |
+| **🎓 [Tutorials](docs/README.md#-tutorials--learn-by-doing)** | *Learn by doing* | [Your First 10 Minutes](docs/tutorials/01-first-10-minutes.md) · [Your First Durable Workflow](docs/tutorials/02-your-first-durable-workflow.md) · [Schedules & Alerts](docs/tutorials/03-schedules-and-alerts.md) |
+| **🛠️ [How-To Guides](docs/README.md#%EF%B8%8F-how-to-guides--accomplish-a-goal)** | *Solve a task* | [Connect Your Environment](docs/how-to/connect-your-environment.md) · [Triage & Redrive Dead Letters](docs/how-to/triage-and-redrive-dead-letters.md) · [Operate Workflows in Production](docs/how-to/operate-workflows-in-production.md) · [Zero-Downtime Worker Builds](docs/how-to/zero-downtime-worker-builds.md) · [Seal Sensitive Payloads](docs/how-to/seal-sensitive-job-payloads.md) · [Configure RBAC, SSO & MFA](docs/how-to/configure-rbac-sso-and-mfa.md) · [Deploy Licensed Self-Hosted](docs/how-to/deploy-licensed-self-hosted.md) |
+| **📖 [Reference](docs/README.md#-reference--look-up-the-facts)** | *Exact facts* | [Console & RBAC Matrix](docs/reference/console-and-rbac-matrix.md) · [Configuration & Env Vars](docs/reference/configuration-and-env-vars.md) · [CLI & Worker SDK](docs/reference/cli-and-worker-sdk.md) · [API, Webhooks & Metrics](docs/reference/api-and-webhooks.md) |
+| **💡 [Explanation](docs/README.md#-explanation--understand-how--why)** | *How & why* | [Architecture & Deployment Models](docs/explanation/architecture-and-deployment-models.md) · [Workflows, Event History & Sagas](docs/explanation/workflow-execution-and-sagas.md) · [Security, Grants & Redaction](docs/explanation/security-audit-and-redaction.md) |
+
+---
+
 ## 🌟 Overview
 
 JoobQUI is a Crystal service built on the Azu web framework. Its only user interface is a Nuxt console (`frontend/`), which the service serves as static files under `/ui/`. The console uses SaaS `/v1` APIs. Operational JSON, downloads and WebSockets are scoped under `/v1/environments/:id/console/api/v1`; the private service preserves the existing `/api/v1` contract. SaaS Prometheus metrics are at `/metrics`.

@@ -1,6 +1,7 @@
 require "joobq"
 require "joobq_pro"
 require "./workflows/smoke_test"
+require "./workflows/frontend_e2e"
 require "./workflows/demo/order_fulfilment"
 require "./workflows/demo/ledger_close"
 require "./services/joobqui/operations_publisher"
@@ -82,6 +83,7 @@ seed_sample_archive
 
 worker = JoobQPro::Workflows::Worker.new(activity_workers: 8)
   .register(JoobQUI::Workflows.smoke_test)
+  .register(JoobQUI::Workflows.frontend_e2e)
   .register(JoobQUI::Demo.order_fulfilment)
   .register(JoobQUI::Demo.ledger_close)
   .start
@@ -89,7 +91,7 @@ worker = JoobQPro::Workflows::Worker.new(activity_workers: 8)
 registry = JoobQ::WorkerRegistry.new
 registry.start
 
-Log.for("demo-worker").info { "Workflow worker running (smoke-test, order-fulfilment, ledger-close). Ctrl-C to stop." }
+Log.for("demo-worker").info { "Workflow worker running (smoke-test, frontend-e2e, order-fulfilment, ledger-close). Ctrl-C to stop." }
 
 stop = Channel(Nil).new
 {Signal::INT, Signal::TERM}.each { |sig| sig.trap { stop.send(nil) } }

@@ -22,6 +22,7 @@ require "session"
 require "./services/schedules"
 require "./services/api"
 require "./workflows/smoke_test"
+require "./workflows/frontend_e2e"
 
 # 3. Configuration & Initializers
 require "./initializers/secret_check"

@@ -246,6 +246,8 @@ module JoobQUI
       audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: PgChannelStore.new, verify_email: AccountRecovery.verification_required?,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
       mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,
-      workflow_scheduler: workflow_scheduler?, archive: Api::WorkflowArchive.from_env).register(Workflows.smoke_test)
+      workflow_scheduler: workflow_scheduler?, archive: Api::WorkflowArchive.from_env)
+      .register(Workflows.smoke_test)
+      .register(Workflows.frontend_e2e)
   end
 end
