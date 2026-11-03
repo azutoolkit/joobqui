@@ -145,12 +145,17 @@ def main():
         - interval: "30 seconds"
           job: "FailJob"
 ''')
+    archive_dir = STATE / "workflow-archive"
+    archive_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     selfhost_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_selfhost", PORT="4445",
                         SESSION_SECRET_FILE=once("session_secret", secrets.token_hex(32)),
                         JOOBQUI_SECRETS_KEY=Path(secrets_key_file).read_text().strip(),
                         JOOBQUI_AUTH_MODE="authly", JOOBQUI_AUTH_ISSUER=ISSUER,
                         JOOBQUI_AUTH_PUBLIC_KEYS_FILE=str(PRIVATE / "authly_public_keys.json"),
                         REDIS_HOST="127.0.0.1", REDIS_PORT="6392", JOOBQ_CONFIG_FILE=str(queue_config),
+                        JOOBQUI_WORKFLOW_ARCHIVE_DIR=os.environ.get("JOOBQUI_WORKFLOW_ARCHIVE_DIR", str(archive_dir)),
+                        JOOBQUI_WORKFLOW_RETENTION_DAYS=os.environ.get("JOOBQUI_WORKFLOW_RETENTION_DAYS", "7"),
+                        JOOBQUI_WORKFLOW_ARCHIVE_REDACT=os.environ.get("JOOBQUI_WORKFLOW_ARCHIVE_REDACT", "false"),
                         JOOBQUI_OPERATIONS_ORGANIZATION_ID=deployment["organization_id"],
                         JOOBQUI_OPERATIONS_ENVIRONMENT_ID=deployment["environment_id"])
     print(f"Console: {ISSUER}/ui/\nEmail: developer@example.test\nPassword file: {PRIVATE / 'password'}\nLocal CA certificate: {PRIVATE / 'ca.pem'}", flush=True)
@@ -173,7 +178,8 @@ def main():
         env_id = deployment["environment_id"]
         header = b64url(json.dumps({"alg": "RS256", "typ": "JWT", "kid": "local"}).encode())
         claims = {**deployment, "iss": ISSUER, "aud": f"{ISSUER}/agents/{env_id}",
-                  "sub": "fleet", "client_id": "gateway", "scope": "operations:request",
+                  "sub": "fleet", "cid": "gateway", "token_type": "access_token",
+                  "scope": "operations:request",
                   "purpose": f"agents/{env_id}", "kind": "internal_service",
                   "role": "viewer", "browser": False, "iat": now, "exp": now + 30,
                   "jti": secrets.token_hex(16), "method": "GET",
@@ -210,14 +216,14 @@ def main():
         start("redis", ["redis-server", "--bind", "127.0.0.1", "--port", "6392", "--dir", redis_dir, "--appendonly", "yes"])
         start("console", [STATE / "console"], issuer_env)
         wait_for(ISSUER + "/health/ready")
-        start("agent", [STATE / "agent"], selfhost_env)
-        wait_for(AGENT + "/internal/telemetry", sign_grant)
         # Demo worker loads the shared environment directly, without self_hosted.cr's file adapter.
         worker_env = dict(selfhost_env, SESSION_SECRET=Path(selfhost_env["SESSION_SECRET_FILE"]).read_text().strip())
         del worker_env["SESSION_SECRET_FILE"]
         del worker_env["JOOBQ_CONFIG_FILE"]
         start("workflow-worker", [STATE / "worker"], worker_env)
         start("queue-worker", [STATE / "queue-worker", "--worker"], worker_env | {"JOOBQ_CONFIG_FILE": str(queue_config)})
+        start("agent", [STATE / "agent"], selfhost_env)
+        wait_for(AGENT + "/internal/telemetry", sign_grant)
         print("The SaaS console is ready. Its operational service has no UI. Ctrl-C stops the stack.", flush=True)
         while True:
             for name, process in processes:

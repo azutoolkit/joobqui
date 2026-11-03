@@ -1,5 +1,18 @@
 module JoobQUI
   module OperationsPublisher
+    LUA_PUBLISH_ARCHIVED = <<-LUA
+      if redis.call('ZCARD','joobqui:archive:v1')>10000 then return redis.error_reply('archive directory over capacity') end
+      redis.call('SET','joobqui:archive:v1:'..ARGV[1],ARGV[3])
+      redis.call('ZADD','joobqui:archive:v1',ARGV[2],ARGV[1])
+      redis.call('SET','joobqui:archive:published:v1','1')
+      local old=redis.call('ZRANGE','joobqui:archive:v1',0,-10001)
+      for _,id in ipairs(old) do redis.call('DEL','joobqui:archive:v1:'..id) end
+      redis.call('ZREMRANGEBYRANK','joobqui:archive:v1',0,-10001)
+      return 1
+      LUA
+
+    LUA_REMOVE_ARCHIVED = "redis.call('DEL','joobqui:archive:v1:'..ARGV[1]); redis.call('ZREM','joobqui:archive:v1',ARGV[1]); return 1"
+
     # Call only AFTER successful durable archive.write. Publishes no histories,
     # payloads, paths or remote URLs. Customer storage remains authoritative.
     def self.publish_archived(connection, run) : Nil
@@ -7,22 +20,21 @@ module JoobQUI
       raise ArgumentError.new("Invalid archived run identifier") unless /\A[A-Za-z0-9_.:-]{1,100}\z/.matches?(id)
       body = {id: id, name: run.summary.name, status: run.summary.status.to_s.downcase, archived_at: run.archived_at, events: run.events.size, redacted: run.redacted}.to_json
       raise ArgumentError.new("Archive metadata too large") if body.bytesize > 16384
-      connection.command(["EVAL", <<-LUA, "0", id, run.archived_at.to_s, body])
-        if redis.call('ZCARD','joobqui:archive:v1')>10000 then return redis.error_reply('archive directory over capacity') end
-        redis.call('SET','joobqui:archive:v1:'..ARGV[1],ARGV[3])
-        redis.call('ZADD','joobqui:archive:v1',ARGV[2],ARGV[1])
-        redis.call('SET','joobqui:archive:published:v1','1')
-        local old=redis.call('ZRANGE','joobqui:archive:v1',0,-10001)
-        for _,id in ipairs(old) do redis.call('DEL','joobqui:archive:v1:'..id) end
-        redis.call('ZREMRANGEBYRANK','joobqui:archive:v1',0,-10001)
-        return 1
-        LUA
+      if connection.is_a?(::Redis::PooledClient) || connection.is_a?(::Redis)
+        connection.eval(LUA_PUBLISH_ARCHIVED, [] of String, [id, run.archived_at.to_s, body])
+      else
+        connection.command(["EVAL", LUA_PUBLISH_ARCHIVED, "0", id, run.archived_at.to_s, body])
+      end
     end
 
     # Mirror a successful archive deletion so the directory stays accurate.
     def self.remove_archived(connection, id : String) : Nil
       raise ArgumentError.new("Invalid archived run identifier") unless /\A[A-Za-z0-9_.:-]{1,100}\z/.matches?(id)
-      connection.command(["EVAL", "redis.call('DEL','joobqui:archive:v1:'..ARGV[1]); redis.call('ZREM','joobqui:archive:v1',ARGV[1]); return 1", "0", id])
+      if connection.is_a?(::Redis::PooledClient) || connection.is_a?(::Redis)
+        connection.eval(LUA_REMOVE_ARCHIVED, [] of String, [id])
+      else
+        connection.command(["EVAL", LUA_REMOVE_ARCHIVED, "0", id])
+      end
     end
 
     # Call after registering worker queues and schedules, and on configuration changes.

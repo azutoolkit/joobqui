@@ -27,6 +27,7 @@ require "uuid/json"
 # 2. AzuToolkit & External Shards
 require "authly"
 require "azu"
+require "db"
 require "joobq"
 require "joobq_pro"
 

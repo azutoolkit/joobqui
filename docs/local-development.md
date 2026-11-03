@@ -58,8 +58,10 @@ metrics and dead-letter traffic. The workflow worker registers `smoke-test`,
   replay, migration, scopes and build operations use the existing API.
 - **Schedules:** run, pause or resume the configured JoobQ schedules.
 - **Workflow schedules / Worker builds / Archive:** existing worker/engine
-  capabilities apply. Archive requires `JOOBQUI_WORKFLOW_ARCHIVE_DIR` on the
-  operations service and the archive files it previously used. See
+  capabilities apply. `script/dev` configures `JOOBQUI_WORKFLOW_ARCHIVE_DIR`
+  (`tmp/console-dev/workflow-archive`), `JOOBQUI_WORKFLOW_RETENTION_DAYS=7`
+  and `JOOBQUI_WORKFLOW_ARCHIVE_REDACT=false` on the local operations service
+  and seeds a sample archived `smoke-test` run. See
   [service configuration](operations-services.md).
 - **Alerts:** rules, acknowledgements and notification channels. Delivery still
   requires the respective provider credentials in the private service.
