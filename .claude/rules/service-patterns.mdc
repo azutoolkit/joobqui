@@ -1,6 +1,6 @@
 ---
 description: Rules for creating services and credentials in JoobQUI
-globs: ["src/services/**/*.cr", "src/config/api.cr"]
+globs: ["src/services/**/*.cr", "src/initializers/*.cr"]
 alwaysApply: false
 ---
 
@@ -45,7 +45,7 @@ Emails are stored trimmed and lower-cased, because `SessionsService` looks them 
 
 ## Credentials: Connecting a Service to the API
 
-`Api::Credentials` (`src/services/api/auth.cr`) is the API's view of the account system: `begin_sign_in`/`sign_in`, `finish_mfa_sign_in`, `sign_in_sso`, `sign_out`, `sign_up`, `sign_up_unverified`, `request_password_reset`, `reset_password`, `verify_email`, `password_matches?`. `AccountCredentials` (`src/config/api.cr`) implements it with the services above and is handed to `Api::Server`. A service error becomes an API error there:
+`Api::Credentials` (`src/services/api/auth.cr`) is the API's view of the account system: `begin_sign_in`/`sign_in`, `finish_mfa_sign_in`, `sign_in_sso`, `sign_out`, `sign_up`, `sign_up_unverified`, `request_password_reset`, `reset_password`, `verify_email`, `password_matches?`. `AccountCredentials` (`src/initializers/api.cr`) implements it with the services above and is handed to `Api::Server`. A service error becomes an API error there:
 
 ```crystal
 def sign_up(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer) : Nil
@@ -66,6 +66,11 @@ end
 Use JoobQ's store: `JoobQ::RedisStore.instance.redis` (a pooled client), as `SessionRevocations` does. Prefix keys with `joobqui:`. Session revocations live under `joobqui:revoked:<session id>` and `joobqui:sessions-ended:<user id>`; `AccountService#update` ends every session of an account when its password changes, and `AccountDirectory` when its role or activity changes. A rate limit is a `LoginThrottle.shared(name, limit, window)` (Redis, with an in-memory fallback). Code that must run on one instance only uses a leader lease (`Leaders.start(role, redis)`, `src/utils/lease.cr`).
 
 Shared mutable state in a process (caches, memo tables, counters) is guarded by `Sync::Mutex`; durations use `Time.instant`. Work to do after the response (a mail) goes through `Api::Background.run`, which logs a failure and caps the fibers. Secrets stored in the database are sealed with `Api::Notifications::SecretBox` (key `JOOBQUI_SECRETS_KEY`) bound to where they live (`"mfa:<id>"`, `"<channel id>:<column>"`); never change a binding.
+
+- **Authly custom client stores:** Any custom `Authly::AuthorizableClient` implementation must define `def allowed_grant_type?(client_id : String, grant_type : String) : Bool` (called by `Authly::ResponseType`, `AuthorizationHandler`, and grant strategies).
+- **Clustered Redis sessions:** When instantiating `Session::ClusteredRedisStore`, always pass `config: Session.config.cluster` explicitly (`initialize` defaults to `ClusterConfig.new` with `enabled: false`).
+- **Shutdown order:** Always call `JoobQPro.shutdown(timeout)` **before** `JoobQ.shutdown` (`src/initializers/shutdown.cr`) so workflow workers resign the scheduler leader lease and stop dispatching activities before `JoobQ` drains its queues.
+- **Cooperative fiber timeouts (`JoobQ::Timeout`):** Timed-out job fibers continue running in the background after `JobTimeoutError` is raised; use `ctx.dedupe_key` to keep external side effects idempotent.
 
 ## Logging
 

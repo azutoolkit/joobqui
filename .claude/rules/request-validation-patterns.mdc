@@ -15,6 +15,8 @@ Endpoints with a JSON request body declare a request struct in `src/requests/api
 - Missing required fields, wrong JSON types, or failed `validate` rules raise `Api::Invalid` (422 `invalid_request`).
 - Bodies over `MAX_BODY_BYTES` (262,144) raise `PayloadTooLarge` (413).
 - Endpoints with no body use `NoInput` (`src/requests/no_input.cr`).
+- **Single `validate` call per field (`Schema::Validation`):** `validate :field, ...` stores options in `SCHEMA_VALIDATIONS[attribute] = options`, so calling `validate` twice on the same field overwrites the earlier predicates. Combine all built-in predicates (`eq`, `exclude`, `gt`, `gte`, `in`, `lt`, `lte`, `presence`, `match`, `required`, `size`) for a field into a single `validate :field, ...` call or use `use CustomValidator`.
+- **Query/form coercion (`Schema::Definition`):** Scalar fields match 6 key casings automatically unless `@[Schema::Param(key: "...")]` is set. Nested non-scalar arrays require explicit indices (`items[0][name]=...`; `items[][name]` raises `EmptyIndexForNonScalarArrayParamError`).
 - Query parameters and dynamic JSON bodies are read through `api` (`Api::Request` in `src/responses/http_response.cr`):
   - `api.int("limit", 50)`: positive integer query parameter clamped to `1..MAX_PAGE` (200); `"limit must be a number"` otherwise
   - `api.text("status")`: query parameter, `nil` when empty

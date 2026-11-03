@@ -49,9 +49,14 @@ Add any new resource to `Api::Server#initialize` in `src/services/api/server.cr`
 Next to `include Azu::Endpoint(...)` and `include Served`, an endpoint states its route and rules with Azu's macros:
 - `get "/queues"`, `post ...`, `put ...`, `delete ...` (path is below `/api/v1`; `:name` parameters)
 - `require_role :admin` (or `:viewer` / `:operator`). Default role is `viewer` for `get` and `operator` for write verbs (`role_hierarchy :viewer, :operator, :admin`)
-- `public!`, `enrolment_exempt!`
+- `require_scopes "..."`, `require_permissions "..."` for OAuth 2.0 scope or permission checks
+- `require_mfa!`, `require_challenge_response!`, `require_social!` for step-up MFA or social provider constraints (`403 mfa_required`)
+- `public!`, `enrolment_exempt!`, `csrf_exempt!`
+- `audit!` (or `audit! action: "...", critical: true`) and `before_action :hook_name` / `after_action :hook_name`
 - `summary "..."` (**required**; `spec/api/openapi_spec.cr` fails without it), `description "..."`, `success_status 201|204`
 - A public route must also be listed in `Api::Handler::PUBLIC`; an enrolment-exempt route in `Api::Handler::ENROLMENT`
+- Route options compose in three layers (`scope ▷ endpoint ▷ call-site`): options passed to `router.endpoint(...)` or `router.get/post(...)` override or supplement endpoint macros
+- Inside `#call` or a `before_action` hook, Azu also provides `principal!` / `current_user!` (`401` if unauthenticated), `role?(:admin)` (hierarchy-aware), `scope?("...")` / `permission?("...")`, and `authorize!(role: :admin)` / `forbidden!("reason", code: "...")` (`403`)
 
 ## Auditing
 

@@ -1,6 +1,6 @@
 ---
 description: Rules for CQL models and the database schema
-globs: ["src/models/**/*.cr", "src/db/**/*.cr", "src/config/database.cr"]
+globs: ["src/models/**/*.cr", "src/db/**/*.cr", "src/initializers/database.cr"]
 alwaysApply: false
 ---
 
@@ -38,12 +38,16 @@ end
 
 - `AccountRecord.validate_password(password)` and `#validate` return arrays of messages (an empty array is valid). `AccountService#create` joins them into an `AccountService::Error`.
 - Role/activity changes go through `AccountDirectory` (last-admin guard under a PostgreSQL advisory lock).
+- **`record.save!` vs `record.update!`:** On a `CQL::Model` instance, `record.update!(**attrs)` writes directly to the database **without** running validations, callbacks, or optimistic locking. Mutate properties and call `record.save!` (or `record.update_with_optimistic_lock!`) when validations or callbacks are required.
+- **Partial projections (`select_rows`):** Calling `Model.select(:id, :name).all` fails `DB::Serializable` when other non-nil properties exist on the struct; use `Model.select(:id, :name).select_rows` to deserialize into the generated nil-safe `Model::Row` struct.
 
 ## Database Schema and Migrations
 
-Shared database pool and `CQL::MigratorConfig` helpers live in `src/config/database.cr`:
+Shared database pool and `CQL::MigratorConfig` helpers live in `src/initializers/database.cr`:
 - Self-hosted schema: `src/db/schema.cr`; migrations in `src/db/migrations/` under `JoobQUI::Migrations`, applied by `JoobQUI.migrate!`.
 - Control-plane schema: `src/db/control_plane_schema.cr` and `src/db/identity_schema.cr`; migrations in `src/db/migrations/control_plane/` under `JoobQUI::ControlPlane::Migrations`, applied by `JoobQUI::ControlPlane::Migrations.run(db)`.
+- **Migrator isolation:** Keep `auto_sync: false` in `CQL::MigratorConfig` (so runtime migrations do not rewrite `src/db/schema.cr`) and filter by `migration_namespace` (`JoobQUI::ProfileMigrator`).
+- **Nullability defaults (`table` vs `alter`):** Columns inside `schema.table :t` default to `null: false`, whereas `add_column` inside `schema.alter :t` defaults to `null: true`.
 
 Every change to an existing table requires a timestamped `CQL::Migration(<version>_i64)` class in `src/db/migrations/` (or `src/db/migrations/control_plane/`) implementing `up` and `down`, plus corresponding updates to the schema file and model struct.
 
