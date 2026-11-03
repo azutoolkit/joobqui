@@ -1,14 +1,18 @@
 module JoobQUI::ControlPlane
   class OpenApiEndpoint
     include Azu::Endpoint(Azu::Request, JsonResponse)
-    DOCUMENT = {{ read_file("#{__DIR__}/../../services/control_plane/openapi.json") }}
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    get "/v1/openapi.json"
+    require_role :viewer
+    require_scopes "console:read"
+    summary "OpenAPI 3.1 specification"
+
+    def initialize(@app : Azu::App, @version : String = "1.0.0")
     end
 
     def call : JsonResponse
-      JsonResponse.new(DOCUMENT)
+      doc = Azu::OpenAPI.document(@app, Azu::OpenAPI::Info.new("JoobQUI tenant API", @version))
+      JsonResponse.new(doc.to_json)
     end
   end
 end

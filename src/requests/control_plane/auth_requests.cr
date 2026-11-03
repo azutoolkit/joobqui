@@ -31,9 +31,9 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter email : String
-    getter password : String
-    getter organization_id : String?
+    getter email : String = ""
+    getter password : String = ""
+    getter organization_id : String? = nil
 
     def initialize(@email : String = "", @password : String = "", @organization_id : String? = nil)
     end
@@ -41,8 +41,8 @@ module JoobQUI::ControlPlane
     validate email, required: true, message: "invalid_login_request"
     validate password, required: true, message: "invalid_login_request"
 
-    def self.from_context(context : HTTP::Server::Context) : self
-      raw = RequestBoundedBody.read(context, "application/json", 4096)
+    def self.from_context(context : HTTP::Server::Context, pre_read : String? = nil) : self
+      raw = RequestBoundedBody.read(context, "application/json", 4096, pre_read)
       req = from_json(raw)
       raise ApiFailure.new(422, "invalid_login_request") unless req.valid?
       req
@@ -55,8 +55,8 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter challenge : String
-    getter code : String
+    getter challenge : String = ""
+    getter code : String = ""
 
     def initialize(@challenge : String = "", @code : String = "")
     end
@@ -64,8 +64,8 @@ module JoobQUI::ControlPlane
     validate challenge, required: true, message: "invalid_login_request"
     validate code, required: true, message: "invalid_login_request"
 
-    def self.from_context(context : HTTP::Server::Context) : self
-      raw = RequestBoundedBody.read(context, "application/json", 4096)
+    def self.from_context(context : HTTP::Server::Context, pre_read : String? = nil) : self
+      raw = RequestBoundedBody.read(context, "application/json", 4096, pre_read)
       req = from_json(raw)
       raise ApiFailure.new(422, "invalid_login_request") unless req.valid?
       req

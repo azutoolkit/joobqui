@@ -5,8 +5,8 @@ module JoobQUI::ControlPlane
 
     RESERVED_PAYLOAD_FIELDS = %w[jid queue retries max_retries expires status error]
 
-    getter job_type : String
-    getter queue : String
+    getter job_type : String = ""
+    getter queue : String = ""
     @[URI::Params::Field(ignore: true)]
     getter payload : Hash(String, JSON::Any) = {} of String => JSON::Any
 

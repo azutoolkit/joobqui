@@ -1,12 +1,14 @@
 module JoobQUI::ControlPlane
   struct ConsoleSessionGetEndpoint
-    include Azu::Endpoint(ConsoleRequest, JsonResponse)
+    include Azu::Endpoint(Azu::Request, JsonResponse)
+
+    get "/v1/console/session"
+    require_role :viewer
+    require_scopes "console:read"
+    enrolment_exempt!
+    summary "Read the active console session and accessible organizations"
 
     def initialize(@directory : ConsoleDirectory)
-    end
-
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
     end
 
     def call : JsonResponse
@@ -16,20 +18,20 @@ module JoobQUI::ControlPlane
   end
 
   struct ConsoleSessionOpenEndpoint
-    include Azu::Endpoint(ConsoleRequest, JsonResponse)
+    include Azu::Endpoint(ConsoleSessionOpenRequest, JsonResponse)
+
+    post "/v1/console/session"
+    require_role :viewer
+    require_scopes "console:read"
+    summary "Exchange a human bearer credential for a scoped browser session cookie"
 
     def initialize(@directory : ConsoleDirectory, @sessions : BrowserSessions)
-    end
-
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
     end
 
     def call : JsonResponse
       user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
       raise ApiFailure.new(410, "credential_login_retired") if ENV["JOOBQUI_AUTH_MODE"]? == "authly"
       raise ApiFailure.new(403, "human_session_required") if user.kind != "human"
-      ConsoleRequest.parse_session_open!(context)
       auth_header = header["Authorization"]?.to_s
       raise ApiFailure.new(401, "unauthenticated") unless auth_header.starts_with?("Bearer ") && (8..8192).includes?(auth_header.bytesize)
       # Issue a separate, scoped browser session; parent expiry/revocation
@@ -40,13 +42,16 @@ module JoobQUI::ControlPlane
   end
 
   struct ConsoleSessionCloseEndpoint
-    include Azu::Endpoint(ConsoleRequest, JsonResponse)
+    include Azu::Endpoint(Azu::Request, JsonResponse)
+
+    delete "/v1/console/session"
+    require_role :viewer
+    require_scopes "console:write"
+    enrolment_exempt!
+    audit!
+    summary "Revoke the active browser session cookie"
 
     def initialize(@sessions : BrowserSessions)
-    end
-
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
     end
 
     def call : JsonResponse
@@ -57,14 +62,17 @@ module JoobQUI::ControlPlane
     end
   end
 
+  alias ConsoleSessionDeleteEndpoint = ConsoleSessionCloseEndpoint
+
   struct ConsoleOrganizationsEndpoint
-    include Azu::Endpoint(ConsoleRequest, JsonResponse)
+    include Azu::Endpoint(Azu::Request, JsonResponse)
+
+    get "/v1/organizations"
+    require_role :viewer
+    require_scopes "console:read"
+    summary "List organizations accessible to the principal"
 
     def initialize(@directory : ConsoleDirectory)
-    end
-
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
     end
 
     def call : JsonResponse
@@ -76,11 +84,12 @@ module JoobQUI::ControlPlane
   struct ConsoleEnvironmentsEndpoint
     include Azu::Endpoint(ConsoleRequest, JsonResponse)
 
-    def initialize(@directory : ConsoleDirectory)
-    end
+    get "/v1/environments"
+    require_role :viewer
+    require_scopes "console:read"
+    summary "List environments in the active organization"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@directory : ConsoleDirectory)
     end
 
     def call : JsonResponse
@@ -97,11 +106,12 @@ module JoobQUI::ControlPlane
   struct ConsoleFleetEndpoint
     include Azu::Endpoint(ConsoleRequest, JsonResponse)
 
-    def initialize(@directory : ConsoleDirectory, @fleet : FleetTelemetry)
-    end
+    get "/v1/fleet"
+    require_role :viewer
+    require_scopes "console:read"
+    summary "Read aggregated fleet telemetry across organization environments"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@directory : ConsoleDirectory, @fleet : FleetTelemetry)
     end
 
     def call : JsonResponse
@@ -116,11 +126,14 @@ module JoobQUI::ControlPlane
   end
 
   def self.register_console(app : Azu::App, directory : ConsoleDirectory, fleet : FleetTelemetry, sessions : BrowserSessions) : Nil
-    app.router.get "/v1/console/session", ConsoleSessionGetEndpoint.new(directory)
-    app.router.post "/v1/console/session", ConsoleSessionOpenEndpoint.new(directory, sessions)
-    app.router.delete "/v1/console/session", ConsoleSessionCloseEndpoint.new(sessions)
-    app.router.get "/v1/organizations", ConsoleOrganizationsEndpoint.new(directory)
-    app.router.get "/v1/environments", ConsoleEnvironmentsEndpoint.new(directory)
-    app.router.get "/v1/fleet", ConsoleFleetEndpoint.new(directory, fleet)
+    configure_auth!(app)
+    app.routes do
+      endpoint ConsoleSessionGetEndpoint.new(directory)
+      endpoint ConsoleSessionOpenEndpoint.new(directory, sessions)
+      endpoint ConsoleSessionCloseEndpoint.new(sessions)
+      endpoint ConsoleOrganizationsEndpoint.new(directory)
+      endpoint ConsoleEnvironmentsEndpoint.new(directory)
+      endpoint ConsoleFleetEndpoint.new(directory, fleet)
+    end
   end
 end

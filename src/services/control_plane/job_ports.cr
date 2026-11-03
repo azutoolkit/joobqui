@@ -44,12 +44,19 @@ module JoobQUI::ControlPlane
       @organization_locked : Bool = true,
       @kind : String = "human",
       @credential_id : String? = nil,
-      @scopes : Array(String) = [] of String,
+      scopes : Array(String)? = nil,
       @mfa_enrolling : Bool = false,
       @mfa_verified : Bool = false,
       @authly_claims : Authly::Claims? = nil,
       auth_scheme : Symbol? = nil,
     )
+      @scopes = if scopes && !scopes.empty?
+                  scopes
+                elsif @kind == "machine"
+                  scopes || [] of String
+                else
+                  %w[console:read console:write]
+                end
       scheme = auth_scheme || (@kind == "machine" ? :jwt : :cookie)
       super(
         id: @kind == "machine" ? "client:#{@credential_id}" : "account:#{@account_id}",

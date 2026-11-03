@@ -2,7 +2,7 @@ module JoobQUI::ControlPlane
   module EnvironmentOnboardingAction
     private def execute_onboarding(service : EnvironmentOnboarding, action : String, include_id : Bool = false) : JsonResponse
       user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      text = context.request.body.try(&.gets_to_end).to_s
+      text = @params.try(&.json) || context.request.body.try(&.gets_to_end).to_s
       input = text.empty? ? JSON.parse("{}") : JSON.parse(text)
       id = include_id ? (params.path["env"]? || params.path["id"]? || context.request.path.split('/')[3]?) : nil
       code, body = service.call(user, action, id, input)
@@ -16,11 +16,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(EnvironmentProbeRequest, JsonResponse)
     include EnvironmentOnboardingAction
 
-    def initialize(@service : EnvironmentOnboarding)
-    end
+    post "/v1/environments/probe"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Probe Redis connectivity for a candidate environment"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : EnvironmentOnboarding)
     end
 
     def call : JsonResponse
@@ -32,11 +34,14 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(EnvironmentCreateRequest, JsonResponse)
     include EnvironmentOnboardingAction
 
-    def initialize(@service : EnvironmentOnboarding)
-    end
+    post "/v1/environments"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Register and seal a tenant Redis environment"
+    success_status 201
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : EnvironmentOnboarding)
     end
 
     def call : JsonResponse
@@ -48,11 +53,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(EnvironmentRotateRequest, JsonResponse)
     include EnvironmentOnboardingAction
 
-    def initialize(@service : EnvironmentOnboarding)
-    end
+    post "/v1/environments/:env/credentials"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Rotate sealed Redis credentials for an environment"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : EnvironmentOnboarding)
     end
 
     def call : JsonResponse
@@ -64,11 +71,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(OnboardingRequest, JsonResponse)
     include EnvironmentOnboardingAction
 
-    def initialize(@service : EnvironmentOnboarding)
-    end
+    post "/v1/environments/:env/probe"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Refresh the cached health probe for an environment"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : EnvironmentOnboarding)
     end
 
     def call : JsonResponse

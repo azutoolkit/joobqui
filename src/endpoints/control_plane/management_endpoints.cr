@@ -2,7 +2,8 @@ module JoobQUI::ControlPlane
   module ManagementEndpointAction
     private def execute_management(service : TenantManagement, resource : String, action : String = "read") : JsonResponse
       user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      body = action == "read" ? JSON.parse("{}") : JSON.parse(context.request.body.try(&.gets_to_end) || "{}")
+      raw_json = @params.try(&.json) || context.request.body.try(&.gets_to_end) || "{}"
+      body = action == "read" ? JSON.parse("{}") : JSON.parse(raw_json.empty? ? "{}" : raw_json)
       id = params.path["id"]? || context.request.path.split('/').last
       JsonResponse.new(service.call(user, resource, action, id, body, params.query))
     rescue JSON::ParseException
@@ -10,19 +11,88 @@ module JoobQUI::ControlPlane
     end
   end
 
-  struct ManagementReadEndpoint
-    include Azu::Endpoint(ManagementRequest, JsonResponse)
+  struct ManagementAccessReadEndpoint
+    include Azu::Endpoint(Azu::Request, JsonResponse)
     include ManagementEndpointAction
 
-    def initialize(@service : TenantManagement, @resource : String)
-    end
+    get "/v1/tenant/access"
+    require_role :admin
+    require_scopes "console:read"
+    summary "List organization members and roles"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantManagement)
     end
 
     def call : JsonResponse
-      execute_management(@service, @resource, "read")
+      execute_management(@service, "access", "read")
+    end
+  end
+
+  struct ManagementAuditReadEndpoint
+    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include ManagementEndpointAction
+
+    get "/v1/tenant/audit"
+    require_role :operator
+    require_scopes "console:read"
+    summary "Read tenant control plane audit log"
+
+    def initialize(@service : TenantManagement)
+    end
+
+    def call : JsonResponse
+      execute_management(@service, "audit", "read")
+    end
+  end
+
+  struct ManagementSettingsReadEndpoint
+    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include ManagementEndpointAction
+
+    get "/v1/tenant/settings"
+    require_role :viewer
+    require_scopes "console:read"
+    summary "Read organization settings and environment summaries"
+
+    def initialize(@service : TenantManagement)
+    end
+
+    def call : JsonResponse
+      execute_management(@service, "settings", "read")
+    end
+  end
+
+  struct ManagementSecurityReadEndpoint
+    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include ManagementEndpointAction
+
+    get "/v1/tenant/security"
+    require_role :viewer
+    require_scopes "console:read"
+    summary "List organization security tokens"
+
+    def initialize(@service : TenantManagement)
+    end
+
+    def call : JsonResponse
+      execute_management(@service, "security", "read")
+    end
+  end
+
+  struct ManagementAlertsReadEndpoint
+    include Azu::Endpoint(Azu::Request, JsonResponse)
+    include ManagementEndpointAction
+
+    get "/v1/tenant/alerts"
+    require_role :viewer
+    require_scopes "console:read"
+    summary "List configured alert rules and recent observations"
+
+    def initialize(@service : TenantManagement)
+    end
+
+    def call : JsonResponse
+      execute_management(@service, "alerts", "read")
     end
   end
 
@@ -30,11 +100,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(ManagementAccessSaveRequest, JsonResponse)
     include ManagementEndpointAction
 
-    def initialize(@service : TenantManagement)
-    end
+    post "/v1/tenant/access"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Grant or update an organization membership role"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantManagement)
     end
 
     def call : JsonResponse
@@ -46,11 +118,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(ManagementRequest, JsonResponse)
     include ManagementEndpointAction
 
-    def initialize(@service : TenantManagement)
-    end
+    delete "/v1/tenant/access/:id"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Remove a member from the organization"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantManagement)
     end
 
     def call : JsonResponse
@@ -62,11 +136,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(ManagementSettingsSaveRequest, JsonResponse)
     include ManagementEndpointAction
 
-    def initialize(@service : TenantManagement)
-    end
+    patch "/v1/tenant/settings"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Update organization settings with optimistic concurrency"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantManagement)
     end
 
     def call : JsonResponse
@@ -78,11 +154,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(ManagementEnvironmentSettingsRequest, JsonResponse)
     include ManagementEndpointAction
 
-    def initialize(@service : TenantManagement)
-    end
+    patch "/v1/tenant/settings/environments/:id"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Update environment display name and enabled status"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantManagement)
     end
 
     def call : JsonResponse
@@ -94,11 +172,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(ManagementTokenCreateRequest, JsonResponse)
     include ManagementEndpointAction
 
-    def initialize(@service : TenantManagement)
-    end
+    post "/v1/tenant/security/tokens"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Issue a legacy control plane access token"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantManagement)
     end
 
     def call : JsonResponse
@@ -110,11 +190,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(ManagementRequest, JsonResponse)
     include ManagementEndpointAction
 
-    def initialize(@service : TenantManagement)
-    end
+    delete "/v1/tenant/security/tokens/:id"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Revoke a control plane access token"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantManagement)
     end
 
     def call : JsonResponse
@@ -126,11 +208,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(ManagementAlertSaveRequest, JsonResponse)
     include ManagementEndpointAction
 
-    def initialize(@service : TenantManagement)
-    end
+    put "/v1/tenant/alerts/:id"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Create or update an alert rule"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantManagement)
     end
 
     def call : JsonResponse
@@ -142,11 +226,13 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(ManagementAlertRemoveRequest, JsonResponse)
     include ManagementEndpointAction
 
-    def initialize(@service : TenantManagement)
-    end
+    delete "/v1/tenant/alerts/:id"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Delete an alert rule"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantManagement)
     end
 
     def call : JsonResponse
@@ -155,16 +241,21 @@ module JoobQUI::ControlPlane
   end
 
   def self.register_management(app : Azu::App, service : TenantManagement)
-    %w[access audit settings security alerts].each do |resource|
-      app.router.get "/v1/tenant/#{resource}", ManagementReadEndpoint.new(service, resource)
+    configure_auth!(app)
+    app.routes do
+      endpoint ManagementAccessReadEndpoint.new(service)
+      endpoint ManagementAuditReadEndpoint.new(service)
+      endpoint ManagementSettingsReadEndpoint.new(service)
+      endpoint ManagementSecurityReadEndpoint.new(service)
+      endpoint ManagementAlertsReadEndpoint.new(service)
+      endpoint ManagementAccessSaveEndpoint.new(service)
+      endpoint ManagementAccessRemoveEndpoint.new(service)
+      endpoint ManagementSettingsSaveEndpoint.new(service)
+      endpoint ManagementEnvironmentSettingsEndpoint.new(service)
+      endpoint ManagementTokenCreateEndpoint.new(service)
+      endpoint ManagementTokenRevokeEndpoint.new(service)
+      endpoint ManagementAlertSaveEndpoint.new(service)
+      endpoint ManagementAlertRemoveEndpoint.new(service)
     end
-    app.router.post "/v1/tenant/access", ManagementAccessSaveEndpoint.new(service)
-    app.router.delete "/v1/tenant/access/:id", ManagementAccessRemoveEndpoint.new(service)
-    app.router.patch "/v1/tenant/settings", ManagementSettingsSaveEndpoint.new(service)
-    app.router.patch "/v1/tenant/settings/environments/:id", ManagementEnvironmentSettingsEndpoint.new(service)
-    app.router.post "/v1/tenant/security/tokens", ManagementTokenCreateEndpoint.new(service)
-    app.router.delete "/v1/tenant/security/tokens/:id", ManagementTokenRevokeEndpoint.new(service)
-    app.router.put "/v1/tenant/alerts/:id", ManagementAlertSaveEndpoint.new(service)
-    app.router.delete "/v1/tenant/alerts/:id", ManagementAlertRemoveEndpoint.new(service)
   end
 end

@@ -1,4 +1,9 @@
 module JoobQUI::ControlPlane
+  struct ConsoleSessionOpenRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+  end
+
   struct ConsoleRequest
     include Azu::Request
     include JSON::Serializable::Strict
@@ -17,9 +22,8 @@ module JoobQUI::ControlPlane
       @environment.try { |id| UUID.new(id) }
     end
 
-    def self.parse_session_open!(context : HTTP::Server::Context) : self
-      body = context.request.body || raise ApiFailure.new(422, "invalid_session_request")
-      raw = body.gets_to_end
+    def self.parse_session_open!(context : HTTP::Server::Context, pre_read : String? = nil) : self
+      raw = pre_read || context.request.body.try(&.gets_to_end) || raise ApiFailure.new(422, "invalid_session_request")
       raise ApiFailure.new(422, "invalid_session_request") unless JSON.parse(raw).as_h.empty?
       from_json(raw)
     rescue JSON::ParseException | TypeCastError

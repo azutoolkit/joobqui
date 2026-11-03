@@ -13,8 +13,8 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter email : String
-    getter role : String
+    getter email : String = ""
+    getter role : String = ""
 
     def initialize(@email : String = "", @role : String = "")
     end
@@ -38,8 +38,8 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter name : String?
-    getter revision : Int64
+    getter name : String? = nil
+    getter revision : Int64 = 0_i64
 
     def initialize(@name : String? = nil, @revision : Int64 = 0_i64)
     end
@@ -61,9 +61,9 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter name : String?
-    getter revision : Int64
-    getter enabled : Bool
+    getter name : String? = nil
+    getter revision : Int64 = 0_i64
+    getter enabled : Bool = true
 
     def initialize(@name : String? = nil, @revision : Int64 = 0_i64, @enabled : Bool = true)
     end
@@ -86,7 +86,7 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter environment_id : String?
+    getter environment_id : String? = nil
 
     def initialize(@environment_id : String? = nil)
     end
@@ -107,18 +107,18 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter environment_id : String
-    getter name : String?
-    getter metric : String
-    getter threshold : Int64
-    getter enabled : Bool
-    getter revision : Int64
+    getter environment_id : String = ""
+    getter name : String? = nil
+    getter metric : String = ""
+    getter threshold : Int64 = 1_i64
+    getter enabled : Bool = true
+    getter revision : Int64 = 0_i64
 
     def initialize(
       @environment_id : String = "",
       @name : String? = nil,
       @metric : String = "",
-      @threshold : Int64 = 0_i64,
+      @threshold : Int64 = 1_i64,
       @enabled : Bool = true,
       @revision : Int64 = 0_i64,
     )
@@ -145,8 +145,8 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter environment_id : String?
-    getter revision : Int64
+    getter environment_id : String? = nil
+    getter revision : Int64 = 0_i64
 
     def initialize(@environment_id : String? = nil, @revision : Int64 = 0_i64)
     end

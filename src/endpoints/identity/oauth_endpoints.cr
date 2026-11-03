@@ -2,8 +2,12 @@ module JoobQUI::Identity
   struct OAuthTokenEndpoint
     include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    post "/oauth/token"
+    public!
+    csrf_exempt!
+    summary "OAuth 2.0 token issuance and exchange endpoint"
+
+    def initialize(@flow : String)
     end
 
     def call : JoobQUI::ControlPlane::JsonResponse
@@ -61,8 +65,12 @@ module JoobQUI::Identity
   struct OAuthAuthorizeEndpoint
     include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    get "/oauth/authorize"
+    post "/oauth/authorize"
+    public!
+    summary "OAuth 2.0 / OIDC authorization endpoint"
+
+    def initialize(@flow : String)
     end
 
     def call : JoobQUI::ControlPlane::JsonResponse
@@ -104,8 +112,12 @@ module JoobQUI::Identity
   struct OAuthUserInfoEndpoint
     include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    get "/oauth/userinfo"
+    public!
+    csrf_exempt!
+    summary "OIDC UserInfo endpoint"
+
+    def initialize(@flow : String)
     end
 
     def call : JoobQUI::ControlPlane::JsonResponse
@@ -122,8 +134,13 @@ module JoobQUI::Identity
   struct OAuthIntrospectEndpoint
     include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    post "/oauth/introspect"
+    post "/introspect"
+    public!
+    csrf_exempt!
+    summary "OAuth 2.0 token introspection endpoint (RFC 7662)"
+
+    def initialize(@flow : String)
     end
 
     def call : JoobQUI::ControlPlane::JsonResponse
@@ -147,8 +164,13 @@ module JoobQUI::Identity
   struct OAuthRevokeEndpoint
     include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    post "/oauth/revoke"
+    post "/revoke"
+    public!
+    csrf_exempt!
+    summary "OAuth 2.0 token revocation endpoint (RFC 7009)"
+
+    def initialize(@flow : String)
     end
 
     def call : JoobQUI::ControlPlane::JsonResponse
@@ -177,8 +199,13 @@ module JoobQUI::Identity
   struct OidcDiscoveryEndpoint
     include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    get "/.well-known/openid-configuration"
+    get "/.well-known/oauth-authorization-server"
+    public!
+    csrf_exempt!
+    summary "OpenID Connect and OAuth 2.0 discovery metadata"
+
+    def initialize(@flow : String)
     end
 
     def call : JoobQUI::ControlPlane::JsonResponse
@@ -211,43 +238,43 @@ end
 module Authly
   class AccessTokenHandler
     def self.handle(context)
-      JoobQUI::Identity::OAuthTokenEndpoint.new.call(context)
+      JoobQUI::Identity::OAuthTokenEndpoint.new("token").call(context)
     end
   end
 
   class RefreshTokenHandler
     def self.handle(context : HTTP::Server::Context)
-      JoobQUI::Identity::OAuthTokenEndpoint.new.call(context)
+      JoobQUI::Identity::OAuthTokenEndpoint.new("refresh").call(context)
     end
   end
 
   class AuthorizationHandler
     def self.handle(context)
-      JoobQUI::Identity::OAuthAuthorizeEndpoint.new.call(context)
+      JoobQUI::Identity::OAuthAuthorizeEndpoint.new("authorize").call(context)
     end
   end
 
   class UserInfoHandler
     def self.handle(context)
-      JoobQUI::Identity::OAuthUserInfoEndpoint.new.call(context)
+      JoobQUI::Identity::OAuthUserInfoEndpoint.new("userinfo").call(context)
     end
   end
 
   class IntrospectHandler
     def self.handle(context)
-      JoobQUI::Identity::OAuthIntrospectEndpoint.new.call(context)
+      JoobQUI::Identity::OAuthIntrospectEndpoint.new("introspect").call(context)
     end
   end
 
   class RevokeHandler
     def self.handle(context)
-      JoobQUI::Identity::OAuthRevokeEndpoint.new.call(context)
+      JoobQUI::Identity::OAuthRevokeEndpoint.new("revoke").call(context)
     end
   end
 
   class DiscoveryHandler
     def self.handle(context)
-      JoobQUI::Identity::OidcDiscoveryEndpoint.new.call(context)
+      JoobQUI::Identity::OidcDiscoveryEndpoint.new("discovery").call(context)
     end
   end
 end

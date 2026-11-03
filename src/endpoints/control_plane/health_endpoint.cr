@@ -2,23 +2,26 @@ module JoobQUI::ControlPlane
   struct HealthLiveEndpoint
     include Azu::Endpoint(Azu::Request, JsonResponse)
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    get "/health/live"
+    public!
+    summary "Liveness probe"
+
+    def initialize(@status : String)
     end
 
     def call : JsonResponse
-      JsonResponse.new(Views::HealthStatus.new("alive"))
+      JsonResponse.new(Views::HealthStatus.new(@status))
     end
   end
 
   struct HealthReadyEndpoint
     include Azu::Endpoint(Azu::Request, JsonResponse)
 
-    def initialize(@readiness : JoobQPro::Tenancy::Readiness)
-    end
+    get "/health/ready"
+    public!
+    summary "Readiness probe"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@readiness : JoobQPro::Tenancy::Readiness)
     end
 
     def call : JsonResponse
@@ -30,15 +33,15 @@ module JoobQUI::ControlPlane
   struct MetricsEndpoint
     include Azu::Endpoint(Azu::Request, JsonResponse)
 
+    get "/metrics"
+    public!
+    summary "Prometheus metrics scrape endpoint"
+
     def initialize(
       @readiness : JoobQPro::Tenancy::Readiness,
       @metrics_token : String,
       @redis_metrics : MetricsSource? = nil,
     )
-    end
-
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
     end
 
     def call : JsonResponse
@@ -62,12 +65,15 @@ module JoobQUI::ControlPlane
   struct RootRedirectEndpoint
     include Azu::Endpoint(Azu::Request, JsonResponse)
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    get "/"
+    public!
+    summary "Redirect root to UI console"
+
+    def initialize(@target : String)
     end
 
     def call : JsonResponse
-      JsonResponse.new("", status: 302, content_type: "", headers: {"Location" => "/ui/"})
+      JsonResponse.new("", status: 302, content_type: "", headers: {"Location" => @target})
     end
   end
 end

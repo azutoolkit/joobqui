@@ -387,10 +387,14 @@ module JoobQUI::ControlPlane
         federation = mfa ? IdentityFederation.new(db, identity, limits, login, mfa) : nil
         ControlPlane.register_identity(app, db, identity, limits, mfa, login, federation, IdentityRecovery.new(db, identity, limits))
       else
-        app.router.get "/auth/capabilities", LegacyCapabilitiesEndpoint.new
+        app.routes do
+          endpoint LegacyCapabilitiesEndpoint.new(false)
+        end
       end
-      app.router.post "/auth/login", PasswordLoginEndpoint.new(login)
-      app.router.post "/auth/login/mfa", PasswordLoginEndpoint.new(login, mfa) if mfa
+      app.routes do
+        endpoint PasswordLoginEndpoint.new(login)
+        endpoint PasswordLoginMfaEndpoint.new(login, mfa) if mfa
+      end
       ControlPlane.register_licensing(app, db, limits, identity)
       alerts = AlertEvaluator.new(PostgresAlertObservations.new(db), state.environments, provider, state.leadership)
       maintenance = Maintenance.new(db, -> { provider.sweep; alerts.tick })

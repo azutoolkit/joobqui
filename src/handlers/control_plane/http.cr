@@ -14,13 +14,13 @@ module JoobQUI::ControlPlane
       end
       case context.request.path
       when "/health/live"
-        HealthLiveEndpoint.new.call(context)
+        HealthLiveEndpoint.new("alive").call(context)
       when "/health/ready"
         HealthReadyEndpoint.new(@readiness).call(context)
       when "/metrics"
         MetricsEndpoint.new(@readiness, @metrics_token, @redis_metrics).call(context)
       when "/"
-        RootRedirectEndpoint.new.call(context)
+        RootRedirectEndpoint.new("/ui/").call(context)
       else
         call_next(context)
       end
@@ -62,15 +62,29 @@ module JoobQUI::ControlPlane
   class ApiBoundary
     include HTTP::Handler
 
-    def call(context : HTTP::Server::Context) : Nil
-      call_next(context)
-    rescue ex : ApiFailure
-      respond(context, ex.http_status, ex.code, ex.details)
-    rescue
-      respond(context, 503, "control_plane_unavailable")
+    def self.render_azu_error(context : HTTP::Server::Context, ex : Azu::Response::Error) : Nil
+      case ex
+      when ApiFailure
+        respond(context, ex.http_status, ex.code, ex.details)
+      when Azu::Response::ValidationError
+        code = ex.errors.first?.presence || ex.code || "invalid_request"
+        respond(context, 422, code, ex.details)
+      when Azu::Response::BadRequest
+        respond(context, 422, ex.code || "invalid_request", ex.details)
+      when Azu::Response::PayloadTooLarge
+        respond(context, 413, "request_too_large")
+      when Azu::Response::UnsupportedMediaType
+        respond(context, 415, "unsupported_media_type")
+      when Azu::Response::AuthenticationError
+        respond(context, 401, ex.code || "unauthenticated", ex.details)
+      when Azu::Response::AuthorizationError
+        respond(context, 403, ex.code || "forbidden_role", ex.details)
+      else
+        respond(context, ex.status_code, ex.code || "control_plane_unavailable", ex.details)
+      end
     end
 
-    private def respond(context, status, code, details : JSON::Any? = nil)
+    def self.respond(context : HTTP::Server::Context, status : Int32, code : String, details : JSON::Any? = nil) : Nil
       context.response.status_code = status
       context.response.content_type = "application/json"
       context.response.headers["Cache-Control"] = "no-store"
@@ -79,6 +93,14 @@ module JoobQUI::ControlPlane
       error = {"code" => JSON::Any.new(code)}
       error["details"] = details if details
       context.response << {error: error}.to_json
+    end
+
+    def call(context : HTTP::Server::Context) : Nil
+      call_next(context)
+    rescue ex : Azu::Response::Error
+      self.class.render_azu_error(context, ex)
+    rescue
+      self.class.respond(context, 503, "control_plane_unavailable")
     end
   end
 

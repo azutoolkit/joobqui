@@ -2,53 +2,119 @@ module JoobQUI::ControlPlane
   struct TenantOperationsReadEndpoint
     include Azu::Endpoint(TenantOperationsRequest, JsonResponse)
 
-    def initialize(@service : TenantOperations, @resource : String)
-    end
+    {% for resource in TenantOperations::RESOURCES %}
+      get "/v1/environments/:env/{{ resource.id }}"
+    {% end %}
+    require_role :viewer
+    require_scopes "console:read"
+    summary "Read tenant environment operational resources"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantOperations)
     end
 
     def call : JsonResponse
       tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
-      JsonResponse.new(@service.read(tenant, @resource, params.query))
+      resource = context.request.path.split('/').last
+      JsonResponse.new(@service.read(tenant, resource, params.query))
     end
   end
 
-  struct TenantOperationsPauseEndpoint
-    include Azu::Endpoint(TenantOperationsRequest, JsonResponse)
+  struct TenantQueuePauseEndpoint
+    include Azu::Endpoint(EmptyOperationRequest, JsonResponse)
 
-    def initialize(@service : TenantOperations, @resource : String, @paused : Bool)
-    end
+    post "/v1/environments/:env/queues/:id/pause"
+    require_role :operator
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Pause a tenant queue"
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
+    def initialize(@service : TenantOperations)
     end
 
     def call : JsonResponse
       tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
-      body = JSON.parse(context.request.body.try(&.gets_to_end) || "{}")
-      raise ApiFailure.new(422, "invalid_control_request") unless body.as_h?.try(&.empty?)
       resource_id = params.path["id"]? || context.request.path.split('/')[-2]
-      @service.pause(tenant, @resource, resource_id, @paused)
+      @service.pause(tenant, "queues", resource_id, true)
       JsonResponse.new(Views::Ok.new)
-    rescue JSON::ParseException
-      raise ApiFailure.new(422, "invalid_json")
     end
   end
 
-  class RedriveEndpoint
+  struct TenantQueueResumeEndpoint
+    include Azu::Endpoint(EmptyOperationRequest, JsonResponse)
+
+    post "/v1/environments/:env/queues/:id/resume"
+    require_role :operator
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Resume a paused tenant queue"
+
+    def initialize(@service : TenantOperations)
+    end
+
+    def call : JsonResponse
+      tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
+      resource_id = params.path["id"]? || context.request.path.split('/')[-2]
+      @service.pause(tenant, "queues", resource_id, false)
+      JsonResponse.new(Views::Ok.new)
+    end
+  end
+
+  struct TenantSchedulePauseEndpoint
+    include Azu::Endpoint(EmptyOperationRequest, JsonResponse)
+
+    post "/v1/environments/:env/schedules/:id/pause"
+    require_role :operator
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Pause a tenant recurring schedule"
+
+    def initialize(@service : TenantOperations)
+    end
+
+    def call : JsonResponse
+      tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
+      resource_id = params.path["id"]? || context.request.path.split('/')[-2]
+      @service.pause(tenant, "schedules", resource_id, true)
+      JsonResponse.new(Views::Ok.new)
+    end
+  end
+
+  struct TenantScheduleResumeEndpoint
+    include Azu::Endpoint(EmptyOperationRequest, JsonResponse)
+
+    post "/v1/environments/:env/schedules/:id/resume"
+    require_role :operator
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Resume a paused tenant recurring schedule"
+
+    def initialize(@service : TenantOperations)
+    end
+
+    def call : JsonResponse
+      tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
+      resource_id = params.path["id"]? || context.request.path.split('/')[-2]
+      @service.pause(tenant, "schedules", resource_id, false)
+      JsonResponse.new(Views::Ok.new)
+    end
+  end
+
+  class TenantOperationsRedriveEndpoint
     include Azu::Endpoint(RedriveRequest, JsonResponse)
+
+    post "/v1/environments/:env/dlq/:id/redrive"
+    require_role :operator
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Redrive a dead-lettered job back into its queue"
+    success_status 202
 
     def initialize(@service : TenantOperations); end
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false
-    end
-
     def call : JsonResponse
       tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
-      body = JSON.parse(context.request.body.try(&.gets_to_end) || "{}")
+      raw_json = @params.try(&.json) || context.request.body.try(&.gets_to_end) || "{}"
+      body = JSON.parse(raw_json)
       resource_id = params.path["id"]? || context.request.path.split('/')[-2]
       status_code, response = @service.redrive(tenant, header["Idempotency-Key"]?.to_s, resource_id, body)
       JsonResponse.new(response, status: status_code)
@@ -57,14 +123,17 @@ module JoobQUI::ControlPlane
     end
   end
 
+  alias RedriveEndpoint = TenantOperationsRedriveEndpoint
+
   def self.register_operations(app : Azu::App, service : TenantOperations) : Nil
-    app.router.post "/v1/environments/:env/dlq/:id/redrive", RedriveEndpoint.new(service)
-    TenantOperations::RESOURCES.each do |resource|
-      app.router.get "/v1/environments/:env/#{resource}", TenantOperationsReadEndpoint.new(service, resource)
-    end
-    %w[queues schedules].each do |resource|
-      app.router.post "/v1/environments/:env/#{resource}/:id/pause", TenantOperationsPauseEndpoint.new(service, resource, true)
-      app.router.post "/v1/environments/:env/#{resource}/:id/resume", TenantOperationsPauseEndpoint.new(service, resource, false)
+    configure_auth!(app)
+    app.routes do
+      endpoint TenantOperationsReadEndpoint.new(service)
+      endpoint TenantQueuePauseEndpoint.new(service)
+      endpoint TenantQueueResumeEndpoint.new(service)
+      endpoint TenantSchedulePauseEndpoint.new(service)
+      endpoint TenantScheduleResumeEndpoint.new(service)
+      endpoint TenantOperationsRedriveEndpoint.new(service)
     end
   end
 end

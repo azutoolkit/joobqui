@@ -13,9 +13,9 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter slug : String
-    getter name : String
-    getter redis_url : String
+    getter slug : String = ""
+    getter name : String = ""
+    getter redis_url : String = ""
 
     def initialize(@slug : String = "", @name : String = "", @redis_url : String = "")
     end
@@ -42,8 +42,8 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter redis_url : String?
-    getter expected_revision : Int64
+    getter redis_url : String? = nil
+    getter expected_revision : Int64 = 0_i64
 
     def initialize(@redis_url : String? = nil, @expected_revision : Int64 = 0_i64)
     end
@@ -61,7 +61,7 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter redis_url : String
+    getter redis_url : String = ""
 
     def initialize(@redis_url : String = "")
     end

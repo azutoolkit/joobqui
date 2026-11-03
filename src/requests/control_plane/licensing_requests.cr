@@ -13,7 +13,7 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter origin : String
+    getter origin : String = ""
 
     def initialize(@origin : String = "")
     end
@@ -36,12 +36,12 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter challenge : String
-    getter client_id : String
-    getter redirect_uri : String
-    getter state : String
-    getter scope : String?
-    getter nonce : String?
+    getter challenge : String = ""
+    getter client_id : String = ""
+    getter redirect_uri : String = ""
+    getter state : String = ""
+    getter scope : String? = nil
+    getter nonce : String? = nil
 
     def initialize(
       @challenge : String = "",

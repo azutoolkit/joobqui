@@ -2,16 +2,18 @@ module JoobQUI::ControlPlane
   struct JobsEndpoint
     include Azu::Endpoint(JobRequest, JsonResponse)
 
-    def initialize(@service : SubmitJob); end
+    post "/v1/environments/:env/jobs"
+    require_role :operator
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Enqueue a job into a tenant environment"
+    success_status 202
 
-    private def check_contract?(request : HTTP::Request) : Bool
-      false # SubmitJob validates the bounded original object, including unknown keys.
-    end
+    def initialize(@service : SubmitJob); end
 
     def call : JsonResponse
       tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
-      body = context.request.body || raise ApiFailure.new(422, "invalid_job_request")
-      text = body.gets_to_end
+      text = @params.try(&.json) || context.request.body.try(&.gets_to_end) || raise ApiFailure.new(422, "invalid_job_request")
       result, response = @service.call(tenant, header["Idempotency-Key"]?.to_s, JSON.parse(text))
       JsonResponse.new(response, status: result)
     rescue JSON::ParseException

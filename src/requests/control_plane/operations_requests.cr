@@ -1,11 +1,16 @@
 module JoobQUI::ControlPlane
+  struct EmptyOperationRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+  end
+
   struct TenantOperationsRequest
     include Azu::Request
 
-    getter offset : Int32
-    getter queue : String
-    getter state : String
-    getter id : String
+    getter offset : Int32 = 0
+    getter queue : String = ""
+    getter state : String = "waiting"
+    getter id : String = ""
 
     def initialize(
       @offset : Int32 = 0,
@@ -41,8 +46,8 @@ module JoobQUI::ControlPlane
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter position : Int32
-    getter revision : String
+    getter position : Int32 = 0
+    getter revision : String = ""
 
     def initialize(@position : Int32 = 0, @revision : String = "")
     end
