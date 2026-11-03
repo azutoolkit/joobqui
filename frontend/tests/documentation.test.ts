@@ -51,6 +51,22 @@ describe('documentation catalog and parser', () => {
     if (stepper && stepper.type === 'stepper') {
       expect(stepper.steps.length).toBeGreaterThanOrEqual(4)
     }
+
+    // Verify all <table data-view="cards"> blocks parse blurbs into card.body (never overflowing card.badge)
+    for (const docId of ['welcome', 'tutorials/overview', 'how-to/overview', 'reference/overview', 'explanation/overview']) {
+      const doc = getDocById(docId)
+      const cardsBlock = doc.blocks.find((b) => b.type === 'cards')
+      expect(cardsBlock, `cards block in ${docId}`).toBeDefined()
+      if (cardsBlock && cardsBlock.type === 'cards') {
+        expect(cardsBlock.cards.length).toBeGreaterThanOrEqual(3)
+        for (const card of cardsBlock.cards) {
+          expect(card.title.length).toBeGreaterThan(3)
+          expect(card.title).not.toContain('&amp;')
+          expect(card.body.length, `card body for ${card.title} in ${docId}`).toBeGreaterThan(20)
+          expect(card.badge.length, `card badge for ${card.title} in ${docId}`).toBeLessThanOrEqual(36)
+        }
+      }
+    }
   })
 
   it('lays out all 23 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {

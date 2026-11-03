@@ -273,22 +273,21 @@ function hintConfig(style: 'info' | 'success' | 'warning' | 'danger') {
           v-for="(card, cIdx) in block.cards"
           :key="cIdx"
           type="button"
-          class="group flex flex-col justify-between rounded-xl border border-border/80 bg-card/75 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:bg-accent/40 hover:shadow-md"
+          class="group flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card/75 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:bg-accent/40 hover:shadow-md"
           @click="handleCardClick(card.targetDocId, card.href)"
         >
-          <div class="space-y-2">
-            <div class="flex items-start justify-between gap-2">
-              <h4 class="font-semibold text-foreground group-hover:text-primary">
-                {{ card.title }}
-              </h4>
+          <div class="min-w-0 space-y-2">
+            <div v-if="card.badge" class="flex items-center">
               <span
-                v-if="card.badge"
-                class="shrink-0 rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                class="inline-flex max-w-full truncate rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
               >
                 {{ card.badge }}
               </span>
             </div>
-            <p v-if="card.body" class="text-xs leading-5 text-muted-foreground">
+            <h4 class="text-sm font-semibold leading-snug break-words text-foreground group-hover:text-primary">
+              {{ card.title }}
+            </h4>
+            <p v-if="card.body" class="text-xs leading-relaxed break-words text-muted-foreground">
               {{ card.body }}
             </p>
           </div>

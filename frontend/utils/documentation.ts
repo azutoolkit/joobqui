@@ -290,21 +290,43 @@ function parseCardsTable(html: string, currentFile: string): DocCardItem[] {
       cells.push(cellMatch[1]!.trim())
     }
     if (cells.length === 0) continue
-    const rawTitle = (cells[0] || '').replace(/<\/?strong>/g, '').trim()
-    const rawBadge = (cells[1] || '').replace(/<\/?[^>]+>/g, '').trim()
-    const rawBody = cells.length >= 3 ? cells[2]! : cells[1] || ''
-    const linkMatch = (cells.join(' ')).match(/<a\s+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/)
+
+    const stripLinksAndTags = (raw: string): string =>
+      raw
+        .replace(/<a\s+[^>]*>[\s\S]*?<\/a>/gi, '')
+        .replace(/<\/?[^>]+>/g, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, ' ')
+        .trim()
+
+    const rawTitle = stripLinksAndTags(cells[0] || '')
+    const cell1Raw = cells[1] || ''
+    const cell2Raw = cells[2] || ''
+    const cell1Text = stripLinksAndTags(cell1Raw)
+    const cell2Text = stripLinksAndTags(cell2Raw)
+
+    const linkMatch = cells.join(' ').match(/<a\s+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
     const href = linkMatch ? linkMatch[1]! : null
     const targetDocId = href ? resolveRelativeDocLink(href, currentFile) : null
-    const cleanBody = rawBody
-      .replace(/<a\s+[^>]*>[\s\S]*?<\/a>/g, '')
-      .replace(/<\/?[^>]+>/g, '')
-      .trim()
+
+    // Determine whether cell[1] is a short badge (with cell[2] as the description)
+    // or cell[1] is the main description blurb (with cell[2] only holding the link).
+    const cell1IsShortBadge =
+      cells.length >= 3 &&
+      cell2Text.length > 0 &&
+      (cell1Raw.trim().startsWith('<code>') || cell1Text.length <= 36)
+
+    const badge = cell1IsShortBadge ? cell1Text : ''
+    const body = cell1IsShortBadge ? cell2Text : cell1Text || cell2Text
 
     cards.push({
       title: rawTitle,
-      badge: cells.length >= 3 ? rawBadge : '',
-      body: cleanBody,
+      badge,
+      body,
       targetDocId,
       href,
     })
