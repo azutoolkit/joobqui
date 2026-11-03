@@ -1,5 +1,5 @@
 require "spec"
-require "../src/api"
+require "../src/services/api"
 
 # The connection code against a throwaway Redis (`JOOBQ_ENV=test`, see the spec script). TLS is not exercised here:
 # it is covered by the parsing specs only, because a TLS Redis is not part of this setup.

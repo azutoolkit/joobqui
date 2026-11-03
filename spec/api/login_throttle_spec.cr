@@ -1,5 +1,5 @@
 require "spec"
-require "../../src/api"
+require "../../src/services/api"
 
 describe JoobQUI::Api::LoginThrottle do
   it "refuses after the limit, says how long to wait, and forgets as failures age out" do

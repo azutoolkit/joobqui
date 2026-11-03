@@ -29,8 +29,8 @@ module JoobQUI
 end
 
 require "./config/sessions"
-require "./handlers/**"
+require "./handlers/*"
 require "./utils/**"
 require "./models/**"
 require "./services/*"
-require "./endpoints/**"
+require "./endpoints/web/*"
