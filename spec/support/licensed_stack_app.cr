@@ -5,8 +5,6 @@
   {% raise "Build this test harness only with -De2e_fixture" %}
 {% end %}
 require "../../src/joobqui"
-require "../../src/config/api"
-require "../../src/licensing/legacy"
 
 module StackLicenseFixture
   class Identity < JoobQUI::Licensing::RemoteIdentity

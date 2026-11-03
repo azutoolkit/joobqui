@@ -9,9 +9,10 @@ export default defineNuxtPlugin((app) => {
   const scope = useEnvironment()
   const ready = useState('operations:ready', () => false)
   const error = useState('operations:error', () => '')
+  const retry = useState('operations:retry', () => 0)
   let controller = new AbortController(), disconnect = () => {}, clock: ReturnType<typeof setInterval> | undefined
   const current = (): OperationsScope => ({ organization: scope.organization.value, environment: scope.environment.value, generation: scope.generation() })
-  watch([scope.organization, scope.environment, scope.environments, scope.identity, scope.demo], async () => {
+  watch([scope.organization, scope.environment, scope.environments, scope.identity, scope.demo, retry], async () => {
     ready.value = false; error.value = ''; controller.abort(); disconnect(); if (clock) clearInterval(clock)
     controller = new AbortController()
     const selection = current(), signal = controller.signal

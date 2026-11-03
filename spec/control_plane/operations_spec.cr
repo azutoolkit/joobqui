@@ -1,6 +1,5 @@
 require "./jobs_spec"
 require "./redis_tls_spec"
-require "../../src/joobqui/operations_publisher"
 
 module TenantOperationsSpec
   alias CP = JoobQUI::ControlPlane

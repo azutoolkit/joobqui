@@ -1,4 +1,5 @@
-import type { AuditFilter, ExportFormat } from '~/types/admin'
+import type { AuditFilter } from '~/types/admin'
+import type { ExportFormat } from '~/types/job'
 
 /** The query string parameters for a filter: only what is set. */
 export function auditQuery(filter: AuditFilter = {}, format?: ExportFormat): Record<string, string | number> {

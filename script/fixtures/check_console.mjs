@@ -26,8 +26,14 @@ try {
     return response.status() === 204 ? null : await response.json();
   }
   const capabilities = await api('/capabilities');
+  assert.equal(capabilities.features.workflow_archive, true);
+  assert.equal(capabilities.features.workflow_retention, true);
   assert.ok((await api('/queues')).items.some(queue => queue.name === 'test'));
-  for (const path of ['/jobs?state=waiting&queue=test', '/dlq', '/workers', '/schedules', '/workflows', '/workflow-definitions', '/workflow-builds', '/workflow-schedules', '/workflow-scheduler', '/workflow-retention', '/workflow-attributes', '/alerts', '/notification-channels', '/telemetry/summary']) await api(path);
+  for (const path of ['/jobs?state=waiting&queue=test', '/dlq', '/workers', '/schedules', '/workflows', '/workflow-definitions', '/workflow-builds', '/workflow-schedules', '/workflow-scheduler', '/workflow-retention', '/workflow-archive', '/workflow-attributes', '/alerts', '/notification-channels', '/telemetry/summary']) await api(path);
+  const archived = await api('/workflow-archive');
+  assert.ok(archived.items.length > 0, 'Expected at least one archived workflow run');
+  await api(`/workflow-archive/${encodeURIComponent(archived.items[0].id)}`);
+  await api(`/workflow-archive/${encodeURIComponent(archived.items[0].id)}/replay`, 'POST', {});
   await api('/queues/test/pause', 'POST', {});
   assert.equal((await api('/queues')).items.find(queue => queue.name === 'test').paused, true);
   await api('/queues/test/resume', 'POST', {});
@@ -45,6 +51,10 @@ try {
   for (const [route, heading] of [['queues', 'Queues'], ['jobs', 'Jobs'], ['dlq', 'Dead letters'], ['workers', 'Workers'], ['schedules', 'Schedules'], ['workflows', 'Workflows'], ['workflow-builds', 'Worker builds'], ['workflow-schedules', 'Workflow schedules'], ['workflow-archive', 'Workflow archive'], ['alerts', 'Alerts'], ['environment-settings', 'Settings']]) {
     await page.goto(origin + '/ui/' + route);
     await page.getByRole('heading', { name: heading, exact: true }).first().waitFor({ timeout: 15000 });
+    if (route === 'workflow-archive') {
+      assert.equal(await page.getByTestId('archive-off').count(), 0, 'Expected workflow archive to be enabled');
+      await page.getByTestId(`archived-${archived.items[0].id}`).waitFor({ timeout: 15000 });
+    }
     console.log('PASS page:', route);
   }
   await page.goto(origin + '/ui/queues');

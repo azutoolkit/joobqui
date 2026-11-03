@@ -12,9 +12,9 @@ This repository builds three products from one source tree (targets in `shard.ym
 
 | Product | Target / entry | Image | What it is |
 |---------|----------------|-------|------------|
-| SaaS control plane | `joobqui`, `joobqui-control` / `src/control.cr` | `Dockerfile` (`CMD serve`) | Multi-tenant console backend: `src/control_plane/` (organizations, environments, fleet, tenant operations, the `ControlPlane::CLI` commands), `src/identity/` (Authly sign-in), `src/licensing/` (billing, deployments). Already uses Azu endpoints/`Routable`s registered on `app.router` |
-| Licensed self-hosted | `joobqui-selfhosted` / `src/self_hosted.cr` (builds on `src/app.cr`) | `Dockerfile.selfhosted` | The legacy `/api/v1` stack in `src/api/` (below) behind `Licensing::LicensedGate`; accounts in PostgreSQL (`JOOBQ_DB`, `src/db/schema.cr`) |
-| Operations agent | `joobqui-agent` / `src/operations_agent.cr`, plus `joobqui-worker` / `src/queue_worker.cr` | `Dockerfile.agent` | The same `Api::Server` without browser login, static console or license gate; the worker runs JoobQ queues (`--worker`) |
+| SaaS control plane | `joobqui` / `src/control.cr` | `Dockerfile` (`CMD serve`) | Multi-tenant console backend: `src/endpoints/control_plane/`, `src/handlers/control_plane/`, `src/services/control_plane/` (organizations, environments, fleet, tenant operations, `ControlPlane::CLI`), `src/services/identity/` (Authly sign-in), `src/services/licensing/` (billing, deployments). Uses `Azu::Auth` + `Authly` and `Azu::Endpoint` structs on `app.router` |
+| Licensed self-hosted | `joobqui-selfhosted` / `src/self_hosted.cr` (builds on `src/app.cr`) | `Dockerfile.selfhosted` | The `/api/v1` stack (`src/endpoints/api/`, `src/handlers/api/`, `src/services/api/`) behind `Licensing::LicensedGate` (`src/handlers/licensed_gate.cr`); accounts in PostgreSQL (`JOOBQ_DB`, `src/db/schema.cr`) |
+| Operations agent | `joobqui-agent` / `src/operations_agent.cr`, plus `joobqui-worker` / `src/queue_worker.cr` | `Dockerfile.agent` | The same `Api::Server` behind `Operations::Gate` (`src/handlers/operations_gate.cr`) without browser login, static console or license gate; the worker runs JoobQ queues (`--worker`) |
 
 `joobqui-demo-worker` (`src/demo_worker.cr`) is a workflow worker for trying the console and is not in any image. The control plane and the
 self-hosted/agent products have separate schemas, migration runners (`ControlPlane::Migrations`, `JoobQUI.migrate!`) and error types; most of
@@ -56,19 +56,19 @@ JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 \
 # Build the console (served by the app from JOOBQUI_UI_DIR, default public/ui)
 (cd frontend && pnpm install && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
 
-# Run application (from the repository root; DATABASE_URL and SESSION_SECRET are required)
+# Run self-hosted application (from the repository root; DATABASE_URL and SESSION_SECRET are required)
 DATABASE_URL=postgres://localhost:5432/joobqui_dev SESSION_SECRET=$(openssl rand -hex 32) \
-  HOST=127.0.0.1 PORT=8080 JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui
+  HOST=127.0.0.1 PORT=8080 JOOBQUI_UI_DIR=frontend/.output/public ./bin/joobqui-selfhosted
 
 # Queue workers and the schedule runner (a separate process; serves no HTTP, same environment)
-./bin/joobqui --worker
+./bin/joobqui-worker --worker
 
-# Command-line tasks run instead of the server (same environment); sign-up in the console is closed by default
-./bin/joobqui accounts:create EMAIL USERNAME [--role ROLE]  # password from JOOBQUI_ACCOUNT_PASSWORD, or asked for twice; first account is admin, later ones operator
-./bin/joobqui accounts:role EMAIL ROLE                      # change a role; ends the account's sessions
-./bin/joobqui accounts:erase EMAIL --yes                    # erase an account for good (--yes required)
-./bin/joobqui accounts:mfa:reset EMAIL                      # remove an account's two-factor authentication; ends its sessions and revokes its tokens
-./bin/joobqui invites:create [DAYS] [--role ROLE]           # a one-use sign-up invite code, 1 to 365 days (default 7), role default viewer
+# Self-hosted command-line tasks run instead of the server (same environment); sign-up in the console is closed by default
+./bin/joobqui-selfhosted accounts:create EMAIL USERNAME [--role ROLE]  # password from JOOBQUI_ACCOUNT_PASSWORD, or asked for twice; first account is admin, later ones operator
+./bin/joobqui-selfhosted accounts:role EMAIL ROLE                      # change a role; ends the account's sessions
+./bin/joobqui-selfhosted accounts:erase EMAIL --yes                    # erase an account for good (--yes required)
+./bin/joobqui-selfhosted accounts:mfa:reset EMAIL                      # remove an account's two-factor authentication; ends its sessions and revokes its tokens
+./bin/joobqui-selfhosted invites:create [DAYS] [--role ROLE]           # a one-use sign-up invite code, 1 to 365 days (default 7), role default viewer
 # Any first argument shaped like task:name that is not one of these is refused (usage, exit 1) instead of starting the server
 
 # End to end run of the whole stack under a real browser (see frontend/docs/e2e.md)
@@ -88,61 +88,24 @@ fly deploy --build-secret github_token="$GITHUB_TOKEN"
 
 ```
 src/
-├── app.cr              # Entry point - start-up checks, builds the schema and applies migrations, runs a command-line task (cli.cr) or starts the server with the handler stack
-├── cli.cr              # Tasks: accounts:create|role|erase|mfa:reset, invites:create
-├── joobqui.cr          # Main module - includes Azu, SESSION_WHITELIST_REGEX
-├── db/                 # schema.cr, control_plane_schema.cr, CQL migration runner and timestamped migrations/
-├── lease.cr            # Lease (Redis lock with an owner token), Leader (renewing fiber), Leaders (by role: alerts, retention)
-├── schedules.cr, schedules/  # Catalog (from the YAML `schedulers:`), Definition, JobTypes, Timing (cron with DST rules), State (Redis), Runner (worker processes)
-├── api.cr, api/        # The /api/v1 server (see "API Resource Pattern")
-│   ├── server.cr       # Wires resources, handler, metrics, live stream, samplers, leaders and retention
-│   ├── handler.cr      # Api::Handler: the constants (PREFIX, PUBLIC, ENROLMENT, CSRF_HEADER, ...) and the chain below; takes the API's Azu configuration and app
-│   ├── handler/        # `Api::Handler::AuditRecorder` (audit.cr holds the log and its types; this is the handler that writes the rows), after Azu's `handler/` layout. `Handler.request_id/path/principal` read the call from the context; there is no per-call state class
-│   ├── endpoint.cr     # NoInput, Api::Json (a JSON answer built whole; Azu describes it by the type it wraps)
-│   ├── contract.cr     # Api::Contract (request contracts), Served (body check + the call's Api::Request), Api::Json
-│   ├── endpoints/      # One Azu::Endpoint struct per action, by resource
-│   ├── channels/       # StreamChannel < Azu::Channel (the live feed)
-│   ├── http.cr         # Request (incl. #audit), Response
-│   ├── role.cr         # Role: viewer < operator < admin
-│   ├── auth.cr         # Principal, Authenticators, BearerTokens (JOOBQUI_API_TOKENS), Credentials
-│   ├── access.cr       # Stored API tokens (StoredTokens), Directory (accounts as admins manage them)
-│   ├── audit.cr        # AuditLog, AuditEvent, AuditNote, throttle, CSV; Api.clean; Api.refuse_env_token_admin
-│   ├── azu_auth.cr     # The API's Azu configuration: error format, role order, enrolment gate, CSRF header guard
-│   ├── metrics.cr      # GET /metrics (Prometheus text) and the request counters
-│   ├── signup.cr       # SignUp policy (JOOBQUI_SIGNUP) and one-use Invites
-│   ├── login_throttle.cr  # Redis-backed rate limits (in-memory fallback)
-│   ├── retention.cr    # Dead-letter and finished-workflow retention (a lease in Redis; workflows via the engine's Client#prune)
-│   ├── workflow_views.cr, workflow_build_views.cr, declared_attributes.cr, workflow_scheduler.cr  # Wire shapes of the workflow features (build ids, scopes, archive in the second); JOOBQUI_WORKFLOW_ATTRIBUTES; the optional in-process schedule scheduler (JOOBQUI_WORKFLOW_SCHEDULER)
-│   ├── workflow_archive.cr  # The optional FileArchive (JOOBQUI_WORKFLOW_ARCHIVE_*): redacting hooks, limits, start-up checks
-│   ├── job_browser.cr, job_payload.cr, job_views.cr  # Job reads/actions with search caps, and payload redaction
-│   ├── static_ui.cr    # Serves the built console under /ui/
-│   ├── stream.cr       # Live stream: Hub (one Redis reader), Client, Wire, EntryId, and Gate (the connection cap and the session); the route is `ws` + StreamChannel, Azu does the handshake
-│   ├── resources/      # One class per resource (queues, jobs, dead_letters, workflows, workflow_bulk, search_attribute_routes, workflow_lifecycle (runs, replay, migrate, updates), workflow_schedules (`/workflow-schedules`, not the JoobQ `schedules`), workflow_retention, workflow_definitions, workflow_builds (build sets, promote/retire/re-pin), workflow_scopes (cancel a scope), workflow_archive_routes (list/read/replay archived runs), gate (a ceiling on heavy calls), replay_presentation, engine_errors, workflow_search, schedules, alerts, notification_channels, session, two_factor, single_sign_on, recovery, accounts, users, tokens, audit_trail, governance, exports, telemetry, capabilities, api_description, ...)
-│   ├── notifications/  # Egress (SSRF-safe HTTP), SecretBox, Dispatcher, channel destinations
-│   ├── mfa/            # TOTP, the second-factor Service and its Store
-│   ├── sso/            # OpenID Connect: Config, Provider, Jose (RS256/ES256), Flow, Accounts
-│   └── ...             # errors, views, pagination, telemetry, latency_sampler, queue_catalog, csv, background
-├── config/             # Configuration files
-│   ├── api.cr          # AccountCredentials, API authenticators, security warnings, Api::Server construction
-│   ├── boot_checks.cr  # Production start-up refusals and warnings
-│   ├── secret_check.cr # SESSION_SECRET rules (production)
-│   ├── boot.cr         # Boot.retry: waits (JOOBQUI_BOOT_WAIT_SECONDS) for PostgreSQL and Redis at start, then exits 1 with one line
-│   ├── database.cr     # CQL schema definition (JOOBQ_DB): the accounts table only, and the DATABASE_URL pool limits
-│   ├── sessions.cr     # Session configuration (JOOBQUI_SESSION_TTL_MINUTES)
-│   └── joobq.cr        # JoobQ integration (loads config/joobq.production.yml, registers job types, --worker mode)
-├── redis/              # RedisConfig (REDIS_URL, user, TLS) and the JoobQ store that uses it
-├── endpoints/          # Azu endpoints: only the redirects GET / -> /ui/ and GET /accounts/new -> /ui/signup
-├── handlers/           # stack.cr (the pipeline), session_handlers.cr, security_headers_handler.cr, joobq_guard.cr
-├── services/           # AccountService, AccountDirectory, AccountGovernance, AccountRecovery, SessionsService, AccountStanding, MfaGate, SecurityReset, AuditStore, ChannelStore, TokenRepository, EmailService, SmtpClient, SsoAccounts, BaseService
-├── models/             # CQL model (struct): AccountRecord; UserSession
-├── utils/              # SessionRevocations, AccountTokens
-├── workflows/          # smoke_test.cr: the workflow the API can start
-├── demo/, demo_worker.cr  # Demo workflows and a worker for them (not in the Docker image)
+├── joobqui.cr  app.cr  self_hosted.cr  control.cr  operations_agent.cr  queue_worker.cr  demo_worker.cr
+├── initializers/       # api.cr, authly.cr, azu.cr, boot.cr, boot_checks.cr, control_plane.cr, cookies.cr, database.cr, joobq.cr, payload_keys.cr, secret_check.cr, secret_files.cr, session.cr, shutdown.cr, redis/{config.cr,store.cr}
+├── db/                 # schema.cr, control_plane_schema.cr, identity_schema.cr, CQL migration runner and timestamped migrations/ (plus migrations/control_plane/)
+├── models/             # CQL models (structs): AccountRecord, AuditEventRecord, MfaRecoveryCodeRecord, NotificationChannelRecord, TokenRecord; UserSession; persistence/atomic_writes; control_plane.cr and control_plane/
+├── requests/           # NoInput (no_input.cr), Api::Contract & Served (contract.cr), api/ (*_requests.cr, admin_body.cr, reread_body.cr, workflow_body.cr), control_plane/ (*_requests.cr)
+├── responses/          # Api::Json(T) (json.cr), Api::Request & Api::Redirect (http_response.cr), api/ (views.cr, job_views.cr, workflow_views.cr, workflow_build_views.cr, notification_views.cr), control_plane/ (json_response.cr)
+├── endpoints/          # web/ (main.cr, account.cr), api/ (/api/v1 Azu::Endpoint structs, saas_auth_endpoints.cr, operations_endpoints.cr), control_plane/ (health, openapi, identity, onboarding, console, management, operations, jobs, licensing endpoints)
+├── channels/           # stream_channel.cr (StreamChannel < Azu::Channel for the live feed)
+├── handlers/           # stack.cr, session_handlers.cr, joobq_guard.cr, static_ui_handler.cr, licensed_gate.cr, operations_gate.cr, api/ (handler.cr, rescuer.cr, audit_recorder.cr, metrics_handler.cr), control_plane/ (http.cr, auth_handler.cr, operations_gateway.cr)
+├── services/           # AccountService, AccountDirectory, AccountGovernance, AccountRecovery, SessionsService, AccountStanding, MfaGate, MfaStore, SecurityReset, AuditStore, ChannelStore, TokenRepository, EmailService, SmtpClient, SsoAccounts, BaseService, api.cr & api/ (server, errors, role, auth, access, audit, mfa/, notifications/, sso/, resources/, ...), control_plane/, identity/, licensing/, operations/, schedules.cr & schedules/, joobqui/
+├── jobs/               # Job definitions (JoobQ::Job): email_job.cr, fail_job.cr, sealed_email_job.cr, test_job.cr
+├── workflows/          # smoke_test.cr and demo/ (ledger_close.cr, order_fulfilment.cr)
+├── cli/                # self_hosted_cli.cr (accounts/invites tasks) and control_plane_cli.cr (ControlPlane::CLI)
+└── utils/              # account_tokens.cr, bounded_ttl_cache.cr, lease.cr (Lease, Leader, Leaders), session_revocations.cr
 frontend/               # The Nuxt console (pages, components, stores, services/api, docs/)
 config/                 # JoobQ YAML configuration (joobq.production.yml)
-jobs/                   # Job definitions (JoobQ::Job): email, fail, test, and a sealed-field example
 script/e2e              # End to end run against the real stack
-spec/                   # Crystal specs (spec/api, spec/handlers, spec/services, spec/schedules, spec/crypto, and top-level cli/config/lease/redis specs)
+spec/                   # Crystal specs (spec/api, spec/control_plane, spec/identity, spec/operations, spec/handlers, spec/services, spec/schedules, spec/crypto, spec/golden, and top-level specs)
 OPERATIONS.md           # Runbook for operators
 public/                 # templates/error.html (Azu's error page); the Dockerfile adds public/ui (the built console)
 ```
@@ -151,9 +114,9 @@ public/                 # templates/error.html (Azu's error page); the Dockerfil
 
 ### 1. API Resource Pattern
 
-Resources live in `src/api/resources/`. Each is a plain class whose `routes(router : Azu::Router)` method registers its endpoints on the API's private Azu router; `Api::Server#initialize` (`src/api/server.cr`) builds that router (an `Azu::Configuration` and `Azu::App` of the API's own), creates every resource and calls `routes`.
+Resources live in `src/services/api/resources/`. Each is a plain class whose `routes(router : Azu::Router)` method registers its endpoints on the API's private Azu router; `Api::Server#initialize` (`src/services/api/server.cr`) builds that router (an `Azu::Configuration` and `Azu::App` of the API's own), creates every resource and calls `routes`.
 
-- An action is an `Azu::Endpoint(Request, Response)` struct in `src/api/endpoints/<resource>.cr` (`include Served` after it), built with its dependencies, and registered with `router.endpoint(Endpoints::X::YEndpoint.new(self), prefix: Handler::PREFIX)`. The struct declares its own route and rules next to the includes (see below). A request body is a struct that includes `Api::Contract` (required fields non-nilable, one `validate` per field); an endpoint with no input uses `NoInput`
+- An action is an `Azu::Endpoint(Request, Response)` struct in `src/endpoints/api/<resource>.cr` (`include Served` after it), built with its dependencies, and registered with `router.endpoint(Endpoints::X::YEndpoint.new(self), prefix: Handler::PREFIX)`. The struct declares its own route and rules next to the includes (see below). A request body is a struct in `src/requests/api/` that includes `Api::Contract` (required fields non-nilable, one `validate` per field); an endpoint with no input uses `NoInput` (`src/requests/no_input.cr`)
 - Route parameters: `params["name"]` in an endpoint (already URL-decoded); query: `api.int`, `api.text`; the call's `Api::Request` (principal, audit) is `api`
 - Wire shapes are `JSON::Serializable` records in `Api::Views` (mirroring `frontend/types/`), null fields emitted
 - Failures: raise a subclass of `Api::Error` (`Invalid` 422, `NotFound`, `Conflict`, `Forbidden`, `TooManyRequests`, `Unavailable`, ...). Azu's error format turns it into `{ "error": { "code", "message", "details", "request_id" } }`
@@ -193,9 +156,9 @@ A new or changed call must also be added to `frontend/docs/api-contract.md` and 
 
 ### 2. Credentials Pattern
 
-`Api::Credentials` (`src/api/auth.cr`) is how the API signs users in, out and up, finishes a second factor or single sign-on, and resets passwords. `AccountCredentials` (`src/config/api.cr`) implements it on top of `SessionsService`, `AccountService` and `AccountRecovery`; it turns `AccountService::Error` into `Api::Invalid` (a 422 whose `message` carries the reasons). `NoCredentials` is the default: no password login. Sign-in is by email (`POST /api/v1/session` takes `{user, password}`, `user` being the email); emails are stored trimmed and lower-cased. A right password for an account with a second factor gives no session: the answer is `401 mfa_required` with a challenge, finished by `POST /session/mfa`.
+`Api::Credentials` (`src/services/api/auth.cr`) is how the API signs users in, out and up, finishes a second factor or single sign-on, and resets passwords. `AccountCredentials` (`src/config/api.cr`) implements it on top of `SessionsService`, `AccountService` and `AccountRecovery`; it turns `AccountService::Error` into `Api::Invalid` (a 422 whose `message` carries the reasons). `NoCredentials` is the default: no password login. Sign-in is by email (`POST /api/v1/session` takes `{user, password}`, `user` being the email); emails are stored trimmed and lower-cased. A right password for an account with a second factor gives no session: the answer is `401 mfa_required` with a challenge, finished by `POST /session/mfa`.
 
-Who may call `POST /api/v1/accounts` is the `Api::SignUp` policy (`src/api/signup.cr`), read from `JOOBQUI_SIGNUP` when `Api::Server` is built: `closed` (the default; an unknown value also means closed) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code in the body (`403 invite_required`; `Api::Invites` keeps a SHA-256 hash of each code in Redis under `joobqui:invites:` with an expiry and the role the account gets, claims it atomically, and, if the sign-up is then refused, gives the code back with the lifetime it had left); `open` lets anyone in (as a viewer). Under `open` and `invite` each client is limited to 10 attempts per 10 minutes, checked and recorded in one step (`LoginThrottle#attempt`); behind a reverse proxy set `JOOBQUI_CLIENT_IP_HEADER` or every visitor counts as one client (`Api::Request#client`). `bin/joobqui accounts:create` goes straight to `AccountService` and ignores the policy.
+Who may call `POST /api/v1/accounts` is the `Api::SignUp` policy (`src/services/api/signup.cr`), read from `JOOBQUI_SIGNUP` when `Api::Server` is built: `closed` (the default; an unknown value also means closed) answers `403 sign_up_closed`; `invite` needs a one-use `invite` code in the body (`403 invite_required`; `Api::Invites` keeps a SHA-256 hash of each code in Redis under `joobqui:invites:` with an expiry and the role the account gets, claims it atomically, and, if the sign-up is then refused, gives the code back with the lifetime it had left); `open` lets anyone in (as a viewer). Under `open` and `invite` each client is limited to 10 attempts per 10 minutes, checked and recorded in one step (`LoginThrottle#attempt`); behind a reverse proxy set `JOOBQUI_CLIENT_IP_HEADER` or every visitor counts as one client (`Api::Request#client`). `bin/joobqui-selfhosted accounts:create` goes straight to `AccountService` and ignores the policy.
 
 **Credential resets.** `SecurityReset.run(account_id)` (`src/services/security_reset.cr`) is the one path for "this account's credentials can no longer be trusted": it revokes the API tokens the account made, ends its sessions (retried once) and drops the `AccountStanding` and `MfaGate` caches, and returns an `Outcome` whose `complete` is false when the tokens or the sessions could not be dealt with. A password reset (`AccountRecovery`), an admin's or the command line's removal of a second factor, and the linking of an existing account to a single sign-on identity (`SsoAccounts#link_existing`, which also replaces the password and drops the factor and recovery codes) all go through it. The command line is another process, so its cache resets reach a running server only when that server's 30 s cache entries expire.
 
@@ -208,7 +171,7 @@ Who may call `POST /api/v1/accounts` is the `Api::SignUp` policy (`src/api/signu
 Services contain business logic and are called from `src/config/api.cr`, the API resources and the command-line tasks:
 - `AccountService` raises `AccountService::Error` with the reasons joined by `", "`. A change of role or activity never goes through `AccountService#update` directly: it goes through `AccountDirectory` (the last-admin guard under a PostgreSQL advisory lock, revoking the tokens the account made, ending its sessions)
 - The API depends on abstract classes (`Api::AuditLog`, `Api::TokenStore`, `Api::Directory`, `Api::Governance`, `Api::Mfa::Store`, `Api::Sso::Accounts`, `Notifications::ChannelStore`) with a memory implementation for specs and the database one in `src/services/`
-- `BaseService` (`success_response`, `failure_response`, `handle_service_error`, `execute_operation`) is extended by `EmailService`, which `jobs/email_job.cr` needs (`EmailService.ready?(host, username)` is the single predicate for "mail can be sent")
+- `BaseService` (`success_response`, `handle_service_error`, `execute_operation`) is extended by `EmailService`, which `src/jobs/email_job.cr` needs (`EmailService.ready?(host, username)` is the single predicate for "mail can be sent")
 - Work that must not fail the request or make the caller wait (a mail) goes through `Api::Background.run`
 
 ```crystal
@@ -262,7 +225,7 @@ Passwords need 8+ characters (at most 72 bytes, bcrypt's limit) with upper and l
 
 ### 7. Leader leases and several instances
 
-Code that must run on one instance of the web process asks `Leaders.start(role, redis)` (`src/lease.cr`) and checks `Leaders.leader?(role)` / `leader.leader?` before acting; `alerts` (sending notifications) and `retention` (audit purge) use it, and `Api::Retention` (dead letters) runs in every instance and takes its own short lease (`joobqui:retention:lease`, 5 minutes) for each pass and gives it back when the pass ends, so passes never overlap and the later one finds nothing left. On SIGINT or SIGTERM `src/app.cr` calls `api.stop` and `Leaders.stop_all`, which releases the leases so another instance takes over at once (a crash or kill leaves them to expire, up to 30 s). A `Lease` is `SET NX PX` with a random owner token, extended and released only by the owner; a `Leader` stops claiming leadership once its lease can have passed to someone else. State that must be shared goes in Redis with the `joobqui:` prefix (throttles, revocations, schedule state) or PostgreSQL, not in a process variable; what is deliberately per instance is listed in `OPERATIONS.md`. Shared mutable state in a process (caches, counters, memo tables) is guarded by `Sync::Mutex`.
+Code that must run on one instance of the web process asks `Leaders.start(role, redis)` (`src/utils/lease.cr`) and checks `Leaders.leader?(role)` / `leader.leader?` before acting; `alerts` (sending notifications) and `retention` (audit purge) use it, and `Api::Retention` (dead letters) runs in every instance and takes its own short lease (`joobqui:retention:lease`, 5 minutes) for each pass and gives it back when the pass ends, so passes never overlap and the later one finds nothing left. On SIGINT or SIGTERM `src/app.cr` calls `api.stop` and `Leaders.stop_all`, which releases the leases so another instance takes over at once (a crash or kill leaves them to expire, up to 30 s). A `Lease` is `SET NX PX` with a random owner token, extended and released only by the owner; a `Leader` stops claiming leadership once its lease can have passed to someone else. State that must be shared goes in Redis with the `joobqui:` prefix (throttles, revocations, schedule state) or PostgreSQL, not in a process variable; what is deliberately per instance is listed in `OPERATIONS.md`. Shared mutable state in a process (caches, counters, memo tables) is guarded by `Sync::Mutex`.
 
 ## Coding Conventions
 
@@ -284,13 +247,13 @@ Code that must run on one instance of the web process asks `Leaders.start(role, 
 
 - One class per file (exceptions for related small classes)
 - File names match class names in snake_case
-- API resources are under `src/api/resources/`, one file per resource
+- API resources are under `src/services/api/resources/`, one file per resource
 
 ### Response Types
 
-- **JSON API**: return `Api::Response` from the action, with `Api::Views` records for the body
-- **Downloads**: `Response.download(body, content_type, filename)`; CSV cells that start with `= + - @` are defused (`Api::Csv`, `AuditCsv`)
-- **Redirects**: Use `redirect to: "/path", status: 302` in an Azu endpoint (single sign-on answers `Response.new(302, headers: {"Location" => ...})`)
+- **JSON API**: return `Api::Json(T)` (or `Azu::Response::Empty`) from the endpoint, with `Api::Views` records for the body
+- **Downloads**: `Api::Download.new(body, content_type, filename)`; CSV cells that start with `= + - @` are defused (`Api::Csv`, `AuditCsv`)
+- **Redirects**: Use `redirect to: "/path", status: 302` in a web endpoint, or `Api::Redirect.new(location, status: ...)` in an API endpoint
 - **Console**: static files served by `Api::StaticUi`, not rendered by the server
 
 ### Error Handling
@@ -305,7 +268,7 @@ Code that must run on one instance of the web process asks `Leaders.start(role, 
 The console is in `frontend/` (see `frontend/README.md`).
 
 - **Contract first.** `services/api/contract.ts` is everything the UI needs from a backend. `services/api/mockDriver.ts` implements all of it with synthetic data; `services/api/liveDriver.ts` maps it to HTTP. A new API call needs the contract entry, both drivers, a type in `types/`, and a line in `docs/api-contract.md`
-- **Capabilities** (`GET /capabilities`) gate features: a page shows an explanation for an unsupported one, never a broken page. New server features go in `FEATURES` in `src/api/server.cr`; `sign_up` and `sso` ride along in the same document
+- **Capabilities** (`GET /capabilities`) gate features: a page shows an explanation for an unsupported one, never a broken page. New server features go in `FEATURES` in `src/services/api/server.cr`; `sign_up` and `sso` ride along in the same document
 - **Roles**: `useRole()` gives `role`, `canOperate`, `isAdmin`; controls that change state are disabled for viewers with a title, and admin pages (Access, Audit) show "Admins only" otherwise. The server enforces it either way
 - **Stores** (`stores/`) hold state and optimistic updates; they use no Nuxt auto-imports, so Vitest tests them directly
 - **Routes**: Nuxt pages are `pages/*.vue` (overview, workflows, queues, jobs, dlq, workers, alerts, schedules, access, audit, security, settings, and the public login, signup, forgot, reset, verify); the app is served under `/ui/` (`NUXT_APP_BASE_URL=/ui/`). Public pages are listed in `utils/publicPaths.ts`
@@ -397,6 +360,12 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 21. **Worker build ids move work, so they are admin**: promote, retire and re-pin (`Resources::WorkflowBuilds`) are admin; a re-pin is the operator's claim that the target build can carry the run's history, which the engine does not check. Starting one run on a chosen build (`POST /workflows` with `build`) is operator. A `build_pinned` event is unreadable to processes from before build ids: upgrade every process before the first promote or re-pin. The `build` query goes through `Client#query` (it asks Redis about workers), not `Query.run`
 22. **Archive reads are heavy and payload-bearing**: `Resources::WorkflowArchiveRoutes` holds a `Gate` (at most 2 reads/replays), a per-client throttle, a page cap (events by count and about 2 MB, one event's data cut at 128 KiB) and always shows the final state without payloads. The archive's own hooks (`Api::WorkflowArchive`, redacting by default) apply at write time; `JobPayload.redact` applies again at read time, whatever the archive holds. A redacted archive cannot be replayed (`409 archive_redacted`). The archive directory is local to the instance that runs retention
 23. **Scope cancellation is audited with masked text**: `Resources::WorkflowScopes` masks and cuts the reason (`JobPayload.redact_text`, `Api.clean`) before it reaches the engine's history, the audit row or the detail; a `non_cancellable` scope is refused (`422 scope_not_cancellable`) before the engine is asked
+24. **Do not call `validate :field` twice on the same field (`Schema::Validation`)**: `SCHEMA_VALIDATIONS[attribute] = options` overwrites previous predicates for that field; combine all predicates for a field into a single `validate :field, ...` call
+25. **Custom `Authly::AuthorizableClient` classes must implement `allowed_grant_type?`**: `Authly::ResponseType`, `AuthorizationHandler`, and grant strategies call `Authly.clients.allowed_grant_type?(client_id, grant_type)`
+26. **`Session::ClusteredRedisStore.new` requires explicit `config: Session.config.cluster`**: its default `ClusterConfig.new` has `enabled: false`, which skips starting the Redis Pub/Sub invalidation fiber
+27. **CQL `save!` vs `update!` and `select_rows`**: `record.update!(**attrs)` writes directly to the DB without running validations, callbacks, or optimistic locking (use `record.save!` when needed); partial column queries (`Model.select(:id, :name)`) must call `.select_rows` (returning `Model::Row`) rather than `.all` when non-nil struct fields are omitted; `schema.table` columns default to `null: false` whereas `schema.alter` `add_column` defaults to `null: true`
+28. **Shutdown order (`JoobQPro.shutdown` before `JoobQ.shutdown`)**: always stop `JoobQPro` before `JoobQ` (`src/initializers/shutdown.cr`) so workflow workers resign the scheduler leader lease and stop dispatching activities before queues drain
+29. **Cooperative fiber timeouts (`JoobQ::Timeout`)**: timed-out job fibers continue running in the background after `JobTimeoutError` is raised; use `ctx.dedupe_key` to keep external side effects idempotent
 
 ## Middleware Stack
 

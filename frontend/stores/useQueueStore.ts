@@ -13,7 +13,6 @@ const emptyOutcome = (): BulkOutcome => ({ succeeded: 0, missing: [], unredrivab
 export const useQueueStore = defineStore('queues', () => {
   const environmentApi = getApi()
   const queues = ref<QueueInfo[]>([])
-  const loading = ref(false)
   const loaded = ref(false)
   const error = ref<string | null>(null)
 
@@ -42,15 +41,12 @@ export const useQueueStore = defineStore('queues', () => {
   }
 
   async function load(): Promise<void> {
-    loading.value = true
     try {
       queues.value = await environmentApi.queues.list()
       error.value = null
       loaded.value = true
     } catch (e) {
       error.value = e instanceof Error ? e.message : 'Could not load queues'
-    } finally {
-      loading.value = false
     }
   }
 
@@ -217,7 +213,7 @@ export const useQueueStore = defineStore('queues', () => {
   }
 
   return {
-    queues, loading, loaded, error, totals, allPaused, byName,
+    queues, loaded, error, totals, allPaused, byName,
     dlq, dlqCursor, dlqQueue, dlqLoading, dlqLoaded, dlqStale, selected, bulk,
     load, setPaused, setConcurrency, clear, setAllPaused,
     loadDlq, setDlqQueue, toggle, selectAll, redrive, purge, purgeAll, applyEvent,

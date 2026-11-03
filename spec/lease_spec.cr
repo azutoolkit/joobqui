@@ -1,5 +1,5 @@
 require "spec"
-require "../src/api"
+require "../src/services/api"
 
 # A lease whose Redis can be taken away, to see what a leader does without it.
 private class UnreliableLease < JoobQUI::Lease

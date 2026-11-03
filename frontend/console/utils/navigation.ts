@@ -20,5 +20,3 @@ export const operationalNavigation = [
   { path: '/settings', label: 'Settings', icon: Settings2, available: true },
 ]
 export const environmentConnectionNavigation = { path: '/connect', label: 'Connect environment', icon: PlugZap, available: true }
-
-export const licensingNavigation = { path: '/licensing', label: 'Self-hosted licenses', icon: KeyRound, available: true }

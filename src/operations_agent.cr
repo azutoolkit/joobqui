@@ -1,11 +1,7 @@
 # Private operational runtime. No browser login, static console, or license gate.
-require "./config/secret_files"
+require "./initializers/secret_files"
 JoobQUI::SecretFiles.load(%w[DATABASE_URL SESSION_SECRET REDIS_URL JOOBQUI_SECRETS_KEY]).try { |problem| abort problem }
 require "./joobqui"
-require "./config/api"
-require "./operations/agent"
-require "./operations/authly_grant"
-require "./licensing/legacy"
 
 org = UUID.new(ENV["JOOBQUI_OPERATIONS_ORGANIZATION_ID"])
 env = UUID.new(ENV["JOOBQUI_OPERATIONS_ENVIRONMENT_ID"])
@@ -18,8 +14,7 @@ identity_db = nil.as(DB::Database?)
 grants = if JoobQUI::Identity::Settings.enabled?
            settings = JoobQUI::Identity::Settings.new(signing: false)
            identity_db = DB.open(JoobQUI.database_url)
-           old = settings.mode == "dual" ? JoobQUI::Operations::Grants.new(secret) : nil
-           JoobQUI::Operations::AuthlyGrants.new(identity_db.not_nil!, settings, legacy: old)
+           JoobQUI::Operations::AuthlyGrants.new(identity_db.not_nil!, settings)
          else
            JoobQUI::Operations::Grants.new(secret)
          end

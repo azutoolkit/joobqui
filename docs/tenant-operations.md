@@ -32,7 +32,7 @@ or workflow implementations. Publish job schemas from inside the worker as
 before; publication also indexes that schema's queue for discovery:
 
 ```crystal
-require "joobqui/registry_publisher"
+require "./src/services/control_plane/job_registry"
 JoobQUI::ControlPlane::JobRegistryPublisher.publish(redis, MailJob, "mailers")
 ```
 

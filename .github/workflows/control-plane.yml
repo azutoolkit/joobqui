@@ -90,18 +90,9 @@ jobs:
       - name: Build licensed self-hosted image
         env:
           JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
-          LICENSE_PUBLIC_KEYS: ${{ vars.JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64 }}
-          IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
-          if [ "$IS_RELEASE" = "true" ] && [ -z "$LICENSE_PUBLIC_KEYS" ]; then
-            echo "Configure the production license public key ring before publishing." >&2
-            exit 1
-          fi
-          if [ -z "$LICENSE_PUBLIC_KEYS" ]; then LICENSE_PUBLIC_KEYS=$(base64 -w0 spec/fixtures/license_test_public_keys.json); fi
-          export LICENSE_PUBLIC_KEYS
-          if [ "$IS_RELEASE" = "true" ]; then python3 scripts/validate-license-trust.py --release; else python3 scripts/validate-license-trust.py; fi
-          docker build -f Dockerfile.selfhosted --build-arg JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64="$LICENSE_PUBLIC_KEYS" --secret id=github_token,env=JOOBQ_PRO_TOKEN -t joobqui:selfhosted-ci .
-          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["license_mode"]=="live" and value["license_trust"]=="embedded"; print("Licensed release trust and live-mode enforcement verified")'
+          docker build -f Dockerfile.selfhosted --secret id=github_token,env=JOOBQ_PRO_TOKEN -t joobqui:selfhosted-ci .
+          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["license_mode"]=="authly" and value["license_trust"]=="oidc_jwks"; print("Licensed Authly OIDC/JWKS enforcement verified")'
       - name: Build test-only integration artifact
         env:
           JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}

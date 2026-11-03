@@ -5,9 +5,8 @@ module JoobQUI
   # (a Redis failure inside the transaction would undo a change that was right), retried once; if Redis still does not
   # answer the change stands, is logged, and is reported as "sessions not ended".
   class AccountDirectory < Api::Directory
-    LOCK        = 7_426_121_002_i64
-    RETRY_AFTER = 300.milliseconds
-    GATE        = Sync::Mutex.new
+    LOCK = 7_426_121_002_i64
+    GATE = Sync::Mutex.new
 
     def list(offset : Int32, limit : Int32) : Array(Api::Member)
       AccountRecord.order(:id).limit(limit).offset(offset).all.map { |account| member(account) }

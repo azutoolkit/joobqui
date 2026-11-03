@@ -1,6 +1,3 @@
-require "./persistence/atomic_writes"
-require "crypto/bcrypt/password"
-
 module JoobQUI
   struct AccountRecord
     include CQL::Model(Int64)

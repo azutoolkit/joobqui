@@ -12,11 +12,6 @@ module JoobQUI
       {"success" => true, "message" => message}
     end
 
-    # Common failure response
-    protected def failure_response(error : String) : Hash(String, String | Bool)
-      {"success" => false, "error" => error}
-    end
-
     # Executes an operation with standardized error handling
     protected def execute_operation(operation_name : String, &block) : Hash(String, String | Bool)
       yield

@@ -1,6 +1,5 @@
 require "spec"
-require "../../src/config/database"
-require "../../src/db/schema"
+require "../../src/joobqui"
 
 # Every example gets a separate PostgreSQL namespace, removed on exit.
 private def with_migration_database(& : DB::Connection ->)

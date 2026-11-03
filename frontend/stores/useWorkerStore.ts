@@ -6,7 +6,6 @@ import { STALE_HEARTBEAT_MS, type WorkerNode } from '~/types/worker'
 export const useWorkerStore = defineStore('workers', () => {
   const environmentApi = getApi()
   const byId = ref(new Map<string, WorkerNode>())
-  const loading = ref(false)
   const loaded = ref(false)
   const error = ref<string | null>(null)
   const now = ref(Date.now())
@@ -16,15 +15,12 @@ export const useWorkerStore = defineStore('workers', () => {
   const healthy = computed(() => list.value.filter((w) => !isStale(w)))
 
   async function load(): Promise<void> {
-    loading.value = true
     try {
       byId.value = new Map((await environmentApi.workers.list()).map((w) => [w.id, w]))
       error.value = null
       loaded.value = true
     } catch (e) {
       error.value = e instanceof Error ? e.message : 'Could not load workers'
-    } finally {
-      loading.value = false
     }
   }
 
@@ -43,5 +39,5 @@ export const useWorkerStore = defineStore('workers', () => {
     now.value = Date.now()
   }
 
-  return { list, healthy, loading, loaded, error, load, heartbeat, left, isStale, tickClock }
+  return { list, healthy, loaded, error, load, heartbeat, left, isStale, tickClock }
 })

@@ -92,7 +92,7 @@ describe JoobQUI::Api::Stream do
     end
 
     it "delivers new stream entries to connected clients" do
-      hub = JoobQUI::Api::Stream::Hub.new(-> { JoobQUI::Api::Server.connect(ApiSpec.store) }, ApiSpec.store.redis)
+      hub = JoobQUI::Api::Stream::Hub.new(-> { JoobQUI::Api::Server.connect }, ApiSpec.store.redis)
       hub.start
       client = JoobQUI::Api::Stream::Client.new
       hub.add(client)
@@ -112,7 +112,7 @@ describe JoobQUI::Api::Stream do
 
     it "broadcasts local events under the last stored id, so resuming stays valid" do
       add("job.started")
-      hub = JoobQUI::Api::Stream::Hub.new(-> { JoobQUI::Api::Server.connect(ApiSpec.store) }, ApiSpec.store.redis)
+      hub = JoobQUI::Api::Stream::Hub.new(-> { JoobQUI::Api::Server.connect }, ApiSpec.store.redis)
       hub.start
       client = JoobQUI::Api::Stream::Client.new
       hub.add(client)

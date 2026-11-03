@@ -37,10 +37,10 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         browser, _ = login.finish(account, org.id.to_s, true)
         auth.authenticate(browser, org.id.to_s).not_nil!.mfa_verified.should be_true
         machine = CP::Principal.new(org.id, account, Tenancy::Role::Admin, kind: "machine", scopes: %w[console:read console:write])
-        expect_raises(CP::ApiFailure) { CP::IdentityPolicy.authorize(machine, "POST", "/v1/console/session") }
+        expect_raises(CP::ApiFailure) { machine.authorize!("POST", "/v1/console/session") }
         restricted = machine.copy_with(kind: "human", mfa_enrolling: true)
-        expect_raises(CP::ApiFailure) { CP::IdentityPolicy.authorize(restricted, "GET", "/v1/environments") }
-        CP::IdentityPolicy.authorize(restricted, "POST", "/auth/mfa/enable")
+        expect_raises(CP::ApiFailure) { restricted.authorize!("GET", "/v1/environments") }
+        restricted.authorize!("POST", "/auth/mfa/enable")
       end
     end
 
@@ -49,7 +49,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         runtime, state, account, org, mfa, login = IdentitySpec.fixture(db)
         browser, _ = login.finish(account, org.id.to_s)
         client, secret = runtime.clients.create("reset-owner", org.id, account, nil, "console:read")
-        access = JSON.parse(runtime.machine_token(client.id.to_s, secret, "console:read"))["access_token"].as_s
+        access = JSON.parse(IdentitySpec.machine_token(runtime, client.id.to_s, secret, "console:read"))["access_token"].as_s
         row = db.query_one("SELECT email,password_hash FROM accounts WHERE id=$1", account, as: {String, String})
         token = Random::Secure.hex(32)
         db.exec("INSERT INTO authly_states(key_hash,payload,expires_at) VALUES($1,$2::jsonb,now()+interval '5 minutes')", Digest::SHA256.hexdigest(token), {purpose: "reset", account_id: account, email: row[0], fingerprint: Digest::SHA256.hexdigest(row[1])}.to_json)
@@ -95,19 +95,19 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         authorization_url = ledger.authorize_oidc(actor, target.id, browser, challenge, Random::Secure.hex(32), target.callback, "selfhost:operate openid profile email", nonce)
         code = URI.parse(authorization_url).query_params["code"]
         code.count('.').should eq 2
-        expect_raises(JoobQUI::Licensing::Failure) { ledger.exchange(other, code, verifier, other.callback, secret) }
-        expect_raises(JoobQUI::Licensing::Failure) { ledger.exchange(target, code, "wrong" * 10, target.callback, secret) }
-        reply = JSON.parse(ledger.exchange_response(target, code, verifier, target.callback, secret))
+        expect_raises(Authly::Error) { runtime.exchange_deployment_code(other.id.to_s, secret, code, verifier, other.callback) }
+        expect_raises(Authly::Error) { runtime.exchange_deployment_code(target.id.to_s, secret, code, "wrong" * 10, target.callback) }
+        reply = JSON.parse(runtime.exchange_deployment_code(target.id.to_s, secret, code, verifier, target.callback))
         Authly.jwt_decode(reply["id_token"].as_s)[0]["nonce"].as_s.should eq nonce
         access = reply["access_token"].as_s
         claims = runtime.verify(access, "deployments/#{target.id}").not_nil!
         claims["exp"].as_i64.should be <= (Time.utc + 10.minutes).to_unix
         runtime.verify(access, "api").should be_nil
-        ledger.identity(target, access).should_not be_nil
+        JSON.parse(runtime.introspect_token(target.id.to_s, access))["active"].as_bool.should be_true
         original_roles = ENV["JOOBQUI_MFA_REQUIRED_ROLES"]?
         begin
           ENV["JOOBQUI_MFA_REQUIRED_ROLES"] = "admin"
-          ledger.identity(target, access).should be_nil
+          JSON.parse(runtime.introspect_token(target.id.to_s, access))["active"].as_bool.should be_false
         ensure
           if original_roles
             ENV["JOOBQUI_MFA_REQUIRED_ROLES"] = original_roles
@@ -115,9 +115,9 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
             ENV.delete("JOOBQUI_MFA_REQUIRED_ROLES")
           end
         end
-        expect_raises(JoobQUI::Licensing::Failure) { ledger.exchange(target, code, verifier, target.callback, secret) }
+        expect_raises(Authly::Error) { runtime.exchange_deployment_code(target.id.to_s, secret, code, verifier, target.callback) }
         CP::PostgresBrowserSessions.new(db, runtime).revoke(browser, CP::Principal.new(org.id, account, Tenancy::Role::Admin))
-        ledger.identity(target, access).should be_nil
+        JSON.parse(runtime.introspect_token(target.id.to_s, access))["active"].as_bool.should be_false
       end
     end
 

@@ -7,8 +7,6 @@ authors:
 targets:
   joobqui:
     main: src/control.cr
-  joobqui-control:
-    main: src/control.cr
   joobqui-agent:
     main: src/operations_agent.cr
   joobqui-worker:
@@ -32,6 +30,9 @@ dependencies:
   cql:
     github: azutoolkit/cql
     version: "= 1.1.1"
+  schema:
+    github: azutoolkit/schema
+    version: "= 0.2.7"
   session:
     github: azutoolkit/session
     version: "= 1.0.32"

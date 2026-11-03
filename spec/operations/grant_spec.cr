@@ -1,5 +1,5 @@
 require "spec"
-require "../../src/operations/grant"
+require "../../src/services/api"
 
 alias OperationsGrant = JoobQUI::Operations
 

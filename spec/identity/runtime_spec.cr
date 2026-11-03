@@ -11,6 +11,14 @@ module IdentitySpec
       "JOOBQUI_AUTH_PUBLIC_KEYS" => {"test" => key.public_key.to_pem}.to_json,
     })
   end
+
+  def self.machine_token(runtime : JoobQUI::Identity::Runtime, id : String, secret : String, scope : String) : String
+    scope = scope.split.uniq.sort.join(' ')
+    options = Authly.config.issuance_options.not_nil!.call(id, "client_credentials")
+    token = Authly.access_token("client_credentials", client_id: id, client_secret: secret, scope: scope, options: options)
+    runtime.store.store(token.jti, Authly.jwt_decode(token.access_token)[0].as_h)
+    token.to_json
+  end
 end
 
 if url = ENV["CONTROL_TEST_DATABASE_URL"]?
@@ -67,7 +75,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         org = state.organizations.create("machine-#{UUID.random}", "Machine")
         state.organizations.grant(org.id, account, Tenancy::Role::Operator)
         client, secret = runtime.clients.create("automation", org.id, account, nil, "console:read")
-        reply = JSON.parse(runtime.machine_token(client.id.to_s, secret, "console:read"))
+        reply = JSON.parse(IdentitySpec.machine_token(runtime, client.id.to_s, secret, "console:read"))
         token = reply["access_token"].as_s
         reply["refresh_token"]?.should be_nil
         reply["expires_in"].as_i64.should eq 300
@@ -75,11 +83,11 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         principal.kind.should eq "machine"
         principal.role.should eq Tenancy::Role::Operator
         CP::PostgresAuthenticator.new(db, runtime).authenticate(token, UUID.random.to_s).should be_nil
-        expect_raises(Authly::Error) { runtime.machine_token(client.id.to_s, secret, "console:write") }
+        expect_raises(Authly::Error) { IdentitySpec.machine_token(runtime, client.id.to_s, secret, "console:write") }
         runtime.clients.rotate(client.id, org.id)
         runtime.machine(token, "api").should be_nil
         metrics, metrics_secret = runtime.clients.create("metrics", nil, nil, nil, "metrics:read")
-        metrics_token = JSON.parse(runtime.machine_token(metrics.id.to_s, metrics_secret, "metrics:read"))["access_token"].as_s
+        metrics_token = JSON.parse(IdentitySpec.machine_token(runtime, metrics.id.to_s, metrics_secret, "metrics:read"))["access_token"].as_s
         runtime.machine(metrics_token, "metrics").should_not be_nil
         CP::PostgresAuthenticator.new(db, runtime).authenticate(metrics_token, org.id.to_s).should be_nil
       end

@@ -104,5 +104,5 @@ export const useJobStore = defineStore('jobs', () => {
   const retry = (jids: string[]) => bulkOperation('Retrying', jids, (s, q, chunk) => environmentApi.jobs.retry({ state: s, queue: q }, chunk))
   const remove = (jids: string[]) => bulkOperation('Deleting', jids, (s, q, chunk) => environmentApi.jobs.delete({ state: s, queue: q }, chunk))
 
-  return { state, queue, items, cursor, total, truncated, loading, loaded, error, selected, bulk, needsQueue, load, show, toggle, selectAll, retry, remove }
+  return { state, items, cursor, total, truncated, loading, loaded, error, selected, bulk, needsQueue, load, show, toggle, selectAll, retry, remove }
 })

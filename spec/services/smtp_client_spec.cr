@@ -1,5 +1,5 @@
 require "spec"
-require "../../src/services/smtp_client"
+require "../../src/services/api"
 
 # A minimal SMTP server: answers each command with the code in `replies` (default the usual one) and keeps the message.
 private class FakeSmtp

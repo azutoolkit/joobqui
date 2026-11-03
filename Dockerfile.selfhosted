@@ -24,12 +24,10 @@ RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
     fi; \
     shards install --frozen
 COPY src/ ./src/
-COPY jobs/ ./jobs/
 COPY config/ ./config/
+COPY db/ ./db/
 COPY public/ ./public/
-ARG JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64
-ARG JOOBQUI_LICENSE_TEST_MODE=false
-RUN test -n "$JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64" && test "$JOOBQUI_LICENSE_TEST_MODE" = "true" -o "$JOOBQUI_LICENSE_TEST_MODE" = "false" && crystal eval 'require "./src/licensing/proof"; JoobQUI::Licensing::ProofVerifier.production' && if [ "$JOOBQUI_LICENSE_TEST_MODE" = "true" ]; then export JOOBQUI_TEST_BUILD_FLAG="-Dlicense_test_mode"; else export JOOBQUI_TEST_BUILD_FLAG=""; fi && crystal build src/self_hosted.cr $JOOBQUI_TEST_BUILD_FLAG --release --static -o /app/joobqui && rm -rf /root/.cache/crystal
+RUN crystal build src/self_hosted.cr --release --static -o /app/joobqui && rm -rf /root/.cache/crystal
 
 FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS runtime
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

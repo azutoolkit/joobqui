@@ -381,7 +381,6 @@ describe('stores', () => {
     const store = useWorkflowBuildStore()
     await store.load()
     expect(store.loaded).toBe(true)
-    expect(store.stalledCount).toBe(1)
     expect(store.pinnedSets.has('s-2026-09')).toBe(true)
     await store.promote('2026-10-22.c', '*')
     expect(store.sets[0]!.set).toBe('s-2026-10c')

@@ -1,0 +1,30 @@
+# Register job types with QueueFactory before loading YAML config
+JoobQ::QueueFactory.register_job_type(EmailJob)
+JoobQ::QueueFactory.register_job_type(FailJob)
+JoobQ::QueueFactory.register_job_type(TestJob)
+JoobQ::QueueFactory.register_job_type(SealedEmailJob)
+
+# The job classes a `schedulers:` entry in the YAML file may name (see JoobQUI::Schedules).
+JoobQUI::Schedules::JobTypes.register(EmailJob)
+JoobQUI::Schedules::JobTypes.register(FailJob)
+JoobQUI::Schedules::JobTypes.register(TestJob)
+JoobQUI::Schedules::JobTypes.register(SealedEmailJob)
+
+# Reset configuration and load from YAML file
+JoobQ.initialize_config_with(:file, "config/joobq.production.yml")
+# TLS, an ACL user, a database or a unix socket (REDIS_URL, REDIS_TLS, REDIS_USER ...): JoobQ's own store knows none of
+# them, so install one that does. Without them JoobQ keeps its store, and its YAML file. A bad value stops the start here.
+JoobQUI::ConfiguredRedisStore.install_from_env(JoobQUI::RedisConfig.current)
+# JoobQ built its delayed-job scheduler (retries, scheduled jobs) at the start with the store it had then; hand it the
+# installed one, or in a worker it would keep talking to Redis without TLS or the ACL user.
+JoobQ.config.delayed_job_scheduler = JoobQ::DelayedJobScheduler.new(JoobQ::RedisStore.instance)
+JoobQ.config.middlewares << JoobQPro::Middleware::Metrics.instance
+# Keys for the jobs' `encrypted_property` arguments (JOOBQUI_PAYLOAD_KEYS). After the configuration is loaded, which resets
+# it, and before the workers start, so a missing or malformed key stops here with a clear line instead of in JoobQ.
+JoobQUI::PayloadKeys.check!(worker: ARGV.includes?("--worker"))
+
+if ARGV.includes?("--worker")
+  JoobQ.config.rest_api_enabled = false
+  JoobQUI::Schedules::Runner.default.start # fires the configured schedules, skipping paused ones
+  JoobQ.forge
+end

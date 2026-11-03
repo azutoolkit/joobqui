@@ -1,5 +1,5 @@
 require "spec"
-require "../src/config/secret_files"
+require "../src/initializers/secret_files"
 
 private def with_secret_file(content : String, &)
   file = File.tempfile("joobqui-secret") { |io| io << content }

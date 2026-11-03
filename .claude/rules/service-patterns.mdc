@@ -1,6 +1,6 @@
 ---
 description: Rules for creating services and credentials in JoobQUI
-globs: ["src/services/**/*.cr", "src/config/api.cr", "src/api/auth.cr"]
+globs: ["src/services/**/*.cr", "src/initializers/*.cr"]
 alwaysApply: false
 ---
 
@@ -18,7 +18,7 @@ alwaysApply: false
 | `SessionsService` | `src/services/sessions_service.cr` | Checks email and password and fills the current session |
 | `AuditStore`, `TokenRepository`, `ChannelStore`, `PgMfaStore`, `SsoAccounts` | `src/services/` | The database implementations of the API's abstract stores (`Api::AuditLog`, `TokenStore`, `Notifications::ChannelStore`, `Mfa::Store`, `Sso::Accounts`) |
 | `EmailService`, `SmtpClient` | `src/services/email_service.cr`, `smtp_client.cr` | SMTP (STARTTLS) mail for `EmailJob`, recovery mails and email channels |
-| `BaseService` | `src/services/base_service.cr` | Response helpers; the parent of `EmailService` |
+| `BaseService` | `src/services/base_service.cr` | Response helpers (`success_response`, `handle_service_error`, `execute_operation`); the parent of `EmailService` |
 
 ## Plain Services With Their Own Error
 
@@ -45,7 +45,7 @@ Emails are stored trimmed and lower-cased, because `SessionsService` looks them 
 
 ## Credentials: Connecting a Service to the API
 
-`Api::Credentials` (`src/api/auth.cr`) is the API's view of the account system: `begin_sign_in`/`sign_in`, `finish_mfa_sign_in`, `sign_in_sso`, `sign_out`, `sign_up`, `sign_up_unverified`, `request_password_reset`, `reset_password`, `verify_email`, `password_matches?`. `AccountCredentials` (`src/config/api.cr`) implements it with the services above and is handed to `Api::Server`. A service error becomes an API error there:
+`Api::Credentials` (`src/services/api/auth.cr`) is the API's view of the account system: `begin_sign_in`/`sign_in`, `finish_mfa_sign_in`, `sign_in_sso`, `sign_out`, `sign_up`, `sign_up_unverified`, `request_password_reset`, `reset_password`, `verify_email`, `password_matches?`. `AccountCredentials` (`src/initializers/api.cr`) implements it with the services above and is handed to `Api::Server`. A service error becomes an API error there:
 
 ```crystal
 def sign_up(email : String, username : String, password : String, role : Api::Role = Api::Role::Viewer) : Nil
@@ -59,17 +59,18 @@ end
 
 ## Command-Line Tasks
 
-`src/cli.cr` (`JoobQUI::Cli`) holds the tasks `accounts:create EMAIL USERNAME [--role ROLE]` (the password comes from `JOOBQUI_ACCOUNT_PASSWORD` or is asked for twice, without echo; the first account is an admin, later ones operators), `accounts:role EMAIL ROLE`, `accounts:erase EMAIL --yes`, `accounts:mfa:reset EMAIL` and `invites:create [DAYS] [--role ROLE]` (prints a one-use sign-up invite code; DAYS is 1 to 365, default 7; role default viewer). `src/app.cr` runs a task instead of the server when the first argument contains a `:` (`Cli.task?`), after the start-up checks and `JoobQUI.migrate!`; `Cli.run` refuses an unknown one with the usage and exit status 1, so a typo never starts the server. They call the services (`AccountService`, `AccountDirectory`, `AccountGovernance`, `PgMfaStore`) and `Api::Invites` directly, so they work whatever `JOOBQUI_SIGNUP` says, and every one writes an audit row with the actor `cli:<operating system user>` (`Cli.audit`); the destructive ones (`role`, `erase`, `mfa:reset`) write a `pending` intent row first and do nothing if it cannot be written. A new task is another `when` branch in `Cli.run` (and a line in `USAGE`); `spec/cli_spec.cr` shows how to test one.
-
-## BaseService
-
-`BaseService` has four protected helpers: `success_response(message)`, `failure_response(error)`, `handle_service_error(operation, ex)` and `execute_operation(name) { ... }`. They return `Hash(String, String | Bool)` with `success` and `message` / `error`. Use it for a service that reports results that way (`EmailService#send_welcome_email`).
+`src/cli/self_hosted_cli.cr` (`JoobQUI::Cli`) holds the self-hosted tasks `accounts:create EMAIL USERNAME [--role ROLE]`, `accounts:role EMAIL ROLE`, `accounts:erase EMAIL --yes`, `accounts:mfa:reset EMAIL` and `invites:create [DAYS] [--role ROLE]`. `src/app.cr` runs a task instead of the server when the first argument contains a `:` (`Cli.task?`), after the start-up checks and `JoobQUI.migrate!`; `Cli.run` refuses an unknown one with the usage and exit status 1. Control-plane CLI tasks live in `src/cli/control_plane_cli.cr` (`JoobQUI::ControlPlane::CLI`).
 
 ## Redis From a Service
 
-Use JoobQ's store: `JoobQ::RedisStore.instance.redis` (a pooled client), as `SessionRevocations` does. Prefix keys with `joobqui:`. Session revocations live under `joobqui:revoked:<session id>` and `joobqui:sessions-ended:<user id>`; `AccountService#update` ends every session of an account when its password changes, and `AccountDirectory` when its role or activity changes. A rate limit is a `LoginThrottle.shared(name, limit, window)` (Redis, with an in-memory fallback). Code that must run on one instance only uses a leader lease (`Leaders.start(role, redis)`, `src/lease.cr`).
+Use JoobQ's store: `JoobQ::RedisStore.instance.redis` (a pooled client), as `SessionRevocations` does. Prefix keys with `joobqui:`. Session revocations live under `joobqui:revoked:<session id>` and `joobqui:sessions-ended:<user id>`; `AccountService#update` ends every session of an account when its password changes, and `AccountDirectory` when its role or activity changes. A rate limit is a `LoginThrottle.shared(name, limit, window)` (Redis, with an in-memory fallback). Code that must run on one instance only uses a leader lease (`Leaders.start(role, redis)`, `src/utils/lease.cr`).
 
 Shared mutable state in a process (caches, memo tables, counters) is guarded by `Sync::Mutex`; durations use `Time.instant`. Work to do after the response (a mail) goes through `Api::Background.run`, which logs a failure and caps the fibers. Secrets stored in the database are sealed with `Api::Notifications::SecretBox` (key `JOOBQUI_SECRETS_KEY`) bound to where they live (`"mfa:<id>"`, `"<channel id>:<column>"`); never change a binding.
+
+- **Authly custom client stores:** Any custom `Authly::AuthorizableClient` implementation must define `def allowed_grant_type?(client_id : String, grant_type : String) : Bool` (called by `Authly::ResponseType`, `AuthorizationHandler`, and grant strategies).
+- **Clustered Redis sessions:** When instantiating `Session::ClusteredRedisStore`, always pass `config: Session.config.cluster` explicitly (`initialize` defaults to `ClusterConfig.new` with `enabled: false`).
+- **Shutdown order:** Always call `JoobQPro.shutdown(timeout)` **before** `JoobQ.shutdown` (`src/initializers/shutdown.cr`) so workflow workers resign the scheduler leader lease and stop dispatching activities before `JoobQ` drains its queues.
+- **Cooperative fiber timeouts (`JoobQ::Timeout`):** Timed-out job fibers continue running in the background after `JobTimeoutError` is raised; use `ctx.dedupe_key` to keep external side effects idempotent.
 
 ## Logging
 
@@ -77,4 +78,4 @@ Shared mutable state in a process (caches, memo tables, counters) is guarded by 
 
 ## Specs
 
-`spec/services/account_service_spec.cr` shows the setup: `pending!` unless `ApiSpec.redis_up?` (so `JOOBQ_ENV=test`), `ApiSpec.reset` (flushes Redis), and `JOOBQ_DB.build` to create the `accounts` table in the database that `DATABASE_URL` names. Use a throwaway database.
+`spec/services/account_service_spec.cr` shows the setup: `pending!` unless `ApiSpec.redis_up?` (so `JOOBQ_ENV=test`), `ApiSpec.reset` (flushes Redis), and `JoobQUI.migrate!` to apply migrations in the database that `DATABASE_URL` names. Use a throwaway database.

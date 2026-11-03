@@ -9,7 +9,6 @@ export const useWorkflowAttributeStore = defineStore('workflow-attributes', () =
   const items = ref<AttributeDef[]>([])
   const limits = ref<AttributeLimits>(DEFAULT_ATTRIBUTE_LIMITS)
   const loaded = ref(false)
-  const loading = ref(false)
   const error = ref<string | null>(null)
   const retention = ref<WorkflowRetention | null>(null)
   let inflight: Promise<void> | null = null
@@ -23,7 +22,6 @@ export const useWorkflowAttributeStore = defineStore('workflow-attributes', () =
   function load(force = false): Promise<void> {
     if (inflight) return inflight
     if (loaded.value && !force) return Promise.resolve()
-    loading.value = true
     inflight = (async () => {
       try {
         const catalog = await environmentApi.workflowAttributes.list()
@@ -34,7 +32,6 @@ export const useWorkflowAttributeStore = defineStore('workflow-attributes', () =
       } catch (e) {
         error.value = e instanceof Error ? e.message : 'Could not load the search attributes'
       } finally {
-        loading.value = false
         inflight = null
       }
     })()
@@ -56,5 +53,5 @@ export const useWorkflowAttributeStore = defineStore('workflow-attributes', () =
     }
   }
 
-  return { items, limits, loaded, loading, error, retention, searchable, writable, byName, load, register, loadRetention }
+  return { items, limits, loaded, error, retention, searchable, writable, byName, load, register, loadRetention }
 })

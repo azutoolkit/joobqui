@@ -62,3 +62,10 @@ module JoobQUI
     end
   end
 end
+
+# Ensure Crystal's type graph binds Session::Store(UserSession)+ to CookieStore(UserSession)
+# even in isolated specs that require src/joobqui.cr without calling JoobQUI.handler_stack.
+if false
+  JoobQUI::Handlers::SessionManager.new(JoobQUI.session)
+  JoobQUI::Handlers::Authentication.new(JoobQUI.session, "/ui/login", JoobQUI::SESSION_WHITELIST_REGEX)
+end

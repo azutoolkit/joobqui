@@ -242,55 +242,33 @@ credentials were configured in the implementation workspace, so those external
 account exercises must be completed before charging customers. Missing credentials
 fail closed; they never simulate a successful payment.
 
-## Vendor signing trust and release configuration
+## Identity signing trust and release configuration
 
-The self-hosted verifier does **not** trust a public key supplied by an environment
-variable or licensing response. Each positive identity response has an RS256
-assertion bound to a fresh request nonce, the opaque token hash, issuer, deployment,
-organization, current role and a 30-second assertion expiry. Its public trust ring
-is compiled into the self-hosted binary. Changing `JOOBQUI_SAAS_ISSUER`, redirecting
-DNS, replacing a TLS CA or replaying a prior response cannot mint a paid identity.
-
-Generate the vendor key on the operator's trusted machine/secret-manager workflow:
+Self-hosted deployments verify OIDC ID tokens and access tokens against the
+configured `JOOBQUI_AUTH_PUBLIC_KEYS` / `JOOBQUI_AUTH_PUBLIC_KEYS_FILE` ring and
+`JOOBQUI_AUTH_ISSUER`. Generate the Authly signing key and public key ring on the
+operator's trusted machine/secret-manager workflow:
 
 ```sh
-python3 scripts/init-license-signing.py --directory secrets --key-id license-v1
+python3 scripts/init-authly-signing.py --directory secrets/authly --key-id identity-v1
 ```
 
 The helper refuses overwrites and never prints the private key. Store
-`secrets/license_signing_key` as the SaaS `JOOBQUI_LICENSE_SIGNING_KEY_FILE` secret
-and set `JOOBQUI_LICENSE_SIGNING_KEY_ID=license-v1`. The billing Compose override
-mounts it. Protect and back up this key separately from customer Redis credentials.
+`secrets/authly/signing_key.pem` as the SaaS `JOOBQUI_AUTH_SIGNING_KEY_FILE`
+secret, `secrets/authly/public_keys.json` as `JOOBQUI_AUTH_PUBLIC_KEYS_FILE`, and
+set `JOOBQUI_AUTH_KEY_ID=identity-v1` (see `deploy/compose.authly.yml`). Protect
+and back up this key separately from customer Redis credentials.
 
-The helper prints a **PUBLIC_BUILD_ARGUMENT**. Put that public value in the
-repository Actions variable `JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64`. Release CI refuses
-an absent trust ring or the committed test key. Normal test builds may use the
-explicit test-only key; no such fixture is accepted for release publication.
-
-For a reviewed source build:
+For a reviewed self-hosted image build:
 
 ```sh
-export LICENSE_PUBLIC_KEYS="$(base64 < secrets/license_public_keys.json | tr -d '\n')"
-python3 scripts/validate-license-trust.py --release
 docker build -f Dockerfile.selfhosted \
-  --build-arg JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64="$LICENSE_PUBLIC_KEYS" \
+  --secret id=github_token,env=GITHUB_TOKEN \
   -t joobqui-selfhosted:YOUR_RELEASE .
 ```
 
-The build validates RSA public material before compiling and embeds **only public
-keys**. A self-hosted binary with no embedded trust cannot initialize the production
-identity reader. `./joobqui version` reports whether trust is embedded.
-
-For signing-key rotation, first release a self-hosted image whose public ring
-contains both old and new key IDs. Upgrade customer instances, then switch the
-SaaS signing secret and key ID. Retire the old public key only in a subsequent
-release after the transition. TLS certificate renewal is independent of these
-keys and requires no licensing rebuild.
-
-Live-mode assertions are also bound into the signed proof. A production self-hosted
-binary refuses Stripe **test-mode** assertions even if the same vendor key was
-mistakenly reused by a test service. For an external Stripe test-mode exercise,
-use a separate development signing key and an explicitly named test image built
-with `--build-arg JOOBQUI_LICENSE_TEST_MODE=true`. Its `version` output reports
-`license_mode: test`; the standard image and release CI require `license_mode:
-live`. There is no runtime environment toggle for this policy.
+For signing-key rotation, first distribute a public key ring containing both old
+and new key IDs (`JOOBQUI_AUTH_PUBLIC_KEYS_FILE`), then switch the SaaS active
+signing key and `JOOBQUI_AUTH_KEY_ID`, and retire the old public key after issued
+tokens have expired. TLS certificate renewal is independent of these keys and
+requires no application rebuild.

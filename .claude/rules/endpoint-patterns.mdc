@@ -1,69 +1,85 @@
 ---
 description: Rules for creating API resources and redirect endpoints in JoobQUI
-globs: ["src/api/**/*.cr", "src/endpoints/**/*.cr"]
+globs: ["src/services/api/**/*.cr", "src/endpoints/**/*.cr", "src/requests/api/**/*.cr"]
 alwaysApply: false
 ---
 
 # API Resource and Endpoint Patterns
 
-All functionality is served by the JSON + WebSocket API at `/api/v1` (`src/api/`). The only Azu endpoints left (`src/endpoints/`) are two redirects into the console.
+All `/api/v1` functionality is served by `Azu::Endpoint(Request, Response)` structs in `src/endpoints/api/` registered by resource classes in `src/services/api/resources/`. The web redirect endpoints (`GET /` and `GET /accounts/new`) live in `src/endpoints/web/`.
 
-## API Resource Structure
+## API Resource and Endpoint Structure
 
-A resource is a plain class in `src/api/resources/` with a `routes(router)` method. Paths are registered without the `/api/v1` prefix. The router has `get`, `post`, `put` and `delete`.
+A resource is a plain class in `src/services/api/resources/` with a `routes(router : Azu::Router)` method that registers endpoint structs from `src/endpoints/api/<resource>.cr` on the API's router (`prefix: Handler::PREFIX`).
 
 ```crystal
+module JoobQUI::Api::Endpoints::Workers
+  struct ListEndpoint
+    include Azu::Endpoint(NoInput, Azu::Response::Json(Views::Items(JoobQ::WorkerInfo)))
+    include Served
+
+    get "/workers"
+    summary "List the registered worker processes"
+
+    def initialize(@workers : -> Array(JoobQ::WorkerInfo))
+    end
+
+    def call : Azu::Response::Json(Views::Items(JoobQ::WorkerInfo))
+      Azu::Response::Json.new(Views::Items(JoobQ::WorkerInfo).new(@workers.call))
+    end
+  end
+end
+
 module JoobQUI::Api::Resources
   class Workers
     def initialize(@workers : -> Array(JoobQ::WorkerInfo))
     end
 
-    def routes(router : Router) : Nil
-      router.get("/workers", summary: "List the registered worker processes", returns: OpenApi.of(Views::Items(JoobQ::WorkerInfo))) { |_| Response.ok(Views::Items(JoobQ::WorkerInfo).new(@workers.call)) }
+    def routes(router : Azu::Router) : Nil
+      router.endpoint(Endpoints::Workers::ListEndpoint.new(@workers), prefix: Handler::PREFIX)
     end
   end
 end
 ```
 
-Add the new resource to `Api::Server#initialize` in `src/api/server.cr`, next to the others (`Resources::Queues.new(...).routes(router)`).
+Add any new resource to `Api::Server#initialize` in `src/services/api/server.cr`, next to the others (`Resources::Queues.new(...).routes(router)`).
 
 ## Role and Metadata on Every Route
 
-`router.get|post|put|delete(path, role: nil, summary: nil, tag: nil, description: nil, body: nil, returns: nil, status: nil, query: nil, errors: [] of Int32, &action)`:
-
-- `role` is the least role a caller needs (`Role::Viewer` < `Role::Operator` < `Role::Admin`). Left out it is `Viewer` for `get` and `Operator` for `post`, `put` and `delete`, so a new write route is operator-only. Use `role: Role::Admin` for access management, the audit log, notification channels and personal-data requests; `role: Role::Viewer` for the few state-changing routes any signed-in caller (or, for the public ones, nobody) may call. The handler answers `403 forbidden_role` before the action runs
-- `summary` is **required** (a spec fails without it). `returns: OpenApi.of(Views::X)` derives the schema from the record; `body: OpenApi.object({"name" => {type: "string"}}, required: ["name"])`; `query: {"limit" => "Page size"}`; `status:` when it is not 200; `errors: [409]` for failures beyond the usual ones; `tag:` to group routes the first path segment does not name. These feed `GET /api/v1/openapi.json`
-- A route that anyone may call without signing in must also be added to `Api::Handler::PUBLIC` (`"POST /thing"`); the OpenAPI spec compares the two
+Next to `include Azu::Endpoint(...)` and `include Served`, an endpoint states its route and rules with Azu's macros:
+- `get "/queues"`, `post ...`, `put ...`, `delete ...` (path is below `/api/v1`; `:name` parameters)
+- `require_role :admin` (or `:viewer` / `:operator`). Default role is `viewer` for `get` and `operator` for write verbs (`role_hierarchy :viewer, :operator, :admin`)
+- `require_scopes "..."`, `require_permissions "..."` for OAuth 2.0 scope or permission checks
+- `require_mfa!`, `require_challenge_response!`, `require_social!` for step-up MFA or social provider constraints (`403 mfa_required`)
+- `public!`, `enrolment_exempt!`, `csrf_exempt!`
+- `audit!` (or `audit! action: "...", critical: true`) and `before_action :hook_name` / `after_action :hook_name`
+- `summary "..."` (**required**; `spec/api/openapi_spec.cr` fails without it), `description "..."`, `success_status 201|204`
+- A public route must also be listed in `Api::Handler::PUBLIC`; an enrolment-exempt route in `Api::Handler::ENROLMENT`
+- Route options compose in three layers (`scope ▷ endpoint ▷ call-site`): options passed to `router.endpoint(...)` or `router.get/post(...)` override or supplement endpoint macros
+- Inside `#call` or a `before_action` hook, Azu also provides `principal!` / `current_user!` (`401` if unauthenticated), `role?(:admin)` (hierarchy-aware), `scope?("...")` / `permission?("...")`, and `authorize!(role: :admin)` / `forbidden!("reason", code: "...")` (`403`)
 
 ## Auditing
 
-The handler records every state-changing call as `METHOD /path`, with the principal, role, client and outcome. Name it better, early in the action, with `req.audit(action, target, detail, actor:, role:, critical:)` (`noun.verb`, e.g. `token.create`); it returns the note so you can set `note.detail` or `note.outcome` later. `critical: true` writes a `pending` row first and refuses with `503` if it cannot (use it for tokens, roles, activation, erasure, second factors, channels). Never put a body, secret, token, code or URL in a target or detail, and pass caller text through `Api.clean(text, max)`. Reads are not recorded; a read of personal data writes its own row (see `Resources::Governance#export`). A call by an environment token (`JOOBQUI_API_TOKENS`) that creates tokens or changes users starts with `Api.refuse_env_token_admin(req.principal)`.
+`AuditRecorder` (`src/handlers/api/audit_recorder.cr`) records every state-changing call as `METHOD /path`, with the principal, role, client and outcome. Name it better, early in the action, with `api.audit(action, target, detail, actor:, role:, critical:)` (`noun.verb`, e.g. `token.create`); it returns the note so you can set `note.detail` or `note.outcome` later. `critical: true` writes a `pending` row first and refuses with `503` if it cannot (use it for tokens, roles, activation, erasure, second factors, channels). Never put a body, secret, token, code or URL in a target or detail, and pass caller text through `Api.clean(text, max)`. Reads are not recorded; a read of personal data writes its own row (see `Resources::Governance#export`). A call by an environment token (`JOOBQUI_API_TOKENS`) that creates tokens or changes users starts with `Api.refuse_env_token_admin(api.principal)`.
 
 ## Reading the Request
 
-Actions receive an `Api::Request`:
+Endpoints that take a JSON body use a request struct in `src/requests/api/` that includes `Api::Contract` (`src/requests/contract.cr`); endpoints with no body use `NoInput` (`src/requests/no_input.cr`). Inside an endpoint (`include Served`):
 
-- **Route params:** `req.params["name"]` for `/queues/:name/pause` (already URL-decoded; do not decode again)
-- **Query:** `req.int("limit", 50)` (clamped to `1..MAX_PAGE`), `req.text("status")`
-- **JSON body:** `req.string("email")` (422 `"email is required"` when missing), `req.optional_string("reason")`, `req.object` (bodies over `MAX_BODY_BYTES` are 413, invalid JSON is 422)
-- **Who is calling:** `req.principal` (`name`, `cookie`, `role`, `account_id`, `env`, `enrolling`), `req.client` (for rate limiting: the socket's peer, or the first address in the header named by `JOOBQUI_CLIENT_IP_HEADER` when a trusted proxy sets one; without that setting every visitor behind a proxy is one client; `Api.client_network` folds an IPv6 address to its /64)
-- The raw context is `req.context`
+- **Route params:** `params["name"]` (already URL-decoded; do not decode again)
+- **Query:** `api.int("limit", 50)` (clamped to `1..MAX_PAGE`), `api.text("status")`
+- **Who is calling:** `api.principal` (`name`, `cookie`, `role`, `account_id`, `env`, `enrolling`), `api.client` (for rate limiting: the socket's peer, or the first address in `JOOBQUI_CLIENT_IP_HEADER`)
 
 ## Responses
 
-Return an `Api::Response`:
-
-```crystal
-Response.ok(Views::Queue.new(...))     # 200
-Response.created(Views::Account.new(email))   # 201
-Response.no_content                    # 204
-```
-
-Wire shapes are `JSON::Serializable` records in `src/api/views.cr` (they mirror `frontend/types/`). Lists are `Views::Items(T)` or, with a cursor, `Views::Page(T)` built by `Cursor.page` (`src/api/pagination.cr`).
+- JSON responses use `Api::Json(T)` (`Azu::Response::Json(T)`) where `T` is a `JSON::Serializable` struct in `src/responses/api/` (mirroring `frontend/types/`). Lists are `Views::Items(T)` or `Views::Page(T)` built by `Cursor.page` (`src/services/api/pagination.cr`).
+- Empty responses use `Azu::Response::Empty` (`Empty.new(204)`).
+- File downloads use `Api::Download.new(body, content_type, filename)` (`src/responses/http_response.cr`).
+- Redirects use `Api::Redirect.new(location, status: ...)` (`src/responses/http_response.cr`).
 
 ## Errors
 
-Raise a subclass of `Api::Error`; the handler writes `{ "error": { "code", "message", "details", "request_id" } }`:
+Raise a subclass of `Api::Error` (`src/services/api/errors.cr`); `Api::Rescuer` writes `{ "error": { "code", "message", "details", "request_id" } }`:
 
 | Class | Status, code |
 |-------|--------------|
@@ -77,35 +93,16 @@ Raise a subclass of `Api::Error`; the handler writes `{ "error": { "code", "mess
 | `Unavailable` | 503 `unavailable` |
 | `Error.new(status, code, message, details)` | any other: `400 bad_request`, `401 mfa_required`, `503 sessions_not_ended`, ... |
 
-A `Redis::Error` that escapes becomes 503; anything else 500 `internal_error`. Do not name an exception property `status` (Azu's error logger would treat it as an HTTP error); `Api::Error` uses `http_status`.
-
-## Authentication
-
-`Api::Handler` authenticates before routing. Only the routes in `Api::Handler::PUBLIC` are open (`GET /capabilities`, `GET /openapi.json`, `POST /session`, `POST /session/mfa`, `POST /accounts`, `POST /password/forgot`, `POST /password/reset`, `POST /email/verify`, `POST /email/resend`, `GET /auth/oidc/start`, `GET /auth/oidc/callback`). Then it checks the route's role, then (for a session that still has to enrol a second factor) the `Handler::ENROLMENT` list, then the CSRF header. A cookie session must send `X-Requested-With: joobqui` on every request that is not GET, HEAD or OPTIONS; bearer tokens do not. Bearer tokens are `JOOBQUI_API_TOKENS` (`hash:role`) and the tokens admins create (`jq_…`). Rate limit anything that anonymous callers can reach: see `Api::LoginThrottle` in `Resources::Session` and `Resources::Accounts` (`attempt` checks and records in one locked step, which `Accounts` uses; `Session` uses `retry_after`, `failed` and `succeeded`). `POST /accounts` is also gated by the sign-up policy (`Api::SignUp`, from `JOOBQUI_SIGNUP`, closed by default): `closed` answers `403 sign_up_closed`, `invite` needs a one-use `invite` code (`403 invite_required`), `open` lets anyone in; `GET /capabilities` reports it as `sign_up`.
+Do not name an exception property `status` (Azu's error logger treats it as an HTTP error); `Api::Error` uses `http_status`.
 
 ## Keeping the Console in Step
 
-A new or changed route needs the entry in `frontend/docs/api-contract.md` and the console's `contract.ts`, `liveDriver.ts` and `mockDriver.ts`. A feature the console should be able to detect goes in `Api::FEATURES` (`src/api/server.cr`).
+A new or changed route needs the entry in `frontend/docs/api-contract.md` and the console's `contract.ts`, `liveDriver.ts` and `mockDriver.ts`. A feature the console should be able to detect goes in `Api::FEATURES` (`src/services/api/server.cr`).
 
 ## Specs
 
-`spec/api/support.cr` (`ApiSpec`) builds a server without a socket: `ApiSpec.get("/api/v1/queues")`, `ApiSpec.post("/api/v1/accounts", {...}, headers: {} of String => String)`. Specs that need Redis start with `pending!("Redis not reachable") unless ApiSpec.redis_up?`, and `ApiSpec.reset` flushes Redis: run them only with `JOOBQ_ENV=test` against a throwaway Redis. `spec/api/access_support.cr` (`AccessSpec`) builds a server with an in-memory audit log, token store and account directory and helpers to sign in as a role (`AccessSpec.login(Role::Viewer)`), which the roles, audit, token and user specs use. A new route gets a spec for its role (a lower role gets `403 forbidden_role`) and, when it changes state, for the audit row it writes; `spec/api/openapi_spec.cr` checks the summary and role of every route by itself.
+`spec/api/route_support.cr` (`ApiSpec`) builds a server without a socket: `ApiSpec.get("/api/v1/queues")`, `ApiSpec.post("/api/v1/accounts", {...}, headers: {} of String => String)`. Specs that need Redis start with `pending!("Redis not reachable") unless ApiSpec.redis_up?`, and `ApiSpec.reset` flushes Redis: run them only with `JOOBQ_ENV=test` against a throwaway Redis. `spec/api/access_support.cr` (`AccessSpec`) builds a server with an in-memory audit log, token store and account directory and helpers to sign in as a role (`AccessSpec.login(Role::Viewer)`).
 
 ## Redirect Endpoints
 
-`src/endpoints/main.cr` and `src/endpoints/account.cr` are Azu endpoints, the only ones. They keep the old front doors working:
-
-```crystal
-module JoobQUI
-  class Main::Index
-    include Azu::Endpoint(Request, Response)
-    get "/"
-
-    def call : Response
-      redirect to: "/ui/", status: 302
-    end
-  end
-end
-```
-
-`GET /` goes to `/ui/` and `GET /accounts/new` to `/ui/signup`. Both paths are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`), so a signed-out visitor reaches them. Do not add pages here: new screens belong in the console.
+`src/endpoints/web/main.cr` and `src/endpoints/web/account.cr` redirect `GET /` to `/ui/` and `GET /accounts/new` to `/ui/signup`. Both paths are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`). Do not add pages here: new screens belong in `frontend/`.

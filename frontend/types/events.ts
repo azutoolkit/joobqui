@@ -35,8 +35,6 @@ export type RealtimeEvent =
   | Envelope<'metrics.tick', MetricsTick>
   | Envelope<'stream.gap', { missed: number }>
 
-export type RealtimeType = RealtimeEvent['type']
-
 const TYPES = new Set<string>([
   'job.enqueued', 'job.started', 'job.completed', 'job.failed', 'job.retrying', 'job.dead',
   'queue.paused', 'queue.resumed', 'queue.resized', 'worker.heartbeat', 'worker.left',

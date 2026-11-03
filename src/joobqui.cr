@@ -1,13 +1,50 @@
+# 1. Standard Library & Shards
+require "crypto/bcrypt/password"
+require "db"
+require "digest/sha256"
+require "http/cookie"
+require "io/console"
+require "openssl"
+require "random/secure"
+require "redis"
+require "sync/mutex"
+require "uri"
+require "uuid"
+require "authly"
 require "azu"
+require "azu/dev"
 require "cql"
 require "joobq"
 require "joobq_pro"
-require "./config/secret_check"
-require "./config/*"
+require "session"
 
-# The development dashboard and performance monitor live behind azu/dev (needs azu >= 0.5.118).
-require "azu/dev"
-# Open the self-hosted pool after the shared database configuration.
+# 2. Core Services & Schedules
+require "./services/schedules"
+require "./services/api"
+require "./workflows/smoke_test"
+require "./workflows/frontend_e2e"
+
+# 3. Configuration & Initializers
+require "./initializers/secret_check"
+require "./initializers/secret_files"
+require "./initializers/cookies"
+require "./initializers/azu"
+require "./initializers/boot"
+require "./initializers/boot_checks"
+require "./db/identity_schema"
+require "./db/control_plane_schema"
+require "../db/migrations/*"
+require "../db/migrations/control_plane/*"
+require "./initializers/database"
+require "./jobs/*"
+require "./initializers/redis/config"
+require "./initializers/redis/store"
+require "./initializers/payload_keys"
+require "./initializers/joobq"
+require "./initializers/shutdown"
+require "./initializers/api"
+
+# 4. Database Schema & CQL ActiveRecord Models
 require "./db/schema"
 
 module JoobQUI
@@ -28,9 +65,31 @@ module JoobQUI
   end
 end
 
-require "./config/sessions"
-require "./handlers/**"
+require "./models/user_session"
+require "./initializers/session"
+require "./models/persistence/*"
+require "./models/control_plane"
+require "./models/account_record"
+require "./models/audit_event_record"
+require "./models/mfa_recovery_code_record"
+require "./models/notification_channel_record"
+require "./models/token_record"
+require "./models/identity/authly_request_replay_record"
+
+# 5. Utilities & Domain Services
 require "./utils/**"
-require "./models/**"
-require "./services/**"
-require "./endpoints/**"
+require "./services/*"
+require "./services/identity/settings"
+require "./services/identity/stores"
+require "./services/identity/clients"
+require "./initializers/authly"
+require "./responses/control_plane/json_response"
+require "./endpoints/identity/oauth_endpoints"
+require "./services/identity/runtime"
+require "./services/operations/authly_grant"
+
+# 6. HTTP Handlers, Web Endpoints & CLI
+require "./handlers/*"
+require "./services/operations/agent"
+require "./endpoints/web/*"
+require "./cli/self_hosted_cli"

@@ -1,6 +1,5 @@
 require "spec"
-require "../../src/models/control_plane"
-require "../../src/control_plane/migrations"
+require "../../src/cli/control_plane_cli"
 
 module ControlModelSpec
   alias R = JoobQUI::ControlPlane::Records
@@ -110,6 +109,40 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         access = ControlModelSpec::R::LicensedAccessToken.on(c).where(token_hash: access_hash).first!
         access.token_hash.should eq(access_hash)
         access.revoked_at.should be_nil
+
+        client_id, ext_id = UUID.random, UUID.random
+        ControlModelSpec::R::AuthlyClient.insert(c).values(id: client_id.to_s, name: "ci", secret_hash: "d" * 64, organization_id: org.to_s, environment_id: env.to_s, account_id: account, scopes: "console:read").commit
+        client = ControlModelSpec::R::AuthlyClient.on(c).where(id: client_id.to_s).first!
+        client.id!.should eq(client_id)
+        client.revision.should eq(1)
+        client.revoked_at.should be_nil
+
+        tok_hash, state_hash = Random::Secure.hex(32), Random::Secure.hex(32)
+        ControlModelSpec::R::AuthlyToken.insert(c).values(key_hash: tok_hash, payload: %({"sub":"account:1"}), expires_at: expires).commit
+        auth_tok = ControlModelSpec::R::AuthlyToken.on(c).where(key_hash: tok_hash).first!
+        auth_tok.id!.should eq(tok_hash)
+        auth_tok.revoked.should be_false
+        auth_tok.payload["sub"].as_s.should eq("account:1")
+
+        ControlModelSpec::R::AuthlyState.insert(c).values(key_hash: state_hash, payload: %({"purpose":"mfa"}), expires_at: expires).commit
+        auth_state = ControlModelSpec::R::AuthlyState.on(c).where(key_hash: state_hash).first!
+        auth_state.attempts.should eq(0)
+        auth_state.payload["purpose"].as_s.should eq("mfa")
+
+        ControlModelSpec::R::AuthlyExternalIdentity.insert(c).values(id: ext_id.to_s, account_id: account, issuer: "https://idp.example", subject: "sub-1").commit
+        ext = ControlModelSpec::R::AuthlyExternalIdentity.on(c).where(id: ext_id.to_s).first!
+        ext.account_id.should eq(account)
+
+        ControlModelSpec::R::AuthlyFactor.insert(c).values(account_id: account, secret: "sealed-totp").commit
+        factor = ControlModelSpec::R::AuthlyFactor.on(c).where(account_id: account).first!
+        factor.enabled.should be_false
+        factor.last_step.should be_nil
+
+        rec_hash = Random::Secure.hex(32)
+        ControlModelSpec::R::AuthlyRecoveryCode.insert(c).values(code_hash: rec_hash, account_id: account).commit
+        rec = ControlModelSpec::R::AuthlyRecoveryCode.on(c).where(code_hash: rec_hash).first!
+        rec.account_id.should eq(account)
+
         tx.rollback
       end
     end

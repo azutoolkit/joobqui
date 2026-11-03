@@ -41,6 +41,15 @@ __pycache__/
 
 !/docs/paid-self-hosted.md
 !/docs/operations-services.md
+!/docs/README.md
+!/docs/tutorials/
+!/docs/tutorials/**
+!/docs/how-to/
+!/docs/how-to/**
+!/docs/reference/
+!/docs/reference/**
+!/docs/explanation/
+!/docs/explanation/**
 
 # macOS
 .DS_Store

@@ -15,10 +15,6 @@ export function formatBytes(kb: number): string {
   return mb < 1024 ? `${mb.toFixed(mb < 10 ? 1 : 0)} MB` : `${(mb / 1024).toFixed(1)} GB`
 }
 
-export function formatCompact(n: number): string {
-  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n)
-}
-
 export function formatNumber(n: number, digits = 0): string {
   return new Intl.NumberFormat('en', { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n)
 }

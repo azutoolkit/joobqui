@@ -1,5 +1,4 @@
 require "./onboarding_spec"
-require "../../src/control_plane/console"
 
 module ConsoleSpec
   alias CP = JoobQUI::ControlPlane

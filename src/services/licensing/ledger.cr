@@ -1,0 +1,186 @@
+module JoobQUI::Licensing
+  # One bounded control-plane pool. All ownership predicates are explicit;
+  # the customer Redis connection never participates in identity or billing.
+  class Ledger < LicenseStore
+    alias Records = JoobQUI::ControlPlane::Records
+
+    getter identity_runtime : JoobQUI::Identity::Runtime
+
+    def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil)
+      raise Failure.new(503, "invalid_deployment_limit") unless (1..100).includes?(@max_deployments)
+      @identity_runtime = identity || JoobQUI::Identity::Runtime.default(@db)
+    end
+
+    def customer(org : UUID) : String?
+      Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.customer_id)
+    end
+
+    def attach_customer(org : UUID, customer : String) : String
+      Records::BillingAccount.insert(@db).values(organization_id: org.to_s, customer_id: customer).on_conflict(:organization_id).do_nothing.commit
+      self.customer(org).not_nil!
+    end
+
+    def subscription_id(org : UUID) : String?
+      Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.subscription_id)
+    end
+
+    def stale?(org : UUID, sql : DB::Database | DB::Connection = @db) : Bool
+      sql.query_one?("SELECT verified_at IS NULL OR verified_at<now()-interval '60 seconds' FROM billing_accounts WHERE organization_id=$1", org, as: Bool) != false
+    end
+
+    def eligible?(org : UUID) : Bool
+      @db.query_one?("SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND verified_at>now()-interval '90 seconds'", org, as: Bool) == true
+    end
+
+    def update(evidence : Subscription) : Nil
+      @db.transaction { |tx| update(evidence, tx.connection) }
+    end
+
+    def update(evidence : Subscription, sql : DB::Connection) : Nil
+      row = sql.query_one?("SELECT organization_id,subscription_id,state,paid_until FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", evidence.customer_id, as: {UUID, String?, String, Time?}) || return
+      return unless row[1].nil? || row[1] == evidence.subscription_id || evidence.eligible
+      state = evidence.eligible ? "active" : "unverified"
+      sql.exec("UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,verified_at=now() WHERE customer_id=$1", evidence.customer_id, evidence.subscription_id, state, evidence.paid_until)
+      if row[1] != evidence.subscription_id || row[2] != state || row[3] != evidence.paid_until
+        sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", state)
+      end
+    end
+
+    def status(org : UUID) : String
+      Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.state) || "unlicensed"
+    end
+
+    def financial_hold(customer : String) : Nil
+      Records::BillingAccount.update(@db).set(financial_hold: true, verified_at: Records.database_time(@db)).where(customer_id: customer).commit
+    end
+
+    def event_seen?(id : String) : Bool
+      !Records::BillingEvent.on(@db).where(event_id: id).first.nil?
+    end
+
+    def reconcile(org : UUID, &block : String -> Subscription) : Nil
+      return unless stale?(org)
+      @db.transaction do |tx|
+        c = tx.connection
+        c.exec("SET LOCAL statement_timeout='8s'")
+        row = c.query_one?("SELECT customer_id,subscription_id FROM billing_accounts WHERE organization_id=$1 FOR UPDATE", org, as: {String, String?})
+        if row && stale?(org, c)
+          if id = row[1]
+            evidence = yield id
+            raise Failure.new(503, "billing_customer_mismatch") unless evidence.customer_id == row[0]
+            update(evidence, c)
+          end
+        end
+      end
+    end
+
+    def process_event(id : String, customer : String?, subscription : String?, &block : String -> Subscription) : Nil
+      failure = nil.as(Failure?)
+      @db.transaction do |tx|
+        c = tx.connection
+        c.exec("SET LOCAL statement_timeout='8s'")
+        c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 74821))", id)
+        unless Records::BillingEvent.on(c).where(event_id: id).first
+          if customer
+            row = c.query_one?("SELECT organization_id,subscription_id FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", customer, as: {UUID, String?})
+            if row
+              target = subscription || row[1]
+              if target
+                begin
+                  evidence = yield target
+                  raise Failure.new(503, "billing_customer_mismatch") unless evidence.customer_id == customer
+                  update(evidence, c)
+                rescue ex : Failure
+                  failure = ex
+                  if subscription.nil? || row[1].nil? || row[1] == subscription
+                    c.exec("UPDATE billing_accounts SET state='unverified',verified_at=NULL WHERE customer_id=$1", customer)
+                    c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe','billing.verification','unavailable')", row[0])
+                  end
+                end
+              end
+            end
+          end
+          Records::BillingEvent.insert(c).values(event_id: id).commit unless failure
+        end
+      end
+      raise failure.not_nil! if failure
+    end
+
+    def register(actor : Actor, origin : String) : {Deployment, String}
+      admin(actor)
+      raise Failure.new(402, "paid_license_required") unless eligible?(actor.organization_id)
+      normalized = Licensing.origin(origin)
+      secret, id = Random::Secure.hex(32), UUID.random
+      @db.transaction do |tx|
+        c = tx.connection
+        c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,74822))", actor.organization_id.to_s)
+        raise Failure.new(409, "deployment_limit_reached") if c.query_one("SELECT count(*) FROM licensed_deployments WHERE organization_id=$1 AND disabled_at IS NULL", actor.organization_id, as: Int64) >= @max_deployments
+        previous = c.query_one?("SELECT id FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 AND disabled_at IS NOT NULL", actor.organization_id, normalized, as: UUID)
+        if previous
+          id = previous
+          Records::LicensedOauthCode.delete(c).where(deployment_id: id.to_s).commit
+          Records::LicensedAccessToken.update(c).set(revoked_at: Records.database_time(c)).where(deployment_id: id.to_s, revoked_at: nil).commit
+          c.exec("UPDATE licensed_deployments SET secret_hash=$2,disabled_at=NULL,auth_protocol='authly',created_at=now() WHERE id=$1", id, sha(secret))
+        else
+          c.exec("INSERT INTO licensed_deployments(id,organization_id,origin,secret_hash,auth_protocol) VALUES($1,$2,$3,$4,'authly')", id, actor.organization_id, normalized, sha(secret))
+        end
+        audit(c, actor, "license.deployment.register", id.to_s)
+      end
+      {Deployment.new(id, actor.organization_id, normalized), secret}
+    rescue CQL::Postgres::UniqueViolation
+      raise Failure.new(409, "deployment_already_registered")
+    end
+
+    def deployments(org : UUID) : Array(Deployment)
+      Records::LicensedDeployment.on(@db).where(organization_id: org.to_s).order(created_at: :desc).limit(25).all.map do |record|
+        Deployment.new(record.id!, record.organization_id, record.origin, !record.disabled_at.nil?)
+      end
+    end
+
+    def disable(actor : Actor, id : UUID) : Nil
+      admin(actor)
+      @db.transaction do |tx|
+        Records::LicensedDeployment.update(tx.connection).set(disabled_at: Records.database_time(tx.connection)).where(organization_id: actor.organization_id.to_s, id: id.to_s).commit
+        tx.connection.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'cid'=$1 AND revoked=false", id.to_s)
+        audit(tx.connection, actor, "license.deployment.disable", id.to_s)
+      end
+    end
+
+    def deployment(actor : Actor, id : UUID) : Deployment
+      raise Failure.new(403, "organization_credential_required") if actor.restricted
+      record = Records::LicensedDeployment.on(@db).where(organization_id: actor.organization_id.to_s, id: id.to_s, disabled_at: nil).first || raise Failure.new(404, "deployment_not_found")
+      Deployment.new(record.id!, record.organization_id, record.origin)
+    end
+
+    def authorize_oidc(actor : Actor, id : UUID, browser : String, challenge : String, state : String, redirect : String, scope : String, nonce : String) : String
+      target = deployment(actor, id)
+      raise Failure.new(402, "paid_license_required") unless eligible?(target.organization_id)
+      raise Failure.new(422, "invalid_authorization_request") unless /\A[A-Za-z0-9_-]{43}\z/.matches?(challenge) && /\A[A-Za-z0-9_-]{32,128}\z/.matches?(state) && redirect == target.callback
+      raise Failure.new(401, "browser_session_required") unless @identity_runtime.deployment_session_valid?(sha(browser), actor.account_id, actor.organization_id)
+      if scope.split.includes?("openid")
+        raise Failure.new(400, "invalid_request") unless @identity_runtime.clients.allowed_scopes?(id.to_s, scope) && /\A[A-Za-z0-9_-]{16,128}\z/.matches?(nonce)
+      else
+        raise Failure.new(400, "invalid_scope") unless scope == "selfhost:operate"
+      end
+      @identity_runtime.begin_issuance!
+      code = Authly::Code.new(id.to_s, scope, redirect, challenge, "S256", "account:#{actor.account_id}", nonce).jwt
+      @db.transaction do |tx|
+        Records::LicensedOauthCode.insert(tx).values(code_hash: sha(code), organization_id: actor.organization_id.to_s, deployment_id: id.to_s, account_id: actor.account_id, browser_hash: sha(browser), challenge: challenge, expires_at: Records.database_time(tx.connection) + 60.seconds).commit
+        audit(tx.connection, actor, "license.login.authorize", id.to_s)
+      end
+      target.callback + "?" + URI::Params{"code" => code, "state" => state}.to_s
+    end
+
+    def admin(actor : Actor) : Nil
+      raise Failure.new(403, "admin_required") unless actor.role == "admin" && !actor.restricted
+    end
+
+    private def audit(c, actor, action, resource)
+      Records::ControlAudit.insert(c).values(organization_id: actor.organization_id.to_s, actor: "account:#{actor.account_id}", action: "#{action}:#{resource}", outcome: "success").commit
+    end
+
+    private def sha(value)
+      Digest::SHA256.hexdigest(value)
+    end
+  end
+end

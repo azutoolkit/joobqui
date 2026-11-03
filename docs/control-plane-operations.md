@@ -29,7 +29,7 @@ The control-plane domain uses immutable typed records and explicit PostgreSQL ro
 mappings. CQL remains the supported persistence integration for the existing
 account application. There is no invented `Azu::Model` API or driver in domain
 contracts. Portable `JoobQPro::Tenancy` contracts live in
-`src/control_plane/tenancy.cr` until they are published in a subsequent Pro release;
+`src/services/control_plane/tenancy.cr` until they are published in a subsequent Pro release;
 the released Pro dependency is not modified or monkey-patched.
 
 For official tooling, install Crystal 1.22.2, git, and readline development headers,
@@ -293,7 +293,7 @@ The customer worker publishes its own job types and queue associations:
 
 ```crystal
 require "joobq"
-require "joobqui/registry_publisher"
+require "./src/services/control_plane/job_registry"
 
 JoobQUI::ControlPlane::JobRegistryPublisher.publish(
   JoobQ::RedisStore.instance.redis,

@@ -12,8 +12,8 @@ RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
     fi; \
     shards install --frozen
 COPY src/ ./src/
-COPY jobs/ ./jobs/
 COPY config/ ./config/
+COPY db/ ./db/
 COPY public/ ./public/
 RUN crystal build src/operations_agent.cr --release --static -o /app/joobqui-agent && crystal build src/queue_worker.cr --release --static -o /app/joobqui-worker
 

@@ -20,7 +20,7 @@ script/dev
 
 Sign in once. The local environment is selected automatically. There is no
 second console on port 4444 and no activation or payment step. `script/dev-console`
-is the launcher; `script/dev-licensed` is a compatibility alias for it.
+is the launcher (`script/dev` delegates to it).
 
 `script/dev --build` rebuilds binaries and the frontend after source changes.
 `script/dev --setup-only` prepares builds and databases without starting services.
@@ -31,14 +31,13 @@ Ctrl-C stops all stack processes. Keep generated secrets and data for repeat run
 | Service | Address | Purpose |
 |---|---|---|
 | SaaS | https://localhost:4443 | UI, identity, organizations, environment authorization, audit |
-| Private operations service | https://localhost:4445 | Full `src/api/` functionality; signed requests only, no UI |
+| Private operations service | https://localhost:4445 | Full `src/services/api/` functionality; signed requests only, no UI |
 | Redis | 127.0.0.1:6392 | Sample queues and workflows |
 | PostgreSQL | localhost:5432 | `joobqui_local_issuer` and `joobqui_local_selfhost` databases |
 
 Database names are retained for compatibility with the earlier local setup.
 The launcher uses its own environment and credentials, not `.env`, production
-variables or your Redis on 6379. Existing Redis data under `tmp/licensed-dev/redis`
-is reused if present; otherwise data lives in `tmp/console-dev/redis`.
+variables or your Redis on 6379. Redis data lives in `tmp/console-dev/redis`.
 Builds and logs are in `tmp/console-dev`; credentials and certificates are in
 `secrets/local-development`. Both directories are ignored by Git.
 
@@ -59,8 +58,10 @@ metrics and dead-letter traffic. The workflow worker registers `smoke-test`,
   replay, migration, scopes and build operations use the existing API.
 - **Schedules:** run, pause or resume the configured JoobQ schedules.
 - **Workflow schedules / Worker builds / Archive:** existing worker/engine
-  capabilities apply. Archive requires `JOOBQUI_WORKFLOW_ARCHIVE_DIR` on the
-  operations service and the archive files it previously used. See
+  capabilities apply. `script/dev` configures `JOOBQUI_WORKFLOW_ARCHIVE_DIR`
+  (`tmp/console-dev/workflow-archive`), `JOOBQUI_WORKFLOW_RETENTION_DAYS=7`
+  and `JOOBQUI_WORKFLOW_ARCHIVE_REDACT=false` on the local operations service
+  and seeds a sample archived `smoke-test` run. See
   [service configuration](operations-services.md).
 - **Alerts:** rules, acknowledgements and notification channels. Delivery still
   requires the respective provider credentials in the private service.

@@ -9,6 +9,7 @@ const scope = useEnvironment()
 const route = useRoute()
 const operationsReady = useState<boolean>('operations:ready', () => false)
 const operationsError = useState<string>('operations:error', () => '')
+const operationsRetry = useState<number>('operations:retry', () => 0)
 const operationPages: Record<string, Component> = {
   queues: defineAsyncComponent(() => import('~/pages/queues/index.vue')),
   jobs: defineAsyncComponent(() => import('~/pages/jobs/index.vue')),
@@ -58,7 +59,7 @@ async function organization(id: string) { try { await scope.switchOrganization(i
     <p v-if="scope.error.value && route.path !== '/'" class="console-scope-error alert alert-error mb-5 text-sm" role="alert">{{ scope.error.value }}</p>
     <template v-if="useOperationsSurface">
       <section v-if="!scope.environment.value" class="console-panel p-8 text-center"><h1 class="text-xl font-semibold">Select an environment</h1><p class="console-muted mt-3">Choose an environment in the header to operate its queues and workflows.</p><NuxtLink v-if="!scope.environments.value.length" to="/connect" class="btn btn-primary mt-5">Connect environment</NuxtLink></section>
-      <section v-else-if="operationsError" class="alert alert-error" role="alert">{{ operationsError }}</section>
+      <section v-else-if="operationsError" class="alert alert-error flex items-center justify-between gap-3" role="alert"><span>{{ operationsError }}</span><button type="button" class="btn btn-xs btn-ghost" @click="operationsRetry++">Retry</button></section>
       <div v-else-if="!operationsReady" class="skeleton h-64" aria-label="Loading environment controls" />
       <div v-else class="console-operation-surface"><component :is="operationPages[String(route.meta.operationsResource)]" v-if="route.meta.operationsResource" :key="`${scope.organization.value}:${scope.environment.value}:${String(route.meta.operationsResource)}`" /><NuxtPage v-else :key="`${scope.organization.value}:${scope.environment.value}`" /></div>
     </template>

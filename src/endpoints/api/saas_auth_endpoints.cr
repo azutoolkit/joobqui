@@ -1,0 +1,71 @@
+module JoobQUI::Api::Endpoints::SaasAuth
+  def self.clear_cookie(context : HTTP::Server::Context, name : String, path : String) : Nil
+    cookie = name == JoobQUI::SessionCookies::SAAS_ACCESS_COOKIE ? JoobQUI::SessionCookies.clear_saas_access : JoobQUI::SessionCookies.clear_saas_state
+    context.response.cookies << cookie
+  end
+
+  struct StartEndpoint
+    include Azu::Endpoint(NoInput, Redirect)
+
+    def initialize(@login : Licensing::LoginState)
+    end
+
+    def call : Redirect
+      url, state = @login.start
+      cookies JoobQUI::SessionCookies.saas_state(state)
+      Redirect.new(url, 303, no_store: true)
+    end
+  end
+
+  struct CallbackEndpoint
+    include Azu::Endpoint(NoInput, Redirect)
+
+    def initialize(@login : Licensing::LoginState, @identity : Licensing::RemoteIdentity)
+    end
+
+    def call : Redirect
+      query = params.query
+      state = cookies[Licensing::LicensedGate::STATE_COOKIE]?.try(&.value)
+      verifier = @login.finish(state, query["state"]?)
+      SaasAuth.clear_cookie(context, Licensing::LicensedGate::STATE_COOKIE, "/api/v1/saas")
+      raise Licensing::Failure.new(403, "login_denied") if query.has_key?("error")
+      token = @identity.exchange(query["code"]?.to_s, verifier)
+      raise Licensing::Failure.new(402, "paid_license_required") unless @identity.identity(token)
+      cookies JoobQUI::SessionCookies.saas_access(token)
+      Redirect.new("/ui/", 303, no_store: true)
+    end
+  end
+
+  struct LicenseEndpoint
+    include Azu::Endpoint(NoInput, Json(NamedTuple(shared_login: Bool, issuer: String, configured: Bool)))
+
+    def initialize(@settings : Licensing::Settings)
+    end
+
+    def call : Json(NamedTuple(shared_login: Bool, issuer: String, configured: Bool))
+      header "Cache-Control", "no-store"
+      Json.new({shared_login: true, issuer: @settings.issuer, configured: true})
+    end
+  end
+
+  struct SignOutEndpoint
+    include Azu::Endpoint(NoInput, Azu::Response::Empty)
+
+    def initialize(@identity : Licensing::RemoteIdentity)
+    end
+
+    def call : Azu::Response::Empty
+      raise Licensing::Failure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
+      token = cookies[Licensing::LicensedGate::ACCESS_COOKIE]?.try(&.value)
+      SaasAuth.clear_cookie(context, Licensing::LicensedGate::ACCESS_COOKIE, "/")
+      begin
+        @identity.revoke(token) if token
+      rescue Licensing::Failure
+        # Local sign-out always clears its browser cookie. The server token
+        # still expires and can be revoked centrally; never preserve a cookie.
+      end
+      status 204
+      Azu::Response::Empty.new
+    end
+  end
+end

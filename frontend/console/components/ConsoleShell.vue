@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, ListTodo, ListRestart, Server, Timer, AlertTriangle, ArrowUpRight, Box, ChevronRight, ChevronsLeft, ChevronsRight, Command, FlaskConical, GitBranch, Globe2, LayoutDashboard, Layers3, LogOut, Menu, Moon, PlugZap, Search, ShieldCheck, Sun, X } from 'lucide-vue-next'
+import { ArrowUpRight, ChevronRight, ChevronsLeft, ChevronsRight, FlaskConical, Globe2, Layers3, LogOut, Menu, Moon, Search, ShieldCheck, Sun, X } from 'lucide-vue-next'
 import type { Environment, Identity } from '../types/console'
 import { operationalNavigation, environmentConnectionNavigation } from '../utils/navigation'
 import type { Tone } from '../types/presentation'

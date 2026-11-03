@@ -1,8 +1,8 @@
 # Private operations services
 
 The SaaS app is the single console. Its identity, membership, environment
-selection, token revocation and audit live in `src/control_plane/`. The full
-operational API remains in `src/api/`, started by `src/operations_agent.cr`.
+selection, token revocation and audit live in `src/services/control_plane/`. The full
+operational API remains in `src/services/api/`, started by `src/operations_agent.cr`.
 Run one service per organization/environment, beside the workers that own its
 Redis data, workflow code, encryption keys and archive files.
 

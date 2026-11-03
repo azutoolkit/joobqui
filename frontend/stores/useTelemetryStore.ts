@@ -14,7 +14,6 @@ export const useTelemetryStore = defineStore('telemetry', () => {
   const summary = ref<TelemetrySummary | null>(null)
   const kpis = ref<Kpis>(EMPTY_KPIS)
   const previous = ref<Kpis | null>(null)
-  const loading = ref(false)
   const error = ref<string | null>(null)
 
   const loaded = computed(() => summary.value !== null)
@@ -24,7 +23,6 @@ export const useTelemetryStore = defineStore('telemetry', () => {
   async function load(next: RangeKey = range.value): Promise<void> {
     range.value = next
     const only = queue.value
-    loading.value = true
     const current = begin()
     try {
       const result = await environmentApi.telemetry.summary(next, only ?? undefined)
@@ -39,8 +37,6 @@ export const useTelemetryStore = defineStore('telemetry', () => {
         error.value = e instanceof Error ? e.message : 'Could not load telemetry'
         queue.value = summary.value?.queue ?? null // the chart still shows what it did before
       }
-    } finally {
-      if (current()) loading.value = false
     }
   }
 
@@ -79,5 +75,5 @@ export const useTelemetryStore = defineStore('telemetry', () => {
     push(s.latency.p99, latency.p99)
   }
 
-  return { range, queue, selectQueue, summary, kpis, previous, loading, error, loaded, load, applyTick }
+  return { range, queue, selectQueue, summary, kpis, previous, error, loaded, load, applyTick }
 })

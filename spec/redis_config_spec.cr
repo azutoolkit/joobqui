@@ -1,6 +1,6 @@
 require "spec"
 require "file_utils"
-require "../src/redis/config"
+require "../src/services/api"
 
 private def parse(env : Hash(String, String)) : JoobQUI::RedisConfig
   JoobQUI::RedisConfig.from_env(env)

@@ -1,11 +1,42 @@
 require "spec"
-require "../src/api"
-require "../src/licensing/legacy"
+require "./api/route_support"
+require "../src/services/api"
+require "../src/cli/control_plane_cli"
 require "azu/testing"
-require "./support/license_proof"
 
 module LicensedSelfhostSpec
   alias L = JoobQUI::Licensing
+
+  def self.settings(issuer = "https://issuer.example") : JoobQUI::Identity::Settings
+    default = JoobQUI::Identity::Settings.default
+    JoobQUI::Identity::Settings.new({
+      "JOOBQUI_AUTH_MODE"        => "authly",
+      "JOOBQUI_AUTH_ISSUER"      => issuer,
+      "JOOBQUI_AUTH_KEY_ID"      => default.key_id,
+      "JOOBQUI_AUTH_SIGNING_KEY" => default.signing_key,
+      "JOOBQUI_AUTH_PUBLIC_KEYS" => default.public_keys.to_json,
+    })
+  end
+
+  def self.issue_jwt(identity : L::Identity, issuer = "https://issuer.example") : String
+    settings(issuer).configure(Authly.config)
+    now = Time.utc.to_unix
+    payload = {
+      "iss"     => issuer,
+      "sub"     => "account:#{identity.subject}",
+      "aud"     => "#{issuer}/deployments/#{identity.deployment_id}",
+      "cid"     => identity.deployment_id.to_s,
+      "org"     => identity.organization_id.to_s,
+      "role"    => identity.role,
+      "purpose" => "deployments/#{identity.deployment_id}",
+      "scope"   => "openid profile role:#{identity.role}",
+      "jti"     => UUID.random.to_s,
+      "iat"     => now,
+      "nbf"     => now,
+      "exp"     => identity.expires_at,
+    } of String => String | Int64 | Float64 | Bool
+    Authly.jwt_encode(payload)
+  end
 
   class Remote < L::RemoteIdentity
     property active = true
@@ -46,18 +77,22 @@ module LicensedSelfhostSpec
   class HTTP < L::LicenseHTTP
     property active = true
     property failed = false
-    property forged_proof = false
+    property forged_jwks = false
     property identity : L::Identity
     getter calls = 0
 
     def initialize(@identity); end
 
+    def get(path : String) : JSON::Any
+      raise L::Failure.new(503, "license_service_unavailable") if failed
+      return JSON.parse(%({"keys":[]})) if forged_jwks
+      JSON.parse({"keys" => Authly::JWKS.new.keys}.to_json)
+    end
+
     def post(path : String, params : URI::Params) : JSON::Any
       @calls += 1
       raise L::Failure.new(503, "license_service_unavailable") if failed
-      proof = LicenseProofFixture.signer.sign(identity, params["token"].to_s, params["nonce"].to_s)
-      proof = "forged.claims.signature" if forged_proof
-      JSON.parse({active: active, identity: identity, proof: proof}.to_json)
+      JSON.parse({active: active, identity: identity}.to_json)
     end
   end
 end
@@ -81,42 +116,37 @@ describe "Mandatory shared login and license enforcement" do
     expect_raises(LS::L::Failure) { LS::L::LoginState.new(other).finish(cookie, params["state"]) }
   end
 
-  it "pins the vendor key and binds paid assertions to nonce, token, issuer and identity" do
+  it "verifies Authly RS256 JWTs against JWKS and binds paid assertions to issuer, deployment, subject and expiry" do
     remote = LS::Remote.new
     identity = remote.identity(remote.token).not_nil!
-    signer = LicenseProofFixture.signer
-    verifier = LicenseProofFixture.verifier
-    nonce = Random::Secure.urlsafe_base64(32)
-    proof = signer.sign(identity, remote.token, nonce)
-    verifier.verify(proof, remote.token, nonce, "https://issuer.example").role.should eq("operator")
-    expect_raises(LS::L::Failure) { verifier.verify(proof, "different-token", nonce, "https://issuer.example") }
-    expect_raises(LS::L::Failure) { verifier.verify(proof, remote.token, "different-nonce", "https://issuer.example") }
-    expect_raises(LS::L::Failure) { verifier.verify(proof, remote.token, nonce, "https://fake-licensing.example") }
-    test_mode = LS::L::ProofSigner.new("test-only", LicenseProofFixture::PRIVATE, "https://issuer.example", false)
-    expect_raises(LS::L::Failure) { verifier.verify(test_mode.sign(identity, remote.token, nonce), remote.token, nonce, "https://issuer.example") }
-    parts = proof.split('.')
-    header = Base64.urlsafe_encode({alg: "none", typ: "joobqui-license-v1", kid: "test-only"}.to_json, padding: false)
-    expect_raises(LS::L::Failure) { verifier.verify("#{header}.#{parts[1]}.#{parts[2]}", remote.token, nonce, "https://issuer.example") }
+    settings = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
+    http = LS::HTTP.new(identity)
+    reader = LS::L::SaaSIdentity.new(settings, http)
+    jwt = LS.issue_jwt(identity)
+    reader.identity(jwt).not_nil!.role.should eq("operator")
+
+    wrong_issuer = LS::L::Settings.new("https://fake-licensing.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(wrong_issuer, http).identity(jwt) }
+
+    wrong_deployment = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, UUID.random, "b" * 64)
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(wrong_deployment, http).identity(jwt) }
+
+    expired = LS::L::Identity.new("42", remote.organization_id, remote.deployment_id, "Shared user", "operator", Time.utc.to_unix - 10)
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http).identity(LS.issue_jwt(expired)) }
+
+    parts = jwt.split('.')
+    header = Base64.urlsafe_encode({alg: "none", typ: "JWT"}.to_json, padding: false)
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http).identity("#{header}.#{parts[1]}.#{parts[2]}") }
+
     claims = JSON.parse(Base64.decode_string(parts[1].tr("-_", "+/") + "=" * ((4 - parts[1].size % 4) % 4)))
-    claims["identity"].as_h["role"] = JSON::Any.new("admin")
+    claims.as_h["sub"] = JSON::Any.new("account:999")
     changed = Base64.urlsafe_encode(claims.to_json, padding: false)
-    expect_raises(LS::L::Failure) { verifier.verify("#{parts[0]}.#{changed}.#{parts[2]}", remote.token, nonce, "https://issuer.example") }
-    expect_raises(LS::L::Failure) { LS::L::ProofVerifier.new("{}") }
-    expect_raises(LS::L::Failure) { LS::L::ProofVerifier.new({"not-public" => LicenseProofFixture::PRIVATE}.to_json) }
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http).identity("#{parts[0]}.#{changed}.#{parts[2]}") }
+
+    mismatched_subject = LS::L::Identity.new("999", remote.organization_id, remote.deployment_id, "Shared user", "operator", (Time.utc + 1.hour).to_unix)
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, LS::HTTP.new(mismatched_subject)).identity(jwt) }
+
     LS::L.origin("HTTPS://Queues.Example:443/").should eq("https://queues.example")
-    if LS::L::ProofVerifier::EMBEDDED_KEYS.empty?
-      previous = ENV["JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64"]?
-      begin
-        ENV["JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64"] = Base64.strict_encode(LicenseProofFixture::PUBLIC)
-        expect_raises(LS::L::Failure, "missing_embedded_license_trust") { LS::L::ProofVerifier.production }
-      ensure
-        if previous
-          ENV["JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64"] = previous
-        else
-          ENV.delete("JOOBQUI_LICENSE_PUBLIC_KEYS_BASE64")
-        end
-      end
-    end
   end
 
   it "cannot authorize operations, metrics or streams with legacy cookies, passwords or environment tokens" do
@@ -202,27 +232,28 @@ describe "Mandatory shared login and license enforcement" do
     settings = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
     wrong = LS::L::Identity.new("42", remote.organization_id, UUID.random, "Shared user", "admin", (Time.utc + 1.hour).to_unix)
     http = LS::HTTP.new(wrong)
-    reader = LS::L::SaaSIdentity.new(settings, http, verifier: LicenseProofFixture.verifier)
+    reader = LS::L::SaaSIdentity.new(settings, http)
     2.times { expect_raises(LS::L::Failure, "invalid_license_response") { reader.identity(remote.token) } }
     http.calls.should eq(2)
     valid = LS::L::Identity.new("42", remote.organization_id, remote.deployment_id, "Shared user", "viewer", (Time.utc + 1.hour).to_unix)
     http.identity = valid
-    http.forged_proof = true
-    expect_raises(LS::L::Failure) { reader.identity(remote.token) }
-    http.forged_proof = false
+    jwt = LS.issue_jwt(valid)
+    http.forged_jwks = true
+    expect_raises(LS::L::Failure) { reader.identity(jwt) }
+    http.forged_jwks = false
     tick = Time.instant
-    reader = LS::L::SaaSIdentity.new(settings, http, -> { tick }, verifier: LicenseProofFixture.verifier)
-    reader.identity(remote.token).not_nil!.role.should eq("viewer")
+    reader = LS::L::SaaSIdentity.new(settings, http, -> { tick })
+    reader.identity(jwt).not_nil!.role.should eq("viewer")
     calls = http.calls
     http.failed = true
-    reader.identity(remote.token).should_not be_nil
+    reader.identity(jwt).should_not be_nil
     http.calls.should eq(calls)
     tick += 6.seconds
-    expect_raises(LS::L::Failure, "license_service_unavailable") { reader.identity(remote.token) }
+    expect_raises(LS::L::Failure, "license_service_unavailable") { reader.identity(jwt) }
   end
 end
 
-require "../src/control_plane/cli"
+require "../src/cli/control_plane_cli"
 
 module LicensedSelfhostSpec
   class Gateway < L::BillingGateway
@@ -264,6 +295,13 @@ module LicensedSelfhostSpec
 
     def initialize(@client : Azu::Testing::Client, @settings : L::Settings); end
 
+    def get(path : String) : JSON::Any
+      raise L::Failure.new(503, "license_service_unavailable") if failed
+      result = @client.get(path)
+      raise L::Failure.new(503, "license_service_unavailable") unless result.status_code == 200
+      JSON.parse(result.body)
+    end
+
     def post(path : String, params : URI::Params) : JSON::Any
       raise L::Failure.new(503, "license_service_unavailable") if failed
       headers = ::HTTP::Headers{"Authorization" => "Basic #{Base64.strict_encode("#{@settings.client_id}:#{@settings.secret}")}", "Content-Type" => "application/x-www-form-urlencoded"}
@@ -286,6 +324,7 @@ if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
       organization = control.organizations.create("sso-#{UUID.random}", "Shared login")
       account = db.query_one("INSERT INTO accounts(email,username,password_hash,active) VALUES ($1,'sso-user','unused',true) RETURNING id", "#{UUID.random}@example.test", as: Int64)
       control.organizations.grant(organization.id, account, JoobQPro::Tenancy::Role::Operator)
+      LS.settings("https://issuer.example")
       principal = LicensedControlPlane::Principal.new(organization.id, account, JoobQPro::Tenancy::Role::Operator, organization_locked: false)
       browser = LicensedControlPlane::PostgresBrowserSessions.new(db).issue(principal, LicensedControlPlane::PostgresSessions.new(db).issue(account))
       ledger = LS::L::Ledger.new(db)
@@ -297,12 +336,12 @@ if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
       billing = LS::L::Billing.new(ledger, gateway)
       settings = LS::L::Settings.new("https://issuer.example", deployment.origin, organization.id, deployment.id, secret)
       central_app = Azu::App.new
-      %w[token introspect revoke].each { |action| central_app.router.post "/oauth/#{action}", LicensedControlPlane::LicensingHTTP.new(ledger, billing, LS::Limit.new, action, signer: LicenseProofFixture.signer) }
-      central_app.router.post "/v1/licensing/authorizations", LicensedControlPlane::LicensingHTTP.new(ledger, billing, LS::Limit.new, "authorize", signer: LicenseProofFixture.signer)
+      central_app.router.mount_authly
+      central_app.router.post "/v1/licensing/authorizations", LicensedControlPlane::LicensingHTTP.new(ledger, billing, LS::Limit.new, "authorize")
       central = Azu::Testing::Client.new(central_app, [LicensedControlPlane::ApiBoundary.new, LicensedControlPlane::AuthHandler.new(LicensedControlPlane::PostgresAuthenticator.new(db)), LicensedControlPlane::RequestBodyLimiter.new] of HTTP::Handler)
       bridge = LS::Bridge.new(central, settings)
       tick = Time.instant
-      reader = LS::L::SaaSIdentity.new(settings, bridge, -> { tick }, verifier: LicenseProofFixture.verifier)
+      reader = LS::L::SaaSIdentity.new(settings, bridge, -> { tick })
       auth = LS::L::LicensedAuthenticator.new(reader)
       app = Azu::App.new
       endpoint = LS::Endpoint.new
