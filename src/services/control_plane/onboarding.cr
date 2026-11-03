@@ -1,4 +1,5 @@
 require "./durability"
+require "../../requests/control_plane/onboarding_requests"
 
 module JoobQUI::ControlPlane
   abstract class CredentialReader
@@ -48,21 +49,16 @@ module JoobQUI::ControlPlane
         environment = @directory.find(scope)
         raise ApiFailure.new(404, "environment_not_found") unless environment && environment.organization_id == scope.organization_id && environment.id == scope.environment_id && environment.status != "disabled"
       end
-      body = input.as_h
-      allowed = case action
-                when "create" then %w[slug name redis_url]
-                when "rotate" then %w[redis_url expected_revision]
-                when "probe"  then %w[redis_url]
-                else               [] of String
-                end
-      raise ApiFailure.new(422, "invalid_environment_request") unless body.keys.all? { |key| allowed.includes?(key) }
-      if action == "create"
-        slug, name = input["slug"].as_s, input["name"].as_s.strip
-        raise ApiFailure.new(422, "invalid_environment_request") unless /\A[a-z0-9][a-z0-9-]{0,62}\z/.matches?(slug) && (1..100).includes?(name.size) && !name.each_char.any?(&.ascii_control?)
-      end
-      if action == "rotate"
-        revision = input["expected_revision"].as_i64
-        raise ApiFailure.new(409, "environment_revision_changed") unless revision == environment.not_nil!.credential_revision
+      case action
+      when "create"
+        create_req = EnvironmentCreateRequest.from_payload(input)
+      when "rotate"
+        rotate_req = EnvironmentRotateRequest.from_payload(input)
+        raise ApiFailure.new(409, "environment_revision_changed") unless rotate_req.expected_revision == environment.not_nil!.credential_revision
+      when "probe"
+        EnvironmentProbeRequest.from_payload(input)
+      else
+        OnboardingRequest.validate_empty!(input)
       end
       credentials = action == "refresh" ? @credentials.open(environment.not_nil!.sealed_credentials, scope.not_nil!) : input["redis_url"].as_s
       endpoint = RedisEndpoint.parse(credentials)

@@ -28,16 +28,16 @@ module JoobQUI::ControlPlane
       org = principal.organization_locked ? principal.organization_id : nil
       @db.transaction do |tx|
         Records::ControlBrowserSession.insert(tx).values(token_hash: Digest::SHA256.hexdigest(token), source_token_hash: hash, account_id: principal.account_id, organization_id: org.try(&.to_s), environment_id: principal.environment_id.try(&.to_s), expires_at: Math.min(expires, Time.utc + 1.hour)).commit
-        tx.connection.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,$2,'session.open','success')", principal.organization_id, "account:#{principal.account_id}")
+        Records::ControlAudit.insert(tx).values(organization_id: principal.organization_id.to_s, actor: "account:#{principal.account_id}", action: "session.open", outcome: "success").commit
       end
       token
     end
 
     def revoke(token : String, principal : Principal) : Nil
       @db.transaction do |tx|
-        changed = tx.connection.exec("UPDATE control_browser_sessions SET revoked_at=now() WHERE token_hash=$1 AND account_id=$2 AND revoked_at IS NULL", Digest::SHA256.hexdigest(token), principal.account_id).rows_affected
+        changed = Records::ControlBrowserSession.update(tx).set(revoked_at: Records.database_time(tx.connection)).where(token_hash: Digest::SHA256.hexdigest(token), account_id: principal.account_id, revoked_at: nil).commit.rows_affected
         if changed == 1
-          tx.connection.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,$2,'session.close','success')", principal.organization_id, "account:#{principal.account_id}")
+          Records::ControlAudit.insert(tx).values(organization_id: principal.organization_id.to_s, actor: "account:#{principal.account_id}", action: "session.close", outcome: "success").commit
         end
       end
       Authly.revoke(token) if token.includes?('.')

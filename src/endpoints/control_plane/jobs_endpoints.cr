@@ -5,7 +5,7 @@ require "../../services/control_plane/jobs"
 
 module JoobQUI::ControlPlane
   struct JobsEndpoint
-    include Azu::Endpoint(JobRequest, JobResponse)
+    include Azu::Endpoint(JobRequest, JsonResponse)
 
     def initialize(@service : SubmitJob); end
 
@@ -13,14 +13,12 @@ module JoobQUI::ControlPlane
       false # SubmitJob validates the bounded original object, including unknown keys.
     end
 
-    def call : JobResponse
+    def call : JsonResponse
       tenant = context.joobqui_tenant || raise ApiFailure.new(401, "unauthenticated")
       body = context.request.body || raise ApiFailure.new(422, "invalid_job_request")
       text = body.gets_to_end
       result, response = @service.call(tenant, header["Idempotency-Key"]?.to_s, JSON.parse(text))
-      status result
-      content_type "application/json"
-      JobResponse.new(response)
+      JsonResponse.new(response, status: result)
     rescue JSON::ParseException
       raise ApiFailure.new(422, "invalid_json")
     end

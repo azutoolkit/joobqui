@@ -23,7 +23,7 @@ module JoobQUI::ControlPlane
       return nil unless claims["kind"]?.try(&.as_s?) == "human"
       principal = authenticate_hash(token, organization) || return nil
       return nil unless claims.subject == "account:#{principal.account_id}"
-      mfa = @db.query_one("SELECT mfa_enabled FROM accounts WHERE id=$1", principal.account_id, as: Bool)
+      mfa = Records::Account.on(@db).where(id: principal.account_id).first!.mfa_enabled
       verified = claims["mfa_verified"]?.try(&.as_bool?) == true
       return nil if mfa && !verified
       enrolling = !mfa && IdentityMfa.required?(@db, principal.account_id)
@@ -44,9 +44,9 @@ module JoobQUI::ControlPlane
       if browser
         account, locked_org, env = browser
         return nil if locked_org && organization && locked_org.to_s != organization
-        selected = locked_org || (organization ? UUID.new(organization) : @db.query_one?("SELECT organization_id FROM organization_memberships WHERE account_id=$1 ORDER BY organization_id LIMIT 1", account, as: UUID))
+        selected = locked_org || (organization ? UUID.new(organization) : Records::OrganizationMembership.on(@db).where(account_id: account).order(:organization_id).first.try(&.organization_id))
         return nil unless selected
-        role = @db.query_one?("SELECT role FROM organization_memberships WHERE organization_id=$1 AND account_id=$2", selected, account, as: String)
+        role = Records::OrganizationMembership.on(@db).where(organization_id: selected.to_s, account_id: account).first.try(&.role)
         return role ? Principal.new(selected, account, JoobQPro::Tenancy::Role.parse(role), env, organization_locked: !locked_org.nil?) : nil
       end
       return nil unless organization
@@ -68,9 +68,10 @@ module JoobQUI::ControlPlane
     def revoke(token : String) : Nil
       @db.transaction do |tx|
         hash = Digest::SHA256.hexdigest(token)
-        %w[control_tokens control_sessions control_browser_sessions].each do |table|
-          tx.connection.exec("UPDATE #{table} SET revoked_at=now() WHERE token_hash=$1", hash)
-        end
+        now = Records.database_time(tx.connection)
+        Records::ControlToken.update(tx).set(revoked_at: now).where(token_hash: hash).commit
+        Records::ControlSession.update(tx).set(revoked_at: now).where(token_hash: hash).commit
+        Records::ControlBrowserSession.update(tx).set(revoked_at: now).where(token_hash: hash).commit
       end
       Authly.revoke(token) if token.includes?('.')
     end

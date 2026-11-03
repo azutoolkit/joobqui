@@ -1,4 +1,5 @@
 require "../smtp_client"
+require "../../responses/control_plane/json_response"
 require "html"
 
 module JoobQUI::ControlPlane
@@ -19,7 +20,7 @@ module JoobQUI::ControlPlane
       !@mailer.nil?
     end
 
-    def call(context : HTTP::Server::Context) : Nil
+    def call(context : HTTP::Server::Context) : JsonResponse
       raise ApiFailure.new(405, "method_not_allowed") unless context.request.method == "POST"
       raise ApiFailure.new(403, "csrf_required") unless context.request.headers["X-Requested-With"]? == "joobqui"
       raise ApiFailure.new(415, "unsupported_media_type") unless context.request.headers["Content-Type"]?.to_s.split(';').first == "application/json"
@@ -52,9 +53,7 @@ module JoobQUI::ControlPlane
       else
         raise ApiFailure.new(404, "not_found")
       end
-      context.response.headers["Cache-Control"] = "no-store"
-      context.response.content_type = "application/json"
-      context.response << "{}"
+      JsonResponse.empty
     rescue JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_recovery_request")
     end
@@ -62,12 +61,12 @@ module JoobQUI::ControlPlane
     private def request_link(email : String, purpose : String) : Nil
       valid_email!(email)
       return unless @limits.allow?("recovery:email:#{Digest::SHA256.hexdigest(email)}", 3, 900)
-      row = @db.query_one?("SELECT id,password_hash,email_verified FROM accounts WHERE lower(email)=$1 AND active=true", email, as: {Int64, String, Bool}) || return
-      return if purpose == "verify" && row[2]
-      return if purpose == "reset" && !row[2]
+      acc = Records::Account.on(@db).where(active: true).where { CQL.raw("lower(email) = ?", email) }.first || return
+      return if purpose == "verify" && acc.email_verified
+      return if purpose == "reset" && !acc.email_verified
       token = Random::Secure.hex(32)
-      payload = {purpose: purpose, account_id: row[0], email: email, fingerprint: Digest::SHA256.hexdigest(row[1])}
-      @db.exec("INSERT INTO authly_states(key_hash,payload,expires_at) VALUES($1,$2::jsonb,$3)", Digest::SHA256.hexdigest(token), payload.to_json, Time.utc + (purpose == "reset" ? 30.minutes : 24.hours))
+      payload = {purpose: purpose, account_id: acc.id!, email: email, fingerprint: Digest::SHA256.hexdigest(acc.password_hash)}
+      Records::AuthlyState.insert(@db).values(key_hash: Digest::SHA256.hexdigest(token), payload: JSON.parse(payload.to_json), expires_at: Time.utc + (purpose == "reset" ? 30.minutes : 24.hours)).commit
       # The fragment is not sent to the server or in Referer headers.
       link = "#{@identity.settings.issuer}/ui/?recovery=#{purpose}#token=#{token}"
       @mailer.not_nil!.deliver(email, purpose == "reset" ? "Reset your JoobQUI password" : "Verify your JoobQUI email", "<p>Use this single-use link to continue:</p><p><a href=\"#{HTML.escape(link)}\">Continue to JoobQUI</a></p><p>If you did not request this, ignore this email.</p>")
@@ -87,7 +86,7 @@ module JoobQUI::ControlPlane
 
     def verify(token : String) : Nil
       complete(token, "verify") do |c, state|
-        changed = c.exec("UPDATE accounts SET email_verified=true WHERE id=$1 AND active=true AND email_verified=false AND lower(email)=$2", state["account_id"].as_i64, state["email"].as_s)
+        changed = Records::Account.update(c).set(email_verified: true).where(id: state["account_id"].as_i64, active: true, email_verified: false).where { CQL.raw("lower(email) = ?", state["email"].as_s) }.commit
         raise ApiFailure.new(422, "invalid_recovery_token") unless changed.rows_affected == 1
       end
     end

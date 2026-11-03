@@ -75,6 +75,7 @@ module JoobQUI::Identity
     end
 
     def configure(config : Authly::Configuration) : Nil
+      @@lock.synchronize { @@current = self } unless @signing_key.empty?
       config.issuer = @issuer
       config.base_url = @issuer
       config.secret_key = @signing_key

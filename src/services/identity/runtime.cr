@@ -1,219 +1,8 @@
 require "./settings"
+require "../../../config/initializers/authly"
 require "./clients"
+require "../../endpoints/identity/oauth_endpoints"
 require "crypto/subtle"
-
-module Authly
-  class JWTTokenGenerator
-    def store_token_metadata(jti : String, client_id : String, scope : String, sub : String, expires_at : Time, cert_thumbprint : String? = nil)
-      @config.token_store.store(jti, {
-        "cid"        => client_id,
-        "scope"      => scope,
-        "sub"        => sub,
-        "exp"        => expires_at.to_unix,
-        "token_type" => "access_token",
-      } of String => String | Int64 | Float64 | Bool)
-    end
-  end
-
-  class ClientCredentials
-    def authorized? : Bool
-      raise Error.invalid_scope if @scope.blank?
-      raise Error.unauthorized_client unless client_authorized?
-      raise Error.unauthorized_client unless grant_type_authorized?
-      true
-    end
-  end
-
-  class AccessTokenHandler
-    def self.handle(context)
-      params = context.request.form_params
-      grant_type = params.fetch("grant_type", "")
-      raise Error.unsupported_grant_type unless Authly.config.grant_types.includes?(grant_type)
-      client_id = ClientAuthentication.authenticate(context)
-      return unless client_id
-      _, client_secret = ClientAuthentication.credentials(context)
-      redirect_uri = params.fetch("redirect_uri", "")
-      code = params.fetch("code", "")
-      code_verifier = params.fetch("code_verifier", "")
-      scope = params["scope"]?
-
-      if grant_type == "authorization_code" && (runtime = JoobQUI::Identity::Runtime.current) && runtime.clients.deployment(client_id)
-        body = runtime.exchange_deployment_code(client_id, client_secret.to_s, code, code_verifier, redirect_uri)
-        context.response.headers["Cache-Control"] = "no-store"
-        ResponseHelper.write(context, 200, "application/json", body)
-        return
-      end
-
-      access_token = Authly.access_token(
-        grant_type: grant_type,
-        client_id: client_id,
-        client_secret: client_secret.to_s,
-        username: params.fetch("username", ""),
-        password: params.fetch("password", ""),
-        redirect_uri: redirect_uri,
-        code: code,
-        verifier: code_verifier,
-        refresh_token: params.fetch("refresh_token", ""),
-        scope: scope,
-        cert_thumbprint: extract_certificate_thumbprint(context),
-        options: Authly.config.issuance_options.try(&.call(client_id, grant_type)),
-      )
-      if runtime = JoobQUI::Identity::Runtime.current
-        runtime.store.store(access_token.jti, Authly.jwt_decode(access_token.access_token)[0].as_h)
-      end
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, 200, "application/json", access_token.to_json)
-    rescue e : Azu::Response::Error
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, e.status_code, "application/json", {error: e.code}.to_json)
-    rescue e : Error
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, e.code, "application/json", {error: e.type.to_s}.to_json)
-    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, 503, "application/json", {error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json)
-    end
-  end
-
-  class RefreshTokenHandler
-    def self.handle(context : HTTP::Server::Context)
-      AccessTokenHandler.handle(context)
-    end
-  end
-
-  class AuthorizationHandler
-    def self.handle(context)
-      if runtime = JoobQUI::Identity::Runtime.current
-        params = context.request.query_params
-        unless params["response_type"]?.to_s == "code"
-          context.response.headers["Cache-Control"] = "no-store"
-          ResponseHelper.write(context, 400, "application/json", {error: {code: "unsupported_response_type", message: "Unsupported response_type"}}.to_json)
-          return
-        end
-        id = params["client_id"]?.to_s
-        redirect = params["redirect_uri"]?.to_s
-        scope = params["scope"]? || "selfhost:operate openid profile email"
-        code_challenge_method = params["code_challenge_method"]? || "S256"
-        code_challenge = params["code_challenge"]?.to_s
-        state = params["state"]?.to_s
-        nonce = params["nonce"]?.to_s
-        raise Error.invalid_redirect_uri unless runtime.clients.valid_redirect?(id, redirect)
-        raise Error.invalid_scope unless runtime.clients.allowed_scopes?(id, scope)
-        raise Error.invalid_request unless code_challenge_method == "S256" && /\A[A-Za-z0-9_-]{43}\z/.matches?(code_challenge) && /\A[A-Za-z0-9_-]{32,128}\z/.matches?(state)
-        dep = runtime.clients.deployment(id) || raise Error.unauthorized_client
-        location = "/ui/authorize?" + URI::Params{
-          "client_id"       => id,
-          "redirect_uri"    => redirect,
-          "challenge"       => code_challenge,
-          "state"           => state,
-          "scope"           => scope,
-          "nonce"           => nonce,
-          "organization_id" => dep[2].to_s,
-        }.to_s
-        context.response.status_code = 303
-        context.response.headers["Cache-Control"] = "no-store"
-        context.response.headers["Location"] = location
-        return
-      end
-      not_configured(context)
-    rescue e : Error
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, e.code, "application/json", {error: e.type.to_s}.to_json)
-    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, 503, "application/json", {error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json)
-    end
-  end
-
-  class UserInfoHandler
-    def self.handle(context)
-      if runtime = JoobQUI::Identity::Runtime.current
-        context.response.headers["Cache-Control"] = "no-store"
-        status_code, body = runtime.userinfo_response(context.request.headers["Authorization"]?.to_s)
-        ResponseHelper.write(context, status_code, "application/json", body)
-        return
-      end
-      ResponseHelper.write(context, 401, "application/json", {error: "invalid_token"}.to_json)
-    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, 503, "application/json", {error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json)
-    end
-  end
-
-  class IntrospectHandler
-    def self.handle(context)
-      return unless client_id = ClientAuthentication.authenticate(context)
-      token = context.request.form_params["token"]? || ""
-      context.response.headers["Cache-Control"] = "no-store"
-      if runtime = JoobQUI::Identity::Runtime.current
-        ResponseHelper.write(context, 200, "application/json", runtime.introspect_token(client_id, token))
-      else
-        ResponseHelper.write(context, 200, "application/json", Authly.introspect(token).to_json)
-      end
-    rescue e : Azu::Response::Error
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, e.status_code, "application/json", {error: e.code}.to_json)
-    rescue e : Error
-      ResponseHelper.write(context, e.code, "application/json", {error: e.type.to_s}.to_json)
-    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, 503, "application/json", {error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json)
-    end
-  end
-
-  class RevokeHandler
-    def self.handle(context)
-      unless context.request.method == "POST"
-        return ResponseHelper.write(context, 405, "text/plain", "Method not allowed")
-      end
-      return unless client_id = ClientAuthentication.authenticate(context)
-      token = context.request.form_params["token"]? || ""
-      context.response.headers["Cache-Control"] = "no-store"
-      if runtime = JoobQUI::Identity::Runtime.current
-        runtime.revoke_token(client_id, token)
-        ResponseHelper.write(context, 200, "application/json", {revoked: true}.to_json)
-      else
-        Authly.revoke(token) if TokenManager.instance.issued_to?(token, client_id)
-        ResponseHelper.write(context, 200, "text/plain", "Token revoked successfully")
-      end
-    rescue e : Azu::Response::Error
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, e.status_code, "application/json", {error: e.code}.to_json)
-    rescue e : Error
-      ResponseHelper.write(context, e.code, "application/json", {error: e.type.to_s}.to_json)
-    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, 503, "application/json", {error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json)
-    end
-  end
-
-  class DiscoveryHandler
-    def self.handle(context)
-      base_url = Authly.config.base_url
-      metadata = Hash(String, JSON::Any).new
-      metadata["issuer"] = JSON::Any.new(Authly.config.issuer)
-      metadata["authorization_endpoint"] = JSON::Any.new("#{base_url}/oauth/authorize")
-      metadata["token_endpoint"] = JSON::Any.new("#{base_url}/oauth/token")
-      metadata["userinfo_endpoint"] = JSON::Any.new("#{base_url}/oauth/userinfo")
-      metadata["jwks_uri"] = JSON::Any.new("#{base_url}/.well-known/jwks.json")
-      metadata["registration_endpoint"] = JSON::Any.new("#{base_url}/oauth/register") if Authly.config.allow_dynamic_registration?
-      metadata["revocation_endpoint"] = JSON::Any.new("#{base_url}/oauth/revoke")
-      metadata["introspection_endpoint"] = JSON::Any.new("#{base_url}/oauth/introspect")
-      metadata["pushed_authorization_request_endpoint"] = JSON::Any.new("#{base_url}/oauth/par")
-      metadata["scopes_supported"] = JSON.parse(%w[openid profile email console:read console:write metrics:read selfhost:operate].to_json)
-      metadata["response_types_supported"] = JSON.parse((Authly.config.grant_types.includes?("implicit") ? ["code", "token"] : ["code"]).to_json)
-      metadata["grant_types_supported"] = JSON.parse(Authly.config.grant_types.to_json)
-      metadata["subject_types_supported"] = JSON.parse(["public"].to_json)
-      metadata["id_token_signing_alg_values_supported"] = JSON.parse(["RS256"].to_json)
-      metadata["token_endpoint_auth_methods_supported"] = JSON.parse(["client_secret_basic", "client_secret_post"].to_json)
-      metadata["code_challenge_methods_supported"] = JSON.parse(pkce_methods.to_json)
-      context.response.headers["Cache-Control"] = "no-store"
-      ResponseHelper.write(context, 200, "application/json", metadata.to_json)
-    rescue e : Exception
-      ResponseHelper.write(context, 500, "application/json", {error: "server_error", error_description: e.message}.to_json)
-    end
-  end
-end
 
 module JoobQUI::Identity
   enum Kind
@@ -250,7 +39,7 @@ module JoobQUI::Identity
       roles = (ENV["JOOBQUI_MFA_REQUIRED_ROLES"]? || "").split(',').map(&.strip).reject(&.empty?)
       raise ArgumentError.new("Invalid JOOBQUI_MFA_REQUIRED_ROLES") unless roles.all? { |role| %w[admin operator viewer].includes?(role) }
       return false if roles.empty?
-      db.query_all("SELECT role FROM organization_memberships WHERE account_id=$1", account, as: String).any? { |role| roles.includes?(role) }
+      Records::OrganizationMembership.on(db).where(account_id: account).all.any? { |m| roles.includes?(m.role) }
     end
 
     getter db : DB::Database
@@ -266,47 +55,50 @@ module JoobQUI::Identity
     end
 
     def configure_authly! : Nil
-      settings.configure(Authly.config)
-      Authly.config.token_store = @store
-      Authly.config.state_store = StateStore.new(@db)
-      Authly.config.clients = @clients
-      Authly.config.owners = Owners.new(@db)
-      Authly.config.userinfo = ->(sub : String) : Hash(String, JSON::Any) do
-        account = sub.lchop("account:").to_i64? || raise Authly::Error.invalid_token
-        row = @db.query_one?("SELECT username,email,email_verified FROM accounts WHERE id=$1 AND active=true", account, as: {String, String, Bool}) || raise Authly::Error.invalid_token
-        {
-          "sub"            => JSON::Any.new("account:#{account}"),
-          "name"           => JSON::Any.new(row[0]),
-          "email"          => JSON::Any.new(row[1]),
-          "email_verified" => JSON::Any.new(row[2]),
-        }
-      end
-      Authly.config.issuance_options = ->(client_id : String, grant_type : String) : Authly::IssuanceOptions do
-        begin_issuance!
-        case grant_type
-        when "client_credentials"
-          client = @clients.find(client_id) || raise Authly::Error.unauthorized_client
-          if org = client.organization_id
-            raise Authly::Error.unauthorized_client unless @db.query_one?("SELECT true FROM organization_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.organization_id=$1 AND m.account_id=$2 AND a.active=true AND a.email_verified=true", org, client.account_id, as: Bool)
+      AuthlyInitializer.configure(
+        settings: settings,
+        token_store: @store,
+        state_store: StateStore.new(@db),
+        clients: @clients,
+        owners: Owners.new(@db),
+        userinfo: ->(sub : String) : Hash(String, JSON::Any) do
+          account = sub.lchop("account:").to_i64? || raise Authly::Error.invalid_token
+          acc = Records::Account.on(@db).where(id: account, active: true).first || raise Authly::Error.invalid_token
+          {
+            "sub"            => JSON::Any.new("account:#{account}"),
+            "name"           => JSON::Any.new(acc.username),
+            "email"          => JSON::Any.new(acc.email),
+            "email_verified" => JSON::Any.new(acc.email_verified),
+          }
+        end,
+        issuance_options: ->(client_id : String, grant_type : String) : Authly::IssuanceOptions do
+          begin_issuance!
+          case grant_type
+          when "client_credentials"
+            client = @clients.find(client_id) || raise Authly::Error.unauthorized_client
+            if org = client.organization_id
+              raise Authly::Error.unauthorized_client unless @db.query_one?("SELECT true FROM organization_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.organization_id=$1 AND m.account_id=$2 AND a.active=true AND a.email_verified=true", org, client.account_id, as: Bool)
+            end
+            purpose = client.organization_id ? "api" : "metrics"
+            claims = {"kind" => "machine", "client_revision" => client.revision, "purpose" => purpose} of String => Authly::AdditionalClaim
+            Authly::IssuanceOptions.new(audience(purpose), Time.utc + 5.minutes, claims)
+          when "authorization_code"
+            dep = @clients.deployment(client_id) || raise Authly::Error.unauthorized_client
+            paid_until = @db.query_one?("SELECT paid_until FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND verified_at>now()-interval '90 seconds'", dep[2], as: Time) || raise Authly::Error.access_denied
+            expires = {paid_until, Time.utc + 1.hour}.min
+            purpose = "deployments/#{client_id}"
+            claims = {"kind" => "human", "purpose" => purpose} of String => Authly::AdditionalClaim
+            Authly::IssuanceOptions.new(audience(purpose), expires, claims)
+          else
+            raise Authly::Error.unsupported_grant_type
           end
-          purpose = client.organization_id ? "api" : "metrics"
-          claims = {"kind" => "machine", "client_revision" => client.revision, "purpose" => purpose} of String => Authly::AdditionalClaim
-          Authly::IssuanceOptions.new(audience(purpose), Time.utc + 5.minutes, claims)
-        when "authorization_code"
-          dep = @clients.deployment(client_id) || raise Authly::Error.unauthorized_client
-          paid_until = @db.query_one?("SELECT paid_until FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND verified_at>now()-interval '90 seconds'", dep[2], as: Time) || raise Authly::Error.access_denied
-          expires = {paid_until, Time.utc + 1.hour}.min
-          purpose = "deployments/#{client_id}"
-          claims = {"kind" => "human", "purpose" => purpose} of String => Authly::AdditionalClaim
-          Authly::IssuanceOptions.new(audience(purpose), expires, claims)
-        else
-          raise Authly::Error.unsupported_grant_type
         end
-      end
+      )
       @@current = self
     end
 
     def begin_issuance! : Nil
+      configure_authly! unless @@current.same?(self)
       raise Authly::VerificationUnavailable.new("New credential issuance is not enabled") unless settings.issue?
     end
 
@@ -334,6 +126,7 @@ module JoobQUI::Identity
 
     def verify(token : String, purpose : String) : Authly::Claims?
       return nil if token.bytesize > 8192
+      configure_authly! unless @@current.same?(self)
       claims = Authly::StrategyTokenVerifier.new(audience: audience(purpose)).verify(token)
       claims if claims && claims["purpose"]?.try(&.as_s?) == purpose
     end

@@ -1,8 +1,11 @@
 require "authly"
 require "db"
 require "digest/sha256"
+require "../../models/control_plane"
 
 module JoobQUI::Identity
+  alias Records = JoobQUI::ControlPlane::Records
+
   class TokenStore
     include Authly::TokenStore
 
@@ -15,7 +18,8 @@ module JoobQUI::Identity
       # grants), in addition to the idle maintenance sweep. Never remove live
       # replay/revocation records, and avoid waiting on other cleanup workers.
       @db.exec("DELETE FROM authly_tokens WHERE key_hash IN (SELECT key_hash FROM authly_tokens WHERE expires_at<now() ORDER BY expires_at LIMIT 2 FOR UPDATE SKIP LOCKED)")
-      @db.exec("INSERT INTO authly_tokens(key_hash,payload,expires_at) VALUES($1,$2::jsonb,$3) ON CONFLICT(key_hash) DO UPDATE SET payload=EXCLUDED.payload,expires_at=EXCLUDED.expires_at", key(token_id), json.to_json, expires)
+      Records::AuthlyToken.insert(@db).values(key_hash: key(token_id), payload: json.to_json, expires_at: expires)
+        .on_conflict(:key_hash).do_update(:payload, :expires_at).commit
     rescue DB::Error
       raise Authly::StoreUnavailable.new("Identity store unavailable")
     end
@@ -54,7 +58,8 @@ module JoobQUI::Identity
     # Issued authorization codes need no stored payload. Unique insertion is
     # the atomic redemption gate; consumed identifiers outlive their codes.
     def consume(token_id : String, ttl : Time::Span) : Bool
-      @db.exec("INSERT INTO authly_tokens(key_hash,expires_at,revoked) VALUES($1,$2,true) ON CONFLICT(key_hash) DO NOTHING", key(token_id), Time.utc + ttl).rows_affected == 1
+      Records::AuthlyToken.insert(@db).values(key_hash: key(token_id), expires_at: Time.utc + ttl, revoked: true)
+        .on_conflict(:key_hash).do_nothing.commit.rows_affected == 1
     rescue DB::Error
       raise Authly::StoreUnavailable.new("Identity store unavailable")
     end
@@ -70,7 +75,7 @@ module JoobQUI::Identity
     def initialize(@db : DB::Database); end
 
     def store(state : String, ttl : Time::Span = 5.minutes)
-      @db.exec("INSERT INTO authly_states(key_hash,expires_at) VALUES($1,$2)", Digest::SHA256.hexdigest(state), Time.utc + ttl)
+      Records::AuthlyState.insert(@db).values(key_hash: Digest::SHA256.hexdigest(state), expires_at: Time.utc + ttl).commit
     rescue DB::Error
       raise Authly::StoreUnavailable.new("Identity store unavailable")
     end

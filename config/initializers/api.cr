@@ -1,5 +1,5 @@
-require "../services/api"
-require "../workflows/smoke_test"
+require "../../src/services/api"
+require "../../src/workflows/smoke_test"
 
 module JoobQUI
   # Signing in through the existing account system, so API sessions are ordinary app sessions.

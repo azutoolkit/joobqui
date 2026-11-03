@@ -1,11 +1,14 @@
 struct TestJob
   include JoobQ::Job
 
-  property x : Int32
-  @retries = 1
   @queue = "test"
+  @retries = 1
+  @max_retries = 1
+  @expires = 1.day.from_now.to_unix_ms
 
-  def initialize(@x : Int32)
+  property x : Int32 = 0
+
+  def initialize(@x : Int32 = 0)
     Log.info { "From TestJob: #{@x}" }
   end
 

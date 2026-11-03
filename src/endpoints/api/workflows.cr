@@ -30,13 +30,12 @@ module JoobQUI::Api::Endpoints::Workflows
     summary "Start a workflow run (a known id is a no-op)"
     description "Answers 200 instead of 201 when the id was already started."
     success_status 201
-    include WorkflowBody::RawBody
 
     def initialize(@workflows : Resources::Workflows)
     end
 
     def call : Summary
-      summary, created = @workflows.start(named_request.name, raw_body)
+      summary, created = @workflows.start(named_request.name, api.object)
       Summary.new(summary, created ? 201 : 200)
     end
   end
@@ -81,7 +80,6 @@ module JoobQUI::Api::Endpoints::Workflows
     post "/workflows/:id/signal"
     summary "Send a signal to a running workflow"
     success_status 204
-    include WorkflowBody::RawBody
 
     def initialize(@workflows : Resources::Workflows)
     end
@@ -91,7 +89,7 @@ module JoobQUI::Api::Endpoints::Workflows
     end
 
     def call : Azu::Response::Empty
-      @workflows.signal(params["id"], named_request.name, raw_body["payload"]?)
+      @workflows.signal(params["id"], named_request.name, api.object["payload"]?)
       status 204
       Azu::Response::Empty.new
     end
@@ -123,7 +121,6 @@ module JoobQUI::Api::Endpoints::Workflows
     include Served
 
     success_status 204
-    include WorkflowBody::RawBody
 
     def initialize(@workflows : Resources::Workflows, @cancel : Bool)
     end
@@ -134,9 +131,9 @@ module JoobQUI::Api::Endpoints::Workflows
 
     def call : Azu::Response::Empty
       if @cancel
-        @workflows.cancel(params["id"], optional_string("reason"))
+        @workflows.cancel(params["id"], api.optional_string("reason"))
       else
-        @workflows.terminate(params["id"], optional_string("reason"))
+        @workflows.terminate(params["id"], api.optional_string("reason"))
       end
       status 204
       Azu::Response::Empty.new

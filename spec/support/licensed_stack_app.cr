@@ -5,7 +5,7 @@
   {% raise "Build this test harness only with -De2e_fixture" %}
 {% end %}
 require "../../src/joobqui"
-require "../../src/config/api"
+require "../../config/initializers/api"
 require "../../src/handlers/licensed_gate"
 
 module StackLicenseFixture

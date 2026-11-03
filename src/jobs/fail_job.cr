@@ -3,6 +3,8 @@ struct FailJob
 
   @queue = "fail"
   @retries = 0
+  @max_retries = 0
+  @expires = 1.day.from_now.to_unix_ms
 
   def initialize
   end

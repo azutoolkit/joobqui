@@ -22,9 +22,9 @@ module JoobQUI
 end
 
 # Keep the self-hosted pool in db/schema out of control-plane startup.
-require "../db/control_plane_schema"
-require "../db/migrations/*"
-require "../db/migrations/control_plane/*"
+require "../../src/db/control_plane_schema"
+require "../../db/migrations/*"
+require "../../db/migrations/control_plane/*"
 
 module JoobQUI::Migrations
   def self.run(connection : DB::Connection | DB::Transaction) : Nil

@@ -57,7 +57,9 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         rotated = JoobQUI::Identity::Runtime.new(db, JoobQUI::Identity::Settings.new(rotated_env))
         rotated.verify(browser, "api").should_not be_nil
         Authly::JWKS.new.keys.map(&.["kid"]).sort.should eq ["next", "test"]
-        JoobQUI::Identity::Runtime.new(db, JoobQUI::Identity::Settings.new(rotated_env.merge({"JOOBQUI_AUTH_PUBLIC_KEYS" => {"next" => key.public_key.to_pem}.to_json}))).verify(browser, "api").should be_nil
+        JoobQUI::Identity::Runtime.new(db, JoobQUI::Identity::Settings.new(rotated_env.merge({"JOOBQUI_AUTH_PUBLIC_KEYS" => {"next" => key.public_key.to_pem}.to_json}), track_current: false)).verify(browser, "api").should be_nil
+      ensure
+        runtime.try(&.configure_authly!)
       end
     end
   end

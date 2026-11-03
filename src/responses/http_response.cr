@@ -41,6 +41,7 @@ module JoobQUI::Api
     getter note : AuditNote?
 
     @body : JSON::Any?
+    property raw_json : String?
 
     def initialize(@context : HTTP::Server::Context, @params : Hash(String, String))
     end
@@ -126,6 +127,10 @@ module JoobQUI::Api
     end
 
     private def parse_body : JSON::Any
+      if raw = @raw_json
+        return raw.blank? ? JSON::Any.new(nil) : JSON.parse(raw)
+      end
+
       io = context.request.body
       return JSON::Any.new(nil) unless io
 

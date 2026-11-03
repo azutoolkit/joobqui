@@ -21,10 +21,10 @@ module JoobQUI::ControlPlane
     app.router.post "/v1/environments/:env/jobs", JobsEndpoint.new(service)
     app.router.get "/v1/openapi.json", OpenApiEndpoint.new
     if onboarding
-      app.router.post "/v1/environments/probe", EnvironmentOperationsEndpoint.new(onboarding, "probe")
-      app.router.post "/v1/environments", EnvironmentOperationsEndpoint.new(onboarding, "create")
-      app.router.post "/v1/environments/:env/credentials", EnvironmentOperationsEndpoint.new(onboarding, "rotate")
-      app.router.post "/v1/environments/:env/probe", EnvironmentOperationsEndpoint.new(onboarding, "refresh")
+      app.router.post "/v1/environments/probe", EnvironmentProbeEndpoint.new(onboarding)
+      app.router.post "/v1/environments", EnvironmentCreateEndpoint.new(onboarding)
+      app.router.post "/v1/environments/:env/credentials", EnvironmentRotateCredentialsEndpoint.new(onboarding)
+      app.router.post "/v1/environments/:env/probe", EnvironmentRefreshProbeEndpoint.new(onboarding)
     end
   end
 end

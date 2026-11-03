@@ -45,13 +45,11 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
     require_role :admin
     summary "Create a workflow schedule"
     success_status 201
-    include RereadBody
 
     def initialize(@schedules : Resources::WorkflowSchedules)
     end
 
     def call : Json(Schedule)
-      reread_body
       Json.new(@schedules.create(api), 201)
     end
   end
@@ -64,13 +62,11 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
     put "/workflow-schedules/:id"
     require_role :admin
     summary "Change a workflow schedule (fields left out keep their value)"
-    include RereadBody
 
     def initialize(@schedules : Resources::WorkflowSchedules)
     end
 
     def call : Json(Schedule)
-      reread_body
       Json.new(@schedules.update(api))
     end
   end
@@ -117,13 +113,11 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
     summary "Start a run of the schedule now"
     description "Obeys the overlap policy; answers 200 instead of 201 when no run was started. The next fire time does not move."
     success_status 201
-    include RereadBody
 
     def initialize(@schedules : Resources::WorkflowSchedules)
     end
 
     def call : Json(Views::ScheduleTriggered)
-      reread_body
       answer, started = @schedules.trigger(api)
       Json.new(answer, started ? 201 : 200)
     end
@@ -137,13 +131,11 @@ module JoobQUI::Api::Endpoints::WorkflowSchedules
     post "/workflow-schedules/:id/backfill"
     summary "Start the runs of the fire times in a past range"
     description "At most 366 days and 1000 fire times; runs that exist are not started again."
-    include RereadBody
 
     def initialize(@schedules : Resources::WorkflowSchedules)
     end
 
     def call : Json(Views::ScheduleBackfilled)
-      reread_body
       Json.new(@schedules.backfill(api))
     end
   end

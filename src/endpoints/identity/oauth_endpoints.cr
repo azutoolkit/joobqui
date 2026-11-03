@@ -1,0 +1,256 @@
+require "azu"
+require "../../responses/control_plane/json_response"
+
+module JoobQUI::Identity
+  struct OAuthTokenEndpoint
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JoobQUI::ControlPlane::JsonResponse
+      params = context.request.form_params
+      grant_type = params.fetch("grant_type", "")
+      raise Authly::Error.unsupported_grant_type unless Authly.config.grant_types.includes?(grant_type)
+      client_id = Authly::ClientAuthentication.authenticate(context)
+      halt!(context.response.status_code) unless client_id
+      _, client_secret = Authly::ClientAuthentication.credentials(context)
+      redirect_uri = params.fetch("redirect_uri", "")
+      code = params.fetch("code", "")
+      code_verifier = params.fetch("code_verifier", "")
+      scope = params["scope"]?
+
+      if grant_type == "authorization_code" && (runtime = Runtime.current) && runtime.clients.deployment(client_id)
+        body = runtime.exchange_deployment_code(client_id, client_secret.to_s, code, code_verifier, redirect_uri)
+        return JoobQUI::ControlPlane::JsonResponse.new(body)
+      end
+
+      access_token = Authly.access_token(
+        grant_type: grant_type,
+        client_id: client_id,
+        client_secret: client_secret.to_s,
+        username: params.fetch("username", ""),
+        password: params.fetch("password", ""),
+        redirect_uri: redirect_uri,
+        code: code,
+        verifier: code_verifier,
+        refresh_token: params.fetch("refresh_token", ""),
+        scope: scope,
+        cert_thumbprint: extract_certificate_thumbprint(context),
+        options: Authly.config.issuance_options.try(&.call(client_id, grant_type)),
+      )
+      if runtime = Runtime.current
+        runtime.store.store(access_token.jti, Authly.jwt_decode(access_token.access_token)[0].as_h)
+      end
+      JoobQUI::ControlPlane::JsonResponse.new(access_token.to_json)
+    rescue e : Azu::Response::Error
+      JoobQUI::ControlPlane::JsonResponse.new({error: e.code}.to_json, status: e.status_code)
+    rescue e : Authly::Error
+      JoobQUI::ControlPlane::JsonResponse.new({error: e.type.to_s}.to_json, status: e.code)
+    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
+      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+    end
+
+    private def extract_certificate_thumbprint(context : HTTP::Server::Context) : String?
+      return unless Authly.config.require_certificate_bound_tokens?
+      certificate = Authly::CertificateValidator.extract_certificate(context)
+      return unless certificate
+      return unless Authly::CertificateValidator.valid_certificate?(certificate, Authly.config.trusted_ca_certificates)
+      Authly::CertificateValidator.calculate_thumbprint(certificate)
+    end
+  end
+
+  struct OAuthAuthorizeEndpoint
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JoobQUI::ControlPlane::JsonResponse
+      if runtime = Runtime.current
+        params = context.request.query_params
+        unless params["response_type"]?.to_s == "code"
+          return JoobQUI::ControlPlane::JsonResponse.new({error: {code: "unsupported_response_type", message: "Unsupported response_type"}}.to_json, status: 400)
+        end
+        id = params["client_id"]?.to_s
+        redirect = params["redirect_uri"]?.to_s
+        scope = params["scope"]? || "selfhost:operate openid profile email"
+        code_challenge_method = params["code_challenge_method"]? || "S256"
+        code_challenge = params["code_challenge"]?.to_s
+        state = params["state"]?.to_s
+        nonce = params["nonce"]?.to_s
+        raise Authly::Error.invalid_redirect_uri unless runtime.clients.valid_redirect?(id, redirect)
+        raise Authly::Error.invalid_scope unless runtime.clients.allowed_scopes?(id, scope)
+        raise Authly::Error.invalid_request unless code_challenge_method == "S256" && /\A[A-Za-z0-9_-]{43}\z/.matches?(code_challenge) && /\A[A-Za-z0-9_-]{32,128}\z/.matches?(state)
+        dep = runtime.clients.deployment(id) || raise Authly::Error.unauthorized_client
+        location = "/ui/authorize?" + URI::Params{
+          "client_id"       => id,
+          "redirect_uri"    => redirect,
+          "challenge"       => code_challenge,
+          "state"           => state,
+          "scope"           => scope,
+          "nonce"           => nonce,
+          "organization_id" => dep[2].to_s,
+        }.to_s
+        return JoobQUI::ControlPlane::JsonResponse.redirect(location, status: 303)
+      end
+      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+    rescue e : Authly::Error
+      JoobQUI::ControlPlane::JsonResponse.new({error: e.type.to_s}.to_json, status: e.code)
+    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
+      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+    end
+  end
+
+  struct OAuthUserInfoEndpoint
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JoobQUI::ControlPlane::JsonResponse
+      if runtime = Runtime.current
+        status_code, body = runtime.userinfo_response(context.request.headers["Authorization"]?.to_s)
+        return JoobQUI::ControlPlane::JsonResponse.new(body, status: status_code)
+      end
+      JoobQUI::ControlPlane::JsonResponse.new({error: "invalid_token"}.to_json, status: 401)
+    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
+      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+    end
+  end
+
+  struct OAuthIntrospectEndpoint
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JoobQUI::ControlPlane::JsonResponse
+      client_id = Authly::ClientAuthentication.authenticate(context)
+      halt!(context.response.status_code) unless client_id
+      token = context.request.form_params["token"]? || ""
+      if runtime = Runtime.current
+        JoobQUI::ControlPlane::JsonResponse.new(runtime.introspect_token(client_id, token))
+      else
+        JoobQUI::ControlPlane::JsonResponse.new(Authly.introspect(token).to_json)
+      end
+    rescue e : Azu::Response::Error
+      JoobQUI::ControlPlane::JsonResponse.new({error: e.code}.to_json, status: e.status_code)
+    rescue e : Authly::Error
+      JoobQUI::ControlPlane::JsonResponse.new({error: e.type.to_s}.to_json, status: e.code)
+    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
+      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+    end
+  end
+
+  struct OAuthRevokeEndpoint
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JoobQUI::ControlPlane::JsonResponse
+      unless context.request.method == "POST"
+        return JoobQUI::ControlPlane::JsonResponse.new("Method not allowed", status: 405, content_type: "text/plain")
+      end
+      client_id = Authly::ClientAuthentication.authenticate(context)
+      halt!(context.response.status_code) unless client_id
+      token = context.request.form_params["token"]? || ""
+      if runtime = Runtime.current
+        runtime.revoke_token(client_id, token)
+        JoobQUI::ControlPlane::JsonResponse.new({revoked: true}.to_json)
+      else
+        Authly.revoke(token) if Authly::TokenManager.instance.issued_to?(token, client_id)
+        JoobQUI::ControlPlane::JsonResponse.new("Token revoked successfully", content_type: "text/plain")
+      end
+    rescue e : Azu::Response::Error
+      JoobQUI::ControlPlane::JsonResponse.new({error: e.code}.to_json, status: e.status_code)
+    rescue e : Authly::Error
+      JoobQUI::ControlPlane::JsonResponse.new({error: e.type.to_s}.to_json, status: e.code)
+    rescue Authly::StoreUnavailable | Authly::VerificationUnavailable
+      JoobQUI::ControlPlane::JsonResponse.new({error: {code: "identity_unavailable", message: "Identity service unavailable"}}.to_json, status: 503)
+    end
+  end
+
+  struct OidcDiscoveryEndpoint
+    include Azu::Endpoint(Azu::Request, JoobQUI::ControlPlane::JsonResponse)
+
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JoobQUI::ControlPlane::JsonResponse
+      base_url = Authly.config.base_url
+      pkce_methods = Authly.config.enforce_pkce_s256? ? ["S256"] : ["S256", "plain"]
+      metadata = Hash(String, JSON::Any).new
+      metadata["issuer"] = JSON::Any.new(Authly.config.issuer)
+      metadata["authorization_endpoint"] = JSON::Any.new("#{base_url}/oauth/authorize")
+      metadata["token_endpoint"] = JSON::Any.new("#{base_url}/oauth/token")
+      metadata["userinfo_endpoint"] = JSON::Any.new("#{base_url}/oauth/userinfo")
+      metadata["jwks_uri"] = JSON::Any.new("#{base_url}/.well-known/jwks.json")
+      metadata["registration_endpoint"] = JSON::Any.new("#{base_url}/oauth/register") if Authly.config.allow_dynamic_registration?
+      metadata["revocation_endpoint"] = JSON::Any.new("#{base_url}/oauth/revoke")
+      metadata["introspection_endpoint"] = JSON::Any.new("#{base_url}/oauth/introspect")
+      metadata["pushed_authorization_request_endpoint"] = JSON::Any.new("#{base_url}/oauth/par")
+      metadata["scopes_supported"] = JSON.parse(%w[openid profile email console:read console:write metrics:read selfhost:operate].to_json)
+      metadata["response_types_supported"] = JSON.parse((Authly.config.grant_types.includes?("implicit") ? ["code", "token"] : ["code"]).to_json)
+      metadata["grant_types_supported"] = JSON.parse(Authly.config.grant_types.to_json)
+      metadata["subject_types_supported"] = JSON.parse(["public"].to_json)
+      metadata["id_token_signing_alg_values_supported"] = JSON.parse(["RS256"].to_json)
+      metadata["token_endpoint_auth_methods_supported"] = JSON.parse(["client_secret_basic", "client_secret_post"].to_json)
+      metadata["code_challenge_methods_supported"] = JSON.parse(pkce_methods.to_json)
+      JoobQUI::ControlPlane::JsonResponse.new(metadata.to_json)
+    rescue e : Exception
+      JoobQUI::ControlPlane::JsonResponse.new({error: "server_error", error_description: e.message}.to_json, status: 500)
+    end
+  end
+end
+
+module Authly
+  class AccessTokenHandler
+    def self.handle(context)
+      JoobQUI::Identity::OAuthTokenEndpoint.new.call(context)
+    end
+  end
+
+  class RefreshTokenHandler
+    def self.handle(context : HTTP::Server::Context)
+      JoobQUI::Identity::OAuthTokenEndpoint.new.call(context)
+    end
+  end
+
+  class AuthorizationHandler
+    def self.handle(context)
+      JoobQUI::Identity::OAuthAuthorizeEndpoint.new.call(context)
+    end
+  end
+
+  class UserInfoHandler
+    def self.handle(context)
+      JoobQUI::Identity::OAuthUserInfoEndpoint.new.call(context)
+    end
+  end
+
+  class IntrospectHandler
+    def self.handle(context)
+      JoobQUI::Identity::OAuthIntrospectEndpoint.new.call(context)
+    end
+  end
+
+  class RevokeHandler
+    def self.handle(context)
+      JoobQUI::Identity::OAuthRevokeEndpoint.new.call(context)
+    end
+  end
+
+  class DiscoveryHandler
+    def self.handle(context)
+      JoobQUI::Identity::OidcDiscoveryEndpoint.new.call(context)
+    end
+  end
+end

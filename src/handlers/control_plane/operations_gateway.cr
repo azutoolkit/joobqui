@@ -1,5 +1,6 @@
 require "http/client"
 require "http/web_socket"
+require "../../channels/operations_proxy_channel"
 require "../../services/operations/authly_grant"
 require "../../services/control_plane/auth"
 require "../../services/control_plane/fleet_reader"
@@ -193,35 +194,9 @@ module JoobQUI::ControlPlane
       headers = service.headers("GET", target, "", "account:#{principal.account_id}", principal.role.to_s.downcase, false)
       # The browser never receives the service origin, its secret, or this grant.
       upstream = HTTP::WebSocket.new(URI.parse(service.origin.sub("https://", "wss://") + target), headers: headers)
-      HTTP::WebSocketHandler.new do |downstream, _|
-        downstream.on_message { |message| upstream.send(message) }
-        downstream.on_binary { |message| upstream.send(message) }
-        upstream.on_message { |message| downstream.send(message) }
-        upstream.on_binary { |message| downstream.send(message) }
-        downstream.on_close { release.call; upstream.close rescue nil }
-        upstream.on_close { release.call; downstream.close rescue nil }
-        spawn do
-          loop do
-            sleep 5.seconds
-            break if downstream.closed? || upstream.closed?
-            current = @auth.authenticate(token, principal.organization_id.to_s)
-            unless current && !current.mfa_enrolling && current.account_id == principal.account_id && current.role == principal.role && accessible?(current, env)
-              downstream.close(HTTP::WebSocket::CloseCode::PolicyViolation)
-              upstream.close
-              break
-            end
-          end
-        rescue
-          downstream.close rescue nil
-          upstream.close rescue nil
-        end
-        spawn do
-          upstream.run
-        rescue
-          downstream.close rescue nil
-        ensure
-          release.call
-        end
+      accessible_check = ->(cur : Principal, env_id : UUID) { accessible?(cur, env_id) }
+      HTTP::WebSocketHandler.new do |downstream, ws_ctx|
+        OperationsProxyChannel.new(downstream).configure(upstream, @auth, principal, env, token, release, accessible_check).call(ws_ctx)
       end.call(context)
     rescue ex
       release.try(&.call)

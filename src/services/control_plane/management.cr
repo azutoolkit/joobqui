@@ -1,4 +1,5 @@
 require "./console"
+require "../../requests/control_plane/management_requests"
 
 module JoobQUI::ControlPlane
   module MembershipManagement
@@ -62,31 +63,17 @@ module JoobQUI::ControlPlane
     end
 
     private def validate(resource, action, body)
-      allowed = case {resource, action}
-                when {"access", "save"}          then %w[email role]
-                when {"access", "remove"}        then %w[]
-                when {"settings", "save"}        then %w[name revision]
-                when {"settings", "environment"} then %w[name revision enabled]
-                when {"security", "create"}      then %w[environment_id]
-                when {"security", "revoke"}      then %w[]
-                when {"alerts", "save"}          then %w[environment_id name metric threshold enabled revision]
-                when {"alerts", "remove"}        then %w[environment_id revision]
-                else                                  raise ApiFailure.new(404, "resource_not_found")
-                end
-      raise ApiFailure.new(422, "invalid_management_request") unless (body.as_h.keys - allowed).empty?
-      if body["name"]?
-        raise ApiFailure.new(422, "invalid_management_request") unless (1..200).includes?(body["name"].as_s.strip.bytesize)
+      case {resource, action}
+      when {"access", "save"}          then ManagementAccessSaveRequest.from_payload(body)
+      when {"access", "remove"}        then ManagementRequest.validate_empty!(body)
+      when {"settings", "save"}        then ManagementSettingsSaveRequest.from_payload(body)
+      when {"settings", "environment"} then ManagementEnvironmentSettingsRequest.from_payload(body)
+      when {"security", "create"}      then ManagementTokenCreateRequest.from_payload(body)
+      when {"security", "revoke"}      then ManagementRequest.validate_empty!(body)
+      when {"alerts", "save"}          then ManagementAlertSaveRequest.from_payload(body)
+      when {"alerts", "remove"}        then ManagementAlertRemoveRequest.from_payload(body)
+      else                                  raise ApiFailure.new(404, "resource_not_found")
       end
-      if resource == "access" && action == "save"
-        email = body["email"].as_s
-        raise ApiFailure.new(422, "invalid_management_request") unless (3..254).includes?(email.bytesize) && email.includes?('@') && %w[viewer operator admin].includes?(body["role"].as_s)
-      end
-      if resource == "alerts" && action == "save"
-        raise ApiFailure.new(422, "invalid_management_request") unless %w[dead delayed processed_total completed_total retries_total].includes?(body["metric"].as_s) && (1_i64..1_000_000_000_000_i64).includes?(body["threshold"].as_i64)
-        body["enabled"].as_bool
-      end
-      body["enabled"].as_bool if resource == "settings" && action == "environment"
-      body["revision"].as_i64 if %w[settings alerts].includes?(resource)
     end
   end
 end

@@ -93,6 +93,7 @@ module JoobQUI::Api
           rescue error : JSON::SerializableError
             raise ::JoobQUI::Api::Invalid.new(::JoobQUI::Api::Contract.problem({{ contract }}, error))
           end
+          context.joobqui_api_request.try(&.raw_json=(text))
           context.request.body = IO::Memory.new(text)
           context.request.headers["Content-Type"] = "application/json"
         {% else %}

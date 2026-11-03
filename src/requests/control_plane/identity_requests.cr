@@ -1,4 +1,5 @@
 require "azu"
+require "uuid"
 require "../../services/control_plane/job_ports"
 
 module JoobQUI::ControlPlane
@@ -21,11 +22,13 @@ module JoobQUI::ControlPlane
     def initialize(@code : String = "", @password : String? = nil)
     end
 
+    validate code, required: true, message: "invalid_mfa_request"
+
     def self.from_context(context : HTTP::Server::Context, require_password : Bool = false) : self
-      body = JSON.parse(RequestBoundedBody.read(context, "application/json", 4096))
-      code = body["code"].as_s
-      password = require_password ? body["password"].as_s : body["password"]?.try(&.as_s?)
-      new(code: code, password: password)
+      raw = RequestBoundedBody.read(context, "application/json", 4096)
+      req = from_json(raw)
+      raise ApiFailure.new(422, "invalid_mfa_request") unless req.valid? && (!require_password || !req.password.nil?)
+      req
     rescue JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_mfa_request")
     end
@@ -33,6 +36,7 @@ module JoobQUI::ControlPlane
 
   struct IdentityClientCreateRequest
     include Azu::Request
+    include JSON::Serializable::Strict
 
     getter name : String
     getter scopes : String
@@ -41,16 +45,19 @@ module JoobQUI::ControlPlane
     def initialize(@name : String = "", @scopes : String = "", @environment_id : String? = nil)
     end
 
+    validate name, required: true, message: "invalid_client_request"
+    validate scopes, required: true, message: "invalid_client_request"
+
     def environment_uuid : UUID?
       @environment_id.try { |s| UUID.new(s) }
     end
 
     def self.from_context(context : HTTP::Server::Context) : self
-      body = JSON.parse(context.request.body.try(&.gets_to_end) || "{}")
-      raise ApiFailure.new(422, "invalid_client_request") unless (body.as_h.keys - %w[name scopes environment_id]).empty?
-      env = body["environment_id"]?.try(&.as_s?)
-      UUID.new(env) if env
-      new(name: body["name"].as_s, scopes: body["scopes"].as_s, environment_id: env)
+      raw = context.request.body.try(&.gets_to_end) || "{}"
+      req = from_json(raw)
+      req.environment_uuid
+      raise ApiFailure.new(422, "invalid_client_request") unless req.valid?
+      req
     rescue ArgumentError | JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_client_request")
     end
@@ -58,5 +65,26 @@ module JoobQUI::ControlPlane
 
   struct IdentityClientIdRequest
     include Azu::Request
+
+    getter id : String
+
+    def initialize(@id : String = "")
+    end
+
+    validate id, presence: true, message: "invalid_client_request"
+
+    def client_uuid : UUID
+      UUID.new(@id)
+    end
+
+    def self.from_path(raw_id : String?) : self
+      id = raw_id || raise ApiFailure.new(422, "invalid_client_request")
+      req = new(id: id)
+      raise ApiFailure.new(422, "invalid_client_request") unless req.valid?
+      req.client_uuid
+      req
+    rescue ArgumentError
+      raise ApiFailure.new(422, "invalid_client_request")
+    end
   end
 end

@@ -35,7 +35,7 @@ module JoobQUI::ControlPlane
     end
 
     private def owned(c, org, env)
-      raise ApiFailure.new(404, "environment_not_found") unless c.query_one?("SELECT id FROM environments WHERE organization_id=$1 AND id=$2", org, env, as: UUID)
+      raise ApiFailure.new(404, "environment_not_found") unless Records::Environment.on(c).where(organization_id: org.to_s, id: env.to_s).first
     end
 
     def change(principal : Principal, resource : String, action : String, id : String, body : JSON::Any) : String
@@ -43,18 +43,18 @@ module JoobQUI::ControlPlane
         c = tx.connection
         # Serialize membership edits, last-admin checks and settings revisions.
         c.query_one("SELECT id FROM organizations WHERE id=$1 FOR UPDATE", principal.organization_id, as: UUID)
-        role = c.query_one?("SELECT role FROM organization_memberships WHERE organization_id=$1 AND account_id=$2", principal.organization_id, principal.account_id, as: String)
+        role = Records::OrganizationMembership.on(c).where(organization_id: principal.organization_id.to_s, account_id: principal.account_id).first.try(&.role)
         raise ApiFailure.new(403, "admin_required") unless role == "admin" || resource == "alerts" && role == "operator"
         result = "{}"
         case resource
         when "access"
           target = if action == "save"
-                     c.query_one?("SELECT id FROM accounts WHERE lower(email)=$1 AND active=true", body["email"].as_s.strip.downcase, as: Int64) || raise ApiFailure.new(422, "account_not_found")
+                     Records::Account.on(c).where { CQL.raw("lower(email) = ?", body["email"].as_s.strip.downcase) }.where(active: true).first.try(&.id!) || raise ApiFailure.new(422, "account_not_found")
                    else
                      id.to_i64
                    end
           raise ApiFailure.new(409, "self_membership_change") if target == principal.account_id
-          old = c.query_one?("SELECT role FROM organization_memberships WHERE organization_id=$1 AND account_id=$2", principal.organization_id, target, as: String)
+          old = Records::OrganizationMembership.on(c).where(organization_id: principal.organization_id.to_s, account_id: target).first.try(&.role)
           if old == "admin" && (action == "remove" || body["role"].as_s != "admin")
             count = c.query_one("SELECT count(*) FROM organization_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.organization_id=$1 AND m.role='admin' AND a.active=true", principal.organization_id, as: Int64)
             raise ApiFailure.new(409, "last_admin_required") if count <= 1
@@ -63,9 +63,9 @@ module JoobQUI::ControlPlane
             c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT(organization_id,account_id) DO UPDATE SET role=EXCLUDED.role,role_locked=true", principal.organization_id, target, body["role"].as_s)
           else
             raise ApiFailure.new(404, "member_not_found") unless old
-            c.exec("DELETE FROM control_tokens WHERE organization_id=$1 AND account_id=$2", principal.organization_id, target)
-            c.exec("UPDATE control_browser_sessions SET revoked_at=now() WHERE organization_id=$1 AND account_id=$2", principal.organization_id, target)
-            c.exec("DELETE FROM organization_memberships WHERE organization_id=$1 AND account_id=$2", principal.organization_id, target)
+            Records::ControlToken.delete(c).where(organization_id: principal.organization_id.to_s, account_id: target).commit
+            Records::ControlBrowserSession.update(c).set(revoked_at: Records.database_time(c)).where(organization_id: principal.organization_id.to_s, account_id: target).commit
+            Records::OrganizationMembership.delete(c).where(organization_id: principal.organization_id.to_s, account_id: target).commit
           end
         when "settings"
           revision = body["revision"].as_i64
@@ -88,7 +88,7 @@ module JoobQUI::ControlPlane
             c.exec("INSERT INTO control_tokens(id,token_hash,organization_id,account_id,environment_id,expires_at) VALUES($1,$2,$3,$4,$5,$6)", key, Digest::SHA256.hexdigest(token), principal.organization_id, principal.account_id, env, expires)
             result = {token: token, id: key.to_s}.to_json
           else
-            changed = c.exec("UPDATE control_tokens SET revoked_at=now() WHERE organization_id=$1 AND id=$2 AND revoked_at IS NULL", principal.organization_id, UUID.new(id)).rows_affected
+            changed = Records::ControlToken.update(c).set(revoked_at: Records.database_time(c)).where(organization_id: principal.organization_id.to_s, id: UUID.new(id).to_s, revoked_at: nil).commit.rows_affected
             raise ApiFailure.new(404, "token_not_found") if changed == 0
           end
         when "alerts"
@@ -97,22 +97,22 @@ module JoobQUI::ControlPlane
           key = UUID.new(id)
           rev = body["revision"].as_i64
           if action == "remove"
-            changed = c.exec("DELETE FROM control_alert_rules WHERE organization_id=$1 AND environment_id=$2 AND id=$3 AND revision=$4", principal.organization_id, env, key, rev).rows_affected
+            changed = Records::ControlAlertRule.delete(c).where(organization_id: principal.organization_id.to_s, environment_id: env.to_s, id: key.to_s, revision: rev).commit.rows_affected
           else
             if rev == 0
-              count = c.query_one("SELECT count(*) FROM control_alert_rules WHERE organization_id=$1 AND environment_id=$2", principal.organization_id, env, as: Int64)
+              count = Records::ControlAlertRule.on(c).where(organization_id: principal.organization_id.to_s, environment_id: env.to_s).count
               raise ApiFailure.new(409, "alert_limit_reached") if count >= 32
             end
             definition = {name: body["name"].as_s.strip, metric: body["metric"].as_s, threshold: body["threshold"].as_i64, enabled: body["enabled"].as_bool}.to_json
             changed = if rev == 0
-                        c.exec("INSERT INTO control_alert_rules(id,organization_id,environment_id,definition) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(id) DO NOTHING", key, principal.organization_id, env, definition).rows_affected
+                        Records::ControlAlertRule.insert(c).values(id: key.to_s, organization_id: principal.organization_id.to_s, environment_id: env.to_s, definition: definition).on_conflict(:id).do_nothing.commit.rows_affected
                       else
                         c.exec("UPDATE control_alert_rules SET definition=$1::jsonb,revision=revision+1,observation='{}',observed_at=NULL WHERE organization_id=$2 AND environment_id=$3 AND id=$4 AND revision=$5", definition, principal.organization_id, env, key, rev).rows_affected
                       end
           end
           raise ApiFailure.new(409, "settings_changed") if changed == 0
         end
-        c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES($1,$2,$3,'success')", principal.organization_id, "account:#{principal.account_id}", "#{resource}.#{action}")
+        Records::ControlAudit.insert(c).values(organization_id: principal.organization_id.to_s, actor: "account:#{principal.account_id}", action: "#{resource}.#{action}", outcome: "success").commit
         result
       end.not_nil!
     rescue ArgumentError | OverflowError

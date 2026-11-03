@@ -11,13 +11,12 @@ module JoobQUI::Api::Endpoints::WorkflowBulk
     post "/workflows/bulk"
     summary "Terminate, cancel, signal or re-drive many workflows at once"
     description "One call, one audit event. Answers what happened to each workflow: succeeded, missing, conflicted (already finished, or not re-drivable) or failed, with reasons."
-    include WorkflowBody::RawBody
 
     def initialize(@bulk : Resources::WorkflowBulk)
     end
 
     def call : Json(Views::WorkflowBulkResult)
-      Json(Views::WorkflowBulkResult).new(@bulk.run(raw_body, api))
+      Json(Views::WorkflowBulkResult).new(@bulk.run(api.object, api))
     end
   end
 end

@@ -25,6 +25,7 @@ RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
     shards install --frozen
 COPY src/ ./src/
 COPY config/ ./config/
+COPY db/ ./db/
 COPY public/ ./public/
 RUN crystal build src/self_hosted.cr --release --static -o /app/joobqui && rm -rf /root/.cache/crystal
 

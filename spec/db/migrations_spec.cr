@@ -1,5 +1,5 @@
 require "spec"
-require "../../src/config/database"
+require "../../config/initializers/database"
 require "../../src/db/schema"
 
 # Every example gets a separate PostgreSQL namespace, removed on exit.

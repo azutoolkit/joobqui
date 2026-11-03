@@ -1,5 +1,6 @@
 require "azu"
 require "authly"
+require "../../../config/initializers/cookies"
 require "../../responses/control_plane/json_response"
 require "../../requests/control_plane/licensing_requests"
 require "../../services/licensing/billing"
@@ -28,47 +29,53 @@ module JoobQUI::ControlPlane
         text = bounded_body(65536)
         event = @signature.not_nil!.verify(text, header["Stripe-Signature"]?.to_s)
         @billing.event(event)
-        return JsonResponse.new("{}")
+        return JsonResponse.empty
       end
       user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
       actor = JoobQUI::Licensing::Actor.new(user.organization_id, user.account_id, user.role.to_s.downcase, !user.environment_id.nil?)
       raise ApiFailure.new(429, "rate_limited") unless @limiter.allow?("license:account:#{actor.organization_id}:#{actor.account_id}", 30)
       body = method.get? ? JSON.parse("{}") : JSON.parse(context.request.body.try(&.gets_to_end) || "{}")
-      raise ApiFailure.new(422, "invalid_license_request") if @action.in?("checkout", "portal", "disable") && !body.as_h.empty?
-      status_code = 200
-      result = case @action
-               when "status"
-                 active = @billing.refresh(actor.organization_id)
-                 {eligible: active, status: @ledger.status(actor.organization_id), deployments: @ledger.deployments(actor.organization_id).map { |d| {id: d.id, origin: d.origin, disabled: d.disabled} }}.to_json
-               when "checkout"
-                 {url: @billing.checkout(actor, header["Idempotency-Key"]?.to_s)}.to_json
-               when "portal"
-                 {url: @billing.portal(actor)}.to_json
-               when "register"
-                 @billing.refresh(actor.organization_id)
-                 raise ApiFailure.new(422, "invalid_deployment_request") unless body.as_h.keys == ["origin"]
-                 deployment, secret = @ledger.register(actor, body["origin"].as_s)
-                 status_code = 201
-                 {deployment_id: deployment.id, organization_id: deployment.organization_id, client_secret: secret, callback_uri: deployment.callback}.to_json
-               when "disable"
-                 raw_id = params.path["id"]? || context.request.path.split('/')[-2]
-                 @ledger.disable(actor, UUID.new(raw_id))
-                 "{}"
-               when "authorization"
-                 id = UUID.new(params.query["client_id"]?.to_s)
-                 target = @ledger.deployment(actor, id)
-                 active = @billing.refresh(actor.organization_id)
-                 {deployment_id: target.id, origin: target.origin, callback_uri: target.callback, eligible: active}.to_json
-               when "authorize"
-                 raise ApiFailure.new(422, "invalid_authorization_request") unless (body.as_h.keys - %w[challenge client_id redirect_uri state scope nonce]).empty? && %w[challenge client_id redirect_uri state].all? { |key| body.as_h.has_key?(key) }
-                 @billing.refresh(actor.organization_id)
-                 browser = cookies["joobqui.control_session"]?.try(&.value) || raise ApiFailure.new(401, "browser_session_required")
-                 url = @ledger.authorize_oidc(actor, UUID.new(body["client_id"].as_s), browser, body["challenge"].as_s, body["state"].as_s, body["redirect_uri"].as_s, body["scope"]?.try(&.as_s) || "selfhost:operate", body["nonce"]?.try(&.as_s) || "")
-                 {redirect_uri: url}.to_json
-               else
-                 raise ApiFailure.new(404, "not_found")
-               end
-      JsonResponse.new(result, status: status_code)
+      LicensingRequest.validate_empty!(body) if @action.in?("checkout", "portal", "disable")
+      case @action
+      when "status"
+        active = @billing.refresh(actor.organization_id)
+        deployments = @ledger.deployments(actor.organization_id).map { |d| Views::LicensingDeploymentSummary.new(id: d.id, origin: d.origin, disabled: d.disabled) }
+        JsonResponse.new(Views::LicensingStatus.new(eligible: active, status: @ledger.status(actor.organization_id), deployments: deployments))
+      when "checkout"
+        JsonResponse.new(Views::LicensingUrl.new(url: @billing.checkout(actor, header["Idempotency-Key"]?.to_s)))
+      when "portal"
+        JsonResponse.new(Views::LicensingUrl.new(url: @billing.portal(actor)))
+      when "register"
+        @billing.refresh(actor.organization_id)
+        reg_req = LicensingRegisterDeploymentRequest.from_payload(body)
+        deployment, secret = @ledger.register(actor, reg_req.origin)
+        JsonResponse.new(
+          Views::LicensingRegistered.new(
+            deployment_id: deployment.id,
+            organization_id: deployment.organization_id,
+            client_secret: secret,
+            callback_uri: deployment.callback,
+          ),
+          status: 201,
+        )
+      when "disable"
+        raw_id = params.path["id"]? || context.request.path.split('/')[-2]
+        @ledger.disable(actor, UUID.new(raw_id))
+        JsonResponse.empty
+      when "authorization"
+        id = UUID.new(params.query["client_id"]?.to_s)
+        target = @ledger.deployment(actor, id)
+        active = @billing.refresh(actor.organization_id)
+        JsonResponse.new(Views::LicensingAuthorization.new(deployment_id: target.id, origin: target.origin, callback_uri: target.callback, eligible: active))
+      when "authorize"
+        auth_req = LicensingAuthorizeRequest.from_payload(body)
+        @billing.refresh(actor.organization_id)
+        browser = cookies[JoobQUI::SessionCookies::CONTROL_SESSION_COOKIE]?.try(&.value) || raise ApiFailure.new(401, "browser_session_required")
+        url = @ledger.authorize_oidc(actor, auth_req.client_uuid, browser, auth_req.challenge, auth_req.state, auth_req.redirect_uri, auth_req.resolved_scope, auth_req.resolved_nonce)
+        JsonResponse.new(Views::LicensingRedirect.new(redirect_uri: url))
+      else
+        raise ApiFailure.new(404, "not_found")
+      end
     rescue ex : JoobQUI::Licensing::Failure
       raise ApiFailure.new(ex.http_status, ex.code)
     rescue ex : ApiFailure

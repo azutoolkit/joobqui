@@ -1,5 +1,5 @@
 require "./joobqui"
-require "./config/api"
+require "../config/initializers/api"
 require "./cli/self_hosted_cli"
 require "./handlers/licensed_gate"
 

@@ -43,8 +43,11 @@ module JoobQUI::Api
       new(limit, window, redis: -> { JoobQ::RedisStore.instance.redis }, name: name)
     end
 
+    getter rate_limit : JoobQPro::RateLimit
+
     def initialize(@limit : Int32 = 5, @window : Time::Span = 5.minutes, @clock : -> Time::Instant = -> { Time.instant },
                    @redis : (-> ::Redis::PooledClient)? = nil, @name : String = "default")
+      @rate_limit = JoobQPro::RateLimit.new(count: @limit, period: @window, key_suffix: @name)
       @failures = {} of String => Array(Time::Instant)
       @lock = Sync::Mutex.new
       @last_logged = nil.as(Time::Instant?)

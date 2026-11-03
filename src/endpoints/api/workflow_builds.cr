@@ -82,7 +82,6 @@ module JoobQUI::Api::Endpoints::WorkflowBuilds
     require_role :admin
     summary "Move the open runs pinned to a build set onto another build"
     description "Moves at most limit runs (up to #{Resources::WorkflowBuilds::MAX_DRAIN}). skipped counts runs that stayed (their workflow has no default build); call again only while moved is above 0. Without to, each run goes to its workflow's default build."
-    include RereadBody
 
     def initialize(@builds : Resources::WorkflowBuilds)
     end
@@ -93,7 +92,6 @@ module JoobQUI::Api::Endpoints::WorkflowBuilds
     end
 
     def call : Json(Views::BuildDrained)
-      reread_body
       Json.new(@builds.drain(api))
     end
   end
@@ -107,13 +105,11 @@ module JoobQUI::Api::Endpoints::WorkflowBuilds
     require_role :admin
     summary "Pin an open run to another build"
     description "The chain's open run is the one that moves. Without build, the workflow's default build; with cascade the children it waits for move too."
-    include RereadBody
 
     def initialize(@builds : Resources::WorkflowBuilds)
     end
 
     def call : Json(Views::RunRepinned)
-      reread_body
       Json.new(@builds.repin(api))
     end
   end

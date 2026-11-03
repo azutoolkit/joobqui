@@ -22,6 +22,8 @@ RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
     fi; \
     shards install --frozen
 COPY src/ ./src/
+COPY config/ ./config/
+COPY db/ ./db/
 RUN crystal build src/control.cr --release --static -o /app/joobqui && rm -rf /root/.cache/crystal
 
 # Separate test artifact: private fixture routing lives in specs, not production.

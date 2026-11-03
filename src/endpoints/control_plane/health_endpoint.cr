@@ -13,7 +13,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : JsonResponse
-      JsonResponse.new(%({"status":"alive"}))
+      JsonResponse.new(Views::HealthStatus.new("alive"))
     end
   end
 
@@ -29,7 +29,7 @@ module JoobQUI::ControlPlane
 
     def call : JsonResponse
       ready = @readiness.ready?
-      JsonResponse.new({status: ready ? "ready" : "unavailable"}.to_json, status: ready ? 200 : 503)
+      JsonResponse.new(Views::HealthStatus.new(ready ? "ready" : "unavailable"), status: ready ? 200 : 503)
     end
   end
 

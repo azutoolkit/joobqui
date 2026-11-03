@@ -1,7 +1,7 @@
 require "joobq"
 require "joobq_pro"
-require "../jobs/*"
-require "../services/schedules"
+require "../../src/jobs/*"
+require "../../src/services/schedules"
 require "./redis/store"
 require "./payload_keys"
 

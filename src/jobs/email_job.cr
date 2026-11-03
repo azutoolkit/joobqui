@@ -3,6 +3,8 @@ struct EmailJob
 
   @queue = "email"
   @retries = 3
+  @max_retries = 3
+  @expires = 1.day.from_now.to_unix_ms
 
   property email : String = ""
   property username : String = ""

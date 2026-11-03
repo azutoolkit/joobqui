@@ -24,12 +24,19 @@ module JoobQUI::Api
 
       file = resolve(relative)
       if file
-        send_file(context, file, immutable: file.starts_with?("#{@root}/_nuxt/")) # the real path, not the one asked for
+        send_file(context, file, immutable: file.starts_with?("#{root_path}/_nuxt/")) # the real path, not the one asked for
       elsif spa_route?(relative)
         fallback(context)
       else
         context.response.respond_with_status(404)
       end
+    end
+
+    private def root_path : String
+      @root = File.realpath(@root) if Dir.exists?(@root)
+      @root
+    rescue
+      @root
     end
 
     # File types the build emits. A missing file of one of these answers 404 (not the app shell, which would be served as a
@@ -50,13 +57,14 @@ module JoobQUI::Api
     private def resolve(relative : String) : String?
       return if relative.includes?('\0')
 
+      base = root_path
       candidates = relative.empty? ? ["index.html"] : [relative, File.join(relative, "index.html"), "#{relative}.html"]
       candidates.each do |candidate|
-        full = File.expand_path(candidate, @root)
-        next unless full.starts_with?(@root + "/") && File.file?(full)
+        full = File.expand_path(candidate, base)
+        next unless full.starts_with?(base + "/") && File.file?(full)
 
         real = File.realpath(full)
-        return real if real.starts_with?(@root + "/") || real == @root
+        return real if real.starts_with?(base + "/") || real == base
       end
       nil
     end

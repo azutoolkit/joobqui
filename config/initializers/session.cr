@@ -1,5 +1,6 @@
 require "session"
-require "../models/user_session.cr"
+require "./cookies"
+require "../../src/models/user_session.cr"
 
 module JoobQUI
   # How long a session lasts (`JOOBQUI_SESSION_TTL_MINUTES`): an hour unless told otherwise, and never less than 5

@@ -1,4 +1,5 @@
 require "./redis_store"
+require "../../requests/control_plane/operations_requests"
 
 module JoobQUI::ControlPlane
   class RedisOperations < OperationsPort
@@ -86,19 +87,9 @@ module JoobQUI::ControlPlane
 
     def read(tenant : TenantContext, resource : String, query : URI::Params) : JSON::Any
       raise ApiFailure.new(404, "resource_not_found") unless RESOURCES.includes?(resource)
-      raw_offset = query["offset"]? || "0"
-      raise ApiFailure.new(422, "invalid_page") unless /\A[0-9]{1,6}\z/.matches?(raw_offset)
-      offset = raw_offset.to_i
-      queue = query["queue"]?.to_s
-      state = query["state"]? || "waiting"
-      id = query["id"]?.to_s
-      raise ApiFailure.new(422, "invalid_page") unless (0..100000).includes?(offset)
-      raise ApiFailure.new(422, "invalid_queue") unless queue.empty? || /\A[A-Za-z0-9_.:-]{1,100}\z/.matches?(queue)
-      raise ApiFailure.new(422, "invalid_state") unless %w[waiting processing delayed].includes?(state)
-      raise ApiFailure.new(422, "invalid_identifier") unless id.empty? || /\A[A-Za-z0-9_.:-]{1,200}\z/.matches?(id)
-      raise ApiFailure.new(422, "invalid_identifier") if resource == "workflow-builds" && !id.empty? && !/\A[0-9]{1,20}\z/.matches?(id)
+      req = TenantOperationsRequest.from_query_params(resource, query)
       limit(tenant)
-      data = tenant.store.operations.read(resource, offset, queue, state, id)
+      data = tenant.store.operations.read(resource, req.offset, req.queue, req.state, req.id)
       data.as_h["observed_at"] = JSON::Any.new(Time.utc.to_rfc3339)
       data
     end
@@ -117,9 +108,9 @@ module JoobQUI::ControlPlane
     def redrive(tenant : TenantContext, key : String, jid : String, body : JSON::Any) : {Int32, String}
       raise ApiFailure.new(403, "forbidden_role") if tenant.principal.role == JoobQPro::Tenancy::Role::Viewer
       raise ApiFailure.new(422, "invalid_idempotency_key") unless /\A[A-Za-z0-9_.:-]{1,200}\z/.matches?(key)
-      raise ApiFailure.new(422, "invalid_redrive_request") unless body.as_h.keys.sort == %w[position revision]
-      position, revision = body["position"].as_i, body["revision"].as_s
-      raise ApiFailure.new(422, "invalid_redrive_request") unless (0..100000).includes?(position) && /\A[0-9a-f]{40}\z/.matches?(revision) && /\A[A-Za-z0-9_.:-]{1,100}\z/.matches?(jid)
+      req = RedriveRequest.from_payload(body)
+      position, revision = req.position, req.revision
+      raise ApiFailure.new(422, "invalid_redrive_request") unless /\A[A-Za-z0-9_.:-]{1,100}\z/.matches?(jid)
       limit(tenant)
       fingerprint = Digest::SHA256.hexdigest({jid: jid, revision: revision, position: position}.to_json)
       scope = JoobQPro::Tenancy::Scope.new(tenant.principal.organization_id, tenant.environment.id)

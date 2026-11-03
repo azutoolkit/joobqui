@@ -1,8 +1,10 @@
+require "../../../config/initializers/cookies"
 require "../../services/licensing/client"
 
 module JoobQUI::Api::Endpoints::SaasAuth
   def self.clear_cookie(context : HTTP::Server::Context, name : String, path : String) : Nil
-    context.response.cookies << HTTP::Cookie.new(name, "", path: path, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Lax, max_age: 0.seconds)
+    cookie = name == JoobQUI::SessionCookies::SAAS_ACCESS_COOKIE ? JoobQUI::SessionCookies.clear_saas_access : JoobQUI::SessionCookies.clear_saas_state
+    context.response.cookies << cookie
   end
 
   struct StartEndpoint
@@ -13,7 +15,7 @@ module JoobQUI::Api::Endpoints::SaasAuth
 
     def call : Redirect
       url, state = @login.start
-      cookies HTTP::Cookie.new(Licensing::LicensedGate::STATE_COOKIE, state, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Lax, path: "/api/v1/saas", max_age: 5.minutes)
+      cookies JoobQUI::SessionCookies.saas_state(state)
       Redirect.new(url, 303, no_store: true)
     end
   end
@@ -32,7 +34,7 @@ module JoobQUI::Api::Endpoints::SaasAuth
       raise Licensing::Failure.new(403, "login_denied") if query.has_key?("error")
       token = @identity.exchange(query["code"]?.to_s, verifier)
       raise Licensing::Failure.new(402, "paid_license_required") unless @identity.identity(token)
-      cookies HTTP::Cookie.new(Licensing::LicensedGate::ACCESS_COOKIE, token, secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: "/", max_age: 1.hour)
+      cookies JoobQUI::SessionCookies.saas_access(token)
       Redirect.new("/ui/", 303, no_store: true)
     end
   end

@@ -26,13 +26,12 @@ module JoobQUI::Api::Endpoints::WorkflowLifecycle
     summary "Close the open run and start its successor now"
     description "Not possible for a finished run, a child, or while activities run. The new run's input is the given one, else the run's current input."
     success_status 201
-    include WorkflowBody::RawBody
 
     def initialize(@lifecycle : Resources::WorkflowLifecycle)
     end
 
     def call : Json(Views::WorkflowSummary)
-      Json(Views::WorkflowSummary).new(@lifecycle.continue_as_new(params["id"], raw_body["input"]?, api), 201)
+      Json(Views::WorkflowSummary).new(@lifecycle.continue_as_new(params["id"], api.object["input"]?, api), 201)
     end
   end
 
@@ -61,14 +60,13 @@ module JoobQUI::Api::Endpoints::WorkflowLifecycle
     post "/workflows/:id/migrate"
     summary "Move an open run onto the latest definition after a clean replay"
     description "force needs the admin role. dry_run only replays."
-    include WorkflowBody::RawBody
 
     def initialize(@lifecycle : Resources::WorkflowLifecycle)
     end
 
     def call : Json(Views::MigrationView)
-      force = optional_flag("force")
-      dry_run = optional_flag("dry_run")
+      force = api.optional_bool("force") || false
+      dry_run = api.optional_bool("dry_run") || false
       Json(Views::MigrationView).new(@lifecycle.migrate(params["id"], force, dry_run, api))
     end
   end
@@ -81,13 +79,12 @@ module JoobQUI::Api::Endpoints::WorkflowLifecycle
     post "/workflows/:id/updates/:name"
     summary "Send a validated update to a running workflow and wait for its answer"
     description "Answers 200 with the outcome (completed, rejected or failed) or 202 with status accepted when no answer came within timeout_ms. A reused update_id returns the first outcome."
-    include WorkflowBody::RawBody
 
     def initialize(@lifecycle : Resources::WorkflowLifecycle)
     end
 
     def call : Json(Views::UpdateOutcome)
-      outcome, status = @lifecycle.update(params["id"], params["name"], optional_string("update_id"), raw_body["input"]?, raw_body["timeout_ms"]?, api)
+      outcome, status = @lifecycle.update(params["id"], params["name"], api.optional_string("update_id"), api.object["input"]?, api.object["timeout_ms"]?, api)
       Json(Views::UpdateOutcome).new(outcome, status)
     end
   end

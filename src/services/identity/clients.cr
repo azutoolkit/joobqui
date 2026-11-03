@@ -1,6 +1,7 @@
 require "authly"
 require "crypto/subtle"
 require "uuid"
+require "../../models/control_plane"
 require "./stores"
 
 module JoobQUI::Identity
@@ -21,8 +22,8 @@ module JoobQUI::Identity
 
     def find(id : String) : Client?
       key = UUID.new(id)
-      @db.query_one?("SELECT id,name,secret_hash,organization_id,environment_id,account_id,scopes,revision FROM authly_clients WHERE id=$1 AND revoked_at IS NULL", key) do |r|
-        Client.new(r.read(UUID), r.read(String), r.read(String), r.read(UUID?), r.read(UUID?), r.read(Int64?), r.read(String), r.read(Int64))
+      Records::AuthlyClient.on(@db).where(id: key.to_s, revoked_at: nil).first.try do |r|
+        Client.new(r.id!, r.name, r.secret_hash, r.organization_id, r.environment_id, r.account_id, r.scopes, r.revision)
       end
     rescue ArgumentError
       nil
@@ -53,7 +54,9 @@ module JoobQUI::Identity
     end
 
     def deployment(id : String) : {String, String, UUID}?
-      @db.query_one?("SELECT secret_hash,origin,organization_id FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL", UUID.new(id), as: {String, String, UUID})
+      Records::LicensedDeployment.on(@db).where(id: UUID.new(id).to_s, disabled_at: nil).first.try do |r|
+        {r.secret_hash, r.origin, r.organization_id}
+      end
     rescue ArgumentError
       nil
     end
@@ -76,8 +79,16 @@ module JoobQUI::Identity
             raise ArgumentError.new("Environment is not in this organization") unless c.query_one?("SELECT true FROM environments WHERE id=$1 AND organization_id=$2 AND status<>'disabled'", environment, organization, as: Bool)
           end
         end
-        c.exec("INSERT INTO authly_clients(id,name,secret_hash,organization_id,environment_id,account_id,scopes) VALUES($1,$2,$3,$4,$5,$6,$7)", id, name, Digest::SHA256.hexdigest(secret), organization, environment, owner, requested.join(' '))
-        c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES($1,$2,'client.create','success')", organization, "account:#{actor || owner}") if organization
+        Records::AuthlyClient.insert(c).values(
+          id: id.to_s,
+          name: name,
+          secret_hash: Digest::SHA256.hexdigest(secret),
+          organization_id: organization.try(&.to_s),
+          environment_id: environment.try(&.to_s),
+          account_id: owner,
+          scopes: requested.join(' '),
+        ).commit
+        Records::ControlAudit.insert(c).values(organization_id: organization.to_s, actor: "account:#{actor || owner}", action: "client.create", outcome: "success").commit if organization
       end
       {find(id.to_s).not_nil!, secret}
     end
@@ -112,7 +123,7 @@ module JoobQUI::Identity
         owner = c.query_one?("SELECT account_id FROM authly_clients WHERE id=$1 AND organization_id IS NOT DISTINCT FROM $2::uuid AND revoked_at IS NULL FOR UPDATE", id, organization, as: Int64?)
         raise ArgumentError.new("Client not found") unless c.query_one?("SELECT true FROM authly_clients WHERE id=$1 AND organization_id IS NOT DISTINCT FROM $2::uuid AND revoked_at IS NULL", id, organization, as: Bool)
         yield c
-        c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES($1,$2,$3,'success')", organization, "account:#{actor || owner}", "client.#{action}") if organization
+        Records::ControlAudit.insert(c).values(organization_id: organization.to_s, actor: "account:#{actor || owner}", action: "client.#{action}", outcome: "success").commit if organization
       end
     end
   end
@@ -128,8 +139,8 @@ module JoobQUI::Identity
 
     def id_token(user_id : String) : Hash(String, String | Int64)
       account = user_id.lchop("account:").to_i64
-      row = @db.query_one?("SELECT username,email FROM accounts WHERE id=$1 AND active=true", account, as: {String, String}) || raise Authly::Error.invalid_grant
-      {"sub" => "account:#{account}", "name" => row[0], "email" => row[1], "iat" => Time.utc.to_unix, "exp" => (Time.utc + 1.hour).to_unix} of String => (String | Int64)
+      row = Records::Account.on(@db).where(id: account, active: true).first || raise Authly::Error.invalid_grant
+      {"sub" => "account:#{account}", "name" => row.username, "email" => row.email, "iat" => Time.utc.to_unix, "exp" => (Time.utc + 1.hour).to_unix} of String => (String | Int64)
     end
   end
 end

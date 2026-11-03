@@ -3,6 +3,7 @@ require "digest/sha256"
 require "./request_context"
 require "./bounded_json"
 require "./schema_registry"
+require "../../requests/control_plane/jobs_requests"
 
 module JoobQUI::ControlPlane
   class SubmitJob
@@ -10,12 +11,8 @@ module JoobQUI::ControlPlane
 
     def call(tenant : TenantContext, key : String, body : JSON::Any) : {Int32, String}
       raise ApiFailure.new(422, "invalid_idempotency_key") unless /\A[A-Za-z0-9_.:-]{1,200}\z/.matches?(key)
-      object = body.as_h
-      raise ApiFailure.new(422, "invalid_job_request") unless object.keys.sort == %w[job_type payload queue]
-      type, queue, payload = body["job_type"].as_s, body["queue"].as_s, body["payload"]
-      raise ApiFailure.new(422, "invalid_job_type") unless /\A[A-Za-z][A-Za-z0-9_:]{0,199}\z/.matches?(type)
-      payload.as_h
-      %w[jid queue retries max_retries expires status error].each { |name| raise ApiFailure.new(422, "reserved_payload_field") if payload.as_h.has_key?(name) }
+      req = JobRequest.from_payload(body)
+      type, queue, payload = req.job_type, req.queue, body["payload"]
       org = tenant.principal.organization_id
       env = tenant.environment.id
       raise ApiFailure.new(429, "rate_limited") unless @limiter.allow?("jobs:principal:#{org}:#{tenant.principal.account_id}", 60) && @limiter.allow?("jobs:environment:#{org}:#{env}", 120)

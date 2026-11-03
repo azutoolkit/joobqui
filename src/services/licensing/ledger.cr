@@ -183,7 +183,7 @@ module JoobQUI::Licensing
     end
 
     private def audit(c, actor, action, resource)
-      c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,$2,$3,'success')", actor.organization_id, "account:#{actor.account_id}", "#{action}:#{resource}")
+      Records::ControlAudit.insert(c).values(organization_id: actor.organization_id.to_s, actor: "account:#{actor.account_id}", action: "#{action}:#{resource}", outcome: "success").commit
     end
 
     private def sha(value)

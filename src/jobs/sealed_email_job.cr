@@ -11,6 +11,8 @@ struct SealedEmailJob
 
   @queue = "sealed_email"
   @retries = 3
+  @max_retries = 3
+  @expires = 1.day.from_now.to_unix_ms
 
   encrypted_property email : String = "", job_name: "SealedEmailJob"
   property template : String = "welcome"
