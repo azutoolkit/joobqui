@@ -1,4 +1,4 @@
-import { LayoutDashboard, GitBranch, Boxes, Archive, Layers3, ListTodo, AlertTriangle, Server, Bell, Timer, CalendarCheck, KeyRound, ScrollText, ShieldCheck, Settings2, PlugZap } from 'lucide-vue-next'
+import { LayoutDashboard, GitBranch, Boxes, Archive, Layers3, ListTodo, AlertTriangle, Server, Bell, Timer, CalendarCheck, KeyRound, ScrollText, ShieldCheck, Settings2, PlugZap, BookOpen } from 'lucide-vue-next'
 // The complete tenant product map uses only scoped /v1 APIs.
 export const operationalNavigation = [
   { path: '/', label: 'Overview', icon: LayoutDashboard, available: true },
@@ -20,3 +20,4 @@ export const operationalNavigation = [
   { path: '/settings', label: 'Settings', icon: Settings2, available: true },
 ]
 export const environmentConnectionNavigation = { path: '/connect', label: 'Connect environment', icon: PlugZap, available: true }
+export const documentationNavigation = { path: '/documentation', label: 'Documentation', icon: BookOpen, available: true }

@@ -8,4 +8,13 @@ module JoobQUI
       redirect to: "/ui/", status: 302
     end
   end
+
+  class Main::Documentation
+    include Azu::Endpoint(Request, Response)
+    get "/documentation"
+
+    def call : Response
+      redirect to: "/ui/documentation", status: 302
+    end
+  end
 end

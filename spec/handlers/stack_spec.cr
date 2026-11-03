@@ -77,8 +77,11 @@ describe "the request pipeline" do
   it "still lets anyone through to the pages that are public" do
     reached = false
     through_stack(stack.not_nil!, "/accounts/new") { |_| reached = true }
-
     reached.should be_true
+
+    doc_reached = false
+    through_stack(stack.not_nil!, "/documentation") { |_| doc_reached = true }
+    doc_reached.should be_true
   end
 
   it "serves nothing of JoobQ's own REST API but the health check" do

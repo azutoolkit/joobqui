@@ -7,7 +7,7 @@ module JoobQUI::ControlPlane
     def call(context : HTTP::Server::Context) : Nil
       response = context.response
       response.headers["Cache-Control"] = "no-store"
-      return call_next(context) unless {"/health/live", "/health/ready", "/metrics", "/"}.includes?(context.request.path)
+      return call_next(context) unless {"/health/live", "/health/ready", "/metrics", "/", "/documentation"}.includes?(context.request.path)
       unless {"GET", "HEAD"}.includes?(context.request.method)
         response.status_code = 404
         return
@@ -21,6 +21,8 @@ module JoobQUI::ControlPlane
         MetricsEndpoint.new(@readiness, @metrics_token, @redis_metrics).call(context)
       when "/"
         RootRedirectEndpoint.new("/ui/").call(context)
+      when "/documentation"
+        RootRedirectEndpoint.new("/ui/documentation").call(context)
       else
         call_next(context)
       end
