@@ -1,4 +1,4 @@
-require "../services/smtp_client"
+require "../smtp_client"
 require "html"
 
 module JoobQUI::ControlPlane

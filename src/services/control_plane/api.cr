@@ -1,23 +1,14 @@
-require "./http"
+require "../../handlers/control_plane/http"
 require "./auth"
 require "./jobs"
 require "./redis_store"
-require "./onboarding_http"
 require "./operations"
-require "./operations_gateway"
+require "../../handlers/control_plane/operations_gateway"
+require "../../endpoints/control_plane/openapi_endpoint"
+require "../../endpoints/control_plane/jobs_endpoints"
+require "../../endpoints/control_plane/onboarding_endpoints"
 
 module JoobQUI::ControlPlane
-  class OpenApiEndpoint
-    include Azu::Routable
-    DOCUMENT = {{ read_file("#{__DIR__}/openapi.json") }}
-
-    def call(context : HTTP::Server::Context)
-      context.response.content_type = "application/json"
-      context.response.headers["Cache-Control"] = "no-store"
-      context.response << DOCUMENT
-    end
-  end
-
   def self.api_handlers(readiness : JoobQPro::Tenancy::Readiness, metrics : String, auth : Authenticator, directory : JoobQPro::Tenancy::Directory, provider : StoreProvider, redis_metrics : MetricsSource? = nil, gateway : OperationsGateway? = nil) : Array(HTTP::Handler)
     handlers = [Azu::Handler::RequestId.new, RequestLog.new, ApiBoundary.new, AuthHandler.new(auth), RequestBodyLimiter.new, OperationsHandler.new(readiness, metrics, redis_metrics)] of HTTP::Handler
     handlers << gateway if gateway

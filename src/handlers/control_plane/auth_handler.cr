@@ -1,5 +1,5 @@
 require "azu"
-require "../../control_plane/request_context"
+require "../../services/control_plane/request_context"
 
 module JoobQUI::ControlPlane
   class AzuAuthenticator < Azu::Auth::Authenticator

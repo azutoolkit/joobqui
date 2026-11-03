@@ -1,5 +1,5 @@
 require "./postgres"
-require "../services/identity/runtime"
+require "../identity/runtime"
 
 module JoobQUI::ControlPlane
   abstract class BrowserSessions

@@ -114,10 +114,10 @@ module JoobQUI::ControlPlane
           context.request.body = req.raw_body
           if fallback = @fallback
             fallback.call(context)
-            halt!
+            halt!(context.response.status_code)
           end
           context.joobqui_oauth_pass = true
-          halt!
+          halt!(context.response.status_code)
         end
 
         peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
@@ -148,10 +148,10 @@ module JoobQUI::ControlPlane
         unless client
           if fallback = @fallback
             fallback.call(context)
-            halt!
+            halt!(context.response.status_code)
           end
           context.joobqui_oauth_pass = true
-          halt!
+          halt!(context.response.status_code)
         end
 
         raise ApiFailure.new(401, "invalid_client") unless @identity.clients.authorized?(id.to_s, secret.to_s)
@@ -184,10 +184,10 @@ module JoobQUI::ControlPlane
         unless client
           if fallback = @fallback
             fallback.call(context)
-            halt!
+            halt!(context.response.status_code)
           end
           context.joobqui_oauth_pass = true
-          halt!
+          halt!(context.response.status_code)
         end
 
         raise ApiFailure.new(401, "invalid_client") unless @identity.clients.authorized?(id.to_s, secret.to_s)
@@ -243,7 +243,7 @@ module JoobQUI::ControlPlane
     def call : JsonResponse
       raise ApiFailure.new(405, "method_not_allowed") unless %w[GET HEAD].includes?(context.request.method)
       Authly::JWKSHandler.handle(context)
-      halt!
+      halt!(context.response.status_code)
     end
   end
 end

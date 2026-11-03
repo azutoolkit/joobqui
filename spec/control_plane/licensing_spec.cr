@@ -1,8 +1,8 @@
 require "./jobs_spec"
 require "../support/license_proof"
 require "../../src/services/licensing/billing"
-require "../../src/control_plane/licensing_http"
-require "../../src/control_plane/password_login"
+require "../../src/endpoints/control_plane/licensing_endpoints"
+require "../../src/services/control_plane/password_login"
 
 module PaidLicenseSpec
   alias L = JoobQUI::Licensing

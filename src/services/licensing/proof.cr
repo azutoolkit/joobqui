@@ -3,7 +3,7 @@ require "base64"
 require "digest/sha256"
 require "crypto/subtle"
 require "./contracts"
-require "../../control_plane/bounded_json"
+require "../control_plane/bounded_json"
 
 require "authly"
 

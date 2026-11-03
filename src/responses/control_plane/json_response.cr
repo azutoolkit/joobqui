@@ -34,4 +34,14 @@ module JoobQUI::ControlPlane
       context.response << @body unless context.request.method == "HEAD"
     end
   end
+
+  struct JobResponse
+    include Azu::Response
+
+    def initialize(@body : String); end
+
+    def render : String
+      @body
+    end
+  end
 end

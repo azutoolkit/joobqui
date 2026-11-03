@@ -89,35 +89,6 @@ module JoobQUI::ControlPlane
       body["revision"].as_i64 if %w[settings alerts].includes?(resource)
     end
   end
-
-  class ManagementEndpoint
-    include Azu::Routable
-
-    def initialize(@service : TenantManagement, @resource : String, @action : String = "read"); end
-
-    def call(context : HTTP::Server::Context)
-      principal = context.joobqui_principal || raise ApiFailure.new(401, "unauthenticated")
-      body = @action == "read" ? JSON.parse("{}") : JSON.parse(context.request.body.try(&.gets_to_end) || "{}")
-      id = context.request.path.split('/').last
-      context.response.headers["Cache-Control"] = "no-store"
-      context.response.content_type = "application/json"
-      context.response << @service.call(principal, @resource, @action, id, body, context.request.query_params)
-    rescue JSON::ParseException
-      raise ApiFailure.new(422, "invalid_json")
-    end
-  end
-
-  def self.register_management(app : Azu::App, service : TenantManagement)
-    %w[access audit settings security alerts].each do |resource|
-      app.router.get "/v1/tenant/#{resource}", ManagementEndpoint.new(service, resource)
-    end
-    app.router.post "/v1/tenant/access", ManagementEndpoint.new(service, "access", "save")
-    app.router.delete "/v1/tenant/access/:id", ManagementEndpoint.new(service, "access", "remove")
-    app.router.patch "/v1/tenant/settings", ManagementEndpoint.new(service, "settings", "save")
-    app.router.patch "/v1/tenant/settings/environments/:id", ManagementEndpoint.new(service, "settings", "environment")
-    app.router.post "/v1/tenant/security/tokens", ManagementEndpoint.new(service, "security", "create")
-    app.router.delete "/v1/tenant/security/tokens/:id", ManagementEndpoint.new(service, "security", "revoke")
-    app.router.put "/v1/tenant/alerts/:id", ManagementEndpoint.new(service, "alerts", "save")
-    app.router.delete "/v1/tenant/alerts/:id", ManagementEndpoint.new(service, "alerts", "remove")
-  end
 end
+
+require "../../endpoints/control_plane/management_endpoints"

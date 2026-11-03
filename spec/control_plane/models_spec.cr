@@ -1,6 +1,6 @@
 require "spec"
 require "../../src/models/control_plane"
-require "../../src/control_plane/migrations"
+require "../../src/services/control_plane/migrations"
 
 module ControlModelSpec
   alias R = JoobQUI::ControlPlane::Records

@@ -1,7 +1,7 @@
-require "../services/api/role"
-require "../services/api/audit"
-require "../services/api/notifications/egress"
-require "../services/api/sso/protocol"
+require "../api/role"
+require "../api/audit"
+require "../api/notifications/egress"
+require "../api/sso/protocol"
 require "./password_login"
 
 module JoobQUI::ControlPlane

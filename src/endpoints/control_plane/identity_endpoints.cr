@@ -1,9 +1,10 @@
 require "azu"
 require "../../responses/control_plane/json_response"
 require "../../requests/control_plane/identity_requests"
-require "../../control_plane/identity_federation"
-require "../../control_plane/identity_recovery"
-require "../../control_plane/identity_mfa"
+require "../../requests/control_plane/auth_requests"
+require "../../services/control_plane/identity_federation"
+require "../../services/control_plane/identity_recovery"
+require "../../services/control_plane/identity_mfa"
 
 module JoobQUI::ControlPlane
   module IdentityMfaAccess
@@ -63,7 +64,7 @@ module JoobQUI::ControlPlane
     def call : JsonResponse
       service = @federation || raise ApiFailure.new(503, "sso_unavailable")
       service.call(context)
-      halt!
+      halt!(context.response.status_code)
     end
   end
 
@@ -80,7 +81,7 @@ module JoobQUI::ControlPlane
     def call : JsonResponse
       service = @recovery || raise ApiFailure.new(503, "recovery_unavailable")
       service.call(context)
-      halt!
+      halt!(context.response.status_code)
     end
   end
 
@@ -307,5 +308,49 @@ module JoobQUI::ControlPlane
     app.router.post "/v1/tenant/security/clients", IdentityClientCreateEndpoint.new(identity, limits)
     app.router.post "/v1/tenant/security/clients/:id/rotate", IdentityClientRotateEndpoint.new(identity, limits)
     app.router.delete "/v1/tenant/security/clients/:id", IdentityClientRevokeEndpoint.new(identity, limits)
+  end
+
+  class PasswordLoginEndpoint
+    include Azu::Endpoint(PasswordLoginRequest, JsonResponse)
+
+    def initialize(@service : PasswordLogin, @mfa : IdentityMfa? = nil); end
+
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JsonResponse
+      raise ApiFailure.new(403, "csrf_required") unless context.request.headers["X-Requested-With"]? == "joobqui"
+      raise ApiFailure.new(415, "unsupported_media_type") unless context.request.headers["Content-Type"]?.to_s.split(';')[0] == "application/json"
+      text = IO::Memory.new
+      context.request.body.try { |io| IO.copy(io, text, 4097) }
+      raise ApiFailure.new(413, "request_too_large") if text.size > 4096
+      body = JSON.parse(text.to_s)
+      raise ApiFailure.new(422, "invalid_login_request") unless (body.as_h.keys - (context.request.path == "/auth/login/mfa" ? %w[challenge code] : %w[email password organization_id])).empty?
+      peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
+      cookie, response = if context.request.path == "/auth/login/mfa"
+                           service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
+                           account, organization = service.complete(body["challenge"].as_s == "browser" ? context.request.cookies["joobqui.mfa_challenge"]?.try(&.value).to_s : body["challenge"].as_s, body["code"].as_s, peer)
+                           @service.finish(account, organization, mfa_verified: true)
+                         else
+                           @service.call(body["email"].as_s, body["password"].as_s, body["organization_id"]?.try(&.as_s), peer)
+                         end
+      context.response.cookies << HTTP::Cookie.new("joobqui.control_session", cookie, path: "/", secure: true, http_only: true, samesite: HTTP::Cookie::SameSite::Strict, max_age: 1.hour)
+      JsonResponse.new(response)
+    rescue JSON::ParseException | TypeCastError | KeyError
+      raise ApiFailure.new(422, "invalid_login_request")
+    end
+  end
+
+  class LegacyCapabilitiesEndpoint
+    include Azu::Endpoint(Azu::Request, JsonResponse)
+
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JsonResponse
+      JsonResponse.new({sign_up: "closed", sso: {enabled: false, name: "Single sign-on", only: false}, recovery: false, mfa: false, access_credential_login: true}.to_json)
+    end
   end
 end

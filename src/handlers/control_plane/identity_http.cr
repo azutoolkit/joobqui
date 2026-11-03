@@ -1,7 +1,7 @@
 require "../../services/identity/runtime"
-require "../../control_plane/auth"
-require "../../control_plane/identity_federation"
-require "../../control_plane/identity_recovery"
+require "../../services/control_plane/auth"
+require "../../services/control_plane/identity_federation"
+require "../../services/control_plane/identity_recovery"
 require "../../endpoints/control_plane/oauth_endpoints"
 require "../../endpoints/control_plane/identity_endpoints"
 

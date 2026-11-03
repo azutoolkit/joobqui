@@ -1,5 +1,5 @@
-require "../services/api/mfa/totp"
-require "../services/api/notifications/secret_box"
+require "../api/mfa/totp"
+require "../api/notifications/secret_box"
 require "./auth"
 
 module JoobQUI::ControlPlane

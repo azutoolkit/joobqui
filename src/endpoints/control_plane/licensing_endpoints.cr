@@ -1,22 +1,36 @@
-require "../services/licensing/billing"
-require "../services/licensing/proof"
-require "./jobs"
+require "azu"
+require "authly"
+require "../../responses/control_plane/json_response"
+require "../../requests/control_plane/licensing_requests"
+require "../../services/licensing/billing"
+require "../../services/licensing/proof"
+require "../../services/control_plane/jobs"
 
 module JoobQUI::ControlPlane
   class LicensingHTTP
-    include Azu::Routable
+    include Azu::Endpoint(LicensingRequest, JsonResponse)
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore, @billing : JoobQUI::Licensing::Billing, @limiter : RateLimiter, @action : String, @signature : JoobQUI::Licensing::StripeSignature? = nil, @signer : JoobQUI::Licensing::ProofSigner? = nil); end
+    def initialize(
+      @ledger : JoobQUI::Licensing::LicenseStore,
+      @billing : JoobQUI::Licensing::Billing,
+      @limiter : RateLimiter,
+      @action : String,
+      @signature : JoobQUI::Licensing::StripeSignature? = nil,
+      @signer : JoobQUI::Licensing::ProofSigner? = nil,
+    ); end
 
-    def call(context : HTTP::Server::Context)
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JsonResponse
       context.response.headers["Cache-Control"] = "no-store"
       context.response.headers["Pragma"] = "no-cache"
-      context.response.content_type = "application/json"
       if @action == "webhook"
         text = bounded_body(context, 65536)
         event = @signature.not_nil!.verify(text, context.request.headers["Stripe-Signature"]?.to_s)
         @billing.event(event)
-        return context.response << "{}"
+        return JsonResponse.new("{}")
       end
       if @action.in?("token", "introspect", "revoke")
         params = URI::Params.parse(bounded_body(context, 8192))
@@ -25,18 +39,18 @@ module JoobQUI::ControlPlane
         eligible = @billing.refresh(client.organization_id)
         if @action == "token"
           raise ApiFailure.new(400, "unsupported_grant_type") unless params["grant_type"]? == "authorization_code"
-          return context.response << @ledger.exchange_response(client, params["code"]?.to_s, params["code_verifier"]?.to_s, params["redirect_uri"]?.to_s, client_secret)
+          return JsonResponse.new(@ledger.exchange_response(client, params["code"]?.to_s, params["code_verifier"]?.to_s, params["redirect_uri"]?.to_s, client_secret))
         elsif @action == "revoke"
           @ledger.revoke(client, params["token"]?.to_s)
-          return context.response << "{}"
+          return JsonResponse.new("{}")
         else
           identity = @ledger.identity(client, params["token"]?.to_s)
           if identity
             signer = @signer || raise ApiFailure.new(503, "license_signer_not_configured")
             proof = signer.sign(identity, params["token"]?.to_s, params["nonce"]?.to_s)
-            return context.response << {active: true, identity: identity, proof: proof}.to_json
+            return JsonResponse.new({active: true, identity: identity, proof: proof}.to_json)
           end
-          return context.response << {active: false, reason: eligible ? "session_revoked" : "paid_license_required"}.to_json
+          return JsonResponse.new({active: false, reason: eligible ? "session_revoked" : "paid_license_required"}.to_json)
         end
       end
       principal = context.joobqui_principal || raise ApiFailure.new(401, "unauthenticated")
@@ -44,6 +58,7 @@ module JoobQUI::ControlPlane
       raise ApiFailure.new(429, "rate_limited") unless @limiter.allow?("license:account:#{actor.organization_id}:#{actor.account_id}", 30)
       body = context.request.method == "GET" ? JSON.parse("{}") : JSON.parse(context.request.body.try(&.gets_to_end) || "{}")
       raise ApiFailure.new(422, "invalid_license_request") if @action.in?("checkout", "portal", "disable") && !body.as_h.empty?
+      status_code = 200
       result = case @action
                when "status"
                  active = @billing.refresh(actor.organization_id)
@@ -56,7 +71,7 @@ module JoobQUI::ControlPlane
                  @billing.refresh(actor.organization_id)
                  raise ApiFailure.new(422, "invalid_deployment_request") unless body.as_h.keys == ["origin"]
                  deployment, secret = @ledger.register(actor, body["origin"].as_s)
-                 context.response.status_code = 201
+                 status_code = 201
                  {deployment_id: deployment.id, organization_id: deployment.organization_id, client_secret: secret, callback_uri: deployment.callback}.to_json
                when "disable"
                  @ledger.disable(actor, UUID.new(context.request.path.split('/')[-2]))
@@ -76,7 +91,7 @@ module JoobQUI::ControlPlane
                else
                  raise ApiFailure.new(404, "not_found")
                end
-      context.response << result
+      JsonResponse.new(result, status: status_code)
     rescue ex : JoobQUI::Licensing::Failure
       failure(context, ex.http_status, ex.code)
     rescue ex : ApiFailure
@@ -85,12 +100,12 @@ module JoobQUI::ControlPlane
       raise ApiFailure.new(422, "invalid_license_request")
     end
 
-    private def failure(context, status, code)
+    private def failure(context, status, code) : JsonResponse
       if @action.in?("token", "introspect", "revoke")
-        context.response.status_code = status
-        context.response.headers["Retry-After"] = "60" if status == 429
-        context.response.headers["WWW-Authenticate"] = "Basic realm=joobqui-licensing" if status == 401
-        context.response << {error: code}.to_json
+        headers = {} of String => String
+        headers["Retry-After"] = "60" if status == 429
+        headers["WWW-Authenticate"] = "Basic realm=joobqui-licensing" if status == 401
+        JsonResponse.new({error: code}.to_json, status: status, headers: headers)
       else
         raise ApiFailure.new(status, code)
       end
@@ -115,9 +130,13 @@ module JoobQUI::ControlPlane
   end
 
   class LicensingUnavailable
-    include Azu::Routable
+    include Azu::Endpoint(LicensingRequest, JsonResponse)
 
-    def call(context : HTTP::Server::Context)
+    private def check_contract?(request : HTTP::Request) : Bool
+      false
+    end
+
+    def call : JsonResponse
       raise ApiFailure.new(503, "billing_not_configured")
     end
   end

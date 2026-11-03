@@ -1,5 +1,5 @@
 require "azu"
-require "../../control_plane/job_ports"
+require "../../services/control_plane/job_ports"
 
 module JoobQUI::ControlPlane
   module RequestBoundedBody

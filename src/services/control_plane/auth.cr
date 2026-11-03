@@ -1,6 +1,6 @@
 require "./request_context"
 require "./postgres"
-require "../services/identity/runtime"
+require "../identity/runtime"
 require "./identity_mfa"
 
 module JoobQUI::ControlPlane
@@ -98,4 +98,4 @@ module JoobQUI::ControlPlane
   end
 end
 
-require "../handlers/control_plane/auth_handler"
+require "../../handlers/control_plane/auth_handler"

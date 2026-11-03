@@ -1,4 +1,4 @@
-require "../config/database"
+require "../../config/database"
 require "./tenancy"
 
 module JoobQUI::ControlPlane
