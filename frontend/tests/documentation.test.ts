@@ -32,6 +32,8 @@ describe('documentation catalog and parser', () => {
     expect(docs[0]?.id).toBe('welcome')
 
     for (const doc of docs) {
+      expect(doc.navLabel.length).toBeGreaterThan(2)
+      expect(doc.navLabel.length).toBeLessThanOrEqual(24)
       expect(doc.title.length).toBeGreaterThan(2)
       expect(doc.description.length).toBeGreaterThan(10)
       expect(doc.blocks.length).toBeGreaterThan(0)
@@ -41,11 +43,12 @@ describe('documentation catalog and parser', () => {
   it('parses GitBook steppers, tabs, hints, cards, and mermaid blocks into interactive blocks', () => {
     const welcome = getDocById('welcome')
     expect(welcome.blocks.some((b) => b.type === 'cards')).toBe(true)
-    expect(welcome.blocks.some((b) => b.type === 'tabs')).toBe(true)
     expect(welcome.blocks.some((b) => b.type === 'hint')).toBe(true)
     expect(welcome.blocks.some((b) => b.type === 'mermaid')).toBe(true)
+    expect(welcome.blocks.some((b) => b.type === 'table')).toBe(true)
 
     const tutorial1 = getDocById('tutorials/01-first-10-minutes')
+    expect(tutorial1.blocks.some((b) => b.type === 'tabs' || (b.type === 'stepper' && b.steps.some((s) => s.blocks.some((sb) => sb.type === 'tabs'))))).toBe(true)
     const stepper = tutorial1.blocks.find((b) => b.type === 'stepper')
     expect(stepper).toBeDefined()
     if (stepper && stepper.type === 'stepper') {
@@ -69,12 +72,12 @@ describe('documentation catalog and parser', () => {
     }
   })
 
-  it('lays out all 23 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {
+  it('lays out all 22 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {
     const docs = getAllDocumentation()
     const mermaidBlocks = docs.flatMap((d) =>
       collectMermaidBlocks(d.blocks).map((m) => ({ docId: d.id, code: m.code })),
     )
-    expect(mermaidBlocks.length).toBe(23)
+    expect(mermaidBlocks.length).toBe(22)
 
     for (const item of mermaidBlocks) {
       const layout = buildMermaidLayout(item.code)

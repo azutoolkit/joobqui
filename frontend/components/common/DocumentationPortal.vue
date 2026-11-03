@@ -1,24 +1,41 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from '#imports'
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
   BookOpen,
+  Building2,
   Check,
-  ChevronDown,
-  ChevronRight,
-  Clock,
+  Code2,
   Compass,
+  Copy,
   FileText,
+  GitBranch,
   GraduationCap,
   Hash,
-  Layers,
+  HeartPulse,
+  Home,
+  KeyRound,
+  Laptop,
   Lightbulb,
   ListChecks,
+  Lock,
+  Network,
+  Plug,
+  RadioTower,
+  RefreshCw,
+  Rocket,
   Search,
+  Server,
+  Settings,
   Shield,
+  ShieldCheck,
+  Sliders,
   Sparkles,
+  Table,
+  Terminal,
   ThumbsUp,
   Wrench,
   X,
@@ -44,15 +61,7 @@ const selectedQuadrant = ref<DocQuadrant | 'all'>('all')
 const selectedRole = ref<DocRole | 'all'>('all')
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const feedbackGiven = reactive<Record<string, 'yes' | 'no'>>({})
-
-const collapsedSections = reactive<Record<DocQuadrant, boolean>>({
-  overview: false,
-  tutorials: false,
-  'how-to': false,
-  reference: false,
-  explanation: false,
-  runbooks: false,
-})
+const copiedMarkdown = ref(false)
 
 const currentDocId = computed<string>(() => {
   const qDoc = route.query.doc
@@ -79,6 +88,68 @@ const searchResults = computed(() =>
   }),
 )
 
+interface NavGroup {
+  id: string
+  label: string
+  quadrants: DocQuadrant[]
+  landingDocId: string
+  icon: typeof Compass
+  docs: ParsedDoc[]
+}
+
+const navGroups = computed<NavGroup[]>(() => {
+  const byQuadrant = (q: DocQuadrant) => allDocs.filter((d) => d.quadrant === q)
+  const tutorials = byQuadrant('tutorials')
+  // Put Quick Start, First Workflow, Schedules & Alerts first under Start Here
+  const orderedTutorials = [
+    ...tutorials.filter((d) => !d.id.endsWith('/overview')),
+    ...tutorials.filter((d) => d.id.endsWith('/overview')),
+  ]
+
+  return [
+    {
+      id: 'start-here',
+      label: 'Start Here',
+      quadrants: ['overview', 'tutorials'],
+      landingDocId: 'welcome',
+      icon: Rocket,
+      docs: [...byQuadrant('overview'), ...orderedTutorials],
+    },
+    {
+      id: 'guides',
+      label: 'Guides & Patterns',
+      quadrants: ['how-to'],
+      landingDocId: 'how-to/overview',
+      icon: Wrench,
+      docs: byQuadrant('how-to'),
+    },
+    {
+      id: 'concepts',
+      label: 'Core Concepts',
+      quadrants: ['explanation'],
+      landingDocId: 'explanation/overview',
+      icon: Lightbulb,
+      docs: byQuadrant('explanation'),
+    },
+    {
+      id: 'reference',
+      label: 'Reference',
+      quadrants: ['reference'],
+      landingDocId: 'reference/overview',
+      icon: BookOpen,
+      docs: byQuadrant('reference'),
+    },
+    {
+      id: 'maintainers',
+      label: 'Maintainers',
+      quadrants: ['runbooks'],
+      landingDocId: 'runbooks/local-development',
+      icon: Shield,
+      docs: byQuadrant('runbooks'),
+    },
+  ]
+})
+
 const quadrantOrder: DocQuadrant[] = [
   'overview',
   'tutorials',
@@ -88,20 +159,65 @@ const quadrantOrder: DocQuadrant[] = [
   'runbooks',
 ]
 
-const docsByQuadrant = computed(() => {
-  const grouped: Record<DocQuadrant, ParsedDoc[]> = {
-    overview: [],
-    tutorials: [],
-    'how-to': [],
-    reference: [],
-    explanation: [],
-    runbooks: [],
+function docIcon(iconName: string) {
+  switch (iconName) {
+    case 'hand-wave':
+      return Home
+    case 'rocket':
+      return Rocket
+    case 'diagram-project':
+    case 'timeline':
+      return GitBranch
+    case 'bell':
+      return Bell
+    case 'graduation-cap':
+      return GraduationCap
+    case 'screwdriver-wrench':
+      return Wrench
+    case 'plug':
+      return Plug
+    case 'sliders':
+      return Sliders
+    case 'arrows-rotate':
+      return RefreshCw
+    case 'lock':
+      return Lock
+    case 'kit-medical':
+      return HeartPulse
+    case 'user-shield':
+      return ShieldCheck
+    case 'server':
+      return Server
+    case 'lightbulb':
+      return Lightbulb
+    case 'sitemap':
+      return Compass
+    case 'shield-halved':
+      return Shield
+    case 'book-open':
+      return BookOpen
+    case 'terminal':
+      return Terminal
+    case 'code':
+      return Code2
+    case 'gears':
+      return Settings
+    case 'table-cells':
+      return Table
+    case 'laptop-code':
+      return Laptop
+    case 'tower-observation':
+      return RadioTower
+    case 'building-shield':
+      return Building2
+    case 'network-wired':
+      return Network
+    case 'key':
+      return KeyRound
+    default:
+      return FileText
   }
-  for (const doc of allDocs) {
-    grouped[doc.quadrant].push(doc)
-  }
-  return grouped
-})
+}
 
 function quadrantIcon(quadrant: DocQuadrant) {
   switch (quadrant) {
@@ -143,6 +259,20 @@ async function selectDoc(docId: string, hash?: string) {
   }
 }
 
+async function copyPageMarkdown() {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(activeDoc.value.markdown)
+    }
+    copiedMarkdown.value = true
+    setTimeout(() => {
+      copiedMarkdown.value = false
+    }, 1800)
+  } catch {
+    // ignore clipboard errors in headless environments
+  }
+}
+
 function clearFilters() {
   searchQuery.value = ''
   selectedQuadrant.value = 'all'
@@ -153,10 +283,6 @@ function scrollToHeading(id: string) {
   if (typeof document === 'undefined') return
   const el = document.getElementById(id)
   el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
-
-function toggleSection(q: DocQuadrant) {
-  collapsedSections[q] = !collapsedSections[q]
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -173,14 +299,6 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-watch(
-  () => activeDoc.value.quadrant,
-  (q) => {
-    collapsedSections[q] = false
-  },
-  { immediate: true },
-)
-
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
 })
@@ -191,44 +309,48 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-6" data-testid="documentation-portal">
-    <!-- Top Banner: Search & Diátaxis + Persona Filters -->
-    <section class="app-glass relative overflow-hidden rounded-2xl p-5 sm:p-6">
-      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div class="space-y-1.5">
-          <div class="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-            <Sparkles class="size-3.5" />
-            <span>Diátaxis Documentation Hub · {{ allDocs.length }} Guides</span>
-          </div>
-          <h1 class="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            JoobQUI Documentation
-          </h1>
-          <p class="max-w-2xl text-sm text-muted-foreground">
-            Hands-on tutorials, goal-oriented how-to playbooks, technical reference contracts, and deep architectural explanations.
-          </p>
+  <div class="space-y-5" data-testid="documentation-portal">
+    <!-- Sleek GitBook / docs.joobq.io Top Bar: Section Tabs + Search -->
+    <section class="app-glass rounded-2xl px-4 py-3 sm:px-5">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <!-- Top Section Switcher Tabs -->
+        <div class="flex flex-wrap items-center gap-1" role="navigation" aria-label="Documentation sections">
+          <button
+            v-for="group in navGroups"
+            :key="group.id"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all"
+            :class="
+              group.quadrants.includes(activeDoc.quadrant) && !isSearching
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+            "
+            @click="selectDoc(group.landingDocId)"
+          >
+            <component :is="group.icon" class="size-3.5" />
+            <span>{{ group.label }}</span>
+          </button>
         </div>
 
         <!-- Instant Search Input -->
-        <div class="w-full lg:max-w-md">
-          <div class="relative">
-            <Search class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <div class="flex flex-1 items-center gap-2 lg:max-w-sm">
+          <div class="relative w-full">
+            <Search class="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               ref="searchInputRef"
               v-model="searchQuery"
               type="search"
               data-testid="documentation-search-input"
-              placeholder="Search tutorials, env vars, CLI, sagas, RBAC..."
+              placeholder="Search docs, SDK, env vars, sagas..."
               aria-label="Search documentation"
-              class="w-full rounded-xl border border-border bg-background/90 py-2.5 pr-16 pl-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              class="w-full rounded-xl border border-border bg-background/90 py-1.5 pr-12 pl-9 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />
-            <div class="
-              absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1.5
-            ">
+            <div class="absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1">
               <button
                 v-if="searchQuery"
                 type="button"
                 aria-label="Clear search"
-                class="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                class="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                 @click="searchQuery = ''"
               >
                 <X class="size-3.5" />
@@ -242,52 +364,48 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Quadrant & Persona Filter Bar -->
-      <div class="mt-5 flex flex-col gap-3 border-t border-border/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
-        <!-- Quadrant Pills -->
-        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by Diátaxis quadrant">
+      <!-- Compact Filter Pills (visible when searching or filtering, or via quick toggles) -->
+      <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-[11px]">
+        <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by Diátaxis quadrant">
+          <span class="mr-1 font-medium text-muted-foreground">Filter:</span>
           <button
             type="button"
-            class="rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
+            class="rounded-md px-2 py-0.5 font-medium transition-colors"
             :class="
               selectedQuadrant === 'all'
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-border/80 bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
+                ? 'bg-primary/15 text-primary'
+                : 'text-muted-foreground hover:text-foreground'
             "
             @click="selectedQuadrant = 'all'"
           >
-            All Quadrants
+            All
           </button>
           <button
             v-for="q in quadrantOrder"
             :key="q"
             type="button"
             :data-testid="`quadrant-filter-${q}`"
-            class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
+            class="rounded-md px-2 py-0.5 font-medium transition-colors"
             :class="
               selectedQuadrant === q
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-border/80 bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
+                ? 'bg-primary/15 text-primary'
+                : 'text-muted-foreground hover:text-foreground'
             "
             @click="selectedQuadrant = selectedQuadrant === q ? 'all' : q"
           >
-            <component :is="quadrantIcon(q)" class="size-3.5" />
-            <span>{{ QUADRANT_META[q].shortLabel }}</span>
+            {{ QUADRANT_META[q].shortLabel }}
           </button>
         </div>
 
-        <!-- Role Persona Pills -->
-        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by role">
-          <span class="mr-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Role:
-          </span>
+        <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by role">
+          <span class="mr-1 font-medium text-muted-foreground">Role:</span>
           <button
             type="button"
-            class="rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors"
+            class="rounded-md px-2 py-0.5 font-medium transition-colors"
             :class="
               selectedRole === 'all'
-                ? 'border-primary/60 bg-primary/15 text-primary'
-                : 'border-border/70 bg-background/50 text-muted-foreground hover:text-foreground'
+                ? 'bg-primary/15 text-primary'
+                : 'text-muted-foreground hover:text-foreground'
             "
             @click="selectedRole = 'all'"
           >
@@ -298,11 +416,11 @@ onBeforeUnmount(() => {
             :key="roleKey"
             type="button"
             :data-testid="`role-filter-${roleKey}`"
-            class="rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors"
+            class="rounded-md px-2 py-0.5 font-medium transition-colors"
             :class="
               selectedRole === roleKey
-                ? 'border-primary/60 bg-primary/15 text-primary'
-                : 'border-border/70 bg-background/50 text-muted-foreground hover:text-foreground'
+                ? 'bg-primary/15 text-primary'
+                : 'text-muted-foreground hover:text-foreground'
             "
             @click="selectedRole = selectedRole === roleKey ? 'all' : roleKey"
           >
@@ -334,14 +452,14 @@ onBeforeUnmount(() => {
           @click="clearFilters"
         >
           <X class="size-3.5" />
-          <span>Return to active article</span>
+          <span>Back to reader</span>
         </button>
       </div>
 
       <div v-if="searchResults.length === 0" class="py-10 text-center">
-        <p class="text-sm font-medium text-foreground">No documentation guides matched your filter.</p>
+        <p class="text-sm font-medium text-foreground">No guides matched your search.</p>
         <p class="mt-1 text-xs text-muted-foreground">
-          Try searching for terms like <code class="font-mono text-primary">dead letter</code>, <code class="font-mono text-primary">DATABASE_URL</code>, <code class="font-mono text-primary">saga</code>, or <code class="font-mono text-primary">OIDC</code>.
+          Try searching for <code class="font-mono text-primary">dead letter</code>, <code class="font-mono text-primary">DATABASE_URL</code>, <code class="font-mono text-primary">saga</code>, or <code class="font-mono text-primary">OIDC</code>.
         </p>
       </div>
 
@@ -358,10 +476,9 @@ onBeforeUnmount(() => {
                 :class="QUADRANT_META[item.doc.quadrant].badgeClass"
               >
                 <component :is="quadrantIcon(item.doc.quadrant)" class="size-3" />
-                {{ QUADRANT_META[item.doc.quadrant].label }}
+                {{ QUADRANT_META[item.doc.quadrant].shortLabel }}
               </span>
-              <span class="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <Clock class="size-3" />
+              <span class="text-xs text-muted-foreground">
                 {{ item.doc.readTimeMinutes }} min read
               </span>
             </div>
@@ -395,14 +512,14 @@ onBeforeUnmount(() => {
 
             <div class="flex items-center justify-between">
               <span class="font-mono text-[11px] text-muted-foreground">
-                docs/{{ item.doc.file }}
+                {{ item.doc.navLabel }}
               </span>
               <button
                 type="button"
                 class="inline-flex items-center gap-1 text-xs font-semibold text-primary"
                 @click="selectDoc(item.doc.id)"
               >
-                <span>Read guide</span>
+                <span>Open guide</span>
                 <ArrowRight class="size-3.5" />
               </button>
             </div>
@@ -411,14 +528,14 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- Main 3-Column Documentation Reader -->
+    <!-- Main 3-Column Documentation Reader (docs.joobq.io style) -->
     <div class="grid gap-6 lg:grid-cols-12">
-      <!-- Left Sidebar: Diátaxis Tree Navigation -->
+      <!-- Left Sidebar: Clean, Scannable Navigation -->
       <aside class="lg:col-span-3">
         <!-- Mobile Quick Picker -->
         <div class="mb-4 lg:hidden">
           <label for="mobile-doc-select" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Jump to Guide
+            Navigate Documentation
           </label>
           <select
             id="mobile-doc-select"
@@ -427,16 +544,16 @@ onBeforeUnmount(() => {
             @change="selectDoc(($event.target as HTMLSelectElement).value)"
           >
             <optgroup
-              v-for="q in quadrantOrder"
-              :key="q"
-              :label="QUADRANT_META[q].label"
+              v-for="group in navGroups"
+              :key="group.id"
+              :label="group.label"
             >
               <option
-                v-for="doc in docsByQuadrant[q]"
+                v-for="doc in group.docs"
                 :key="doc.id"
                 :value="doc.id"
               >
-                {{ doc.title }}
+                {{ doc.navLabel }}
               </option>
             </optgroup>
           </select>
@@ -444,42 +561,38 @@ onBeforeUnmount(() => {
 
         <!-- Desktop Sticky Navigation Tree -->
         <nav
-          aria-label="Documentation sections"
-          class="app-glass hidden space-y-3 rounded-2xl p-3.5 lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto"
+          aria-label="Documentation navigation"
+          class="app-glass hidden space-y-5 rounded-2xl p-4 lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto"
         >
           <div
-            v-for="q in quadrantOrder"
-            :key="q"
-            class="border-b border-border/50 pb-2.5 last:border-b-0 last:pb-0"
+            v-for="group in navGroups"
+            :key="group.id"
+            class="space-y-1.5"
           >
-            <button
-              type="button"
-              class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-              @click="toggleSection(q)"
-            >
-              <span class="inline-flex items-center gap-2">
-                <component :is="quadrantIcon(q)" class="size-3.5 text-primary" />
-                <span>{{ QUADRANT_META[q].label }}</span>
-              </span>
-              <ChevronDown v-if="!collapsedSections[q]" class="size-3.5" />
-              <ChevronRight v-else class="size-3.5" />
-            </button>
+            <div class="flex items-center gap-1.5 px-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              <component :is="group.icon" class="size-3.5 text-primary" />
+              <span>{{ group.label }}</span>
+            </div>
 
-            <ul v-if="!collapsedSections[q]" class="mt-1 space-y-0.5 pl-2">
-              <li v-for="doc in docsByQuadrant[q]" :key="doc.id">
+            <ul class="space-y-0.5">
+              <li v-for="doc in group.docs" :key="doc.id">
                 <button
                   type="button"
                   :data-testid="`doc-nav-${doc.id}`"
-                  class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors"
+                  class="group flex w-full items-center gap-2.5 rounded-lg border-l-2 px-2.5 py-1.5 text-left text-[13px] transition-all"
                   :class="
                     activeDoc.id === doc.id
-                      ? 'bg-primary/15 font-semibold text-primary'
-                      : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
+                      ? 'border-primary bg-primary/12 font-semibold text-primary'
+                      : 'border-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground'
                   "
                   @click="selectDoc(doc.id)"
                 >
-                  <span class="truncate">{{ doc.title.replace(/^[\d.]+\s*/, '') }}</span>
-                  <span class="shrink-0 font-mono text-[10px] opacity-70">{{ doc.readTimeMinutes }}m</span>
+                  <component
+                    :is="docIcon(doc.icon)"
+                    class="size-3.5 shrink-0 transition-colors"
+                    :class="activeDoc.id === doc.id ? 'text-primary' : 'text-muted-foreground/80 group-hover:text-foreground'"
+                  />
+                  <span class="leading-snug">{{ doc.navLabel }}</span>
                 </button>
               </li>
             </ul>
@@ -502,44 +615,36 @@ onBeforeUnmount(() => {
                   :class="QUADRANT_META[activeDoc.quadrant].badgeClass"
                 >
                   <component :is="quadrantIcon(activeDoc.quadrant)" class="size-3.5" />
-                  {{ QUADRANT_META[activeDoc.quadrant].label }}
+                  {{ QUADRANT_META[activeDoc.quadrant].shortLabel }}
                 </span>
 
-                <span class="inline-flex items-center gap-1 rounded-md border border-border/70 bg-secondary/50 px-2 py-0.5 text-xs text-muted-foreground">
-                  <Clock class="size-3" />
+                <span class="text-xs text-muted-foreground">
                   {{ activeDoc.readTimeMinutes }} min read
                 </span>
               </div>
 
-              <span class="font-mono text-xs text-muted-foreground">
-                docs/{{ activeDoc.file }}
-              </span>
+              <!-- Copy Markdown button (like docs.joobq.io) -->
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/50 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                @click="copyPageMarkdown"
+              >
+                <Check v-if="copiedMarkdown" class="size-3.5 text-emerald-400" />
+                <Copy v-else class="size-3.5" />
+                <span>{{ copiedMarkdown ? 'Copied Markdown' : 'Copy page' }}</span>
+              </button>
             </div>
 
-            <h2
+            <h1
               data-testid="documentation-article-title"
               class="mt-4 text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
             >
               {{ activeDoc.title }}
-            </h2>
+            </h1>
 
             <p class="mt-2.5 text-sm leading-6 text-muted-foreground">
               {{ activeDoc.description }}
             </p>
-
-            <!-- Audience Role Chips -->
-            <div class="mt-4 flex flex-wrap items-center gap-1.5">
-              <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Recommended for:
-              </span>
-              <span
-                v-for="role in activeDoc.roles"
-                :key="role"
-                class="rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-foreground"
-              >
-                {{ ROLE_META[role].label }}
-              </span>
-            </div>
           </header>
 
           <!-- Rendered GitBook + Diátaxis Blocks -->
@@ -551,40 +656,9 @@ onBeforeUnmount(() => {
             />
           </div>
 
-          <!-- Article Footer: Feedback & Prev/Next Pagination -->
-          <footer class="mt-10 space-y-6 border-t border-border/70 pt-6">
-            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-secondary/35 px-4 py-3">
-              <div class="flex items-center gap-2 text-xs text-muted-foreground">
-                <ThumbsUp class="size-4 text-primary" />
-                <span>Was this documentation guide helpful?</span>
-              </div>
-              <div class="flex items-center gap-2">
-                <template v-if="feedbackGiven[activeDoc.id]">
-                  <span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
-                    <Check class="size-3.5" />
-                    Thank you for your feedback!
-                  </span>
-                </template>
-                <template v-else>
-                  <button
-                    type="button"
-                    class="rounded-lg border border-border bg-background px-3 py-1 text-xs font-medium text-foreground hover:border-primary hover:text-primary"
-                    @click="feedbackGiven[activeDoc.id] = 'yes'"
-                  >
-                    Yes, super clear
-                  </button>
-                  <button
-                    type="button"
-                    class="rounded-lg border border-border bg-background px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                    @click="feedbackGiven[activeDoc.id] = 'no'"
-                  >
-                    Needs more detail
-                  </button>
-                </template>
-              </div>
-            </div>
-
-            <!-- Prev / Next Navigation Cards -->
+          <!-- Article Footer: Prev/Next Pagination & Feedback -->
+          <footer class="mt-10 space-y-5 border-t border-border/70 pt-6">
+            <!-- Prev / Next Navigation Cards (GitBook style) -->
             <div class="grid gap-3 sm:grid-cols-2">
               <button
                 v-if="adjacentDocs.prev"
@@ -594,10 +668,10 @@ onBeforeUnmount(() => {
               >
                 <span class="inline-flex items-center gap-1 text-xs text-muted-foreground">
                   <ArrowLeft class="size-3.5 transition-transform group-hover:-translate-x-0.5" />
-                  Previous Guide
+                  Previous
                 </span>
                 <span class="mt-1 font-semibold text-foreground group-hover:text-primary">
-                  {{ adjacentDocs.prev.title }}
+                  {{ adjacentDocs.prev.navLabel }}
                 </span>
               </button>
               <div v-else />
@@ -609,19 +683,50 @@ onBeforeUnmount(() => {
                 @click="selectDoc(adjacentDocs.next.id)"
               >
                 <span class="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  Next Guide
+                  Next
                   <ArrowRight class="size-3.5 transition-transform group-hover:translate-x-0.5" />
                 </span>
                 <span class="mt-1 font-semibold text-foreground group-hover:text-primary">
-                  {{ adjacentDocs.next.title }}
+                  {{ adjacentDocs.next.navLabel }}
                 </span>
               </button>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-secondary/30 px-4 py-2.5">
+              <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                <ThumbsUp class="size-3.5 text-primary" />
+                <span>Was this helpful?</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <template v-if="feedbackGiven[activeDoc.id]">
+                  <span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
+                    <Check class="size-3.5" />
+                    Thanks for your feedback!
+                  </span>
+                </template>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:border-primary hover:text-primary"
+                    @click="feedbackGiven[activeDoc.id] = 'yes'"
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                    @click="feedbackGiven[activeDoc.id] = 'no'"
+                  >
+                    No
+                  </button>
+                </template>
+              </div>
             </div>
           </footer>
         </article>
       </main>
 
-      <!-- Right Sidebar: On This Page (Table of Contents) & Compass -->
+      <!-- Right Sidebar: On This Page (Table of Contents) -->
       <aside class="lg:col-span-3">
         <div class="space-y-4 lg:sticky lg:top-20">
           <!-- On This Page Outline -->
@@ -629,13 +734,13 @@ onBeforeUnmount(() => {
             <div class="flex items-center gap-2 border-b border-border/60 pb-2.5">
               <ListChecks class="size-4 text-primary" />
               <h3 class="text-xs font-semibold uppercase tracking-wider text-foreground">
-                On This Page
+                On this page
               </h3>
             </div>
 
             <ul
               v-if="activeDoc.headings.length > 0"
-              class="mt-3 max-h-[50vh] space-y-1.5 overflow-y-auto pr-1 text-xs"
+              class="mt-3 max-h-[55vh] space-y-1 overflow-y-auto pr-1 text-xs"
             >
               <li
                 v-for="heading in activeDoc.headings"
@@ -647,7 +752,7 @@ onBeforeUnmount(() => {
               >
                 <button
                   type="button"
-                  class="block w-full truncate rounded px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-accent/50 hover:text-primary"
+                  class="block w-full truncate rounded px-2 py-1 text-left text-muted-foreground transition-colors hover:bg-accent/50 hover:text-primary"
                   @click="scrollToHeading(heading.id)"
                 >
                   {{ heading.text.replace(/`/g, '') }}
@@ -655,34 +760,34 @@ onBeforeUnmount(() => {
               </li>
             </ul>
             <p v-else class="mt-3 text-xs text-muted-foreground">
-              Select any card or section in this overview to dive deeper.
+              Select a card in this guide to jump to a section.
             </p>
           </div>
 
-          <!-- Diátaxis Quadrant Compass Card -->
+          <!-- Quick Jump Card -->
           <div class="app-glass rounded-2xl p-4 space-y-2.5">
             <div class="flex items-center gap-2">
-              <Layers class="size-4 text-primary" />
+              <Sparkles class="size-4 text-primary" />
               <h3 class="text-xs font-semibold uppercase tracking-wider text-foreground">
-                Diátaxis Compass
+                Popular Guides
               </h3>
             </div>
-            <p class="text-xs leading-5 text-muted-foreground">
-              Not sure where to look? Pick the quadrant that matches your goal right now:
-            </p>
-            <div class="grid gap-1.5 pt-1">
+            <div class="grid gap-1 pt-0.5">
               <button
-                v-for="q in (['tutorials', 'how-to', 'explanation', 'reference', 'runbooks'] as DocQuadrant[])"
-                :key="q"
+                v-for="quick in [
+                  { id: 'tutorials/01-first-10-minutes', label: '🚀 Quick Start (10 min)' },
+                  { id: 'tutorials/02-your-first-durable-workflow', label: '🔄 First Durable Workflow' },
+                  { id: 'how-to/connect-your-environment', label: '🔌 Connect Environment' },
+                  { id: 'reference/cli-and-worker-sdk', label: '💎 Worker SDK & CLI' },
+                  { id: 'runbooks/local-development', label: '🏗️ Monorepo Architecture' },
+                ]"
+                :key="quick.id"
                 type="button"
-                class="flex items-center justify-between rounded-lg border border-border/70 bg-background/60 px-2.5 py-2 text-left text-xs transition-colors hover:border-primary/40 hover:bg-accent/40"
-                @click="selectDoc(q === 'runbooks' ? 'runbooks/local-development' : `${q}/overview`)"
+                class="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                @click="selectDoc(quick.id)"
               >
-                <div>
-                  <div class="font-semibold text-foreground">{{ QUADRANT_META[q].label }}</div>
-                  <div class="text-[11px] text-muted-foreground">{{ QUADRANT_META[q].tagline }}</div>
-                </div>
-                <ArrowRight class="size-3.5 shrink-0 text-primary" />
+                <span>{{ quick.label }}</span>
+                <ArrowRight class="size-3 text-primary" />
               </button>
             </div>
           </div>
