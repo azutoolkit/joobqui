@@ -68,3 +68,6 @@ sdks/rust/target/
 sdks/rust/Cargo.lock
 examples/polyglot-demo/rust/target/
 examples/polyglot-demo/rust/Cargo.lock
+
+# code-review-graph index (rebuilt on demand)
+.code-review-graph/
