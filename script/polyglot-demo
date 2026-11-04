@@ -114,14 +114,14 @@ case "${1:-}" in
     ;;
 esac
 
-if [[ ! -x "$ROOT/bin/joobqui-selfhosted" || ! -x "$ROOT/bin/joobqui-demo-worker" ]]; then
-  echo "Building joobqui-selfhosted and joobqui-demo-worker..."
-  shards build joobqui-selfhosted joobqui-demo-worker
+if [[ ! -x "$ROOT/bin/joobqui-selfhosted" ]]; then
+  echo "Building joobqui-selfhosted..."
+  shards build joobqui-selfhosted
 fi
 
 if [[ ! -f "$JOOBQUI_UI_DIR/index.html" ]]; then
   echo "Building console UI into $JOOBQUI_UI_DIR..."
-  (cd "$ROOT/frontend" && NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
+  (cd "$ROOT/frontend" && NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
   mkdir -p "$JOOBQUI_UI_DIR"
   cp -R "$ROOT/frontend/.output/public/." "$JOOBQUI_UI_DIR/"
 fi
@@ -163,7 +163,7 @@ for _ in {1..40}; do
 done
 
 echo "Starting Polyglot Application Workers (9 languages across 4 engineering teams)..."
-start_proc "worker-crystal"    "$ROOT/bin/joobqui-demo-worker" --continuous
+start_proc "worker-crystal"    "$ROOT/bin/joobqui-selfhosted" --demo-worker --continuous
 start_proc "worker-python"     env JOOBQ_TEAM="payments-fintech"   python3 "$ROOT/examples/polyglot-demo/python/app.py"
 start_proc "worker-typescript" env JOOBQ_TEAM="commerce-checkout"  node "$ROOT/examples/polyglot-demo/typescript/app.ts"
 start_proc "worker-ruby"       env JOOBQ_TEAM="commerce-checkout"  ruby "$ROOT/examples/polyglot-demo/ruby/app.rb"

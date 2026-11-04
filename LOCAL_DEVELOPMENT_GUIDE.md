@@ -1,0 +1,216 @@
+# Local Development Guide — JoobQUI Control Plane, Self-Hosted & Polyglot Demo
+
+This guide walks through starting and testing the entire **JoobQUI** ecosystem locally:
+
+1. **Control Plane License & Deployment Portal** (`bin/joobqui-control-plane` on `https://localhost:4443/ui/`)
+2. **Licensed Self-Hosted Operator Console** (`bin/joobqui-selfhosted` on `https://localhost:4444/ui/`)
+3. **Acme Commerce Polyglot Microservices Demo** (`examples/polyglot-demo/` across 9 languages)
+
+---
+
+## 1. Prerequisites & One-Time Setup
+
+Ensure the following tools are installed and running on your machine:
+
+- **Crystal** `>= 1.22.2` (`crystal --version`)
+- **PostgreSQL** `14+` running on `localhost:5432` (with permission to create local databases)
+- **Redis** (`redis-server` and `redis-cli` on `PATH`)
+- **Node.js** `20+` & **pnpm** (`corepack enable`)
+- **OpenSSL** & **Python 3** (used by local dev scripts to generate TLS certs and secrets)
+- *(Optional for Polyglot Demo)* **Ruby** and **Go** (Python, Node/TypeScript, and Crystal run natively; Rust, Java, PHP, and .NET are automatically simulated by `workload_simulator.py` if their toolchains are not installed)
+
+Install Crystal shards and frontend dependencies once from the repository root:
+
+```bash
+# 1. Install Crystal dependencies
+shards install
+
+# 2. Install Frontend Nuxt dependencies
+(cd frontend && pnpm install --frozen-lockfile)
+
+# 3. Build both product binaries
+shards build joobqui-control-plane joobqui-selfhosted
+```
+
+---
+
+## 2. Start Control Plane + Licensed Self-Hosted Stack (`./script/dev`)
+
+`./script/dev` (`script/dev-console`) provisions two isolated PostgreSQL databases (`joobqui_local_issuer` and `joobqui_local_selfhost`), generates a local TLS CA (`secrets/local-development/ca.pem`), mints a real `jq_lic_<jwt>.<secret>` Enterprise Smart License Token, and starts:
+
+- **Control Plane License Portal** on `https://localhost:4443/ui/`
+- **Licensed Self-Hosted Console** on `https://localhost:4444/ui/`
+- **Dedicated Local Redis** on `127.0.0.1:6392`
+- **Self-Hosted Queue Worker** (`bin/joobqui-selfhosted --worker`)
+- **Self-Hosted Demo Workflow Worker** (`bin/joobqui-selfhosted --demo-worker`)
+
+### Step 2.1 — Launch the Stack
+
+```bash
+./script/dev
+```
+
+*(Use `./script/dev --build` after modifying Crystal or Vue/TypeScript files to recompile binaries and both Nuxt UI bundles before starting.)*
+
+When ready, the terminal prints:
+
+```text
+Control Plane Portal : https://localhost:4443/ui/
+Self-Hosted Console  : https://localhost:4444/ui/
+Admin Email          : developer@example.test
+Password             : <generated-password> (from secrets/local-development/password)
+Local CA certificate : secrets/local-development/ca.pem
+Both the Control Plane (4443) and Licensed Self-Hosted Console (4444) are ready. Ctrl-C stops the stack.
+```
+
+To read the generated password at any time:
+
+```bash
+cat secrets/local-development/password
+```
+
+*(Optional)* Trust the local development CA in macOS Keychain so your browser shows a green lock on `https://localhost:4443` and `https://localhost:4444`:
+
+```bash
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain secrets/local-development/ca.pem
+```
+
+### Step 2.2 — Test the Control Plane Portal (`https://localhost:4443/ui/`)
+
+1. Open **https://localhost:4443/ui/** and sign in with `developer@example.test` and the password from `secrets/local-development/password`.
+2. **Customer License & Deployments (`/ui/licensing`)**:
+   - View your active **Enterprise** subscription, seat usage, and the registered `https://localhost:4444` deployment (`Local Self-Hosted`).
+   - Register an additional self-hosted origin (e.g., `https://staging.internal.example.com`) to mint a new `jq_lic_<jwt>.<secret>` Smart Token and inspect the generated **Docker Run**, **Docker Compose**, and **Self-Hosted CLI** snippets.
+   - Click **Rotate Secret** on a deployment to issue a new `jq_lic_` token.
+3. **Creator Platform Admin (`/ui/platform`)**:
+   - Because `developer@example.test` is bootstrapped with `platform_admin = true`, open **Platform Admin** in the left navigation.
+   - Inspect all customer organizations, seat limits, and deployment heartbeat telemetry.
+   - Use **Override Tier** to switch an organization between `starter` (5 seats), `team` (25 seats + SSO), and `enterprise` (unlimited seats + SSO).
+
+### Step 2.3 — Test the Licensed Self-Hosted Console (`https://localhost:4444/ui/`)
+
+1. Open **https://localhost:4444/ui/** and sign in locally with `developer@example.test` and the same password from `secrets/local-development/password`.
+2. **Queues, Jobs & Workflows**:
+   - Visit **Queues** (`/ui/queues`), **Jobs** (`/ui/jobs`), **Dead Letters** (`/ui/dlq`), and **Workflows** (`/ui/workflows`) to inspect live jobs (`TestJob`, `FailJob`) and workflows (`smoke-test`, `order-fulfilment`, `ledger-close`).
+3. **Local Users & API Tokens (`/ui/access`)**:
+   - Create or manage local self-hosted accounts and API tokens (enforced against your license tier's `max_users` seat cap).
+4. **License Status (`/ui/settings`)**:
+   - Open **Settings** to see the **License & Subscription** card displaying your active tier, `active_users / max_users` seat meter, SSO entitlement, and token source (`redis`).
+
+### Step 2.4 — Test the Self-Hosted CLI (`./bin/joobqui-selfhosted`)
+
+In a second terminal, export the local self-hosted environment variables and run the CLI commands:
+
+```bash
+export DATABASE_URL="postgres://localhost:5432/joobqui_local_selfhost"
+export SESSION_SECRET="$(cat secrets/local-development/session_secret)"
+export REDIS_HOST="127.0.0.1"
+export REDIS_PORT="6392"
+export SSL_CERT_FILE="secrets/local-development/ca.pem"
+export JOOBQUI_LICENSE="$(jq -r .license_token secrets/local-development/environment.json)"
+export JOOBQUI_LICENSE_ISSUER="https://localhost:4443"
+export JOOBQUI_LICENSE_PUBLIC_KEYS_FILE="secrets/local-development/authly_public_keys.json"
+export JOOBQUI_PUBLIC_ORIGIN="https://localhost:4444"
+
+# 1. Inspect current license tier, active seats, and expiry
+./bin/joobqui-selfhosted license:status
+
+# 2. Force an online heartbeat to Control Plane and cache the refreshed token in Redis
+./bin/joobqui-selfhosted license:refresh
+
+# 3. Run full self-hosted diagnostics (PostgreSQL, Redis, Migrations, License)
+./bin/joobqui-selfhosted doctor
+
+# 4. Create a new local operator account via CLI
+JOOBQUI_ACCOUNT_PASSWORD="OperatorPass123!" \
+  ./bin/joobqui-selfhosted accounts:create operator@example.test operator1 --role operator
+```
+
+---
+
+## 3. Start the Polyglot 9-Language Demo (`examples/polyglot-demo`)
+
+The `examples/polyglot-demo/` directory contains realistic Acme Commerce microservices and embedded JoobQ workers for all **9 supported SDK languages**:
+
+| Language | Entry Point | Service Name | Queue | Team |
+|----------|-------------|--------------|-------|------|
+| **Crystal** | `bin/joobqui-selfhosted --demo-worker --continuous` | `core-workflow-engine` | `wf_activities`, `default`, `critical`, `mailers` | `platform-trust` |
+| **Python** | `examples/polyglot-demo/python/app.py` | `ai-fraud-billing-service` | `billing-python` | `payments-fintech` |
+| **TypeScript** | `examples/polyglot-demo/typescript/app.ts` | `checkout-orchestrator-service` | `orders-typescript` | `commerce-checkout` |
+| **Ruby** | `examples/polyglot-demo/ruby/app.rb` | `customer-lifecycle-crm` | `crm-ruby` | `commerce-checkout` |
+| **Go** | `examples/polyglot-demo/go/main.go` | `logistics-fulfillment-service` | `fulfillment-go` | `supply-chain-ops` |
+| **Rust** | `examples/polyglot-demo/rust/src/main.rs` *(or simulator)* | `ledger-settlement-service` | `ledger-rust` | `payments-fintech` |
+| **Java** | `examples/polyglot-demo/java/App.java` *(or simulator)* | `risk-compliance-kyc-service` | `compliance-java` | `platform-trust` |
+| **PHP** | `examples/polyglot-demo/php/app.php` *(or simulator)* | `invoice-vat-pdf-service` | `invoicing-php` | `payments-fintech` |
+| **.NET** | `examples/polyglot-demo/dotnet/Program.cs` *(or simulator)* | `erp-inventory-sync-service` | `erp-dotnet` | `supply-chain-ops` |
+
+You can run the Polyglot Demo in two ways:
+
+### Option A: Standalone One-Command Polyglot Demo (`http://localhost:8080/ui/`)
+
+Requires a local Redis on `localhost:6379` (start one with `redis-server --daemonize yes` if not already running).
+
+```bash
+# Run in foreground (Ctrl-C stops all workers)
+./script/polyglot-demo
+
+# Or run in the background:
+./script/polyglot-demo --daemon
+
+# Check live registered workers, queues, and throughput KPIs:
+./script/polyglot-demo --status
+
+# Stop background demo workers:
+./script/polyglot-demo --stop
+```
+
+Then open **http://localhost:8080/ui/** and sign in with:
+- **Username**: `admin@acme.io`
+- **Password**: `AdminSecret123!`
+
+### Option B: Attach Polyglot Workers to Your Running `./script/dev` Self-Hosted Instance (`https://localhost:4444`)
+
+While `./script/dev` is running in Terminal 1, open Terminal 2 and point the Polyglot workers and workload simulator at `https://localhost:4444`:
+
+```bash
+export JOOBQ_GATEWAY_URL="https://localhost:4444"
+export JOOBQUI_SDK_TOKEN="demo-polyglot-sdk-token"
+export SSL_CERT_FILE="$PWD/secrets/local-development/ca.pem"
+export NODE_EXTRA_CA_CERTS="$PWD/secrets/local-development/ca.pem"
+
+# Start Python AI Fraud & Billing worker
+JOOBQ_TEAM="payments-fintech" python3 examples/polyglot-demo/python/app.py &
+
+# Start TypeScript Checkout Orchestrator worker
+JOOBQ_TEAM="commerce-checkout" node examples/polyglot-demo/typescript/app.ts &
+
+# Start Ruby Customer Lifecycle CRM worker
+JOOBQ_TEAM="commerce-checkout" ruby examples/polyglot-demo/ruby/app.rb &
+
+# Start Go Logistics Fulfillment worker (if Go is installed)
+(cd examples/polyglot-demo/go && JOOBQ_TEAM="supply-chain-ops" go run .) &
+
+# Start the continuous multi-language traffic & workflow simulator (Rust, Java, PHP, .NET + producer)
+python3 examples/polyglot-demo/workload_simulator.py
+```
+
+Open **https://localhost:4444/ui/workers**, **https://localhost:4444/ui/queues**, and **https://localhost:4444/ui/workflows** to filter by **Team** (`payments-fintech`, `commerce-checkout`, `supply-chain-ops`, `platform-trust`) and **Service** across all 9 languages!
+
+---
+
+## 4. Troubleshooting Common Local Issues
+
+- **`open: Permission denied` when writing to `secrets/*`**:
+  Files inside `secrets/` are locked to `0444` (read-only) so non-root containers can read them and keys are not overwritten accidentally. Unlock before editing:
+  ```bash
+  chmod 0600 secrets/encryption_keys
+  printf "k1:%s\n" "$(openssl rand -base64 32)" > secrets/encryption_keys
+  chmod 0444 secrets/encryption_keys
+  ```
+- **`Port 4443 / 4444 / 6392 is occupied`**:
+  Stop any previous background stack before starting `./script/dev`:
+  ```bash
+  pkill -f "tmp/console-dev" || true
+  ```
+- **UI changes not appearing in `./script/dev`**:
+  Run `./script/dev --build` to regenerate both `tmp/console-dev/console-ui` (`NUXT_CONTROL_PLANE=true`) and `tmp/console-dev/selfhosted-ui` (`NUXT_CONTROL_PLANE=false`).

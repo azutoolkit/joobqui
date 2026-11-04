@@ -175,6 +175,9 @@ def main():
         JOOBQUI_WORKFLOW_RETENTION_DAYS=os.environ.get("JOOBQUI_WORKFLOW_RETENTION_DAYS", "7"),
         JOOBQUI_WORKFLOW_ARCHIVE_REDACT=os.environ.get("JOOBQUI_WORKFLOW_ARCHIVE_REDACT", "false"),
         JOOBQUI_ACCOUNT_PASSWORD=raw_password,
+        JOOBQUI_SDK_TOKEN=os.environ.get("JOOBQUI_SDK_TOKEN", "demo-polyglot-sdk-token"),
+        JOOBQUI_API_TOKEN=os.environ.get("JOOBQUI_API_TOKEN", "demo-admin-token"),
+        JOOBQUI_API_TOKEN_ROLE=os.environ.get("JOOBQUI_API_TOKEN_ROLE", "admin"),
     )
     print(
         f"Control Plane Portal : {ISSUER}/ui/\n"
