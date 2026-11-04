@@ -33,6 +33,7 @@ require "joobq_pro"
 
 # 3. Initializers & Infrastructure Primitives
 require "../initializers/secret_files"
+require "../initializers/database_url"
 require "../initializers/cookies"
 require "../initializers/azu"
 require "../initializers/redis/config"

@@ -111,17 +111,10 @@ module JoobQUI::Api::Resources
       raise Invalid.new("Invalid workflow id") unless JoobQPro::Workflows::Definition.valid_id?(wf_id)
       api_req.audit("sdk.workflow.start", "workflow #{Api.clean(req.name, 80)}", "id #{Api.clean(wf_id, 64)}")
 
-      definition = @workflows.latest_definition(req.name)
-      unless definition
-        definition = JoobQPro::Workflows::Definition.new(
-          name: req.name,
-          steps: [JoobQPro::Workflows::Step.activity("execute", req.name)]
-        )
-        @client.register(definition)
-      end
+      definition = polyglot_definition(req.name, @workflows.latest_definition(req.name))
 
       id, created = @client.try_start(req.name, req.input, id: wf_id, search_attributes: req.search_attributes, build: req.build)
-      if created && definition.steps.size == 1 && definition.steps[0].id == "execute"
+      if created && polyglot?(definition)
         # Polyglot code-first workflow: enqueue workflow orchestration task onto `req.task_queue`
         task_doc = {
           "jid"         => JSON::Any.new(id),
@@ -340,6 +333,34 @@ module JoobQUI::Api::Resources
       touch_worker(lease.worker_id, -1)
       JoobQ::Events.emit(outcome_status == "dead" ? "job.dead" : "job.failed") { {jid: lease.id, queue: lease.queue, type: lease.name, error: req.error_message, worker_id: lease.worker_id} }
       Views::SdkTaskOutcome.new(token, outcome_status)
+    end
+
+    # The step of a code-first SDK workflow, whose steps run inside the SDK worker (reported as checkpoints).
+    POLYGLOT_STEP   = "execute"
+    POLYGLOT_SIGNAL = "joobqui.sdk.execute"
+
+    # The engine only waits on the stand-in step (a signal no one sends): the SDK task closes the run with
+    # `WorkflowCompleted`/`WorkflowFailed`. An activity step would make a Crystal worker on `wf_activities` run it
+    # and fail with "no activity registered as <workflow name>".
+    private def polyglot_definition(name : String, latest : JoobQPro::Workflows::Definition?) : JoobQPro::Workflows::Definition
+      return latest if latest && !legacy_polyglot?(latest)
+      @client.register(JoobQPro::Workflows::Definition.new(
+        name: name,
+        steps: [JoobQPro::Workflows::Step.signal(POLYGLOT_STEP, POLYGLOT_SIGNAL)],
+        version: latest.try { |old| old.version + 1 } || 1,
+      ))
+    end
+
+    private def polyglot?(definition : JoobQPro::Workflows::Definition) : Bool
+      step = definition.steps.first?
+      definition.steps.size == 1 && !step.nil? && step.id == POLYGLOT_STEP && step.signal == POLYGLOT_SIGNAL
+    end
+
+    # Stand-ins registered by earlier versions: one activity step named after the workflow.
+    private def legacy_polyglot?(definition : JoobQPro::Workflows::Definition) : Bool
+      step = definition.steps.first?
+      definition.steps.size == 1 && !step.nil? && step.id == POLYGLOT_STEP &&
+        step.kind.activity? && step.activity == definition.name
     end
 
     private def claim_tasks(worker_id : String, queues : Array(String), max_tasks : Int32, lease_ttl_ms : Int64) : Array(Views::SdkLeasedTask)
