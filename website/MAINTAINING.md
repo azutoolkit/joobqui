@@ -66,11 +66,12 @@ The output is plain files in `dist/`. Two environment variables control URLs at 
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `SITE_URL` | `https://azutoolkit.github.io` | Canonical origin |
+| `SITE_URL` | `https://joobq-website.onrender.com` | Canonical origin |
 | `BASE_PATH` | `/` | Sub-path the site is served from |
 
-- **GitHub Pages**: `.github/workflows/website.yml` builds on every change under `website/` and deploys from `master`
-  with `BASE_PATH=/joobqui`. Enable Pages once: Settings → Pages → Source: GitHub Actions.
+- **Render** (the live host): the `joobq-website` static site in `render.yaml` at the repository root. Render rebuilds
+  and deploys on every push that changes `website/`; set `SITE_URL` in its environment once. `.github/workflows/website.yml`
+  only checks that the site builds. See `OPERATIONS.md`, "Deploying to Render".
 - **Cloudflare Pages**: root directory `website`, build command `pnpm install && pnpm build`, output `dist`,
   environment `NODE_VERSION=22`, `SITE_URL=https://<your domain>`.
 - **Netlify**: base directory `website`, build command `pnpm build`, publish directory `website/dist`,

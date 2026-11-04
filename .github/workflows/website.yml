@@ -1,5 +1,7 @@
 name: Website
 
+# Build check only: Render hosts the site (render.yaml, service joobq-website) and deploys it itself.
+
 on:
   push:
     branches: [master]
@@ -21,9 +23,6 @@ jobs:
     defaults:
       run:
         working-directory: website
-    env:
-      SITE_URL: https://azutoolkit.github.io
-      BASE_PATH: /joobqui
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -36,21 +35,3 @@ jobs:
           cache-dependency-path: website/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-        with:
-          path: website/dist
-
-  deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

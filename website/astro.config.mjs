@@ -1,9 +1,9 @@
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 
-// Deployment target. GitHub Pages project sites live under /<repo>, so set
-// BASE_PATH=/joobqui there; Cloudflare Pages and Netlify serve from the root.
-const site = process.env.SITE_URL ?? 'https://azutoolkit.github.io';
+// Deployment target. Render (render.yaml) serves the site from the domain root;
+// set BASE_PATH only when hosting under a sub-path (e.g. GitHub Pages: /joobqui).
+const site = process.env.SITE_URL ?? 'https://joobq-website.onrender.com';
 const base = process.env.BASE_PATH ?? '/';
 
 // Docs pages link to each other as "/docs/...": prefix those links with the base path.
