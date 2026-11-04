@@ -10,8 +10,8 @@ const forwarded = useForwardProps(reactiveOmit(props, 'class'))
 </script>
 
 <template>
-  <SelectTrigger v-bind="forwarded" :class="cn('flex h-9 w-fit items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground', props.class)">
+  <SelectTrigger v-bind="forwarded" :class="cn('flex h-9 w-fit min-w-0 items-center justify-between gap-2 overflow-hidden whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span]:min-w-0 [&>span]:truncate', props.class)">
     <slot />
-    <SelectIcon as-child><ChevronDown class="size-4 opacity-50" /></SelectIcon>
+    <SelectIcon as-child><ChevronDown class="size-4 shrink-0 opacity-50" /></SelectIcon>
   </SelectTrigger>
 </template>

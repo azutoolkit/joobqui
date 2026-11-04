@@ -84,11 +84,13 @@ const toggleTheme = () => {
           <kbd class="ml-auto hidden rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] sm:inline">⌘K</kbd>
         </Button>
 
-        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Global team and worker filter">
+        <div class="flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label="Global team and worker filter">
           <Select :model-value="ns.selectedTeam.value || 'all'" @update:model-value="(v) => ns.setTeam(v === 'all' ? '' : String(v))">
-            <SelectTrigger class="h-9 w-44 rounded-xl font-mono text-xs" aria-label="Filter all screens by team" data-testid="global-team-filter">
-              <Users class="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
-              <SelectValue placeholder="All teams" />
+            <SelectTrigger class="h-9 w-44 max-w-44 rounded-xl font-mono text-xs" aria-label="Filter all screens by team" data-testid="global-team-filter">
+              <span class="flex min-w-0 flex-1 items-center gap-1.5 truncate">
+                <Users class="size-3.5 shrink-0 text-muted-foreground" />
+                <span class="truncate"><SelectValue placeholder="All teams" /></span>
+              </span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All teams ({{ ns.teams.value.length }})</SelectItem>
@@ -99,9 +101,11 @@ const toggleTheme = () => {
           </Select>
 
           <Select :model-value="ns.selectedWorker.value || 'all'" @update:model-value="(v) => ns.setWorker(v === 'all' ? '' : String(v))">
-            <SelectTrigger class="h-9 w-52 rounded-xl font-mono text-xs" aria-label="Filter all screens by worker" data-testid="global-worker-filter">
-              <Cpu class="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
-              <SelectValue placeholder="All workers" />
+            <SelectTrigger class="h-9 w-52 max-w-52 rounded-xl font-mono text-xs" aria-label="Filter all screens by worker" data-testid="global-worker-filter">
+              <span class="flex min-w-0 flex-1 items-center gap-1.5 truncate">
+                <Cpu class="size-3.5 shrink-0 text-muted-foreground" />
+                <span class="truncate">{{ ns.selectedWorker.value || `All workers (${ns.workers.value.length})` }}</span>
+              </span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All workers ({{ ns.workers.value.length }})</SelectItem>
@@ -112,9 +116,11 @@ const toggleTheme = () => {
           </Select>
 
           <Select v-if="ns.services.value.length > 1" :model-value="ns.selectedService.value || 'all'" @update:model-value="(v) => ns.setService(v === 'all' ? '' : String(v))">
-            <SelectTrigger class="hidden h-9 w-48 rounded-xl font-mono text-xs xl:flex" aria-label="Filter all screens by service" data-testid="global-service-filter">
-              <Layers class="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
-              <SelectValue placeholder="All services" />
+            <SelectTrigger class="hidden h-9 w-48 max-w-48 rounded-xl font-mono text-xs xl:flex" aria-label="Filter all screens by service" data-testid="global-service-filter">
+              <span class="flex min-w-0 flex-1 items-center gap-1.5 truncate">
+                <Layers class="size-3.5 shrink-0 text-muted-foreground" />
+                <span class="truncate"><SelectValue placeholder="All services" /></span>
+              </span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All services ({{ ns.services.value.length }})</SelectItem>
@@ -128,7 +134,7 @@ const toggleTheme = () => {
             v-if="ns.isFiltered.value"
             variant="ghost"
             size="sm"
-            class="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+            class="h-9 shrink-0 px-2.5 text-xs text-muted-foreground hover:text-foreground"
             title="Clear team and worker filter"
             data-testid="global-clear-filter"
             @click="ns.clearFilter()"
