@@ -18,10 +18,8 @@ x-app: &app
     JOOBQUI_REDIS_CHECKOUT_MS: ${JOOBQUI_REDIS_CHECKOUT_MS:-1000}
     JOOBQUI_REDIS_IDLE_SECONDS: ${JOOBQUI_REDIS_IDLE_SECONDS:-300}
     JOOBQUI_POLL_CONCURRENCY: ${JOOBQUI_POLL_CONCURRENCY:-8}
-  secrets:
-    - database_url
-    - encryption_keys
-    - metrics_token
+  volumes:
+    - secrets_data:/run/secrets:ro
   read_only: true
   tmpfs:
     - /tmp:size=16m,noexec,nosuid
@@ -36,8 +34,9 @@ services:
       POSTGRES_DB: joobqui
       POSTGRES_USER: joobqui
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets: [postgres_password]
-    volumes: [postgres_data:/var/lib/postgresql/data]
+    volumes:
+      - secrets_data:/run/secrets:ro
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -U joobqui -d joobqui']
       interval: 5s
@@ -78,9 +77,10 @@ secrets:
   database_url: {file: ./secrets/database_url}
   encryption_keys: {file: ./secrets/encryption_keys}
   metrics_token: {file: ./secrets/metrics_token}
-  github_token: {file: '${JOOBQUI_BUILD_TOKEN_FILE:-/dev/null}'}
-  proxy_ca: {file: '${JOOBQUI_BUILD_CA_FILE:-/dev/null}'}
+  github_token: {file: '${JOOBQUI_BUILD_TOKEN_FILE:-./secrets/github_token}'}
+  proxy_ca: {file: '${JOOBQUI_BUILD_CA_FILE:-./secrets/proxy_ca}'}
 volumes:
+  secrets_data:
   postgres_data:
   caddy_data:
   caddy_config:
