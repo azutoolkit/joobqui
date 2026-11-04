@@ -123,6 +123,7 @@ type Client struct {
 	GatewayURL      string
 	Token           string
 	ServiceName     string
+	Team            string
 	HTTPClient      *http.Client
 	ContextProvider func(context.Context) map[string]any
 }
@@ -132,6 +133,7 @@ func NewClient(gatewayURL, token string) *Client {
 		GatewayURL:  strings.TrimRight(gatewayURL, "/"),
 		Token:       token,
 		ServiceName: os.Getenv("JOOBQ_SERVICE_NAME"),
+		Team:        os.Getenv("JOOBQ_TEAM"),
 		HTTPClient:  &http.Client{Timeout: 30 * time.Second},
 	}
 }
@@ -179,6 +181,7 @@ func (c *Client) RegisterWorker(ctx context.Context, workerID string, queues []s
 		"sdk_language":  "go",
 		"sdk_version":   SDKVersion,
 		"service_name":  c.ServiceName,
+		"team":          c.Team,
 		"host":          host,
 		"pid":           os.Getpid(),
 		"task_queues":   queues,

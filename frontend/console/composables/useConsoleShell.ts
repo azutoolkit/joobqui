@@ -5,6 +5,7 @@ import { documentationNavigation, operationalNavigation } from '../utils/navigat
 import { useEnvironment } from './useEnvironment'
 export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<ConsoleAction[]>>) {
   const scope = useEnvironment()
+  const ns = useNamespaceFilter()
   const collapsed = ref(false), mobileOpen = ref(false), profileOpen = ref(false)
   const commandOpen = ref(false), query = ref(''), active = ref(0), now = ref(Date.now())
   let previousFocus: HTMLElement | null = null
@@ -13,6 +14,9 @@ export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<C
   const commands = computed<CommandItem[]>(() => [
     ...operationalNavigation.filter(item => item.available && (!scope.selfHosted.value || !selfHostedHiddenPaths.has(item.path))).map(item => ({ id: item.path, title: scope.selfHosted.value && item.path === '/overview' ? 'Live telemetry' : item.label, detail: scope.selfHosted.value ? 'Self-hosted operations' : 'Environment operations', group: 'Navigate', kind: 'navigate' as const, value: item.path })),
     { id: documentationNavigation.path, title: documentationNavigation.label, detail: 'Diátaxis guides, tutorials & reference', group: 'Navigate', kind: 'navigate' as const, value: documentationNavigation.path },
+    ...(ns.isFiltered.value ? [{ id: 'scope:clear', title: 'Clear team & service filter', detail: 'Show all teams and worker services', group: 'Teams & Services', kind: 'action' as const, value: '__clear_scope__' }] : []),
+    ...ns.teams.value.map(t => ({ id: `team:${t.name}`, title: `Team: ${t.name}`, detail: `${t.services.length} services · ${t.queues.join(', ')}`, group: 'Teams & Services', kind: 'action' as const, value: `__team__:${t.name}` })),
+    ...ns.allServices.value.map(s => ({ id: `service:${s.name}`, title: `Service: ${s.name}`, detail: `Team ${s.team} · ${s.language} · ${s.queues.join(', ')}`, group: 'Teams & Services', kind: 'action' as const, value: `__service__:${s.name}` })),
     ...(scope.identity.value?.role === 'admin' && !scope.selfHosted.value ? [{ id: 'connect', title: 'Connect environment', detail: 'Add a Redis connection', group: 'Navigate', kind: 'navigate', value: '/connect' } as CommandItem] : []),
     ...(!scope.selfHosted.value ? [
       { id: 'all', title: 'All environments on this page', detail: 'View the fleet', group: 'Environments', kind: 'environment' as const, value: '' },
@@ -51,7 +55,12 @@ export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<C
     if (item.kind === 'environment') scope.switchEnvironment(item.value)
     else if (item.kind === 'theme') toggleTheme()
     else if (item.kind === 'job-search') await navigateTo({ path: '/jobs', query: { ...(scope.demo.value ? { demo: '1' } : {}), q: item.value } })
-    else if (item.kind === 'action') await actions.value.find(action => action.id === item.value)?.run()
+    else if (item.kind === 'action') {
+      if (item.value === '__clear_scope__') ns.clearFilter()
+      else if (item.value.startsWith('__team__:')) ns.setTeam(item.value.slice('__team__:'.length))
+      else if (item.value.startsWith('__service__:')) ns.setService(item.value.slice('__service__:'.length))
+      else await actions.value.find(action => action.id === item.value)?.run()
+    }
     else await navigateTo({ path: item.value, query: scope.demo.value ? { demo: '1' } : {} })
   }
   function outside(event: PointerEvent) {

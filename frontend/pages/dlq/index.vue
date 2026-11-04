@@ -6,15 +6,19 @@ import { formatRelative, shortId } from '~/utils/format'
 
 useHead({ title: 'Dead letters · JoobQ Console' })
 const store = useQueueStore()
+const workers = useWorkerStore()
+const ns = useNamespaceFilter()
 const now = useClock()
 const { canOperate, operatorTitle } = useRole()
 const inspected = ref<DlqEntry | null>(null)
 
-onMounted(() => Promise.all([store.load(), store.loadDlq(true)]))
+onMounted(() => Promise.all([store.load(), workers.load(), store.loadDlq(true)]))
 watchThrottled(() => store.dlqStale, (stale) => stale && store.bulk === null && void store.loadDlq(true), { throttle: 2000, trailing: true })
 
+const filteredQueues = computed(() => store.queues.filter((q) => ns.matchesQueue(q.name)))
+const visibleDlq = computed(() => store.dlq.filter((e) => ns.matchesQueue(e.queue)))
 const ids = computed(() => [...store.selected])
-const allSelected = computed(() => store.dlq.length > 0 && store.selected.size === store.dlq.length)
+const allSelected = computed(() => visibleDlq.value.length > 0 && store.selected.size === visibleDlq.value.length)
 const some = computed(() => store.selected.size > 0 && !allSelected.value)
 
 function report(verb: string, o: BulkOutcome) {
@@ -38,10 +42,10 @@ const purgeOpen = ref(false)
   <PageHeader title="Dead letters" description="Jobs that ran out of retries.">
     <Select :model-value="store.dlqQueue ?? 'all'" @update:model-value="(v) => store.setDlqQueue(v === 'all' ? null : String(v))">
       <SelectTrigger class="w-44" aria-label="Filter by queue"><SelectValue /></SelectTrigger>
-      <SelectContent><SelectItem value="all">All queues</SelectItem><SelectItem v-for="q in store.queues" :key="q.name" :value="q.name">{{ q.name }}</SelectItem></SelectContent>
+      <SelectContent><SelectItem value="all">All queues</SelectItem><SelectItem v-for="q in filteredQueues" :key="q.name" :value="q.name">{{ q.name }}</SelectItem></SelectContent>
     </Select>
     <ExportLinks kind="dlq" :queue="store.dlqQueue" />
-    <Button variant="outline" :disabled="store.dlq.length === 0 || store.bulk !== null || !canOperate" :title="operatorTitle" @click="purgeOpen = true"><Trash2 /> Purge all</Button>
+    <Button variant="outline" :disabled="visibleDlq.length === 0 || store.bulk !== null || !canOperate" :title="operatorTitle" @click="purgeOpen = true"><Trash2 /> Purge all</Button>
   </PageHeader>
 
   <div v-if="store.bulk" class="space-y-1.5 rounded-xl border p-4" role="status" aria-live="polite">
@@ -72,7 +76,7 @@ const purgeOpen = ref(false)
       </TableHeader>
       <TableBody>
         <template v-if="!store.dlqLoaded"><TableRow v-for="i in 5" :key="i"><TableCell v-for="j in 5" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow></template>
-        <TableRow v-for="e in store.dlq" v-else :key="e.jid" :data-state="store.selected.has(e.jid) ? 'selected' : undefined">
+        <TableRow v-for="e in visibleDlq" v-else :key="e.jid" :data-state="store.selected.has(e.jid) ? 'selected' : undefined">
           <TableCell><Checkbox :model-value="store.selected.has(e.jid)" :aria-label="`Select ${e.jid}`" @update:model-value="store.toggle(e.jid)" /></TableCell>
           <TableCell><button type="button" class="font-mono text-xs underline-offset-2 hover:underline" @click="inspected = e">{{ shortId(e.jid, 12) }}</button><Badge v-if="!e.redrivable" variant="warning" class="ml-2">unreadable</Badge></TableCell>
           <TableCell>{{ e.queue }}</TableCell>
@@ -81,7 +85,7 @@ const purgeOpen = ref(false)
         </TableRow>
       </TableBody>
     </Table>
-    <EmptyState v-if="store.dlqLoaded && store.dlq.length === 0" class="m-4" :icon="Inbox" title="Nothing here" description="No dead jobs. Failures that exhaust their retries land here." />
+    <EmptyState v-if="store.dlqLoaded && visibleDlq.length === 0" class="m-4" :icon="Inbox" title="Nothing here" description="No dead jobs. Failures that exhaust their retries land here." />
   </Card>
   <div v-if="store.dlqCursor" class="flex justify-center"><Button variant="outline" :disabled="store.dlqLoading" @click="store.loadDlq(false)">Load more</Button></div>
 

@@ -14,6 +14,7 @@ export interface WorkerNode {
   sdk_language?: string
   sdk_version?: string | null
   service_name?: string | null
+  team?: string | null
   active_leases?: number
   poll_latency_ms?: number | null
   delivery_mode?: string

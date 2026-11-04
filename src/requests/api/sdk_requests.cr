@@ -68,6 +68,7 @@ module JoobQUI::Api::Endpoints::Sdk
     getter sdk_language : String
     getter sdk_version : String = "0.1.0"
     getter service_name : String? = nil
+    getter team : String? = nil
     getter host : String = "worker"
     getter pid : Int64 = 1_i64
     getter task_queues : Array(String)
@@ -82,7 +83,7 @@ module JoobQUI::Api::Endpoints::Sdk
     def initialize(@worker_id, @sdk_language, @task_queues, @sdk_version = "0.1.0",
                    @service_name = nil, @host = "worker", @pid = 1_i64, @concurrency = 4,
                    @active_leases = 0, @poll_latency_ms = nil, @delivery_mode = "poll",
-                   @callback_url = nil, @rss_kb = 0_i64, @cpu_pct = 0.0)
+                   @callback_url = nil, @rss_kb = 0_i64, @cpu_pct = 0.0, @team = nil)
     end
 
     validate worker_id, presence: true, size: 1..200, message: "worker_id is required"

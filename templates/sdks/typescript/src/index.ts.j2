@@ -171,6 +171,7 @@ export class JoobQClient {
     taskQueues: string[]
     concurrency?: number
     serviceName?: string
+    team?: string
     deliveryMode?: 'poll' | 'push'
     callbackUrl?: string
   }): Promise<{ worker_id: string; status: string; ttl_ms: number }> {
@@ -179,6 +180,7 @@ export class JoobQClient {
       sdk_language: 'typescript',
       sdk_version: SDK_VERSION,
       service_name: options.serviceName,
+      team: options.team ?? process.env.JOOBQ_TEAM,
       host: hostname(),
       pid: process.pid,
       task_queues: options.taskQueues,

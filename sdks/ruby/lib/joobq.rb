@@ -100,12 +100,13 @@ module JoobQ
       })
     end
 
-    def register_worker(worker_id:, task_queues:, concurrency: 4, service_name: nil, delivery_mode: "poll", callback_url: nil)
+    def register_worker(worker_id:, task_queues:, concurrency: 4, service_name: nil, team: nil, delivery_mode: "poll", callback_url: nil)
       post("/api/v1/sdk/workers/register", {
         worker_id: worker_id,
         sdk_language: "ruby",
         sdk_version: SDK_VERSION,
         service_name: service_name,
+        team: team || ENV["JOOBQ_TEAM"],
         host: Socket.gethostname,
         pid: Process.pid,
         task_queues: task_queues,

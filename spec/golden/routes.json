@@ -485,6 +485,9 @@
               "status": {
                 "type": "string"
               },
+              "team": {
+                "type": "string"
+              },
               "version": {
                 "type": "string"
               }
@@ -5261,6 +5264,9 @@
                         "items": {
                           "type": "string"
                         },
+                        "type": "string"
+                      },
+                      "team": {
                         "type": "string"
                       },
                       "worker_id": {
@@ -8558,6 +8564,9 @@
                         },
                         "type": "string"
                       },
+                      "team": {
+                        "type": "string"
+                      },
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -10363,6 +10372,9 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              },
+              "team": {
                 "type": "string"
               },
               "version": {
@@ -15141,6 +15153,9 @@
                         "items": {
                           "type": "string"
                         },
+                        "type": "string"
+                      },
+                      "team": {
                         "type": "string"
                       },
                       "worker_id": {
@@ -18446,6 +18461,9 @@
                         },
                         "type": "string"
                       },
+                      "team": {
+                        "type": "string"
+                      },
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -20242,6 +20260,9 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              },
+              "team": {
                 "type": "string"
               },
               "version": {
@@ -25022,6 +25043,9 @@
                         },
                         "type": "string"
                       },
+                      "team": {
+                        "type": "string"
+                      },
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -28315,6 +28339,9 @@
                         "items": {
                           "type": "string"
                         },
+                        "type": "string"
+                      },
+                      "team": {
                         "type": "string"
                       },
                       "worker_id": {

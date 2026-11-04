@@ -1,8 +1,13 @@
 <script setup lang="ts">
+import { Layers, Users } from 'lucide-vue-next'
 import type { WorkerNode } from '~/types/worker'
 import { formatBytes, formatDuration, formatRelative } from '~/utils/format'
+import { resolveWorkerService, resolveWorkerTeam } from '~/composables/useNamespaceFilter'
 
 const props = defineProps<{ worker: WorkerNode; stale: boolean; now: number }>()
+const ns = useNamespaceFilter()
+const teamName = computed(() => resolveWorkerTeam(props.worker))
+const serviceName = computed(() => resolveWorkerService(props.worker))
 const FIBER_CELLS = 24
 // Each cell stands for an equal share of the worker's capacity.
 const lit = computed(() => Math.round((props.worker.fibers_active / Math.max(props.worker.concurrency, 1)) * FIBER_CELLS))
@@ -12,13 +17,31 @@ const lit = computed(() => Math.round((props.worker.fibers_active / Math.max(pro
   <Card :data-testid="`worker-${worker.id}`" :class="stale && 'border-danger/50'">
     <CardHeader class="flex-row items-start justify-between gap-2 space-y-0">
       <div class="min-w-0">
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
           <CardTitle class="truncate font-mono">{{ worker.host }}</CardTitle>
           <Badge variant="outline" class="font-mono text-[10px] uppercase">{{ worker.sdk_language || 'crystal' }}</Badge>
           <Badge v-if="worker.delivery_mode === 'push'" variant="muted" class="font-mono text-[10px]">push</Badge>
         </div>
-        <CardDescription>
-          <span v-if="worker.service_name" class="font-medium text-foreground">{{ worker.service_name }} · </span>pid {{ worker.pid }} · v{{ worker.sdk_version || worker.version }} · up {{ formatDuration(now - worker.started_at) }}<span v-if="worker.poll_latency_ms != null"> · {{ worker.poll_latency_ms.toFixed(1) }} ms poll</span>
+        <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-primary transition hover:bg-primary/20"
+            :title="`Filter by team: ${teamName}`"
+            @click="ns.setTeam(ns.selectedTeam.value === teamName ? null : teamName)"
+          >
+            <Users class="size-3" /> {{ teamName }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-md border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground transition hover:bg-muted"
+            :title="`Filter by service namespace: ${serviceName}`"
+            @click="ns.setService(ns.selectedService.value === serviceName ? null : serviceName)"
+          >
+            <Layers class="size-3 text-muted-foreground" /> {{ serviceName }}
+          </button>
+        </div>
+        <CardDescription class="mt-1">
+          pid {{ worker.pid }} · v{{ worker.sdk_version || worker.version }} · up {{ formatDuration(now - worker.started_at) }}<span v-if="worker.poll_latency_ms != null"> · {{ worker.poll_latency_ms.toFixed(1) }} ms poll</span>
         </CardDescription>
       </div>
       <StatusBadge :status="stale ? 'failed' : 'running'" />

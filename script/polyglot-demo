@@ -43,7 +43,9 @@ stop_demo() {
     rm -f "$PID_FILE"
   fi
   pkill -f "examples/polyglot-demo/" 2>/dev/null || true
+  pkill -f "logistics-fulfillment" 2>/dev/null || true
   pkill -f "joobqui-demo-worker" 2>/dev/null || true
+  redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" DEL joobq:workers >/dev/null 2>&1 || true
   echo "Stopped polyglot demo workers."
 }
 
@@ -58,10 +60,11 @@ print(f"Registered Workers ({len(items)}):")
 for w in items:
     lang = w.get("sdk_language") or "crystal"
     svc = w.get("service_name") or "core-workflow-engine"
+    team = w.get("team") or "platform-trust"
     wid = w.get("id", "")
     st = w.get("status", "")
     queues = ",".join(w.get("queues", []))
-    print(f"  - [{lang:<10}] {wid:<32} service={svc:<30} queues={queues:<22} status={st}")
+    print(f"  - [{lang:<10}] {wid:<32} team={team:<18} service={svc:<30} queues={queues:<18} status={st}")
 '
   echo ""
   curl -fsS -H "Authorization: Bearer ${JOOBQUI_API_TOKEN}" "${JOOBQ_GATEWAY_URL}/api/v1/queues" \
@@ -128,8 +131,16 @@ fi
 start_proc() {
   local name="$1"
   shift
-  nohup "$@" </dev/null > "$STATE_DIR/${name}.log" 2>&1 &
-  local pid=$!
+  local log_file="$STATE_DIR/${name}.log"
+  local pid
+  pid=$(python3 -c '
+import subprocess, sys
+log_path = sys.argv[1]
+cmd = sys.argv[2:]
+with open(log_path, "wb") as f:
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
+    print(p.pid)
+' "$log_file" "$@")
   echo "$pid $name" >> "$PID_FILE"
   echo "  [+] Started $name (pid=$pid)"
 }
@@ -144,12 +155,12 @@ for _ in {1..40}; do
   sleep 0.25
 done
 
-echo "Starting Polyglot Application Workers (9 languages)..."
+echo "Starting Polyglot Application Workers (9 languages across 4 engineering teams)..."
 start_proc "worker-crystal"    "$ROOT/bin/joobqui-demo-worker" --continuous
-start_proc "worker-python"     python3 "$ROOT/examples/polyglot-demo/python/app.py"
-start_proc "worker-typescript" node "$ROOT/examples/polyglot-demo/typescript/app.ts"
-start_proc "worker-ruby"       ruby "$ROOT/examples/polyglot-demo/ruby/app.rb"
-start_proc "worker-go"         bash -c "cd '$ROOT/examples/polyglot-demo/go' && go run ."
+start_proc "worker-python"     env JOOBQ_TEAM="payments-fintech"   python3 "$ROOT/examples/polyglot-demo/python/app.py"
+start_proc "worker-typescript" env JOOBQ_TEAM="commerce-checkout"  node "$ROOT/examples/polyglot-demo/typescript/app.ts"
+start_proc "worker-ruby"       env JOOBQ_TEAM="commerce-checkout"  ruby "$ROOT/examples/polyglot-demo/ruby/app.rb"
+start_proc "worker-go"         bash -c "cd '$ROOT/examples/polyglot-demo/go' && JOOBQ_TEAM='supply-chain-ops' go run ."
 start_proc "polyglot-cluster"  python3 "$ROOT/examples/polyglot-demo/workload_simulator.py"
 
 echo ""

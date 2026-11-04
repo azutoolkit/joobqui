@@ -181,6 +181,7 @@ module JoobQUI::Api::Resources
         sdk_language: SUPPORTED_LANGUAGES.includes?(lang) ? lang : Api.clean(lang, 32),
         sdk_version: Api.clean(req.sdk_version, 40),
         service_name: req.service_name.try { |s| Api.clean(s, 100) },
+        team: req.team.try { |t| Api.clean(t, 100) },
         active_leases: req.active_leases,
         poll_latency_ms: req.poll_latency_ms,
         delivery_mode: req.delivery_mode
@@ -499,6 +500,7 @@ module JoobQUI::Api::Resources
         sdk_language: info.sdk_language,
         sdk_version: info.sdk_version,
         service_name: info.service_name,
+        team: info.team,
         active_leases: active,
         poll_latency_ms: info.poll_latency_ms,
         delivery_mode: info.delivery_mode

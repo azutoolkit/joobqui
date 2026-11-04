@@ -4,6 +4,7 @@ import type { Fleet } from '../types/console'
 import { demoFleet } from '../utils/fixtures'
 export function useFleetTelemetry() {
   const scope = useEnvironment()
+  const ns = useNamespaceFilter()
   const fleet = ref<Fleet | null>(null)
   const error = ref('')
   const loading = ref(false)
@@ -27,19 +28,30 @@ export function useFleetTelemetry() {
         result = demoFleet(selected)
       } else if (scope.selfHosted.value) {
         const [queuesRes, telemetryRes, workflowsRes] = await Promise.all([
-          scope.api<{ items: { size: number; processing: number; dead: number }[] }>('/api/v1/queues', { signal: controller.signal }),
+          scope.api<{ items: { name: string; size: number; processing: number; dead: number; throughput: number }[] }>('/api/v1/queues', { signal: controller.signal }),
           scope.api<{ kpis: { failed_workflows: number; dlq_count: number }; throughput: { t: number; v: number }[] }>('/api/v1/telemetry/summary?window=15m', { signal: controller.signal }),
-          scope.api<{ items: { status: string; steps_done: number }[] }>('/api/v1/workflows', { signal: controller.signal }).catch(() => ({ items: [] })),
+          scope.api<{ items: { id: string; name: string; status: string; steps_done: number }[] }>('/api/v1/workflows', { signal: controller.signal }).catch(() => ({ items: [] })),
         ])
+        const scopedQueues = queuesRes.items.filter(q => ns.matchesQueue(q.name))
+        const scopedWorkflows = workflowsRes.items.filter(wf => ns.matchesWorkflow(wf))
+        const totalRate = queuesRes.items.reduce((sum, q) => sum + (q.throughput ?? 0), 0)
+        const scopedRate = scopedQueues.reduce((sum, q) => sum + (q.throughput ?? 0), 0)
+        const rateRatio = ns.isFiltered.value ? (totalRate > 0 ? scopedRate / totalRate : scopedQueues.length / Math.max(1, queuesRes.items.length)) : 1
+
         const nowIso = new Date().toISOString()
-        const delayed = queuesRes.items.reduce((sum, q) => sum + (q.size ?? 0), 0)
-        const dead = Math.max(queuesRes.items.reduce((sum, q) => sum + (q.dead ?? 0), 0), telemetryRes.kpis?.dlq_count ?? 0)
-        const wfStepsDone = workflowsRes.items.reduce((sum, wf) => sum + Math.max(1, wf.steps_done ?? 0), 0)
-        const wfCompleted = workflowsRes.items.filter(wf => wf.status === 'completed').reduce((sum, wf) => sum + Math.max(1, wf.steps_done ?? 0), 0)
-        const throughputSum = Math.round((telemetryRes.throughput ?? []).reduce((sum, pt) => sum + (pt.v ?? 0) * 5, 0))
+        const delayed = scopedQueues.reduce((sum, q) => sum + (q.size ?? 0), 0)
+        const dead = ns.isFiltered.value
+          ? scopedQueues.reduce((sum, q) => sum + (q.dead ?? 0), 0)
+          : Math.max(scopedQueues.reduce((sum, q) => sum + (q.dead ?? 0), 0), telemetryRes.kpis?.dlq_count ?? 0)
+        const wfStepsDone = scopedWorkflows.reduce((sum, wf) => sum + Math.max(1, wf.steps_done ?? 0), 0)
+        const wfCompleted = scopedWorkflows.filter(wf => wf.status === 'completed').reduce((sum, wf) => sum + Math.max(1, wf.steps_done ?? 0), 0)
+        const throughputSum = Math.round((telemetryRes.throughput ?? []).reduce((sum, pt) => sum + (pt.v ?? 0) * 5 * rateRatio, 0))
         const completed = Math.max(throughputSum, wfCompleted)
-        const retries = Math.max(telemetryRes.kpis?.failed_workflows ?? 0, workflowsRes.items.filter(wf => ['failed', 'timed_out'].includes(wf.status)).length)
+        const retries = ns.isFiltered.value
+          ? scopedWorkflows.filter(wf => ['failed', 'timed_out'].includes(wf.status)).length
+          : Math.max(telemetryRes.kpis?.failed_workflows ?? 0, scopedWorkflows.filter(wf => ['failed', 'timed_out'].includes(wf.status)).length)
         const processed = Math.max(completed + dead + retries, wfStepsDone + dead)
+        const scopeSuffix = [ns.selectedTeam.value, ns.selectedService.value].filter(Boolean).join(' / ')
         const baseEnv = selected[0] ?? scope.environments.value[0] ?? {
           id: 'local',
           organization_id: 'self-hosted',
@@ -49,7 +61,11 @@ export function useFleetTelemetry() {
           credential_revision: 1,
           observation: { level: 'Durable' as const, connected: true, observed_at: nowIso, reasons: ['private_operations_service'] },
         }
-        const env = { ...baseEnv, observation: { ...baseEnv.observation, level: 'Durable' as const, connected: true, observed_at: nowIso } }
+        const env = {
+          ...baseEnv,
+          name: scopeSuffix ? `Local Redis · ${scopeSuffix}` : baseEnv.name,
+          observation: { ...baseEnv.observation, level: 'Durable' as const, connected: true, observed_at: nowIso },
+        }
         result = {
           observed_at: nowIso,
           partial_failure: false,
@@ -61,9 +77,9 @@ export function useFleetTelemetry() {
           }],
         }
         if ((telemetryRes.throughput ?? []).length > 0) {
-          let running = Math.max(0, completed - Math.round(telemetryRes.throughput.reduce((s, p) => s + (p.v ?? 0) * 5, 0)))
+          let running = Math.max(0, completed - Math.round(telemetryRes.throughput.reduce((s, p) => s + (p.v ?? 0) * 5 * rateRatio, 0)))
           points.value = telemetryRes.throughput.slice(-30).map((pt, idx, arr) => {
-            running += Math.round((pt.v ?? 0) * 5)
+            running += Math.round((pt.v ?? 0) * 5 * rateRatio)
             const fallback = Math.round(completed * ((idx + 1) / arr.length))
             return { at: pt.t, value: running > 0 ? running : fallback }
           })
@@ -104,7 +120,7 @@ export function useFleetTelemetry() {
       if ((e as Error).name !== 'AbortError' && scope.generation() === version && request === sequence) { error.value = consoleError(e); scope.fleetError.value = error.value }
     } finally { if (scope.generation() === version && request === sequence) loading.value = false }
   }
-  watch([scope.organization, scope.environment, scope.offset], () => { controller?.abort(); fleet.value = null; histories.value = {}; points.value = []; error.value = ''; void load() })
+  watch([scope.organization, scope.environment, scope.offset, ns.selectedTeam, ns.selectedService], () => { controller?.abort(); fleet.value = null; histories.value = {}; points.value = []; error.value = ''; void load() })
   onMounted(() => { void load(); timer = setInterval(() => void load(), 15_000); clock = setInterval(() => { now.value = Date.now() }, 5000) })
   onScopeDispose(() => { sequence++; controller?.abort(); clearInterval(timer); clearInterval(clock) })
   const totals = computed(() => (fleet.value?.environments ?? []).reduce((sum, row) => ({ processed: sum.processed + (row.counters?.processed_total ?? 0), completed: sum.completed + (row.counters?.completed_total ?? 0), retries: sum.retries + (row.counters?.retries_total ?? 0), delayed: sum.delayed + (row.counters?.delayed ?? 0), dead: sum.dead + (row.counters?.dead ?? 0), reporting: sum.reporting + Number(!!row.counters) }), { processed: 0, completed: 0, retries: 0, delayed: 0, dead: 0, reporting: 0 }))

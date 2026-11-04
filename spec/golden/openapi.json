@@ -231,6 +231,9 @@
           "status": {
             "type": "string"
           },
+          "team": {
+            "type": "string"
+          },
           "version": {
             "type": "string"
           }
@@ -6105,6 +6108,9 @@
                       "type": "string"
                     },
                     "type": "array"
+                  },
+                  "team": {
+                    "type": "string"
                   },
                   "worker_id": {
                     "maxLength": 200,

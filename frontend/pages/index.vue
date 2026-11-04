@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, AlertTriangle, Cpu, Gauge, GitBranch, Pause, Play, Timer, Zap } from 'lucide-vue-next'
+import { Activity, AlertTriangle, Cpu, Gauge, GitBranch, Layers, Pause, Play, Timer, Users, Zap } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { RANGES, type RangeKey } from '~/types/telemetry'
 import { formatDuration } from '~/utils/format'
@@ -9,6 +9,7 @@ useHead({ title: 'Overview · JoobQ Console' })
 const telemetry = useTelemetryStore()
 const queues = useQueueStore()
 const workers = useWorkerStore()
+const ns = useNamespaceFilter()
 const router = useRouter()
 const api = () => useJoobqApi()
 const { canOperate, operatorTitle } = useRole()
@@ -19,7 +20,27 @@ onMounted(() => {
   void workers.load()
 })
 
-const k = computed(() => telemetry.kpis)
+const filteredQueues = computed(() => queues.queues.filter((q) => ns.matchesQueue(q.name)))
+const filteredTotals = computed(() =>
+  filteredQueues.value.reduce(
+    (acc, q) => ({
+      size: acc.size + q.size,
+      processing: acc.processing + q.processing,
+      dead: acc.dead + q.dead,
+    }),
+    { size: 0, processing: 0, dead: 0 },
+  ),
+)
+
+const k = computed(() => {
+  const baseKpi = telemetry.kpis
+  if (!ns.isFiltered.value) return baseKpi
+  return {
+    ...baseKpi,
+    worker_nodes: ns.matchingWorkers.value.length,
+    dlq_count: filteredTotals.value.dead,
+  }
+})
 const base = computed(() => telemetry.previous)
 const tail = (points: { v: number }[] | undefined) => (points ?? []).slice(-30).map((p) => p.v)
 const summary = computed(() => telemetry.summary)
@@ -98,11 +119,27 @@ const trigger = () => action('test', async () => router.push(`/workflows/${encod
 
   <section class="grid gap-4 lg:grid-cols-5">
     <Card class="lg:col-span-3">
-      <CardHeader><CardTitle>Queues</CardTitle><CardDescription>{{ queues.loaded ? `${queues.totals.size} waiting · ${queues.totals.processing} running` : 'Loading…' }}</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Queues</CardTitle><CardDescription>{{ queues.loaded ? `${filteredTotals.size} waiting · ${filteredTotals.processing} running${ns.isFiltered.value ? ` · ${filteredQueues.length} scoped` : ''}` : 'Loading…' }}</CardDescription></CardHeader>
       <CardContent class="space-y-3">
-        <div v-for="q in queues.queues" :key="q.name" class="space-y-1">
+        <div v-for="q in filteredQueues" :key="q.name" class="space-y-1">
           <div class="flex items-center justify-between text-sm">
-            <NuxtLink to="/queues" class="font-medium hover:underline">{{ q.name }}</NuxtLink>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <NuxtLink to="/queues" class="font-medium hover:underline">{{ q.name }}</NuxtLink>
+              <span
+                v-for="t in (ns.queueOwnership.value[q.name]?.teams ?? [])"
+                :key="t"
+                class="inline-flex items-center gap-0.5 rounded border border-primary/30 bg-primary/10 px-1 py-0.2 font-mono text-[10px] text-primary"
+              >
+                <Users class="size-2.5" /> {{ t }}
+              </span>
+              <span
+                v-for="s in (ns.queueOwnership.value[q.name]?.services ?? [])"
+                :key="s"
+                class="inline-flex items-center gap-0.5 rounded border border-border bg-muted/50 px-1 py-0.2 font-mono text-[10px] text-muted-foreground"
+              >
+                <Layers class="size-2.5" /> {{ s }}
+              </span>
+            </div>
             <span class="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
               <StatusBadge v-if="q.paused" status="paused" />{{ q.size }} waiting · {{ q.processing }}/{{ q.concurrency }} busy
             </span>

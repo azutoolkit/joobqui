@@ -144,6 +144,7 @@ class JoobQClient:
         *,
         concurrency: int = 4,
         service_name: Optional[str] = None,
+        team: Optional[str] = None,
         delivery_mode: str = "poll",
         callback_url: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -152,6 +153,7 @@ class JoobQClient:
             "sdk_language": "python",
             "sdk_version": SDK_VERSION,
             "service_name": service_name,
+            "team": team or os.environ.get("JOOBQ_TEAM"),
             "host": socket.gethostname(),
             "pid": os.getpid(),
             "task_queues": task_queues,

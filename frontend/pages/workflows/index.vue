@@ -13,9 +13,12 @@ import { BUILD_FILTER_CONFLICT, buildFilterNotice, formatByteSize } from '~/util
 useHead({ title: 'Workflows · JoobQ Console' })
 
 const store = useWorkflowStore()
+const workers = useWorkerStore()
+const ns = useNamespaceFilter()
 const { supports } = useCapabilities()
 const router = useRouter()
 const now = useClock()
+const visibleRuns = computed(() => store.items.filter((w) => ns.matchesWorkflow(w)))
 
 const STATUSES: WorkflowStatus[] = ['running', 'completed', 'failed', 'terminated', 'cancelled', 'timed_out', 'continued_as_new']
 const route = useRoute()
@@ -88,6 +91,7 @@ watch(() => [route.query.eq, route.query.prefix, route.query.range], () => {
   }
 })
 onMounted(async () => {
+  void workers.load()
   if (buildsOn.value) void buildStore.load(true)
   if (attributesOn.value) {
     await attrs.load(true) // names may have been registered since the last visit
@@ -122,7 +126,7 @@ const { canOperate, operatorTitle } = useRole()
 // Bulk selection: ids of the loaded runs, at most what one call takes. Dropped when the filters change the list.
 const selected = ref<Set<string>>(new Set())
 const toggle = (id: string) => (selected.value = toggleSelected(selected.value, id))
-const pageIds = computed(() => store.items.slice(0, MAX_BULK_IDS).map((w) => w.id))
+const pageIds = computed(() => visibleRuns.value.slice(0, MAX_BULK_IDS).map((w) => w.id))
 const allSelected = computed(() => pageIds.value.length > 0 && pageIds.value.every((id) => selected.value.has(id)))
 const selectAll = (on: boolean) => (selected.value = on ? new Set(pageIds.value) : new Set())
 watch(() => [store.filters.status, store.filters.search, store.filters.build], () => (selected.value = new Set()))
@@ -284,7 +288,7 @@ async function startWorkflow() {
               <template v-if="!store.listLoaded">
                 <TableRow v-for="i in 6" :key="i"><TableCell v-for="j in (attributesOn ? 8 : 7)" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow>
               </template>
-              <TableRow v-for="w in store.items" v-else :key="w.id" class="cursor-pointer" @click="open(w.id)">
+              <TableRow v-for="w in visibleRuns" v-else :key="w.id" class="cursor-pointer" @click="open(w.id)">
                 <TableCell @click.stop><Checkbox :model-value="selected.has(w.id)" :disabled="!canOperate || invalid.length > 0" :title="operatorTitle" :aria-label="`Select ${w.id}`" @update:model-value="toggle(w.id)" /></TableCell>
                 <TableCell><StatusBadge :status="w.status" /></TableCell>
                 <TableCell class="font-medium">
@@ -301,7 +305,7 @@ async function startWorkflow() {
               </TableRow>
             </TableBody>
           </Table>
-          <EmptyState v-if="store.listLoaded && store.items.length === 0" class="m-4" :icon="GitBranch" title="No workflows match" :description="active > 0 ? 'No run has all of these attributes. Loosen a condition or clear the filters.' : 'Change the filters, or start one.'" />
+          <EmptyState v-if="store.listLoaded && visibleRuns.length === 0" class="m-4" :icon="GitBranch" title="No workflows match" :description="active > 0 ? 'No run has all of these attributes. Loosen a condition or clear the filters.' : 'Change the filters, or start one.'" />
         </Card>
 
         <div v-if="store.cursor" class="flex justify-center">

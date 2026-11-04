@@ -5,6 +5,7 @@ module JoobQ
     getter sdk_language : String = "crystal"
     getter sdk_version : String? = nil
     getter service_name : String? = nil
+    getter team : String? = nil
     getter active_leases : Int32 = 0
     getter poll_latency_ms : Float64? = nil
     getter delivery_mode : String = "poll"
@@ -12,7 +13,8 @@ module JoobQ
     def initialize(@id, @host, @pid, @version, @started_at, @status, @queues,
                    @concurrency, @fibers_active, @rss_kb, @cpu_pct, @last_heartbeat,
                    @sdk_language = "crystal", @sdk_version = nil, @service_name = nil,
-                   @active_leases = 0, @poll_latency_ms = nil, @delivery_mode = "poll")
+                   @active_leases = 0, @poll_latency_ms = nil, @delivery_mode = "poll",
+                   @team = nil)
     end
   end
 end

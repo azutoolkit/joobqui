@@ -910,6 +910,9 @@
                     },
                     "type": "array"
                   },
+                  "team": {
+                    "type": "string"
+                  },
                   "worker_id": {
                     "maxLength": 200,
                     "minLength": 1,

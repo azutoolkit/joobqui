@@ -7,12 +7,14 @@ import { describeOutcome } from '~/utils/job-outcome'
 
 /** The jobs of the store's current list, with selection, bulk retry / delete and a payload viewer. Fill the store with `show()` first. */
 const store = useJobStore()
+const ns = useNamespaceFilter()
 const now = useClock()
 const { canOperate, operatorTitle } = useRole()
 const inspected = ref<JobInfo | null>(null)
 
+const visibleItems = computed(() => store.items.filter((j) => ns.matchesQueue(j.queue)))
 const ids = computed(() => [...store.selected])
-const allSelected = computed(() => store.items.length > 0 && store.selected.size === store.items.length)
+const allSelected = computed(() => visibleItems.value.length > 0 && store.selected.size === visibleItems.value.length)
 const some = computed(() => store.selected.size > 0 && !allSelected.value)
 const canRetry = computed(() => store.state === 'delayed' || store.state === 'retrying')
 // A processing job is held by a worker, which would put it back: it cannot be deleted from here.
@@ -67,7 +69,7 @@ const when = (j: JobInfo) => (j.scheduled_at ? `runs ${formatRelative(j.schedule
         </TableHeader>
         <TableBody>
           <template v-if="!store.loaded"><TableRow v-for="i in 5" :key="i"><TableCell v-for="j in 6" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow></template>
-          <TableRow v-for="j in store.items" v-else :key="j.jid" :data-state="store.selected.has(j.jid) ? 'selected' : undefined">
+          <TableRow v-for="j in visibleItems" v-else :key="j.jid" :data-state="store.selected.has(j.jid) ? 'selected' : undefined">
             <TableCell><Checkbox :model-value="store.selected.has(j.jid)" :aria-label="`Select ${j.jid}`" @update:model-value="store.toggle(j.jid)" /></TableCell>
             <TableCell>
               <button type="button" class="font-mono text-xs underline-offset-2 hover:underline" @click="inspected = j">{{ shortId(j.jid, 12) }}</button>
@@ -80,7 +82,7 @@ const when = (j: JobInfo) => (j.scheduled_at ? `runs ${formatRelative(j.schedule
           </TableRow>
         </TableBody>
       </Table>
-      <EmptyState v-if="store.loaded && store.items.length === 0" class="m-4" :icon="Inbox" title="Nothing here" :description="store.needsQueue ? 'Pick a queue to see its waiting jobs.' : 'No jobs in this state.'" />
+      <EmptyState v-if="store.loaded && visibleItems.length === 0" class="m-4" :icon="Inbox" title="Nothing here" :description="store.needsQueue ? 'Pick a queue to see its waiting jobs.' : 'No jobs in this state.'" />
     </Card>
     <p v-if="store.truncated" class="text-sm text-muted-foreground">Part of the delayed set was read without filling this page; load more to carry on.</p>
     <div v-if="store.cursor" class="flex justify-center"><Button variant="outline" :disabled="store.loading" @click="store.load(false)">Load more</Button></div>
