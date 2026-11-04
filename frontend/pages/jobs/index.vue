@@ -23,7 +23,7 @@ onMounted(async () => {
   await jobs.show(state.value, byQueue(state.value) ? queue.value : null)
 })
 
-watch([() => ns.selectedTeam.value, () => ns.selectedService.value], () => {
+watch([() => ns.selectedTeam.value, () => ns.selectedService.value, () => ns.selectedWorker.value], () => {
   if (queue.value && !ns.matchesQueue(queue.value)) {
     const nextQueue = state.value === 'waiting' ? (filteredQueues.value[0]?.name ?? null) : null
     pickQueue(nextQueue)

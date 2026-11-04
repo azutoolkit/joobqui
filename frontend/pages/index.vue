@@ -105,7 +105,7 @@ const trigger = () => action('test', async () => router.push(`/workflows/${encod
         <div class="space-y-1.5"><CardTitle>Latency</CardTitle><CardDescription>Time from start to finish{{ telemetry.queue ? ` · ${telemetry.queue}` : '' }}</CardDescription></div>
         <Select v-if="byQueue && (summary?.queues?.length ?? 0) > 0" :model-value="telemetry.queue ?? 'all'" @update:model-value="(v) => telemetry.selectQueue(v === 'all' ? null : String(v))">
           <SelectTrigger class="w-36" aria-label="Latency of queue"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">All queues</SelectItem><SelectItem v-for="q in summary?.queues" :key="q" :value="q">{{ q }}</SelectItem></SelectContent>
+          <SelectContent><SelectItem value="all">All queues</SelectItem><SelectItem v-for="q in (summary?.queues ?? []).filter((qn) => ns.matchesQueue(qn))" :key="q" :value="q">{{ q }}</SelectItem></SelectContent>
         </Select>
       </CardHeader>
       <CardContent>

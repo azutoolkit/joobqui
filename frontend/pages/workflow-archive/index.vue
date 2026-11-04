@@ -6,6 +6,7 @@ import { ARCHIVE_OFF_TEXT, formatByteSize } from '~/utils/workflowOps'
 useHead({ title: 'Workflow archive · JoobQ Console' })
 const store = useWorkflowArchiveStore()
 const attrs = useWorkflowAttributeStore()
+const ns = useNamespaceFilter()
 const { supports } = useCapabilities()
 const router = useRouter()
 const now = useClock()
@@ -16,6 +17,7 @@ onMounted(() => {
   void attrs.loadRetention()
 })
 
+const visibleItems = computed(() => store.items.filter((item) => ns.matchesWorkflow({ id: item.id })))
 const archive = computed(() => attrs.retention?.archive ?? null)
 const open = (id: string) => router.push(`/workflow-archive/${encodeURIComponent(id)}`)
 const off = computed(() => !supports('workflow_archive') || store.notConfigured)
@@ -54,14 +56,14 @@ const off = computed(() => !supports('workflow_archive') || store.notConfigured)
 
     <p v-if="store.listError" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.listError }}</p>
     <Skeleton v-if="!store.listLoaded && !store.listError" class="h-60" />
-    <EmptyState v-else-if="store.listLoaded && store.items.length === 0" :icon="Archive" title="Nothing archived yet" description="Runs are written here when retention deletes them." />
+    <EmptyState v-else-if="store.listLoaded && visibleItems.length === 0" :icon="Archive" :title="ns.isFiltered.value ? 'No archived runs match the active filter' : 'Nothing archived yet'" :description="ns.isFiltered.value ? 'Clear the team or worker filter to see all archived workflow runs.' : 'Runs are written here when retention deletes them.'" />
     <Card v-else-if="store.listLoaded" class="py-0">
       <Table>
         <TableHeader>
           <TableRow class="hover:bg-transparent"><TableHead>Run</TableHead><TableHead>Archived</TableHead><TableHead class="text-right">Size</TableHead></TableRow>
         </TableHeader>
         <TableBody>
-          <TableRow v-for="item in store.items" :key="item.id" class="cursor-pointer" :class="item.unreadable && 'cursor-default'" :data-testid="`archived-${item.id}`" @click="!item.unreadable && open(item.id)">
+          <TableRow v-for="item in visibleItems" :key="item.id" class="cursor-pointer" :class="item.unreadable && 'cursor-default'" :data-testid="`archived-${item.id}`" @click="!item.unreadable && open(item.id)">
             <TableCell v-if="item.unreadable" class="max-w-0 font-mono text-xs" :data-testid="`damaged-${item.id}`">
               <span class="block truncate text-danger" :title="item.id">{{ item.id }}</span>
               <Badge variant="danger" class="mt-1">damaged</Badge> <span class="text-muted-foreground">its header cannot be read</span>

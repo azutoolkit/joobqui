@@ -10,6 +10,7 @@ import { describeTiming, formatZoned, OUTCOME, OVERLAP, OVERLAP_POLICIES, schedu
 useHead({ title: 'Workflow schedules · JoobQ Console' })
 const store = useWorkflowScheduleStore()
 const attrs = useWorkflowAttributeStore()
+const ns = useNamespaceFilter()
 const { supports } = useCapabilities()
 const { canOperate, operatorTitle, isAdmin } = useRole()
 const router = useRouter()
@@ -24,10 +25,11 @@ onMounted(() => {
 // The scheduler is the thing that makes schedules fire, so its state is asked again now and then.
 useIntervalFn(() => supports('workflow_schedules') && void store.refreshScheduler(), 15_000)
 
+const visibleSchedules = computed(() => store.list.filter((s) => ns.matchesWorkflowName(s.workflow)))
 const banner = computed(() => schedulerBanner(store.scheduler, store.activeCount))
 const description = computed(() => {
-  const paused = store.pausedCount
-  return `${store.list.length} ${store.list.length === 1 ? 'schedule' : 'schedules'}${paused > 0 ? `, ${paused} paused` : ''}. They start workflow runs; they are not the job schedules of Schedules.`
+  const paused = visibleSchedules.value.filter((s) => s.status === 'paused').length
+  return `${visibleSchedules.value.length} ${visibleSchedules.value.length === 1 ? 'schedule' : 'schedules'}${paused > 0 ? `, ${paused} paused` : ''}${ns.isFiltered.value ? ` (filtered from ${store.list.length})` : ''}. They start workflow runs; they are not the job schedules of Schedules.`
 })
 const adminTitle = computed(() => (isAdmin.value ? undefined : 'Needs the admin role'))
 const highlighted = computed(() => String(route.query.id ?? ''))
@@ -157,7 +159,7 @@ const runLink = (id: string) => `/workflows/${encodeURIComponent(id)}`
 
     <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
     <Skeleton v-if="!store.loaded" class="h-60" />
-    <EmptyState v-else-if="store.list.length === 0" :icon="CalendarClock" title="No workflow schedules" description="A schedule starts a workflow on a cron expression or at an interval. An admin can create one.">
+    <EmptyState v-else-if="visibleSchedules.length === 0" :icon="CalendarClock" :title="ns.isFiltered.value ? 'No workflow schedules match the active filter' : 'No workflow schedules'" :description="ns.isFiltered.value ? 'Clear the team or worker filter to see all workflow schedules.' : 'A schedule starts a workflow on a cron expression or at an interval. An admin can create one.'">
       <Button :disabled="!isAdmin" :title="adminTitle" @click="openForm(null)"><Plus /> New schedule</Button>
     </EmptyState>
     <div v-else class="rounded-xl border">
@@ -173,7 +175,7 @@ const runLink = (id: string) => `/workflows/${encodeURIComponent(id)}`
           </TableRow>
         </TableHeader>
         <TableBody>
-          <TableRow v-for="s in store.list" :key="s.id" :data-testid="`wschedule-${s.id}`" :class="highlighted === s.id && 'bg-accent/50'">
+          <TableRow v-for="s in visibleSchedules" :key="s.id" :data-testid="`wschedule-${s.id}`" :class="highlighted === s.id && 'bg-accent/50'">
             <TableCell class="min-w-52 align-top">
               <div class="font-medium">{{ s.id }}</div>
               <div class="text-xs text-muted-foreground">starts <span class="font-mono">{{ s.workflow }}</span></div>

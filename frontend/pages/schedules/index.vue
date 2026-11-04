@@ -8,14 +8,17 @@ import { formatInZone, nextRunAt, scheduleState } from '~/utils/schedule'
 
 useHead({ title: 'Schedules · JoobQ Console' })
 const store = useScheduleStore()
+const ns = useNamespaceFilter()
 const { supports } = useCapabilities()
 const { canOperate, operatorTitle } = useRole()
 const now = useClock()
 onMounted(() => store.load())
 
+const visibleSchedules = computed(() => store.list.filter((s) => ns.matchesSchedule(s)))
+
 const description = computed(() => {
-  const paused = store.pausedCount
-  return `${store.list.length} configured${paused > 0 ? `, ${paused} paused` : ''}`
+  const paused = visibleSchedules.value.filter((s) => s.paused).length
+  return `${visibleSchedules.value.length} configured${paused > 0 ? `, ${paused} paused` : ''}${ns.isFiltered.value ? ` (filtered from ${store.list.length})` : ''}`
 })
 
 async function toggle(schedule: Schedule) {
@@ -49,10 +52,10 @@ const nextText = (s: Schedule) => {
     <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
     <Skeleton v-if="!store.loaded" class="h-60" />
     <EmptyState
-      v-else-if="store.list.length === 0"
+      v-else-if="visibleSchedules.length === 0"
       :icon="CalendarClock"
-      title="No schedules configured"
-      description="Add a schedulers section to the JoobQ configuration file (cron_jobs or recurring_jobs) and restart the workers; the schedules show up here."
+      :title="ns.isFiltered.value ? 'No schedules match the active filter' : 'No schedules configured'"
+      :description="ns.isFiltered.value ? 'Clear the team or worker filter to see all schedules.' : 'Add a schedulers section to the JoobQ configuration file (cron_jobs or recurring_jobs) and restart the workers; the schedules show up here.'"
     />
     <div v-else class="rounded-xl border">
       <Table>
@@ -67,7 +70,7 @@ const nextText = (s: Schedule) => {
           </TableRow>
         </TableHeader>
         <TableBody>
-          <TableRow v-for="s in store.list" :key="s.id" :data-testid="`schedule-${s.id}`">
+          <TableRow v-for="s in visibleSchedules" :key="s.id" :data-testid="`schedule-${s.id}`">
             <TableCell class="align-top">
               <div class="font-medium">{{ s.name }}</div>
               <div class="font-mono text-xs text-muted-foreground">{{ s.expression }}<template v-if="s.kind === 'cron'"> · {{ s.timezone }}</template></div>

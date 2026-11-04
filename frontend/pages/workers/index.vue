@@ -168,7 +168,7 @@ async function copySnippet() {
   </PageHeader>
   <UnsupportedState v-if="!supports('worker_registry')" feature="the worker registry (joobq 0.4.2+)" />
   <template v-else>
-    <div v-if="ns.teams.value.length > 0 || ns.services.value.length > 0" class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border bg-muted/20 p-3">
+    <div v-if="ns.teams.value.length > 0 || ns.workers.value.length > 0 || ns.services.value.length > 0" class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border bg-muted/20 p-3">
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="mr-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"><Users class="size-3.5" /> Teams:</span>
         <Button
@@ -188,6 +188,28 @@ async function copySnippet() {
           @click="ns.setTeam(ns.selectedTeam.value === t.name ? '' : t.name)"
         >
           {{ t.name }} <span class="ml-1 opacity-70">({{ t.workerCount }})</span>
+        </Button>
+      </div>
+      <div class="h-4 w-px bg-border" />
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="mr-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"><Cpu class="size-3.5" /> Workers:</span>
+        <Button
+          size="sm"
+          :variant="!ns.selectedWorker.value ? 'default' : 'outline'"
+          class="h-7 px-2.5 text-xs"
+          @click="ns.setWorker('')"
+        >
+          All workers
+        </Button>
+        <Button
+          v-for="w in ns.workers.value"
+          :key="w.id"
+          size="sm"
+          :variant="ns.selectedWorker.value === w.id ? 'default' : 'outline'"
+          class="h-7 px-2.5 font-mono text-xs"
+          @click="ns.setWorker(ns.selectedWorker.value === w.id ? '' : w.id)"
+        >
+          {{ w.host }} <span class="ml-1 opacity-70">({{ w.language }})</span>
         </Button>
       </div>
       <div class="h-4 w-px bg-border" />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Layers, Users } from 'lucide-vue-next'
+import { Cpu, Layers, Users } from 'lucide-vue-next'
 import type { WorkerNode } from '~/types/worker'
 import { formatBytes, formatDuration, formatRelative } from '~/utils/format'
 import { resolveWorkerService, resolveWorkerTeam } from '~/composables/useNamespaceFilter'
@@ -14,7 +14,7 @@ const lit = computed(() => Math.round((props.worker.fibers_active / Math.max(pro
 </script>
 
 <template>
-  <Card :data-testid="`worker-${worker.id}`" :class="stale && 'border-danger/50'">
+  <Card :data-testid="`worker-${worker.id}`" :class="[stale && 'border-danger/50', ns.selectedWorker.value === worker.id && 'ring-2 ring-primary/40']">
     <CardHeader class="flex-row items-start justify-between gap-2 space-y-0">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-1.5">
@@ -30,6 +30,15 @@ const lit = computed(() => Math.round((props.worker.fibers_active / Math.max(pro
             @click="ns.setTeam(ns.selectedTeam.value === teamName ? null : teamName)"
           >
             <Users class="size-3" /> {{ teamName }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-medium transition"
+            :class="ns.selectedWorker.value === worker.id ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-muted/50 text-foreground hover:bg-muted'"
+            :title="`Filter all screens by worker: ${worker.id}`"
+            @click="ns.setWorker(ns.selectedWorker.value === worker.id ? null : worker.id)"
+          >
+            <Cpu class="size-3" /> {{ worker.id }}
           </button>
           <button
             type="button"

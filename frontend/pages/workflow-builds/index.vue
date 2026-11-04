@@ -9,6 +9,7 @@ import {
 
 useHead({ title: 'Worker builds · JoobQ Console' })
 const store = useWorkflowBuildStore()
+const ns = useNamespaceFilter()
 const { supports } = useCapabilities()
 const { isAdmin } = useRole()
 const adminTitle = computed(() => (isAdmin.value ? undefined : NEEDS_ADMIN))
@@ -34,10 +35,11 @@ watchDebounced(workflowInput, (v) => {
   void store.load(true)
 }, { debounce: 400 })
 
-const description = computed(() => `${store.sets.length} compatibility ${store.sets.length === 1 ? 'set' : 'sets'}. A run is pinned to a set when it starts and only that set's workers run it.`)
+const visibleSets = computed(() => store.sets.filter((s) => ns.matchesBuildSet(s)))
+const description = computed(() => `${visibleSets.value.length} compatibility ${visibleSets.value.length === 1 ? 'set' : 'sets'}${ns.isFiltered.value ? ` (filtered from ${store.sets.length})` : ''}. A run is pinned to a set when it starts and only that set's workers run it.`)
 const health = (s: BuildSet) => setHealth(s, store.pinnedSets.has(s.set))
 const HEALTH_TONE = { stalled: 'warning', ready: 'default', drained: 'success', active: 'active', idle: 'muted' } as const
-const stalled = computed(() => store.sets.filter((s) => s.stalled))
+const stalled = computed(() => visibleSets.value.filter((s) => s.stalled))
 
 // ---- dialogs ----------------------------------------------------------------------------------------------------------------
 type Kind = 'promote' | 'retire' | 'repin'
@@ -150,7 +152,7 @@ async function repin() {
 
     <p v-if="store.error" class="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ store.error }}</p>
     <Skeleton v-if="!store.loaded && !store.error" class="h-60" />
-    <EmptyState v-else-if="store.loaded && store.sets.length === 0" :icon="Boxes" title="No builds registered" description="Workers name the code they carry with JOOBQ_PRO_BUILD_ID. A set appears here once a worker of it has registered." />
+    <EmptyState v-else-if="store.loaded && visibleSets.length === 0" :icon="Boxes" :title="ns.isFiltered.value ? 'No build sets match the active filter' : 'No builds registered'" :description="ns.isFiltered.value ? 'Clear the team or worker filter to see all registered build sets.' : 'Workers name the code they carry with JOOBQ_PRO_BUILD_ID. A set appears here once a worker of it has registered.'" />
     <div v-else-if="store.loaded" class="rounded-xl border">
       <Table>
         <TableHeader>
@@ -165,7 +167,7 @@ async function repin() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          <TableRow v-for="s in store.sets" :key="s.set" :data-testid="`set-${s.set}`" :data-state-health="health(s)">
+          <TableRow v-for="s in visibleSets" :key="s.set" :data-testid="`set-${s.set}`" :data-state-health="health(s)">
             <TableCell class="min-w-48 align-top">
               <div class="font-mono font-medium">{{ s.set }}</div>
               <ul class="mt-1 flex flex-wrap gap-1" :aria-label="`Builds of ${s.set}`">

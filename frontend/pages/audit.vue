@@ -5,10 +5,12 @@ import { formatDateTime } from '~/utils/format'
 
 useHead({ title: 'Audit · JoobQ Console' })
 const { isAdmin } = useRole()
+const ns = useNamespaceFilter()
 const api = () => useJoobqApi()
 
 const form = reactive({ actor: '', action: '', outcome: 'all', from: '', to: '' })
 const events = ref<AuditEvent[]>([])
+const visibleEvents = computed(() => events.value.filter((e) => ns.matchesAuditEvent(e)))
 const cursor = ref<string | null>(null)
 const loading = ref(false)
 const loaded = ref(false)
@@ -76,7 +78,7 @@ const outcomeVariant = (o: AuditOutcome) => (o === 'success' ? 'success' : o ===
         </TableHeader>
         <TableBody>
           <template v-if="!loaded"><TableRow v-for="i in 5" :key="i"><TableCell v-for="j in 6" :key="j"><Skeleton class="h-5 w-full" /></TableCell></TableRow></template>
-          <TableRow v-for="e in events" v-else :key="e.id">
+          <TableRow v-for="e in visibleEvents" v-else :key="e.id">
             <TableCell class="whitespace-nowrap text-muted-foreground">{{ formatDateTime(e.at) }}</TableCell>
             <TableCell><div>{{ e.actor }}</div><div v-if="e.role" class="text-xs text-muted-foreground">{{ e.role }}</div></TableCell>
             <TableCell class="font-mono text-xs">{{ e.action }}</TableCell>
@@ -86,7 +88,7 @@ const outcomeVariant = (o: AuditOutcome) => (o === 'success' ? 'success' : o ===
           </TableRow>
         </TableBody>
       </Table>
-      <EmptyState v-if="loaded && events.length === 0" class="m-4" :icon="ScrollText" title="No events" description="Nothing matches. Changes and sign-ins are recorded here as they happen." />
+      <EmptyState v-if="loaded && visibleEvents.length === 0" class="m-4" :icon="ScrollText" :title="ns.isFiltered.value ? 'No audit events match the active filter' : 'No events'" :description="ns.isFiltered.value ? 'Clear the team or worker filter to see all audit events.' : 'Nothing matches. Changes and sign-ins are recorded here as they happen.'" />
     </Card>
     <div v-if="cursor" class="flex justify-center"><Button variant="outline" :disabled="loading" @click="load(true)">Load more</Button></div>
   </template>
