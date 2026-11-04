@@ -135,10 +135,16 @@ impl<TApp> ExecutionContext<TApp> {
 
 pub type StepHandler<TApp> = Arc<dyn Fn(&str, &mut ExecutionContext<TApp>) -> Result<String, String> + Send + Sync>;
 
-#[derive(Clone)]
 pub struct Compensation<TApp> {
     pub handler: StepHandler<TApp>,
     pub input_ref: Option<DataRef>,
+}
+
+// By hand: `#[derive(Clone)]` would require `TApp: Clone`, but the handler is shared, not copied.
+impl<TApp> Clone for Compensation<TApp> {
+    fn clone(&self) -> Self {
+        Self { handler: self.handler.clone(), input_ref: self.input_ref.clone() }
+    }
 }
 
 impl<TApp> Compensation<TApp> {
@@ -340,5 +346,72 @@ impl JoobQClient {
             worker_id, queue, max_tasks, timeout_ms
         )
     }
+
+    /// Body of `POST /api/v1/sdk/tasks/{token}/complete`. `output_json` and `checkpoints_json` are JSON documents.
+    pub fn complete_task_body(worker_id: &str, output_json: &str, checkpoints_json: &str) -> String {
+        format!(
+            "{{\"worker_id\":{},\"output\":{},\"checkpoints\":{}}}",
+            json_string(worker_id), output_json, checkpoints_json
+        )
+    }
+
+    /// Body of `POST /api/v1/sdk/tasks/{token}/fail`. `stack_frames_json` is a JSON array of `{file, line, function}`.
+    pub fn fail_task_body(
+        worker_id: &str,
+        error_class: &str,
+        error_message: &str,
+        retryable: bool,
+        stack_frames_json: &str,
+        raw_stacktrace: &str,
+        checkpoints_json: &str,
+    ) -> String {
+        format!(
+            "{{\"worker_id\":{},\"error_class\":{},\"error_message\":{},\"retryable\":{},\"sdk_language\":\"rust\",\"stack_frames\":{},\"raw_stacktrace\":{},\"checkpoints\":{}}}",
+            json_string(worker_id), json_string(error_class), json_string(error_message), retryable,
+            stack_frames_json, json_string(raw_stacktrace), checkpoints_json
+        )
+    }
 {% endraw %}
 }
+
+{% raw %}
+/// A JSON string literal for `value` (quotes, backslashes and control characters escaped).
+pub fn json_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_json_strings() {
+        assert_eq!(json_string("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
+    }
+
+    #[test]
+    fn builds_complete_and_fail_bodies() {
+        assert_eq!(
+            JoobQClient::complete_task_body("rs-1", "{\"ok\":true}", "{}"),
+            "{\"worker_id\":\"rs-1\",\"output\":{\"ok\":true},\"checkpoints\":{}}"
+        );
+        let body = JoobQClient::fail_task_body("rs-1", "ledger::Err", "bad \"x\"", false, "[]", "trace", "{}");
+        assert!(body.contains("\"error_message\":\"bad \\\"x\\\"\""));
+        assert!(body.contains("\"sdk_language\":\"rust\""));
+    }
+}
+{% endraw %}
