@@ -12,22 +12,143 @@ onMounted(() => store.load())
 const filteredWorkers = computed(() => store.list.filter((w) => ns.matchesWorker(w)))
 const healthyFiltered = computed(() => filteredWorkers.value.filter((w) => !store.isStale(w)))
 
-const selectedSdk = ref<'crystal' | 'python' | 'typescript' | 'go'>('python')
-const sdkSnippets: Record<'crystal' | 'python' | 'typescript' | 'go', string> = {
-  crystal: 'REDIS_URL=redis://localhost:6379/0 ./bin/joobqui-worker --worker',
-  python: `from joobq_sdk import JoobQClient, JoobQWorker
-client = JoobQClient("http://127.0.0.1:8080", "dev-sdk-token-12345")
-worker = JoobQWorker(client, app={}, worker_id="py-worker-1", queues=["default"], service_name="billing-service", team="payments-fintech")
-worker.start()`,
-  typescript: `import { JoobQClient, JoobQWorker } from './sdks/typescript'
-const client = new JoobQClient({ baseUrl: 'http://127.0.0.1:8080', token: 'dev-sdk-token-12345' })
-const worker = new JoobQWorker(client, {}, 'ts-worker-1', ['default'], 'typescript', '1.0.0', 'checkout-service', 'commerce-checkout')
-await worker.start()`,
-  go: `client := joobqsdk.NewClient("http://127.0.0.1:8080", "dev-sdk-token-12345")
-worker := joobqsdk.NewWorker(client, app, "go-worker-1", []string{"default"})
-worker.ServiceName = "logistics-service"
-worker.Team = "supply-chain-ops"
-worker.Start(ctx, time.Second)`,
+type SdkLang = 'crystal' | 'python' | 'typescript' | 'ruby' | 'go' | 'rust' | 'java' | 'php' | 'dotnet'
+const SDK_LANGS: readonly SdkLang[] = ['crystal', 'python', 'typescript', 'ruby', 'go', 'rust', 'java', 'php', 'dotnet']
+const selectedSdk = ref<SdkLang>('python')
+const sdkSnippets: Record<SdkLang, string> = {
+  crystal: `struct FraudRiskAssessmentJob
+  include JoobQ::Job
+  @queue = "billing-python"
+  @retries = 3
+  encrypted_property card_last4 : String = "", job_name: "FraudRiskAssessmentJob"
+  def perform; end
+end
+
+OrderFulfilment = workflow "OrderCheckoutWorkflow", version: 1, timeout: 15.minutes do
+  step :reserve_inventory, ReserveInventory,
+    input: {order_id: input(:order_id), sku: input(:sku)},
+    retry: retry_policy(attempts: 3, initial: 500.milliseconds),
+    compensate: compensation(ReleaseInventory, input: output(:reserve_inventory))
+  step :capture_payment, CapturePayment, input: {order_id: input(:order_id), reservation: output(:reserve_inventory, :reservation_id)}
+end`,
+  python: `from joobq import Job, JoobQClient, JoobQWorker, workflow, retry_policy, compensation, input, output
+
+class FraudRiskAssessmentJob(Job):
+    queue = "billing-python"
+    retries = 3
+    encrypted_fields = ["card_last4"]
+    @staticmethod
+    def perform(payload, ctx):
+        return ctx.app.score_transaction(payload)
+
+OrderCheckoutWorkflow = (
+    workflow("OrderCheckoutWorkflow", version=1, timeout_ms=900_000)
+    .step("reserve_inventory", lambda inp, ctx: ctx.app.reserve(inp["sku"]),
+          input={"order_id": input("order_id"), "sku": input("sku")},
+          retry=retry_policy(attempts=3, initial_ms=500),
+          compensate=compensation(lambda inp, ctx: ctx.app.release(inp["id"]), input=output("reserve_inventory")))
+    .step("capture_payment", lambda inp, ctx: ctx.app.charge(inp),
+          input={"order_id": input("order_id"), "reservation_id": output("reserve_inventory", "id")})
+)
+
+worker = JoobQWorker(client, "py-worker-1", service_name="ai-fraud-billing-service", team="payments-fintech")
+worker.register_job(FraudRiskAssessmentJob).register_workflow(OrderCheckoutWorkflow).start()`,
+  typescript: `import { defineJob, workflow, retryPolicy, compensation, input, output, JoobQWorker } from './sdks/typescript'
+
+const CapturePaymentJob = defineJob({
+  name: 'CapturePaymentJob',
+  queue: 'orders-typescript',
+  retries: 3,
+  encryptedFields: ['card_token'],
+  async perform(payload, ctx) { return await ctx.app.capturePayment(payload.order_id, payload.amount_cents) },
+})
+
+const OrderCheckoutWorkflow = workflow('OrderCheckoutWorkflow', { version: 1, timeoutMs: 900_000 })
+  .step('reserve-inventory', async (inp, ctx) => ctx.app.reserveStock(inp.sku), {
+    input: { order_id: input('order_id'), sku: input('sku') },
+    retry: retryPolicy({ attempts: 3, initialMs: 500 }),
+    compensate: compensation(async (inp, ctx) => ctx.app.releaseStock(inp.reservationId), { input: output('reserve-inventory') }),
+  })
+  .step('capture-stripe-payment', async (inp, ctx) => ctx.app.capturePayment(inp.order_id, inp.amount_cents), {
+    input: { order_id: input('order_id'), reservation_id: output('reserve-inventory', 'reservationId') },
+  })
+
+worker.registerJob(CapturePaymentJob).registerWorkflow(OrderCheckoutWorkflow)`,
+  ruby: `class TransactionalEmailJob
+  include JoobQ::Job
+  queue "crm-ruby"
+  retries 3
+  encrypted_fields "recipient"
+  def self.perform(payload, ctx)
+    ctx.app.deliver_email(payload)
+  end
+end
+
+CustomerOnboardingWorkflow = JoobQ.workflow("CustomerOnboardingWorkflow", version: 1, timeout_ms: 900_000) do
+  step :provision_crm_workspace, ->(inp, ctx) { ctx.app.provision(inp) },
+       input: { tenant_id: input(:tenant_id), plan: input(:plan) },
+       retry: retry_policy(attempts: 3, initial_ms: 500),
+       compensate: compensation(->(inp, ctx) { ctx.app.deprovision(inp["crm_account_id"]) }, input: output(:provision_crm_workspace))
+  step :send_welcome_email, ->(inp, ctx) { ctx.app.deliver_welcome(inp) },
+       input: { tenant_id: input(:tenant_id), crm_account_id: output(:provision_crm_workspace, :crm_account_id) }
+end
+
+worker.register_job(TransactionalEmailJob).register_workflow(CustomerOnboardingWorkflow)`,
+  go: `var AllocateWarehouseShipmentJob = joobq.DefineJob[*App]("AllocateWarehouseShipmentJob", joobq.JobOptions{
+    Queue: "fulfillment-go", Retries: 3,
+}, func(payload map[string]any, ec *joobq.ExecutionContext[*App]) (any, error) {
+    return ec.App.AllocateShipment(fmt.Sprint(payload["order_id"]))
+})
+
+var InternationalCustomsWorkflow = joobq.Workflow[*App]("InternationalCustomsWorkflow").
+    Step("validate-hs-tariff-codes", validateTariff,
+        joobq.WithInput[*App](map[string]any{"order_id": joobq.Input("order_id")}),
+        joobq.WithRetry[*App](joobq.RetryPolicy(3, 500, 2.0, 10000))).
+    Step("book-air-waybill", bookWaybill,
+        joobq.WithInput[*App](map[string]any{"hs_code": joobq.Output("validate-hs-tariff-codes", "hs_code")}))
+
+worker.RegisterJob(AllocateWarehouseShipmentJob).RegisterWorkflow(InternationalCustomsWorkflow)`,
+  rust: `let job = JobDef::new("SettleLedgerBatchJob", "ledger-rust", |payload, ctx| {
+    ctx.app.post_journal_entry("settlement", 125_000)
+}).retries(3).encrypted_fields(vec!["iban".into()]);
+
+let wf = Workflow::new("TreasuryReconciliationWorkflow")
+    .step("lock-escrow-account", |inp, ctx| ctx.app.post_journal_entry("escrow", 125_000),
+          Some(retry_policy(3, 500, 2.0, 10_000)),
+          Some(Compensation::new(|prev, ctx| ctx.app.reverse_journal_entry("escrow"), Some(output("lock-escrow-account", None)))))
+    .step("credit-merchant-payout", |inp, ctx| ctx.app.post_journal_entry("payout", 125_000), None, None);`,
+  java: `var job = JobDefinition.<KycApp>of("SanctionsScreeningJob", "compliance-java", 3,
+    (payload, ctx) -> ctx.getApp().screenEntity("merch_8841", "GB"));
+
+var wf = DSL.<KycApp>workflow("MerchantKycVerificationWorkflow")
+    .step("ofac-sanctions-check", (inp, ctx) -> ctx.getApp().screenEntity("merch_8841", "GB"),
+          DSL.retryPolicy(3, 500, 2.0, 10_000),
+          DSL.compensation((prev, ctx) -> "{\\"revoked\\":true}", DSL.output("ofac-sanctions-check")))
+    .step("issue-kyc-certificate", (inp, ctx) -> "{\\"certificate\\":\\"KYC-VERIFIED-2026\\"}");`,
+  php: `final class GenerateVatInvoicePdfJob extends Job {
+    public static string $queue = 'invoicing-php';
+    public static int $retries = 3;
+    public static array $encryptedFields = ['vat_registration_no'];
+    public static function perform(array $payload, ExecutionContext $ctx): array {
+        return $ctx->app->renderInvoicePdf($payload['order_id']);
+    }
+}
+
+$wf = DSL::workflow('MonthlyTaxFilingWorkflow')
+    ->step('aggregate-vat-ledger', fn ($in, $ctx) => ['total_vat_cents' => 482900],
+           input: ['period' => DSL::input('period')], retry: DSL::retryPolicy(attempts: 3, initialMs: 500))
+    ->step('submit-vies-declaration', fn ($in, $ctx) => ['accepted' => true],
+           input: ['total_vat_cents' => DSL::output('aggregate-vat-ledger', 'total_vat_cents')]);
+
+$worker->registerJob(GenerateVatInvoicePdfJob::class)->registerWorkflow($wf);`,
+  dotnet: `var job = JobDefinition<ErpSyncApp>.Define("SyncInventoryLedgerJob", "erp-dotnet", 3,
+    (payload, ctx) => ctx.App.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", -1, "acme-us"));
+
+var wf = Dsl.Workflow<ErpSyncApp>("PurchaseOrderReplenishmentWorkflow")
+    .Step("reconcile-sap-stock", (inp, ctx) => ctx.App.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", -2, "acme-us"),
+          retry: Dsl.RetryPolicy(attempts: 3, initialMs: 500),
+          compensate: Dsl.Compensation<ErpSyncApp>((prev, ctx) => ctx.App.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", +2, "acme-us"), Dsl.Output("reconcile-sap-stock")))
+    .Step("issue-supplier-po", (inp, ctx) => Task.FromResult<object?>(new { po_number = "PO-2026-991" }));`,
 }
 async function copySnippet() {
   try {
@@ -109,8 +230,8 @@ async function copySnippet() {
           <CardTitle class="flex items-center gap-2 text-sm"><Terminal class="size-4" /> Polyglot SDK Gateway · <code class="font-mono text-xs">/api/v1/sdk</code></CardTitle>
           <CardDescription class="mt-1 text-xs">Connect workers in Go, Python, TypeScript, Ruby, Java, Rust, PHP, .NET, or Crystal using <code class="font-mono">Bearer JOOBQUI_SDK_TOKEN</code>.</CardDescription>
         </div>
-        <div class="flex items-center gap-1.5">
-          <Button v-for="lang in (['python', 'typescript', 'go', 'crystal'] as const)" :key="lang" size="sm" :variant="selectedSdk === lang ? 'default' : 'outline'" class="h-7 px-2.5 font-mono text-xs uppercase" @click="selectedSdk = lang">{{ lang }}</Button>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <Button v-for="lang in SDK_LANGS" :key="lang" size="sm" :variant="selectedSdk === lang ? 'default' : 'outline'" class="h-7 px-2.5 font-mono text-xs uppercase" @click="selectedSdk = lang">{{ lang }}</Button>
           <Button size="sm" variant="ghost" class="h-7 px-2.5 text-xs" @click="copySnippet"><Copy class="size-3.5" /> Copy</Button>
         </div>
       </CardHeader>

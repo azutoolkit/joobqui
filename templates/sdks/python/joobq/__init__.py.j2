@@ -14,9 +14,394 @@ import time
 import traceback
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Type, Union
 
 SDK_VERSION = "{{ version }}"
+{% raw %}
+
+
+class NonRetryableError(Exception):
+    """Raised by a Job or Workflow Activity when a failure is permanent and must not be retried."""
+
+
+@dataclass
+class RetryPolicy:
+    attempts: int = 3
+    initial_ms: int = 1000
+    backoff: float = 2.0
+    maximum_ms: int = 30000
+
+
+def retry_policy(
+    attempts: int = 3,
+    initial_ms: int = 1000,
+    backoff: float = 2.0,
+    maximum_ms: int = 30000,
+) -> RetryPolicy:
+    return RetryPolicy(attempts=attempts, initial_ms=initial_ms, backoff=backoff, maximum_ms=maximum_ms)
+
+
+@dataclass
+class DataRef:
+    expr: str
+
+    def to_expr(self) -> str:
+        return self.expr
+
+
+def input(key: Optional[str] = None) -> DataRef:
+    return DataRef("${input}" if not key else f"${{input.{key}}}")
+
+
+def output(step_name: str, key: Optional[str] = None) -> DataRef:
+    return DataRef(
+        f"${{steps.{step_name}.output}}"
+        if not key
+        else f"${{steps.{step_name}.output.{key}}}"
+    )
+
+
+def ref(path: str) -> DataRef:
+    clean = path.strip()
+    if clean.startswith("${") and clean.endswith("}"):
+        return DataRef(clean)
+    return DataRef(f"${{{clean}}}")
+
+
+def _lookup_path(root: Any, dotted: str) -> Any:
+    cur = root
+    for part in dotted.split("."):
+        if not part:
+            continue
+        if isinstance(cur, dict):
+            cur = cur.get(part)
+        else:
+            cur = getattr(cur, part, None)
+        if cur is None:
+            return None
+    return cur
+
+
+def resolve_references(spec: Any, workflow_input: Any, checkpoints: Dict[str, Any]) -> Any:
+    if spec is None:
+        return workflow_input
+    if isinstance(spec, DataRef):
+        expr = spec.expr
+        if expr == "${input}":
+            return workflow_input
+        if expr.startswith("${input.") and expr.endswith("}"):
+            return _lookup_path(workflow_input, expr[8:-1])
+        if expr.startswith("${steps.") and expr.endswith("}"):
+            rest = expr[8:-1]
+            parts = rest.split(".")
+            step_name = parts[0]
+            step_out = checkpoints.get(step_name)
+            if len(parts) <= 2:
+                return step_out
+            return _lookup_path(step_out, ".".join(parts[2:]))
+        if expr == "${steps}":
+            return dict(checkpoints)
+        if expr.startswith("${") and expr.endswith("}"):
+            return _lookup_path({"input": workflow_input, "steps": checkpoints}, expr[2:-1])
+        return expr
+    if isinstance(spec, dict):
+        return {k: resolve_references(v, workflow_input, checkpoints) for k, v in spec.items()}
+    if isinstance(spec, list):
+        return [resolve_references(v, workflow_input, checkpoints) for v in spec]
+    return spec
+
+
+def _extract_step_dependencies(spec: Any) -> List[str]:
+    deps: List[str] = []
+    if isinstance(spec, DataRef):
+        if spec.expr.startswith("${steps."):
+            step_name = spec.expr[8:-1].split(".")[0]
+            if step_name and step_name not in deps:
+                deps.append(step_name)
+    elif isinstance(spec, dict):
+        for v in spec.values():
+            for d in _extract_step_dependencies(v):
+                if d not in deps:
+                    deps.append(d)
+    elif isinstance(spec, list):
+        for v in spec:
+            for d in _extract_step_dependencies(v):
+                if d not in deps:
+                    deps.append(d)
+    return deps
+
+
+@dataclass
+class Compensation:
+    handler: Callable[[Any, "ExecutionContext"], Any]
+    input: Any = None
+
+
+def compensation(
+    handler: Union[Callable[[Any, "ExecutionContext"], Any], Type[Any], Any],
+    *,
+    input: Any = None,
+) -> Compensation:
+    fn = _normalize_callable(handler)
+    return Compensation(handler=fn, input=input)
+
+
+def _normalize_callable(target: Any) -> Callable[[Any, "ExecutionContext"], Any]:
+    if isinstance(target, type) and hasattr(target, "perform"):
+        def _invoke_cls(payload: Any, ctx: "ExecutionContext") -> Any:
+            inst = target()
+            return inst.perform(payload, ctx)
+        return _invoke_cls
+    if hasattr(target, "perform") and callable(getattr(target, "perform")):
+        return getattr(target, "perform")
+    if callable(target):
+        return target
+    raise TypeError(f"Expected callable or Activity/Job with perform(payload, ctx), got {target!r}")
+
+
+class Job:
+    """Declarative Job base class mirroring Crystal's `JoobQ::Job`."""
+
+    job_name: Optional[str] = None
+    queue: str = "default"
+    retries: int = 3
+    expires_ms: Optional[int] = None
+    encrypted_fields: List[str] = []
+    unique_ttl_ms: Optional[int] = None
+
+    @classmethod
+    def resolved_name(cls) -> str:
+        return cls.job_name or cls.__name__
+
+    @staticmethod
+    def perform(payload: Any, ctx: "ExecutionContext") -> Any:
+        raise NotImplementedError("Subclasses of Job must implement perform(payload, ctx)")
+
+    @classmethod
+    def enqueue(cls, client: "JoobQClient", payload: Any = None, **kwargs: Any) -> Dict[str, Any]:
+        return client.enqueue(cls, payload, **kwargs)
+
+
+def job(
+    name: Optional[str] = None,
+    *,
+    queue: str = "default",
+    retries: int = 3,
+    expires_ms: Optional[int] = None,
+    encrypted_fields: Optional[List[str]] = None,
+    unique_ttl_ms: Optional[int] = None,
+) -> Callable[[Callable[[Any, "ExecutionContext"], Any]], Type[Job]]:
+    """Decorator for defining a `Job` from a function with `JoobQ::Job` metadata."""
+
+    def _decorator(fn: Callable[[Any, "ExecutionContext"], Any]) -> Type[Job]:
+        job_type_name = name or fn.__name__
+        attrs = {
+            "job_name": job_type_name,
+            "queue": queue,
+            "retries": retries,
+            "expires_ms": expires_ms,
+            "encrypted_fields": list(encrypted_fields or []),
+            "unique_ttl_ms": unique_ttl_ms,
+            "perform": staticmethod(fn),
+        }
+        return type(job_type_name, (Job,), attrs)
+
+    return _decorator
+
+
+@dataclass
+class WorkflowStepDef:
+    kind: str  # "step" | "wait_for" | "timer" | "parallel" | "sequence"
+    name: str
+    handler: Optional[Callable[[Any, "ExecutionContext"], Any]] = None
+    input_spec: Any = None
+    retry: Optional[RetryPolicy] = None
+    compensate: Optional[Compensation] = None
+    signal_name: Optional[str] = None
+    timeout_ms: Optional[int] = None
+    duration_ms: Optional[int] = None
+    children: List["WorkflowStepDef"] = field(default_factory=list)
+
+
+class WorkflowBlueprint:
+    """Declarative workflow builder & saga executor mirroring `JoobQPro::Workflows::DSL`."""
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        version: int = 1,
+        timeout_ms: int = 900_000,
+        task_queue: str = "workflows",
+    ) -> None:
+        self.name = name
+        self.version = version
+        self.timeout_ms = timeout_ms
+        self.task_queue = task_queue
+        self.steps: List[WorkflowStepDef] = []
+        self.queries: Dict[str, DataRef] = {}
+        self._declared_steps: set[str] = set()
+
+    def _validate_and_register(self, step_name: str, input_spec: Any) -> None:
+        if step_name in self._declared_steps:
+            raise ValueError(f"Duplicate workflow step name '{step_name}' in workflow '{self.name}'")
+        for dep in _extract_step_dependencies(input_spec):
+            if dep not in self._declared_steps:
+                raise ValueError(
+                    f"Step '{step_name}' in workflow '{self.name}' references output of unknown or downstream step '{dep}'"
+                )
+        self._declared_steps.add(step_name)
+
+    def query(self, name: str, expr: DataRef) -> "WorkflowBlueprint":
+        self.queries[name] = expr
+        return self
+
+    def step(
+        self,
+        name: str,
+        activity: Union[Callable[[Any, "ExecutionContext"], Any], Type[Any], Any],
+        *,
+        input: Any = None,
+        retry: Optional[RetryPolicy] = None,
+        compensate: Optional[Compensation] = None,
+    ) -> "WorkflowBlueprint":
+        self._validate_and_register(name, input)
+        self.steps.append(
+            WorkflowStepDef(
+                kind="step",
+                name=name,
+                handler=_normalize_callable(activity),
+                input_spec=input,
+                retry=retry,
+                compensate=compensate,
+            )
+        )
+        return self
+
+    def wait_for(self, name: str, *, signal: str, timeout_ms: int = 600_000) -> "WorkflowBlueprint":
+        self._validate_and_register(name, None)
+        self.steps.append(
+            WorkflowStepDef(kind="wait_for", name=name, signal_name=signal, timeout_ms=timeout_ms)
+        )
+        return self
+
+    def timer(self, name: str, *, for_ms: int) -> "WorkflowBlueprint":
+        self._validate_and_register(name, None)
+        self.steps.append(WorkflowStepDef(kind="timer", name=name, duration_ms=for_ms))
+        return self
+
+    def parallel(self, build_fn: Callable[["WorkflowBlueprint"], Any]) -> "WorkflowBlueprint":
+        branch = WorkflowBlueprint(f"{self.name}:parallel", version=self.version, timeout_ms=self.timeout_ms, task_queue=self.task_queue)
+        branch._declared_steps = set(self._declared_steps)
+        build_fn(branch)
+        self._declared_steps.update(branch._declared_steps)
+        self.steps.append(WorkflowStepDef(kind="parallel", name=f"parallel_{len(self.steps) + 1}", children=branch.steps))
+        return self
+
+    def sequence(self, build_fn: Callable[["WorkflowBlueprint"], Any]) -> "WorkflowBlueprint":
+        seq = WorkflowBlueprint(f"{self.name}:sequence", version=self.version, timeout_ms=self.timeout_ms, task_queue=self.task_queue)
+        seq._declared_steps = set(self._declared_steps)
+        build_fn(seq)
+        self._declared_steps.update(seq._declared_steps)
+        self.steps.append(WorkflowStepDef(kind="sequence", name=f"sequence_{len(self.steps) + 1}", children=seq.steps))
+        return self
+
+    def to_blueprint(self) -> Dict[str, Any]:
+        return {
+            "name": self.name,
+            "version": self.version,
+            "timeout_ms": self.timeout_ms,
+            "task_queue": self.task_queue,
+            "queries": {k: v.to_expr() for k, v in self.queries.items()},
+            "steps": [
+                {
+                    "name": s.name,
+                    "kind": s.kind,
+                    "dependencies": _extract_step_dependencies(s.input_spec),
+                    "has_compensation": s.compensate is not None,
+                    "retry_attempts": s.retry.attempts if s.retry else 1,
+                }
+                for s in self.steps
+            ],
+        }
+
+    def execute(self, workflow_input: Any, ctx: "ExecutionContext") -> Dict[str, Any]:
+        completed_compensations: List[tuple[str, Compensation]] = []
+
+        def run_node(node: WorkflowStepDef) -> Any:
+            if node.kind in ("parallel", "sequence"):
+                results = {}
+                for child in node.children:
+                    results[child.name] = run_node(child)
+                return results
+            if node.kind == "timer":
+                def _do_timer() -> Dict[str, Any]:
+                    if node.duration_ms and node.duration_ms <= 50:
+                        time.sleep(node.duration_ms / 1000.0)
+                    return {"timer": node.name, "elapsed_ms": node.duration_ms or 0}
+                return ctx.step(node.name, _do_timer)
+            if node.kind == "wait_for":
+                return ctx.step(
+                    node.name,
+                    lambda: {"signal": node.signal_name, "status": "received"},
+                )
+
+            assert node.handler is not None
+            step_input = resolve_references(node.input_spec, workflow_input, ctx.checkpoints)
+            max_attempts = max(1, node.retry.attempts if node.retry else 1)
+            delay_ms = node.retry.initial_ms if node.retry else 0
+            backoff = node.retry.backoff if node.retry else 2.0
+            max_delay = node.retry.maximum_ms if node.retry else 30_000
+
+            def _invoke_with_retry() -> Any:
+                attempt = 0
+                cur_delay = delay_ms
+                while True:
+                    attempt += 1
+                    try:
+                        return node.handler(step_input, ctx)
+                    except NonRetryableError:
+                        raise
+                    except Exception:
+                        if attempt >= max_attempts:
+                            raise
+                        if cur_delay > 0:
+                            time.sleep(min(cur_delay, 200) / 1000.0)
+                            cur_delay = min(int(cur_delay * backoff), max_delay)
+
+            res = ctx.step(node.name, _invoke_with_retry)
+            if node.compensate is not None:
+                completed_compensations.append((node.name, node.compensate))
+            return res
+
+        last_output: Any = None
+        try:
+            for s in self.steps:
+                last_output = run_node(s)
+        except Exception as err:
+            for step_name, comp in reversed(completed_compensations):
+                comp_input = resolve_references(
+                    comp.input if comp.input is not None else output(step_name),
+                    workflow_input,
+                    ctx.checkpoints,
+                )
+                try:
+                    ctx.step(f"compensate:{step_name}", lambda c=comp, ci=comp_input: c.handler(ci, ctx))
+                except Exception:
+                    pass
+            raise err
+
+        return last_output if isinstance(last_output, dict) else {"result": last_output, "steps": dict(ctx.checkpoints)}
+
+
+def workflow(
+    name: str,
+    *,
+    version: int = 1,
+    timeout_ms: int = 900_000,
+    task_queue: str = "workflows",
+) -> WorkflowBlueprint:
+    return WorkflowBlueprint(name, version=version, timeout_ms=timeout_ms, task_queue=task_queue)
 
 
 @dataclass
@@ -48,6 +433,16 @@ class ExecutionContext:
         self.checkpoints: Dict[str, Any] = dict(task.checkpoints or {})
         self.context: Dict[str, Any] = dict(task.context or {})
 
+    @property
+    def attempt(self) -> int:
+        return self.task.attempt
+
+    @property
+    def dedupe_key(self) -> str:
+        wf = self.task.workflow_id or self.task.id
+        step = self.task.step_id or self.task.name
+        return f"{wf}:{step}:{self.task.attempt}"
+
     def step(self, step_id: str, fn: Callable[[], Any]) -> Any:
         if step_id in self.checkpoints:
             return self.checkpoints[step_id]
@@ -59,9 +454,17 @@ class ExecutionContext:
         res = self.client.heartbeat_task(self.task.lease_token, self.worker_id, lease_ttl_ms)
         return bool(res.get("cancel_requested", False))
 
+    def enqueue(self, job_cls: Type[Job], payload: Any = None, **kwargs: Any) -> Dict[str, Any]:
+        merged_ctx = {**self.context, **(kwargs.pop("context", None) or {})}
+        return self.client.enqueue(job_cls, payload, context=merged_ctx, **kwargs)
+
     def enqueue_job(self, queue: str, job_type: str, payload: Any = None, **kwargs: Any) -> Dict[str, Any]:
         merged_ctx = {**self.context, **(kwargs.pop("context", None) or {})}
         return self.client.enqueue_job(queue, job_type, payload, context=merged_ctx, **kwargs)
+
+    def start(self, workflow_def: WorkflowBlueprint, input_data: Any = None, **kwargs: Any) -> Dict[str, Any]:
+        merged_ctx = {**self.context, **(kwargs.pop("context", None) or {})}
+        return self.client.start(workflow_def, input_data, context=merged_ctx, **kwargs)
 
     def start_workflow(self, name: str, input_data: Any = None, **kwargs: Any) -> Dict[str, Any]:
         merged_ctx = {**self.context, **(kwargs.pop("context", None) or {})}
@@ -82,6 +485,29 @@ class JoobQClient:
     def _resolve_context(self, explicit: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         ambient = self.context_provider() if self.context_provider else {}
         return {**(ambient or {}), **(explicit or {})}
+
+    def enqueue(
+        self,
+        job_cls: Type[Job],
+        payload: Any = None,
+        *,
+        context: Optional[Dict[str, Any]] = None,
+        jid: Optional[str] = None,
+        delay_ms: int = 0,
+        unique_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self.enqueue_job(
+            queue=job_cls.queue,
+            job_type=job_cls.resolved_name(),
+            payload=payload,
+            context=context,
+            jid=jid,
+            max_retries=job_cls.retries,
+            delay_ms=delay_ms,
+            encrypt_fields=list(job_cls.encrypted_fields or []),
+            unique_key=unique_key,
+            unique_ttl_ms=job_cls.unique_ttl_ms,
+        )
 
     def enqueue_job(
         self,
@@ -109,6 +535,27 @@ class JoobQClient:
             "unique_key": unique_key,
             "unique_ttl_ms": unique_ttl_ms,
         })
+
+    def start(
+        self,
+        workflow_def: WorkflowBlueprint,
+        input_data: Any = None,
+        *,
+        context: Optional[Dict[str, Any]] = None,
+        workflow_id: Optional[str] = None,
+        task_queue: Optional[str] = None,
+        search_attributes: Optional[Dict[str, Any]] = None,
+        build: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self.start_workflow(
+            name=workflow_def.name,
+            input_data=input_data,
+            context=context,
+            workflow_id=workflow_id,
+            task_queue=task_queue or workflow_def.task_queue,
+            search_attributes=search_attributes,
+            build=build,
+        )
 
     def start_workflow(
         self,
@@ -256,32 +703,48 @@ class JoobQClient:
 
 
 class JoobQWorker:
-    """In-app worker and push webhook dispatcher that binds job/workflow handlers to the client app's context."""
+    """In-app worker and push webhook dispatcher that binds Job and Workflow DSL definitions to the client app's context."""
 
     def __init__(
         self,
         client: JoobQClient,
         worker_id: str,
-        task_queues: List[str],
+        task_queues: Optional[List[str]] = None,
         *,
         app_context: Any = None,
         scope_factory: Optional[Callable[[LeasedTask], Any]] = None,
         concurrency: int = 4,
         service_name: Optional[str] = None,
+        team: Optional[str] = None,
     ) -> None:
         self.client = client
         self.worker_id = worker_id
-        self.task_queues = task_queues
+        self.task_queues = list(task_queues or [])
         self.app_context = app_context
         self.scope_factory = scope_factory
         self.concurrency = concurrency
         self.service_name = service_name
+        self.team = team
         self._handlers: Dict[str, Callable[[Any, ExecutionContext], Any]] = {}
+        self._workflows: Dict[str, WorkflowBlueprint] = {}
         self._middlewares: List[Callable[[ExecutionContext, Callable[[], Any]], Any]] = []
         self._running = False
 
     def use(self, middleware: Callable[[ExecutionContext, Callable[[], Any]], Any]) -> "JoobQWorker":
         self._middlewares.append(middleware)
+        return self
+
+    def register_job(self, job_cls: Type[Job]) -> "JoobQWorker":
+        if job_cls.queue and job_cls.queue not in self.task_queues:
+            self.task_queues.append(job_cls.queue)
+        self._handlers[job_cls.resolved_name()] = _normalize_callable(job_cls)
+        return self
+
+    def register_workflow(self, workflow_def: WorkflowBlueprint) -> "JoobQWorker":
+        if workflow_def.task_queue and workflow_def.task_queue not in self.task_queues and not self.task_queues:
+            self.task_queues.append(workflow_def.task_queue)
+        self._workflows[workflow_def.name] = workflow_def
+        self._handlers[workflow_def.name] = workflow_def.execute
         return self
 
     def handle_job(self, job_type: str, handler: Callable[[Any, ExecutionContext], Any]) -> "JoobQWorker":
@@ -308,8 +771,9 @@ class JoobQWorker:
         try:
             output = invoke(0)
         except BaseException as exc:
+            retryable = not isinstance(exc, NonRetryableError)
             try:
-                self.client.fail_task(task.lease_token, self.worker_id, exc, retryable=True, checkpoints=ctx.checkpoints)
+                self.client.fail_task(task.lease_token, self.worker_id, exc, retryable=retryable, checkpoints=ctx.checkpoints)
             except Exception:
                 pass
             return {"status": "failed"}
@@ -333,6 +797,7 @@ class JoobQWorker:
                 self.task_queues,
                 concurrency=self.concurrency,
                 service_name=self.service_name,
+                team=self.team,
             )
         except Exception:
             pass
@@ -345,6 +810,7 @@ class JoobQWorker:
                         self.task_queues,
                         concurrency=self.concurrency,
                         service_name=self.service_name,
+                        team=self.team,
                     )
                     last_reg = time.time()
                 tasks = self.client.poll_tasks(self.worker_id, self.task_queues, max_tasks=self.concurrency)
@@ -355,3 +821,4 @@ class JoobQWorker:
                     self.process_task(task)
             except Exception:
                 time.sleep(poll_interval_sec)
+{% endraw %}

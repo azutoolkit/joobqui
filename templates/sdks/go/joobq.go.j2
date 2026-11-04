@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -24,6 +25,129 @@ import (
 )
 
 const SDKVersion = "{{ version }}"
+{% raw %}
+
+type NonRetryableError struct {
+	Reason string
+}
+
+func (e *NonRetryableError) Error() string {
+	return e.Reason
+}
+
+func NewNonRetryableError(reason string) error {
+	return &NonRetryableError{Reason: reason}
+}
+
+type RetryPolicySpec struct {
+	Attempts  int
+	InitialMs int64
+	Backoff   float64
+	MaximumMs int64
+}
+
+func RetryPolicy(attempts int, initialMs int64, backoff float64, maximumMs int64) RetryPolicySpec {
+	if attempts <= 0 {
+		attempts = 3
+	}
+	if initialMs <= 0 {
+		initialMs = 1000
+	}
+	if backoff <= 0 {
+		backoff = 2.0
+	}
+	if maximumMs <= 0 {
+		maximumMs = 30000
+	}
+	return RetryPolicySpec{Attempts: attempts, InitialMs: initialMs, Backoff: backoff, MaximumMs: maximumMs}
+}
+
+type DataRef struct {
+	Expr string
+}
+
+func Input(key ...string) DataRef {
+	if len(key) == 0 || key[0] == "" {
+		return DataRef{Expr: "${input}"}
+	}
+	return DataRef{Expr: fmt.Sprintf("${input.%s}", key[0])}
+}
+
+func Output(stepName string, key ...string) DataRef {
+	if len(key) == 0 || key[0] == "" {
+		return DataRef{Expr: fmt.Sprintf("${steps.%s.output}", stepName)}
+	}
+	return DataRef{Expr: fmt.Sprintf("${steps.%s.output.%s}", stepName, key[0])}
+}
+
+func Ref(path string) DataRef {
+	clean := strings.TrimSpace(path)
+	if strings.HasPrefix(clean, "${") && strings.HasSuffix(clean, "}") {
+		return DataRef{Expr: clean}
+	}
+	return DataRef{Expr: fmt.Sprintf("${%s}", clean)}
+}
+
+func lookupPath(root any, dotted string) any {
+	cur := root
+	for _, part := range strings.Split(dotted, ".") {
+		if part == "" {
+			continue
+		}
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil
+		}
+		cur, ok = m[part]
+		if !ok {
+			return nil
+		}
+	}
+	return cur
+}
+
+func ResolveReferences(spec any, workflowInput any, checkpoints map[string]any) any {
+	if spec == nil {
+		return workflowInput
+	}
+	switch v := spec.(type) {
+	case DataRef:
+		expr := v.Expr
+		if expr == "${input}" {
+			return workflowInput
+		}
+		if strings.HasPrefix(expr, "${input.") && strings.HasSuffix(expr, "}") {
+			return lookupPath(workflowInput, expr[8:len(expr)-1])
+		}
+		if strings.HasPrefix(expr, "${steps.") && strings.HasSuffix(expr, "}") {
+			rest := expr[8 : len(expr)-1]
+			parts := strings.Split(rest, ".")
+			stepOut := checkpoints[parts[0]]
+			if len(parts) <= 2 {
+				return stepOut
+			}
+			return lookupPath(stepOut, strings.Join(parts[2:], "."))
+		}
+		if expr == "${steps}" {
+			return checkpoints
+		}
+		return expr
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, val := range v {
+			out[k] = ResolveReferences(val, workflowInput, checkpoints)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, val := range v {
+			out[i] = ResolveReferences(val, workflowInput, checkpoints)
+		}
+		return out
+	default:
+		return spec
+	}
+}
 
 type PolyglotFrame struct {
 	File     string `json:"file"`
@@ -32,16 +156,16 @@ type PolyglotFrame struct {
 }
 
 type EnqueueJobInput struct {
-	Queue         string                 `json:"queue"`
-	JobType       string                 `json:"job_type"`
-	Payload       any                    `json:"payload"`
-	Context       map[string]any         `json:"context,omitempty"`
-	JID           string                 `json:"jid,omitempty"`
-	MaxRetries    int                    `json:"max_retries,omitempty"`
-	DelayMs       int64                  `json:"delay_ms,omitempty"`
-	EncryptFields []string               `json:"encrypt_fields,omitempty"`
-	UniqueKey     string                 `json:"unique_key,omitempty"`
-	UniqueTTLMs   int64                  `json:"unique_ttl_ms,omitempty"`
+	Queue         string         `json:"queue"`
+	JobType       string         `json:"job_type"`
+	Payload       any            `json:"payload"`
+	Context       map[string]any `json:"context,omitempty"`
+	JID           string         `json:"jid,omitempty"`
+	MaxRetries    int            `json:"max_retries,omitempty"`
+	DelayMs       int64          `json:"delay_ms,omitempty"`
+	EncryptFields []string       `json:"encrypt_fields,omitempty"`
+	UniqueKey     string         `json:"unique_key,omitempty"`
+	UniqueTTLMs   int64          `json:"unique_ttl_ms,omitempty"`
 }
 
 type StartWorkflowInput struct {
@@ -80,10 +204,31 @@ type ExecutionContext[TApp any] struct {
 	Meta        map[string]any
 }
 
+func (ec *ExecutionContext[TApp]) DedupeKey() string {
+	wf := ec.Task.WorkflowID
+	if wf == "" {
+		wf = ec.Task.ID
+	}
+	st := ec.Task.StepID
+	if st == "" {
+		st = ec.Task.Name
+	}
+	return fmt.Sprintf("%s:%s:%d", wf, st, ec.Task.Attempt)
+}
+
 func (ec *ExecutionContext[TApp]) Step(stepID string, fn func() (any, error)) (any, error) {
+	if ec.Checkpoints != nil {
+		if existing, ok := ec.Checkpoints[stepID]; ok {
+			return existing, nil
+		}
+	}
 	if raw, ok := ec.Task.Checkpoints[stepID]; ok {
 		var cached any
 		if err := json.Unmarshal(raw, &cached); err == nil {
+			if ec.Checkpoints == nil {
+				ec.Checkpoints = map[string]any{}
+			}
+			ec.Checkpoints[stepID] = cached
 			return cached, nil
 		}
 	}
@@ -108,6 +253,244 @@ func (ec *ExecutionContext[TApp]) EnqueueJob(in EnqueueJobInput) (string, error)
 	}
 	in.Context = merged
 	return ec.Client.EnqueueJob(ec.Ctx, in)
+}
+
+type JobOptions struct {
+	Queue           string
+	Retries         int
+	ExpiresMs       int64
+	EncryptedFields []string
+	UniqueTTLMs     int64
+}
+
+type JobDefinition[TApp any] struct {
+	Name            string
+	Queue           string
+	Retries         int
+	ExpiresMs       int64
+	EncryptedFields []string
+	UniqueTTLMs     int64
+	Perform         func(payload map[string]any, ec *ExecutionContext[TApp]) (any, error)
+}
+
+func DefineJob[TApp any](name string, opts JobOptions, perform func(payload map[string]any, ec *ExecutionContext[TApp]) (any, error)) *JobDefinition[TApp] {
+	q := opts.Queue
+	if q == "" {
+		q = "default"
+	}
+	r := opts.Retries
+	if r <= 0 {
+		r = 3
+	}
+	return &JobDefinition[TApp]{
+		Name:            name,
+		Queue:           q,
+		Retries:         r,
+		ExpiresMs:       opts.ExpiresMs,
+		EncryptedFields: opts.EncryptedFields,
+		UniqueTTLMs:     opts.UniqueTTLMs,
+		Perform:         perform,
+	}
+}
+
+type CompensationSpec[TApp any] struct {
+	Handler func(in map[string]any, ec *ExecutionContext[TApp]) (any, error)
+	Input   any
+}
+
+func Compensation[TApp any](handler func(in map[string]any, ec *ExecutionContext[TApp]) (any, error), input ...any) *CompensationSpec[TApp] {
+	var in any
+	if len(input) > 0 {
+		in = input[0]
+	}
+	return &CompensationSpec[TApp]{Handler: handler, Input: in}
+}
+
+type StepConfig[TApp any] struct {
+	Input      any
+	Retry      *RetryPolicySpec
+	Compensate *CompensationSpec[TApp]
+}
+
+type StepOption[TApp any] func(*StepConfig[TApp])
+
+func WithInput[TApp any](input any) StepOption[TApp] {
+	return func(c *StepConfig[TApp]) { c.Input = input }
+}
+
+func WithRetry[TApp any](policy RetryPolicySpec) StepOption[TApp] {
+	return func(c *StepConfig[TApp]) { c.Retry = &policy }
+}
+
+func WithCompensate[TApp any](comp *CompensationSpec[TApp]) StepOption[TApp] {
+	return func(c *StepConfig[TApp]) { c.Compensate = comp }
+}
+
+type WorkflowOptions struct {
+	Version   int
+	TimeoutMs int64
+	TaskQueue string
+}
+
+type workflowStepNode[TApp any] struct {
+	Kind       string
+	Name       string
+	Handler    func(in map[string]any, ec *ExecutionContext[TApp]) (any, error)
+	Config     StepConfig[TApp]
+	SignalName string
+	DurationMs int64
+}
+
+type WorkflowBlueprint[TApp any] struct {
+	Name      string
+	Version   int
+	TimeoutMs int64
+	TaskQueue string
+	steps     []workflowStepNode[TApp]
+}
+
+func Workflow[TApp any](name string, opts ...WorkflowOptions) *WorkflowBlueprint[TApp] {
+	var o WorkflowOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	if o.Version <= 0 {
+		o.Version = 1
+	}
+	if o.TimeoutMs <= 0 {
+		o.TimeoutMs = 900000
+	}
+	if o.TaskQueue == "" {
+		o.TaskQueue = "workflows"
+	}
+	return &WorkflowBlueprint[TApp]{
+		Name:      name,
+		Version:   o.Version,
+		TimeoutMs: o.TimeoutMs,
+		TaskQueue: o.TaskQueue,
+	}
+}
+
+func (wb *WorkflowBlueprint[TApp]) Step(name string, handler func(in map[string]any, ec *ExecutionContext[TApp]) (any, error), opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
+	var cfg StepConfig[TApp]
+	for _, fn := range opts {
+		fn(&cfg)
+	}
+	wb.steps = append(wb.steps, workflowStepNode[TApp]{
+		Kind:    "step",
+		Name:    name,
+		Handler: handler,
+		Config:  cfg,
+	})
+	return wb
+}
+
+func (wb *WorkflowBlueprint[TApp]) WaitFor(name string, signal string, timeoutMs int64) *WorkflowBlueprint[TApp] {
+	wb.steps = append(wb.steps, workflowStepNode[TApp]{
+		Kind:       "wait_for",
+		Name:       name,
+		SignalName: signal,
+		DurationMs: timeoutMs,
+	})
+	return wb
+}
+
+func (wb *WorkflowBlueprint[TApp]) Timer(name string, forMs int64) *WorkflowBlueprint[TApp] {
+	wb.steps = append(wb.steps, workflowStepNode[TApp]{
+		Kind:       "timer",
+		Name:       name,
+		DurationMs: forMs,
+	})
+	return wb
+}
+
+func (wb *WorkflowBlueprint[TApp]) Execute(rawPayload json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+	var wfInput map[string]any
+	_ = json.Unmarshal(rawPayload, &wfInput)
+	if wfInput == nil {
+		wfInput = map[string]any{}
+	}
+
+	type completedComp struct {
+		stepName string
+		spec     *CompensationSpec[TApp]
+	}
+	var compensations []completedComp
+	var lastOut any
+
+	for _, node := range wb.steps {
+		n := node
+		switch n.Kind {
+		case "timer":
+			out, err := ec.Step(n.Name, func() (any, error) {
+				if n.DurationMs > 0 && n.DurationMs <= 50 {
+					time.Sleep(time.Duration(n.DurationMs) * time.Millisecond)
+				}
+				return map[string]any{"timer": n.Name, "elapsed_ms": n.DurationMs}, nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			lastOut = out
+		case "wait_for":
+			out, err := ec.Step(n.Name, func() (any, error) {
+				return map[string]any{"signal": n.SignalName, "status": "received"}, nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			lastOut = out
+		default:
+			resolved := ResolveReferences(n.Config.Input, wfInput, ec.Checkpoints)
+			stepIn, ok := resolved.(map[string]any)
+			if !ok {
+				stepIn = wfInput
+			}
+			maxAttempts := 1
+			if n.Config.Retry != nil && n.Config.Retry.Attempts > 1 {
+				maxAttempts = n.Config.Retry.Attempts
+			}
+			out, err := ec.Step(n.Name, func() (any, error) {
+				var stepErr error
+				for attempt := 1; attempt <= maxAttempts; attempt++ {
+					res, callErr := n.Handler(stepIn, ec)
+					if callErr == nil {
+						return res, nil
+					}
+					stepErr = callErr
+					var nonRetry *NonRetryableError
+					if errors.As(callErr, &nonRetry) || attempt >= maxAttempts {
+						return nil, callErr
+					}
+				}
+				return nil, stepErr
+			})
+			if err != nil {
+				for i := len(compensations) - 1; i >= 0; i-- {
+					c := compensations[i]
+					compSpec := c.spec.Input
+					if compSpec == nil {
+						compSpec = Output(c.stepName)
+					}
+					compResolved := ResolveReferences(compSpec, wfInput, ec.Checkpoints)
+					compMap, _ := compResolved.(map[string]any)
+					if compMap == nil {
+						compMap = wfInput
+					}
+					_, _ = ec.Step("compensate:"+c.stepName, func() (any, error) {
+						return c.spec.Handler(compMap, ec)
+					})
+				}
+				return nil, err
+			}
+			if n.Config.Compensate != nil {
+				compensations = append(compensations, completedComp{stepName: n.Name, spec: n.Config.Compensate})
+			}
+			lastOut = out
+		}
+	}
+
+	return lastOut, nil
 }
 
 type Client struct {
@@ -318,6 +701,35 @@ func (w *Worker[TApp]) Use(mw Middleware[TApp]) *Worker[TApp] {
 	return w
 }
 
+func (w *Worker[TApp]) RegisterJob(job *JobDefinition[TApp]) *Worker[TApp] {
+	hasQueue := false
+	for _, q := range w.TaskQueues {
+		if q == job.Queue {
+			hasQueue = true
+			break
+		}
+	}
+	if !hasQueue && job.Queue != "" {
+		w.TaskQueues = append(w.TaskQueues, job.Queue)
+	}
+	w.handlers[job.Name] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+		var payload map[string]any
+		_ = json.Unmarshal(raw, &payload)
+		if payload == nil {
+			payload = map[string]any{}
+		}
+		return job.Perform(payload, ec)
+	}
+	return w
+}
+
+func (w *Worker[TApp]) RegisterWorkflow(wf *WorkflowBlueprint[TApp]) *Worker[TApp] {
+	w.handlers[wf.Name] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+		return wf.Execute(raw, ec)
+	}
+	return w
+}
+
 func (w *Worker[TApp]) HandleJob(jobType string, h TaskHandler[TApp]) *Worker[TApp] {
 	w.handlers[jobType] = h
 	return w
@@ -355,7 +767,13 @@ func (w *Worker[TApp]) ProcessTask(ctx context.Context, task LeasedTask) error {
 	}
 	out, err := invoke(0)
 	if err != nil {
-		return w.Client.FailTask(ctx, task.LeaseToken, w.WorkerID, "TaskError", err, true, ec.Checkpoints)
+		var nonRetry *NonRetryableError
+		retryable := !errors.As(err, &nonRetry)
+		errClass := "TaskError"
+		if !retryable {
+			errClass = "NonRetryableError"
+		}
+		return w.Client.FailTask(ctx, task.LeaseToken, w.WorkerID, errClass, err, retryable, ec.Checkpoints)
 	}
 	return w.Client.CompleteTask(ctx, task.LeaseToken, w.WorkerID, out, ec.Checkpoints)
 }
@@ -370,3 +788,4 @@ func (w *Worker[TApp]) HandlePush(ctx context.Context, rawBody []byte, signature
 	}
 	return w.ProcessTask(ctx, task)
 }
+{% endraw %}

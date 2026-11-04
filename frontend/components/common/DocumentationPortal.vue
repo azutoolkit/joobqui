@@ -47,14 +47,35 @@ import {
   getAllDocumentation,
   getDocById,
   searchDocumentation,
+  type DocBlock,
   type ParsedDoc,
 } from '~/utils/documentation'
 import type { DocQuadrant, DocRole } from '~/utils/documentationCatalog'
+import { useSdkLanguageStore } from '~/stores/sdkLanguage'
 
 const route = useRoute()
 const router = useRouter()
+const sdkLang = useSdkLanguageStore()
 
 const allDocs = getAllDocumentation()
+
+function blocksContainSdkTabs(blocks: DocBlock[]): boolean {
+  for (const b of blocks) {
+    if (b.type === 'tabs') {
+      const matched = b.tabs.filter((t) => sdkLang.resolveLanguage(t.title) !== null)
+      if (b.tabs.length >= 2 && matched.length >= Math.min(2, b.tabs.length)) {
+        return true
+      }
+    } else if (b.type === 'stepper') {
+      for (const s of b.steps) {
+        if (blocksContainSdkTabs(s.blocks)) return true
+      }
+    } else if (b.type === 'details') {
+      if (blocksContainSdkTabs(b.blocks)) return true
+    }
+  }
+  return false
+}
 
 const searchQuery = ref('')
 const selectedQuadrant = ref<DocQuadrant | 'all'>('all')
@@ -73,6 +94,7 @@ const currentDocId = computed<string>(() => {
 
 const activeDoc = computed<ParsedDoc>(() => getDocById(currentDocId.value))
 const adjacentDocs = computed(() => getAdjacentDocs(activeDoc.value.id))
+const hasSdkTabs = computed(() => blocksContainSdkTabs(activeDoc.value.blocks))
 
 const isSearching = computed(
   () =>
@@ -300,6 +322,11 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  const qLang = route.query.lang
+  if (typeof qLang === 'string') {
+    const resolved = sdkLang.resolveLanguage(qLang)
+    if (resolved) sdkLang.setLanguage(resolved)
+  }
   window.addEventListener('keydown', onKeydown)
 })
 
@@ -647,6 +674,36 @@ onBeforeUnmount(() => {
             </p>
           </header>
 
+          <!-- SDK Language Selector Ribbon -->
+          <div
+            v-if="hasSdkTabs"
+            data-testid="sdk-language-ribbon"
+            class="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-secondary/35 px-3 py-2 shadow-xs"
+          >
+            <div class="flex items-center gap-2">
+              <Code2 class="size-4 text-primary" />
+              <span class="text-xs font-semibold uppercase tracking-wider text-foreground">Language:</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1">
+              <button
+                v-for="lang in sdkLang.languageList"
+                :key="lang.id"
+                type="button"
+                :data-testid="`sdk-lang-btn-${lang.id}`"
+                class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all"
+                :class="
+                  sdkLang.selectedLanguage === lang.id
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                "
+                @click="sdkLang.setLanguage(lang.id)"
+              >
+                <span>{{ lang.icon }}</span>
+                <span>{{ lang.name }}</span>
+              </button>
+            </div>
+          </div>
+
           <!-- Rendered GitBook + Diátaxis Blocks -->
           <div class="mt-6">
             <DocBlockList
@@ -778,7 +835,7 @@ onBeforeUnmount(() => {
                   { id: 'tutorials/01-first-10-minutes', label: '🚀 Quick Start (10 min)' },
                   { id: 'tutorials/02-your-first-durable-workflow', label: '🔄 First Durable Workflow' },
                   { id: 'how-to/connect-your-environment', label: '🔌 Connect Environment' },
-                  { id: 'reference/cli-and-worker-sdk', label: '💎 Worker SDK & CLI' },
+                  { id: 'reference/worker-sdk', label: '💎 Worker SDK Reference' },
                   { id: 'runbooks/local-development', label: '🏗️ Monorepo Architecture' },
                 ]"
                 :key="quick.id"

@@ -19,6 +19,7 @@ import {
   resolveRelativeDocLink,
   type DocBlock,
 } from '~/utils/documentation'
+import { useSdkLanguageStore } from '~/stores/sdkLanguage'
 
 const props = defineProps<{
   blocks: DocBlock[]
@@ -29,17 +30,37 @@ const emit = defineEmits<{
   navigateDoc: [docId: string, hash?: string]
 }>()
 
+const sdkLang = useSdkLanguageStore()
 const activeTabs = reactive<Record<number, number>>({})
 const completedSteps = reactive<Record<string, boolean>>({})
 const openDetails = reactive<Record<number, boolean>>({})
 const showMermaidRaw = reactive<Record<number, boolean>>({})
 const copiedCodeIdx = ref<string | null>(null)
 
-function getActiveTab(blockIdx: number): number {
+function isLanguageTabGroup(tabs: { title: string }[]): boolean {
+  if (tabs.length < 2) return false
+  const matched = tabs.filter((t) => sdkLang.resolveLanguage(t.title) !== null)
+  return matched.length >= Math.min(2, tabs.length)
+}
+
+function getActiveTab(blockIdx: number, tabs: { title: string }[]): number {
+  if (isLanguageTabGroup(tabs)) {
+    const targetLang = sdkLang.selectedLanguage
+    const foundIdx = tabs.findIndex((t) => sdkLang.resolveLanguage(t.title) === targetLang)
+    return foundIdx !== -1 ? foundIdx : 0
+  }
   return activeTabs[blockIdx] ?? 0
 }
 
-function setActiveTab(blockIdx: number, tabIdx: number) {
+function setActiveTab(blockIdx: number, tabIdx: number, tabs: { title: string }[]) {
+  if (isLanguageTabGroup(tabs)) {
+    const title = tabs[tabIdx]?.title || ''
+    const resolved = sdkLang.resolveLanguage(title)
+    if (resolved) {
+      sdkLang.setLanguage(resolved)
+      return
+    }
+  }
   activeTabs[blockIdx] = tabIdx
 }
 
@@ -380,24 +401,24 @@ function hintConfig(style: 'info' | 'success' | 'warning' | 'danger') {
             :key="tIdx"
             type="button"
             role="tab"
-            :aria-selected="getActiveTab(bIdx) === tIdx"
+            :aria-selected="getActiveTab(bIdx, block.tabs) === tIdx"
             class="rounded-t-lg border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors"
             :class="
-              getActiveTab(bIdx) === tIdx
+              getActiveTab(bIdx, block.tabs) === tIdx
                 ? 'border-primary bg-background text-primary'
                 : 'border-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground'
             "
-            @click="setActiveTab(bIdx, tIdx)"
+            @click="setActiveTab(bIdx, tIdx, block.tabs)"
           >
             {{ tab.title }}
           </button>
         </div>
         <div
-          v-if="block.tabs[getActiveTab(bIdx)]"
+          v-if="block.tabs[getActiveTab(bIdx, block.tabs)]"
           class="p-4"
         >
           <DocBlockList
-            :blocks="block.tabs[getActiveTab(bIdx)]!.blocks"
+            :blocks="block.tabs[getActiveTab(bIdx, block.tabs)]!.blocks"
             :current-file="currentFile"
             @navigate-doc="(id, hash) => emit('navigateDoc', id, hash)"
           />

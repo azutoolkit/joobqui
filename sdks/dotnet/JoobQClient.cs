@@ -26,6 +26,162 @@ using System.Threading.Tasks;
 
 namespace JoobQ
 {
+    public static class JoobQSdkInfo
+    {
+        public const string Version = "0.1.0";
+    }
+
+    public sealed class NonRetryableException : Exception
+    {
+        public NonRetryableException(string message) : base(message) { }
+    }
+
+    public sealed record RetryPolicy(int Attempts = 3, long InitialMs = 1000, double Backoff = 2.0, long MaximumMs = 30000);
+    public sealed record DataRef(string Expr);
+    public sealed record Compensation<TApp>(Func<string, ExecutionContext<TApp>, Task<object?>> Handler, DataRef? InputRef = null);
+
+    public static class Dsl
+    {
+        public static DataRef Input(string? key = null)
+            => new(string.IsNullOrEmpty(key) ? "${input}" : $"${{input.{key}}}");
+
+        public static DataRef Output(string stepName, string? key = null)
+            => new(string.IsNullOrEmpty(key) ? $"${{steps.{stepName}.output}}" : $"${{steps.{stepName}.output.{key}}}");
+
+        public static DataRef Ref(string path)
+        {
+            var clean = (path ?? string.Empty).Trim();
+            return clean.StartsWith("${") && clean.EndsWith("}") ? new DataRef(clean) : new DataRef($"${{{clean}}}");
+        }
+
+        public static RetryPolicy RetryPolicy(int attempts = 3, long initialMs = 1000, double backoff = 2.0, long maximumMs = 30000)
+            => new(Math.Max(1, attempts), initialMs, backoff, maximumMs);
+
+        public static Compensation<TApp> Compensation<TApp>(Func<string, ExecutionContext<TApp>, Task<object?>> handler, DataRef? inputRef = null)
+            => new(handler, inputRef);
+
+        public static WorkflowBlueprint<TApp> Workflow<TApp>(string name, int version = 1, long timeoutMs = 900000, string taskQueue = "workflows")
+            => new(name, version, timeoutMs, taskQueue);
+    }
+
+    public sealed class JobDefinition<TApp>
+    {
+        public string Name { get; }
+        public string Queue { get; }
+        public int Retries { get; }
+        public IReadOnlyList<string> EncryptedFields { get; }
+        public Func<string, ExecutionContext<TApp>, Task<object?>> Perform { get; }
+
+        public JobDefinition(
+            string name,
+            string queue,
+            int retries,
+            IReadOnlyList<string>? encryptedFields,
+            Func<string, ExecutionContext<TApp>, Task<object?>> perform)
+        {
+            Name = name;
+            Queue = string.IsNullOrEmpty(queue) ? "default" : queue;
+            Retries = retries <= 0 ? 3 : retries;
+            EncryptedFields = encryptedFields ?? Array.Empty<string>();
+            Perform = perform;
+        }
+
+        public static JobDefinition<TApp> Define(
+            string name,
+            string queue,
+            int retries,
+            Func<string, ExecutionContext<TApp>, Task<object?>> perform)
+            => new(name, queue, retries, Array.Empty<string>(), perform);
+    }
+
+    public sealed class WorkflowBlueprint<TApp>
+    {
+        public sealed record StepNode(
+            string Name,
+            Func<string, ExecutionContext<TApp>, Task<object?>> Handler,
+            RetryPolicy? Retry,
+            Compensation<TApp>? Compensate);
+
+        public string Name { get; }
+        public int Version { get; }
+        public long TimeoutMs { get; }
+        public string TaskQueue { get; }
+        private readonly List<StepNode> _steps = new();
+
+        public WorkflowBlueprint(string name, int version = 1, long timeoutMs = 900000, string taskQueue = "workflows")
+        {
+            Name = name;
+            Version = version;
+            TimeoutMs = timeoutMs;
+            TaskQueue = taskQueue;
+        }
+
+        public WorkflowBlueprint<TApp> Step(
+            string name,
+            Func<string, ExecutionContext<TApp>, Task<object?>> handler,
+            RetryPolicy? retry = null,
+            Compensation<TApp>? compensate = null)
+        {
+            _steps.Add(new StepNode(name, handler, retry, compensate));
+            return this;
+        }
+
+        public async Task<object?> ExecuteAsync(string inputJson, ExecutionContext<TApp> ctx)
+        {
+            var completedCompensations = new List<StepNode>();
+            object? lastOutput = null;
+
+            try
+            {
+                foreach (var node in _steps)
+                {
+                    var maxAttempts = node.Retry != null ? Math.Max(1, node.Retry.Attempts) : 1;
+                    lastOutput = await ctx.StepAsync<object?>(node.Name, async () =>
+                    {
+                        var attempt = 0;
+                        while (true)
+                        {
+                            attempt++;
+                            try
+                            {
+                                return await node.Handler(inputJson, ctx).ConfigureAwait(false);
+                            }
+                            catch (NonRetryableException)
+                            {
+                                throw;
+                            }
+                            catch (Exception)
+                            {
+                                if (attempt >= maxAttempts) throw;
+                            }
+                        }
+                    }).ConfigureAwait(false);
+
+                    if (node.Compensate != null)
+                    {
+                        completedCompensations.Add(node);
+                    }
+                }
+                return lastOutput;
+            }
+            catch (Exception)
+            {
+                for (var i = completedCompensations.Count - 1; i >= 0; i--)
+                {
+                    var compNode = completedCompensations[i];
+                    try
+                    {
+                        await ctx.StepAsync<object?>($"compensate:{compNode.Name}", () => compNode.Compensate!.Handler(inputJson, ctx)).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                    }
+                }
+                throw;
+            }
+        }
+    }
+
     public sealed class ExecutionContext<TApp>
     {
         public TApp App { get; }
@@ -71,7 +227,7 @@ namespace JoobQ
 
     public sealed class JoobQClient
     {
-        public const string SdkVersion = "0.1.0";
+        public const string SdkVersion = JoobQSdkInfo.Version;
 
         private readonly string _gatewayUrl;
         private readonly string _token;
@@ -104,6 +260,7 @@ namespace JoobQ
                 worker_id = workerId,
                 sdk_language = "dotnet",
                 sdk_version = SdkVersion,
+                team = Environment.GetEnvironmentVariable("JOOBQ_TEAM"),
                 host = Environment.MachineName,
                 pid = Environment.ProcessId,
                 task_queues = taskQueues,
@@ -121,6 +278,7 @@ namespace JoobQ
 
         public Task<string> FailTaskAsync(string leaseToken, string workerId, Exception ex, bool retryable = true, object? checkpoints = null, CancellationToken ct = default)
         {
+            var shouldRetry = retryable && ex is not NonRetryableException;
             var frames = new List<object>();
             var st = new StackTrace(ex, true);
             foreach (var frame in st.GetFrames() ?? Array.Empty<StackFrame>())
@@ -137,7 +295,7 @@ namespace JoobQ
                 worker_id = workerId,
                 error_class = ex.GetType().FullName ?? "System.Exception",
                 error_message = ex.Message,
-                retryable,
+                retryable = shouldRetry,
                 sdk_language = "dotnet",
                 stack_frames = frames,
                 raw_stacktrace = ex.ToString(),
@@ -197,4 +355,5 @@ namespace JoobQ
             return content;
         }
     }
+
 }

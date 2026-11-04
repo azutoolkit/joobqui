@@ -1,8 +1,8 @@
 // Acme Commerce — Double-Entry Ledger Settlement Microservice (Rust SDK)
-// Demonstrates `ExecutionContext<LedgerApp>`, `ctx.step(...)` checkpoints, and `JoobQClient`
-// inside a Rust financial ledger application.
+// Demonstrates the unified JoobQ Job & Workflow DSL (`JobDef::new`, `Workflow::new`,
+// `retry_policy`, `Compensation::new`, `input`, `output`) inside a Rust financial ledger application.
 
-use joobq::{ExecutionContext, JoobQClient, LeasedTask};
+use joobq::{retry_policy, output, Compensation, ExecutionContext, JobDef, JoobQClient, LeasedTask, Workflow};
 use std::collections::HashMap;
 use std::env;
 use std::sync::Arc;
@@ -16,32 +16,66 @@ pub struct LedgerApp {
 impl LedgerApp {
     pub fn post_journal_entry(&self, account_id: &str, amount_cents: i64) -> Result<String, String> {
         if amount_cents < 0 {
-            return Err(format!(" unbalanced debit/credit entry for account {}", account_id));
+            return Err(format!("unbalanced debit/credit entry for account {}", account_id));
         }
         Ok(format!(
             "{{\"book\":\"{}\",\"account\":\"{}\",\"amount_cents\":{},\"currency\":\"{}\",\"status\":\"posted\"}}",
             self.ledger_book, account_id, amount_cents, self.settlement_currency
         ))
     }
+
+    pub fn reverse_journal_entry(&self, account_id: &str) -> Result<String, String> {
+        Ok(format!("{{\"account\":\"{}\",\"status\":\"reversed\"}}", account_id))
+    }
 }
 
-pub fn handle_treasury_workflow(task: LeasedTask, app: Arc<LedgerApp>, worker_id: &str) -> Result<String, String> {
-    let mut ctx = ExecutionContext::new(app.clone(), task, worker_id);
-    let tenant_id = ctx
-        .context
-        .get("tenant_id")
-        .cloned()
-        .unwrap_or_else(|| "acme-treasury".to_string());
+pub fn build_ledger_job() -> JobDef<LedgerApp> {
+    JobDef::new("SettleLedgerBatchJob", "ledger-rust", |_payload, ctx| {
+        let tenant_id = ctx
+            .context
+            .get("tenant_id")
+            .cloned()
+            .unwrap_or_else(|| "acme-treasury".to_string());
+        ctx.app.post_journal_entry(&format!("settlement:{}", tenant_id), 125_000)
+    })
+    .retries(3)
+    .encrypted_fields(vec!["iban".to_string()])
+}
 
-    let debit = ctx.step("lock-escrow-account", || {
-        app.post_journal_entry(&format!("escrow:{}", tenant_id), 125_000)
-    })?;
-
-    let credit = ctx.step("credit-merchant-payout", || {
-        app.post_journal_entry(&format!("payout:{}", tenant_id), 125_000)
-    })?;
-
-    Ok(format!("{{\"debit\":{},\"credit\":{}}}", debit, credit))
+pub fn build_treasury_workflow() -> Workflow<LedgerApp> {
+    Workflow::new("TreasuryReconciliationWorkflow")
+        .version(1)
+        .timeout_ms(900_000)
+        .task_queue("ledger-rust")
+        .step(
+            "lock-escrow-account",
+            |_inp, ctx| {
+                let tenant_id = ctx
+                    .context
+                    .get("tenant_id")
+                    .cloned()
+                    .unwrap_or_else(|| "acme-treasury".to_string());
+                ctx.app.post_journal_entry(&format!("escrow:{}", tenant_id), 125_000)
+            },
+            Some(retry_policy(3, 500, 2.0, 10_000)),
+            Some(Compensation::new(
+                |_inp, ctx| ctx.app.reverse_journal_entry("escrow"),
+                Some(output("lock-escrow-account", None)),
+            )),
+        )
+        .step(
+            "credit-merchant-payout",
+            |_inp, ctx| {
+                let tenant_id = ctx
+                    .context
+                    .get("tenant_id")
+                    .cloned()
+                    .unwrap_or_else(|| "acme-treasury".to_string());
+                ctx.app.post_journal_entry(&format!("payout:{}", tenant_id), 125_000)
+            },
+            None,
+            None,
+        )
 }
 
 fn main() {
@@ -56,12 +90,13 @@ fn main() {
     });
 
     let client = JoobQClient::new(gateway_url, token);
+    let wf = build_treasury_workflow();
     let sample_task = LeasedTask {
         lease_token: "demo-lease".to_string(),
         kind: "workflow".to_string(),
         id: "wf-treasury-demo".to_string(),
         queue: "ledger-rust".to_string(),
-        name: "TreasuryReconciliationWorkflow".to_string(),
+        name: wf.name.clone(),
         attempt: 1,
         max_retries: 3,
         payload_json: "{\"batch_id\":\"batch_01\"}".to_string(),
@@ -72,7 +107,8 @@ fn main() {
         lease_until_ms: 0,
     };
 
-    let result = handle_treasury_workflow(sample_task, app.clone(), &worker_id).unwrap();
+    let mut ctx = ExecutionContext::new(app.clone(), sample_task, &worker_id);
+    let result = wf.execute("{\"batch_id\":\"batch_01\"}", &mut ctx).unwrap();
     println!(
         "[rust] {} ({}) ready -> endpoint={} sample={}",
         app.service_name,

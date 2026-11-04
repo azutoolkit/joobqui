@@ -2,8 +2,9 @@
 # frozen_string_literal: true
 
 # Acme Commerce — Customer Lifecycle & CRM Microservice (Ruby SDK)
-# Runs an embedded JoobQ::Worker inside a simulated Ruby service with `ctx.app`,
-# `ctx.context` propagation, and `ctx.step` workflow checkpoints.
+# Demonstrates the unified JoobQ Job & Workflow DSL (`include JoobQ::Job`, `JoobQ.workflow`,
+# `step`, `input`, `output`, `retry_policy`, `compensation`, `JoobQ::NonRetryableError`,
+# `worker.register_job`, `worker.register_workflow`) mirroring `JoobQ::Job` & `JoobQPro::Workflows::DSL`.
 
 require_relative "../../../sdks/ruby/lib/joobq"
 
@@ -40,12 +41,69 @@ class CrmApplication
       "segment" => plan == "enterprise" ? "high-touch" : "self-serve"
     }
   end
+
+  def deprovision_crm_account(crm_account_id:)
+    { "deprovisioned" => true, "crm_account_id" => crm_account_id }
+  end
+end
+
+# 1. Declarative Job Definition (mirrors `JoobQ::Job`)
+class TransactionalEmailJob
+  include JoobQ::Job
+
+  queue "crm-ruby"
+  retries 3
+  encrypted_fields "recipient"
+
+  def self.perform(payload, ctx)
+    data = payload.is_a?(Hash) ? payload : {}
+    tenant_id = (ctx.context["tenant_id"] || "acme-global").to_s
+    template  = (data["template"] || "order_confirmed").to_s
+    recipient = (data["recipient"] || "ops@#{tenant_id}.example.com").to_s
+
+    ctx.app.deliver_email(
+      tenant_id: tenant_id,
+      template: template,
+      recipient: recipient,
+      metadata: data
+    )
+  end
+end
+
+# 2. Declarative Workflow Definition (mirrors `JoobQPro::Workflows::DSL`)
+CustomerOnboardingWorkflow = JoobQ.workflow("CustomerOnboardingWorkflow", version: 1, timeout_ms: 900_000, task_queue: "crm-ruby") do
+  step :provision_crm_workspace,
+       ->(inp, ctx) {
+         tenant_id = (ctx.context["tenant_id"] || inp["tenant_id"] || "acme-new").to_s
+         plan = (inp["plan"] || "enterprise").to_s
+         ctx.app.provision_crm_account(tenant_id: tenant_id, plan: plan)
+       },
+       input: { tenant_id: input(:tenant_id), plan: input(:plan) },
+       retry: retry_policy(attempts: 3, initial_ms: 500),
+       compensate: compensation(
+         ->(inp, ctx) { ctx.app.deprovision_crm_account(crm_account_id: inp["crm_account_id"]) },
+         input: output(:provision_crm_workspace)
+       )
+
+  step :send_welcome_email,
+       ->(inp, ctx) {
+         tenant_id = (ctx.context["tenant_id"] || inp["tenant_id"] || "acme-new").to_s
+         ctx.app.deliver_email(
+           tenant_id: tenant_id,
+           template: "welcome_onboarding",
+           recipient: "founder@#{tenant_id}.io",
+           metadata: inp
+         )
+       },
+       input: {
+         tenant_id: input(:tenant_id),
+         crm_account_id: output(:provision_crm_workspace, :crm_account_id)
+       }
 end
 
 gateway_url = ENV.fetch("JOOBQ_GATEWAY_URL", "http://127.0.0.1:8080")
 sdk_token   = ENV.fetch("JOOBQUI_SDK_TOKEN", "demo-polyglot-sdk-token")
 worker_id   = ENV.fetch("JOOBQ_WORKER_ID", "rb-crm-mailer-#{Process.pid}")
-queues      = ["crm-ruby"]
 
 app = CrmApplication.new
 
@@ -58,10 +116,10 @@ client = JoobQ::Client.new(
 worker = JoobQ::Worker.new(
   client: client,
   worker_id: worker_id,
-  task_queues: queues,
   app_context: app,
   concurrency: 4,
-  service_name: app.service_name
+  service_name: app.service_name,
+  team: ENV.fetch("JOOBQ_TEAM", "commerce-checkout")
 )
 
 worker.use do |ctx, next_fn|
@@ -69,60 +127,23 @@ worker.use do |ctx, next_fn|
   next_fn.call
 end
 
-# 1. Job Handler: TransactionalEmailJob
-worker.handle_job("TransactionalEmailJob") do |payload, ctx|
-  data = payload.is_a?(Hash) ? payload : {}
-  tenant_id = (ctx.context["tenant_id"] || "acme-global").to_s
-  template  = (data["template"] || "order_confirmed").to_s
-  recipient = (data["recipient"] || "ops@#{tenant_id}.example.com").to_s
-
-  ctx.app.deliver_email(
-    tenant_id: tenant_id,
-    template: template,
-    recipient: recipient,
-    metadata: data
-  )
-end
-
-# 2. Workflow Handler: CustomerOnboardingWorkflow
-worker.handle_workflow("CustomerOnboardingWorkflow") do |input, ctx|
-  data = input.is_a?(Hash) ? input : {}
-  tenant_id = (ctx.context["tenant_id"] || data["tenant_id"] || "acme-new").to_s
-  plan      = (data["plan"] || "enterprise").to_s
-
-  crm_profile = ctx.step("provision-crm-workspace") do
-    ctx.app.provision_crm_account(tenant_id: tenant_id, plan: plan)
-  end
-
-  welcome_mail = ctx.step("send-welcome-email") do
-    ctx.app.deliver_email(
-      tenant_id: tenant_id,
-      template: "welcome_onboarding",
-      recipient: "founder@#{tenant_id}.io",
-      metadata: data
-    )
-  end
-
-  {
-    "tenant_id" => tenant_id,
-    "crm_account_id" => crm_profile["crm_account_id"],
-    "welcome_message_id" => welcome_mail["message_id"]
-  }
-end
+worker.register_job(TransactionalEmailJob)
+worker.register_workflow(CustomerOnboardingWorkflow)
 
 running = true
 Signal.trap("INT") { running = false }
 Signal.trap("TERM") { running = false }
 
-puts "[ruby] Starting #{app.service_name} worker=#{worker_id} queues=#{queues.join(',')}"
+puts "[ruby] Starting #{app.service_name} worker=#{worker_id} queues=#{worker.task_queues.join(',')}"
 $stdout.flush
 
 begin
   client.register_worker(
     worker_id: worker_id,
-    task_queues: queues,
+    task_queues: worker.task_queues,
     concurrency: 4,
-    service_name: app.service_name
+    service_name: app.service_name,
+    team: ENV["JOOBQ_TEAM"]
   )
 rescue StandardError
   nil
@@ -134,13 +155,14 @@ while running
     if Time.now.to_f - last_reg > 10.0
       client.register_worker(
         worker_id: worker_id,
-        task_queues: queues,
+        task_queues: worker.task_queues,
         concurrency: 4,
-        service_name: app.service_name
+        service_name: app.service_name,
+        team: ENV["JOOBQ_TEAM"]
       )
       last_reg = Time.now.to_f
     end
-    tasks = client.poll_tasks(worker_id: worker_id, task_queues: queues, max_tasks: 4)
+    tasks = client.poll_tasks(worker_id: worker_id, task_queues: worker.task_queues, max_tasks: 4)
     if tasks.empty?
       sleep(0.35)
       next

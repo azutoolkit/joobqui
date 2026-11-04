@@ -26,9 +26,9 @@ function collectMermaidBlocks(blocks: DocBlock[]): { code: string }[] {
 }
 
 describe('documentation catalog and parser', () => {
-  it('loads all 27 Diátaxis and runbook documentation guides', () => {
+  it('loads all 28 Diátaxis and runbook documentation guides', () => {
     const docs = getAllDocumentation()
-    expect(docs.length).toBe(27)
+    expect(docs.length).toBe(28)
     expect(docs[0]?.id).toBe('welcome')
 
     for (const doc of docs) {

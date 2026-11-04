@@ -119,6 +119,13 @@ if [[ ! -x "$ROOT/bin/joobqui-selfhosted" || ! -x "$ROOT/bin/joobqui-demo-worker
   shards build joobqui-selfhosted joobqui-demo-worker
 fi
 
+if [[ ! -f "$JOOBQUI_UI_DIR/index.html" ]]; then
+  echo "Building console UI into $JOOBQUI_UI_DIR..."
+  (cd "$ROOT/frontend" && NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)
+  mkdir -p "$JOOBQUI_UI_DIR"
+  cp -R "$ROOT/frontend/.output/public/." "$JOOBQUI_UI_DIR/"
+fi
+
 # Stop any prior demo processes so worker IDs and tokens are clean
 stop_demo >/dev/null 2>&1 || true
 if lsof -ti :"$PORT" >/dev/null 2>&1; then

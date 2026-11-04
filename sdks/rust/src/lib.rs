@@ -18,7 +18,65 @@ use std::sync::Arc;
 
 pub const SDK_VERSION: &str = "0.1.0";
 
+
 pub type RequestContext = HashMap<String, String>;
+
+#[derive(Debug, Clone)]
+pub struct NonRetryableError {
+    pub message: String,
+}
+
+impl NonRetryableError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self { message: message.into() }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RetryPolicy {
+    pub attempts: u32,
+    pub initial_ms: u64,
+    pub backoff: f64,
+    pub maximum_ms: u64,
+}
+
+impl RetryPolicy {
+    pub fn new(attempts: u32, initial_ms: u64, backoff: f64, maximum_ms: u64) -> Self {
+        Self { attempts, initial_ms, backoff, maximum_ms }
+    }
+}
+
+pub fn retry_policy(attempts: u32, initial_ms: u64, backoff: f64, maximum_ms: u64) -> RetryPolicy {
+    RetryPolicy::new(attempts, initial_ms, backoff, maximum_ms)
+}
+
+#[derive(Debug, Clone)]
+pub struct DataRef {
+    pub expr: String,
+}
+
+pub fn input(key: Option<&str>) -> DataRef {
+    match key {
+        Some(k) if !k.is_empty() => DataRef { expr: format!("${{input.{}}}", k) },
+        _ => DataRef { expr: "${input}".to_string() },
+    }
+}
+
+pub fn output(step_name: &str, key: Option<&str>) -> DataRef {
+    match key {
+        Some(k) if !k.is_empty() => DataRef { expr: format!("${{steps.{}.output.{}}}", step_name, k) },
+        _ => DataRef { expr: format!("${{steps.{}.output}}", step_name) },
+    }
+}
+
+pub fn reference(path: &str) -> DataRef {
+    let clean = path.trim();
+    if clean.starts_with("${") && clean.ends_with('}') {
+        DataRef { expr: clean.to_string() }
+    } else {
+        DataRef { expr: format!("${{{}}}", clean) }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct PolyglotFrame {
@@ -65,6 +123,12 @@ impl<TApp> ExecutionContext<TApp> {
         }
     }
 
+    pub fn dedupe_key(&self) -> String {
+        let wf = self.task.workflow_id.as_deref().unwrap_or(&self.task.id);
+        let st = self.task.step_id.as_deref().unwrap_or(&self.task.name);
+        format!("{}:{}:{}", wf, st, self.task.attempt)
+    }
+
     pub fn step<F>(&mut self, step_id: &str, f: F) -> Result<String, String>
     where
         F: FnOnce() -> Result<String, String>,
@@ -75,6 +139,171 @@ impl<TApp> ExecutionContext<TApp> {
         let val = f()?;
         self.checkpoints.insert(step_id.to_string(), val.clone());
         Ok(val)
+    }
+}
+
+pub type StepHandler<TApp> = Arc<dyn Fn(&str, &mut ExecutionContext<TApp>) -> Result<String, String> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct Compensation<TApp> {
+    pub handler: StepHandler<TApp>,
+    pub input_ref: Option<DataRef>,
+}
+
+impl<TApp> Compensation<TApp> {
+    pub fn new<F>(handler: F, input_ref: Option<DataRef>) -> Self
+    where
+        F: Fn(&str, &mut ExecutionContext<TApp>) -> Result<String, String> + Send + Sync + 'static,
+    {
+        Self {
+            handler: Arc::new(handler),
+            input_ref,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct JobDef<TApp> {
+    pub name: String,
+    pub queue: String,
+    pub retries: i32,
+    pub encrypted_fields: Vec<String>,
+    pub handler: StepHandler<TApp>,
+}
+
+impl<TApp> JobDef<TApp> {
+    pub fn new<F>(name: impl Into<String>, queue: impl Into<String>, handler: F) -> Self
+    where
+        F: Fn(&str, &mut ExecutionContext<TApp>) -> Result<String, String> + Send + Sync + 'static,
+    {
+        Self {
+            name: name.into(),
+            queue: queue.into(),
+            retries: 3,
+            encrypted_fields: Vec::new(),
+            handler: Arc::new(handler),
+        }
+    }
+
+    pub fn retries(mut self, retries: i32) -> Self {
+        self.retries = retries;
+        self
+    }
+
+    pub fn encrypted_fields(mut self, fields: Vec<String>) -> Self {
+        self.encrypted_fields = fields;
+        self
+    }
+}
+
+#[derive(Clone)]
+pub struct WorkflowStepNode<TApp> {
+    pub name: String,
+    pub handler: StepHandler<TApp>,
+    pub retry: Option<RetryPolicy>,
+    pub compensate: Option<Compensation<TApp>>,
+}
+
+#[derive(Clone)]
+pub struct Workflow<TApp> {
+    pub name: String,
+    pub version: u32,
+    pub timeout_ms: u64,
+    pub task_queue: String,
+    pub steps: Vec<WorkflowStepNode<TApp>>,
+}
+
+impl<TApp> Workflow<TApp> {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            version: 1,
+            timeout_ms: 900_000,
+            task_queue: "workflows".to_string(),
+            steps: Vec::new(),
+        }
+    }
+
+    pub fn version(mut self, version: u32) -> Self {
+        self.version = version;
+        self
+    }
+
+    pub fn timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.timeout_ms = timeout_ms;
+        self
+    }
+
+    pub fn task_queue(mut self, queue: impl Into<String>) -> Self {
+        self.task_queue = queue.into();
+        self
+    }
+
+    pub fn step<F>(
+        mut self,
+        name: impl Into<String>,
+        handler: F,
+        retry: Option<RetryPolicy>,
+        compensate: Option<Compensation<TApp>>,
+    ) -> Self
+    where
+        F: Fn(&str, &mut ExecutionContext<TApp>) -> Result<String, String> + Send + Sync + 'static,
+    {
+        self.steps.push(WorkflowStepNode {
+            name: name.into(),
+            handler: Arc::new(handler),
+            retry,
+            compensate,
+        });
+        self
+    }
+
+    pub fn execute(&self, input_json: &str, ctx: &mut ExecutionContext<TApp>) -> Result<String, String> {
+        let mut completed_comps: Vec<(String, Compensation<TApp>)> = Vec::new();
+        let mut last_out = "{}".to_string();
+
+        for node in &self.steps {
+            let max_attempts = node.retry.as_ref().map(|r| r.attempts.max(1)).unwrap_or(1);
+            let step_res = if let Some(cached) = ctx.checkpoints.get(&node.name) {
+                Ok(cached.clone())
+            } else {
+                let mut attempt = 0;
+                let res = loop {
+                    attempt += 1;
+                    match (node.handler)(input_json, ctx) {
+                        Ok(val) => break Ok(val),
+                        Err(err) if attempt >= max_attempts => break Err(err),
+                        Err(_) => continue,
+                    }
+                };
+                if let Ok(ref v) = res {
+                    ctx.checkpoints.insert(node.name.clone(), v.clone());
+                }
+                res
+            };
+
+            match step_res {
+                Ok(val) => {
+                    if let Some(ref comp) = node.compensate {
+                        completed_comps.push((node.name.clone(), comp.clone()));
+                    }
+                    last_out = val;
+                }
+                Err(err) => {
+                    for (step_name, comp) in completed_comps.into_iter().rev() {
+                        let comp_key = format!("compensate:{}", step_name);
+                        if !ctx.checkpoints.contains_key(&comp_key) {
+                            let prev_out = ctx.checkpoints.get(&step_name).cloned().unwrap_or_else(|| input_json.to_string());
+                            if let Ok(c_val) = (comp.handler)(&prev_out, ctx) {
+                                ctx.checkpoints.insert(comp_key, c_val);
+                            }
+                        }
+                    }
+                    return Err(err);
+                }
+            }
+        }
+        Ok(last_out)
     }
 }
 

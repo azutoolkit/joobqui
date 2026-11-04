@@ -2,11 +2,12 @@
 
 This directory contains realistic microservice applications and embedded JoobQ workers for all **9 supported languages** (`Python`, `TypeScript`, `Ruby`, `Go`, `Rust`, `Java`, `PHP`, `.NET`, and `Crystal`).
 
-Each application demonstrates how a real service embeds a `JoobQWorker` with:
-1. **Application Dependency Container (`ctx.app`)**: Database pools, payment gateways, ML fraud models, or ERP clients injected into every job/workflow handler.
-2. **Ambient Request & Tenant Context Propagation (`ctx.context`)**: `tenant_id`, `region`, `request_id`, and W3C `traceparent` automatically forwarded across service boundaries (`Python -> TypeScript -> Go -> Ruby`).
-3. **Durable Workflow Step Checkpoints (`ctx.step(...)`)**: Memoized step execution inside code-first workflows (`SubscriptionRenewalWorkflow`, `OrderCheckoutWorkflow`, `CustomerOnboardingWorkflow`, `InternationalCustomsWorkflow`, `TreasuryReconciliationWorkflow`, `MerchantKycVerificationWorkflow`, `MonthlyTaxFilingWorkflow`, `PurchaseOrderReplenishmentWorkflow`).
-4. **Cross-Language Stacktrace & DLQ Observability**: Periodic simulated failures emit language-native `stack_frames` and `raw_stacktrace` payloads visible in `/ui/dlq` and `/ui/workflows`.
+Each application demonstrates how a real service embeds a `JoobQWorker` using the **Unified Cross-Language Job & Workflow DSL** (mirroring `JoobQ::Job` and `JoobQPro::Workflows::DSL` in Crystal):
+1. **Unified Declarative Job DSL**: Define jobs with queue, retries, expiration, encrypted fields, and unique deduplication TTL across every SDK (`class MyJob(Job)` in Python, `defineJob({...})` in TypeScript, `include JoobQ::Job` in Ruby, `joobq.DefineJob(...)` in Go, `JobDefinition::new(...)` in Rust, `Job.define(...)` in Java/PHP/.NET), and raise `NonRetryableError` / `NonRetryableException` to bypass retries on permanent failures.
+2. **Unified Workflow & Saga DSL**: Build multi-step workflows with `workflow(name)`, `.step(name, activity, input=..., retry=..., compensate=...)`, `.parallel(...)`, `.sequence(...)`, `.wait_for(...)`, `.timer(...)`, `.query(...)`, and declarative data references (`input("order_id")`, `output("reserve", "reservation_id")`, `ref(...)`) with automatic reverse-order Saga compensation unwinding when a downstream step fails.
+3. **Application Dependency Container (`ctx.app`)**: Database pools, payment gateways, ML fraud models, or ERP clients injected into every job/workflow handler.
+4. **Ambient Request & Tenant Context Propagation (`ctx.context`) & Team/Service Filtering**: `team`, `service_name`, `tenant_id`, `region`, `request_id`, and W3C `traceparent` automatically forwarded across service boundaries (`Python -> TypeScript -> Go -> Ruby`) and filterable in the JoobQUI console header.
+5. **Cross-Language Stacktrace & DLQ Observability**: Periodic simulated failures emit language-native `stack_frames` and `raw_stacktrace` payloads visible in `/ui/dlq` and `/ui/workflows`.
 
 ---
 

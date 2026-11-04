@@ -30,7 +30,8 @@
 ## Reference
 
 * [Reference Overview](reference/README.md)
-* [Worker SDK & CLI](reference/cli-and-worker-sdk.md)
+* [Worker SDKs (9 Languages)](reference/worker-sdk.md)
+* [CLI Commands](reference/cli-commands.md)
 * [REST API & Webhooks](reference/api-and-webhooks.md)
 * [Configuration](reference/configuration-and-env-vars.md)
 * [Roles & Permissions](reference/console-and-rbac-matrix.md)

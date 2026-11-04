@@ -17,6 +17,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,172 @@ import java.util.function.Supplier;
 
 public final class JoobQClient {
     public static final String SDK_VERSION = "{{ version }}";
+{% raw %}
+
+    public static final class NonRetryableException extends RuntimeException {
+        public NonRetryableException(String message) {
+            super(message);
+        }
+    }
+
+    public record RetryPolicy(int attempts, long initialMs, double backoff, long maximumMs) {}
+    public record DataRef(String expr) {}
+    public record Compensation<TApp>(BiFunction<String, ExecutionContext<TApp>, String> handler, DataRef inputRef) {}
+
+    public static final class DSL {
+        private DSL() {}
+
+        public static RetryPolicy retryPolicy(int attempts, long initialMs, double backoff, long maximumMs) {
+            return new RetryPolicy(Math.max(1, attempts), initialMs, backoff, maximumMs);
+        }
+
+        public static DataRef input() {
+            return new DataRef("${input}");
+        }
+
+        public static DataRef input(String key) {
+            return new DataRef(key == null || key.isEmpty() ? "${input}" : "${input." + key + "}");
+        }
+
+        public static DataRef output(String stepName) {
+            return new DataRef("${steps." + stepName + ".output}");
+        }
+
+        public static DataRef output(String stepName, String key) {
+            return new DataRef(key == null || key.isEmpty() ? "${steps." + stepName + ".output}" : "${steps." + stepName + ".output." + key + "}");
+        }
+
+        public static DataRef ref(String path) {
+            String clean = path == null ? "" : path.trim();
+            if (clean.startsWith("${") && clean.endsWith("}")) return new DataRef(clean);
+            return new DataRef("${" + clean + "}");
+        }
+
+        public static <TApp> Compensation<TApp> compensation(BiFunction<String, ExecutionContext<TApp>, String> handler, DataRef inputRef) {
+            return new Compensation<>(handler, inputRef);
+        }
+
+        public static <TApp> WorkflowBlueprint<TApp> workflow(String name) {
+            return new WorkflowBlueprint<>(name);
+        }
+    }
+
+    public static final class JobDefinition<TApp> {
+        private final String name;
+        private final String queue;
+        private final int retries;
+        private final List<String> encryptedFields;
+        private final BiFunction<String, ExecutionContext<TApp>, String> handler;
+
+        public JobDefinition(String name, String queue, int retries, List<String> encryptedFields, BiFunction<String, ExecutionContext<TApp>, String> handler) {
+            this.name = name;
+            this.queue = queue == null || queue.isEmpty() ? "default" : queue;
+            this.retries = retries <= 0 ? 3 : retries;
+            this.encryptedFields = encryptedFields != null ? List.copyOf(encryptedFields) : List.of();
+            this.handler = handler;
+        }
+
+        public static <TApp> JobDefinition<TApp> of(String name, String queue, int retries, BiFunction<String, ExecutionContext<TApp>, String> handler) {
+            return new JobDefinition<>(name, queue, retries, List.of(), handler);
+        }
+
+        public String getName() { return name; }
+        public String getQueue() { return queue; }
+        public int getRetries() { return retries; }
+        public List<String> getEncryptedFields() { return encryptedFields; }
+        public BiFunction<String, ExecutionContext<TApp>, String> getHandler() { return handler; }
+    }
+
+    public static final class WorkflowBlueprint<TApp> {
+        public record StepNode<TApp>(
+            String name,
+            BiFunction<String, ExecutionContext<TApp>, String> handler,
+            RetryPolicy retry,
+            Compensation<TApp> compensate
+        ) {}
+
+        private final String name;
+        private int version = 1;
+        private long timeoutMs = 900_000L;
+        private String taskQueue = "workflows";
+        private final List<StepNode<TApp>> steps = new ArrayList<>();
+
+        public WorkflowBlueprint(String name) {
+            this.name = name;
+        }
+
+        public WorkflowBlueprint<TApp> version(int version) {
+            this.version = version;
+            return this;
+        }
+
+        public WorkflowBlueprint<TApp> timeoutMs(long timeoutMs) {
+            this.timeoutMs = timeoutMs;
+            return this;
+        }
+
+        public WorkflowBlueprint<TApp> taskQueue(String taskQueue) {
+            this.taskQueue = taskQueue;
+            return this;
+        }
+
+        public WorkflowBlueprint<TApp> step(String name, BiFunction<String, ExecutionContext<TApp>, String> handler) {
+            return step(name, handler, null, null);
+        }
+
+        public WorkflowBlueprint<TApp> step(
+            String name,
+            BiFunction<String, ExecutionContext<TApp>, String> handler,
+            RetryPolicy retry,
+            Compensation<TApp> compensate
+        ) {
+            steps.add(new StepNode<>(name, handler, retry, compensate));
+            return this;
+        }
+
+        public String getName() { return name; }
+        public int getVersion() { return version; }
+        public long getTimeoutMs() { return timeoutMs; }
+        public String getTaskQueue() { return taskQueue; }
+        public List<StepNode<TApp>> getSteps() { return Collections.unmodifiableList(steps); }
+
+        public String execute(String inputJson, ExecutionContext<TApp> ctx) {
+            List<StepNode<TApp>> completedWithComp = new ArrayList<>();
+            String lastOutput = "{}";
+            try {
+                for (StepNode<TApp> node : steps) {
+                    int maxAttempts = node.retry() != null ? Math.max(1, node.retry().attempts()) : 1;
+                    lastOutput = ctx.step(node.name(), () -> {
+                        RuntimeException lastErr = null;
+                        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                            try {
+                                return node.handler().apply(inputJson, ctx);
+                            } catch (NonRetryableException e) {
+                                throw e;
+                            } catch (RuntimeException e) {
+                                lastErr = e;
+                                if (attempt >= maxAttempts) throw e;
+                            }
+                        }
+                        throw lastErr != null ? lastErr : new RuntimeException("Step failed");
+                    });
+                    if (node.compensate() != null) {
+                        completedWithComp.add(node);
+                    }
+                }
+                return lastOutput;
+            } catch (RuntimeException err) {
+                for (int i = completedWithComp.size() - 1; i >= 0; i--) {
+                    StepNode<TApp> compNode = completedWithComp.get(i);
+                    String prevOut = ctx.getCheckpoints().getOrDefault(compNode.name(), inputJson);
+                    try {
+                        ctx.step("compensate:" + compNode.name(), () -> compNode.compensate().handler().apply(prevOut, ctx));
+                    } catch (Exception ignored) {}
+                }
+                throw err;
+            }
+        }
+    }
 
     public static final class ExecutionContext<TApp> {
         private final TApp app;
@@ -153,6 +321,7 @@ public final class JoobQClient {
     }
 
     public String failTask(String leaseToken, String workerId, Throwable error, boolean retryable) throws IOException, InterruptedException {
+        boolean shouldRetry = retryable && !(error instanceof NonRetryableException);
         StringBuilder frames = new StringBuilder("[");
         StackTraceElement[] trace = error.getStackTrace();
         for (int i = 0; i < trace.length; i++) {
@@ -169,7 +338,7 @@ public final class JoobQClient {
         frames.append("]");
         String body = String.format(
             "{\"worker_id\":\"%s\",\"error_class\":\"%s\",\"error_message\":\"%s\",\"retryable\":%s,\"sdk_language\":\"java\",\"stack_frames\":%s}",
-            escape(workerId), escape(error.getClass().getName()), escape(String.valueOf(error.getMessage())), retryable, frames
+            escape(workerId), escape(error.getClass().getName()), escape(String.valueOf(error.getMessage())), shouldRetry, frames
         );
         return post("/api/v1/sdk/tasks/" + encode(leaseToken) + "/fail", body);
     }
@@ -238,4 +407,5 @@ public final class JoobQClient {
     private static String escape(String s) {
         return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
+{% endraw %}
 }

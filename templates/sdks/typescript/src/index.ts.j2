@@ -8,6 +8,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { hostname } from 'node:os'
 
 export const SDK_VERSION = '{{ version }}'
+{% raw %}
 
 export type RequestContext = Record<string, unknown>
 
@@ -17,52 +18,419 @@ export interface PolyglotFrame {
   function: string
 }
 
-export interface LeasedTask<T = unknown> {
+export class NonRetryableError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NonRetryableError'
+  }
+}
+
+export interface RetryPolicyOptions {
+  attempts?: number
+  initialMs?: number
+  backoff?: number
+  maximumMs?: number
+}
+
+export interface RetryPolicy {
+  attempts: number
+  initialMs: number
+  backoff: number
+  maximumMs: number
+}
+
+export function retryPolicy(options: RetryPolicyOptions = {}): RetryPolicy {
+  return {
+    attempts: options.attempts ?? 3,
+    initialMs: options.initialMs ?? 1000,
+    backoff: options.backoff ?? 2.0,
+    maximumMs: options.maximumMs ?? 30000,
+  }
+}
+
+export class DataRef {
+  readonly expr: string
+  constructor(expr: string) {
+    this.expr = expr
+  }
+}
+
+export function input(key?: string): DataRef {
+  return new DataRef(key ? `\${input.${key}}` : '${input}')
+}
+
+export function output(stepName: string, key?: string): DataRef {
+  return new DataRef(key ? `\${steps.${stepName}.output.${key}}` : `\${steps.${stepName}.output}`)
+}
+
+export function ref(path: string): DataRef {
+  const clean = path.trim()
+  if (clean.startsWith('${') && clean.endsWith('}')) return new DataRef(clean)
+  return new DataRef(`\${${clean}}`)
+}
+
+function lookupPath(root: any, dotted: string): unknown {
+  let cur: any = root
+  for (const part of dotted.split('.')) {
+    if (!part) continue
+    if (cur == null || typeof cur !== 'object') return undefined
+    cur = cur[part]
+  }
+  return cur
+}
+
+export function resolveReferences(spec: unknown, workflowInput: unknown, checkpoints: Record<string, unknown>): any {
+  if (spec === undefined || spec === null) return workflowInput
+  if (spec instanceof DataRef) {
+    const expr = spec.expr
+    if (expr === '${input}') return workflowInput
+    if (expr.startsWith('${input.') && expr.endsWith('}')) {
+      return lookupPath(workflowInput, expr.slice(8, -1))
+    }
+    if (expr.startsWith('${steps.') && expr.endsWith('}')) {
+      const rest = expr.slice(8, -1)
+      const parts = rest.split('.')
+      const stepName = parts[0] ?? ''
+      const stepOut = checkpoints[stepName]
+      if (parts.length <= 2) return stepOut
+      return lookupPath(stepOut, parts.slice(2).join('.'))
+    }
+    if (expr === '${steps}') return { ...checkpoints }
+    if (expr.startsWith('${') && expr.endsWith('}')) {
+      return lookupPath({ input: workflowInput, steps: checkpoints }, expr.slice(2, -1))
+    }
+    return expr
+  }
+  if (Array.isArray(spec)) {
+    return spec.map((item) => resolveReferences(item, workflowInput, checkpoints))
+  }
+  if (typeof spec === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(spec as Record<string, unknown>)) {
+      out[k] = resolveReferences(v, workflowInput, checkpoints)
+    }
+    return out
+  }
+  return spec
+}
+
+function extractStepDependencies(spec: unknown): string[] {
+  const deps: string[] = []
+  const visit = (node: unknown) => {
+    if (node instanceof DataRef) {
+      if (node.expr.startsWith('${steps.')) {
+        const stepName = node.expr.slice(8, -1).split('.')[0]
+        if (stepName && !deps.includes(stepName)) deps.push(stepName)
+      }
+    } else if (Array.isArray(node)) {
+      node.forEach(visit)
+    } else if (node && typeof node === 'object') {
+      Object.values(node as Record<string, unknown>).forEach(visit)
+    }
+  }
+  visit(spec)
+  return deps
+}
+
+export type TaskHandler<TApp = Record<string, unknown>, TPayload = any, TResult = unknown> = (
+  payload: TPayload,
+  ctx: ExecutionContext<TApp>,
+) => TResult | Promise<TResult>
+
+export type TaskMiddleware<TApp = Record<string, unknown>> = (
+  ctx: ExecutionContext<TApp>,
+  next: () => Promise<unknown>,
+) => Promise<unknown>
+
+export interface CompensationDef<TApp = Record<string, unknown>> {
+  handler: TaskHandler<TApp, any, any>
+  input?: unknown
+}
+
+export function compensation<TApp = Record<string, unknown>>(
+  handler: TaskHandler<TApp, any, any>,
+  options?: { input?: unknown },
+): CompensationDef<TApp> {
+  return { handler, input: options?.input }
+}
+
+export interface JobDefinition<TApp = Record<string, unknown>, TPayload = any, TResult = unknown> {
+  name: string
+  queue: string
+  retries: number
+  expiresMs?: number
+  encryptedFields: string[]
+  uniqueTtlMs?: number
+  perform: TaskHandler<TApp, TPayload, TResult>
+}
+
+export function defineJob<TApp = Record<string, unknown>, TPayload = any, TResult = unknown>(options: {
+  name: string
+  queue?: string
+  retries?: number
+  expiresMs?: number
+  encryptedFields?: string[]
+  uniqueTtlMs?: number
+  perform: TaskHandler<TApp, TPayload, TResult>
+}): JobDefinition<TApp, TPayload, TResult> {
+  return {
+    name: options.name,
+    queue: options.queue ?? 'default',
+    retries: options.retries ?? 3,
+    expiresMs: options.expiresMs,
+    encryptedFields: options.encryptedFields ?? [],
+    uniqueTtlMs: options.uniqueTtlMs,
+    perform: options.perform,
+  }
+}
+
+export interface WorkflowStepOption<TApp = Record<string, unknown>> {
+  input?: unknown
+  retry?: RetryPolicy
+  compensate?: CompensationDef<TApp>
+}
+
+interface InternalWorkflowNode<TApp = Record<string, unknown>> {
+  kind: 'step' | 'wait_for' | 'timer' | 'parallel' | 'sequence'
+  name: string
+  handler?: TaskHandler<TApp, any, any>
+  inputSpec?: unknown
+  retry?: RetryPolicy
+  compensate?: CompensationDef<TApp>
+  signalName?: string
+  timeoutMs?: number
+  durationMs?: number
+  children?: InternalWorkflowNode<TApp>[]
+}
+
+export class WorkflowBlueprint<TApp = Record<string, unknown>> {
+  readonly name: string
+  readonly version: number
+  readonly timeoutMs: number
+  readonly taskQueue: string
+  private readonly nodes: InternalWorkflowNode<TApp>[] = []
+  private readonly queries = new Map<string, DataRef>()
+  private readonly declaredSteps = new Set<string>()
+
+  constructor(
+    name: string,
+    options?: { version?: number; timeoutMs?: number; taskQueue?: string },
+  ) {
+    this.name = name
+    this.version = options?.version ?? 1
+    this.timeoutMs = options?.timeoutMs ?? 900_000
+    this.taskQueue = options?.taskQueue ?? 'workflows'
+  }
+
+  private validateAndRegister(stepName: string, inputSpec: unknown): void {
+    if (this.declaredSteps.has(stepName)) {
+      throw new Error(`Duplicate workflow step '${stepName}' in workflow '${this.name}'`)
+    }
+    for (const dep of extractStepDependencies(inputSpec)) {
+      if (!this.declaredSteps.has(dep)) {
+        throw new Error(`Step '${stepName}' in workflow '${this.name}' references unknown or downstream step '${dep}'`)
+      }
+    }
+    this.declaredSteps.add(stepName)
+  }
+
+  query(name: string, expr: DataRef): this {
+    this.queries.set(name, expr)
+    return this
+  }
+
+  step<TPayload = any, TResult = unknown>(
+    name: string,
+    handler: TaskHandler<TApp, TPayload, TResult>,
+    options?: WorkflowStepOption<TApp>,
+  ): this {
+    this.validateAndRegister(name, options?.input)
+    this.nodes.push({
+      kind: 'step',
+      name,
+      handler,
+      inputSpec: options?.input,
+      retry: options?.retry,
+      compensate: options?.compensate,
+    })
+    return this
+  }
+
+  waitFor(name: string, options: { signal: string; timeoutMs?: number }): this {
+    this.validateAndRegister(name, undefined)
+    this.nodes.push({
+      kind: 'wait_for',
+      name,
+      signalName: options.signal,
+      timeoutMs: options.timeoutMs ?? 600_000,
+    })
+    return this
+  }
+
+  timer(name: string, options: { forMs: number }): this {
+    this.validateAndRegister(name, undefined)
+    this.nodes.push({
+      kind: 'timer',
+      name,
+      durationMs: options.forMs,
+    })
+    return this
+  }
+
+  parallel(build: (b: WorkflowBlueprint<TApp>) => void): this {
+    const sub = new WorkflowBlueprint<TApp>(`${this.name}:parallel`, {
+      version: this.version,
+      timeoutMs: this.timeoutMs,
+      taskQueue: this.taskQueue,
+    })
+    for (const s of this.declaredSteps) sub.declaredSteps.add(s)
+    build(sub)
+    for (const s of sub.declaredSteps) this.declaredSteps.add(s)
+    this.nodes.push({ kind: 'parallel', name: `parallel_${this.nodes.length + 1}`, children: sub.nodes })
+    return this
+  }
+
+  sequence(build: (b: WorkflowBlueprint<TApp>) => void): this {
+    const sub = new WorkflowBlueprint<TApp>(`${this.name}:sequence`, {
+      version: this.version,
+      timeoutMs: this.timeoutMs,
+      taskQueue: this.taskQueue,
+    })
+    for (const s of this.declaredSteps) sub.declaredSteps.add(s)
+    build(sub)
+    for (const s of sub.declaredSteps) this.declaredSteps.add(s)
+    this.nodes.push({ kind: 'sequence', name: `sequence_${this.nodes.length + 1}`, children: sub.nodes })
+    return this
+  }
+
+  toBlueprint(): Record<string, unknown> {
+    return {
+      name: this.name,
+      version: this.version,
+      timeout_ms: this.timeoutMs,
+      task_queue: this.taskQueue,
+      queries: Object.fromEntries([...this.queries.entries()].map(([k, v]) => [k, v.expr])),
+      steps: this.nodes.map((n) => ({
+        name: n.name,
+        kind: n.kind,
+        dependencies: extractStepDependencies(n.inputSpec),
+        has_compensation: Boolean(n.compensate),
+        retry_attempts: n.retry?.attempts ?? 1,
+      })),
+    }
+  }
+
+  async execute(workflowInput: any, ctx: ExecutionContext<TApp>): Promise<unknown> {
+    const completedCompensations: Array<{ stepName: string; comp: CompensationDef<TApp> }> = []
+
+    const runNode = async (node: InternalWorkflowNode<TApp>): Promise<unknown> => {
+      if (node.kind === 'parallel') {
+        const entries = await Promise.all(
+          (node.children ?? []).map(async (child) => [child.name, await runNode(child)] as const),
+        )
+        return Object.fromEntries(entries)
+      }
+      if (node.kind === 'sequence') {
+        let last: unknown = null
+        for (const child of node.children ?? []) {
+          last = await runNode(child)
+        }
+        return last
+      }
+      if (node.kind === 'timer') {
+        return await ctx.step(node.name, async () => {
+          if (node.durationMs && node.durationMs <= 50) {
+            await new Promise((r) => setTimeout(r, node.durationMs))
+          }
+          return { timer: node.name, elapsed_ms: node.durationMs ?? 0 }
+        })
+      }
+      if (node.kind === 'wait_for') {
+        return await ctx.step(node.name, () => ({
+          signal: node.signalName,
+          status: 'received',
+        }))
+      }
+
+      const stepInput = resolveReferences(node.inputSpec, workflowInput, ctx.checkpoints)
+      const maxAttempts = Math.max(1, node.retry?.attempts ?? 1)
+      let delayMs = node.retry?.initialMs ?? 0
+      const backoff = node.retry?.backoff ?? 2.0
+      const maxDelay = node.retry?.maximumMs ?? 30_000
+
+      const res = await ctx.step(node.name, async () => {
+        let attempt = 0
+        while (true) {
+          attempt += 1
+          try {
+            return await node.handler!(stepInput, ctx)
+          } catch (err) {
+            if (err instanceof NonRetryableError || attempt >= maxAttempts) {
+              throw err
+            }
+            if (delayMs > 0) {
+              await new Promise((r) => setTimeout(r, Math.min(delayMs, 200)))
+              delayMs = Math.min(Math.floor(delayMs * backoff), maxDelay)
+            }
+          }
+        }
+      })
+
+      if (node.compensate) {
+        completedCompensations.push({ stepName: node.name, comp: node.compensate })
+      }
+      return res
+    }
+
+    let lastOutput: unknown = null
+    try {
+      for (const node of this.nodes) {
+        lastOutput = await runNode(node)
+      }
+    } catch (err) {
+      for (const { stepName, comp } of [...completedCompensations].reverse()) {
+        const compInput = resolveReferences(comp.input ?? output(stepName), workflowInput, ctx.checkpoints)
+        try {
+          await ctx.step(`compensate:${stepName}`, () => comp.handler(compInput, ctx))
+        } catch {}
+      }
+      throw err
+    }
+
+    return lastOutput
+  }
+}
+
+export function workflow<TApp = Record<string, unknown>>(
+  name: string,
+  options?: { version?: number; timeoutMs?: number; taskQueue?: string },
+): WorkflowBlueprint<TApp> {
+  return new WorkflowBlueprint<TApp>(name, options)
+}
+
+export interface LeasedTask {
   lease_token: string
-  kind: 'job' | 'activity' | 'workflow'
+  kind: 'job' | 'workflow_step'
   id: string
   queue: string
   name: string
   attempt: number
   max_retries: number
-  payload: T
-  context: RequestContext
-  workflow_id: string | null
-  step_id: string | null
-  checkpoints: Record<string, unknown>
+  payload: any
+  context?: RequestContext
+  workflow_id?: string | null
+  step_id?: string | null
+  checkpoints?: Record<string, unknown>
   lease_until_ms: number
-}
-
-export interface EnqueueJobOptions {
-  queue: string
-  jobType: string
-  payload?: unknown
-  context?: RequestContext
-  jid?: string
-  maxRetries?: number
-  delayMs?: number
-  encryptFields?: string[]
-  uniqueKey?: string
-  uniqueTtlMs?: number
-}
-
-export interface StartWorkflowOptions {
-  name: string
-  input?: unknown
-  context?: RequestContext
-  id?: string
-  taskQueue?: string
-  searchAttributes?: Record<string, unknown>
-  build?: string
 }
 
 export class ExecutionContext<TApp = Record<string, unknown>> {
   readonly app: TApp
   readonly task: LeasedTask
   readonly workerId: string
+  private readonly client: JoobQClient
   readonly checkpoints: Record<string, unknown>
   readonly context: RequestContext
-  private readonly client: JoobQClient
 
   constructor(
     app: TApp,
@@ -78,9 +446,19 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
     this.context = { ...(task.context ?? {}) }
   }
 
-  async step<R>(stepId: string, fn: () => Promise<R> | R): Promise<R> {
+  get attempt(): number {
+    return this.task.attempt
+  }
+
+  get dedupeKey(): string {
+    const wf = this.task.workflow_id || this.task.id
+    const step = this.task.step_id || this.task.name
+    return `${wf}:${step}:${this.task.attempt}`
+  }
+
+  async step<TResult>(stepId: string, fn: () => TResult | Promise<TResult>): Promise<TResult> {
     if (Object.prototype.hasOwnProperty.call(this.checkpoints, stepId)) {
-      return this.checkpoints[stepId] as R
+      return this.checkpoints[stepId] as TResult
     }
     const result = await fn()
     this.checkpoints[stepId] = result
@@ -92,14 +470,55 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
     return res.cancel_requested
   }
 
-  async enqueueJob(options: EnqueueJobOptions): Promise<{ jid: string; queue: string; status: string }> {
+  async enqueue<TPayload>(
+    jobDef: JobDefinition<any, TPayload, any>,
+    payload: TPayload,
+    options?: { jid?: string; delayMs?: number; uniqueKey?: string; context?: RequestContext },
+  ): Promise<{ jid: string; queue: string; status: string }> {
+    return this.client.enqueue(jobDef, payload, {
+      ...options,
+      context: { ...this.context, ...(options?.context ?? {}) },
+    })
+  }
+
+  async enqueueJob(options: {
+    queue: string
+    jobType: string
+    payload?: unknown
+    context?: RequestContext
+    jid?: string
+    maxRetries?: number
+    delayMs?: number
+    encryptFields?: string[]
+    uniqueKey?: string
+    uniqueTtlMs?: number
+  }): Promise<{ jid: string; queue: string; status: string }> {
     return this.client.enqueueJob({
       ...options,
       context: { ...this.context, ...(options.context ?? {}) },
     })
   }
 
-  async startWorkflow(options: StartWorkflowOptions): Promise<{ id: string; created: boolean; status: string }> {
+  async start(
+    workflowDef: WorkflowBlueprint<any>,
+    inputData?: unknown,
+    options?: { id?: string; taskQueue?: string; searchAttributes?: Record<string, unknown>; build?: string; context?: RequestContext },
+  ): Promise<{ id: string; created: boolean; status: string }> {
+    return this.client.start(workflowDef, inputData, {
+      ...options,
+      context: { ...this.context, ...(options?.context ?? {}) },
+    })
+  }
+
+  async startWorkflow(options: {
+    name: string
+    input?: unknown
+    context?: RequestContext
+    id?: string
+    taskQueue?: string
+    searchAttributes?: Record<string, unknown>
+    build?: string
+  }): Promise<{ id: string; created: boolean; status: string }> {
     return this.client.startWorkflow({
       ...options,
       context: { ...this.context, ...(options.context ?? {}) },
@@ -107,39 +526,62 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   }
 }
 
-export type TaskMiddleware<TApp> = (ctx: ExecutionContext<TApp>, next: () => Promise<unknown>) => Promise<unknown>
-export type TaskHandler<TApp, TPayload = any, TResult = unknown> = (
-  payload: TPayload,
-  ctx: ExecutionContext<TApp>,
-) => Promise<TResult> | TResult
-
 export class JoobQClient {
-  readonly token: string
   private readonly gatewayUrl: string
-  private readonly contextProvider?: () => RequestContext | Promise<RequestContext>
+  private readonly token: string
+  private readonly contextProvider?: () => RequestContext
 
   constructor(
     gatewayUrl: string,
     token: string,
-    options?: { contextProvider?: () => RequestContext | Promise<RequestContext> },
+    options?: { contextProvider?: () => RequestContext },
   ) {
     this.gatewayUrl = gatewayUrl.replace(/\/+$/, '')
     this.token = token
     this.contextProvider = options?.contextProvider
   }
 
-  private async resolveContext(explicit?: RequestContext): Promise<RequestContext> {
-    const ambient = this.contextProvider ? await this.contextProvider() : {}
+  private resolveContext(explicit?: RequestContext): RequestContext {
+    const ambient = this.contextProvider ? this.contextProvider() : {}
     return { ...ambient, ...(explicit ?? {}) }
   }
 
-  async enqueueJob(options: EnqueueJobOptions): Promise<{ jid: string; queue: string; status: string }> {
-    const context = await this.resolveContext(options.context)
+  async enqueue<TPayload>(
+    jobDef: JobDefinition<any, TPayload, any>,
+    payload: TPayload,
+    options?: { jid?: string; delayMs?: number; uniqueKey?: string; context?: RequestContext },
+  ): Promise<{ jid: string; queue: string; status: string }> {
+    return this.enqueueJob({
+      queue: jobDef.queue,
+      jobType: jobDef.name,
+      payload,
+      context: options?.context,
+      jid: options?.jid,
+      maxRetries: jobDef.retries,
+      delayMs: options?.delayMs,
+      encryptFields: jobDef.encryptedFields,
+      uniqueKey: options?.uniqueKey,
+      uniqueTtlMs: jobDef.uniqueTtlMs,
+    })
+  }
+
+  async enqueueJob(options: {
+    queue: string
+    jobType: string
+    payload?: unknown
+    context?: RequestContext
+    jid?: string
+    maxRetries?: number
+    delayMs?: number
+    encryptFields?: string[]
+    uniqueKey?: string
+    uniqueTtlMs?: number
+  }): Promise<{ jid: string; queue: string; status: string }> {
     return this.post('/api/v1/sdk/jobs', {
       queue: options.queue,
       job_type: options.jobType,
       payload: options.payload ?? {},
-      context,
+      context: this.resolveContext(options.context),
       jid: options.jid,
       max_retries: options.maxRetries ?? 3,
       delay_ms: options.delayMs ?? 0,
@@ -149,12 +591,35 @@ export class JoobQClient {
     })
   }
 
-  async startWorkflow(options: StartWorkflowOptions): Promise<{ id: string; created: boolean; status: string }> {
-    const context = await this.resolveContext(options.context)
+  async start(
+    workflowDef: WorkflowBlueprint<any>,
+    inputData?: unknown,
+    options?: { id?: string; taskQueue?: string; searchAttributes?: Record<string, unknown>; build?: string; context?: RequestContext },
+  ): Promise<{ id: string; created: boolean; status: string }> {
+    return this.startWorkflow({
+      name: workflowDef.name,
+      input: inputData,
+      context: options?.context,
+      id: options?.id,
+      taskQueue: options?.taskQueue ?? workflowDef.taskQueue,
+      searchAttributes: options?.searchAttributes,
+      build: options?.build,
+    })
+  }
+
+  async startWorkflow(options: {
+    name: string
+    input?: unknown
+    context?: RequestContext
+    id?: string
+    taskQueue?: string
+    searchAttributes?: Record<string, unknown>
+    build?: string
+  }): Promise<{ id: string; created: boolean; status: string }> {
     return this.post('/api/v1/sdk/workflows', {
       name: options.name,
       input: options.input ?? null,
-      context,
+      context: this.resolveContext(options.context),
       id: options.id,
       task_queue: options.taskQueue ?? 'workflows',
       search_attributes: options.searchAttributes,
@@ -250,12 +715,12 @@ export class JoobQClient {
       retryable,
       sdk_language: 'typescript',
       stack_frames: parseStackFrames(err.stack),
-      raw_stacktrace: err.stack ?? null,
+      raw_stacktrace: err.stack,
       checkpoints,
     })
   }
 
-  verifySignature(rawBody: string, signatureHeader: string | undefined | null, toleranceMs = 300000): boolean {
+  verifySignature(rawBody: string, signatureHeader?: string | null, toleranceMs = 300000): boolean {
     if (!signatureHeader) return false
     let tsStr = ''
     let v1Str = ''
@@ -296,6 +761,7 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     scopeFactory?: (task: LeasedTask) => TApp | Promise<TApp>
     concurrency?: number
     serviceName?: string
+    team?: string
   }
   private readonly handlers = new Map<string, TaskHandler<TApp>>()
   private readonly middlewares: TaskMiddleware<TApp>[] = []
@@ -305,19 +771,39 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     client: JoobQClient,
     options: {
       workerId: string
-      taskQueues: string[]
+      taskQueues?: string[]
       appContext?: TApp
       scopeFactory?: (task: LeasedTask) => TApp | Promise<TApp>
       concurrency?: number
       serviceName?: string
+      team?: string
     },
   ) {
     this.client = client
-    this.options = options
+    this.options = {
+      ...options,
+      taskQueues: [...(options.taskQueues ?? [])],
+    }
   }
 
   use(mw: TaskMiddleware<TApp>): this {
     this.middlewares.push(mw)
+    return this
+  }
+
+  registerJob<TPayload = any, TResult = unknown>(jobDef: JobDefinition<TApp, TPayload, TResult>): this {
+    if (jobDef.queue && !this.options.taskQueues.includes(jobDef.queue)) {
+      this.options.taskQueues.push(jobDef.queue)
+    }
+    this.handlers.set(jobDef.name, jobDef.perform as TaskHandler<TApp>)
+    return this
+  }
+
+  registerWorkflow(workflowDef: WorkflowBlueprint<TApp>): this {
+    if (workflowDef.taskQueue && this.options.taskQueues.length === 0) {
+      this.options.taskQueues.push(workflowDef.taskQueue)
+    }
+    this.handlers.set(workflowDef.name, (payload, ctx) => workflowDef.execute(payload, ctx))
     return this
   }
 
@@ -355,8 +841,9 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     try {
       output = await dispatch(0)
     } catch (err) {
+      const retryable = !(err instanceof NonRetryableError)
       try {
-        await this.client.failTask(task.lease_token, this.options.workerId, err, true, ctx.checkpoints)
+        await this.client.failTask(task.lease_token, this.options.workerId, err, retryable, ctx.checkpoints)
       } catch {}
       return { status: 'failed' }
     }
@@ -382,6 +869,7 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
         taskQueues: this.options.taskQueues,
         concurrency: this.options.concurrency,
         serviceName: this.options.serviceName,
+        team: this.options.team,
         deliveryMode: 'poll',
       })
     try {
@@ -431,3 +919,4 @@ export function parseStackFrames(stack?: string): PolyglotFrame[] {
   }
   return frames
 }
+{% endraw %}

@@ -54,9 +54,9 @@ Use **JoobQ Core** with JoobQUI to inspect queues, monitor worker heartbeats, sc
       <td><a href="reference/configuration-and-env-vars.md">reference/configuration-and-env-vars.md</a></td>
     </tr>
     <tr>
-      <td><strong>💎 Worker SDK &amp; CLI</strong></td>
-      <td>Look up every <code>JoobQ::Job</code> macro, <code>JoobQPro::Workflows::DSL</code> method, and CLI command.</td>
-      <td><a href="reference/cli-and-worker-sdk.md">reference/cli-and-worker-sdk.md</a></td>
+      <td><strong>💎 Worker SDKs & CLI</strong></td>
+      <td>Explore the unified Job and Workflow DSL with side-by-side tabbed examples across all 9 languages.</td>
+      <td><a href="reference/worker-sdk.md">reference/worker-sdk.md</a></td>
     </tr>
   </tbody>
 </table>

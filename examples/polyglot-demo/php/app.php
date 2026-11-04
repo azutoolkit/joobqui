@@ -1,16 +1,21 @@
 <?php
 /**
  * Acme Commerce — VAT Invoicing & PDF Rendering Microservice (PHP SDK)
- * Runs an embedded JoobQWorker inside a simulated PHP invoicing application using `sdks/php/src/JoobQClient.php`.
+ * Demonstrates the unified JoobQ Job & Workflow DSL (`Job`, `DSL::workflow`, `DSL::input`,
+ * `DSL::output`, `DSL::retryPolicy`, `DSL::compensation`, `NonRetryableException`,
+ * `$worker->registerJob()`, `$worker->registerWorkflow()`).
  */
 
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../../sdks/php/src/JoobQClient.php';
 
+use JoobQ\DSL;
 use JoobQ\ExecutionContext;
+use JoobQ\Job;
 use JoobQ\JoobQClient;
 use JoobQ\JoobQWorker;
+use JoobQ\NonRetryableException;
 
 final class VatInvoiceApp
 {
@@ -24,7 +29,7 @@ final class VatInvoiceApp
     {
         usleep(25000);
         if ($country === 'INVALID-VAT') {
-            throw new \RuntimeException("VIES VAT number validation failed for order={$orderId} tenant={$tenantId}");
+            throw new NonRetryableException("VIES VAT number validation failed for order={$orderId} tenant={$tenantId}");
         }
         $vatRate = in_array($country, ['DE', 'FR', 'GB', 'ES'], true) ? 0.20 : 0.0;
         return [
@@ -36,6 +41,46 @@ final class VatInvoiceApp
         ];
     }
 }
+
+// 1. Declarative Job Definition (mirrors `JoobQ::Job`)
+final class GenerateVatInvoicePdfJob extends Job
+{
+    public static string $queue = 'invoicing-php';
+    public static int $retries = 3;
+    public static array $encryptedFields = ['vat_registration_no'];
+
+    public static function perform(array $payload, ExecutionContext $ctx): array
+    {
+        $orderId = (string)($payload['order_id'] ?? 'ord_php_101');
+        $tenantId = (string)($ctx->context['tenant_id'] ?? 'acme-eu');
+        $amountCents = (int)($payload['amount_cents'] ?? 19900);
+        $country = (string)($payload['country'] ?? 'DE');
+
+        return $ctx->app->renderInvoicePdf($orderId, $tenantId, $amountCents, $country);
+    }
+}
+
+// 2. Declarative Workflow Definition (mirrors `JoobQPro::Workflows::DSL`)
+$monthlyTaxFilingWorkflow = DSL::workflow('MonthlyTaxFilingWorkflow', version: 1, timeoutMs: 900000, taskQueue: 'invoicing-php')
+    ->step(
+        'aggregate-vat-ledger',
+        fn (mixed $inp, ExecutionContext $ctx) => [
+            'tenant_id' => (string)($ctx->context['tenant_id'] ?? 'acme-eu'),
+            'total_vat_cents' => 482900,
+            'period' => '2026-11',
+        ],
+        input: ['period' => DSL::input('period')],
+        retry: DSL::retryPolicy(attempts: 3, initialMs: 500)
+    )
+    ->step(
+        'submit-vies-declaration',
+        fn (mixed $inp, ExecutionContext $ctx) => [
+            'declaration_id' => 'VIES-' . random_int(100000, 999999),
+            'total_vat_cents' => is_array($inp) ? ($inp['total_vat_cents'] ?? 482900) : 482900,
+            'accepted' => true,
+        ],
+        input: ['total_vat_cents' => DSL::output('aggregate-vat-ledger', 'total_vat_cents')]
+    );
 
 $gatewayUrl = getenv('JOOBQ_GATEWAY_URL') ?: 'http://127.0.0.1:8080';
 $sdkToken   = getenv('JOOBQUI_SDK_TOKEN') ?: 'demo-polyglot-sdk-token';
@@ -49,32 +94,10 @@ $client = new JoobQClient($gatewayUrl, $sdkToken, fn () => [
 ]);
 
 $worker = new JoobQWorker($client, $workerId, $queues, $app);
-
-$worker->handleJob('GenerateVatInvoicePdfJob', function (array $payload, ExecutionContext $ctx): array {
-    $orderId = (string)($payload['order_id'] ?? 'ord_php_101');
-    $tenantId = (string)($ctx->context['tenant_id'] ?? 'acme-eu');
-    $amountCents = (int)($payload['amount_cents'] ?? 19900);
-    $country = (string)($payload['country'] ?? 'DE');
-
-    return $ctx->app->renderInvoicePdf($orderId, $tenantId, $amountCents, $country);
-});
-
-$worker->handleWorkflow('MonthlyTaxFilingWorkflow', function (array $input, ExecutionContext $ctx): array {
-    $tenantId = (string)($ctx->context['tenant_id'] ?? 'acme-eu');
-    $ledgerSummary = $ctx->step('aggregate-vat-ledger', fn () => [
-        'tenant_id' => $tenantId,
-        'total_vat_cents' => 482900,
-        'period' => '2026-11',
-    ]);
-    $filingReceipt = $ctx->step('submit-vies-declaration', fn () => [
-        'declaration_id' => 'VIES-' . random_int(100000, 999999),
-        'accepted' => true,
-    ]);
-    return ['summary' => $ledgerSummary, 'filing' => $filingReceipt];
-});
+$worker->registerJob(GenerateVatInvoicePdfJob::class)->registerWorkflow($monthlyTaxFilingWorkflow);
 
 echo "[php] Starting {$app->serviceName} worker={$workerId}\n";
-$client->registerWorker($workerId, $queues, 4);
+$client->registerWorker($workerId, $queues, 4, 'poll', null, $app->serviceName);
 while (true) {
     $tasks = $client->pollTasks($workerId, $queues, 4);
     if (empty($tasks)) {

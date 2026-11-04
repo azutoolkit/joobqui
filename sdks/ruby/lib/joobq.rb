@@ -23,6 +23,340 @@ require "uri"
 module JoobQ
   SDK_VERSION = "0.1.0"
 
+
+  class NonRetryableError < StandardError; end
+
+  RetryPolicy = Struct.new(:attempts, :initial_ms, :backoff, :maximum_ms, keyword_init: true)
+  Compensation = Struct.new(:handler, :input, keyword_init: true)
+  DataRef = Struct.new(:expr) do
+    def to_s
+      expr
+    end
+  end
+
+  module DSL
+    def retry_policy(attempts: 3, initial_ms: 1000, backoff: 2.0, maximum_ms: 30_000)
+      RetryPolicy.new(attempts: attempts, initial_ms: initial_ms, backoff: backoff, maximum_ms: maximum_ms)
+    end
+
+    def compensation(handler, input: nil)
+      Compensation.new(handler: JoobQ.normalize_callable(handler), input: input)
+    end
+
+    def input(key = nil)
+      key.nil? ? DataRef.new("${input}") : DataRef.new("${input.#{key}}")
+    end
+
+    def output(step_name, key = nil)
+      key.nil? ? DataRef.new("${steps.#{step_name}.output}") : DataRef.new("${steps.#{step_name}.output.#{key}}")
+    end
+
+    def ref(path)
+      clean = path.to_s.strip
+      clean.start_with?("${") && clean.end_with?("}") ? DataRef.new(clean) : DataRef.new("${#{clean}}")
+    end
+
+    def workflow(name, version: 1, timeout_ms: 900_000, task_queue: "workflows", &block)
+      JoobQ.workflow(name, version: version, timeout_ms: timeout_ms, task_queue: task_queue, &block)
+    end
+  end
+
+  extend DSL
+
+  def self.normalize_callable(target)
+    return target if target.respond_to?(:call)
+    return ->(payload, ctx) { target.perform(payload, ctx) } if target.respond_to?(:perform)
+    if target.is_a?(Class) && target.method_defined?(:perform)
+      return ->(payload, ctx) { target.new.perform(payload, ctx) }
+    end
+
+    raise ArgumentError, "Expected callable or Job/Activity with .perform(payload, ctx), got #{target.inspect}"
+  end
+
+  def self.lookup_path(root, dotted)
+    cur = root
+    dotted.to_s.split(".").each do |part|
+      next if part.empty?
+      return nil unless cur.is_a?(Hash)
+
+      cur = cur[part] || cur[part.to_sym]
+      return nil if cur.nil?
+    end
+    cur
+  end
+
+  def self.resolve_references(spec, workflow_input, checkpoints)
+    return workflow_input if spec.nil?
+
+    case spec
+    when DataRef
+      expr = spec.expr
+      return workflow_input if expr == "${input}"
+      if expr.start_with?("${input.") && expr.end_with?("}")
+        return lookup_path(workflow_input, expr[8..-2])
+      end
+      if expr.start_with?("${steps.") && expr.end_with?("}")
+        parts = expr[8..-2].split(".")
+        step_name = parts[0]
+        step_out = checkpoints[step_name] || checkpoints[step_name.to_sym]
+        return step_out if parts.length <= 2
+        return lookup_path(step_out, parts[2..].join("."))
+      end
+      return checkpoints.dup if expr == "${steps}"
+      if expr.start_with?("${") && expr.end_with?("}")
+        return lookup_path({ "input" => workflow_input, "steps" => checkpoints }, expr[2..-2])
+      end
+      expr
+    when Hash
+      spec.each_with_object({}) do |(k, v), acc|
+        acc[k.to_s] = resolve_references(v, workflow_input, checkpoints)
+      end
+    when Array
+      spec.map { |v| resolve_references(v, workflow_input, checkpoints) }
+    else
+      spec
+    end
+  end
+
+  def self.extract_step_dependencies(spec)
+    deps = []
+    visit = lambda do |node|
+      case node
+      when DataRef
+        if node.expr.start_with?("${steps.")
+          step_name = node.expr[8..-2].split(".").first
+          deps << step_name if step_name && !deps.include?(step_name)
+        end
+      when Hash
+        node.each_value { |v| visit.call(v) }
+      when Array
+        node.each { |v| visit.call(v) }
+      end
+    end
+    visit.call(spec)
+    deps
+  end
+
+  module Job
+    def self.included(base)
+      base.extend(ClassMethods)
+    end
+
+    module ClassMethods
+      def job_name(val = nil)
+        @job_name = val.to_s unless val.nil?
+        @job_name || name.split("::").last
+      end
+
+      def queue(val = nil)
+        @queue = val.to_s unless val.nil?
+        @queue || "default"
+      end
+
+      def retries(val = nil)
+        @retries = val.to_i unless val.nil?
+        @retries.nil? ? 3 : @retries
+      end
+
+      def expires_ms(val = nil)
+        @expires_ms = val.to_i unless val.nil?
+        @expires_ms
+      end
+
+      def encrypted_fields(*fields)
+        @encrypted_fields = fields.flatten.map(&:to_s) unless fields.empty?
+        @encrypted_fields || []
+      end
+
+      def unique_ttl_ms(val = nil)
+        @unique_ttl_ms = val.to_i unless val.nil?
+        @unique_ttl_ms
+      end
+
+      def enqueue(client, payload = {}, **opts)
+        client.enqueue(self, payload, **opts)
+      end
+    end
+  end
+
+  class WorkflowBlueprint
+    include DSL
+
+    attr_reader :name, :version, :timeout_ms, :task_queue, :steps, :queries
+
+    def initialize(name, version: 1, timeout_ms: 900_000, task_queue: "workflows")
+      @name = name.to_s
+      @version = version
+      @timeout_ms = timeout_ms
+      @task_queue = task_queue
+      @steps = []
+      @queries = {}
+      @declared_steps = {}
+    end
+
+    def query(name, expr)
+      @queries[name.to_s] = expr
+      self
+    end
+
+    def step(name, activity = nil, input: nil, retry_policy: nil, retry: nil, compensate: nil, &block)
+      step_name = name.to_s
+      validate_and_register!(step_name, input)
+      callable = JoobQ.normalize_callable(activity || block)
+      @steps << {
+        kind: "step",
+        name: step_name,
+        handler: callable,
+        input_spec: input,
+        retry: retry_policy || binding.local_variable_get(:retry),
+        compensate: compensate
+      }
+      self
+    end
+
+    def wait_for(name, signal:, timeout_ms: 600_000)
+      step_name = name.to_s
+      validate_and_register!(step_name, nil)
+      @steps << { kind: "wait_for", name: step_name, signal: signal.to_s, timeout_ms: timeout_ms }
+      self
+    end
+
+    def timer(name, for_ms:)
+      step_name = name.to_s
+      validate_and_register!(step_name, nil)
+      @steps << { kind: "timer", name: step_name, duration_ms: for_ms }
+      self
+    end
+
+    def parallel(&block)
+      sub = WorkflowBlueprint.new("#{@name}:parallel", version: @version, timeout_ms: @timeout_ms, task_queue: @task_queue)
+      @declared_steps.each_key { |k| sub.send(:mark_declared!, k) }
+      sub.instance_eval(&block)
+      sub.send(:declared_keys).each { |k| mark_declared!(k) }
+      @steps << { kind: "parallel", name: "parallel_#{@steps.length + 1}", children: sub.steps }
+      self
+    end
+
+    def sequence(&block)
+      sub = WorkflowBlueprint.new("#{@name}:sequence", version: @version, timeout_ms: @timeout_ms, task_queue: @task_queue)
+      @declared_steps.each_key { |k| sub.send(:mark_declared!, k) }
+      sub.instance_eval(&block)
+      sub.send(:declared_keys).each { |k| mark_declared!(k) }
+      @steps << { kind: "sequence", name: "sequence_#{@steps.length + 1}", children: sub.steps }
+      self
+    end
+
+    def to_blueprint
+      {
+        "name" => @name,
+        "version" => @version,
+        "timeout_ms" => @timeout_ms,
+        "task_queue" => @task_queue,
+        "queries" => @queries.transform_values(&:to_s),
+        "steps" => @steps.map do |s|
+          {
+            "name" => s[:name],
+            "kind" => s[:kind],
+            "dependencies" => JoobQ.extract_step_dependencies(s[:input_spec]),
+            "has_compensation" => !s[:compensate].nil?,
+            "retry_attempts" => s[:retry] ? s[:retry].attempts : 1
+          }
+        end
+      }
+    end
+
+    def execute(workflow_input, ctx)
+      completed_compensations = []
+
+      run_node = lambda do |node|
+        case node[:kind]
+        when "parallel", "sequence"
+          out = {}
+          node[:children].each { |c| out[c[:name]] = run_node.call(c) }
+          out
+        when "timer"
+          ctx.step(node[:name]) do
+            sleep(node[:duration_ms] / 1000.0) if node[:duration_ms] && node[:duration_ms] <= 50
+            { "timer" => node[:name], "elapsed_ms" => node[:duration_ms] || 0 }
+          end
+        when "wait_for"
+          ctx.step(node[:name]) { { "signal" => node[:signal], "status" => "received" } }
+        else
+          step_input = JoobQ.resolve_references(node[:input_spec], workflow_input, ctx.checkpoints)
+          pol = node[:retry]
+          max_attempts = [pol ? pol.attempts : 1, 1].max
+          delay_ms = pol ? pol.initial_ms : 0
+          backoff = pol ? pol.backoff : 2.0
+          max_delay = pol ? pol.maximum_ms : 30_000
+
+          res = ctx.step(node[:name]) do
+            attempt = 0
+            cur_delay = delay_ms
+            loop do
+              attempt += 1
+              begin
+                break node[:handler].call(step_input, ctx)
+              rescue NonRetryableError
+                raise
+              rescue StandardError
+                raise if attempt >= max_attempts
+                if cur_delay.positive?
+                  sleep([cur_delay, 200].min / 1000.0)
+                  cur_delay = [(cur_delay * backoff).to_i, max_delay].min
+                end
+              end
+            end
+          end
+          completed_compensations << [node[:name], node[:compensate]] if node[:compensate]
+          res
+        end
+      end
+
+      last_out = nil
+      begin
+        @steps.each { |s| last_out = run_node.call(s) }
+      rescue StandardError => e
+        completed_compensations.reverse_each do |(step_name, comp)|
+          comp_in = JoobQ.resolve_references(comp.input || output(step_name), workflow_input, ctx.checkpoints)
+          begin
+            ctx.step("compensate:#{step_name}") { comp.handler.call(comp_in, ctx) }
+          rescue StandardError
+            nil
+          end
+        end
+        raise e
+      end
+      last_out
+    end
+
+    private
+
+    def mark_declared!(key)
+      @declared_steps[key.to_s] = true
+    end
+
+    def declared_keys
+      @declared_steps.keys
+    end
+
+    def validate_and_register!(step_name, input_spec)
+      raise ArgumentError, "Duplicate step '#{step_name}' in workflow '#{@name}'" if @declared_steps.key?(step_name)
+
+      JoobQ.extract_step_dependencies(input_spec).each do |dep|
+        unless @declared_steps.key?(dep)
+          raise ArgumentError, "Step '#{step_name}' references unknown or downstream step '#{dep}'"
+        end
+      end
+      mark_declared!(step_name)
+    end
+  end
+
+  def self.workflow(name, version: 1, timeout_ms: 900_000, task_queue: "workflows", &block)
+    bp = WorkflowBlueprint.new(name, version: version, timeout_ms: timeout_ms, task_queue: task_queue)
+    bp.instance_eval(&block) if block
+    bp
+  end
+
   class ExecutionContext
     attr_reader :app, :task, :worker_id, :client, :checkpoints, :context
 
@@ -35,11 +369,22 @@ module JoobQ
       @context = (task["context"] || {}).dup
     end
 
+    def attempt
+      (@task["attempt"] || 1).to_i
+    end
+
+    def dedupe_key
+      wf = @task["workflow_id"] || @task["id"]
+      st = @task["step_id"] || @task["name"]
+      "#{wf}:#{st}:#{attempt}"
+    end
+
     def step(step_id)
-      return @checkpoints[step_id] if @checkpoints.key?(step_id)
+      key = step_id.to_s
+      return @checkpoints[key] if @checkpoints.key?(key)
 
       result = yield
-      @checkpoints[step_id] = result
+      @checkpoints[key] = result
       result
     end
 
@@ -48,8 +393,16 @@ module JoobQ
       res["cancel_requested"] == true
     end
 
+    def enqueue(job_cls, payload = {}, context: {}, **opts)
+      @client.enqueue(job_cls, payload, context: @context.merge(context), **opts)
+    end
+
     def enqueue_job(queue:, job_type:, payload: {}, context: {}, **opts)
       @client.enqueue_job(queue: queue, job_type: job_type, payload: payload, context: @context.merge(context), **opts)
+    end
+
+    def start(workflow_def, input: nil, context: {}, **opts)
+      @client.start(workflow_def, input: input, context: @context.merge(context), **opts)
     end
 
     def start_workflow(name:, input: nil, context: {}, **opts)
@@ -66,6 +419,21 @@ module JoobQ
       @context_provider = context_provider
     end
 
+    def enqueue(job_cls, payload = {}, context: {}, jid: nil, delay_ms: 0, unique_key: nil)
+      enqueue_job(
+        queue: job_cls.queue,
+        job_type: job_cls.job_name,
+        payload: payload,
+        context: context,
+        jid: jid,
+        max_retries: job_cls.retries,
+        delay_ms: delay_ms,
+        encrypt_fields: job_cls.encrypted_fields,
+        unique_key: unique_key,
+        unique_ttl_ms: job_cls.unique_ttl_ms
+      )
+    end
+
     def enqueue_job(queue:, job_type:, payload: {}, context: {}, jid: nil, max_retries: 3, delay_ms: 0, encrypt_fields: [], unique_key: nil, unique_ttl_ms: nil)
       post("/api/v1/sdk/jobs", {
         queue: queue,
@@ -79,6 +447,18 @@ module JoobQ
         unique_key: unique_key,
         unique_ttl_ms: unique_ttl_ms
       })
+    end
+
+    def start(workflow_def, input: nil, context: {}, id: nil, task_queue: nil, search_attributes: nil, build: nil)
+      start_workflow(
+        name: workflow_def.name,
+        input: input,
+        context: context,
+        id: id,
+        task_queue: task_queue || workflow_def.task_queue,
+        search_attributes: search_attributes,
+        build: build
+      )
     end
 
     def start_workflow(name:, input: nil, context: {}, id: nil, task_queue: "workflows", search_attributes: nil, build: nil)
@@ -203,20 +583,35 @@ module JoobQ
   end
 
   class Worker
-    def initialize(client:, worker_id:, task_queues:, app_context: nil, scope_factory: nil, concurrency: 4, service_name: nil)
+    attr_reader :task_queues
+
+    def initialize(client:, worker_id:, task_queues: [], app_context: nil, scope_factory: nil, concurrency: 4, service_name: nil, team: nil)
       @client = client
       @worker_id = worker_id
-      @task_queues = task_queues
+      @task_queues = Array(task_queues).dup
       @app_context = app_context
       @scope_factory = scope_factory
       @concurrency = concurrency
       @service_name = service_name
+      @team = team
       @handlers = {}
       @middlewares = []
     end
 
     def use(&block)
       @middlewares << block
+      self
+    end
+
+    def register_job(job_cls)
+      @task_queues << job_cls.queue if job_cls.respond_to?(:queue) && !@task_queues.include?(job_cls.queue)
+      @handlers[job_cls.job_name] = JoobQ.normalize_callable(job_cls)
+      self
+    end
+
+    def register_workflow(workflow_def)
+      @task_queues << workflow_def.task_queue if @task_queues.empty? && workflow_def.respond_to?(:task_queue)
+      @handlers[workflow_def.name] = ->(payload, ctx) { workflow_def.execute(payload, ctx) }
       self
     end
 
@@ -248,7 +643,8 @@ module JoobQ
       @client.complete_task(task["lease_token"], worker_id: @worker_id, output: output, checkpoints: ctx.checkpoints)
       { "status" => "completed", "output" => output }
     rescue StandardError => e
-      @client.fail_task(task["lease_token"], worker_id: @worker_id, error: e, retryable: true, checkpoints: ctx&.checkpoints)
+      retryable = !e.is_a?(NonRetryableError)
+      @client.fail_task(task["lease_token"], worker_id: @worker_id, error: e, retryable: retryable, checkpoints: ctx&.checkpoints)
       { "status" => "failed" }
     end
 
@@ -258,4 +654,5 @@ module JoobQ
       process_task(JSON.parse(raw_body))
     end
   end
+
 end

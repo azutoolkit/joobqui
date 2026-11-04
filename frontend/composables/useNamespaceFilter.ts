@@ -1,3 +1,4 @@
+import { hasApi } from '~/services/api/registry'
 import type { WorkerNode } from '~/types/worker'
 
 const selectedTeamState = ref('')
@@ -48,7 +49,21 @@ export function resolveWorkerTeam(worker: Pick<WorkerNode, 'team' | 'service_nam
 }
 
 export function useNamespaceFilter() {
-  const workerStore = useWorkerStore()
+  const operationsReady = useState<boolean>('operations:ready', () => false)
+
+  function workerList(): WorkerNode[] {
+    void operationsReady.value
+    if (!hasApi()) return []
+    return useWorkerStore().list
+  }
+
+  function ensureWorkersLoaded() {
+    if (!import.meta.client || !hasApi()) return
+    const ws = useWorkerStore()
+    if (ws.list.length === 0 && !ws.loaded) {
+      void ws.load().catch(() => {})
+    }
+  }
 
   if (import.meta.client && !initializedFromStorage) {
     initializedFromStorage = true
@@ -57,14 +72,16 @@ export function useNamespaceFilter() {
   }
 
   onMounted(() => {
-    if (workerStore.list.length === 0 && !workerStore.loaded) {
-      void workerStore.load().catch(() => {})
-    }
+    ensureWorkersLoaded()
+  })
+
+  watch(operationsReady, (ready) => {
+    if (ready) ensureWorkersLoaded()
   })
 
   const allServices = computed(() => {
     const map = new Map<string, { name: string; team: string; language: string; workerCount: number; queues: Set<string> }>()
-    for (const w of workerStore.list) {
+    for (const w of workerList()) {
       const name = resolveWorkerService(w)
       const team = resolveWorkerTeam(w)
       const lang = (w.sdk_language || 'crystal').toLowerCase()
@@ -83,7 +100,7 @@ export function useNamespaceFilter() {
 
   const teams = computed(() => {
     const map = new Map<string, { name: string; services: Set<string>; workerCount: number; queues: Set<string> }>()
-    for (const w of workerStore.list) {
+    for (const w of workerList()) {
       const team = resolveWorkerTeam(w)
       const svc = resolveWorkerService(w)
       let entry = map.get(team)
@@ -113,7 +130,7 @@ export function useNamespaceFilter() {
     return true
   }
 
-  const matchingWorkers = computed(() => workerStore.list.filter(matchesWorker))
+  const matchingWorkers = computed(() => workerList().filter(matchesWorker))
 
   const scopedQueues = computed(() => {
     const set = new Set<string>()
@@ -125,7 +142,7 @@ export function useNamespaceFilter() {
 
   const queueOwnership = computed(() => {
     const map: Record<string, { teams: string[]; services: string[]; languages: string[] }> = {}
-    for (const w of workerStore.list) {
+    for (const w of workerList()) {
       const team = resolveWorkerTeam(w)
       const svc = resolveWorkerService(w)
       const lang = (w.sdk_language || 'crystal').toLowerCase()

@@ -18,6 +18,247 @@ declare(strict_types=1);
 
 namespace JoobQ;
 
+const SDK_VERSION = '0.1.0';
+
+
+final class NonRetryableException extends \RuntimeException
+{
+}
+
+final class DataRef
+{
+    public function __construct(public readonly string $expr)
+    {
+    }
+}
+
+final class RetryPolicy
+{
+    public function __construct(
+        public readonly int $attempts = 3,
+        public readonly int $initialMs = 1000,
+        public readonly float $backoff = 2.0,
+        public readonly int $maximumMs = 30000
+    ) {
+    }
+}
+
+final class Compensation
+{
+    /** @var callable */
+    public $handler;
+    public mixed $input;
+
+    public function __construct(callable $handler, mixed $input = null)
+    {
+        $this->handler = $handler;
+        $this->input = $input;
+    }
+}
+
+final class DSL
+{
+    public static function input(?string $key = null): DataRef
+    {
+        return new DataRef($key === null || $key === '' ? '${input}' : "\${input.{$key}}");
+    }
+
+    public static function output(string $stepName, ?string $key = null): DataRef
+    {
+        return new DataRef($key === null || $key === '' ? "\${steps.{$stepName}.output}" : "\${steps.{$stepName}.output.{$key}}");
+    }
+
+    public static function ref(string $path): DataRef
+    {
+        $clean = trim($path);
+        if (str_starts_with($clean, '${') && str_ends_with($clean, '}')) {
+            return new DataRef($clean);
+        }
+        return new DataRef("\${{$clean}}");
+    }
+
+    public static function retryPolicy(
+        int $attempts = 3,
+        int $initialMs = 1000,
+        float $backoff = 2.0,
+        int $maximumMs = 30000
+    ): RetryPolicy {
+        return new RetryPolicy($attempts, $initialMs, $backoff, $maximumMs);
+    }
+
+    public static function compensation(callable $handler, mixed $input = null): Compensation
+    {
+        return new Compensation($handler, $input);
+    }
+
+    public static function workflow(
+        string $name,
+        int $version = 1,
+        int $timeoutMs = 900000,
+        string $taskQueue = 'workflows'
+    ): WorkflowBlueprint {
+        return new WorkflowBlueprint($name, $version, $timeoutMs, $taskQueue);
+    }
+
+    public static function resolveReferences(mixed $spec, mixed $workflowInput, array $checkpoints): mixed
+    {
+        if ($spec === null) {
+            return $workflowInput;
+        }
+        if ($spec instanceof DataRef) {
+            $expr = $spec->expr;
+            if ($expr === '${input}') {
+                return $workflowInput;
+            }
+            if (str_starts_with($expr, '${input.') && str_ends_with($expr, '}')) {
+                $key = substr($expr, 8, -1);
+                return is_array($workflowInput) ? ($workflowInput[$key] ?? null) : null;
+            }
+            if (str_starts_with($expr, '${steps.') && str_ends_with($expr, '}')) {
+                $parts = explode('.', substr($expr, 8, -1));
+                $stepOut = $checkpoints[$parts[0]] ?? null;
+                if (count($parts) <= 2) {
+                    return $stepOut;
+                }
+                return is_array($stepOut) ? ($stepOut[$parts[2]] ?? null) : null;
+            }
+            return $expr;
+        }
+        if (is_array($spec)) {
+            $resolved = [];
+            foreach ($spec as $k => $v) {
+                $resolved[$k] = self::resolveReferences($v, $workflowInput, $checkpoints);
+            }
+            return $resolved;
+        }
+        return $spec;
+    }
+}
+
+abstract class Job
+{
+    public static string $queue = 'default';
+    public static int $retries = 3;
+    public static array $encryptedFields = [];
+    public static ?int $uniqueTtlMs = null;
+
+    public static function jobName(): string
+    {
+        $parts = explode('\\', static::class);
+        return (string)end($parts);
+    }
+
+    abstract public static function perform(array $payload, ExecutionContext $ctx): mixed;
+}
+
+final class WorkflowBlueprint
+{
+    private array $steps = [];
+
+    public function __construct(
+        public readonly string $name,
+        public readonly int $version = 1,
+        public readonly int $timeoutMs = 900000,
+        public readonly string $taskQueue = 'workflows'
+    ) {
+    }
+
+    public function step(
+        string $name,
+        callable $handler,
+        mixed $input = null,
+        ?RetryPolicy $retry = null,
+        ?Compensation $compensate = null
+    ): self {
+        $this->steps[] = [
+            'kind' => 'step',
+            'name' => $name,
+            'handler' => $handler,
+            'input' => $input,
+            'retry' => $retry,
+            'compensate' => $compensate,
+        ];
+        return $this;
+    }
+
+    public function waitFor(string $name, string $signal, int $timeoutMs = 600000): self
+    {
+        $this->steps[] = [
+            'kind' => 'wait_for',
+            'name' => $name,
+            'signal' => $signal,
+            'timeout_ms' => $timeoutMs,
+        ];
+        return $this;
+    }
+
+    public function timer(string $name, int $forMs): self
+    {
+        $this->steps[] = [
+            'kind' => 'timer',
+            'name' => $name,
+            'duration_ms' => $forMs,
+        ];
+        return $this;
+    }
+
+    public function execute(mixed $workflowInput, ExecutionContext $ctx): mixed
+    {
+        $compensations = [];
+        $lastOut = null;
+
+        try {
+            foreach ($this->steps as $node) {
+                $kind = $node['kind'];
+                $stepName = $node['name'];
+                if ($kind === 'timer') {
+                    $lastOut = $ctx->step($stepName, fn () => ['timer' => $stepName, 'elapsed_ms' => $node['duration_ms']]);
+                    continue;
+                }
+                if ($kind === 'wait_for') {
+                    $lastOut = $ctx->step($stepName, fn () => ['signal' => $node['signal'], 'status' => 'received']);
+                    continue;
+                }
+                $stepIn = DSL::resolveReferences($node['input'], $workflowInput, $ctx->checkpoints);
+                /** @var RetryPolicy|null $retry */
+                $retry = $node['retry'];
+                $maxAttempts = $retry ? max(1, $retry->attempts) : 1;
+                $handler = $node['handler'];
+
+                $lastOut = $ctx->step($stepName, function () use ($handler, $stepIn, $ctx, $maxAttempts) {
+                    $attempt = 0;
+                    while (true) {
+                        $attempt++;
+                        try {
+                            return $handler($stepIn, $ctx);
+                        } catch (NonRetryableException $e) {
+                            throw $e;
+                        } catch (\Throwable $e) {
+                            if ($attempt >= $maxAttempts) {
+                                throw $e;
+                            }
+                        }
+                    }
+                });
+
+                if ($node['compensate'] instanceof Compensation) {
+                    $compensations[] = [$stepName, $node['compensate']];
+                }
+            }
+            return $lastOut;
+        } catch (\Throwable $e) {
+            foreach (array_reverse($compensations) as [$stepName, $comp]) {
+                $compIn = DSL::resolveReferences($comp->input ?? DSL::output($stepName), $workflowInput, $ctx->checkpoints);
+                try {
+                    $ctx->step("compensate:{$stepName}", fn () => ($comp->handler)($compIn, $ctx));
+                } catch (\Throwable) {
+                }
+            }
+            throw $e;
+        }
+    }
+}
+
 final class ExecutionContext
 {
     public array $checkpoints;
@@ -64,7 +305,7 @@ final class ExecutionContext
 
 final class JoobQClient
 {
-    public const SDK_VERSION = '0.1.0';
+    public const SDK_VERSION = SDK_VERSION;
 
     private string $gatewayUrl;
     private string $token;
@@ -124,12 +365,16 @@ final class JoobQClient
         array $taskQueues,
         int $concurrency = 4,
         string $deliveryMode = 'poll',
-        ?string $callbackUrl = null
+        ?string $callbackUrl = null,
+        ?string $serviceName = null,
+        ?string $team = null
     ): array {
         return $this->post('/api/v1/sdk/workers/register', [
             'worker_id' => $workerId,
             'sdk_language' => 'php',
             'sdk_version' => self::SDK_VERSION,
+            'service_name' => $serviceName,
+            'team' => $team ?? (getenv('JOOBQ_TEAM') ?: null),
             'host' => gethostname() ?: 'php-worker',
             'pid' => getmypid() ?: 1,
             'task_queues' => array_values($taskQueues),
@@ -175,6 +420,7 @@ final class JoobQClient
         bool $retryable = true,
         ?array $checkpoints = null
     ): array {
+        $shouldRetry = $retryable && !($error instanceof NonRetryableException);
         $frames = [];
         foreach ($error->getTrace() as $frame) {
             $frames[] = [
@@ -187,7 +433,7 @@ final class JoobQClient
             'worker_id' => $workerId,
             'error_class' => get_class($error),
             'error_message' => $error->getMessage(),
-            'retryable' => $retryable,
+            'retryable' => $shouldRetry,
             'sdk_language' => 'php',
             'stack_frames' => $frames,
             'raw_stacktrace' => $error->getTraceAsString(),
@@ -245,18 +491,37 @@ final class JoobQWorker
 {
     private array $handlers = [];
     private array $middlewares = [];
+    private array $taskQueues;
 
     public function __construct(
         private readonly JoobQClient $client,
         private readonly string $workerId,
-        private readonly array $taskQueues,
+        array $taskQueues = [],
         private readonly mixed $appContext = null
     ) {
+        $this->taskQueues = array_values($taskQueues);
     }
 
     public function use(callable $middleware): self
     {
         $this->middlewares[] = $middleware;
+        return $this;
+    }
+
+    /** @param class-string<Job> $jobClass */
+    public function registerJob(string $jobClass): self
+    {
+        $queue = $jobClass::$queue;
+        if ($queue !== '' && !in_array($queue, $this->taskQueues, true)) {
+            $this->taskQueues[] = $queue;
+        }
+        $this->handlers[$jobClass::jobName()] = fn (mixed $payload, ExecutionContext $ctx) => $jobClass::perform((array)$payload, $ctx);
+        return $this;
+    }
+
+    public function registerWorkflow(WorkflowBlueprint $workflow): self
+    {
+        $this->handlers[$workflow->name] = fn (mixed $payload, ExecutionContext $ctx) => $workflow->execute($payload, $ctx);
         return $this;
     }
 
@@ -292,7 +557,8 @@ final class JoobQWorker
             $this->client->completeTask($token, $this->workerId, $output, $ctx->checkpoints);
             return ['status' => 'completed', 'output' => $output];
         } catch (\Throwable $e) {
-            $this->client->failTask($token, $this->workerId, $e, true, $ctx->checkpoints);
+            $retryable = !($e instanceof NonRetryableException);
+            $this->client->failTask($token, $this->workerId, $e, $retryable, $ctx->checkpoints);
             return ['status' => 'failed'];
         }
     }

@@ -40,9 +40,14 @@ Need an exact environment variable name, CLI flag, Crystal method signature, Pro
       <td><a href="configuration-and-env-vars.md">configuration-and-env-vars.md</a></td>
     </tr>
     <tr>
-      <td><strong>CLI Commands & Crystal Worker SDK</strong></td>
-      <td>Exact syntax for <code>bin/joobqui</code>, <code>bin/joobqui-selfhosted</code>, <code>bin/joobqui-agent</code>, <code>bin/joobqui-worker</code>, and Crystal Job/Workflow/Publisher APIs.</td>
-      <td><a href="cli-and-worker-sdk.md">cli-and-worker-sdk.md</a></td>
+      <td><strong>Polyglot Worker SDKs & Unified DSL</strong></td>
+      <td>Tabbed code examples across Crystal, Python, TypeScript, Ruby, Go, Rust, Java, PHP, and .NET for Jobs, Sagas, and Workers.</td>
+      <td><a href="worker-sdk.md">worker-sdk.md</a></td>
+    </tr>
+    <tr>
+      <td><strong>CLI Commands & Host Binaries</strong></td>
+      <td>Exact command-line syntax for <code>bin/joobqui</code>, <code>bin/joobqui-selfhosted</code>, <code>bin/joobqui-worker</code>, and <code>sdk:generate</code>.</td>
+      <td><a href="cli-commands.md">cli-commands.md</a></td>
     </tr>
     <tr>
       <td><strong>HTTP API, WebSockets, Metrics & Webhooks</strong></td>
