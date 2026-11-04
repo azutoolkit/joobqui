@@ -31,19 +31,30 @@ const active = (to: string) => (to === '/' ? route.path === '/' : route.path.sta
 </script>
 
 <template>
-  <nav aria-label="Main" class="flex flex-col gap-1 p-2">
+  <nav aria-label="Main" class="flex flex-col gap-1" :class="collapsed ? 'px-2 pt-3' : 'px-3 py-3'">
     <template v-for="item in items" :key="item.to">
       <div
         v-if="!collapsed && (item.section || (!isAdmin && item.sectionFallback))"
-        class="px-3 pb-1 pt-3 text-[10px] font-semibold tracking-wider text-muted-foreground/70 uppercase first:pt-1"
+        class="px-2 pb-1.5 pt-4 text-[9px] font-semibold tracking-[.12em] text-foreground uppercase first:pt-1"
       >
         {{ item.section ?? item.sectionFallback }}
       </div>
+      <div
+        v-else-if="collapsed && (item.section || (!isAdmin && item.sectionFallback)) && item.to !== '/'"
+        class="mx-2 my-1.5 border-t border-border/60"
+        aria-hidden="true"
+      />
       <NuxtLink
         :to="item.to"
         :aria-current="active(item.to) ? 'page' : undefined"
         :title="collapsed ? item.label : undefined"
-        class="flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-accent aria-[current=page]:text-foreground"
+        class="console-nav-link group relative flex h-9 items-center gap-3 rounded-lg border border-transparent text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        :class="[
+          active(item.to)
+            ? 'font-medium text-primary'
+            : 'text-muted-foreground hover:border-border/70 hover:text-foreground',
+          collapsed ? 'justify-center px-0' : 'px-3',
+        ]"
         @click="emit('navigate')"
       >
         <component :is="item.icon" class="size-4 shrink-0" aria-hidden="true" />

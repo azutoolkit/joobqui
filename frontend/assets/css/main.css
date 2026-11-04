@@ -5,66 +5,126 @@
 @source '../../pages';
 @source '../../components';
 @source '../../composables';
+@source '../../layouts';
 
 @custom-variant dark (&:is(.dark *));
 
-/* Semantic tokens. Dark is the default theme; light is an override. */
+/* Shared Azu GitBook palette — unified across Control Plane and Self-Hosted Console */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.985 0.002 250);
-  --foreground: oklch(0.21 0.03 265);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.03 265);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.03 265);
-  --primary: oklch(0.51 0.23 277);
-  --primary-foreground: oklch(0.98 0 0);
-  --secondary: oklch(0.96 0.01 255);
-  --secondary-foreground: oklch(0.28 0.03 265);
-  --muted: oklch(0.96 0.01 255);
-  --muted-foreground: oklch(0.5 0.03 260);
-  --accent: oklch(0.95 0.02 270);
-  --accent-foreground: oklch(0.28 0.03 265);
-  --ui-border: oklch(0.91 0.01 255);
-  --input: oklch(0.91 0.01 255);
-  --ring: oklch(0.51 0.23 277);
+  --azu-sky-bright: #2fc6f4;
+  --azu-sky: #0ea5e9;
+  --azu-cyan: #22d3ee;
+  --azu-violet-soft: #a78bfa;
+  --azu-violet: #8b5cf6;
+  --azu-violet-strong: #7c3aed;
+  --azu-blue-text: #0067d1;
+  --azu-teal-text: #007c7c;
+  --azu-periwinkle: color-mix(in srgb, #4a5cc6 40%, #9fb3fe);
+  --azu-action: #1e2283;
+  --azu-action-content: #ffffff;
+  --azu-action-hover: color-mix(in srgb, #1e2283 85%, #4a5cc6);
 
-  --success: oklch(0.5 0.13 160); /* darker emerald: readable as text on the light background */
-  --warning: oklch(0.52 0.13 65); /* darker amber: readable as text on the light background */
-  --danger: oklch(0.52 0.21 17);
-  --active: oklch(0.5 0.22 277);
-  --compensated: oklch(0.5 0.2 305);
+  --radius: 0.65rem;
 }
 
-.dark {
-  --background: oklch(0.13 0.03 262); /* slate-950 */
-  --foreground: oklch(0.96 0.01 255);
-  --card: oklch(0.2 0.035 262 / 0.8); /* slate-900 glass */
-  --card-foreground: oklch(0.96 0.01 255);
-  --popover: oklch(0.2 0.035 262 / 0.92);
-  --popover-foreground: oklch(0.96 0.01 255);
-  --primary: oklch(0.68 0.19 277);
-  --primary-foreground: oklch(0.13 0.03 262);
-  --secondary: oklch(0.26 0.035 262);
-  --secondary-foreground: oklch(0.96 0.01 255);
-  --muted: oklch(0.26 0.035 262 / 0.6);
-  --muted-foreground: oklch(0.72 0.03 258);
-  --accent: oklch(0.3 0.045 268);
-  --accent-foreground: oklch(0.96 0.01 255);
-  --ui-border: oklch(0.32 0.03 262 / 0.7);
-  --input: oklch(0.32 0.03 262);
-  --ring: oklch(0.68 0.19 277);
+/* Light theme (joobqui-light) */
+:root,
+html.light,
+[data-theme='joobqui-light'] {
+  color-scheme: light;
+  --color-base-100: #ffffff;
+  --color-base-200: #ededed;
+  --color-base-300: #ccd6dd;
+  --color-base-content: #171717;
+  --azu-sidebar: #ffffff;
+  --azu-muted: #4c505a;
+  --azu-nav-active: #e9ebf8;
+  --azu-nav-hover: #f2f3f7;
+  --azu-chart-surface: #f8fafc;
+  --azu-input-border: #a0a0a0;
 
-  --success: oklch(0.74 0.17 160); /* emerald */
-  --warning: oklch(0.8 0.16 80); /* amber */
-  --danger: oklch(0.75 0.18 17); /* rose */
-  --active: oklch(0.7 0.18 277); /* indigo */
-  --compensated: oklch(0.72 0.17 305);
+  --background: #ededed;
+  --foreground: #171717;
+  --card: #ffffff;
+  --card-foreground: #171717;
+  --popover: #ffffff;
+  --popover-foreground: #171717;
+  --primary: #4a5cc6;
+  --primary-foreground: #ffffff;
+  --secondary: #f2effd;
+  --secondary-foreground: #7c3aed;
+  --muted: #f2f3f7;
+  --muted-foreground: #4c505a;
+  --accent: #e9ebf8;
+  --accent-foreground: #171717;
+  --ui-border: #ccd6dd;
+  --input: #ccd6dd;
+  --ring: #4a5cc6;
+
+  --success: #064b34;
+  --warning: #7d6700;
+  --danger: #c01d27;
+  --active: #4a5cc6;
+  --compensated: #7c3aed;
+
+  --azu-code-bg: #f8fafc;
+  --azu-code-key: #0067d1;
+  --azu-code-string: #064b34;
+  --azu-code-number: #873fbb;
+  --azu-code-literal: #ab278b;
+  --azu-code-punctuation: #4c505a;
+}
+
+/* Dark theme (joobqui-dark) */
+.dark,
+[data-theme='joobqui-dark'] {
+  color-scheme: dark;
+  --color-base-100: #09090a;
+  --color-base-200: #020308;
+  --color-base-300: #252a34;
+  --color-base-content: #ffffff;
+  --azu-sidebar: #050506;
+  --azu-muted: #a0a0a0;
+  --azu-nav-active: #292b34;
+  --azu-nav-hover: #17191f;
+  --azu-chart-surface: #0a1016;
+  --azu-input-border: #36404a;
+
+  --background: #020308;
+  --foreground: #ffffff;
+  --card: #09090a;
+  --card-foreground: #ffffff;
+  --popover: #09090a;
+  --popover-foreground: #ffffff;
+  --primary: var(--azu-periwinkle);
+  --primary-foreground: #010309;
+  --secondary: #1b1729;
+  --secondary-foreground: #a78bfa;
+  --muted: #17191f;
+  --muted-foreground: #a0a0a0;
+  --accent: #292b34;
+  --accent-foreground: #ffffff;
+  --ui-border: #252a34;
+  --input: #36404a;
+  --ring: var(--azu-periwinkle);
+
+  --success: #8fc990;
+  --warning: #c7b77c;
+  --danger: #fb9890;
+  --active: var(--azu-periwinkle);
+  --compensated: #a78bfa;
+
+  --azu-code-bg: #0a1016;
+  --azu-code-key: #7dbcff;
+  --azu-code-string: #baebd3;
+  --azu-code-number: #cda2f3;
+  --azu-code-literal: #ee95d1;
+  --azu-code-punctuation: #ccd6dd;
 }
 
 @theme inline {
-  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, monospace;
+  --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -98,15 +158,91 @@
     @apply border-border outline-ring/50;
   }
   html {
-    color-scheme: dark light;
+    background: var(--background);
+    font-family: var(--font-sans);
+    scrollbar-gutter: stable;
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-feature-settings: 'cv11', 'ss01';
+    margin: 0;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    -webkit-font-smoothing: antialiased;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;
   }
+}
+
+html.console-theme-changing *,
+html.console-theme-changing *::before,
+html.console-theme-changing *::after {
+  transition: none !important;
+}
+
+/* Control Plane matching surface utilities */
+.console-panel {
+  border: 1px solid var(--ui-border);
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 2%, transparent);
+}
+.console-muted {
+  color: var(--azu-muted);
+}
+.console-grid {
+  background-image:
+    linear-gradient(color-mix(in oklch, var(--foreground) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklch, var(--foreground) 5%, transparent) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.console-sidebar {
+  background: var(--azu-sidebar);
+}
+.console-shell-header {
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--foreground) 2%, transparent);
+}
+.console-nav-link {
+  isolation: isolate;
+  transition: all 200ms ease-out;
+}
+.console-nav-link:hover {
+  background: var(--azu-nav-hover);
+}
+.console-nav-link[aria-current='page'] {
+  background: var(--azu-nav-active);
+  border-color: transparent;
+  color: var(--primary);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent),
+    0 0 18px color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.azu-ambient-panel {
+  background-image:
+    radial-gradient(ellipse at top left, color-mix(in srgb, var(--azu-cyan) 9%, transparent), transparent 65%),
+    radial-gradient(ellipse at bottom right, color-mix(in srgb, var(--azu-violet-soft) 9%, transparent), transparent 60%);
+}
+.azu-chart-surface {
+  background-color: var(--azu-chart-surface);
+}
+.azu-code-block {
+  background: var(--azu-code-bg, var(--background));
+}
+.azu-code-key {
+  color: var(--azu-code-key);
+}
+.azu-code-string {
+  color: var(--azu-code-string);
+}
+.azu-code-number {
+  color: var(--azu-code-number);
+}
+.azu-code-literal {
+  color: var(--azu-code-literal);
+}
+.azu-code-punctuation {
+  color: var(--azu-code-punctuation);
 }
 
 /* Frosted-glass surface used for cards, drawers and the sidebar. */

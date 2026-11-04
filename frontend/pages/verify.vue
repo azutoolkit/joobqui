@@ -29,10 +29,13 @@ async function confirm() {
 </script>
 
 <template>
-  <main class="grid min-h-dvh place-items-center p-4">
-    <Card class="w-full max-w-sm">
+  <main class="console-grid grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <Card class="console-panel w-full max-w-md shadow-xl">
       <CardHeader>
-        <CardTitle class="text-lg">JoobQ Console</CardTitle>
+        <div class="mb-2 flex items-center gap-3">
+          <AzuBrandMark class="size-8 shrink-0" />
+          <CardTitle class="text-xl font-bold">JoobQ Console</CardTitle>
+        </div>
         <CardDescription>Confirm your email address.</CardDescription>
       </CardHeader>
       <CardContent>

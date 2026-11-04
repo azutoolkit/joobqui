@@ -1,10 +1,16 @@
 <script setup lang="ts">
+import { Moon, ShieldCheck, Sun } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { ApiError, type SessionInfo } from '~/types/api'
 import { ssoErrorMessage, ssoStartUrl } from '~/utils/sso'
 
 definePageMeta({ layout: false })
 useHead({ title: 'Sign in · JoobQ Console' })
+
+const colorMode = useColorMode()
+const toggleTheme = () => {
+  colorMode.preference = colorMode.value === 'dark' ? 'light' : 'dark'
+}
 
 const user = ref('')
 const password = ref('')
@@ -112,10 +118,23 @@ function startOver() {
 </script>
 
 <template>
-  <main class="grid min-h-dvh place-items-center p-4">
-    <Card class="w-full max-w-sm">
+  <main class="console-grid relative grid min-h-dvh place-items-center bg-background p-4 text-foreground">
+    <Button
+      variant="ghost"
+      size="icon"
+      class="fixed right-4 top-4 text-muted-foreground hover:text-foreground"
+      aria-label="Toggle theme"
+      @click="toggleTheme"
+    >
+      <ClientOnly><Sun v-if="colorMode.value === 'dark'" /><Moon v-else /><template #fallback><Moon /></template></ClientOnly>
+    </Button>
+    <Card class="console-panel w-full max-w-md shadow-xl">
       <CardHeader>
-        <CardTitle class="text-lg">JoobQ Console</CardTitle>
+        <div class="mb-2 flex items-center gap-3">
+          <AzuBrandMark class="size-8 shrink-0" />
+          <CardTitle class="text-xl font-bold">JoobQ Console</CardTitle>
+          <Badge variant="outline" class="ml-auto font-mono text-[10px] uppercase">SELF-HOSTED</Badge>
+        </div>
         <CardDescription>{{ challenge ? 'Enter the code from your authenticator app.' : 'Sign in to continue.' }}</CardDescription>
       </CardHeader>
       <CardContent>
@@ -141,6 +160,7 @@ function startOver() {
           <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
           <Button type="submit" :disabled="busy">Sign in</Button>
           <p v-if="canSignUp" class="text-center text-sm text-muted-foreground">New here? <NuxtLink to="/signup" class="text-foreground hover:underline">Create an account</NuxtLink></p>
+          <p class="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck class="size-4 text-success" /> Protected with HttpOnly browser sessions.</p>
         </form>
       </CardContent>
     </Card>

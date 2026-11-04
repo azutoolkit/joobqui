@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronsLeft, ChevronsRight, Cpu, FlaskConical, Layers, LogOut, Menu, Moon, Search, Sun, Users, X } from 'lucide-vue-next'
+import { ChevronsLeft, ChevronsRight, Cpu, FlaskConical, Layers, LogOut, Menu, Moon, Search, ShieldCheck, Sun, Users, X } from 'lucide-vue-next'
 
 const ui = useUiStore()
 const workers = useWorkerStore()
@@ -24,51 +24,69 @@ async function signOut() {
   }
   await router.replace('/login')
 }
-const toggleTheme = () => (colorMode.preference = colorMode.value === 'dark' ? 'light' : 'dark')
+const toggleTheme = () => {
+  const next = colorMode.value === 'dark' ? 'light' : 'dark'
+  colorMode.preference = next
+}
 </script>
 
 <template>
-  <div class="flex min-h-dvh">
+  <div class="flex min-h-dvh bg-background text-foreground">
     <a href="#main" class="sr-only z-[60] rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
 
-    <aside class="app-glass sticky top-0 hidden h-dvh shrink-0 flex-col border-r transition-[width] duration-200 md:flex" :class="ui.sidebarCollapsed ? 'w-16' : 'w-56'">
-      <div class="flex h-14 items-center gap-2 border-b px-4">
-        <span class="grid size-7 shrink-0 place-items-center rounded-md bg-primary font-mono text-sm font-bold text-primary-foreground" aria-hidden="true">J</span>
-        <span v-if="!ui.sidebarCollapsed" class="font-semibold tracking-tight">JoobQ</span>
+    <aside class="console-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border transition-[width] duration-200 md:flex" :class="ui.sidebarCollapsed ? 'w-[4.5rem]' : 'w-[14.75rem]'">
+      <div class="flex h-16 shrink-0 items-center gap-2.5 border-b border-border/60" :class="ui.sidebarCollapsed ? 'justify-center' : 'px-5'">
+        <span class="grid size-9 shrink-0 place-items-center"><AzuBrandMark class="size-8" /></span>
+        <div v-if="!ui.sidebarCollapsed" class="leading-none">
+          <span class="text-[15px] font-semibold tracking-tight text-foreground">JoobQUI</span>
+          <span class="mt-1.5 block text-[8px] font-medium tracking-[.14em] text-muted-foreground uppercase">Self-Hosted Console</span>
+        </div>
       </div>
-      <NavLinks :collapsed="ui.sidebarCollapsed" class="flex-1" />
-      <Button variant="ghost" size="sm" class="m-2 justify-start" :aria-label="ui.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'" @click="ui.sidebarCollapsed = !ui.sidebarCollapsed">
-        <component :is="ui.sidebarCollapsed ? ChevronsRight : ChevronsLeft" />
-        <span v-if="!ui.sidebarCollapsed">Collapse</span>
-      </Button>
+
+      <NavLinks :collapsed="ui.sidebarCollapsed" class="min-h-0 flex-1 overflow-y-auto" />
+
+      <div class="shrink-0 border-t border-border/60" :class="ui.sidebarCollapsed ? 'px-2 py-3' : 'p-4'">
+        <p v-if="!ui.sidebarCollapsed" class="mb-2.5 flex items-center gap-2 px-2 text-[10px] text-muted-foreground">
+          <ShieldCheck class="size-3 shrink-0 text-success" />
+          Your infrastructure. Your control.
+        </p>
+        <Button variant="ghost" size="sm" class="w-full text-[11px] text-muted-foreground hover:text-foreground" :class="ui.sidebarCollapsed ? 'justify-center px-0' : 'justify-start'" :aria-label="ui.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'" @click="ui.sidebarCollapsed = !ui.sidebarCollapsed">
+          <component :is="ui.sidebarCollapsed ? ChevronsRight : ChevronsLeft" class="size-4" />
+          <span v-if="!ui.sidebarCollapsed">Collapse</span>
+          <kbd v-if="!ui.sidebarCollapsed" class="ml-auto font-mono text-[10px] opacity-70">⌘\</kbd>
+        </Button>
+      </div>
     </aside>
 
     <div class="flex min-w-0 flex-1 flex-col">
-      <div v-if="ui.mode === 'mock'" class="flex items-center justify-center gap-2 bg-warning/15 px-4 py-1.5 text-xs text-foreground" role="note">
+      <div v-if="ui.mode === 'mock'" class="flex items-center justify-center gap-2 border-b border-warning/20 bg-card px-4 py-1.5 text-xs text-foreground" role="note">
         <FlaskConical class="size-3.5 text-warning" aria-hidden="true" />
         Mock mode: all data is synthetic and nothing here touches a real queue.
       </div>
 
-      <header class="app-glass sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-2 border-b px-4 py-2">
+      <header class="console-shell-header sticky top-0 z-30 flex min-h-16 flex-wrap items-center gap-2.5 border-b border-border px-4 py-2 md:px-7">
         <Sheet v-model:open="mobileNav">
           <SheetTrigger as-child>
             <Button variant="ghost" size="icon" class="md:hidden" aria-label="Open navigation"><Menu /></Button>
           </SheetTrigger>
-          <SheetContent side="left" class="p-0">
+          <SheetContent side="left" class="console-sidebar p-0">
             <SheetTitle class="sr-only">Navigation</SheetTitle>
-            <div class="flex h-14 items-center gap-2 border-b px-4 font-semibold">JoobQ</div>
+            <div class="flex h-16 items-center gap-2.5 border-b border-border/60 px-5">
+              <span class="grid size-8 shrink-0 place-items-center"><AzuBrandMark class="size-7" /></span>
+              <span class="font-semibold tracking-tight">JoobQUI</span>
+            </div>
             <NavLinks @navigate="mobileNav = false" />
           </SheetContent>
         </Sheet>
 
-        <Button variant="outline" size="sm" class="min-w-0 max-w-xs flex-1 justify-start text-muted-foreground sm:w-56 sm:flex-none" aria-label="Open command palette" @click="ui.commandOpen = true">
-          <Search /> <span class="truncate">Search or run a command…</span>
-          <kbd class="ml-auto hidden rounded border bg-muted px-1.5 font-mono text-[10px] sm:inline">⌘K</kbd>
+        <Button variant="outline" size="sm" class="h-9 min-w-0 max-w-xs flex-1 justify-start rounded-xl border-input bg-transparent text-xs text-muted-foreground hover:border-primary/40 hover:bg-transparent hover:text-foreground sm:w-56 sm:flex-none" aria-label="Open command palette" @click="ui.commandOpen = true">
+          <Search class="size-3.5 shrink-0" /> <span class="truncate">Search or run a command…</span>
+          <kbd class="ml-auto hidden rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] sm:inline">⌘K</kbd>
         </Button>
 
         <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Global team and worker filter">
           <Select :model-value="ns.selectedTeam.value || 'all'" @update:model-value="(v) => ns.setTeam(v === 'all' ? '' : String(v))">
-            <SelectTrigger class="h-8 w-44 font-mono text-xs" aria-label="Filter all screens by team" data-testid="global-team-filter">
+            <SelectTrigger class="h-9 w-44 rounded-xl font-mono text-xs" aria-label="Filter all screens by team" data-testid="global-team-filter">
               <Users class="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
               <SelectValue placeholder="All teams" />
             </SelectTrigger>
@@ -81,7 +99,7 @@ const toggleTheme = () => (colorMode.preference = colorMode.value === 'dark' ? '
           </Select>
 
           <Select :model-value="ns.selectedWorker.value || 'all'" @update:model-value="(v) => ns.setWorker(v === 'all' ? '' : String(v))">
-            <SelectTrigger class="h-8 w-52 font-mono text-xs" aria-label="Filter all screens by worker" data-testid="global-worker-filter">
+            <SelectTrigger class="h-9 w-52 rounded-xl font-mono text-xs" aria-label="Filter all screens by worker" data-testid="global-worker-filter">
               <Cpu class="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
               <SelectValue placeholder="All workers" />
             </SelectTrigger>
@@ -94,7 +112,7 @@ const toggleTheme = () => (colorMode.preference = colorMode.value === 'dark' ? '
           </Select>
 
           <Select v-if="ns.services.value.length > 1" :model-value="ns.selectedService.value || 'all'" @update:model-value="(v) => ns.setService(v === 'all' ? '' : String(v))">
-            <SelectTrigger class="hidden h-8 w-48 font-mono text-xs xl:flex" aria-label="Filter all screens by service" data-testid="global-service-filter">
+            <SelectTrigger class="hidden h-9 w-48 rounded-xl font-mono text-xs xl:flex" aria-label="Filter all screens by service" data-testid="global-service-filter">
               <Layers class="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
               <SelectValue placeholder="All services" />
             </SelectTrigger>
@@ -122,16 +140,16 @@ const toggleTheme = () => (colorMode.preference = colorMode.value === 'dark' ? '
         <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <ConnectionPill />
           <Badge v-if="role" :variant="role === 'viewer' ? 'muted' : role === 'admin' ? 'active' : 'secondary'" data-testid="role-badge" :title="`Signed in as ${role}`">{{ role }}</Badge>
-          <Button v-if="ui.mode === 'live'" variant="ghost" size="icon" aria-label="Sign out" title="Sign out" @click="signOut"><LogOut /></Button>
-          <Button variant="ghost" size="icon" aria-label="Toggle theme" @click="toggleTheme">
+          <Button variant="ghost" size="icon" class="text-muted-foreground hover:text-foreground" aria-label="Toggle theme" @click="toggleTheme">
             <ClientOnly><Sun v-if="colorMode.value === 'dark'" /><Moon v-else /><template #fallback><Moon /></template></ClientOnly>
           </Button>
+          <Button v-if="ui.mode === 'live'" variant="ghost" size="icon" class="text-muted-foreground hover:text-foreground" aria-label="Sign out" title="Sign out" @click="signOut"><LogOut /></Button>
         </div>
       </header>
 
       <div
         v-if="ns.isFiltered.value"
-        class="flex flex-wrap items-center justify-between gap-2 border-b bg-primary/5 px-4 py-1.5 text-xs"
+        class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card/80 px-4 py-1.5 text-xs md:px-7"
         role="status"
         data-testid="active-scope-banner"
       >
@@ -155,9 +173,14 @@ const toggleTheme = () => (colorMode.preference = colorMode.value === 'dark' ? '
         </button>
       </div>
 
-      <main id="main" class="mx-auto w-full max-w-[1400px] flex-1 space-y-6 p-4 md:p-6" tabindex="-1">
+      <main id="main" class="mx-auto w-full max-w-[1680px] flex-1 space-y-6 p-4 md:p-7" tabindex="-1">
         <slot />
       </main>
+
+      <footer class="mx-4 flex flex-wrap items-center justify-between gap-2 border-t border-border py-4 text-[10px] text-muted-foreground md:mx-7">
+        <span class="font-mono tracking-wide">JOOBQUI <span class="mx-2 opacity-40">/</span> Built with Azu</span>
+        <span class="flex items-center gap-1.5"><ShieldCheck class="size-3 text-success" /> Self-hosted licensed deployment</span>
+      </footer>
     </div>
 
     <CommandPalette />
