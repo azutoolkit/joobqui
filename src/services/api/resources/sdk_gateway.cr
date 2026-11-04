@@ -9,6 +9,16 @@ module JoobQUI::Api::Resources
 
     SUPPORTED_LANGUAGES = %w[go ruby python java rust typescript php dotnet crystal]
 
+    # The stand-in step of a code-first SDK workflow, whose own steps run inside the SDK worker (reported as
+    # checkpoints), and the signal it waits on. Nothing may send that signal (it would close the run while the SDK
+    # worker still runs it) and no checkpoint or lease may use that step id (it would schedule it as an activity).
+    POLYGLOT_STEP   = "execute"
+    POLYGLOT_SIGNAL = "joobqui.sdk.execute"
+
+    def self.refuse_reserved_signal!(name : String) : Nil
+      raise Invalid.new("Signal #{POLYGLOT_SIGNAL.inspect} is reserved for SDK workflows") if name == POLYGLOT_SIGNAL
+    end
+
     record StoredLease,
       lease_token : String,
       worker_id : String,
@@ -141,6 +151,7 @@ module JoobQUI::Api::Resources
 
     def signal_workflow(id : String, req : Endpoints::Sdk::SignalWorkflowRequest, api_req : Request) : Views::SdkWorkflowSignaled
       api_req.audit("sdk.workflow.signal", "workflow #{Api.clean(id, 80)}", "signal #{Api.clean(req.name, 64)}")
+      SdkGateway.refuse_reserved_signal!(req.name)
       accepted = @client.signal(id, req.name, req.payload)
       Views::SdkWorkflowSignaled.new(id, accepted)
     rescue JoobQPro::Workflows::WorkflowNotFound
@@ -335,10 +346,6 @@ module JoobQUI::Api::Resources
       Views::SdkTaskOutcome.new(token, outcome_status)
     end
 
-    # The step of a code-first SDK workflow, whose steps run inside the SDK worker (reported as checkpoints).
-    POLYGLOT_STEP   = "execute"
-    POLYGLOT_SIGNAL = "joobqui.sdk.execute"
-
     # The engine only waits on the stand-in step (a signal no one sends): the SDK task closes the run with
     # `WorkflowCompleted`/`WorkflowFailed`. An activity step would make a Crystal worker on `wf_activities` run it
     # and fail with "no activity registered as <workflow name>".
@@ -392,7 +399,7 @@ module JoobQUI::Api::Resources
       token = Random::Secure.urlsafe_base64(24)
 
       wf_id = doc["workflow_id"]?.try(&.as_s?)
-      step_id = doc["step_id"]?.try(&.as_s?)
+      step_id = doc["step_id"]?.try(&.as_s?).try { |sid| sid unless sid == POLYGLOT_STEP }
       kind = doc["kind"]?.try(&.as_s?) || (wf_id && step_id ? "activity" : "job")
       id = doc["jid"]?.try(&.as_s?) || wf_id || UUID.random.to_s
       name = doc["activity"]?.try(&.as_s?) || doc["type"]?.try(&.as_s?) || doc["job_type"]?.try(&.as_s?) || queue
@@ -472,7 +479,7 @@ module JoobQUI::Api::Resources
         next if state.closed?
         events = [] of JoobQPro::Workflows::HistoryEvent
         checkpoints.each do |step_id, output|
-          next if state.step(step_id).status.completed?
+          next if step_id == POLYGLOT_STEP || state.step(step_id).status.completed?
           events << JoobQPro::Workflows::HistoryEvent.build(JoobQPro::Workflows::EventType::StepScheduled, step_id: step_id, attempt: 1, ts: now, kind: "activity", activity: step_id, input: JSON::Any.new(nil))
           events << JoobQPro::Workflows::HistoryEvent.build(JoobQPro::Workflows::EventType::StepStarted, step_id: step_id, attempt: 1, ts: now)
           events << JoobQPro::Workflows::HistoryEvent.build(JoobQPro::Workflows::EventType::StepCompleted, step_id: step_id, attempt: 1, ts: now, output: output)

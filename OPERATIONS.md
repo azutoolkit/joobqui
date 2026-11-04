@@ -202,6 +202,16 @@ Existing migrations: `add_role_to_accounts` (old accounts become operators, the 
 
 **Updates, replay and migration run in the web process.** `POST …/updates/:name` validates in the web process: a handler that names a Crystal validator (`Updates.validator`) is refused as `unknown_validator` unless the web process registered the same validator. Replay and migrate need the web process to know the definition (registered by a worker or the server) and the validators the same way. A replay or migration of a long history is refused over 20,000 events.
 
+## Polyglot SDK workflows
+
+A workflow started through `POST /api/v1/sdk/workflows` that has no Crystal definition runs entirely in the SDK
+worker of its `task_queue`; the engine only holds a stand-in definition whose one step, `execute`, waits on the
+reserved signal `joobqui.sdk.execute` (refused on every signal route), and the SDK task closes the run. Versions
+before this registered that step as an activity, so a Crystal worker on `wf_activities` also ran it and failed with
+`no activity registered as <workflow name>`. The next start of each such workflow replaces the stand-in with a new
+version, but runs already open on the old one stay pinned to it: terminate them in the console (or flush a demo
+Redis). A run whose SDK task is lost stays running until it is terminated: the stand-in step has no timeout.
+
 ## Several instances and leader leases
 
 Instances of the web process share what matters through PostgreSQL and Redis (the list is under "Several instances" in `frontend/docs/api-contract.md`). Two jobs must run on one instance only, so each instance asks Redis for a lease (`SET NX PX`, 30 seconds, renewed every 10; the value is a random owner, so only the holder can extend or release it):

@@ -210,7 +210,7 @@ describe JoobQUI::Api::Resources::SdkGateway do
     redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
     state, _ = WfSpec.engine.load("wf-ruby-onboarding-1").not_nil!
     state.closed?.should be_false
-    state.step("execute").status.scheduled?.should be_false
+    state.step("execute").status.waiting?.should be_true
     redis.llen("crm-ruby").should eq(1)
 
     task = ApiSpec.post("/api/v1/sdk/tasks/poll", {
@@ -219,12 +219,20 @@ describe JoobQUI::Api::Resources::SdkGateway do
       max_tasks:   1,
     }, headers: headers, on: AccessSpec.api).json["tasks"].as_a.first
     task["kind"].as_s.should eq("workflow")
+    # The reserved signal would close the run while the SDK worker still runs it, from either API.
+    ApiSpec.post("/api/v1/sdk/workflows/wf-ruby-onboarding-1/signal", {name: "joobqui.sdk.execute"},
+      headers: headers, on: AccessSpec.api).status.should eq(422)
+    ApiSpec.post("/api/v1/workflows/wf-ruby-onboarding-1/signal", {name: "joobqui.sdk.execute"},
+      headers: headers, on: AccessSpec.api).status.should eq(422)
+    WfSpec.engine.load("wf-ruby-onboarding-1").not_nil![0].closed?.should be_false
+
     done = ApiSpec.post("/api/v1/sdk/tasks/#{task["lease_token"].as_s}/complete", {
       worker_id:   "rb-crm-1",
       output:      {onboarded: true},
-      checkpoints: {"provision-tenant" => {ok: true}},
+      checkpoints: {"provision-tenant" => {ok: true}, "execute" => {shadowed: true}},
     }, headers: headers, on: AccessSpec.api)
     done.status.should eq(200)
+    ApiSpec.store.redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
 
     WfSpec.decide
     detail = ApiSpec.get("/api/v1/workflows/wf-ruby-onboarding-1", headers: headers, on: AccessSpec.api).json

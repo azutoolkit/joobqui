@@ -103,6 +103,7 @@ module JoobQUI::Api::Resources
         ->(id : String) { ended(@client.cancel(id, why)) }
       when "signal"
         name = body["signal"]?.try(&.as_s?).presence || raise Invalid.new("signal is required for the signal action")
+        SdkGateway.refuse_reserved_signal!(name)
         payload = body["payload"]?
         ->(id : String) { ended(@client.signal(id, name, payload)) }
       else

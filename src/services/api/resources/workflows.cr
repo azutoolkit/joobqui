@@ -123,6 +123,7 @@ module JoobQUI::Api::Resources
     end
 
     def signal(id : String, name : String, payload : JSON::Any?) : Nil
+      SdkGateway.refuse_reserved_signal!(name)
       raise Conflict.new("Workflow has already finished") unless @client.signal(id, name, payload)
     end
 

@@ -62,3 +62,9 @@ __pycache__/
 
 *.pem
 *.pub
+
+# Rust SDK and demo build output
+sdks/rust/target/
+sdks/rust/Cargo.lock
+examples/polyglot-demo/rust/target/
+examples/polyglot-demo/rust/Cargo.lock
