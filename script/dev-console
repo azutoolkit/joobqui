@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Run one SaaS console with its private operations service and local workers."""
+"""Run the Control Plane License Portal and Licensed Self-Hosted JoobQUI locally."""
 import argparse
 import base64
 import json
-import hashlib
 import os
 from pathlib import Path
 import secrets
@@ -19,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "tmp/console-dev"
 PRIVATE = ROOT / "secrets/local-development"
 ISSUER = "https://localhost:4443"
-AGENT = "https://localhost:4445"
+SELFHOST = "https://localhost:4444"
 
 
 def run(args, **kwargs):
@@ -36,7 +35,7 @@ def once(name, value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", action="store_true", help="Rebuild binaries and the console")
+    parser.add_argument("--build", action="store_true", help="Rebuild binaries and both UIs")
     parser.add_argument("--setup-only", action="store_true", help="Prepare databases and builds without starting servers")
     args = parser.parse_args()
     os.umask(0o077)
@@ -48,7 +47,7 @@ def main():
     nuxt = ROOT / "frontend/node_modules/.bin/nuxt"
     if not nuxt.exists():
         raise RuntimeError("Install frontend dependencies first: cd frontend && pnpm install --frozen-lockfile")
-    for port in (4443, 4445, 6392):
+    for port in (4443, 4444, 6392):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -74,6 +73,7 @@ def main():
         run(["openssl", "pkey", "-in", PRIVATE / "authly_signing.pem", "-pubout", "-out", PRIVATE / "authly_public.pem"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         (PRIVATE / "authly_public_keys.json").write_text(json.dumps({"local": (PRIVATE / "authly_public.pem").read_text()}))
     secrets_key_file = once("secrets_key", secrets.token_hex(32))
+    password_file = once("password", secrets.token_urlsafe(24) + "Aa1!")
     issuer_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_issuer", PORT="4443",
                       JOOBQUI_AUTH_MODE="authly", JOOBQUI_AUTH_ISSUER=ISSUER, JOOBQUI_AUTH_KEY_ID="local",
                       JOOBQUI_AUTH_SIGNING_KEY_FILE=str(PRIVATE / "authly_signing.pem"),
@@ -81,10 +81,10 @@ def main():
                       JOOBQUI_SECRETS_KEY_FILE=secrets_key_file,
                       JOOBQUI_ENCRYPTION_KEYS_FILE=once("encryption_keys", "local:" + base64.b64encode(secrets.token_bytes(32)).decode()),
                       JOOBQUI_METRICS_TOKEN_FILE=once("metrics_token", secrets.token_hex(32)),
-                      JOOBQUI_BOOTSTRAP_PASSWORD_FILE=once("password", secrets.token_urlsafe(24)),
+                      JOOBQUI_BOOTSTRAP_PASSWORD_FILE=password_file,
                       JOOBQUI_UI_DIR=str(STATE / "console-ui"),
-                      JOOBQUI_OPERATIONS_SERVICES_FILE=str(PRIVATE / "operations_services.json"),
-                      LOCAL_CONSOLE_DIRECTORY=str(PRIVATE))
+                      LOCAL_CONSOLE_DIRECTORY=str(PRIVATE),
+                      LOCAL_SELFHOST_ORIGIN=SELFHOST)
     for database in ("joobqui_local_issuer", "joobqui_local_selfhost"):
         result = subprocess.run(["psql", "postgres://localhost:5432/postgres", "-Atc", f"SELECT 1 FROM pg_database WHERE datname='{database}'"], capture_output=True, text=True, check=True)
         if result.stdout.strip() == "1":
@@ -95,27 +95,31 @@ def main():
         if result.stdout.strip() != "1":
             run(["createdb", "-h", "localhost", database])
 
-    builds = [("console", "src/control.cr"), ("agent", "src/operations_agent.cr"),
-              ("prepare", "script/fixtures/prepare_console.cr"),
-              ("worker", "src/demo_worker.cr"), ("queue-worker", "src/queue_worker.cr")]
-    build_env = env
-    for name, source in builds:
+    builds = [
+        ("console", "src/control.cr", ROOT / "bin/joobqui-control-plane"),
+        ("selfhosted", "src/self_hosted.cr", ROOT / "bin/joobqui-selfhosted"),
+        ("prepare", "script/fixtures/prepare_console.cr", None),
+    ]
+    for name, source, prebuilt in builds:
         binary = STATE / name
+        if not args.build and prebuilt and prebuilt.exists() and not binary.exists():
+            shutil.copy2(prebuilt, binary)
         if args.build or not binary.exists():
             print(f"Building {name}…", flush=True)
-            run(["crystal", "build", source, "-o", binary], env=build_env)
-    for name, control in (("console-ui", "true"),):
+            run(["crystal", "build", source, "-o", binary], env=env)
+    for name, control in (("console-ui", "true"), ("selfhosted-ui", "false")):
         target = STATE / name
         if args.build or not target.exists():
             print(f"Building {name}…", flush=True)
-            with (STATE / "frontend-build.log").open("w") as build_log:
+            with (STATE / f"{name}-build.log").open("w") as build_log:
                 subprocess.run([str(nuxt), "generate"], cwd=ROOT / "frontend", check=True,
                                stdout=build_log, stderr=subprocess.STDOUT,
                                env=dict(env, NUXT_CONTROL_PLANE=control, NUXT_APP_BASE_URL="/ui/", NUXT_PUBLIC_MOCK_MODE="false"))
+            if target.exists():
+                shutil.rmtree(target)
             shutil.copytree(ROOT / "frontend/.output/public", target, dirs_exist_ok=True)
     run([STATE / "prepare"], env=issuer_env)
     deployment = json.loads((PRIVATE / "environment.json").read_text())
-    (PRIVATE / "operations_services.json").write_text(json.dumps([{**deployment, "origin": AGENT, "auth_protocol": "authly"}]))
     queue_config = STATE / "joobq.yml"
     if not queue_config.exists():
         queue_config.write_text('''joobq:
@@ -147,18 +151,39 @@ def main():
 ''')
     archive_dir = STATE / "workflow-archive"
     archive_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    selfhost_env = dict(env, DATABASE_URL="postgres://localhost:5432/joobqui_local_selfhost", PORT="4445",
-                        SESSION_SECRET_FILE=once("session_secret", secrets.token_hex(32)),
-                        JOOBQUI_SECRETS_KEY=Path(secrets_key_file).read_text().strip(),
-                        JOOBQUI_AUTH_MODE="authly", JOOBQUI_AUTH_ISSUER=ISSUER,
-                        JOOBQUI_AUTH_PUBLIC_KEYS_FILE=str(PRIVATE / "authly_public_keys.json"),
-                        REDIS_HOST="127.0.0.1", REDIS_PORT="6392", JOOBQ_CONFIG_FILE=str(queue_config),
-                        JOOBQUI_WORKFLOW_ARCHIVE_DIR=os.environ.get("JOOBQUI_WORKFLOW_ARCHIVE_DIR", str(archive_dir)),
-                        JOOBQUI_WORKFLOW_RETENTION_DAYS=os.environ.get("JOOBQUI_WORKFLOW_RETENTION_DAYS", "7"),
-                        JOOBQUI_WORKFLOW_ARCHIVE_REDACT=os.environ.get("JOOBQUI_WORKFLOW_ARCHIVE_REDACT", "false"),
-                        JOOBQUI_OPERATIONS_ORGANIZATION_ID=deployment["organization_id"],
-                        JOOBQUI_OPERATIONS_ENVIRONMENT_ID=deployment["environment_id"])
-    print(f"Console: {ISSUER}/ui/\nEmail: developer@example.test\nPassword file: {PRIVATE / 'password'}\nLocal CA certificate: {PRIVATE / 'ca.pem'}", flush=True)
+    session_secret = Path(once("session_secret", secrets.token_hex(32))).read_text().strip()
+    raw_password = Path(password_file).read_text().strip()
+    if len(raw_password) < 8 or not any(c.isupper() for c in raw_password) or not any(c.islower() for c in raw_password) or not any(c.isdigit() for c in raw_password) or not any(not c.isalnum() for c in raw_password):
+        raw_password = raw_password + "Aa1!"
+        Path(password_file).chmod(0o600)
+        Path(password_file).write_text(raw_password + "\n")
+    selfhost_env = dict(
+        env,
+        DATABASE_URL="postgres://localhost:5432/joobqui_local_selfhost",
+        PORT="4444",
+        SESSION_SECRET=session_secret,
+        JOOBQUI_SECRETS_KEY=Path(secrets_key_file).read_text().strip(),
+        JOOBQUI_LICENSE=deployment["license_token"],
+        JOOBQUI_LICENSE_ISSUER=ISSUER,
+        JOOBQUI_LICENSE_PUBLIC_KEYS_FILE=str(PRIVATE / "authly_public_keys.json"),
+        JOOBQUI_PUBLIC_ORIGIN=SELFHOST,
+        JOOBQUI_UI_DIR=str(STATE / "selfhosted-ui"),
+        REDIS_HOST="127.0.0.1",
+        REDIS_PORT="6392",
+        JOOBQ_CONFIG_FILE=str(queue_config),
+        JOOBQUI_WORKFLOW_ARCHIVE_DIR=os.environ.get("JOOBQUI_WORKFLOW_ARCHIVE_DIR", str(archive_dir)),
+        JOOBQUI_WORKFLOW_RETENTION_DAYS=os.environ.get("JOOBQUI_WORKFLOW_RETENTION_DAYS", "7"),
+        JOOBQUI_WORKFLOW_ARCHIVE_REDACT=os.environ.get("JOOBQUI_WORKFLOW_ARCHIVE_REDACT", "false"),
+        JOOBQUI_ACCOUNT_PASSWORD=raw_password,
+    )
+    print(
+        f"Control Plane Portal : {ISSUER}/ui/\n"
+        f"Self-Hosted Console  : {SELFHOST}/ui/\n"
+        f"Admin Email          : developer@example.test\n"
+        f"Password             : {raw_password} (from {PRIVATE / 'password'})\n"
+        f"Local CA certificate : {PRIVATE / 'ca.pem'}",
+        flush=True,
+    )
     if args.setup_only:
         return
     processes = []
@@ -169,25 +194,6 @@ def main():
         logs.append(log)
         process = subprocess.Popen([str(arg) for arg in command], cwd=cwd, env=process_env, stdout=log, stderr=subprocess.STDOUT)
         processes.append((name, process))
-
-    def b64url(data):
-        return base64.urlsafe_b64encode(data).decode().rstrip("=")
-
-    def sign_grant():
-        now = int(time.time())
-        env_id = deployment["environment_id"]
-        header = b64url(json.dumps({"alg": "RS256", "typ": "JWT", "kid": "local"}).encode())
-        claims = {**deployment, "iss": ISSUER, "aud": f"{ISSUER}/agents/{env_id}",
-                  "sub": "fleet", "cid": "gateway", "token_type": "access_token",
-                  "scope": "operations:request",
-                  "purpose": f"agents/{env_id}", "kind": "internal_service",
-                  "role": "viewer", "browser": False, "iat": now, "exp": now + 30,
-                  "jti": secrets.token_hex(16), "method": "GET",
-                  "target": "/internal/telemetry", "digest": hashlib.sha256(b"").hexdigest()}
-        signing_input = f"{header}.{b64url(json.dumps(claims).encode())}"
-        sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(PRIVATE / "authly_signing.pem")],
-                             input=signing_input.encode(), capture_output=True, check=True).stdout
-        return {"X-JoobQUI-Operations-Grant": f"{signing_input}.{b64url(sig)}"}
 
     def wait_for(url, headers=None):
         context = ssl.create_default_context(cafile=str(PRIVATE / "ca.pem"))
@@ -214,17 +220,27 @@ def main():
         redis_dir = STATE / "redis"
         redis_dir.mkdir(exist_ok=True)
         start("redis", ["redis-server", "--bind", "127.0.0.1", "--port", "6392", "--dir", redis_dir, "--appendonly", "yes"])
-        start("console", [STATE / "console"], issuer_env)
+        start("console", [STATE / "console", "serve"], issuer_env)
         wait_for(ISSUER + "/health/ready")
-        # Demo worker loads the shared environment directly, without self_hosted.cr's file adapter.
-        worker_env = dict(selfhost_env, SESSION_SECRET=Path(selfhost_env["SESSION_SECRET_FILE"]).read_text().strip())
-        del worker_env["SESSION_SECRET_FILE"]
+
+        # Run Self-Hosted migrations and ensure the local admin account exists
+        run([STATE / "selfhosted", "migrate"], env=selfhost_env)
+        subprocess.run(
+            [str(STATE / "selfhosted"), "accounts:create", "developer@example.test", "developer", "--role", "admin"],
+            cwd=ROOT,
+            env=selfhost_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+
+        worker_env = dict(selfhost_env)
         del worker_env["JOOBQ_CONFIG_FILE"]
-        start("workflow-worker", [STATE / "worker"], worker_env)
-        start("queue-worker", [STATE / "queue-worker", "--worker"], worker_env | {"JOOBQ_CONFIG_FILE": str(queue_config)})
-        start("agent", [STATE / "agent"], selfhost_env)
-        wait_for(AGENT + "/internal/telemetry", sign_grant)
-        print("The SaaS console is ready. Its operational service has no UI. Ctrl-C stops the stack.", flush=True)
+        start("workflow-worker", [STATE / "selfhosted", "--demo-worker"], worker_env)
+        start("queue-worker", [STATE / "selfhosted", "--worker"], selfhost_env)
+        start("selfhosted", [STATE / "selfhosted"], selfhost_env)
+        wait_for(SELFHOST + "/api/v1/capabilities")
+        print("Both the Control Plane (4443) and Licensed Self-Hosted Console (4444) are ready. Ctrl-C stops the stack.", flush=True)
         while True:
             for name, process in processes:
                 if process.poll() is not None:

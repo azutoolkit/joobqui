@@ -10,9 +10,9 @@ module JoobQUI::ControlPlane
       header "Cache-Control", "no-store"
       header "Pragma", "no-cache"
       ledger = ledger.not_nil!
-      billing = billing.not_nil!
       limiter = limiter.not_nil!
       if action == "webhook"
+        raise ApiFailure.new(503, "billing_not_configured") unless billing
         text = bounded_body(65536)
         event = signature.not_nil!.verify(text, header["Stripe-Signature"]?.to_s)
         billing.event(event)
@@ -26,7 +26,7 @@ module JoobQUI::ControlPlane
       LicensingRequest.validate_empty!(body) if action.in?("portal", "disable", "rotate")
       case action
       when "status"
-        active = billing.refresh(actor.organization_id)
+        active = billing ? billing.refresh(actor.organization_id) : ledger.eligible?(actor.organization_id)
         deployments = ledger.deployments(actor.organization_id).map do |d|
           Views::LicensingDeploymentSummary.new(
             id: d.id,
@@ -64,12 +64,14 @@ module JoobQUI::ControlPlane
           )
         )
       when "checkout"
+        raise ApiFailure.new(503, "billing_not_configured") unless billing
         tier = body["tier"]?.try(&.as_s?) || "starter"
         JsonResponse.new(Views::LicensingUrl.new(url: billing.checkout(actor, header["Idempotency-Key"]?.to_s, tier: tier)))
       when "portal"
+        raise ApiFailure.new(503, "billing_not_configured") unless billing
         JsonResponse.new(Views::LicensingUrl.new(url: billing.portal(actor)))
       when "register"
-        billing.refresh(actor.organization_id)
+        billing.try(&.refresh(actor.organization_id))
         reg_req = LicensingRegisterDeploymentRequest.from_payload(body)
         deployment, secret, smart_token = ledger.register(actor, reg_req.origin, reg_req.name)
         JsonResponse.new(
@@ -101,11 +103,11 @@ module JoobQUI::ControlPlane
       when "authorization"
         id = UUID.new(params.query["client_id"]?.to_s)
         target = ledger.deployment(actor, id)
-        active = billing.refresh(actor.organization_id)
+        active = billing ? billing.refresh(actor.organization_id) : ledger.eligible?(actor.organization_id)
         JsonResponse.new(Views::LicensingAuthorization.new(deployment_id: target.id, origin: target.origin, callback_uri: target.callback, eligible: active))
       when "authorize"
         auth_req = LicensingAuthorizeRequest.from_payload(body)
-        billing.refresh(actor.organization_id)
+        billing.try(&.refresh(actor.organization_id))
         browser = cookies[JoobQUI::SessionCookies::CONTROL_SESSION_COOKIE]?.try(&.value) || raise ApiFailure.new(401, "browser_session_required")
         url = ledger.authorize_oidc(actor, auth_req.client_uuid, browser, auth_req.challenge, auth_req.state, auth_req.redirect_uri, auth_req.resolved_scope, auth_req.resolved_nonce)
         JsonResponse.new(Views::LicensingRedirect.new(redirect_uri: url))
@@ -488,7 +490,6 @@ module JoobQUI::ControlPlane
     post "/v1/licensing/checkout"
     post "/v1/licensing/portal"
     post "/v1/licensing/deployments"
-    post "/v1/licensing/heartbeat"
     post "/v1/licensing/deployments/:id/rotate"
     post "/v1/licensing/deployments/:id/disable"
     get "/v1/licensing/authorization"
@@ -497,6 +498,22 @@ module JoobQUI::ControlPlane
     public!
     csrf_exempt!
     summary "Billing unconfigured fallback endpoint"
+
+    def initialize(@reason : String)
+    end
+
+    def call : JsonResponse
+      raise ApiFailure.new(503, @reason)
+    end
+  end
+
+  class LicensingWebhookUnavailable
+    include Azu::Endpoint(Azu::Request, JsonResponse)
+
+    post "/billing/stripe/webhook"
+    public!
+    csrf_exempt!
+    summary "Stripe webhook fallback when Stripe is not configured"
 
     def initialize(@reason : String)
     end
@@ -544,8 +561,28 @@ module JoobQUI::ControlPlane
         endpoint PlatformDeploymentDisableEndpoint.new(ledger)
         endpoint PlatformDeploymentEnableEndpoint.new(ledger)
       end
-    else
+    elsif identity
       ledger = JoobQUI::Licensing::Ledger.new(db, (ENV["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity)
+      mount_oauth_endpoints(app)
+      app.routes do
+        endpoint LicensingSubscriptionEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingCheckoutEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingPortalEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingRegisterDeploymentEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingHeartbeatEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingRotateDeploymentEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingDisableDeploymentEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingAuthorizationReadEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingAuthorizeEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingWebhookUnavailable.new("billing_not_configured")
+        endpoint PlatformOrganizationsEndpoint.new(ledger)
+        endpoint PlatformLicenseOverrideEndpoint.new(ledger)
+        endpoint PlatformDeploymentsEndpoint.new(ledger)
+        endpoint PlatformDeploymentDisableEndpoint.new(ledger)
+        endpoint PlatformDeploymentEnableEndpoint.new(ledger)
+      end
+    else
+      ledger = JoobQUI::Licensing::Ledger.new(db)
       app.routes do
         endpoint LicensingHeartbeatEndpoint.new(ledger, nil, limiter)
         endpoint PlatformOrganizationsEndpoint.new(ledger)
