@@ -12,7 +12,7 @@ const busy = ref(false)
 const router = useRouter()
 const route = useRoute()
 const canSignUp = ref(false)
-const sharedSaaS = ref(useRuntimeConfig().public.mockMode !== true), checkingLicense = ref(true)
+const sharedSaaS = ref(false), checkingLicense = ref(true)
 const sso = ref<{ name: string; only: boolean } | null>(null)
 // Where single sign-on sent the browser back to after a refusal (coarse on purpose; the audit log has the reason).
 const licensedErrors: Record<string, string> = {
@@ -32,11 +32,18 @@ const code = ref('')
 // The links below the form only appear where the server offers them (the answer is public).
 onMounted(async () => {
   try {
-    if (useRuntimeConfig().public.mockMode === true) return
-    const response = await fetch(`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/license`, { credentials: 'same-origin' })
-    if (response.ok) { const info = await response.json(); if (info.shared_login !== true) error.value = 'This server has not enabled mandatory SaaS sign-in.' }
-  } catch { error.value = 'The shared sign-in service is unavailable. Please retry.' }
-  finally { checkingLicense.value = false }
+    if (useRuntimeConfig().public.mockMode !== true) {
+      const response = await fetch(`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/license`, { credentials: 'same-origin' })
+      if (response.ok) {
+        const info = await response.json()
+        sharedSaaS.value = info.shared_login === true
+      }
+    }
+  } catch {
+    sharedSaaS.value = false
+  } finally {
+    checkingLicense.value = false
+  }
   if (sharedSaaS.value) return
   try {
     const capabilities = await useJoobqApi().capabilities()

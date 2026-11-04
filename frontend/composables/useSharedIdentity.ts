@@ -13,11 +13,11 @@ export interface SelfHostedLicenseInfo {
 }
 
 export function useSharedIdentity() {
-  const isLive = ref(useRuntimeConfig().public.mockMode !== true)
+  const isLive = ref(false)
   const issuer = ref(''), error = ref('')
   const license = ref<SelfHostedLicenseInfo | null>(null)
   onMounted(async () => {
-    if (!isLive.value) return
+    if (useRuntimeConfig().public.mockMode === true) return
     try {
       const response = await fetch(`${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/license`, { credentials: 'same-origin' })
       if (!response.ok) { isLive.value = false; return }
@@ -31,6 +31,7 @@ export function useSharedIdentity() {
       if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') { isLive.value = false; return }
       if (url.protocol !== 'https:' || url.username || url.password) throw new Error()
       issuer.value = url.origin
+      isLive.value = true
     } catch {
       isLive.value = false
     }
