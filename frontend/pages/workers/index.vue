@@ -236,7 +236,7 @@ async function copySnippet() {
         </div>
       </CardHeader>
       <CardContent>
-        <pre class="overflow-x-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed">{{ sdkSnippets[selectedSdk] }}</pre>
+        <CodeHighlighter :code="sdkSnippets[selectedSdk]" :language="selectedSdk" />
       </CardContent>
     </Card>
   </template>
