@@ -118,8 +118,14 @@ module JoobQUI
   # (`JOOBQUI_API_TOKENS`: comma-separated SHA-256 hashes, e.g. `echo -n "$TOKEN" | sha256sum`; or tokens an admin
   # created in the console, kept in the database and checked after those).
   def self.api_authenticator : Api::Authenticator
+    env_tokens = ENV["JOOBQUI_API_TOKENS"]?
+    if plain = ENV["JOOBQUI_API_TOKEN"]?.try(&.strip.presence)
+      role = ENV["JOOBQUI_API_TOKEN_ROLE"]?.try(&.strip.presence) || "admin"
+      entry = "#{Api::BearerTokens.hash(plain)}:#{role}"
+      env_tokens = env_tokens.try(&.presence) ? "#{env_tokens},#{entry}" : entry
+    end
     Api::Authenticators.new([
-      Api::BearerTokens.parse(ENV["JOOBQUI_API_TOKENS"]?),
+      Api::BearerTokens.parse(env_tokens),
       Api::StoredTokens.new(TokenRepository.new, blocked: ->(owner : Int64) { MfaGate.owes?(owner) }, refused: ->(token : Api::ApiToken, reason : String) { token_refused(token, reason) }),
       Api::SessionCookie.new(-> { signed_in_principal }),
     ] of Api::Authenticator)

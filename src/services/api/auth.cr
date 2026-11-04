@@ -105,6 +105,9 @@ module JoobQUI::Api
     end
 
     def authenticate(context : HTTP::Server::Context) : Principal?
+      if existing = context.principal?.try(&.as?(Principal))
+        return existing
+      end
       @chain.each { |a| a.authenticate(context).try { |principal| return principal } }
       nil
     end
