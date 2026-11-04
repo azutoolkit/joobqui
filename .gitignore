@@ -62,3 +62,17 @@ __pycache__/
 
 *.pem
 *.pub
+
+# Rust SDK and demo build output
+sdks/rust/target/
+sdks/rust/Cargo.lock
+examples/polyglot-demo/rust/target/
+examples/polyglot-demo/rust/Cargo.lock
+
+# code-review-graph index (rebuilt on demand)
+.code-review-graph/
+
+# Marketing and docs website (website/, its own pnpm project)
+website/node_modules
+website/dist
+website/.astro

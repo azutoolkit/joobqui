@@ -41,9 +41,9 @@ describe "JoobQUI::ControlPlane.openapi_document" do
     body = JSON.parse(doc.to_json)
 
     body["openapi"].as_s.should eq("3.1.0")
-    body["info"]["title"].as_s.should eq("JoobQUI tenant API")
+    body["info"]["title"].as_s.should eq("JoobQUI Control Plane API")
     body["info"]["version"].as_s.should eq("1.0.0")
-    body["info"]["description"].as_s.should contain("Multi-tenant SaaS control plane")
+    body["info"]["description"].as_s.should contain("License & Deployment Portal")
 
     checked_in = File.expand_path("../../src/services/control_plane/openapi.json", __DIR__)
     File.exists?(checked_in).should be_true
@@ -79,18 +79,11 @@ describe "JoobQUI::ControlPlane.openapi_document" do
 
     %w[
       OrganizationList
-      EnvironmentPage
-      FleetSummary
-      JobEnqueued
-      EnvironmentProbeResult
-      EnvironmentOnboarded
-      OperationsPage
       MemberPage
       AuditPage
       SettingsView
       SecurityView
       CreatedToken
-      AlertRulePage
       Capabilities
       MfaStatus
       MfaSetup

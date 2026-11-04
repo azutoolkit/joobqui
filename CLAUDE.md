@@ -396,3 +396,22 @@ Requests that none of these answer reach the Azu router, which has only the two 
 | pg | PostgreSQL driver |
 
 The Redis client, `crinja` and `cron_parser` are in `shard.lock` as dependencies of these. Azu loads Crinja for exactly one page: `public/templates/error.html`, which it renders for errors when the caller accepts HTML (`src/joobqui.cr` sets `c.templates.path = "public/templates"`, relative to the working directory). The app has no other templates.
+
+## Token Optimization & Cloud Execution Protocol
+
+Cloud containers are ephemeral: `.claude/hooks/cloud-bootstrap.sh` (the `SessionStart` hook) installs what is missing each session. All versions are pinned; change a version in one place (the script, `.mcp.json`) and verify it before committing.
+
+| Tool | Where | Use it for |
+|------|-------|------------|
+| RTK (`rtk` v1.1.0, `~/.local/bin`, checksum-verified) | `PreToolUse` Bash hook `.claude/hooks/pretooluse-bash.sh` → `rtk-rewrite.sh` | Compact output of `git status/diff/log`, `crystal spec`, `pnpm test`, linters and compilers. Rewriting is automatic; call `rtk read`, `rtk grep`, `rtk find` yourself (the hook sees only Bash, not Read/Grep/Glob) |
+| `context-mode` (`npx -y context-mode@1.0.169`) | `.mcp.json` | Big logs, test output, long files, web pages: `ctx_execute` / `ctx_index` + `ctx_search`, print only the answer instead of a raw dump. 2.x needs its Claude Code plugin; keep 1.0.169 until that is set up |
+| `code-review-graph` (`uvx code-review-graph@2.3.9 serve`) | `.mcp.json`, index in `.code-review-graph/` (ignored) | Callers, blast radius and review context. It parses the frontend (TypeScript/Vue), `sdks/`, `examples/` and scripts; it has **no Crystal parser**, so for `src/**/*.cr` use `rg -n` |
+| `headroom` (`uvx --from 'headroom-ai[mcp]==0.42.0' headroom mcp serve`) | `.mcp.json`, telemetry off | `headroom_compress` large JSON, stack traces and logs before reading them; `headroom_retrieve` to get the original back |
+| caveman | `.claude/skills/caveman/SKILL.md` | Terse chat replies (answer first, no ceremony) when the user asks for it or for long sessions. Its own exceptions hold: code, commits, docs, PRs, security warnings and questions to the user stay in full prose |
+
+**Native fallbacks.** Until a tool answers (first session, offline, an MCP still starting), use the shell and never wait on it:
+- `git status -sb`, `git diff --stat` before `git diff -- <path>`, `git log --oneline -n 20`
+- `rg -n '<pattern>' <dir>` (or `grep -rn`) instead of reading whole trees; `sed -n 'X,Yp' <file>` or `head`/`tail` for slices of a large file
+- `crystal spec <one file>` and `... 2>&1 | tail -n 40` for long runs; `wc -l` before opening a file of unknown size
+
+Check what is active with `rtk --version`, `rtk gain` (savings) and `/mcp`. The bootstrap logs to `~/.cache/claude-cloud-bootstrap.log`.

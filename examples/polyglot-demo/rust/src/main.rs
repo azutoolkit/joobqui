@@ -30,7 +30,7 @@ impl LedgerApp {
 }
 
 pub fn build_ledger_job() -> JobDef<LedgerApp> {
-    JobDef::new("SettleLedgerBatchJob", "ledger-rust", |_payload, ctx| {
+    JobDef::new("SettleLedgerBatchJob", "ledger-rust", |_payload: &str, ctx: &mut ExecutionContext<LedgerApp>| {
         let tenant_id = ctx
             .context
             .get("tenant_id")
@@ -59,7 +59,7 @@ pub fn build_treasury_workflow() -> Workflow<LedgerApp> {
             },
             Some(retry_policy(3, 500, 2.0, 10_000)),
             Some(Compensation::new(
-                |_inp, ctx| ctx.app.reverse_journal_entry("escrow"),
+                |_inp: &str, ctx: &mut ExecutionContext<LedgerApp>| ctx.app.reverse_journal_entry("escrow"),
                 Some(output("lock-escrow-account", None)),
             )),
         )

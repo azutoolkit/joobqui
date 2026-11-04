@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "context-mode": {
+      "command": "npx",
+      "args": ["-y", "context-mode@1.0.169"]
+    },
+    "code-review-graph": {
+      "command": "uvx",
+      "args": ["code-review-graph@2.3.9", "serve"]
+    },
+    "headroom": {
+      "command": "uvx",
+      "args": ["--from", "headroom-ai[mcp]==0.42.0", "headroom", "mcp", "serve"],
+      "env": { "HEADROOM_TELEMETRY": "off", "DO_NOT_TRACK": "1" }
+    }
+  }
+}

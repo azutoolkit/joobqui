@@ -6,6 +6,7 @@
 # `step`, `input`, `output`, `retry_policy`, `compensation`, `JoobQ::NonRetryableError`,
 # `worker.register_job`, `worker.register_workflow`) mirroring `JoobQ::Job` & `JoobQPro::Workflows::DSL`.
 
+require "time"
 require_relative "../../../sdks/ruby/lib/joobq"
 
 class SmtpRelayTimeoutError < StandardError; end

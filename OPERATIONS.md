@@ -202,6 +202,16 @@ Existing migrations: `add_role_to_accounts` (old accounts become operators, the 
 
 **Updates, replay and migration run in the web process.** `POST …/updates/:name` validates in the web process: a handler that names a Crystal validator (`Updates.validator`) is refused as `unknown_validator` unless the web process registered the same validator. Replay and migrate need the web process to know the definition (registered by a worker or the server) and the validators the same way. A replay or migration of a long history is refused over 20,000 events.
 
+## Polyglot SDK workflows
+
+A workflow started through `POST /api/v1/sdk/workflows` that has no Crystal definition runs entirely in the SDK
+worker of its `task_queue`; the engine only holds a stand-in definition whose one step, `execute`, waits on the
+reserved signal `joobqui.sdk.execute` (refused on every signal route), and the SDK task closes the run. Versions
+before this registered that step as an activity, so a Crystal worker on `wf_activities` also ran it and failed with
+`no activity registered as <workflow name>`. The next start of each such workflow replaces the stand-in with a new
+version, but runs already open on the old one stay pinned to it: terminate them in the console (or flush a demo
+Redis). A run whose SDK task is lost stays running until it is terminated: the stand-in step has no timeout.
+
 ## Several instances and leader leases
 
 Instances of the web process share what matters through PostgreSQL and Redis (the list is under "Several instances" in `frontend/docs/api-contract.md`). Two jobs must run on one instance only, so each instance asks Redis for a lease (`SET NX PX`, 30 seconds, renewed every 10; the value is a random owner, so only the holder can extend or release it):
@@ -238,6 +248,41 @@ Mail (password reset, email confirmation, email channels) is sent only when `Ema
 - **Dockerfile.** Three stages: Node 22 generates the console (`NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false`), `crystallang/crystal:1.22.0-alpine` builds `joobqui` (`--release --static`; joobq-pro is private, so the BuildKit secret `github_token` is needed), and an Alpine image holds the binary, `public/`, `config/` and the console (`public/ui`). It runs `./joobqui` as the unprivileged user `joobqui` in `/app`, sets `TZ=America/New_York` and `CRYSTAL_ENV=production` (so the YAML, the session secret rule and the start-up checks apply; set `CRYSTAL_ENV=development` to opt out), and declares port 4000 (Azu's default; `PORT` changes it). It has no `HEALTHCHECK`, because a worker (`./joobqui --worker`) serves no HTTP: use the platform's check on `/joobq/health/check`. The demo worker is not in it. A queue worker from this image: `./joobqui --worker`.
 - **fly.toml.** App `joobqui`, region `ewr`, a `web` and a `worker` process, port 8080, `CRYSTAL_ENV=production`, `CRYSTAL_WORKERS=1`, `REDIS_HOST` an Upstash host, `JOOBQUI_CLIENT_IP_HEADER=Fly-Client-IP`, `force_https`, an HTTP check on `/joobq/health/check`, 1 GB shared CPU, `min_machines_running = 1`. Secrets (`SESSION_SECRET`, `DATABASE_URL`, `REDIS_PASS`, and whichever of `JOOBQUI_SECRETS_KEY`, `SMTP_*`, `JOOBQUI_OIDC_*` you use) go in `fly secrets set`; `JOOBQUI_PUBLIC_URL` is not secret and goes in `[env]`, not the file. It sets no `JOOBQUI_PUBLIC_URL` (commented) or `SMTP_HOST`, so the production start-up warns that reset mails cannot be sent. The worker runs the YAML schedules and queue jobs (see "Processes"); workflow schedules need `JOOBQUI_WORKFLOW_SCHEDULER=true` on web or your own workflow worker. `fly.toml` sets no `REDIS_TLS`. The Upstash host in it does not resolve from outside Fly's network (checked 2026-10-23: the name was unknown), so whether that endpoint needs TLS is unverified: open the database in the Upstash console and, if its connection string starts with `rediss://`, set `REDIS_TLS=true` (and the port shown there) in `[env]`; if the host name no longer exists, create the database again and update `REDIS_HOST`, `REDIS_PORT` and the `REDIS_PASS` secret.
 - **Start-up checks** (`JoobQUI.boot_checks!`, production only): the server refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on without mail being ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL`, and (earlier, from `src/config/secret_check.cr`) when `SESSION_SECRET` is missing, shorter than 32 characters or one character repeated. In any environment it stops when `JOOBQUI_MFA_REQUIRED_ROLES` names something that is not a role, when `JOOBQUI_OIDC_ISSUER` is set without the client id, secret and `JOOBQUI_PUBLIC_URL` (or with a role map it cannot read), and when the Redis settings cannot work (an unreadable CA file, TLS asked for on a unix socket, a bad number). It warns, in production, when `JOOBQUI_CLIENT_IP_HEADER` is unset and when mail cannot be sent. With `CRYSTAL_ENV` unset it prints a warning if `FLY_APP_NAME` is set or `DATABASE_URL` is not local.
+
+## Deploying to Render
+
+Render runs two things from `render.yaml` (a Blueprint): the public website (`joobq-website`, a static site built
+from `website/`) and the control plane (`joobqui-control-plane`, the License & Deployment Portal from the root
+`Dockerfile`) with its PostgreSQL database (`joobqui-control-db`). Only the self-hosted product is offered: customers
+run the console, workers and Redis themselves (`Dockerfile.selfhosted`), so nothing here uses Redis and the portal
+never connects to a customer's Redis. Plans: Starter web service and Basic PostgreSQL (about $7 + $6 a month); the
+static site is free.
+
+1. **Apply the Blueprint.** Render dashboard > New > Blueprint > `azutoolkit/joobqui`, branch `master` (or this
+   branch for a trial). Render asks for the values marked `sync: false`:
+   - `JOOBQUI_ENCRYPTION_KEYS`: `echo "primary:$(openssl rand -base64 32)"`. Keep a copy outside Render: losing or
+     changing it makes the sealed values unreadable (rotation: put a new `id:key` first, keep the old one after it).
+   - `SITE_URL` (website): its public address, for example `https://joobq-website.onrender.com` or your domain.
+   `JOOBQUI_METRICS_TOKEN` is generated by Render; `DATABASE_URL` comes from the database.
+2. **Give the build access to joobq-pro.** On `joobqui-control-plane` > Environment > Secret Files, add a file named
+   exactly `github_token` holding a fine-grained GitHub token with read access to `azutoolkit/joobq-pro`. The
+   Dockerfile mounts it as the BuildKit secret `github_token` for `shards install` only; it is not stored in the
+   image. Then trigger a deploy (Manual Deploy > Deploy latest commit) if the first build failed without it.
+3. **Migrations** run as the pre-deploy command (`joobqui-control-plane migrate`) before each new version takes
+   traffic; `serve` refuses an outdated schema. If the pre-deploy log shows the usage line instead of
+   "Database migrations complete.", Render kept the image's ENTRYPOINT: change the command to `migrate`.
+4. **First organization and admin.** In the service's Shell:
+   `JOOBQUI_BOOTSTRAP_PASSWORD='<a strong password>' joobqui-control-plane bootstrap <slug> "<Name>" <email> <username>`
+   (it prints the organization and account ids).
+5. **Check it.** `curl https://<service>.onrender.com/health/ready` answers `{"status":"ready"}` (it is also Render's
+   health check); `/metrics` needs `Authorization: Bearer <JOOBQUI_METRICS_TOKEN>`.
+6. **Custom domains.** Add them under each service's Settings > Custom Domains, then update `SITE_URL` (website) and,
+   once set, `JOOBQUI_PUBLIC_ORIGIN` (portal).
+
+Not configured in the first deploy, each a set of dashboard secrets (the list is commented in `render.yaml`):
+Authly sign-in (`JOOBQUI_AUTH_*`, `JOOBQUI_SECRETS_KEY`; keys from `scripts/init-authly-signing.py`, issuer = the
+portal's public HTTPS origin), Stripe billing (`JOOBQUI_STRIPE_*`, see `deploy/compose.billing.yml`) and mail (`SMTP_*`).
+Pushes to the Blueprint branch redeploy each service only when its `buildFilter` paths change.
 
 ## Commands
 

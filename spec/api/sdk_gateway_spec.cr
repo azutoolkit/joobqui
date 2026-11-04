@@ -1,4 +1,4 @@
-require "./access_support"
+require "./workflow_support"
 
 describe JoobQUI::Api::Resources::SdkGateway do
   headers = {"Authorization" => "Bearer #{ApiSpec::TOKEN}"}
@@ -194,6 +194,66 @@ describe JoobQUI::Api::Resources::SdkGateway do
     detail["failure"]["stack_frames"][0]["line"].as_i.should eq(54)
     steps = detail["steps"].as_a
     steps.any? { |s| s["id"].as_s == "charge_card" && s["status"].as_s == "completed" }.should be_true
+  end
+
+  it "never hands a code-first SDK workflow to the Crystal activity workers on wf_activities" do
+    start = ApiSpec.post("/api/v1/sdk/workflows", {
+      name:       "CustomerOnboardingWorkflow",
+      id:         "wf-ruby-onboarding-1",
+      task_queue: "crm-ruby",
+      input:      {tenant_id: "acme-enterprise", plan: "enterprise"},
+    }, headers: headers, on: AccessSpec.api)
+    start.status.should eq(201)
+
+    WfSpec.decide # an orchestrator pass, as the --demo-worker process makes
+    redis = ApiSpec.store.redis
+    redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
+    state, _ = WfSpec.engine.load("wf-ruby-onboarding-1").not_nil!
+    state.closed?.should be_false
+    state.step("execute").status.waiting?.should be_true
+    redis.llen("crm-ruby").should eq(1)
+
+    task = ApiSpec.post("/api/v1/sdk/tasks/poll", {
+      worker_id:   "rb-crm-1",
+      task_queues: ["crm-ruby"],
+      max_tasks:   1,
+    }, headers: headers, on: AccessSpec.api).json["tasks"].as_a.first
+    task["kind"].as_s.should eq("workflow")
+    # The reserved signal would close the run while the SDK worker still runs it, from either API.
+    ApiSpec.post("/api/v1/sdk/workflows/wf-ruby-onboarding-1/signal", {name: "joobqui.sdk.execute"},
+      headers: headers, on: AccessSpec.api).status.should eq(422)
+    ApiSpec.post("/api/v1/workflows/wf-ruby-onboarding-1/signal", {name: "joobqui.sdk.execute"},
+      headers: headers, on: AccessSpec.api).status.should eq(422)
+    WfSpec.engine.load("wf-ruby-onboarding-1").not_nil![0].closed?.should be_false
+
+    done = ApiSpec.post("/api/v1/sdk/tasks/#{task["lease_token"].as_s}/complete", {
+      worker_id:   "rb-crm-1",
+      output:      {onboarded: true},
+      checkpoints: {"provision-tenant" => {ok: true}, "execute" => {shadowed: true}},
+    }, headers: headers, on: AccessSpec.api)
+    done.status.should eq(200)
+    ApiSpec.store.redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
+
+    WfSpec.decide
+    detail = ApiSpec.get("/api/v1/workflows/wf-ruby-onboarding-1", headers: headers, on: AccessSpec.api).json
+    detail["status"].as_s.should eq("completed")
+    detail["steps"].as_a.any? { |s| s["id"].as_s == "provision-tenant" && s["status"].as_s == "completed" }.should be_true
+  end
+
+  it "replaces a stand-in definition registered as an activity by an earlier version" do
+    legacy = JoobQPro::Workflows::Definition.new("TreasuryReconciliationWorkflow",
+      [JoobQPro::Workflows::Step.activity("execute", "TreasuryReconciliationWorkflow")])
+    WfSpec.register(legacy)
+
+    ApiSpec.post("/api/v1/sdk/workflows", {
+      name: "TreasuryReconciliationWorkflow", id: "wf-rust-treasury-1", task_queue: "ledger-rust", input: {batch_id: "b1"},
+    }, headers: headers, on: AccessSpec.api).status.should eq(201)
+
+    WfSpec.decide
+    ApiSpec.store.redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
+    latest = WfSpec.engine.latest_definition("TreasuryReconciliationWorkflow").not_nil!
+    latest.version.should eq(2)
+    latest.steps[0].kind.signal?.should be_true
   end
 
   it "signs and verifies X-JoobQ-Signature for in-app push webhook task delivery" do

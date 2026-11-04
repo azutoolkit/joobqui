@@ -520,7 +520,13 @@ module JoobQUI::Licensing
 
     def active_users_count : Int32
       return 0 unless JoobQUI.database_configured?
-      JoobQUI::AccountRecord.where(active: true).count.to_i
+      # The accounts model is part of the self-hosted app, not of the API library (`src/services/api.cr`), whose
+      # specs build without it; such a build has no accounts to count.
+      {% if JoobQUI.has_constant?("AccountRecord") %}
+        JoobQUI::AccountRecord.where(active: true).count.to_i
+      {% else %}
+        0
+      {% end %}
     rescue
       0
     end

@@ -1,0 +1,6 @@
+caveman skill: vendored unchanged from https://github.com/JuliusBrussee/caveman
+(skills/caveman/SKILL.md at commit 2e068f735253cce28256744804785f01887d9646, 2026-11-01).
+Copyright 2026 Julius Brussee. Licensed under the Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0
+The `/caveman ultra` and `/caveman wenyan` aliases it mentions point to the `ultracave` / `megacave` skills,
+which are not vendored here.

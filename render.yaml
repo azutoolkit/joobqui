@@ -1,0 +1,99 @@
+# Render Blueprint: the JoobQ website and the JoobQUI control plane (License & Deployment Portal).
+#
+# Only the self-hosted product is offered: customers run the console, their workers and their Redis in their own
+# infrastructure (Dockerfile.selfhosted). Render hosts the public website and the portal that holds accounts,
+# billing and licenses. The portal needs PostgreSQL only; there is no Redis here.
+#
+# Apply it: Render dashboard > New > Blueprint > this repository. Before the first deploy succeeds, add the
+# secret file and the one secret value below (see OPERATIONS.md, "Deploying to Render").
+
+databases:
+  - name: joobqui-control-db
+    databaseName: joobqui
+    user: joobqui
+    plan: basic-256mb
+    postgresMajorVersion: "17"
+    region: oregon
+    # No public access: only services in this Render account and region reach it.
+    ipAllowList: []
+
+services:
+  # The control plane: the root Dockerfile, the `joobqui-control-plane` binary (ENTRYPOINT) with `serve` (CMD).
+  # The build reads the private joobq-pro shard with a GitHub token from the Docker build secret `github_token`:
+  # add a Secret File named exactly `github_token` to this service (a fine-grained token with read access to
+  # azutoolkit/joobq-pro). It is mounted only for that build step and never stored in the image.
+  - type: web
+    name: joobqui-control-plane
+    runtime: docker
+    plan: starter
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Applies pending migrations before the new version takes traffic; `serve` refuses an outdated schema.
+    preDeployCommand: joobqui-control-plane migrate
+    healthCheckPath: /health/ready
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - src/**
+        - config/**
+        - db/**
+        - frontend/**
+        - public/**
+        - Dockerfile
+        - shard.yml
+        - shard.lock
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: joobqui-control-db
+          property: connectionString
+      - key: CRYSTAL_ENV
+        value: production
+      - key: CRYSTAL_WORKERS
+        value: "1"
+      - key: JOOBQUI_DB_POOL_SIZE
+        value: "10"
+      # Bearer token for GET /metrics (at least 32 characters; Render generates a random base64 value).
+      - key: JOOBQUI_METRICS_TOKEN
+        generateValue: true
+      # Seals stored secrets. Format `id:base64-of-32-bytes`, comma-separated, first one active. Set it once:
+      #   echo "primary:$(openssl rand -base64 32)"
+      # Changing or losing it makes the sealed values unreadable.
+      - key: JOOBQUI_ENCRYPTION_KEYS
+        sync: false
+      # Later, when they are ready (all secrets: set them in the dashboard, never here):
+      #   JOOBQUI_PUBLIC_ORIGIN                         the portal's public HTTPS origin
+      #   JOOBQUI_AUTH_MODE=authly, JOOBQUI_AUTH_ISSUER, JOOBQUI_AUTH_KEY_ID,
+      #   JOOBQUI_AUTH_SIGNING_KEY, JOOBQUI_AUTH_PUBLIC_KEYS, JOOBQUI_SECRETS_KEY   (scripts/init-authly-signing.py)
+      #   JOOBQUI_STRIPE_SECRET_KEY, JOOBQUI_STRIPE_WEBHOOK_SECRET, JOOBQUI_STRIPE_SELF_HOSTED_PRICE,
+      #   JOOBQUI_STRIPE_LIVE_MODE, JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS              (deploy/compose.billing.yml)
+      #   SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM
+
+  # The marketing and documentation website (website/, Astro, fully static, served at the domain root).
+  - type: web
+    name: joobq-website
+    runtime: static
+    rootDir: website
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    staticPublishPath: dist
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - website/**
+    envVars:
+      - key: NODE_VERSION
+        value: "22.12.0"
+      # The public address of the site (canonical URLs, sitemap), e.g. https://joobq.dev or the onrender.com URL.
+      - key: SITE_URL
+        sync: false
+    headers:
+      - path: /_astro/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin

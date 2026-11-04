@@ -83,7 +83,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       DB.open(url) do |db|
         runtime, state, account, org, mfa, login = IdentitySpec.fixture(db)
         browser, _ = login.finish(account, org.id.to_s)
-        db.exec("INSERT INTO billing_accounts(organization_id,customer_id,state,paid_until,verified_at) VALUES($1,$2,'active',now()+interval '10 minutes',now())", org.id, UUID.random.to_s)
+        db.exec("INSERT INTO billing_accounts(organization_id,customer_id,state,paid_until,verified_at,max_deployments) VALUES($1,$2,'active',now()+interval '10 minutes',now(),2)", org.id, UUID.random.to_s)
         ledger = JoobQUI::Licensing::Ledger.new(db, 2, runtime)
         actor = JoobQUI::Licensing::Actor.new(org.id, account, "admin")
         target, secret = ledger.register(actor, "https://paid.example")

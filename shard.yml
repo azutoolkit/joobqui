@@ -17,7 +17,7 @@ license: MIT
 dependencies:
   authly:
     github: azutoolkit/authly
-    commit: a168ce5ae544f6682ac302e473492b008932a6fd
+    version: "= 1.3.7"
   azu:
     github: azutoolkit/azu
     version: "= 1.0.7"
@@ -29,7 +29,7 @@ dependencies:
     version: "= 0.2.7"
   session:
     github: azutoolkit/session
-    version: "= 1.0.32"
+    version: "= 1.1.0"
   joobq:
     github: azutoolkit/joobq
     commit: 2e5be17d145ead36d2d419c8ba4e4029837dd9c5
