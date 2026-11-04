@@ -52,7 +52,7 @@ module JoobQUI::ControlPlane
     get "/v1/tenant/settings"
     require_role :viewer
     require_scopes "console:read"
-    summary "Read organization settings and environment summaries"
+    summary "Read organization profile settings"
 
     def initialize(@service : TenantManagement?)
     end
@@ -79,32 +79,15 @@ module JoobQUI::ControlPlane
     end
   end
 
-  struct ManagementAlertsReadEndpoint
-    include Azu::Endpoint(Azu::Request, Json(Views::AlertRulePage))
-    include ManagementEndpointAction
-
-    get "/v1/tenant/alerts"
-    require_role :viewer
-    require_scopes "console:read"
-    summary "List configured alert rules and recent observations"
-
-    def initialize(@service : TenantManagement?)
-    end
-
-    def call : Json(Views::AlertRulePage)
-      Json(Views::AlertRulePage).new(execute_management(@service, "alerts", "read"))
-    end
-  end
-
   struct ManagementAccessSaveEndpoint
     include Azu::Endpoint(ManagementAccessSaveRequest, Json(Views::EmptyObject))
     include ManagementEndpointAction
 
-    post "/v1/tenant/access"
+    put "/v1/tenant/access/:id"
     require_role :admin
     require_scopes "console:write"
     audit! critical: true
-    summary "Grant or update an organization membership role"
+    summary "Assign role to organization member"
 
     def initialize(@service : TenantManagement?)
     end
@@ -122,7 +105,7 @@ module JoobQUI::ControlPlane
     require_role :admin
     require_scopes "console:write"
     audit! critical: true
-    summary "Remove a member from the organization"
+    summary "Remove member from organization"
 
     def initialize(@service : TenantManagement?)
     end
@@ -136,7 +119,7 @@ module JoobQUI::ControlPlane
     include Azu::Endpoint(ManagementSettingsSaveRequest, Json(Views::EmptyObject))
     include ManagementEndpointAction
 
-    patch "/v1/tenant/settings"
+    put "/v1/tenant/settings"
     require_role :admin
     require_scopes "console:write"
     audit! critical: true
@@ -147,24 +130,6 @@ module JoobQUI::ControlPlane
 
     def call : Json(Views::EmptyObject)
       Json(Views::EmptyObject).new(execute_management(@service, "settings", "save"))
-    end
-  end
-
-  struct ManagementEnvironmentSettingsEndpoint
-    include Azu::Endpoint(ManagementEnvironmentSettingsRequest, Json(Views::EmptyObject))
-    include ManagementEndpointAction
-
-    patch "/v1/tenant/settings/environments/:id"
-    require_role :admin
-    require_scopes "console:write"
-    audit! critical: true
-    summary "Update environment display name and enabled status"
-
-    def initialize(@service : TenantManagement?)
-    end
-
-    def call : Json(Views::EmptyObject)
-      Json(Views::EmptyObject).new(execute_management(@service, "settings", "environment"))
     end
   end
 
@@ -204,42 +169,6 @@ module JoobQUI::ControlPlane
     end
   end
 
-  struct ManagementAlertSaveEndpoint
-    include Azu::Endpoint(ManagementAlertSaveRequest, Json(Views::EmptyObject))
-    include ManagementEndpointAction
-
-    put "/v1/tenant/alerts/:id"
-    require_role :admin
-    require_scopes "console:write"
-    audit! critical: true
-    summary "Create or update an alert rule"
-
-    def initialize(@service : TenantManagement?)
-    end
-
-    def call : Json(Views::EmptyObject)
-      Json(Views::EmptyObject).new(execute_management(@service, "alerts", "save"))
-    end
-  end
-
-  struct ManagementAlertRemoveEndpoint
-    include Azu::Endpoint(ManagementAlertRemoveRequest, Json(Views::EmptyObject))
-    include ManagementEndpointAction
-
-    delete "/v1/tenant/alerts/:id"
-    require_role :admin
-    require_scopes "console:write"
-    audit! critical: true
-    summary "Delete an alert rule"
-
-    def initialize(@service : TenantManagement?)
-    end
-
-    def call : Json(Views::EmptyObject)
-      Json(Views::EmptyObject).new(execute_management(@service, "alerts", "remove"))
-    end
-  end
-
   def self.register_management(app : Azu::App, service : TenantManagement)
     configure_auth!(app)
     app.routes do
@@ -247,15 +176,11 @@ module JoobQUI::ControlPlane
       endpoint ManagementAuditReadEndpoint.new(service)
       endpoint ManagementSettingsReadEndpoint.new(service)
       endpoint ManagementSecurityReadEndpoint.new(service)
-      endpoint ManagementAlertsReadEndpoint.new(service)
       endpoint ManagementAccessSaveEndpoint.new(service)
       endpoint ManagementAccessRemoveEndpoint.new(service)
       endpoint ManagementSettingsSaveEndpoint.new(service)
-      endpoint ManagementEnvironmentSettingsEndpoint.new(service)
       endpoint ManagementTokenCreateEndpoint.new(service)
       endpoint ManagementTokenRevokeEndpoint.new(service)
-      endpoint ManagementAlertSaveEndpoint.new(service)
-      endpoint ManagementAlertRemoveEndpoint.new(service)
     end
   end
 end

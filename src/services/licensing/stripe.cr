@@ -62,9 +62,38 @@ module JoobQUI::Licensing
   end
 
   class StripeGateway < BillingGateway
-    def initialize(@http : BillingHTTP, @price : String, public_origin : String, @live : Bool = true)
+    @prices : Hash(String, String)
+
+    def initialize(@http : BillingHTTP, prices : Hash(String, String) | String, public_origin : String, @live : Bool = true)
       @origin = Licensing.origin(public_origin)
-      raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(@price)
+      if prices.is_a?(String)
+        raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(prices)
+        @prices = {
+          "starter"    => prices,
+          "team"       => prices,
+          "enterprise" => prices,
+        }
+      else
+        prices.each do |tier, price_id|
+          raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(price_id)
+        end
+        @prices = prices
+      end
+    end
+
+    def price_for(tier : String) : String
+      @prices[tier.downcase]? || @prices["starter"]? || raise Failure.new(422, "invalid_license_tier")
+    end
+
+    def tier_for_price(price_id : String) : String?
+      @prices.each do |tier, pid|
+        return tier if pid == price_id
+      end
+      nil
+    end
+
+    def valid_price?(price_id : String) : Bool
+      @prices.values.includes?(price_id)
     end
 
     def customer(organization_id : UUID) : String
@@ -72,9 +101,20 @@ module JoobQUI::Licensing
       stripe_id(result["id"].as_s, "cus_")
     end
 
-    def checkout(customer_id : String, organization_id : UUID, key : String) : String
-      params = URI::Params{"customer" => stripe_id(customer_id, "cus_"), "mode" => "subscription", "line_items[0][price]" => @price, "line_items[0][quantity]" => "1", "payment_method_types[0]" => "card", "success_url" => "#{@origin}/ui/licensing?checkout=complete", "cancel_url" => "#{@origin}/ui/licensing", "subscription_data[metadata][joobqui_organization]" => organization_id.to_s}
-      result = @http.call("POST", "/v1/checkout/sessions", params, "joobqui-checkout:#{organization_id}:#{key}:#{@price}")
+    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
+      price = price_for(tier)
+      params = URI::Params{
+        "customer"                                          => stripe_id(customer_id, "cus_"),
+        "mode"                                              => "subscription",
+        "line_items[0][price]"                              => price,
+        "line_items[0][quantity]"                           => "1",
+        "payment_method_types[0]"                           => "card",
+        "success_url"                                       => "#{@origin}/ui/licensing?checkout=complete",
+        "cancel_url"                                        => "#{@origin}/ui/licensing",
+        "subscription_data[metadata][joobqui_organization]" => organization_id.to_s,
+        "subscription_data[metadata][joobqui_tier]"         => tier.downcase,
+      }
+      result = @http.call("POST", "/v1/checkout/sessions", params, "joobqui-checkout:#{organization_id}:#{key}:#{tier.downcase}:#{price}")
       hosted_url(result["url"].as_s, "checkout.stripe.com")
     end
 
@@ -90,15 +130,31 @@ module JoobQUI::Licensing
       state = value["status"].as_s
       until_time = Time.unix(value["current_period_end"].as_i64)
       eligible = false
+      tier = "starter"
+
       if invoice = value["latest_invoice"]?.try(&.as_h?)
         if charge = invoice["charge"]?.try(&.as_h?)
           items = value["items"]["data"].as_a
           paid_lines = invoice["lines"]?.try(&.["data"].as_a?) || [] of JSON::Any
           paid_period = paid_lines.any? { |line| (line["period"]?.try { |period| period["end"]?.try(&.as_i64?) } || 0_i64) >= until_time.to_unix }
-          eligible = state == "active" && value["livemode"].as_bool == @live && invoice["paid"]?.try(&.as_bool?) == true && invoice["status"]?.try(&.as_s?) == "paid" && (invoice["amount_paid"]?.try(&.as_i64?) || 0) > 0 && charge["paid"]?.try(&.as_bool?) == true && charge["refunded"]?.try(&.as_bool?) == false && charge["disputed"]?.try(&.as_bool?) == false && items.size == 1 && items[0]["price"]["id"].as_s == @price && items[0]["quantity"].as_i == 1 && paid_period
+          if items.size == 1
+            price_id = items[0]["price"]["id"].as_s
+            tier = tier_for_price(price_id) || value["metadata"]?.try(&.["joobqui_tier"]?.try(&.as_s?)) || "starter"
+            eligible = state == "active" &&
+                       value["livemode"].as_bool == @live &&
+                       invoice["paid"]?.try(&.as_bool?) == true &&
+                       invoice["status"]?.try(&.as_s?) == "paid" &&
+                       (invoice["amount_paid"]?.try(&.as_i64?) || 0) > 0 &&
+                       charge["paid"]?.try(&.as_bool?) == true &&
+                       charge["refunded"]?.try(&.as_bool?) == false &&
+                       charge["disputed"]?.try(&.as_bool?) == false &&
+                       valid_price?(price_id) &&
+                       items[0]["quantity"].as_i == 1 &&
+                       paid_period
+          end
         end
       end
-      Subscription.new(customer, id, state, until_time, eligible)
+      Subscription.new(customer, id, state, until_time, eligible, tier)
     rescue ex : Failure
       raise ex
     rescue

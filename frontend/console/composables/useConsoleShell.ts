@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import type { ConsoleAction } from './useConsoleActions'
 import type { CommandItem, Tone } from '../types/presentation'
-import { documentationNavigation, operationalNavigation } from '../utils/navigation'
+import { documentationNavigation, operationalNavigation, platformCreatorNavigation } from '../utils/navigation'
 import { useEnvironment } from './useEnvironment'
 export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<ConsoleAction[]>>) {
   const scope = useEnvironment()
@@ -10,42 +10,22 @@ export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<C
   const commandOpen = ref(false), query = ref(''), active = ref(0), now = ref(Date.now())
   let previousFocus: HTMLElement | null = null
   let clock: ReturnType<typeof setInterval> | undefined
-  const selfHostedHiddenPaths = new Set(['/environment-settings', '/licensing', '/connect'])
   const commands = computed<CommandItem[]>(() => [
-    ...operationalNavigation.filter(item => item.available && (!scope.selfHosted.value || !selfHostedHiddenPaths.has(item.path))).map(item => ({ id: item.path, title: scope.selfHosted.value && item.path === '/overview' ? 'Live telemetry' : item.label, detail: scope.selfHosted.value ? 'Self-hosted operations' : 'Environment operations', group: 'Navigate', kind: 'navigate' as const, value: item.path })),
-    { id: documentationNavigation.path, title: documentationNavigation.label, detail: 'Diátaxis guides, tutorials & reference', group: 'Navigate', kind: 'navigate' as const, value: documentationNavigation.path },
-    ...(ns.isFiltered.value ? [{ id: 'scope:clear', title: 'Clear team & service filter', detail: 'Show all teams and worker services', group: 'Teams & Services', kind: 'action' as const, value: '__clear_scope__' }] : []),
-    ...ns.teams.value.map(t => ({ id: `team:${t.name}`, title: `Team: ${t.name}`, detail: `${t.services.length} services · ${t.queues.join(', ')}`, group: 'Teams & Services', kind: 'action' as const, value: `__team__:${t.name}` })),
-    ...ns.allServices.value.map(s => ({ id: `service:${s.name}`, title: `Service: ${s.name}`, detail: `Team ${s.team} · ${s.language} · ${s.queues.join(', ')}`, group: 'Teams & Services', kind: 'action' as const, value: `__service__:${s.name}` })),
-    ...(scope.identity.value?.role === 'admin' && !scope.selfHosted.value ? [{ id: 'connect', title: 'Connect environment', detail: 'Add a Redis connection', group: 'Navigate', kind: 'navigate', value: '/connect' } as CommandItem] : []),
-    ...(!scope.selfHosted.value ? [
-      { id: 'all', title: 'All environments on this page', detail: 'View the fleet', group: 'Environments', kind: 'environment' as const, value: '' },
-      ...scope.environments.value.map(env => ({ id: env.id, title: env.name, detail: env.slug, group: 'Environments', kind: 'environment' as const, value: env.id })),
-    ] : []),
+    ...operationalNavigation.filter(item => item.available).map(item => ({ id: item.path, title: item.label, detail: 'License & deployment management', group: 'Navigate', kind: 'navigate' as const, value: item.path })),
+    ...(scope.identity.value?.platform_admin ? [{ id: platformCreatorNavigation.path, title: platformCreatorNavigation.label, detail: 'Manage all customer organizations and deployments', group: 'Navigate', kind: 'navigate' as const, value: platformCreatorNavigation.path }] : []),
+    { id: documentationNavigation.path, title: documentationNavigation.label, detail: 'Self-hosted deployment & licensing guide', group: 'Navigate', kind: 'navigate' as const, value: documentationNavigation.path },
     ...actions.value.map(action => ({ id: `action:${action.id}`, title: action.title, detail: action.detail, group: 'Actions', kind: 'action' as const, value: action.id })),
     { id: 'theme', title: 'Toggle color theme', detail: 'Switch light / dark', group: 'Appearance', kind: 'theme', value: '' },
   ])
   const results = computed<CommandItem[]>(() => {
     const text = query.value.trim()
-    const matches = commands.value.filter(item => `${item.title} ${item.detail}`.toLowerCase().includes(text.toLowerCase()))
-    const jobs = /^jobs?\s+(.{1,200})$/i.exec(text)
-    if (jobs) matches.unshift({ id: 'job-search', title: `Search Jobs: ${jobs[1]}`, detail: 'Filter the fetched Jobs page in the selected environment', group: 'Search', kind: 'job-search', value: jobs[1]! })
-    return matches
+    return commands.value.filter(item => `${item.title} ${item.detail}`.toLowerCase().includes(text.toLowerCase()))
   })
   const health = computed<{ label: string; detail: string; tone: Tone }>(() => {
-    if (scope.selfHosted.value) {
-      if (scope.fleetError.value) return { label: 'Telemetry unavailable', detail: scope.fleetError.value, tone: 'error' }
-      return { label: 'Engine connected', detail: 'Local Redis & Polyglot SDK Gateway (/api/v1/sdk) reporting', tone: 'success' }
+    if (scope.identity.value?.platform_admin) {
+      return { label: 'Platform Creator', detail: 'Global license & deployment authority enabled', tone: 'primary' }
     }
-    const fleet = scope.lastFleet.value
-    const matching = fleet && fleet.environments.every(row => row.environment.organization_id === scope.organization.value && (!scope.environment.value || row.environment.id === scope.environment.value))
-    if (scope.fleetError.value) return { label: 'Telemetry unavailable', detail: scope.fleetError.value, tone: 'error' }
-    if (matching && fleet.environments.length) {
-      if (!scope.demo.value && now.value - Date.parse(fleet.observed_at) > 45000) return { label: 'Observations stale', detail: 'Last fleet response is older than 45 seconds', tone: 'warning' }
-      const failed = fleet.environments.filter(row => row.error).length
-      return { label: failed ? `${failed} unavailable` : 'Environments healthy', detail: `${fleet.environments.length - failed} of ${fleet.environments.length} reporting${scope.demo.value ? ' · demo snapshot' : ''}`, tone: failed ? 'warning' : 'success' }
-    }
-    return { label: scope.environmentsLoading.value ? 'Reading status' : scope.environments.value.length ? 'Awaiting telemetry' : 'No environments', detail: 'Connection observations for the selected scope', tone: 'neutral' }
+    return { label: 'License Portal', detail: 'Self-service license & deployment management', tone: 'success' }
   })
   function setCollapsed(value: boolean) { collapsed.value = value; localStorage.setItem('joobqui.sidebar', value ? 'collapsed' : 'expanded') }
   async function focusSwitcher(kind: string) { setCollapsed(false); if (window.innerWidth < 1024) mobileOpen.value = true; await nextTick(); document.getElementById(kind === 'workspace' ? 'org-switch' : 'env-switch')?.focus() }

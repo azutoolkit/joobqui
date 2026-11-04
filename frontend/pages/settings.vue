@@ -3,17 +3,37 @@ useHead({ title: 'Settings · JoobQ Console' })
 const ui = useUiStore()
 const colorMode = useColorMode()
 const { capabilities } = useCapabilities()
+const { license } = useSharedIdentity()
 const config = useRuntimeConfig().public
 const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('consoleTheme', null)
 </script>
 
 <template>
-  <PageHeader title="Settings" description="Appearance and what the connected server supports." />
+  <PageHeader title="Settings" description="Appearance, license entitlements, and what the connected server supports." />
   <Card>
     <CardHeader><CardTitle>Appearance</CardTitle></CardHeader>
     <CardContent class="flex items-center justify-between">
       <Label for="theme">Dark theme</Label>
       <Switch id="theme" :model-value="consoleTheme ? consoleTheme.dark.value : colorMode.value === 'dark'" @update:model-value="(v) => consoleTheme ? consoleTheme.toggle() : (colorMode.preference = v ? 'dark' : 'light')" />
+    </CardContent>
+  </Card>
+  <Card v-if="license && !config.controlPlane">
+    <CardHeader><CardTitle>License & Entitlements</CardTitle></CardHeader>
+    <CardContent class="space-y-2 text-sm">
+      <div class="flex flex-wrap items-center gap-2">
+        <Badge :variant="license.eligible !== false ? 'success' : 'warning'">{{ license.status ?? 'active' }}</Badge>
+        <Badge variant="muted" class="uppercase">{{ license.tier ?? 'starter' }} tier</Badge>
+        <Badge v-if="license.source" variant="muted">Source: {{ license.source }}</Badge>
+      </div>
+      <p class="text-muted-foreground">
+        Active user seats: <code class="font-mono">{{ license.active_users ?? 0 }} / {{ (license.max_users ?? 5) === 0 ? '∞' : (license.max_users ?? 5) }}</code>
+      </p>
+      <p class="text-muted-foreground">
+        Single sign-on (OIDC): <code class="font-mono">{{ license.sso_allowed ? 'Enabled' : 'Team / Enterprise tier required' }}</code>
+      </p>
+      <p v-if="license.paid_until" class="text-muted-foreground">
+        Valid until: <code class="font-mono">{{ new Date(license.paid_until).toLocaleDateString() }}</code>
+      </p>
     </CardContent>
   </Card>
   <Card>

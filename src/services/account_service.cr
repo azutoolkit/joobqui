@@ -6,6 +6,16 @@ module JoobQUI
 
     LAST_ADMIN = "This is the last active administrator: make another account an administrator first."
 
+    # Enforces the active user seat limit from the current license tier (`max_users == 0` means unlimited).
+    def self.check_seat_available!(active_count : Int32? = nil, max_users : Int32? = nil) : Nil
+      limit = max_users || Licensing::DeploymentVerifier.current.try(&.max_users) || 0
+      return if limit <= 0
+      count = active_count || (JoobQUI.database_configured? ? AccountRecord.where(active: true).count.to_i : 0)
+      if count >= limit
+        raise Error.new("license_user_limit_reached: Your license allows up to #{limit} active users.")
+      end
+    end
+
     # Emails are stored as people sign in with them: trimmed and lower-cased (`SessionsService` looks them up that way).
     # An account that is not `verified` starts inactive, until its email address is confirmed (`AccountRecovery`).
     # An unverified account whose confirmation link has expired is replaced by a fresh sign-up with its email: nobody
@@ -18,6 +28,7 @@ module JoobQUI
       email = email.strip.downcase
       drop_stale_unverified(email)
       raise Error.new("Email is already registered") if AccountRecord.find_by(email: email)
+      self.class.check_seat_available! if verified
 
       account = AccountRecord.new(email: email, username: username.strip, password: password, role: role)
       account.email_verified = verified

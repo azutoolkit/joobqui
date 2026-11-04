@@ -1,3 +1,9 @@
+require "jwt"
+require "json"
+require "uri"
+require "uuid"
+require "uuid/json"
+
 module JoobQUI::Licensing
   class Failure < Exception
     getter http_status : Int32
@@ -8,11 +14,321 @@ module JoobQUI::Licensing
     end
   end
 
+  enum Tier
+    Starter
+    Team
+    Enterprise
+
+    def wire : String
+      to_s.downcase
+    end
+
+    def to_s : String
+      super.downcase
+    end
+
+    def to_s(io : IO) : Nil
+      io << wire
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.string(wire)
+    end
+
+    def self.new(pull : JSON::PullParser)
+      from_wire(pull.read_string)
+    end
+
+    def self.from_wire?(text : String?) : Tier?
+      return nil if text.nil?
+      case text.strip.downcase
+      when "starter"    then Starter
+      when "team"       then Team
+      when "enterprise" then Enterprise
+      else                   nil
+      end
+    end
+
+    def self.from_wire(text : String?) : Tier
+      from_wire?(text) || raise ArgumentError.new("Invalid tier: #{text}")
+    end
+
+    def self.parse?(value : String) : Tier?
+      from_wire?(value)
+    end
+
+    def self.parse(value : String) : Tier
+      from_wire?(value) || raise Failure.new(422, "invalid_license_tier")
+    end
+
+    def default_max_users : Int32
+      case self
+      in Starter    then 5
+      in Team       then 25
+      in Enterprise then 0 # 0 denotes unlimited seats
+      end
+    end
+
+    def default_max_deployments : Int32
+      case self
+      in Starter    then 1
+      in Team       then 3
+      in Enterprise then 10
+      end
+    end
+
+    def default_sso_allowed : Bool
+      case self
+      in Starter    then false
+      in Team       then true
+      in Enterprise then true
+      end
+    end
+
+    def max_users : Int32
+      default_max_users
+    end
+
+    def max_deployments : Int32
+      default_max_deployments
+    end
+
+    def sso_allowed? : Bool
+      default_sso_allowed
+    end
+
+    def self.limits_for(tier_name : String) : NamedTuple(max_users: Int32, max_deployments: Int32, sso_allowed: Bool)
+      tier = parse(tier_name)
+      {
+        max_users:       tier.default_max_users,
+        max_deployments: tier.default_max_deployments,
+        sso_allowed:     tier.default_sso_allowed,
+      }
+    end
+  end
+
   record Actor, organization_id : UUID, account_id : Int64, role : String, restricted : Bool = false
-  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool
-  record Deployment, id : UUID, organization_id : UUID, origin : String, disabled : Bool = false do
+  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "starter"
+
+  record Deployment,
+    id : UUID,
+    organization_id : UUID,
+    origin : String,
+    disabled : Bool = false,
+    name : String = "",
+    last_heartbeat_at : Time? = nil,
+    reported_users : Int32 = 0,
+    reported_version : String? = nil do
     def callback : String
       "#{origin}/api/v1/saas/callback"
+    end
+  end
+
+  struct EntitlementClaims
+    include JSON::Serializable
+
+    getter iss : String
+    getter org : String
+    getter cid : String
+    getter origin : String
+    getter tier : String
+    getter max_users : Int32
+    getter max_deployments : Int32
+    getter sso_allowed : Bool
+    getter iat : Int64
+    getter exp : Int64
+
+    def initialize(
+      @iss : String,
+      @org : String,
+      @cid : String,
+      @origin : String,
+      @tier : String,
+      @max_users : Int32,
+      @max_deployments : Int32,
+      @sso_allowed : Bool,
+      @iat : Int64,
+      @exp : Int64,
+    )
+    end
+
+    def organization_id : UUID
+      UUID.new(@org)
+    end
+
+    def deployment_id : UUID
+      UUID.new(@cid)
+    end
+
+    def expired?(now : Time = Time.utc) : Bool
+      now.to_unix >= @exp
+    end
+
+    def issued_at : Time
+      Time.unix(@iat)
+    end
+
+    def expires_at : Time
+      Time.unix(@exp)
+    end
+
+    def tier_enum : Tier
+      Tier.from_wire?(@tier) || Tier::Starter
+    end
+  end
+
+  struct Entitlement
+    include JSON::Serializable
+
+    getter eligible : Bool
+    getter status : String
+    getter tier : String
+    getter max_users : Int32
+    getter max_deployments : Int32
+    getter sso_allowed : Bool
+    getter paid_until : Time?
+    getter organization_id : UUID?
+    getter deployment_id : UUID?
+    getter license_key : String?
+
+    def initialize(
+      @eligible : Bool,
+      @status : String,
+      @tier : String,
+      @max_users : Int32,
+      @max_deployments : Int32,
+      @sso_allowed : Bool,
+      @paid_until : Time? = nil,
+      @organization_id : UUID? = nil,
+      @deployment_id : UUID? = nil,
+      @license_key : String? = nil,
+    )
+    end
+
+    def self.ineligible(status : String = "unlicensed", tier : String = "starter") : Entitlement
+      t = Tier.from_wire?(tier) || Tier::Starter
+      new(
+        eligible: false,
+        status: status,
+        tier: t.wire,
+        max_users: t.max_users,
+        max_deployments: t.max_deployments,
+        sso_allowed: t.sso_allowed?,
+      )
+    end
+
+    def self.from_claims(
+      claims : EntitlementClaims,
+      license_key : String,
+      eligible : Bool = true,
+      status : String = "active",
+    ) : Entitlement
+      new(
+        eligible: eligible,
+        status: status,
+        tier: claims.tier,
+        max_users: claims.max_users,
+        max_deployments: claims.max_deployments,
+        sso_allowed: claims.sso_allowed,
+        paid_until: claims.expires_at,
+        organization_id: claims.organization_id,
+        deployment_id: claims.deployment_id,
+        license_key: license_key,
+      )
+    end
+
+    def tier_enum : Tier
+      Tier.from_wire?(@tier) || Tier::Starter
+    end
+
+    def sso_allowed? : Bool
+      @sso_allowed
+    end
+
+    def unlimited_users? : Bool
+      @max_users <= 0
+    end
+  end
+
+  struct SmartToken
+    PREFIX = "jq_lic_"
+
+    getter raw : String
+    getter jwt_token : String
+    getter secret : String
+    getter claims : EntitlementClaims
+
+    def initialize(@raw : String, @jwt_token : String, @secret : String, @claims : EntitlementClaims)
+    end
+
+    def self.mint(claims : EntitlementClaims, secret : String, private_key : String, key_id : String? = nil) : String
+      raise Failure.new(422, "invalid_secret_format") unless /\A[a-f0-9]{64}\z/i.matches?(secret)
+
+      payload = {
+        "iss"             => claims.iss,
+        "org"             => claims.org,
+        "cid"             => claims.cid,
+        "origin"          => claims.origin,
+        "tier"            => claims.tier,
+        "max_users"       => claims.max_users,
+        "max_deployments" => claims.max_deployments,
+        "sso_allowed"     => claims.sso_allowed,
+        "iat"             => claims.iat,
+        "exp"             => claims.exp,
+      }
+
+      jwt = if key_id && !key_id.empty?
+              JWT.encode(payload, private_key, JWT::Algorithm::RS256, kid: key_id)
+            else
+              JWT.encode(payload, private_key, JWT::Algorithm::RS256)
+            end
+
+      "#{PREFIX}#{jwt}.#{secret}"
+    end
+
+    def self.parse(raw : String, public_keys : Hash(String, String) | String? = nil, verify : Bool = !public_keys.nil?) : SmartToken
+      parse?(raw, public_keys, verify) || raise Failure.new(422, "invalid_license_token")
+    end
+
+    def self.parse?(raw : String, public_keys : Hash(String, String) | String? = nil, verify : Bool = !public_keys.nil?) : SmartToken?
+      return nil unless raw.starts_with?(PREFIX)
+      body = raw[PREFIX.size..]
+      parts = body.split('.')
+      return nil unless parts.size == 4
+
+      secret = parts[3]
+      return nil unless /\A[a-f0-9]{64}\z/i.matches?(secret)
+
+      jwt_token = "#{parts[0]}.#{parts[1]}.#{parts[2]}"
+
+      payload = if verify
+                  case public_keys
+                  when Hash(String, String)
+                    decoded = JWT.decode(jwt_token, algorithm: JWT::Algorithm::RS256, verify: true, validate: false) do |header, _payload|
+                      kid = header["kid"]?.try(&.as_s)
+                      key = (kid && public_keys[kid]?) || public_keys.values.first? || raise Failure.new(422, "unknown_signing_key")
+                      key
+                    end
+                    decoded[0]
+                  when String
+                    decoded = JWT.decode(jwt_token, key: public_keys, algorithm: JWT::Algorithm::RS256, verify: true, validate: false)
+                    decoded[0]
+                  else
+                    return nil
+                  end
+                else
+                  decoded = JWT.decode(jwt_token, key: "", algorithm: JWT::Algorithm::None, verify: false, validate: false)
+                  decoded[0]
+                end
+
+      claims = EntitlementClaims.from_json(payload.to_json)
+      new(raw: raw, jwt_token: jwt_token, secret: secret, claims: claims)
+    rescue ex : JWT::Error | JSON::ParseException | Base64::Error | ArgumentError | TypeCastError | OpenSSL::Error | Failure
+      nil
+    end
+
+    def expired?(now : Time = Time.utc) : Bool
+      @claims.expired?(now)
     end
   end
 
@@ -37,6 +353,7 @@ module JoobQUI::Licensing
     abstract def event_seen?(id : String) : Bool
     abstract def reconcile(org : UUID, &block : String -> Subscription) : Nil
     abstract def process_event(id : String, customer : String?, subscription : String?, &block : String -> Subscription) : Nil
+    abstract def manual_override?(org : UUID) : Bool
 
     def admin(actor : Actor) : Nil
       raise Failure.new(403, "admin_required") unless actor.role == "admin" && !actor.restricted
@@ -44,10 +361,12 @@ module JoobQUI::Licensing
   end
 
   module DeploymentStore
-    abstract def register(actor : Actor, origin : String) : {Deployment, String}
+    abstract def register(actor : Actor, origin : String, name : String = "") : {Deployment, String, String}
     abstract def deployments(org : UUID) : Array(Deployment)
     abstract def disable(actor : Actor, id : UUID) : Nil
     abstract def deployment(actor : Actor, id : UUID) : Deployment
+    abstract def rotate_secret(actor : Actor, id : UUID) : {Deployment, String, String}
+    abstract def heartbeat(deployment_id : UUID, secret : String, origin : String, active_users : Int32, version : String) : Entitlement
   end
 
   module AuthorizationStore
@@ -62,7 +381,7 @@ module JoobQUI::Licensing
 
   abstract class BillingGateway
     abstract def customer(organization_id : UUID) : String
-    abstract def checkout(customer_id : String, organization_id : UUID, key : String) : String
+    abstract def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
     abstract def portal(customer_id : String) : String
     abstract def subscription(id : String) : Subscription
     abstract def customer_for_charge(id : String) : String

@@ -81,61 +81,13 @@ module JoobQUI::ControlPlane
     end
   end
 
-  struct ConsoleEnvironmentsEndpoint
-    include Azu::Endpoint(ConsoleRequest, Json(Views::EnvironmentPage))
-
-    get "/v1/environments"
-    require_role :viewer
-    require_scopes "console:read"
-    summary "List environments in the active organization"
-
-    def initialize(@directory : ConsoleDirectory?)
-    end
-
-    def call : Json(Views::EnvironmentPage)
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      directory = @directory.not_nil!
-      req = ConsoleRequest.from_list_query(params.query)
-      id = req.environment_uuid
-      environments = id ? [directory.environment(user, id)] : directory.environments(user, req.offset)
-      Json(Views::EnvironmentPage).new({environments: environments.first(8).map { |row| ConsoleDirectory.present(row) }, next_offset: environments.size > 8 ? req.offset + 8 : nil}.to_json)
-    rescue ArgumentError
-      raise ApiFailure.new(422, "invalid_environment_request")
-    end
-  end
-
-  struct ConsoleFleetEndpoint
-    include Azu::Endpoint(ConsoleRequest, Json(Views::FleetSummary))
-
-    get "/v1/fleet"
-    require_role :viewer
-    require_scopes "console:read"
-    summary "Read aggregated fleet telemetry across organization environments"
-
-    def initialize(@directory : ConsoleDirectory?, @fleet : FleetTelemetry?)
-    end
-
-    def call : Json(Views::FleetSummary)
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      directory = @directory.not_nil!
-      req = ConsoleRequest.from_list_query(params.query)
-      id = req.environment_uuid
-      environments = id ? [directory.environment(user, id)] : directory.environments(user, req.offset)
-      Json(Views::FleetSummary).new(@fleet.not_nil!.call(user, environments.first(8)))
-    rescue ArgumentError
-      raise ApiFailure.new(422, "invalid_environment_request")
-    end
-  end
-
-  def self.register_console(app : Azu::App, directory : ConsoleDirectory, fleet : FleetTelemetry, sessions : BrowserSessions) : Nil
+  def self.register_console(app : Azu::App, directory : ConsoleDirectory, sessions : BrowserSessions) : Nil
     configure_auth!(app)
     app.routes do
       endpoint ConsoleSessionGetEndpoint.new(directory)
       endpoint ConsoleSessionOpenEndpoint.new(directory, sessions)
       endpoint ConsoleSessionCloseEndpoint.new(sessions)
       endpoint ConsoleOrganizationsEndpoint.new(directory)
-      endpoint ConsoleEnvironmentsEndpoint.new(directory)
-      endpoint ConsoleFleetEndpoint.new(directory, fleet)
     end
   end
 end

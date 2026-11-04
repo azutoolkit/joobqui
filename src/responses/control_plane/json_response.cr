@@ -120,8 +120,20 @@ module JoobQUI::ControlPlane
       getter id : UUID
       getter origin : String
       getter disabled : Bool
+      getter name : String
+      getter last_heartbeat_at : Time?
+      getter reported_users : Int32
+      getter reported_version : String?
 
-      def initialize(@id : UUID, @origin : String, @disabled : Bool)
+      def initialize(
+        @id : UUID,
+        @origin : String,
+        @disabled : Bool,
+        @name : String = "",
+        @last_heartbeat_at : Time? = nil,
+        @reported_users : Int32 = 0,
+        @reported_version : String? = nil,
+      )
       end
     end
 
@@ -131,11 +143,23 @@ module JoobQUI::ControlPlane
       getter eligible : Bool
       getter status : String
       getter deployments : Array(LicensingDeploymentSummary)
+      getter tier : String
+      getter max_users : Int32
+      getter max_deployments : Int32
+      getter sso_allowed : Bool
+      getter manual_override : Bool
+      getter paid_until : Time?
 
       def initialize(
         @eligible : Bool,
         @status : String,
         @deployments : Array(LicensingDeploymentSummary),
+        @tier : String = "starter",
+        @max_users : Int32 = 5,
+        @max_deployments : Int32 = 1,
+        @sso_allowed : Bool = false,
+        @manual_override : Bool = false,
+        @paid_until : Time? = nil,
       )
       end
     end
@@ -156,13 +180,43 @@ module JoobQUI::ControlPlane
       getter organization_id : UUID
       getter client_secret : String
       getter callback_uri : String
+      getter license_key : String?
 
       def initialize(
         @deployment_id : UUID,
         @organization_id : UUID,
         @client_secret : String,
         @callback_uri : String,
+        @license_key : String? = nil,
       )
+      end
+    end
+
+    struct LicensingHeartbeat
+      include JSON::Serializable
+
+      getter eligible : Bool
+      getter status : String
+      getter tier : String
+      getter max_users : Int32
+      getter max_deployments : Int32
+      getter sso_allowed : Bool
+      getter paid_until : Time?
+      getter organization_id : UUID?
+      getter deployment_id : UUID?
+      getter license_key : String?
+
+      def initialize(entitlement : JoobQUI::Licensing::Entitlement)
+        @eligible = entitlement.eligible
+        @status = entitlement.status
+        @tier = entitlement.tier
+        @max_users = entitlement.max_users
+        @max_deployments = entitlement.max_deployments
+        @sso_allowed = entitlement.sso_allowed
+        @paid_until = entitlement.paid_until
+        @organization_id = entitlement.organization_id
+        @deployment_id = entitlement.deployment_id
+        @license_key = entitlement.license_key
       end
     end
 
@@ -214,6 +268,7 @@ module JoobQUI::ControlPlane
       getter environment_id : UUID?
       getter organization_locked : Bool
       getter mfa_enrolling : Bool
+      getter platform_admin : Bool
 
       def initialize(
         @organizations : Array(OrganizationAccessItem),
@@ -223,6 +278,7 @@ module JoobQUI::ControlPlane
         @environment_id : UUID?,
         @organization_locked : Bool,
         @mfa_enrolling : Bool,
+        @platform_admin : Bool = false,
       )
       end
     end
@@ -807,7 +863,7 @@ module JoobQUI::ControlPlane
     end
 
     def initialize(
-      value : JSON::Serializable | JSON::Any,
+      value,
       status : Int32 = 200,
       content_type : String = "application/json",
       headers : Hash(String, String)? = nil,
@@ -843,7 +899,7 @@ module JoobQUI::ControlPlane
     end
 
     def initialize(
-      value : JSON::Serializable | JSON::Any,
+      value,
       @status : Int32 = 200,
       @content_type : String = "application/json",
       @headers : Hash(String, String)? = nil,

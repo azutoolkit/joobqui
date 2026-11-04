@@ -25,7 +25,10 @@ module JoobQUI
 
     # `validate: false` saves without checking the account's other fields (see `AccountService#delete`).
     def set_active(id : Int64, active : Bool, validate : Bool = true) : Api::Changed
-      change(id, {:active => active.to_s}, ends_sessions: !active, validate: validate) { |account| {account.access.admin? && account.active && !active, !active && account.active, account.active ? "active" : "inactive"} }
+      change(id, {:active => active.to_s}, ends_sessions: !active, validate: validate) do |account|
+        AccountService.check_seat_available! if active && !account.active
+        {account.access.admin? && account.active && !active, !active && account.active, account.active ? "active" : "inactive"}
+      end
     end
 
     # Serializes local fiber CQL transactions before acquiring the cross-process PostgreSQL advisory lock.

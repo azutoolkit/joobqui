@@ -22,6 +22,7 @@ module JoobQUI::ControlPlane::Records
       timestamps
       boolean :mfa_enabled, default: false
       boolean :email_verified, default: true
+      boolean :platform_admin, default: false
     end
 
     table :organization_memberships do
@@ -165,6 +166,11 @@ module JoobQUI::ControlPlane::Records
       timestamp :verified_at, null: true, sql_type: :timestamptz
       boolean :financial_hold, default: false
       foreign_key :organization_id, references: :organizations, name: "billing_accounts_organization_id_fkey"
+      text :tier, default: "starter", sql_type: :text
+      integer :max_users, default: 5
+      integer :max_deployments, default: 1
+      boolean :sso_allowed, default: false
+      boolean :manual_override, default: false
     end
 
     table :billing_events do
@@ -184,6 +190,10 @@ module JoobQUI::ControlPlane::Records
       unique_constraint [:organization_id, :origin], name: "licensed_deployments_organization_id_origin_key"
       unique_constraint [:organization_id, :id], name: "licensed_deployments_organization_id_id_key"
       check_constraint "length(secret_hash) = 64", name: "licensed_deployments_secret_hash_check"
+      text :name, default: "", sql_type: :text
+      timestamp :last_heartbeat_at, null: true, sql_type: :timestamptz
+      integer :reported_users, default: 0
+      text :reported_version, null: true, sql_type: :text
     end
 
     table :licensed_oauth_codes do

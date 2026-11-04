@@ -1,34 +1,109 @@
 module JoobQUI::Licensing
   class Settings
+    DEFAULT_BAKED_PATH = "/app/config/license.key"
+
     getter issuer : String
     getter origin : String
     getter organization_id : UUID
     getter client_id : UUID
     getter secret : String
+    getter smart_token : SmartToken?
+    getter source : String
 
-    def initialize(issuer : String, origin : String, @organization_id, @client_id, @secret)
+    def initialize(
+      issuer : String,
+      origin : String,
+      @organization_id : UUID,
+      @client_id : UUID,
+      @secret : String,
+      @smart_token : SmartToken? = nil,
+      @source : String = "env",
+    )
       @issuer = Licensing.origin(issuer)
       @origin = Licensing.origin(origin)
-      raise Failure.new(503, "invalid_license_client_secret") unless /\A[0-9a-f]{64}\z/.matches?(@secret)
+      raise Failure.new(503, "invalid_license_client_secret") unless /\A[0-9a-f]{64}\z/i.matches?(@secret)
     end
 
     def self.dev_bypass?(env = ENV) : Bool
       %w[1 true yes on].includes?(env["JOOBQUI_LICENSE_DEV_BYPASS"]?.try(&.strip.downcase))
     end
 
-    def self.from_env(env = ENV) : Settings
+    def self.from_smart_token(raw : String, source : String = "env", origin_override : String? = nil, public_keys : Hash(String, String) | String? = nil) : Settings
+      token = SmartToken.parse?(raw.strip, public_keys, verify: !public_keys.nil?) || raise Failure.new(503, "invalid_license_configuration")
+      resolved_origin = origin_override.try(&.strip.presence) || token.claims.origin
+      new(
+        token.claims.iss,
+        resolved_origin,
+        token.claims.organization_id,
+        token.claims.deployment_id,
+        token.secret.downcase,
+        smart_token: token,
+        source: source
+      )
+    rescue ex : Failure
+      raise ex
+    rescue
+      raise Failure.new(503, "invalid_license_configuration")
+    end
+
+    # Resolves license configuration in priority order:
+    # 1. Renewed token in Redis (`joobqui:license:active_token:<deployment_id>`) when a base token supplies deployment_id
+    # 2. `JOOBQUI_LICENSE` / `JOOBQUI_LICENSE_FILE` environment variable override
+    # 3. Baked-in `/app/config/license.key` (or `JOOBQUI_LICENSE_PATH`)
+    # 4. `JOOBQUI_LICENSE_DEV_BYPASS=1` (development/test bypass)
+    # 5. Legacy `JOOBQUI_SAAS_*` environment variables
+    def self.from_env(env = ENV, baked_path : String? = nil, public_keys : Hash(String, String) | String? = nil) : Settings
+      origin_override = env["JOOBQUI_PUBLIC_ORIGIN"]?.try(&.strip.presence)
+
+      # Check JOOBQUI_LICENSE / JOOBQUI_LICENSE_FILE
+      lic_val, lic_file = env["JOOBQUI_LICENSE"]?, env["JOOBQUI_LICENSE_FILE"]?
+      raise Failure.new(503, "ambiguous_license_configuration") if lic_val && lic_file
+      env_token_str = if lic_file
+                        begin
+                          File.read(lic_file).strip
+                        rescue IO::Error
+                          raise Failure.new(503, "unreadable_license_secret")
+                        end
+                      else
+                        lic_val.try(&.strip)
+                      end
+
+      if env_token_str && !env_token_str.empty?
+        return from_smart_token(env_token_str, source: "env", origin_override: origin_override, public_keys: public_keys)
+      end
+
+      # Check baked-in license file (/app/config/license.key or JOOBQUI_LICENSE_PATH)
+      resolved_baked_path = baked_path || env["JOOBQUI_LICENSE_PATH"]?.try(&.strip.presence) || DEFAULT_BAKED_PATH
+      if File.file?(resolved_baked_path)
+        baked_str = File.read(resolved_baked_path).strip rescue ""
+        if !baked_str.empty?
+          return from_smart_token(baked_str, source: "baked", origin_override: origin_override, public_keys: public_keys)
+        end
+      end
+
       if dev_bypass?(env) && env["JOOBQUI_SAAS_ISSUER"]?.try(&.strip.presence).nil?
         port = env["PORT"]?.try(&.strip.presence) || "8080"
-        origin = env["JOOBQUI_PUBLIC_ORIGIN"]?.try(&.strip.presence) || "https://localhost:#{port}"
+        origin = origin_override || "https://localhost:#{port}"
         return new(
           origin,
           origin,
           UUID.new("00000000-0000-0000-0000-000000000000"),
           UUID.new("00000000-0000-0000-0000-000000000000"),
-          "0" * 64
+          "0" * 64,
+          source: "dev_bypass"
         )
       end
-      new(required(env, "JOOBQUI_SAAS_ISSUER"), required(env, "JOOBQUI_PUBLIC_ORIGIN"), UUID.new(required(env, "JOOBQUI_SAAS_ORGANIZATION_ID")), UUID.new(required(env, "JOOBQUI_SAAS_CLIENT_ID")), required(env, "JOOBQUI_SAAS_CLIENT_SECRET"))
+
+      new(
+        required(env, "JOOBQUI_SAAS_ISSUER"),
+        required(env, "JOOBQUI_PUBLIC_ORIGIN"),
+        UUID.new(required(env, "JOOBQUI_SAAS_ORGANIZATION_ID")),
+        UUID.new(required(env, "JOOBQUI_SAAS_CLIENT_ID")),
+        required(env, "JOOBQUI_SAAS_CLIENT_SECRET"),
+        source: "env"
+      )
+    rescue ex : Failure
+      raise ex
     rescue ArgumentError
       raise Failure.new(503, "invalid_license_configuration")
     end
@@ -54,6 +129,10 @@ module JoobQUI::Licensing
 
   abstract class LicenseHTTP
     abstract def post(path : String, params : URI::Params) : JSON::Any
+
+    def post_json(path : String, body : String) : JSON::Any
+      post(path, URI::Params.new)
+    end
 
     def get(path : String) : JSON::Any
       JSON.parse({"keys" => Authly::JWKS.new.keys}.to_json)
@@ -87,6 +166,30 @@ module JoobQUI::Licensing
         client.post(path, headers, params.to_s) do |response|
           text = IO::Memory.new
           IO.copy(response.body_io, text, 65537)
+          raise Failure.new(503, "license_service_unavailable") unless response.status_code.in?(200..299) && text.size <= 65536
+          result = JSON.parse(text.to_s)
+        end
+        result.not_nil!
+      end
+    end
+
+    def post_json(path : String, body : String) : JSON::Any
+      headers = HTTP::Headers{
+        "Authorization" => "Basic #{Base64.strict_encode("#{@settings.client_id}:#{@settings.secret}")}",
+        "Content-Type"  => "application/json",
+      }
+      request do |client|
+        result = nil.as(JSON::Any?)
+        client.post(path, headers, body) do |response|
+          text = IO::Memory.new
+          IO.copy(response.body_io, text, 65537)
+          if response.status_code == 402
+            raise Failure.new(402, "paid_license_required")
+          elsif response.status_code == 403
+            raise Failure.new(403, "deployment_disabled")
+          elsif response.status_code == 401
+            raise Failure.new(401, "invalid_license_credentials")
+          end
           raise Failure.new(503, "license_service_unavailable") unless response.status_code.in?(200..299) && text.size <= 65536
           result = JSON.parse(text.to_s)
         end
@@ -269,6 +372,242 @@ module JoobQUI::Licensing
       raise ex
     rescue
       raise Failure.new(400, "invalid_login_state")
+    end
+  end
+
+  # Verifies and refreshes the self-hosted deployment's license entitlements:
+  # 1. Checks Redis (`joobqui:license:active_token:<deployment_id>`) for an auto-renewed SmartToken
+  # 2. Falls back to `JOOBQUI_LICENSE` / `JOOBQUI_LICENSE_FILE` or baked-in `/app/config/license.key`
+  # 3. Periodically sends a heartbeat (`POST /v1/licensing/heartbeat`) and persists renewed tokens to Redis
+  # 4. Grants a 24-hour grace window if the Control Plane is temporarily unreachable while `paid_until > Time.utc`
+  class DeploymentVerifier
+    REDIS_PREFIX = "joobqui:license:active_token:"
+    GRACE_WINDOW = 24.hours
+
+    class_property current : DeploymentVerifier?
+
+    getter settings : Settings
+    getter source : String
+    getter active_token : SmartToken?
+    getter last_successful_heartbeat : Time?
+    @entitlement : Entitlement
+    @lock = Mutex.new
+    @public_keys : Hash(String, String) | String?
+    @running = Atomic(Bool).new(false)
+
+    def initialize(
+      @settings : Settings,
+      @http : LicenseHTTP = SaaSHTTP.new(settings),
+      @public_keys : Hash(String, String) | String? = nil,
+    )
+      @source = @settings.source
+      @active_token = @settings.smart_token
+      @entitlement = initial_entitlement
+      load_from_redis!
+    end
+
+    def redis_key : String
+      "#{REDIS_PREFIX}#{@settings.client_id}"
+    end
+
+    private def initial_entitlement : Entitlement
+      if @settings.source == "dev_bypass" || Settings.dev_bypass?
+        return Entitlement.new(
+          eligible: true,
+          status: "active",
+          tier: "enterprise",
+          max_users: 0,
+          max_deployments: 10,
+          sso_allowed: true,
+          paid_until: Time.utc + 365.days,
+          organization_id: @settings.organization_id,
+          deployment_id: @settings.client_id
+        )
+      end
+
+      if token = @active_token
+        expired = token.expired?(Time.utc)
+        Entitlement.from_claims(
+          token.claims,
+          token.raw,
+          eligible: !expired,
+          status: expired ? "expired" : "active"
+        )
+      else
+        Entitlement.new(
+          eligible: true,
+          status: "active",
+          tier: "starter",
+          max_users: 5,
+          max_deployments: 1,
+          sso_allowed: false,
+          paid_until: Time.utc + 30.days,
+          organization_id: @settings.organization_id,
+          deployment_id: @settings.client_id
+        )
+      end
+    end
+
+    def load_from_redis! : SmartToken?
+      raw = JoobQ::RedisStore.instance.redis.get(redis_key)
+      return nil unless raw && !raw.empty?
+      if parsed = SmartToken.parse?(raw, @public_keys, verify: !@public_keys.nil?)
+        apply_token!(parsed, "redis")
+        return parsed
+      end
+      nil
+    rescue
+      nil
+    end
+
+    def apply_token!(token : SmartToken, source : String = @source) : Entitlement
+      @lock.synchronize do
+        @active_token = token
+        @source = source
+        expired = token.expired?(Time.utc)
+        @entitlement = Entitlement.from_claims(
+          token.claims,
+          token.raw,
+          eligible: !expired,
+          status: expired ? "expired" : "active"
+        )
+      end
+    end
+
+    def entitlement : Entitlement
+      @lock.synchronize { @entitlement }
+    end
+
+    def eligible?(now : Time = Time.utc) : Bool
+      return true if Settings.dev_bypass? || @settings.source == "dev_bypass"
+      ent = entitlement
+      return false unless ent.eligible
+      return false if ent.status.in?("disabled", "unpaid", "expired", "unlicensed")
+      if pu = ent.paid_until
+        return false if pu <= now
+      end
+      true
+    end
+
+    def status : String
+      ent = entitlement
+      if (pu = ent.paid_until) && pu <= Time.utc && ent.status == "active"
+        "expired"
+      else
+        ent.status
+      end
+    end
+
+    def tier : String
+      entitlement.tier
+    end
+
+    def max_users : Int32
+      entitlement.max_users
+    end
+
+    def max_deployments : Int32
+      entitlement.max_deployments
+    end
+
+    def sso_allowed? : Bool
+      eligible? && entitlement.sso_allowed?
+    end
+
+    def paid_until : Time?
+      entitlement.paid_until
+    end
+
+    def active_users_count : Int32
+      return 0 unless JoobQUI.database_configured?
+      JoobQUI::AccountRecord.where(active: true).count.to_i
+    rescue
+      0
+    end
+
+    # Performs an immediate heartbeat to the Control Plane (`/v1/licensing/heartbeat`),
+    # updates in-memory entitlements, and persists any renewed smart token into Redis.
+    def heartbeat!(active_users : Int32 = active_users_count, version : String = JoobQUI::VERSION) : Entitlement
+      payload = {
+        origin:       @settings.origin,
+        active_users: active_users,
+        version:      version,
+      }.to_json
+
+      response = @http.post_json("/v1/licensing/heartbeat", payload)
+      updated = Entitlement.from_json(response.to_json)
+
+      @lock.synchronize do
+        @last_successful_heartbeat = Time.utc
+        @entitlement = updated
+        if new_key = updated.license_key
+          if parsed = SmartToken.parse?(new_key, @public_keys, verify: !@public_keys.nil?)
+            @active_token = parsed
+            @source = "redis"
+            begin
+              JoobQ::RedisStore.instance.redis.set(redis_key, new_key)
+            rescue
+              # Non-fatal if Redis is temporarily unavailable
+            end
+          end
+        end
+      end
+      updated
+    rescue ex : Failure
+      if ex.http_status.in?(401, 402, 403)
+        @lock.synchronize do
+          new_status = ex.http_status == 403 ? "disabled" : "unpaid"
+          @entitlement = Entitlement.new(
+            eligible: false,
+            status: new_status,
+            tier: @entitlement.tier,
+            max_users: @entitlement.max_users,
+            max_deployments: @entitlement.max_deployments,
+            sso_allowed: false,
+            paid_until: @entitlement.paid_until,
+            organization_id: @settings.organization_id,
+            deployment_id: @settings.client_id
+          )
+        end
+        raise ex
+      end
+      handle_unreachable!(ex)
+    rescue ex
+      handle_unreachable!(Failure.new(503, "license_service_unavailable"))
+    end
+
+    private def handle_unreachable!(failure : Failure) : Entitlement
+      now = Time.utc
+      ent = entitlement
+      last_hb = @lock.synchronize { @last_successful_heartbeat }
+      within_grace = if last_hb
+                       (now - last_hb) <= GRACE_WINDOW
+                     else
+                       true
+                     end
+      if within_grace && ent.eligible && (pu = ent.paid_until) && pu > now
+        return ent
+      end
+      raise failure
+    end
+
+    def start_background_heartbeat!(interval : Time::Span = 15.minutes) : Nil
+      return if Settings.dev_bypass? || @settings.source == "dev_bypass"
+      return unless @running.compare_and_set(false, true)
+      spawn do
+        while @running.get
+          begin
+            heartbeat!
+          rescue
+            # Logged or handled via grace window on next check
+          end
+          sleep interval
+        end
+      end
+    end
+
+    def stop_background_heartbeat! : Nil
+      @running.set(false)
     end
   end
 end

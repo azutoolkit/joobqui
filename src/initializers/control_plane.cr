@@ -1,10 +1,13 @@
 module JoobQUI::ControlPlane
+  abstract class MetricsSource
+    abstract def render : String
+  end
+
   class Configuration
     getter database_url : String
     getter port : Int32
     getter metrics_token : String
     getter box : SecretBox
-    getter redis_limits : RedisLimits
 
     def self.secret(env, name : String) : String
       direct, file = env[name]?, env["#{name}_FILE"]?
@@ -23,7 +26,6 @@ module JoobQUI::ControlPlane
     end
 
     def initialize(env = ENV)
-      @redis_limits = RedisLimits.new(env)
       @box = SecretBox.new(Configuration.secret(env, "JOOBQUI_ENCRYPTION_KEYS"))
       @metrics_token = env["JOOBQUI_AUTH_MODE"]? == "authly" ? "" : Configuration.secret(env, "JOOBQUI_METRICS_TOKEN")
       raise ArgumentError.new("Metrics token must contain at least 32 characters") if env["JOOBQUI_AUTH_MODE"]? != "authly" && @metrics_token.size < 32

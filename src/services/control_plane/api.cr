@@ -12,24 +12,23 @@ module JoobQUI::ControlPlane
     end
   end
 
-  def self.api_handlers(readiness : JoobQPro::Tenancy::Readiness, metrics : String, auth : Authenticator, directory : JoobQPro::Tenancy::Directory, provider : StoreProvider, redis_metrics : MetricsSource? = nil) : Array(HTTP::Handler)
-    handlers = [Azu::Handler::RequestId.new, RequestLog.new, ApiBoundary.new, AuthHandler.new(auth), RequestBodyLimiter.new, OperationsHandler.new(readiness, metrics, redis_metrics)] of HTTP::Handler
-    handlers << EnvironmentHandler.new(directory, provider)
+  def self.api_handlers(readiness : JoobQPro::Tenancy::Readiness, metrics : String, auth : Authenticator) : Array(HTTP::Handler)
+    handlers = [
+      Azu::Handler::RequestId.new,
+      RequestLog.new,
+      ApiBoundary.new,
+      AuthHandler.new(auth),
+      RequestBodyLimiter.new,
+      OperationsHandler.new(readiness, metrics),
+    ] of HTTP::Handler
     handlers << JoobQUI::Api::StaticUi.new(ENV["JOOBQUI_UI_DIR"]? || "public/ui")
     handlers
   end
 
-  def self.register_api(app : Azu::App, service : SubmitJob, onboarding : EnvironmentOnboarding? = nil) : Nil
+  def self.register_api(app : Azu::App) : Nil
     configure_auth!(app)
     app.routes do
-      endpoint JobsEndpoint.new(service)
       endpoint OpenApiEndpoint.new(app)
-      if onboarding
-        endpoint EnvironmentProbeEndpoint.new(onboarding)
-        endpoint EnvironmentCreateEndpoint.new(onboarding)
-        endpoint EnvironmentRotateCredentialsEndpoint.new(onboarding)
-        endpoint EnvironmentRefreshProbeEndpoint.new(onboarding)
-      end
     end
   end
 end

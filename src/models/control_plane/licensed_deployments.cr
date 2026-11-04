@@ -4,8 +4,17 @@ module JoobQUI::ControlPlane::Records
     db_context schema: SCHEMA, table: :licensed_deployments
     getter organization_id : UUID
     getter origin : String
+    getter auth_protocol : String?
     getter secret_hash : String
     getter disabled_at : Time?
     getter created_at : Time
+    getter name : String
+    getter last_heartbeat_at : Time?
+    getter reported_users : Int32
+    getter reported_version : String?
+
+    def disabled? : Bool
+      !@disabled_at.nil?
+    end
   end
 end

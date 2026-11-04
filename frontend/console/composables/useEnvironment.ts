@@ -70,24 +70,29 @@ export function useEnvironment() {
     return data as T
   }
   async function loadEnvironments() {
-    if (identity.value?.mfa_enrolling) return
-    const version = gate.generation
-    environmentsLoading.value = true
-    error.value = ''
-    if (demo.value) { environments.value = demoEnvironments(organization.value); nextOffset.value = null; environmentsLoading.value = false; return }
-    if (selfHosted.value) {
-      if (!environments.value.length && identity.value) applySelfHostedSession({ user: 'local', role: identity.value.role, mfa_enrolling: identity.value.mfa_enrolling })
-      environmentsLoading.value = false
-      return
-    }
-    try {
-      const result = await api<{ environments: Environment[]; next_offset: number | null }>(`/v1/environments?offset=${offset.value}`)
-      environments.value = result.environments; nextOffset.value = result.next_offset
-      if (!environment.value && result.environments[0]?.observation?.reasons?.includes('private_operations_service')) environment.value = result.environments[0].id
-    } catch (e) { if ((e as Error).name !== 'AbortError') error.value = consoleError(e) }
-    finally { if (gate.current(version)) environmentsLoading.value = false }
+    environmentsLoading.value = false
   }
-  function resetScope() { gate.reset(); lastFleet.value = null; fleetError.value = '';  environment.value = ''; environments.value = []; offset.value = 0; nextOffset.value = null }
+  function resetScope() { gate.reset(); lastFleet.value = null; fleetError.value = ''; environment.value = ''; environments.value = []; offset.value = 0; nextOffset.value = null }
+  async function signup(email: string, username: string, password: string, organizationName: string) {
+    pending.value = true; error.value = ''; resetScope()
+    try {
+      identity.value = await api<Identity>('/auth/signup', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: email.trim(),
+          username: username.trim(),
+          password,
+          organization_name: organizationName.trim(),
+        }),
+      })
+      organization.value = identity.value.organization_id
+      sessionStorage.setItem('joobqui.organization', organization.value)
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') error.value = consoleError(e)
+    } finally {
+      pending.value = false
+    }
+  }
   async function initialize(isDemo: boolean) {
     resetScope(); demo.value = isDemo; selfHosted.value = false; ready.value = false; error.value = ''
     if (new URLSearchParams(window.location.search).get('mfa') === 'required') { mfaChallenge.value = 'browser'; const url = new URL(window.location.href); url.searchParams.delete('mfa'); history.replaceState(null, '', url.pathname + url.search) }
@@ -197,5 +202,5 @@ export function useEnvironment() {
     }
     resetScope(); identity.value = null; error.value = ''; sessionStorage.removeItem('joobqui.organization'); return true
   }
-  return { selfHosted, mfaChallenge, capabilities, loginMfa, lastFleet, fleetError, environmentsLoading, identity, organization, environment, environments, demo, ready, error, pending, offset, nextOffset, api, initialize, login, loginPassword, logout, switchOrganization, switchEnvironment, page, loadEnvironments, generation: () => gate.generation }
+  return { selfHosted, mfaChallenge, capabilities, loginMfa, lastFleet, fleetError, environmentsLoading, identity, organization, environment, environments, demo, ready, error, pending, offset, nextOffset, api, initialize, login, loginPassword, signup, logout, switchOrganization, switchEnvironment, page, loadEnvironments, generation: () => gate.generation }
 }

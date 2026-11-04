@@ -2,29 +2,14 @@
 
 **An Operator Console for JoobQ Job Queues and Workflows**
 
-The main application is the **SaaS console**, served at `/ui/`. Sign in once and
-select an organization and environment to operate queues, jobs, workflows,
-schedules, alerts, worker builds and archives. The existing API in `src/services/api/`
-runs as a private operations service beside the workers; SaaS forwards authorized,
-environment-scoped requests to it. It has no browser UI or separate login.
+JoobQUI is a **Self-Hosted Operator Console** (`joobqui-selfhosted`, `Dockerfile.selfhosted`) for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) background job queues and [joobq-pro](https://github.com/azutoolkit/joobq-pro) durable workflows inside your own infrastructure, backed by a dedicated **Control Plane License & Deployment Portal** (`joobqui-control-plane`, `Dockerfile`) where customers purchase, renew, and manage seat-based Smart License Keys (`jq_lic_...`).
 
-For local development:
+### Two-Binary Architecture
 
-```sh
-script/dev
-```
-
-Open **<https://localhost:4443/ui/>**, sign in as `developer@example.test`, and
-read the generated password from `secrets/local-development/password`.
-See [local development](docs/local-development.md) for prerequisites, rebuilding
-and verification, and [private operations services](docs/operations-services.md)
-for deployment. The default `joobqui` build target and `Dockerfile` serve SaaS;
-`joobqui-agent` / `Dockerfile.agent` run the private service.
-
-The former separate licensed console remains an explicit compatibility build
-(`joobqui-selfhosted`, `Dockerfile.selfhosted`, `NUXT_CONTROL_PLANE=false`);
-it is not started by `script/dev` or required for the single-console setup.
-Its [licensing guide](docs/paid-self-hosted.md) applies only to that deployment.
+| Binary | Entrypoint | Dockerfile | Purpose |
+| :--- | :--- | :--- | :--- |
+| `bin/joobqui-selfhosted` | `src/self_hosted.cr` | `Dockerfile.selfhosted` | **Customer-managed Self-Hosted Console, Worker & CLI**: serves the operator console (`/ui/`), REST/WebSocket API (`/api/v1`), Prometheus metrics (`/metrics`), background queue/workflow workers (`--worker`, `--demo-worker`), and local account/license CLI (`accounts:*`, `invites:*`, `license:*`, `doctor`, `migrate`). |
+| `bin/joobqui-control-plane` | `src/control.cr` | `Dockerfile` | **Creator-managed Control Plane License & Deployment Portal**: customer self-service sign-up, Stripe seat-tier subscriptions (`Starter`, `Team`, `Enterprise`), Smart License Key (`jq_lic_...`) issuance, deployment heartbeat & auto-renewal (`/v1/licensing/heartbeat`), and Platform Creator administration (`/v1/platform/*`). |
 
 
 JoobQUI is a web console for monitoring and operating [JoobQ](https://github.com/azutoolkit/joobq) – live queue and worker state, jobs, dead letters, schedules, alerts and the durable workflows of [joobq-pro](https://github.com/azutoolkit/joobq-pro), behind a sign-in with roles, an audit log and optional two-factor authentication and single sign-on.

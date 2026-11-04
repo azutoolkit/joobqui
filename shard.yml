@@ -5,14 +5,10 @@ authors:
   - eliasjpr <eliasjpr@gmail.com>
 
 targets:
-  joobqui:
+  joobqui-control-plane:
     main: src/control.cr
-  joobqui-worker:
-    main: src/queue_worker.cr
   joobqui-selfhosted:
     main: src/self_hosted.cr
-  joobqui-demo-worker:
-    main: src/demo_worker.cr
 
 crystal: ">= 1.22.2"
 

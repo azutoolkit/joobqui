@@ -1,9 +1,19 @@
-require "./jobs_spec"
+require "spec"
+require "../../src/cli/control_plane_cli"
+require "azu/testing"
 
 module PaidLicenseSpec
   alias L = JoobQUI::Licensing
   alias CP = JoobQUI::ControlPlane
   alias T = JoobQPro::Tenancy
+
+  class FakeLimiter < CP::RateLimiter
+    property enabled = true
+
+    def allow?(bucket : String, limit : Int32, seconds : Int32 = 60) : Bool
+      enabled
+    end
+  end
 
   class HTTP < L::BillingHTTP
     property value : JSON::Any
@@ -27,7 +37,7 @@ module PaidLicenseSpec
       customer_id
     end
 
-    def checkout(customer_id : String, organization_id : UUID, key : String) : String
+    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
       "https://checkout.stripe.com/c/pay/test"
     end
 
@@ -37,7 +47,7 @@ module PaidLicenseSpec
 
     def subscription(id : String) : L::Subscription
       @reads += 1
-      L::Subscription.new(customer_id, id, eligible ? "active" : "past_due", Time.utc + 30.days, eligible)
+      L::Subscription.new(customer_id, id, eligible ? "active" : "past_due", Time.utc + 30.days, eligible, "starter")
     end
 
     def customer_for_charge(id : String) : String
@@ -51,6 +61,119 @@ module PaidLicenseSpec
 end
 
 alias PL = PaidLicenseSpec
+
+describe "Smart Token specification and offline verification" do
+  it "mints and parses a valid smart token with RS256 claims and secret" do
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    key_pem = rsa.to_pem
+    public_pem = rsa.public_key.to_pem
+
+    deployment_id = UUID.random
+    secret = Random::Secure.hex(32)
+    claims = JoobQUI::Licensing::EntitlementClaims.new(
+      iss: "https://control.example.com",
+      org: UUID.random.to_s,
+      cid: deployment_id.to_s,
+      origin: "https://queues.example",
+      tier: "team",
+      max_users: 25,
+      max_deployments: 5,
+      sso_allowed: true,
+      iat: Time.utc.to_unix,
+      exp: (Time.utc + 30.days).to_unix
+    )
+
+    smart_token = JoobQUI::Licensing::SmartToken.mint(claims, secret, key_pem)
+    smart_token.should start_with("jq_lic_")
+    smart_token.should contain(".")
+
+    # Offline verification with public key
+    token = JoobQUI::Licensing::SmartToken.parse(smart_token, public_pem)
+    token.expired?.should be_false
+    token.claims.deployment_id.should eq(deployment_id)
+    token.claims.tier_enum.should eq(JoobQUI::Licensing::Tier::Team)
+    token.claims.max_users.should eq(25)
+    token.claims.max_deployments.should eq(5)
+    token.claims.sso_allowed.should be_true
+
+    # Secret verification check
+    token.secret.should eq(secret)
+    Crypto::Subtle.constant_time_compare(token.secret, secret).should be_true
+    Crypto::Subtle.constant_time_compare(token.secret, "0" * 64).should be_false
+  end
+
+  it "verifies decoupled expiry check for expired tokens" do
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    key_pem = rsa.to_pem
+    public_pem = rsa.public_key.to_pem
+
+    deployment_id = UUID.random
+    secret = Random::Secure.hex(32)
+    claims = JoobQUI::Licensing::EntitlementClaims.new(
+      iss: "https://control.example.com",
+      org: UUID.random.to_s,
+      cid: deployment_id.to_s,
+      origin: "https://queues.example",
+      tier: "enterprise",
+      max_users: 0,
+      max_deployments: 100,
+      sso_allowed: true,
+      iat: (Time.utc - 30.days).to_unix,
+      exp: (Time.utc - 1.day).to_unix
+    )
+
+    smart_token = JoobQUI::Licensing::SmartToken.mint(claims, secret, key_pem)
+    token = JoobQUI::Licensing::SmartToken.parse(smart_token, public_pem)
+    token.expired?.should be_true
+  end
+
+  it "rejects tampered tokens" do
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    key_pem = rsa.to_pem
+    public_pem = rsa.public_key.to_pem
+
+    deployment_id = UUID.random
+    secret = Random::Secure.hex(32)
+    claims = JoobQUI::Licensing::EntitlementClaims.new(
+      iss: "https://control.example.com",
+      org: UUID.random.to_s,
+      cid: deployment_id.to_s,
+      origin: "https://queues.example",
+      tier: "starter",
+      max_users: 5,
+      max_deployments: 1,
+      sso_allowed: false,
+      iat: Time.utc.to_unix,
+      exp: (Time.utc + 30.days).to_unix
+    )
+
+    smart_token = JoobQUI::Licensing::SmartToken.mint(claims, secret, key_pem)
+    tampered = smart_token + "tamper"
+    expect_raises(JoobQUI::Licensing::Failure, "invalid_license_token") do
+      JoobQUI::Licensing::SmartToken.parse(tampered, public_pem)
+    end
+  end
+end
+
+describe "Multi-tier Stripe pricing and checkout" do
+  it "maps prices correctly across starter, team, and enterprise tiers" do
+    http = PL::HTTP.new(PL.subscription)
+    prices = {
+      "starter"    => "price_starter123",
+      "team"       => "price_team456",
+      "enterprise" => "price_enterprise789",
+    }
+    gateway = PL::L::StripeGateway.new(http, prices, "https://console.example", false)
+    gateway.price_for("starter").should eq("price_starter123")
+    gateway.price_for("team").should eq("price_team456")
+    gateway.price_for("enterprise").should eq("price_enterprise789")
+    gateway.tier_for_price("price_starter123").should eq("starter")
+    gateway.tier_for_price("price_team456").should eq("team")
+    gateway.tier_for_price("price_enterprise789").should eq("enterprise")
+    gateway.valid_price?("price_starter123").should be_true
+    gateway.valid_price?("price_invalid").should be_false
+  end
+end
 
 describe "Stripe paid evidence and webhook authenticity" do
   it "requires paid, undisputed, unrefunded card evidence for the configured price and period" do
@@ -95,6 +218,9 @@ describe "Stripe paid evidence and webhook authenticity" do
 end
 
 if url = ENV["CONTROL_TEST_DATABASE_URL"]?
+  ENV["JOOBQUI_ENCRYPTION_KEYS"] = "test:#{Base64.strict_encode(Bytes.new(32, 7_u8))}"
+  ENV["DATABASE_URL"] = url
+  ENV["JOOBQUI_METRICS_TOKEN"] = "m" * 32
   describe "Paid deployments and SaaS authorization against PostgreSQL" do
     db = DB.open(url + (url.includes?('?') ? "&" : "?") + "max_pool_size=12")
     PL::CP::Migrations.run(db)
@@ -114,8 +240,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     gateway.subscription_id = "sub_#{UUID.random.to_s.delete('-')}"
     billing = PL::L::Billing.new(ledger, gateway)
     browser = PL::CP::PostgresBrowserSessions.new(db).issue(principal, PL::CP::PostgresSessions.new(db).issue(account))
-    limiter = TenantJobSpec::Limit.new
-    directory = PL::CP::ConsoleDirectory.new(PL::CP::PostgresOrganizationsReader.new(db), state.environments)
+    limiter = PL::FakeLimiter.new
+    directory = PL::CP::ConsoleDirectory.new(PL::CP::PostgresOrganizationsReader.new(db))
     Spec.after_suite { db.close }
 
     it "denies unpaid organizations and viewers, and binds client credentials to one organization" do
@@ -123,7 +249,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(PL::L::Failure, "admin_required") { ledger.register(viewer, "https://queues.example") }
       ledger.attach_customer(org.id, gateway.customer_id)
       ledger.update(gateway.subscription(gateway.subscription_id))
-      target, secret = ledger.register(actor, "https://queues.example")
+      target, secret, smart_token = ledger.register(actor, "https://queues.example")
+      smart_token.should start_with("jq_lic_")
       ledger.identity_runtime.clients.authorized?(target.id.to_s, secret).should be_true
       http_app = Azu::App.new
       http_app.router.mount_authly
@@ -155,6 +282,32 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(PL::L::Failure, "organization_credential_required") { ledger.deployment(actor.copy_with(restricted: true), target.id) }
       %w[http://queues.example https://user:pass@queues.example https://queues.example/path https://queues.example?x=1].each do |origin|
         expect_raises(PL::L::Failure) { PL::L.origin(origin) }
+      end
+    end
+
+    it "handles heartbeat telemetry updates and renewed token issuance" do
+      target = ledger.deployments(org.id).first
+
+      # Rotate secret so we have plaintext secret
+      _rotated, new_secret, new_token = ledger.rotate_secret(actor, target.id)
+      new_token.should start_with("jq_lic_")
+
+      # Successful heartbeat
+      hb = ledger.heartbeat(target.id, new_secret, target.origin, 8, "2.1.0")
+      hb.status.should eq("active")
+      hb.license_key.not_nil!.should start_with("jq_lic_")
+      hb.tier.should eq("starter")
+      hb.max_users.should eq(5)
+
+      # Check database telemetry
+      dep = ledger.deployment(actor, target.id)
+      dep.reported_users.should eq(8)
+      dep.reported_version.should eq("2.1.0")
+      dep.last_heartbeat_at.should_not be_nil
+
+      # Invalid secret fails heartbeat
+      expect_raises(PL::L::Failure, "unauthorized") do
+        ledger.heartbeat(target.id, "0" * 64, target.origin, 1, "1.0.0")
       end
     end
 
@@ -241,9 +394,94 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       target = ledger.deployments(org.id).first
       ledger.disable(actor, target.id)
       ledger.identity_runtime.clients.authorized?(target.id.to_s, "b" * 64).should be_false
-      restored, secret = ledger.register(actor, target.origin)
+      restored, secret, restored_token = ledger.register(actor, target.origin)
       restored.id.should eq(target.id)
+      restored_token.should start_with("jq_lic_")
       ledger.identity_runtime.clients.authorized?(restored.id.to_s, secret).should be_true
+    end
+
+    it "supports Platform Creator features and protects manual overrides" do
+      # Platform admin check
+      ledger.platform_admin?(account).should be_false
+      db.exec("UPDATE accounts SET platform_admin=true WHERE id=$1", account)
+      ledger.platform_admin?(account).should be_true
+
+      # Platform organizations listing
+      orgs = ledger.platform_organizations
+      orgs.any? { |o| o.id == org.id }.should be_true
+
+      # Platform manual override
+      override_req = PL::CP::PlatformLicenseOverrideRequest.new(
+        tier: "enterprise",
+        state: "active",
+        max_users: 75,
+        max_deployments: 12,
+        sso_allowed: true,
+        paid_until: Time.utc + 365.days
+      )
+      ledger.platform_override_license(org.id, override_req)
+
+      row = db.query_one(
+        "SELECT tier, max_users, max_deployments, sso_allowed, manual_override FROM billing_accounts WHERE organization_id=$1",
+        org.id,
+        as: {String, Int32, Int32, Bool, Bool}
+      )
+      row.should eq({"enterprise", 75, 12, true, true})
+
+      # Stripe reconciliation does NOT overwrite manual override
+      stale_event = JSON.parse({id: "evt_#{UUID.random.to_s.delete('-')}", type: "customer.subscription.updated", data: {object: {customer: gateway.customer_id, id: gateway.subscription_id, status: "past_due"}}}.to_json)
+      billing.event(stale_event)
+      row_protected = db.query_one(
+        "SELECT tier, manual_override FROM billing_accounts WHERE organization_id=$1",
+        org.id,
+        as: {String, Bool}
+      )
+      row_protected.should eq({"enterprise", true})
+
+      # Platform deployments listing and global disable/enable
+      target = ledger.deployments(org.id).first
+      deps = ledger.platform_deployments
+      deps.any? { |d| d.id == target.id }.should be_true
+
+      ledger.platform_set_deployment_disabled(target.id, true)
+      ledger.deployments(org.id).find { |d| d.id == target.id }.not_nil!.disabled.should be_true
+
+      ledger.platform_set_deployment_disabled(target.id, false)
+      ledger.deployments(org.id).find { |d| d.id == target.id }.not_nil!.disabled.should be_false
+
+      # CLI platform:grant-license execution
+      cli_out = IO::Memory.new
+      cli_status = PL::CP::CLI.run(["platform:grant-license", org.id.to_s, "team", "180"], stdout: cli_out)
+      cli_status.should eq(0)
+      cli_row = db.query_one(
+        "SELECT tier, max_users, max_deployments, sso_allowed, manual_override FROM billing_accounts WHERE organization_id=$1",
+        org.id,
+        as: {String, Int32, Int32, Bool, Bool}
+      )
+      cli_row.should eq({"team", 25, 3, true, true})
+    end
+
+    it "handles customer self-service sign-up" do
+      login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db))
+      new_email = "new-cust-#{UUID.random}@example.test"
+      cookie, body = login.signup(new_email, "custuser", "StrongSecretPassw0rd!", "My New Company", nil, "127.0.0.1")
+      resp = JSON.parse(body)
+      new_acc = resp["account_id"].as_i64
+      new_org = UUID.new(resp["organization_id"].as_s)
+
+      # Account created and verified active
+      db.query_one("SELECT active FROM accounts WHERE id=$1", new_acc, as: Bool).should be_true
+
+      # Organization membership is admin
+      db.query_one("SELECT role FROM organization_memberships WHERE organization_id=$1 AND account_id=$2", new_org, new_acc, as: String).should eq("admin")
+
+      # Starter billing account provisioned
+      db.query_one("SELECT tier, state, max_users, max_deployments FROM billing_accounts WHERE organization_id=$1", new_org, as: {String, String, Int32, Int32}).should eq({"starter", "active", 5, 1})
+
+      # Duplicate email is rejected
+      expect_raises(PL::CP::ApiFailure, "email_already_registered") do
+        login.signup(new_email, "custuser2", "StrongSecretPassw0rd!", "Another Company", nil, "127.0.0.1")
+      end
     end
 
     it "invalidates licensed credentials when an organization membership is removed" do

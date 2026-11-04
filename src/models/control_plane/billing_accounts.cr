@@ -9,5 +9,22 @@ module JoobQUI::ControlPlane::Records
     getter paid_until : Time?
     getter verified_at : Time?
     getter financial_hold : Bool
+    getter tier : String
+    getter max_users : Int32
+    getter max_deployments : Int32
+    getter sso_allowed : Bool
+    getter manual_override : Bool
+
+    def manual_override? : Bool
+      @manual_override
+    end
+
+    def sso_allowed? : Bool
+      @sso_allowed
+    end
+
+    def financial_hold? : Bool
+      @financial_hold
+    end
   end
 end

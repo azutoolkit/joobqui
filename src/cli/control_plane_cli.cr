@@ -29,12 +29,6 @@ require "uuid/json"
 require "authly"
 require "azu"
 require "cql"
-require "joobq/store"
-require "joobq/redis_endpoint"
-require "joobq/redis_health"
-require "joobq/redis_pipeline"
-require "joobq/redis_metrics"
-require "joobq/redis_store"
 require "schema"
 
 # 2. Initializers, Database Schema & CQL Models
@@ -45,14 +39,13 @@ require "../models/control_plane"
 require "../services/control_plane/tenancy"
 require "../services/control_plane/secret_box"
 require "../services/control_plane/job_ports"
-require "../services/control_plane/redis_runtime"
 require "../initializers/control_plane"
 require "../services/control_plane/migrations"
 require "../services/control_plane/bounded_json"
 require "../services/control_plane/schema_registry"
 require "../services/control_plane/request_context"
 
-# 4. Shared Primitives (SMTP, API Roles/Audit/MFA/SSO, Redis Endpoint, Operations Grant)
+# 4. Shared Primitives (SMTP, API Roles/Audit/MFA/SSO)
 require "../services/smtp_client"
 require "../services/api/role"
 require "../services/api/csv"
@@ -64,8 +57,6 @@ require "../services/api/sso/config"
 require "../services/api/sso/jose"
 require "../services/api/sso/provider"
 require "../services/api/sso/protocol"
-require "../services/joobqui/redis_endpoint"
-require "../services/joobqui/operations_publisher"
 
 # 5. Typed Responses
 require "../responses/control_plane/json_response"
@@ -74,11 +65,8 @@ require "../responses/control_plane/json_response"
 require "../requests/control_plane/identity_requests"
 require "../requests/control_plane/auth_requests"
 require "../requests/control_plane/console_requests"
-require "../requests/control_plane/jobs_requests"
 require "../requests/control_plane/licensing_requests"
 require "../requests/control_plane/management_requests"
-require "../requests/control_plane/onboarding_requests"
-require "../requests/control_plane/operations_requests"
 
 # 7. Identity & Licensing Services
 require "../services/identity/settings"
@@ -94,10 +82,7 @@ require "../services/licensing/billing"
 
 # 8. Control Plane Domain Services
 require "../services/control_plane/postgres"
-require "../services/control_plane/redis_transport"
-require "../services/control_plane/redis_store"
 require "../services/control_plane/durability"
-require "../services/control_plane/fleet_reader"
 require "../services/control_plane/browser_sessions"
 require "../services/control_plane/identity_mfa"
 require "../services/control_plane/auth"
@@ -105,14 +90,9 @@ require "../services/control_plane/console"
 require "../services/control_plane/password_login"
 require "../services/control_plane/identity_federation"
 require "../services/control_plane/identity_recovery"
-require "../services/control_plane/onboarding"
-require "../services/control_plane/postgres_onboarding"
 require "../services/control_plane/management"
 require "../services/control_plane/postgres_management"
-require "../services/control_plane/alert_evaluator"
 require "../services/control_plane/maintenance"
-require "../services/control_plane/jobs"
-require "../services/control_plane/operations"
 
 # 9. Channels, Handlers & Endpoints
 require "../handlers/static_ui_handler"
@@ -121,11 +101,8 @@ require "../endpoints/control_plane/health_endpoint"
 require "../endpoints/control_plane/openapi_endpoint"
 require "../endpoints/control_plane/console_endpoints"
 require "../endpoints/control_plane/identity_endpoints"
-require "../endpoints/control_plane/jobs_endpoints"
 require "../endpoints/control_plane/licensing_endpoints"
 require "../endpoints/control_plane/management_endpoints"
-require "../endpoints/control_plane/onboarding_endpoints"
-require "../endpoints/control_plane/operations_endpoints"
 require "../handlers/control_plane/http"
 require "../services/control_plane/api"
 
@@ -136,7 +113,7 @@ module JoobQUI::ControlPlane
     # Serialize account creation shared by bootstrap and member-add.
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
     CREDENTIAL_TABLES         = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
-    COMMANDS                  = %w[serve doctor migrate openapi bootstrap register-service token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
+    COMMANDS                  = %w[serve doctor migrate openapi bootstrap platform:grant-license token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
     def self.run(args : Array(String), stdout : IO = STDOUT, err : IO = STDERR) : Int32
       command = args.first? || "serve"
@@ -150,7 +127,7 @@ module JoobQUI::ControlPlane
         return 0
       end
       unless COMMANDS.includes?(command)
-        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|register-service ORGANIZATION_UUID SLUG NAME|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
+        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|platform:grant-license ORG TIER [DAYS]|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
         return 1
       end
       config = Configuration.new
@@ -169,13 +146,8 @@ module JoobQUI::ControlPlane
           bootstrap(db, args[1], args[2], args[3], args[4])
           row = db.query_one("SELECT o.id,a.id FROM organizations o JOIN organization_memberships m ON m.organization_id=o.id JOIN accounts a ON a.id=m.account_id WHERE o.slug=$1 AND a.email=$2", args[1], args[3].strip.downcase, as: {UUID, Int64})
           stdout.puts({organization_id: row[0].to_s, account_id: row[1]}.to_json)
-        when "register-service"
-          raise ArgumentError.new("register-service requires ORGANIZATION_UUID SLUG NAME") unless args.size == 4
-          org = UUID.new(args[1])
-          raise ArgumentError.new("Invalid environment slug or name") unless /\A[a-z0-9][a-z0-9-]{0,62}\z/.matches?(args[2]) && (1..100).includes?(args[3].bytesize)
-          raise ArgumentError.new("Organization not found") unless db.query_one?("SELECT id FROM organizations WHERE id=$1", org, as: UUID)
-          environment = PostgresControlState.new(db, config.box).environments.create(org, args[2], args[3], "operations-service")
-          stdout.puts({organization_id: org, environment_id: environment.id, status: "pending_service_configuration"}.to_json)
+        when "platform:grant-license"
+          platform_grant_license(db, args, stdout)
         when "member-add"
           member_add(db, args, stdout)
         when "account-mfa-reset"
@@ -245,11 +217,56 @@ module JoobQUI::ControlPlane
           next
         end
         account = find_or_create_active_account(c, email, username, "Bootstrap password must be 12..72 bytes")
+        c.exec("UPDATE accounts SET platform_admin=true WHERE id=$1", account)
         org = UUID.random
         c.exec("INSERT INTO organizations(id,slug,name) VALUES ($1,$2,$3)", org, slug, name)
         c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,'admin')", org, account)
+        c.exec(
+          "INSERT INTO billing_accounts(organization_id,customer_id,state,tier,max_users,max_deployments,sso_allowed,manual_override,paid_until,verified_at) " \
+          "VALUES ($1, 'cus_platform_creator', 'active', 'enterprise', 0, 100, true, true, now()+interval '100 years', now()) " \
+          "ON CONFLICT(organization_id) DO UPDATE SET tier='enterprise',state='active',manual_override=true,max_users=0,max_deployments=100,sso_allowed=true,paid_until=now()+interval '100 years'",
+          org
+        )
         c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,$2,'organization.bootstrap','success')", org, "account:#{account}")
       end
+    end
+
+    private def self.platform_grant_license(db : DB::Database, args : Array(String), stdout : IO) : Nil
+      raise ArgumentError.new("platform:grant-license requires ORGANIZATION_UUID TIER [DAYS]") unless (3..4).includes?(args.size)
+      org = UUID.new(args[1])
+      tier_str = args[2].downcase
+      tier = JoobQUI::Licensing::Tier.parse?(tier_str) || raise ArgumentError.new("Invalid tier: #{tier_str}. Allowed: starter, team, enterprise")
+      days = args[3]?.try(&.to_i) || 365
+      raise ArgumentError.new("DAYS must be 1..36500") unless (1..36500).includes?(days)
+
+      db.transaction do |tx|
+        c = tx.connection
+        c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
+        raise ArgumentError.new("Organization not found") unless c.query_one?("SELECT id FROM organizations WHERE id=$1", org, as: UUID)
+
+        paid_until = Time.utc + days.days
+        max_users = tier.default_max_users
+        max_deployments = tier.default_max_deployments
+        sso_allowed = tier.sso_allowed?
+
+        c.exec(
+          "INSERT INTO billing_accounts(organization_id, customer_id, state, tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, verified_at) " \
+          "VALUES ($1, $2, 'active', $3, $4, $5, $6, true, $7, now()) " \
+          "ON CONFLICT(organization_id) DO UPDATE SET " \
+          "state='active', tier=EXCLUDED.tier, max_users=EXCLUDED.max_users, max_deployments=EXCLUDED.max_deployments, " \
+          "sso_allowed=EXCLUDED.sso_allowed, manual_override=true, paid_until=EXCLUDED.paid_until, verified_at=now()",
+          org, "cus_override_#{org.to_s[0..7]}", tier.to_s.downcase, max_users, max_deployments, sso_allowed, paid_until
+        )
+        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, 'cli:platform', 'license.override', $2)", org, tier.to_s.downcase)
+      end
+
+      stdout.puts({
+        organization_id: org.to_s,
+        tier:            tier.to_s.downcase,
+        state:           "active",
+        manual_override: true,
+        paid_until:      (Time.utc + days.days).to_rfc3339,
+      }.to_json)
     end
 
     private def self.healthcheck : Int32
@@ -267,13 +284,12 @@ module JoobQUI::ControlPlane
       db.query_one("SELECT 1", as: Int32)
       ready = Migrations.ready?(db)
       ControlPlane.register_licensing(Azu::App.new, db, PostgresRateLimits.new(db))
-      stdout.puts({configuration: "valid", postgres: "reachable", schema: ready ? "current" : "migration_required", customer_redis: "not_required", billing: (ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY") || ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY_FILE")) ? "configured" : "disabled"}.to_json)
+      stdout.puts({configuration: "valid", postgres: "reachable", schema: ready ? "current" : "migration_required", billing: (ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY") || ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY_FILE")) ? "configured" : "disabled"}.to_json)
       ready ? 0 : 1
     end
 
     private def self.member_add(db : DB::Database, args : Array(String), stdout : IO) : Nil
-      raise ArgumentError.new("member-add requires ORGANIZATION_UUID EMAIL USERNAME viewer|operator|admin") unless args.size == 5
-      role = JoobQPro::Tenancy::Role.parse(args[4])
+      raise ArgumentError.new("member-add requires ORGANIZATION_UUID EMAIL USERNAME [ROLE]") unless (4..5).includes?(args.size)
       org = UUID.new(args[1])
       email = args[2].strip.downcase
       raise ArgumentError.new("Invalid email or username") unless email.includes?('@') && email.bytesize <= 254 && (1..100).includes?(args[3].bytesize)
@@ -282,7 +298,7 @@ module JoobQUI::ControlPlane
         c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
         raise ArgumentError.new("Organization not found") unless c.query_one?("SELECT id FROM organizations WHERE id=$1", org, as: UUID)
         account = find_or_create_active_account(c, email, args[3], "Password must be 12..72 bytes")
-        c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,$3) ON CONFLICT(organization_id,account_id) DO UPDATE SET role=EXCLUDED.role,role_locked=true", org, account, role.to_s.downcase)
+        c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,'admin') ON CONFLICT(organization_id,account_id) DO UPDATE SET role='admin',role_locked=true", org, account)
         c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'deployment-operator','membership.grant','success')", org)
       end
       stdout.puts "Membership saved."
@@ -367,17 +383,12 @@ module JoobQUI::ControlPlane
       app = Azu::App.new
       app.config.port = config.port
       app.config.host = ENV["HOST"]? || "0.0.0.0"
-      state = PostgresControlState.new(db, config.box)
-      provider = RedisStoreProvider.new(config.box, limits: config.redis_limits)
       limits = PostgresRateLimits.new(db)
-      directory = ConsoleDirectory.new(PostgresOrganizationsReader.new(db), state.environments)
+      directory = ConsoleDirectory.new(PostgresOrganizationsReader.new(db))
       sessions = PostgresBrowserSessions.new(db, identity)
-      probe = RedisHealthProbe.new(PooledProbeConnections.new(provider), provider.telemetry, config.redis_limits.polling)
-      onboarding = EnvironmentOnboarding.new(state.environments, PostgresEnvironmentRegistration.new(db, config.box), SealedCredentialReader.new(config.box), probe, PooledRetirement.new(provider), limits, state.audit)
-      ControlPlane.register_api(app, SubmitJob.new(state.idempotency, limits, state.audit), onboarding)
+      ControlPlane.register_api(app)
       ControlPlane.register_management(app, TenantManagement.new(PostgresManagement.new(db), limits))
-      ControlPlane.register_operations(app, TenantOperations.new(limits, state.audit, state.idempotency))
-      ControlPlane.register_console(app, directory, FleetTelemetry.new(RedisFleetReader.new(provider), limits, config.redis_limits.polling), sessions)
+      ControlPlane.register_console(app, directory, sessions)
       mfa = identity && identity.settings.issue? ? IdentityMfa.new(db, limits, Api::Notifications::SecretBox.new(Identity::Settings.secret(ENV, "JOOBQUI_SECRETS_KEY"))) : nil
       login = PasswordLogin.new(db, limits, directory, sessions, mfa)
       if identity
@@ -389,19 +400,19 @@ module JoobQUI::ControlPlane
         end
       end
       app.routes do
+        endpoint CustomerSignUpEndpoint.new(login)
         endpoint PasswordLoginEndpoint.new(login)
         endpoint PasswordLoginMfaEndpoint.new(login, mfa) if mfa
       end
       ControlPlane.register_licensing(app, db, limits, identity)
-      maintenance = Maintenance.new(db, -> { provider.sweep })
+      maintenance = Maintenance.new(db)
       maintenance.start
       begin
         auth = PostgresAuthenticator.new(db, identity)
-        handlers = ControlPlane.api_handlers(PostgresReadiness.new(db), config.metrics_token, auth, state.environments, provider, PostgresConnectionMetrics.new(db, provider.telemetry))
+        handlers = ControlPlane.api_handlers(PostgresReadiness.new(db), config.metrics_token, auth)
         app.start(handlers)
       ensure
         maintenance.stop
-        provider.close
       end
     end
   end

@@ -1,7 +1,8 @@
 module JoobQUI::ControlPlane
   # First-party SaaS sign-in. Self-hosted passwords never pass through this API.
   class PasswordLogin
-    DUMMY = Crypto::Bcrypt::Password.create("dummy-account-never-authenticated").to_s
+    DUMMY                     = Crypto::Bcrypt::Password.create("dummy-account-never-authenticated").to_s
+    ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
 
     def initialize(@db : DB::Database, @limiter : RateLimiter, @directory : ConsoleDirectory, @sessions : BrowserSessions, @mfa : IdentityMfa? = nil); end
 
@@ -25,6 +26,72 @@ module JoobQUI::ControlPlane
         raise ApiFailure.new(401, "mfa_required", JSON.parse({challenge: challenge, expires_in: 300}.to_json))
       end
       finish(account, organization)
+    end
+
+    def signup(
+      email : String,
+      username : String,
+      password : String,
+      organization_name : String,
+      organization_slug : String?,
+      peer : String,
+    ) : {String, String}
+      email = email.strip.downcase
+      username = username.strip
+      org_name = organization_name.strip
+
+      raise ApiFailure.new(422, "invalid_signup_request") unless (1..254).includes?(email.bytesize) && email.includes?('@')
+      raise ApiFailure.new(422, "invalid_signup_request") unless (1..100).includes?(username.bytesize)
+      raise ApiFailure.new(422, "invalid_signup_request") unless (8..72).includes?(password.bytesize)
+      raise ApiFailure.new(422, "invalid_signup_request") unless (1..200).includes?(org_name.bytesize)
+
+      raise ApiFailure.new(429, "rate_limited") unless @limiter.allow?("signup:peer:#{Digest::SHA256.hexdigest(peer)}", 10, 600) &&
+                                                       @limiter.allow?("signup:email:#{Digest::SHA256.hexdigest(email)}", 3, 600)
+
+      slug = if s = organization_slug.presence
+               s.strip.downcase
+             else
+               raw = org_name.downcase.gsub(/[^a-z0-9]+/, "-").strip("-")
+               raw.empty? ? "org-#{Random::Secure.hex(4)}" : (raw.size > 50 ? raw[0..49] : raw)
+             end
+      raise ApiFailure.new(422, "invalid_slug") unless /\A[a-z0-9][a-z0-9-]{0,62}\z/.matches?(slug)
+
+      account_id = 0_i64
+      org_id = UUID.empty
+
+      @db.transaction do |tx|
+        c = tx.connection
+        c.exec("SELECT pg_advisory_xact_lock($1)", ACCOUNT_PROVISIONING_LOCK)
+
+        if c.query_one?("SELECT id FROM accounts WHERE email=$1", email, as: Int64)
+          raise ApiFailure.new(409, "email_already_registered")
+        end
+
+        if c.query_one?("SELECT id FROM organizations WHERE slug=$1", slug, as: UUID)
+          slug = "#{slug[0..45]}-#{Random::Secure.hex(3)}"
+        end
+
+        password_hash = Crypto::Bcrypt::Password.create(password).to_s
+        account_id = c.query_one(
+          "INSERT INTO accounts(email, username, password_hash, active, email_verified, role, platform_admin) VALUES ($1, $2, $3, true, true, 'admin', false) RETURNING id",
+          email, username, password_hash, as: Int64
+        )
+
+        org_id = UUID.random
+        c.exec("INSERT INTO organizations(id, slug, name) VALUES ($1, $2, $3)", org_id, slug, org_name)
+        c.exec("INSERT INTO organization_memberships(organization_id, account_id, role, role_locked) VALUES ($1, $2, 'admin', true)", org_id, account_id)
+
+        customer_id = "cus_#{Random::Secure.hex(12)}"
+        c.exec(
+          "INSERT INTO billing_accounts(organization_id, customer_id, state, tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, verified_at) " \
+          "VALUES ($1, $2, 'active', 'starter', 5, 1, false, false, now() + interval '14 days', now())",
+          org_id, customer_id
+        )
+
+        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'account.signup', 'success')", org_id, "account:#{account_id}")
+      end
+
+      finish(account_id, org_id.to_s)
     end
 
     def finish(account : Int64, organization : String?, mfa_verified : Bool = false) : {String, String}

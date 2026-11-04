@@ -14,5 +14,10 @@ module JoobQUI::ControlPlane::Records
     getter email_verified : Bool
     getter created_at : Time
     getter updated_at : Time
+    getter platform_admin : Bool
+
+    def platform_admin? : Bool
+      @platform_admin
+    end
   end
 end

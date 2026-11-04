@@ -36,15 +36,70 @@ module JoobQUI::Api::Endpoints::SaasAuth
     end
   end
 
-  struct LicenseEndpoint
-    include Azu::Endpoint(NoInput, Json(NamedTuple(shared_login: Bool, issuer: String, configured: Bool)))
+  struct LicenseStatusView
+    include JSON::Serializable
 
-    def initialize(@settings : Licensing::Settings)
+    getter shared_login : Bool
+    getter issuer : String
+    getter configured : Bool
+    getter eligible : Bool
+    getter status : String
+    getter tier : String
+    getter max_users : Int32
+    getter active_users : Int32
+    getter sso_allowed : Bool
+    getter paid_until : String?
+    getter source : String
+
+    def initialize(
+      @shared_login : Bool,
+      @issuer : String,
+      @configured : Bool,
+      @eligible : Bool = true,
+      @status : String = "active",
+      @tier : String = "starter",
+      @max_users : Int32 = 5,
+      @active_users : Int32 = 0,
+      @sso_allowed : Bool = false,
+      @paid_until : String? = nil,
+      @source : String = "env",
+    )
+    end
+  end
+
+  struct LicenseEndpoint
+    include Azu::Endpoint(NoInput, Json(LicenseStatusView))
+
+    def initialize(@settings : Licensing::Settings, @verifier : Licensing::DeploymentVerifier? = nil)
     end
 
-    def call : Json(NamedTuple(shared_login: Bool, issuer: String, configured: Bool))
+    def call : Json(LicenseStatusView)
       header "Cache-Control", "no-store"
-      Json.new({shared_login: true, issuer: @settings.issuer, configured: true})
+      if verifier = @verifier
+        Json.new(
+          LicenseStatusView.new(
+            shared_login: false,
+            issuer: @settings.issuer,
+            configured: true,
+            eligible: verifier.eligible?,
+            status: verifier.status,
+            tier: verifier.tier,
+            max_users: verifier.max_users,
+            active_users: verifier.active_users_count,
+            sso_allowed: verifier.sso_allowed?,
+            paid_until: verifier.paid_until.try(&.to_rfc3339),
+            source: verifier.source
+          )
+        )
+      else
+        Json.new(
+          LicenseStatusView.new(
+            shared_login: true,
+            issuer: @settings.issuer,
+            configured: true
+          )
+        )
+      end
     end
   end
 

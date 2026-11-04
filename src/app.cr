@@ -1,6 +1,19 @@
 require "./joobqui"
+require "./demo_worker"
 
-license_settings = (JoobQUI::Cli.task?(ARGV) || ARGV == ["migrate"]) ? nil : JoobQUI::Licensing::Settings.from_env
+if ARGV.includes?("--demo-worker")
+  JoobQUI::DemoWorker.run
+  exit 0
+end
+
+if ARGV == ["doctor"]
+  exit JoobQUI::Cli.doctor(STDOUT, STDERR)
+end
+
+license_settings = (JoobQUI::Cli.task?(ARGV) || ARGV == ["migrate"]) ? (JoobQUI::Licensing::Settings.from_env rescue nil) : JoobQUI::Licensing::Settings.from_env
+if ls = license_settings
+  JoobQUI::Licensing::DeploymentVerifier.current = JoobQUI::Licensing::DeploymentVerifier.new(ls)
+end
 
 JoobQUI.boot_checks!
 if JoobQUI.database_configured?
@@ -15,15 +28,17 @@ end
 exit JoobQUI::Cli.run(ARGV) if JoobQUI::Cli.task?(ARGV)
 
 license_settings = license_settings.not_nil!
-license_identity = JoobQUI::Licensing::SaaSIdentity.new(license_settings, JoobQUI::Licensing::SaaSHTTP.new(license_settings))
-license_auth = JoobQUI::Licensing::LicensedAuthenticator.new(license_identity)
-api = JoobQUI.api_server(license_auth, shared_saas_identity: true).start
+license_verifier = JoobQUI::Licensing::DeploymentVerifier.current || JoobQUI::Licensing::DeploymentVerifier.new(license_settings)
+JoobQUI::Licensing::DeploymentVerifier.current = license_verifier
+license_verifier.start_background_heartbeat!
+
+api = JoobQUI.api_server.start
 licensed_stack = JoobQUI.handler_stack(api,
   request_log: JoobQUI::Licensing::SafeRequestLog.new,
-  before_console: JoobQUI::Licensing::LicensedGate.new(license_settings, license_identity, license_auth))
+  before_console: JoobQUI::Licensing::LicensedGate.new(license_settings, license_verifier))
 
 JoobQUI.start licensed_stack
 # The server has stopped (SIGINT or SIGTERM): stop the API's background work, the workflow workers, JoobQ's schedulers and
 # queues, then give the leases back so another instance takes over (see JoobQUI::Shutdown). Exit 3 when a step failed or
 # ran out of time, like a `--worker` process that had to abandon jobs.
-exit 3 unless JoobQUI::Shutdown.run(JoobQUI::Shutdown.steps(-> { api.stop }))
+exit 3 unless JoobQUI::Shutdown.run(JoobQUI::Shutdown.steps(-> { license_verifier.stop_background_heartbeat!; api.stop }))

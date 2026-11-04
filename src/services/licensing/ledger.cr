@@ -4,6 +4,7 @@ module JoobQUI::Licensing
   class Ledger < LicenseStore
     alias Records = JoobQUI::ControlPlane::Records
 
+    getter db : DB::Database
     getter identity_runtime : JoobQUI::Identity::Runtime
 
     def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil)
@@ -28,8 +29,19 @@ module JoobQUI::Licensing
       sql.query_one?("SELECT verified_at IS NULL OR verified_at<now()-interval '60 seconds' FROM billing_accounts WHERE organization_id=$1", org, as: Bool) != false
     end
 
+    def manual_override?(org : UUID) : Bool
+      @db.query_one?("SELECT manual_override FROM billing_accounts WHERE organization_id=$1", org, as: Bool) == true
+    end
+
+    def platform_admin?(account_id : Int64) : Bool
+      @db.query_one?("SELECT platform_admin FROM accounts WHERE id=$1", account_id, as: Bool) == true
+    end
+
     def eligible?(org : UUID) : Bool
-      @db.query_one?("SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND verified_at>now()-interval '90 seconds'", org, as: Bool) == true
+      @db.query_one?(
+        "SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND (manual_override=true OR verified_at>now()-interval '90 seconds')",
+        org, as: Bool
+      ) == true
     end
 
     def update(evidence : Subscription) : Nil
@@ -37,10 +49,26 @@ module JoobQUI::Licensing
     end
 
     def update(evidence : Subscription, sql : DB::Connection) : Nil
-      row = sql.query_one?("SELECT organization_id,subscription_id,state,paid_until FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", evidence.customer_id, as: {UUID, String?, String, Time?}) || return
+      row = sql.query_one?("SELECT organization_id,subscription_id,state,paid_until,manual_override FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", evidence.customer_id, as: {UUID, String?, String, Time?, Bool}) || return
+      # Manual override protection: do not let Stripe overwrite manual grant
+      return if row[4]
+
       return unless row[1].nil? || row[1] == evidence.subscription_id || evidence.eligible
       state = evidence.eligible ? "active" : "unverified"
-      sql.exec("UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,verified_at=now() WHERE customer_id=$1", evidence.customer_id, evidence.subscription_id, state, evidence.paid_until)
+      tier = evidence.tier
+      tier_limits = Tier.limits_for(tier)
+
+      sql.exec(
+        "UPDATE billing_accounts SET subscription_id=$2,state=$3,paid_until=$4,tier=$5,max_users=$6,max_deployments=$7,sso_allowed=$8,verified_at=now() WHERE customer_id=$1",
+        evidence.customer_id,
+        evidence.subscription_id,
+        state,
+        evidence.paid_until,
+        tier,
+        tier_limits[:max_users],
+        tier_limits[:max_deployments],
+        tier_limits[:sso_allowed]
+      )
       if row[1] != evidence.subscription_id || row[2] != state || row[3] != evidence.paid_until
         sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", state)
       end
@@ -63,8 +91,8 @@ module JoobQUI::Licensing
       @db.transaction do |tx|
         c = tx.connection
         c.exec("SET LOCAL statement_timeout='8s'")
-        row = c.query_one?("SELECT customer_id,subscription_id FROM billing_accounts WHERE organization_id=$1 FOR UPDATE", org, as: {String, String?})
-        if row && stale?(org, c)
+        row = c.query_one?("SELECT customer_id,subscription_id,manual_override FROM billing_accounts WHERE organization_id=$1 FOR UPDATE", org, as: {String, String?, Bool})
+        if row && !row[2] && stale?(org, c)
           if id = row[1]
             evidence = yield id
             raise Failure.new(503, "billing_customer_mismatch") unless evidence.customer_id == row[0]
@@ -82,8 +110,8 @@ module JoobQUI::Licensing
         c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 74821))", id)
         unless Records::BillingEvent.on(c).where(event_id: id).first
           if customer
-            row = c.query_one?("SELECT organization_id,subscription_id FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", customer, as: {UUID, String?})
-            if row
+            row = c.query_one?("SELECT organization_id,subscription_id,manual_override FROM billing_accounts WHERE customer_id=$1 FOR UPDATE", customer, as: {UUID, String?, Bool})
+            if row && !row[2]
               target = subscription || row[1]
               if target
                 begin
@@ -93,47 +121,251 @@ module JoobQUI::Licensing
                 rescue ex : Failure
                   failure = ex
                   if subscription.nil? || row[1].nil? || row[1] == subscription
-                    c.exec("UPDATE billing_accounts SET state='unverified',verified_at=NULL WHERE customer_id=$1", customer)
+                    c.exec("UPDATE billing_accounts SET state='unverified',verified_at=NULL WHERE customer_id=$1 AND manual_override=false", customer)
                     c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe','billing.verification','unavailable')", row[0])
                   end
                 end
               end
             end
           end
-          Records::BillingEvent.insert(c).values(event_id: id).commit unless failure
+          Records::BillingEvent.insert(c).values(event_id: id).on_conflict(:event_id).do_nothing.commit unless failure
         end
       end
       raise failure.not_nil! if failure
     end
 
-    def register(actor : Actor, origin : String) : {Deployment, String}
+    def register(actor : Actor, origin : String, name : String = "") : {Deployment, String, String}
       admin(actor)
       raise Failure.new(402, "paid_license_required") unless eligible?(actor.organization_id)
       normalized = Licensing.origin(origin)
       secret, id = Random::Secure.hex(32), UUID.random
+      tier = "starter"
+      max_users = 5
+      allowed_deployments = @max_deployments
+      sso_allowed = false
+      paid_until = Time.utc + 30.days
+
       @db.transaction do |tx|
         c = tx.connection
         c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,74822))", actor.organization_id.to_s)
-        raise Failure.new(409, "deployment_limit_reached") if c.query_one("SELECT count(*) FROM licensed_deployments WHERE organization_id=$1 AND disabled_at IS NULL", actor.organization_id, as: Int64) >= @max_deployments
-        previous = c.query_one?("SELECT id FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 AND disabled_at IS NOT NULL", actor.organization_id, normalized, as: UUID)
+
+        billing_row = c.query_one?(
+          "SELECT tier, max_users, max_deployments, sso_allowed, paid_until FROM billing_accounts WHERE organization_id=$1",
+          actor.organization_id,
+          as: {String, Int32, Int32, Bool, Time?}
+        )
+
+        if billing_row
+          tier = billing_row[0]
+          max_users = billing_row[1]
+          allowed_deployments = billing_row[2] > 0 ? billing_row[2] : @max_deployments
+          sso_allowed = billing_row[3]
+          paid_until = billing_row[4] || (Time.utc + 30.days)
+        end
+
+        current_count = c.query_one(
+          "SELECT count(*) FROM licensed_deployments WHERE organization_id=$1 AND disabled_at IS NULL",
+          actor.organization_id,
+          as: Int64
+        )
+        raise Failure.new(409, "deployment_limit_reached") if current_count >= allowed_deployments
+
+        previous = c.query_one?(
+          "SELECT id FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 AND disabled_at IS NOT NULL",
+          actor.organization_id,
+          normalized,
+          as: UUID
+        )
+
         if previous
           id = previous
           Records::LicensedOauthCode.delete(c).where(deployment_id: id.to_s).commit
           Records::LicensedAccessToken.update(c).set(revoked_at: Records.database_time(c)).where(deployment_id: id.to_s, revoked_at: nil).commit
-          c.exec("UPDATE licensed_deployments SET secret_hash=$2,disabled_at=NULL,auth_protocol='authly',created_at=now() WHERE id=$1", id, sha(secret))
+          c.exec(
+            "UPDATE licensed_deployments SET secret_hash=$2, disabled_at=NULL, auth_protocol='authly', name=$3, created_at=now() WHERE id=$1",
+            id, sha(secret), name
+          )
         else
-          c.exec("INSERT INTO licensed_deployments(id,organization_id,origin,secret_hash,auth_protocol) VALUES($1,$2,$3,$4,'authly')", id, actor.organization_id, normalized, sha(secret))
+          c.exec(
+            "INSERT INTO licensed_deployments(id, organization_id, origin, secret_hash, auth_protocol, name) VALUES($1, $2, $3, $4, 'authly', $5)",
+            id, actor.organization_id, normalized, sha(secret), name
+          )
         end
         audit(c, actor, "license.deployment.register", id.to_s)
       end
-      {Deployment.new(id, actor.organization_id, normalized), secret}
+
+      claims = EntitlementClaims.new(
+        iss: @identity_runtime.settings.issuer,
+        org: actor.organization_id.to_s,
+        cid: id.to_s,
+        origin: normalized,
+        tier: tier,
+        max_users: max_users,
+        max_deployments: allowed_deployments,
+        sso_allowed: sso_allowed,
+        iat: Time.utc.to_unix,
+        exp: paid_until.to_unix,
+      )
+      smart_token = SmartToken.mint(claims, secret, @identity_runtime.settings.signing_key, @identity_runtime.settings.key_id)
+
+      {Deployment.new(id, actor.organization_id, normalized, false, name), secret, smart_token}
     rescue CQL::Postgres::UniqueViolation
       raise Failure.new(409, "deployment_already_registered")
     end
 
+    def rotate_secret(actor : Actor, id : UUID) : {Deployment, String, String}
+      admin(actor)
+      raise Failure.new(402, "paid_license_required") unless eligible?(actor.organization_id)
+
+      new_secret = Random::Secure.hex(32)
+      origin = ""
+      name = ""
+      tier = "starter"
+      max_users = 5
+      max_deployments = @max_deployments
+      sso_allowed = false
+      paid_until = Time.utc + 30.days
+
+      @db.transaction do |tx|
+        c = tx.connection
+        c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,74822))", actor.organization_id.to_s)
+
+        dep_row = c.query_one?(
+          "SELECT origin, disabled_at, name FROM licensed_deployments WHERE id=$1 AND organization_id=$2 FOR UPDATE",
+          id, actor.organization_id,
+          as: {String, Time?, String}
+        ) || raise Failure.new(404, "deployment_not_found")
+
+        raise Failure.new(403, "deployment_disabled") unless dep_row[1].nil?
+        origin = dep_row[0]
+        name = dep_row[2]
+
+        billing_row = c.query_one?(
+          "SELECT tier, max_users, max_deployments, sso_allowed, paid_until FROM billing_accounts WHERE organization_id=$1",
+          actor.organization_id,
+          as: {String, Int32, Int32, Bool, Time?}
+        ) || raise Failure.new(402, "paid_license_required")
+
+        tier = billing_row[0]
+        max_users = billing_row[1]
+        max_deployments = billing_row[2] > 0 ? billing_row[2] : @max_deployments
+        sso_allowed = billing_row[3]
+        paid_until = billing_row[4] || (Time.utc + 30.days)
+
+        Records::LicensedOauthCode.delete(c).where(deployment_id: id.to_s).commit
+        Records::LicensedAccessToken.update(c).set(revoked_at: Records.database_time(c)).where(deployment_id: id.to_s, revoked_at: nil).commit
+
+        c.exec("UPDATE licensed_deployments SET secret_hash=$2, created_at=now() WHERE id=$1", id, sha(new_secret))
+        audit(c, actor, "license.deployment.rotate_secret", id.to_s)
+      end
+
+      claims = EntitlementClaims.new(
+        iss: @identity_runtime.settings.issuer,
+        org: actor.organization_id.to_s,
+        cid: id.to_s,
+        origin: origin,
+        tier: tier,
+        max_users: max_users,
+        max_deployments: max_deployments,
+        sso_allowed: sso_allowed,
+        iat: Time.utc.to_unix,
+        exp: paid_until.to_unix,
+      )
+      smart_token = SmartToken.mint(claims, new_secret, @identity_runtime.settings.signing_key, @identity_runtime.settings.key_id)
+
+      {Deployment.new(id, actor.organization_id, origin, false, name), new_secret, smart_token}
+    end
+
+    def heartbeat(
+      deployment_id : UUID,
+      secret : String,
+      origin : String,
+      active_users : Int32,
+      version : String,
+    ) : Entitlement
+      dep_row = @db.query_one?(
+        "SELECT organization_id, origin, secret_hash, disabled_at, name FROM licensed_deployments WHERE id=$1",
+        deployment_id,
+        as: {UUID, String, String, Time?, String}
+      )
+      raise Failure.new(401, "unauthorized") if dep_row.nil?
+
+      # Constant-time comparison against SHA-256 hash
+      raise Failure.new(401, "unauthorized") unless Crypto::Subtle.constant_time_compare(sha(secret), dep_row[2])
+      raise Failure.new(403, "deployment_disabled") unless dep_row[3].nil?
+
+      org_id = dep_row[0]
+      dep_origin = dep_row[1]
+      now = Time.utc
+
+      # Update deployment telemetry
+      @db.exec(
+        "UPDATE licensed_deployments SET last_heartbeat_at=$2, reported_users=$3, reported_version=$4 WHERE id=$1",
+        deployment_id, now, active_users, version
+      )
+
+      # Check billing account state & subscription
+      billing_row = @db.query_one?(
+        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed FROM billing_accounts WHERE organization_id=$1",
+        org_id,
+        as: {String, Time?, Bool, String, Int32, Int32, Bool}
+      )
+      raise Failure.new(402, "subscription_unpaid") if billing_row.nil?
+
+      state = billing_row[0]
+      paid_until = billing_row[1]
+      financial_hold = billing_row[2]
+      tier = billing_row[3]
+      max_users = billing_row[4]
+      max_deployments = billing_row[5] > 0 ? billing_row[5] : @max_deployments
+      sso_allowed = billing_row[6]
+
+      if financial_hold || paid_until.nil? || paid_until <= now || state != "active"
+        raise Failure.new(402, "subscription_unpaid")
+      end
+
+      effective_paid_until = paid_until.not_nil!
+
+      claims = EntitlementClaims.new(
+        iss: @identity_runtime.settings.issuer,
+        org: org_id.to_s,
+        cid: deployment_id.to_s,
+        origin: dep_origin,
+        tier: tier,
+        max_users: max_users,
+        max_deployments: max_deployments,
+        sso_allowed: sso_allowed,
+        iat: now.to_unix,
+        exp: effective_paid_until.to_unix,
+      )
+      smart_token = SmartToken.mint(claims, secret, @identity_runtime.settings.signing_key, @identity_runtime.settings.key_id)
+
+      Entitlement.new(
+        eligible: true,
+        status: "active",
+        tier: tier,
+        max_users: max_users,
+        max_deployments: max_deployments,
+        sso_allowed: sso_allowed,
+        paid_until: effective_paid_until,
+        organization_id: org_id,
+        deployment_id: deployment_id,
+        license_key: smart_token,
+      )
+    end
+
     def deployments(org : UUID) : Array(Deployment)
       Records::LicensedDeployment.on(@db).where(organization_id: org.to_s).order(created_at: :desc).limit(25).all.map do |record|
-        Deployment.new(record.id!, record.organization_id, record.origin, !record.disabled_at.nil?)
+        Deployment.new(
+          id: record.id!,
+          organization_id: record.organization_id,
+          origin: record.origin,
+          disabled: !record.disabled_at.nil?,
+          name: record.name,
+          last_heartbeat_at: record.last_heartbeat_at,
+          reported_users: record.reported_users,
+          reported_version: record.reported_version,
+        )
       end
     end
 
@@ -149,7 +381,7 @@ module JoobQUI::Licensing
     def deployment(actor : Actor, id : UUID) : Deployment
       raise Failure.new(403, "organization_credential_required") if actor.restricted
       record = Records::LicensedDeployment.on(@db).where(organization_id: actor.organization_id.to_s, id: id.to_s, disabled_at: nil).first || raise Failure.new(404, "deployment_not_found")
-      Deployment.new(record.id!, record.organization_id, record.origin)
+      Deployment.new(record.id!, record.organization_id, record.origin, false, record.name, record.last_heartbeat_at, record.reported_users, record.reported_version)
     end
 
     def authorize_oidc(actor : Actor, id : UUID, browser : String, challenge : String, state : String, redirect : String, scope : String, nonce : String) : String
@@ -169,6 +401,125 @@ module JoobQUI::Licensing
         audit(tx.connection, actor, "license.login.authorize", id.to_s)
       end
       target.callback + "?" + URI::Params{"code" => code, "state" => state}.to_s
+    end
+
+    def platform_organizations : Array(Records::PlatformOrganization)
+      sql = <<-SQL
+        SELECT o.id, o.name, o.slug,
+               COALESCE(b.tier, 'starter'),
+               COALESCE(b.state, 'active'),
+               COALESCE(b.max_users, 5),
+               COALESCE(b.max_deployments, 1),
+               COALESCE(b.sso_allowed, false),
+               COALESCE(b.manual_override, false),
+               b.paid_until,
+               COALESCE(d.count, 0)::int4,
+               o.created_at
+        FROM organizations o
+        LEFT JOIN billing_accounts b ON b.organization_id = o.id
+        LEFT JOIN (
+          SELECT organization_id, count(*) as count
+          FROM licensed_deployments
+          WHERE disabled_at IS NULL
+          GROUP BY organization_id
+        ) d ON d.organization_id = o.id
+        ORDER BY o.created_at DESC
+        LIMIT 200
+      SQL
+      @db.query_all(sql) do |rs|
+        Records::PlatformOrganization.new(
+          id: rs.read(UUID),
+          name: rs.read(String),
+          slug: rs.read(String),
+          tier: rs.read(String),
+          state: rs.read(String),
+          max_users: rs.read(Int32),
+          max_deployments: rs.read(Int32),
+          sso_allowed: rs.read(Bool),
+          manual_override: rs.read(Bool),
+          paid_until: rs.read(Time?),
+          deployments_count: rs.read(Int32),
+          created_at: rs.read(Time),
+        )
+      end
+    end
+
+    def platform_override_license(
+      org_id : UUID,
+      tier : String,
+      state : String,
+      max_users : Int32,
+      max_deployments : Int32,
+      sso_allowed : Bool,
+      paid_until : Time?,
+    ) : Nil
+      @db.transaction do |tx|
+        c = tx.connection
+        c.exec(
+          "UPDATE billing_accounts SET tier=$1, state=$2, max_users=$3, max_deployments=$4, sso_allowed=$5, paid_until=$6, manual_override=true, verified_at=now() WHERE organization_id=$7",
+          tier, state, max_users, max_deployments, sso_allowed, paid_until, org_id
+        )
+        c.exec(
+          "INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, 'platform-admin', 'platform.license.override', 'success')",
+          org_id
+        )
+      end
+    end
+
+    def platform_override_license(org_id : UUID, req : JoobQUI::ControlPlane::PlatformLicenseOverrideRequest) : Nil
+      platform_override_license(
+        org_id: org_id,
+        tier: req.tier,
+        state: req.state,
+        max_users: req.max_users,
+        max_deployments: req.max_deployments,
+        sso_allowed: req.sso_allowed,
+        paid_until: req.paid_until
+      )
+    end
+
+    def platform_deployments : Array(Records::PlatformDeployment)
+      sql = <<-SQL
+        SELECT ld.id, ld.organization_id, o.name,
+               COALESCE(ld.name, ''), ld.origin,
+               ld.reported_version, COALESCE(ld.reported_users, 0),
+               ld.last_heartbeat_at, (ld.disabled_at IS NOT NULL),
+               ld.created_at
+        FROM licensed_deployments ld
+        JOIN organizations o ON o.id = ld.organization_id
+        ORDER BY ld.created_at DESC
+        LIMIT 200
+      SQL
+      @db.query_all(sql) do |rs|
+        Records::PlatformDeployment.new(
+          id: rs.read(UUID),
+          organization_id: rs.read(UUID),
+          organization_name: rs.read(String),
+          name: rs.read(String),
+          origin: rs.read(String),
+          reported_version: rs.read(String?),
+          reported_users: rs.read(Int32),
+          last_heartbeat_at: rs.read(Time?),
+          disabled: rs.read(Bool),
+          created_at: rs.read(Time),
+        )
+      end
+    end
+
+    def platform_set_deployment_disabled(id : UUID, disabled : Bool) : Nil
+      @db.transaction do |tx|
+        c = tx.connection
+        if disabled
+          c.exec("UPDATE licensed_deployments SET disabled_at=now() WHERE id=$1", id)
+          c.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'cid'=$1 AND revoked=false", id.to_s)
+        else
+          c.exec("UPDATE licensed_deployments SET disabled_at=NULL WHERE id=$1", id)
+        end
+        c.exec(
+          "INSERT INTO control_audit(organization_id, actor, action, outcome) SELECT organization_id, 'platform-admin', $1, 'success' FROM licensed_deployments WHERE id=$2",
+          disabled ? "platform.deployment.disable" : "platform.deployment.enable", id
+        )
+      end
     end
 
     def admin(actor : Actor) : Nil

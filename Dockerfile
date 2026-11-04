@@ -24,7 +24,7 @@ RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
 COPY src/ ./src/
 COPY config/ ./config/
 COPY db/ ./db/
-RUN crystal build src/control.cr --release --static -o /app/joobqui && rm -rf /root/.cache/crystal
+RUN crystal build src/control.cr --release --static -o /app/joobqui-control-plane && rm -rf /root/.cache/crystal
 
 # Separate test artifact: private fixture routing lives in specs, not production.
 FROM builder AS integration-builder
@@ -44,11 +44,12 @@ COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifi
 RUN addgroup -S joobqui && adduser -S -u 10001 -G joobqui -h /app joobqui
 WORKDIR /app
 ENV CRYSTAL_ENV=production TZ=UTC PORT=4000
-COPY --from=builder /app/joobqui /usr/local/bin/joobqui
+COPY --from=builder /app/joobqui-control-plane /usr/local/bin/joobqui-control-plane
+RUN ln -s /usr/local/bin/joobqui-control-plane /usr/local/bin/joobqui
 COPY --from=console --chown=joobqui:joobqui /console/.output/public /app/public/ui
 USER joobqui
 EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=3 \
-    CMD ["joobqui", "healthcheck"]
-ENTRYPOINT ["joobqui"]
+    CMD ["joobqui-control-plane", "healthcheck"]
+ENTRYPOINT ["joobqui-control-plane"]
 CMD ["serve"]

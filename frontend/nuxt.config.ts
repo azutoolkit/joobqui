@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url'
 
 const controlPlane = process.env.NUXT_CONTROL_PLANE === 'true'
 const root = fileURLToPath(new URL('.', import.meta.url))
-const operationPages = ['queues', 'jobs', 'dlq', 'workers', 'workflows', 'workflow-builds', 'workflow-schedules', 'workflow-archive', 'schedules', 'alerts']
 
 export default defineNuxtConfig({
   srcDir: controlPlane ? 'console' : '.',
@@ -22,20 +21,6 @@ export default defineNuxtConfig({
   },
   colorMode: { preference: 'dark', fallback: 'dark', classSuffix: '' },
   shadcn: { prefix: '', componentDir: `${root}components/ui` },
-  hooks: {
-    'pages:extend'(pages) {
-      if (!controlPlane) return
-      for (const resource of operationPages) {
-        const page = pages.find(item => item.path === `/${resource}`)
-        if (page) page.meta = { ...page.meta, operationsResource: resource }
-      }
-      for (const [resource, parameter] of [['queues', 'name'], ['jobs', 'jid'], ['workflows', 'id'], ['workflow-archive', 'id']]) {
-        pages.push({ name: `operations-${resource}-detail`, path: `/${resource}/:${parameter}()`, file: `${root}pages/${resource}/[${parameter}].vue`, meta: { operations: true } })
-      }
-      pages.push({ name: 'environment-overview', path: '/overview', file: `${root}pages/index.vue`, meta: { operations: true } })
-      pages.push({ name: 'environment-settings', path: '/environment-settings', file: `${root}pages/settings.vue`, meta: { operations: true } })
-    },
-  },
   app: {
     baseURL: process.env.NUXT_APP_BASE_URL || '/',
     head: {

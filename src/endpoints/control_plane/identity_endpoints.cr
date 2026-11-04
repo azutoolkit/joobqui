@@ -1,3 +1,5 @@
+require "../../requests/control_plane/licensing_requests"
+
 module JoobQUI::ControlPlane
   RECOVERY_PATHS = %w[/auth/accounts /auth/password/forgot /auth/password/reset /auth/email/resend /auth/email/verify /reset /verify]
 
@@ -348,6 +350,33 @@ module JoobQUI::ControlPlane
       endpoint IdentityClientCreateEndpoint.new(identity, limits)
       endpoint IdentityClientRotateEndpoint.new(identity, limits)
       endpoint IdentityClientRevokeEndpoint.new(identity, limits)
+    end
+  end
+
+  class CustomerSignUpEndpoint
+    include Azu::Endpoint(CustomerSignUpRequest, Json(Views::OrganizationList))
+
+    post "/auth/signup"
+    public!
+    summary "Register customer account, create organization with admin role, and issue session"
+
+    def initialize(@service : PasswordLogin?)
+    end
+
+    def call : Json(Views::OrganizationList)
+      raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
+      peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
+      req = CustomerSignUpRequest.from_context(context, pre_read: @params.try(&.json))
+      cookie, response = @service.not_nil!.signup(
+        email: req.email,
+        username: req.username,
+        password: req.password,
+        organization_name: req.organization_name,
+        organization_slug: req.organization_slug,
+        peer: peer,
+      )
+      cookies JoobQUI::SessionCookies.control_session(cookie)
+      Json(Views::OrganizationList).new(response)
     end
   end
 

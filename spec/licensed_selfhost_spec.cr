@@ -265,7 +265,7 @@ module LicensedSelfhostSpec
       customer_id
     end
 
-    def checkout(customer_id : String, organization_id : UUID, key : String) : String
+    def checkout(customer_id : String, organization_id : UUID, key : String, tier : String = "starter") : String
       "https://checkout.stripe.com/test"
     end
 
@@ -332,7 +332,7 @@ if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
       ledger.attach_customer(organization.id, gateway.customer_id)
       ledger.update(gateway.subscription(gateway.subscription_id))
       actor = LS::L::Actor.new(organization.id, account, "admin")
-      deployment, secret = ledger.register(actor, "https://queues.example")
+      deployment, secret, _smart_token = ledger.register(actor, "https://queues.example")
       billing = LS::L::Billing.new(ledger, gateway)
       settings = LS::L::Settings.new("https://issuer.example", deployment.origin, organization.id, deployment.id, secret)
       central_app = Azu::App.new
@@ -380,5 +380,96 @@ if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
         db.close
       end
     end
+  end
+end
+
+describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limits" do
+  it "resolves smart tokens from JOOBQUI_LICENSE and baked license files, unblocks local identity, gates SSO by tier, and enforces seat limits" do
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    secret = "a" * 64
+    org_id = UUID.random
+    dep_id = UUID.random
+    claims = JoobQUI::Licensing::EntitlementClaims.new(
+      iss: "https://issuer.example",
+      org: org_id.to_s,
+      cid: dep_id.to_s,
+      origin: "https://queues.example",
+      tier: "starter",
+      max_users: 5,
+      max_deployments: 1,
+      sso_allowed: false,
+      iat: Time.utc.to_unix,
+      exp: (Time.utc + 30.days).to_unix
+    )
+    raw_token = JoobQUI::Licensing::SmartToken.mint(claims, secret, rsa.to_pem)
+
+    settings = JoobQUI::Licensing::Settings.from_env({"JOOBQUI_LICENSE" => raw_token})
+    settings.organization_id.should eq(org_id)
+    settings.client_id.should eq(dep_id)
+    settings.source.should eq("env")
+
+    verifier = JoobQUI::Licensing::DeploymentVerifier.new(settings)
+    verifier.eligible?.should be_true
+    verifier.tier.should eq("starter")
+    verifier.max_users.should eq(5)
+    verifier.sso_allowed?.should be_false
+
+    app = Azu::App.new
+    endpoint = LS::Endpoint.new
+    %w[/api/v1/queues /api/v1/session /api/v1/accounts /api/v1/users /api/v1/auth/oidc/start].each do |path|
+      app.router.get(path, endpoint)
+      app.router.post(path, endpoint)
+    end
+    client = Azu::Testing::Client.new(app, [JoobQUI::Licensing::LicensedGate.new(settings, verifier)] of HTTP::Handler)
+    begin
+      # Local identity routes are unblocked in self-hosted mode
+      client.post("/api/v1/session", headers: HTTP::Headers{"Content-Type" => "application/json"}, body: "{}").status_code.should eq(200)
+      client.post("/api/v1/accounts", headers: HTTP::Headers{"Content-Type" => "application/json"}, body: "{}").status_code.should eq(200)
+      client.get("/api/v1/queues").status_code.should eq(200)
+
+      # License endpoint returns shared_login: false and tier entitlements
+      lic_resp = client.get("/api/v1/license")
+      lic_resp.status_code.should eq(200)
+      lic_body = JSON.parse(lic_resp.body)
+      lic_body["shared_login"].as_bool.should be_false
+      lic_body["tier"].as_s.should eq("starter")
+      lic_body["max_users"].as_i.should eq(5)
+
+      # Starter tier blocks OIDC SSO with 402 sso_upgrade_required
+      sso_resp = client.get("/api/v1/auth/oidc/start")
+      sso_resp.status_code.should eq(402)
+      JSON.parse(sso_resp.body)["error"]["code"].as_s.should eq("sso_upgrade_required")
+
+      # Expired token triggers 402 paid_license_required on operational routes while keeping /api/v1/session open
+      expired_claims = JoobQUI::Licensing::EntitlementClaims.new(
+        iss: "https://issuer.example",
+        org: org_id.to_s,
+        cid: dep_id.to_s,
+        origin: "https://queues.example",
+        tier: "starter",
+        max_users: 5,
+        max_deployments: 1,
+        sso_allowed: false,
+        iat: (Time.utc - 60.days).to_unix,
+        exp: (Time.utc - 1.day).to_unix
+      )
+      expired_raw = JoobQUI::Licensing::SmartToken.mint(expired_claims, secret, rsa.to_pem)
+      verifier.apply_token!(JoobQUI::Licensing::SmartToken.parse(expired_raw, verify: false), "env")
+      verifier.eligible?.should be_false
+
+      q_resp = client.get("/api/v1/queues")
+      q_resp.status_code.should eq(402)
+      JSON.parse(q_resp.body)["error"]["code"].as_s.should eq("paid_license_required")
+      client.post("/api/v1/session", headers: HTTP::Headers{"Content-Type" => "application/json"}, body: "{}").status_code.should eq(200)
+    ensure
+      client.close
+    end
+
+    # Seat limit enforcement check
+    JoobQUI::AccountService.check_seat_available!(active_count: 4, max_users: 5)
+    expect_raises(JoobQUI::AccountService::Error, /license_user_limit_reached/) do
+      JoobQUI::AccountService.check_seat_available!(active_count: 5, max_users: 5)
+    end
+    JoobQUI::AccountService.check_seat_available!(active_count: 500, max_users: 0)
   end
 end

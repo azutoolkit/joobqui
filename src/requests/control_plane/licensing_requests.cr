@@ -1,4 +1,38 @@
 module JoobQUI::ControlPlane
+  struct CustomerSignUpRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+
+    getter email : String = ""
+    getter username : String = ""
+    getter password : String = ""
+    getter organization_name : String = ""
+    getter organization_slug : String? = nil
+
+    def initialize(
+      @email : String = "",
+      @username : String = "",
+      @password : String = "",
+      @organization_name : String = "",
+      @organization_slug : String? = nil,
+    )
+    end
+
+    validate email, required: true, message: "invalid_signup_request"
+    validate username, required: true, message: "invalid_signup_request"
+    validate password, required: true, message: "invalid_signup_request"
+    validate organization_name, required: true, message: "invalid_signup_request"
+
+    def self.from_context(context : HTTP::Server::Context, pre_read : String? = nil) : self
+      raw = RequestBoundedBody.read(context, "application/json", 4096, pre_read)
+      req = from_json(raw)
+      raise ApiFailure.new(422, "invalid_signup_request") unless req.valid?
+      req
+    rescue JSON::ParseException | TypeCastError | KeyError
+      raise ApiFailure.new(422, "invalid_signup_request")
+    end
+  end
+
   struct LicensingRequest
     include Azu::Request
     include JSON::Serializable::Strict
@@ -14,14 +48,18 @@ module JoobQUI::ControlPlane
     include JSON::Serializable::Strict
 
     getter origin : String = ""
+    getter name : String = ""
 
-    def initialize(@origin : String = "")
+    def initialize(@origin : String = "", @name : String = "")
     end
 
     validate origin, required: true, message: "invalid_license_request"
 
     def self.from_payload(body : JSON::Any) : self
-      raise ApiFailure.new(422, "invalid_deployment_request") unless body.as_h.keys == ["origin"]
+      keys = body.as_h.keys
+      unless body.as_h.has_key?("origin") && (keys - %w[origin name]).empty?
+        raise ApiFailure.new(422, "invalid_deployment_request")
+      end
       req = from_json(body.to_json)
       raise ApiFailure.new(422, "invalid_license_request") unless req.valid?
       req
@@ -29,6 +67,69 @@ module JoobQUI::ControlPlane
       raise ex
     rescue JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_license_request")
+    end
+  end
+
+  struct LicensingHeartbeatRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+
+    getter origin : String = ""
+    getter active_users : Int32 = 0
+    getter version : String = ""
+
+    def initialize(@origin : String = "", @active_users : Int32 = 0, @version : String = "")
+    end
+
+    validate origin, required: true, message: "invalid_license_request"
+    validate active_users, gte: 0, message: "invalid_license_request"
+    validate version, required: true, message: "invalid_license_request"
+
+    def self.from_payload(body : JSON::Any) : self
+      hash = body.as_h? || raise ApiFailure.new(422, "invalid_heartbeat_request")
+      req = from_json(body.to_json)
+      raise ApiFailure.new(422, "invalid_license_request") unless req.valid?
+      req
+    rescue ex : ApiFailure
+      raise ex
+    rescue JSON::ParseException | TypeCastError | KeyError | ArgumentError
+      raise ApiFailure.new(422, "invalid_license_request")
+    end
+  end
+
+  struct PlatformLicenseOverrideRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+
+    getter tier : String = "starter"
+    getter state : String = "active"
+    getter max_users : Int32 = 5
+    getter max_deployments : Int32 = 1
+    getter sso_allowed : Bool = false
+    getter paid_until : Time? = nil
+
+    def initialize(
+      @tier : String = "starter",
+      @state : String = "active",
+      @max_users : Int32 = 5,
+      @max_deployments : Int32 = 1,
+      @sso_allowed : Bool = false,
+      @paid_until : Time? = nil,
+    )
+    end
+
+    validate tier, required: true, message: "invalid_license_override"
+    validate state, required: true, message: "invalid_license_override"
+    validate max_users, required: true, message: "invalid_license_override"
+    validate max_deployments, required: true, message: "invalid_license_override"
+
+    def self.from_context(context : HTTP::Server::Context, pre_read : String? = nil) : self
+      raw = RequestBoundedBody.read(context, "application/json", 4096, pre_read)
+      req = from_json(raw)
+      raise ApiFailure.new(422, "invalid_license_override") unless req.valid?
+      req
+    rescue JSON::ParseException | TypeCastError | KeyError
+      raise ApiFailure.new(422, "invalid_license_override")
     end
   end
 

@@ -15,6 +15,8 @@ module JoobQUI
                                                        a role that must have it enrols again at the next sign-in
         invites:create [DAYS] [--role ROLE]            print a one-use sign-up invite code, valid for DAYS (1 to 365, default 7);
                                                        the account made with it gets ROLE (default viewer)
+        license:status                                 inspect the active self-hosted license tier, seat usage and expiration
+        license:refresh                                perform an immediate heartbeat to the Control Plane and persist the renewed license
         sdk:openapi [OUTPUT_PATH]                      export the Polyglot SDK Gateway OpenAPI 3.1 spec (default openapi/joobq-sdk.openapi.json)
         sdk:generate [--lang LANG]                     render the 8 thin polyglot SDKs from Crinja templates (templates/sdks -> sdks/)
       TEXT
@@ -39,6 +41,8 @@ module JoobQUI
       when "accounts:erase"     then erase_account(args, stdout, stderr)
       when "accounts:mfa:reset" then reset_mfa(args, stdout, stderr)
       when "invites:create"     then create_invite(args, role, stdout, stderr)
+      when "license:status"     then license_status(stdout, stderr)
+      when "license:refresh"    then license_refresh(stdout, stderr)
       when "sdk:openapi"        then export_sdk_openapi(args, stdout, stderr)
       when "sdk:generate"       then generate_sdks(args, stdout, stderr)
       else
@@ -237,6 +241,86 @@ module JoobQUI
     rescue ex
       stderr.puts "Failed to generate SDKs: #{ex.message}"
       1
+    end
+
+    def self.license_status(stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
+      settings = Licensing::Settings.from_env
+      verifier = Licensing::DeploymentVerifier.new(settings)
+      payload = {
+        eligible:        verifier.eligible?,
+        status:          verifier.status,
+        tier:            verifier.tier,
+        active_users:    verifier.active_users_count,
+        max_users:       verifier.max_users,
+        max_deployments: verifier.max_deployments,
+        sso_allowed:     verifier.sso_allowed?,
+        paid_until:      verifier.paid_until.try(&.to_rfc3339),
+        source:          verifier.source,
+        issuer:          settings.issuer,
+        deployment_id:   settings.client_id.to_s,
+      }
+      stdout.puts payload.to_json
+      verifier.eligible? ? 0 : 1
+    rescue ex : Licensing::Failure
+      stderr.puts({error: ex.code, status: ex.http_status}.to_json)
+      1
+    rescue ex
+      stderr.puts({error: ex.message.to_s}.to_json)
+      1
+    end
+
+    def self.license_refresh(stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
+      settings = Licensing::Settings.from_env
+      verifier = Licensing::DeploymentVerifier.new(settings)
+      entitlement = verifier.heartbeat!
+      audit("license.refresh", settings.client_id.to_s, "tier=#{entitlement.tier} status=#{entitlement.status}")
+      stdout.puts({
+        eligible:        entitlement.eligible,
+        status:          entitlement.status,
+        tier:            entitlement.tier,
+        max_users:       entitlement.max_users,
+        max_deployments: entitlement.max_deployments,
+        sso_allowed:     entitlement.sso_allowed,
+        paid_until:      entitlement.paid_until.try(&.to_rfc3339),
+        source:          verifier.source,
+      }.to_json)
+      entitlement.eligible ? 0 : 1
+    rescue ex : Licensing::Failure
+      audit("license.refresh", "deployment", ex.code, outcome: "failure")
+      stderr.puts({error: ex.code, status: ex.http_status}.to_json)
+      1
+    rescue ex
+      stderr.puts({error: ex.message.to_s}.to_json)
+      1
+    end
+
+    def self.doctor(stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
+      db_ok = begin
+        JoobQUI.database_configured? && AccountRecord.count >= 0
+      rescue
+        false
+      end
+      redis_ok = begin
+        JoobQ::RedisStore.instance.redis.ping == "PONG"
+      rescue
+        false
+      end
+      secret_ok = (ENV["SESSION_SECRET"]?.try(&.bytesize) || 0) >= 32
+      license_ok = begin
+        settings = Licensing::Settings.from_env
+        Licensing::DeploymentVerifier.new(settings).eligible?
+      rescue
+        false
+      end
+      healthy = db_ok && redis_ok && secret_ok && license_ok
+      stdout.puts({
+        status:   healthy ? "ok" : "degraded",
+        database: db_ok,
+        redis:    redis_ok,
+        session:  secret_ok,
+        license:  license_ok,
+      }.to_json)
+      healthy ? 0 : 1
     end
 
     # Tasks run on the machine, with no sign-in: they are recorded as the actor `cli:<operating system user>`. False when

@@ -6,10 +6,10 @@ What to back up, what to do when something is lost, which secrets can be rotated
 
 | Process | Command | What it does |
 |---|---|---|
-| Web | `./joobqui` | The console's API and static files, the live stream, the alert rules and notifications, the retention tasks. Applies migrations at start. It does not run job workers or fire JoobQ schedules, and fires workflow schedules only with `JOOBQUI_WORKFLOW_SCHEDULER=true` (below). If PostgreSQL or Redis does not answer at start it retries for `JOOBQUI_BOOT_WAIT_SECONDS` (60 by default, 0 to 3600; pauses grow from 1 to 8 seconds), then prints one line saying what could not be reached and exits with status 1, so an orchestrator that starts everything together does not need its own wait loop. On SIGINT or SIGTERM it stops its background tasks and gives its leader leases back. |
-| Queue worker | `./joobqui --worker` | JoobQ's queue workers and the schedule runner (`schedulers:` in the YAML). It serves no HTTP and does not run migrations or the start-up checks (so start a web process, or any command-line task, first on a new database). I read this from the code (JoobQ's `forge` ends in `sleep`); I have not run it. |
-| Workflow worker | `bin/joobqui-demo-worker` (a demo) or your own | Runs joobq-pro workflows and, unless built with `scheduler: false`, fires workflow schedules; not in the Docker image. |
-| Command-line task | `./joobqui accounts:create …` | Runs one task instead of the server (below). |
+| Self-Hosted Web | `./bin/joobqui-selfhosted` | The operator console's API and static files (`/ui/`), live stream, alert rules and notifications, retention tasks, and periodic license heartbeat (`POST /v1/licensing/heartbeat`). Applies migrations at start. |
+| Queue worker | `./bin/joobqui-selfhosted --worker` | JoobQ's queue workers and the schedule runner (`schedulers:` in the YAML). Serves no HTTP and continues processing jobs even if the console is soft-locked during a license lapse. |
+| Workflow worker | `./bin/joobqui-selfhosted --demo-worker` (or your own) | Runs joobq-pro workflows and, unless built with `scheduler: false`, fires workflow schedules. |
+| Self-Hosted CLI | `./bin/joobqui-selfhosted accounts:create …` / `license:status` / `license:refresh` / `doctor` / `migrate` | Runs one-off account, invite, license, migration, or diagnostic tasks on the self-hosted deployment. |
 
 `fly.toml` defines two processes: `web` (`./joobqui`, the only one with the HTTP service and the health check) and `worker` (`./joobqui --worker`, queue jobs and the YAML schedules; a second, billed machine: `fly scale count web=1 worker=1`).
 

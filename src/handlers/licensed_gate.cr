@@ -15,21 +15,73 @@ module JoobQUI::Licensing
     STATE_COOKIE   = "joobqui.saas_state"
     ACCESS_COOKIE  = "joobqui.saas"
     LOCAL_IDENTITY = %r{\A/api/v1/(accounts|password|email|mfa|users|tokens|auth/oidc|sso)(/|$)}
+    SSO_ROUTES     = %r{\A/api/v1/(auth/oidc|sso)(/|$)}
+    EXEMPT_ROUTES  = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens)(/|$)}
+
+    @verifier : DeploymentVerifier?
+    @identity : RemoteIdentity?
+    @authenticator : LicensedAuthenticator?
+    @login : LoginState
+
+    def initialize(@settings : Settings, @verifier : DeploymentVerifier)
+      @identity = nil
+      @authenticator = nil
+      @login = LoginState.new(@settings)
+    end
 
     def initialize(@settings : Settings, @identity : RemoteIdentity, @authenticator : LicensedAuthenticator)
+      @verifier = nil
       @login = LoginState.new(@settings)
     end
 
     def call(context : HTTP::Server::Context) : Nil
       path, method = context.request.path, context.request.method
       context.response.headers["Referrer-Policy"] = "no-referrer"
+
+      if verifier = @verifier
+        if path == "/api/v1/license" && method == "GET"
+          context.request.body = nil
+          Api::Endpoints::SaasAuth::LicenseEndpoint.new(@settings, verifier).call(context)
+          return
+        end
+
+        if path == "/api/v1/sdk/openapi.json" && method == "GET"
+          return call_next(context)
+        elsif path == "/api/v1/sdk" || path.starts_with?("/api/v1/sdk/")
+          authenticate_sdk_token!(context)
+          return call_next(context)
+        end
+
+        if SSO_ROUTES.matches?(path)
+          unless Settings.dev_bypass? || verifier.sso_allowed?
+            raise Failure.new(402, "sso_upgrade_required")
+          end
+          return call_next(context)
+        end
+
+        if EXEMPT_ROUTES.matches?(path)
+          return call_next(context)
+        end
+
+        if path.starts_with?("/api/v1/") || path == "/metrics"
+          unless Settings.dev_bypass? || verifier.eligible?
+            raise Failure.new(402, "paid_license_required")
+          end
+        end
+
+        return call_next(context)
+      end
+
+      # Legacy shared-login mode (used by unit specs with RemoteIdentity)
+      identity = @identity.not_nil!
+      authenticator = @authenticator.not_nil!
       if path == "/api/v1/saas/start" && method == "GET"
         context.request.body = nil
         Api::Endpoints::SaasAuth::StartEndpoint.new(@login).call(context)
         return
       elsif path == "/api/v1/saas/callback" && method == "GET"
         context.request.body = nil
-        Api::Endpoints::SaasAuth::CallbackEndpoint.new(@login, @identity).call(context)
+        Api::Endpoints::SaasAuth::CallbackEndpoint.new(@login, identity).call(context)
         return
       elsif path == "/api/v1/license"
         context.request.body = nil
@@ -37,7 +89,7 @@ module JoobQUI::Licensing
         return
       elsif path == "/api/v1/session" && method == "DELETE"
         context.request.body = nil
-        Api::Endpoints::SaasAuth::SignOutEndpoint.new(@identity).call(context)
+        Api::Endpoints::SaasAuth::SignOutEndpoint.new(identity).call(context)
         return
       end
       if LOCAL_IDENTITY.matches?(path) || (path == "/api/v1/session" && method != "GET")
@@ -54,7 +106,7 @@ module JoobQUI::Licensing
           if Settings.dev_bypass?
             context.principal ||= Api::Principal.new("dev@localhost", cookie: false, role: Api::Role::Admin, env: true)
           else
-            raise Failure.new(401, "saas_login_required") unless @authenticator.authenticate(context)
+            raise Failure.new(401, "saas_login_required") unless authenticator.authenticate(context)
           end
         end
       end
@@ -82,6 +134,8 @@ module JoobQUI::Licensing
       case code
       when "saas_managed_identity"    then "Accounts and sign-in are managed through JoobQUI SaaS."
       when "paid_license_required"    then "An active paid self-hosted license is required."
+      when "sso_upgrade_required"     then "Single sign-on is not included in the current license tier."
+      when "deployment_disabled"      then "This self-hosted deployment has been disabled in the Control Plane."
       when "saas_login_required"      then "Sign in through JoobQUI SaaS to continue."
       when "sdk_token_not_configured" then "JOOBQUI_SDK_TOKEN is not configured on this self-hosted instance."
       when "sdk_token_required"       then "A valid Bearer JOOBQUI_SDK_TOKEN is required for /api/v1/sdk/*."
