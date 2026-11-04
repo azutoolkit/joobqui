@@ -29,3 +29,6 @@ tools/.shards
 frontend/playwright-report
 
 tmp
+
+# The marketing website is not part of any image.
+website

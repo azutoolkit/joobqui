@@ -71,3 +71,8 @@ examples/polyglot-demo/rust/Cargo.lock
 
 # code-review-graph index (rebuilt on demand)
 .code-review-graph/
+
+# Marketing and docs website (website/, its own pnpm project)
+website/node_modules
+website/dist
+website/.astro
