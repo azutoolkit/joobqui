@@ -422,12 +422,19 @@
           },
           "JoobQ.WorkerInfo": {
             "properties": {
+              "active_leases": {
+                "format": "string",
+                "type": "string"
+              },
               "concurrency": {
                 "format": "string",
                 "type": "string"
               },
               "cpu_pct": {
                 "format": "string",
+                "type": "string"
+              },
+              "delivery_mode": {
                 "type": "string"
               },
               "fibers_active": {
@@ -448,6 +455,10 @@
                 "format": "string",
                 "type": "string"
               },
+              "poll_latency_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "queues": {
                 "items": {
                   "type": "string"
@@ -456,6 +467,15 @@
               },
               "rss_kb": {
                 "format": "string",
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "sdk_version": {
+                "type": "string"
+              },
+              "service_name": {
                 "type": "string"
               },
               "started_at": {
@@ -1729,6 +1749,22 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.PolyglotFrame": {
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "function": {
+                "type": "string"
+              },
+              "line": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.QueryResult": {
             "properties": {
               "result": {}
@@ -2034,6 +2070,149 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkHeartbeatResponse": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobEnqueued": {
+            "properties": {
+              "jid": {
+                "type": "string"
+              },
+              "queue": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeasedTask": {
+            "properties": {
+              "attempt": {
+                "format": "string",
+                "type": "string"
+              },
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "workflow_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkPollResponse": {
+            "properties": {
+              "tasks": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkTaskOutcome": {
+            "properties": {
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkerRegistered": {
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "ttl_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "worker_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowSignaled": {
+            "properties": {
+              "accepted": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowStarted": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.Series": {
             "properties": {
               "t": {
@@ -2129,7 +2308,19 @@
               "message": {
                 "type": "string"
               },
+              "raw_stacktrace": {
+                "type": "string"
+              },
               "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
                 "type": "string"
               },
               "type": {
@@ -4561,6 +4752,718 @@
             "parameters": "array",
             "responses": {
               "200": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/jobs": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "delay_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "jid": {
+                        "type": "string"
+                      },
+                      "job_type": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "unique_ttl_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/openapi.json": {
+          "get": {
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/poll": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "max_tasks": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/complete": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "output": {},
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/fail": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "error_class": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "error_message": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "raw_stacktrace": {
+                        "type": "string"
+                      },
+                      "retryable": {
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "type": "string"
+                      },
+                      "stack_frames": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/register": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "active_leases": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "callback_url": {
+                        "type": "string"
+                      },
+                      "concurrency": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "cpu_pct": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "delivery_mode": {
+                        "type": "string"
+                      },
+                      "host": {
+                        "type": "string"
+                      },
+                      "pid": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "poll_latency_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "rss_kb": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_version": {
+                        "type": "string"
+                      },
+                      "service_name": {
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/{id}/deregister": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "build": {
+                        "type": "string"
+                      },
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "search_attributes": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/signal": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {}
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
                 "description": "string"
               },
               "400": {
@@ -6874,6 +7777,1026 @@
     "request_id": true,
     "status": 404
   },
+  "admin GET /sdk/openapi.json": {
+    "body": {
+      "components": {
+        "responses": {
+          "BadRequest": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
+          "Forbidden": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
+          "MethodNotAllowed": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string",
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "NotFound": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
+          "Unauthorized": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "UnsupportedMediaType": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string",
+            "headers": {
+              "Accept": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Post": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "ValidationFailed": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          }
+        },
+        "schemas": {
+          "Azu.ErrorEnvelope": {
+            "properties": {
+              "error": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": "array",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.PolyglotFrame": {
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "function": {
+                "type": "string"
+              },
+              "line": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkHeartbeatResponse": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobEnqueued": {
+            "properties": {
+              "jid": {
+                "type": "string"
+              },
+              "queue": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeasedTask": {
+            "properties": {
+              "attempt": {
+                "format": "string",
+                "type": "string"
+              },
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "workflow_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkPollResponse": {
+            "properties": {
+              "tasks": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkTaskOutcome": {
+            "properties": {
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkerRegistered": {
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "ttl_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "worker_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowSignaled": {
+            "properties": {
+              "accepted": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowStarted": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          }
+        },
+        "securitySchemes": {
+          "bearerAuth": {
+            "scheme": "string",
+            "type": "string"
+          }
+        }
+      },
+      "info": {
+        "description": "string",
+        "title": "string",
+        "version": "string"
+      },
+      "openapi": "string",
+      "paths": {
+        "/api/v1/sdk/jobs": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "delay_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "jid": {
+                        "type": "string"
+                      },
+                      "job_type": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "unique_ttl_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/openapi.json": {
+          "get": {
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/poll": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "max_tasks": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/complete": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "output": {},
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/fail": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "error_class": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "error_message": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "raw_stacktrace": {
+                        "type": "string"
+                      },
+                      "retryable": {
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "type": "string"
+                      },
+                      "stack_frames": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/register": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "active_leases": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "callback_url": {
+                        "type": "string"
+                      },
+                      "concurrency": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "cpu_pct": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "delivery_mode": {
+                        "type": "string"
+                      },
+                      "host": {
+                        "type": "string"
+                      },
+                      "pid": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "poll_latency_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "rss_kb": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_version": {
+                        "type": "string"
+                      },
+                      "service_name": {
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/{id}/deregister": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "build": {
+                        "type": "string"
+                      },
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "search_attributes": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/signal": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {}
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        }
+      },
+      "servers": "array"
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 200
+  },
   "admin GET /session": {
     "body": {
       "expires_at": "null",
@@ -7385,6 +9308,121 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 404
+  },
+  "admin POST /sdk/jobs": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "queue is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/tasks/:token/complete": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/tasks/:token/fail": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/tasks/:token/heartbeat": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/tasks/poll": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/workers/:id/deregister": {
+    "body": {
+      "status": "string",
+      "ttl_ms": "integer",
+      "worker_id": "string"
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 200
+  },
+  "admin POST /sdk/workers/register": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/workflows": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/workflows/:id/signal": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
   },
   "admin POST /session": {
     "body": {
@@ -8264,12 +10302,19 @@
           },
           "JoobQ.WorkerInfo": {
             "properties": {
+              "active_leases": {
+                "format": "string",
+                "type": "string"
+              },
               "concurrency": {
                 "format": "string",
                 "type": "string"
               },
               "cpu_pct": {
                 "format": "string",
+                "type": "string"
+              },
+              "delivery_mode": {
                 "type": "string"
               },
               "fibers_active": {
@@ -8290,6 +10335,10 @@
                 "format": "string",
                 "type": "string"
               },
+              "poll_latency_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "queues": {
                 "items": {
                   "type": "string"
@@ -8298,6 +10347,15 @@
               },
               "rss_kb": {
                 "format": "string",
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "sdk_version": {
+                "type": "string"
+              },
+              "service_name": {
                 "type": "string"
               },
               "started_at": {
@@ -9571,6 +11629,22 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.PolyglotFrame": {
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "function": {
+                "type": "string"
+              },
+              "line": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.QueryResult": {
             "properties": {
               "result": {}
@@ -9876,6 +11950,149 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkHeartbeatResponse": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobEnqueued": {
+            "properties": {
+              "jid": {
+                "type": "string"
+              },
+              "queue": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeasedTask": {
+            "properties": {
+              "attempt": {
+                "format": "string",
+                "type": "string"
+              },
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "workflow_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkPollResponse": {
+            "properties": {
+              "tasks": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkTaskOutcome": {
+            "properties": {
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkerRegistered": {
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "ttl_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "worker_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowSignaled": {
+            "properties": {
+              "accepted": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowStarted": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.Series": {
             "properties": {
               "t": {
@@ -9971,7 +12188,19 @@
               "message": {
                 "type": "string"
               },
+              "raw_stacktrace": {
+                "type": "string"
+              },
               "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
                 "type": "string"
               },
               "type": {
@@ -12403,6 +14632,718 @@
             "parameters": "array",
             "responses": {
               "200": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/jobs": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "delay_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "jid": {
+                        "type": "string"
+                      },
+                      "job_type": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "unique_ttl_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/openapi.json": {
+          "get": {
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/poll": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "max_tasks": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/complete": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "output": {},
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/fail": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "error_class": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "error_message": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "raw_stacktrace": {
+                        "type": "string"
+                      },
+                      "retryable": {
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "type": "string"
+                      },
+                      "stack_frames": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/register": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "active_leases": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "callback_url": {
+                        "type": "string"
+                      },
+                      "concurrency": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "cpu_pct": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "delivery_mode": {
+                        "type": "string"
+                      },
+                      "host": {
+                        "type": "string"
+                      },
+                      "pid": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "poll_latency_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "rss_kb": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_version": {
+                        "type": "string"
+                      },
+                      "service_name": {
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/{id}/deregister": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "build": {
+                        "type": "string"
+                      },
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "search_attributes": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/signal": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {}
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
                 "description": "string"
               },
               "400": {
@@ -14724,6 +17665,1026 @@
     "request_id": true,
     "status": 401
   },
+  "anonymous GET /sdk/openapi.json": {
+    "body": {
+      "components": {
+        "responses": {
+          "BadRequest": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
+          "Forbidden": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
+          "MethodNotAllowed": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string",
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "NotFound": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
+          "Unauthorized": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "UnsupportedMediaType": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string",
+            "headers": {
+              "Accept": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Post": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "ValidationFailed": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          }
+        },
+        "schemas": {
+          "Azu.ErrorEnvelope": {
+            "properties": {
+              "error": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": "array",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.PolyglotFrame": {
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "function": {
+                "type": "string"
+              },
+              "line": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkHeartbeatResponse": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobEnqueued": {
+            "properties": {
+              "jid": {
+                "type": "string"
+              },
+              "queue": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeasedTask": {
+            "properties": {
+              "attempt": {
+                "format": "string",
+                "type": "string"
+              },
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "workflow_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkPollResponse": {
+            "properties": {
+              "tasks": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkTaskOutcome": {
+            "properties": {
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkerRegistered": {
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "ttl_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "worker_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowSignaled": {
+            "properties": {
+              "accepted": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowStarted": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          }
+        },
+        "securitySchemes": {
+          "bearerAuth": {
+            "scheme": "string",
+            "type": "string"
+          }
+        }
+      },
+      "info": {
+        "description": "string",
+        "title": "string",
+        "version": "string"
+      },
+      "openapi": "string",
+      "paths": {
+        "/api/v1/sdk/jobs": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "delay_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "jid": {
+                        "type": "string"
+                      },
+                      "job_type": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "unique_ttl_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/openapi.json": {
+          "get": {
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/poll": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "max_tasks": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/complete": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "output": {},
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/fail": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "error_class": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "error_message": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "raw_stacktrace": {
+                        "type": "string"
+                      },
+                      "retryable": {
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "type": "string"
+                      },
+                      "stack_frames": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/register": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "active_leases": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "callback_url": {
+                        "type": "string"
+                      },
+                      "concurrency": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "cpu_pct": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "delivery_mode": {
+                        "type": "string"
+                      },
+                      "host": {
+                        "type": "string"
+                      },
+                      "pid": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "poll_latency_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "rss_kb": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_version": {
+                        "type": "string"
+                      },
+                      "service_name": {
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/{id}/deregister": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "build": {
+                        "type": "string"
+                      },
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "search_attributes": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/signal": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {}
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        }
+      },
+      "servers": "array"
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 200
+  },
   "anonymous GET /session": {
     "body": {
       "error": {
@@ -15232,6 +19193,123 @@
     "status": 401
   },
   "anonymous POST /schedules/:id/run": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/jobs": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/tasks/:token/complete": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/tasks/:token/fail": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/tasks/:token/heartbeat": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/tasks/poll": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/workers/:id/deregister": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/workers/register": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/workflows": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/workflows/:id/signal": {
     "body": {
       "error": {
         "code": "unauthenticated",
@@ -16103,12 +20181,19 @@
           },
           "JoobQ.WorkerInfo": {
             "properties": {
+              "active_leases": {
+                "format": "string",
+                "type": "string"
+              },
               "concurrency": {
                 "format": "string",
                 "type": "string"
               },
               "cpu_pct": {
                 "format": "string",
+                "type": "string"
+              },
+              "delivery_mode": {
                 "type": "string"
               },
               "fibers_active": {
@@ -16129,6 +20214,10 @@
                 "format": "string",
                 "type": "string"
               },
+              "poll_latency_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "queues": {
                 "items": {
                   "type": "string"
@@ -16137,6 +20226,15 @@
               },
               "rss_kb": {
                 "format": "string",
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "sdk_version": {
+                "type": "string"
+              },
+              "service_name": {
                 "type": "string"
               },
               "started_at": {
@@ -17410,6 +21508,22 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.PolyglotFrame": {
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "function": {
+                "type": "string"
+              },
+              "line": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.QueryResult": {
             "properties": {
               "result": {}
@@ -17715,6 +21829,149 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkHeartbeatResponse": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobEnqueued": {
+            "properties": {
+              "jid": {
+                "type": "string"
+              },
+              "queue": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeasedTask": {
+            "properties": {
+              "attempt": {
+                "format": "string",
+                "type": "string"
+              },
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "workflow_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkPollResponse": {
+            "properties": {
+              "tasks": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkTaskOutcome": {
+            "properties": {
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkerRegistered": {
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "ttl_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "worker_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowSignaled": {
+            "properties": {
+              "accepted": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowStarted": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.Series": {
             "properties": {
               "t": {
@@ -17810,7 +22067,19 @@
               "message": {
                 "type": "string"
               },
+              "raw_stacktrace": {
+                "type": "string"
+              },
               "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
                 "type": "string"
               },
               "type": {
@@ -20272,6 +24541,718 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/jobs": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "delay_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "jid": {
+                        "type": "string"
+                      },
+                      "job_type": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "unique_ttl_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/openapi.json": {
+          "get": {
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/poll": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "max_tasks": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/complete": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "output": {},
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/fail": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "error_class": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "error_message": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "raw_stacktrace": {
+                        "type": "string"
+                      },
+                      "retryable": {
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "type": "string"
+                      },
+                      "stack_frames": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/register": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "active_leases": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "callback_url": {
+                        "type": "string"
+                      },
+                      "concurrency": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "cpu_pct": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "delivery_mode": {
+                        "type": "string"
+                      },
+                      "host": {
+                        "type": "string"
+                      },
+                      "pid": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "poll_latency_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "rss_kb": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_version": {
+                        "type": "string"
+                      },
+                      "service_name": {
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/{id}/deregister": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "build": {
+                        "type": "string"
+                      },
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "search_attributes": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/signal": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {}
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/session": {
           "delete": {
             "operationId": "string",
@@ -22555,6 +27536,1026 @@
     "request_id": true,
     "status": 404
   },
+  "operator GET /sdk/openapi.json": {
+    "body": {
+      "components": {
+        "responses": {
+          "BadRequest": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
+          "Forbidden": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
+          "MethodNotAllowed": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string",
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "NotFound": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          },
+          "Unauthorized": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "UnsupportedMediaType": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string",
+            "headers": {
+              "Accept": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Post": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "ValidationFailed": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "string"
+                }
+              }
+            },
+            "description": "string"
+          }
+        },
+        "schemas": {
+          "Azu.ErrorEnvelope": {
+            "properties": {
+              "error": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": "array",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.PolyglotFrame": {
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "function": {
+                "type": "string"
+              },
+              "line": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkHeartbeatResponse": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobEnqueued": {
+            "properties": {
+              "jid": {
+                "type": "string"
+              },
+              "queue": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeasedTask": {
+            "properties": {
+              "attempt": {
+                "format": "string",
+                "type": "string"
+              },
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "workflow_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkPollResponse": {
+            "properties": {
+              "tasks": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkTaskOutcome": {
+            "properties": {
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkerRegistered": {
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "ttl_ms": {
+                "format": "string",
+                "type": "string"
+              },
+              "worker_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowSignaled": {
+            "properties": {
+              "accepted": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkWorkflowStarted": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          }
+        },
+        "securitySchemes": {
+          "bearerAuth": {
+            "scheme": "string",
+            "type": "string"
+          }
+        }
+      },
+      "info": {
+        "description": "string",
+        "title": "string",
+        "version": "string"
+      },
+      "openapi": "string",
+      "paths": {
+        "/api/v1/sdk/jobs": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "delay_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "jid": {
+                        "type": "string"
+                      },
+                      "job_type": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "unique_ttl_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/openapi.json": {
+          "get": {
+            "operationId": "string",
+            "responses": {
+              "200": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/poll": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "max_tasks": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/complete": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "output": {},
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/fail": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "error_class": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "error_message": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "raw_stacktrace": {
+                        "type": "string"
+                      },
+                      "retryable": {
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "type": "string"
+                      },
+                      "stack_frames": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/{token}/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/register": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "active_leases": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "callback_url": {
+                        "type": "string"
+                      },
+                      "concurrency": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "cpu_pct": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "delivery_mode": {
+                        "type": "string"
+                      },
+                      "host": {
+                        "type": "string"
+                      },
+                      "pid": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "poll_latency_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "rss_kb": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_version": {
+                        "type": "string"
+                      },
+                      "service_name": {
+                        "type": "string"
+                      },
+                      "task_queues": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workers/{id}/deregister": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "build": {
+                        "type": "string"
+                      },
+                      "context": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "search_attributes": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/signal": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {}
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        }
+      },
+      "servers": "array"
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 200
+  },
   "operator GET /session": {
     "body": {
       "expires_at": "null",
@@ -23072,6 +29073,121 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 404
+  },
+  "operator POST /sdk/jobs": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "queue is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/tasks/:token/complete": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/tasks/:token/fail": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/tasks/:token/heartbeat": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/tasks/poll": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/workers/:id/deregister": {
+    "body": {
+      "status": "string",
+      "ttl_ms": "integer",
+      "worker_id": "string"
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 200
+  },
+  "operator POST /sdk/workers/register": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/workflows": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/workflows/:id/signal": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
   },
   "operator POST /session": {
     "body": {

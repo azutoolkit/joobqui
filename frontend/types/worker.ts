@@ -11,6 +11,12 @@ export interface WorkerNode {
   rss_kb: number
   cpu_pct: number
   last_heartbeat: number
+  sdk_language?: string
+  sdk_version?: string | null
+  service_name?: string | null
+  active_leases?: number
+  poll_latency_ms?: number | null
+  delivery_mode?: string
 }
 
 /** A heartbeat older than this means the node is not reporting. */

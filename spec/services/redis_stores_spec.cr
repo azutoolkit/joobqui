@@ -1,0 +1,74 @@
+require "../../src/joobqui"
+require "../api/support"
+
+private alias Notify = JoobQUI::Api::Notifications
+
+describe JoobQUI::RedisAuditStore do
+  store = JoobQUI::RedisAuditStore.new(max_entries: 5)
+
+  before_each do
+    JoobQ::RedisStore.instance.redis.del(JoobQUI::RedisAuditStore::SEQ_KEY, JoobQUI::RedisAuditStore::EVENTS_KEY)
+  end
+
+  it "writes events, assigns sequential ids, caps list size, searches by filter, and purges old entries" do
+    now = Time.utc.to_unix_ms
+    store.write(JoobQUI::Api::AuditEvent.new(0_i64, now - 5_000, "alice@example.com", "admin", "127.0.0.1", "queue.pause", "default", nil, "success", "req-1"))
+    store.write(JoobQUI::Api::AuditEvent.new(0_i64, now - 1_000, "bob@example.com", "operator", "127.0.0.1", "workflow.cancel", "wf-1", "reason", "denied", "req-2"))
+
+    all = store.search(JoobQUI::Api::AuditFilter.new, 0, 10)
+    all.size.should eq(2)
+    all.first.actor.should eq("bob@example.com")
+    all.first.id.should eq(2_i64)
+    all.last.id.should eq(1_i64)
+
+    denied = store.search(JoobQUI::Api::AuditFilter.new(outcome: "denied"), 0, 10)
+    denied.map(&.request_id).should eq(["req-2"])
+
+    removed = store.purge(Time.unix_ms(now - 2_000))
+    removed.should eq(1_i64)
+    remaining = store.search(JoobQUI::Api::AuditFilter.new, 0, 10)
+    remaining.map(&.request_id).should eq(["req-2"])
+  end
+end
+
+describe JoobQUI::RedisChannelStore do
+  box = Notify::SecretBox.new("spec-redis-channel-key")
+  store = JoobQUI::RedisChannelStore.new(box)
+
+  before_each do
+    JoobQ::RedisStore.instance.redis.del(JoobQUI::RedisChannelStore::SEQ_KEY, JoobQUI::RedisChannelStore::HASH_KEY)
+  end
+
+  it "creates, seals credentials, updates, enforces unique names, and deletes channels in Redis" do
+    dest = Notify::Destination.new("ops-slack", Notify::Kind::Slack, true, JoobQPro::Alerting::AlertSeverity::Warning, nil, "https://hooks.slack.com/services/T/B/secret", "signing-secret")
+    saved = store.create(dest)
+    id = saved.id.not_nil!
+
+    raw_json = JoobQ::RedisStore.instance.redis.hget(JoobQUI::RedisChannelStore::HASH_KEY, id.to_s).not_nil!
+    raw_json.should_not contain("hooks.slack.com")
+    raw_json.should_not contain("signing-secret")
+
+    found = store.find(id).not_nil!
+    found.name.should eq("ops-slack")
+    found.url.should eq("https://hooks.slack.com/services/T/B/secret")
+    found.secret.should eq("signing-secret")
+
+    expect_raises(JoobQUI::Api::Conflict) do
+      store.create(Notify::Destination.new("OPS-SLACK", Notify::Kind::Slack))
+    end
+
+    found.name = "ops-slack-renamed"
+    found.secret = "rotated-secret"
+    store.update(found)
+    store.find(id).not_nil!.secret.should eq("rotated-secret")
+
+    store.delete(id).should be_true
+    store.find(id).should be_nil
+  end
+
+  it "reports database_configured? accurately when DATABASE_URL is omitted or blank" do
+    JoobQUI.database_configured?({} of String => String).should be_false
+    JoobQUI.database_configured?({"DATABASE_URL" => "   "}).should be_false
+    JoobQUI.database_configured?({"DATABASE_URL" => "postgres://localhost:5432/joobqui"}).should be_true
+  end
+end

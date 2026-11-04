@@ -34,6 +34,7 @@ module JoobQUI::Api
     # The API's private Azu configuration and app: the resources' endpoints are routed on them.
     getter config : Azu::Configuration
     getter app : Azu::App
+    getter sdk_gateway : Resources::SdkGateway
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
@@ -117,6 +118,8 @@ module JoobQUI::Api
       end
 
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
+      @sdk_gateway = Resources::SdkGateway.new(@store, workflows, @client, versions["joobqui"]? || "0.1.0")
+      @sdk_gateway.routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
       @requests = requests = Metrics::Requests.new

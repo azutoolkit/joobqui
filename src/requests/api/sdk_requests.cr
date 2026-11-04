@@ -1,0 +1,162 @@
+module JoobQUI::Api::Endpoints::Sdk
+  struct EnqueueJobRequest
+    include Contract
+
+    getter queue : String
+    getter job_type : String
+    @[URI::Params::Field(ignore: true)]
+    getter payload : JSON::Any = JSON::Any.new({} of String => JSON::Any)
+    @[URI::Params::Field(ignore: true)]
+    getter context : Hash(String, JSON::Any) = {} of String => JSON::Any
+    getter jid : String? = nil
+    getter max_retries : Int32 = 3
+    getter delay_ms : Int64 = 0_i64
+    getter encrypt_fields : Array(String) = [] of String
+    getter unique_key : String? = nil
+    getter unique_ttl_ms : Int64? = nil
+
+    def initialize(@queue, @job_type, @payload = JSON::Any.new({} of String => JSON::Any),
+                   @context = {} of String => JSON::Any, @jid = nil, @max_retries = 3, @delay_ms = 0_i64,
+                   @encrypt_fields = [] of String, @unique_key = nil, @unique_ttl_ms = nil)
+    end
+
+    validate queue, presence: true, size: 1..128, message: "queue is required (1..128 chars)"
+    validate job_type, presence: true, size: 1..200, message: "job_type is required (1..200 chars)"
+    validate max_retries, gte: 0, lte: 100, message: "max_retries must be between 0 and 100"
+    validate delay_ms, gte: 0, lte: 86_400_000_i64, message: "delay_ms must be between 0 and 86400000"
+  end
+
+  struct StartWorkflowRequest
+    include Contract
+
+    getter name : String
+    @[URI::Params::Field(ignore: true)]
+    getter input : JSON::Any = JSON::Any.new(nil)
+    @[URI::Params::Field(ignore: true)]
+    getter context : Hash(String, JSON::Any) = {} of String => JSON::Any
+    getter id : String? = nil
+    getter task_queue : String = "workflows"
+    @[URI::Params::Field(ignore: true)]
+    getter search_attributes : Hash(String, JSON::Any)? = nil
+    getter build : String? = nil
+
+    def initialize(@name, @input = JSON::Any.new(nil), @context = {} of String => JSON::Any,
+                   @id = nil, @task_queue = "workflows", @search_attributes = nil, @build = nil)
+    end
+
+    validate name, presence: true, size: 1..200, message: "name is required (1..200 chars)"
+    validate task_queue, presence: true, size: 1..128, message: "task_queue is required (1..128 chars)"
+  end
+
+  struct SignalWorkflowRequest
+    include Contract
+
+    getter name : String
+    @[URI::Params::Field(ignore: true)]
+    getter payload : JSON::Any = JSON::Any.new(nil)
+
+    def initialize(@name, @payload = JSON::Any.new(nil))
+    end
+
+    validate name, presence: true, size: 1..200, message: "name is required"
+  end
+
+  struct RegisterWorkerRequest
+    include Contract
+
+    getter worker_id : String
+    getter sdk_language : String
+    getter sdk_version : String = "0.1.0"
+    getter service_name : String? = nil
+    getter host : String = "worker"
+    getter pid : Int64 = 1_i64
+    getter task_queues : Array(String)
+    getter concurrency : Int32 = 4
+    getter active_leases : Int32 = 0
+    getter poll_latency_ms : Float64? = nil
+    getter delivery_mode : String = "poll"
+    getter callback_url : String? = nil
+    getter rss_kb : Int64 = 0_i64
+    getter cpu_pct : Float64 = 0.0
+
+    def initialize(@worker_id, @sdk_language, @task_queues, @sdk_version = "0.1.0",
+                   @service_name = nil, @host = "worker", @pid = 1_i64, @concurrency = 4,
+                   @active_leases = 0, @poll_latency_ms = nil, @delivery_mode = "poll",
+                   @callback_url = nil, @rss_kb = 0_i64, @cpu_pct = 0.0)
+    end
+
+    validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
+    validate sdk_language, presence: true, size: 1..32, message: "sdk_language is required"
+    validate concurrency, gte: 1, lte: 1000, message: "concurrency must be between 1 and 1000"
+  end
+
+  struct PollTasksRequest
+    include Contract
+
+    getter worker_id : String
+    getter task_queues : Array(String)
+    getter max_tasks : Int32 = 1
+    getter timeout_ms : Int64 = 0_i64
+    getter lease_ttl_ms : Int64 = 30_000_i64
+
+    def initialize(@worker_id, @task_queues, @max_tasks = 1, @timeout_ms = 0_i64, @lease_ttl_ms = 30_000_i64)
+    end
+
+    validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
+    validate max_tasks, gte: 1, lte: 100, message: "max_tasks must be between 1 and 100"
+    validate timeout_ms, gte: 0, lte: 25_000_i64, message: "timeout_ms must be between 0 and 25000"
+    validate lease_ttl_ms, gte: 1_000_i64, lte: 300_000_i64, message: "lease_ttl_ms must be between 1000 and 300000"
+  end
+
+  struct HeartbeatTaskRequest
+    include Contract
+
+    getter worker_id : String
+    getter lease_ttl_ms : Int64 = 30_000_i64
+
+    def initialize(@worker_id, @lease_ttl_ms = 30_000_i64)
+    end
+
+    validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
+    validate lease_ttl_ms, gte: 1_000_i64, lte: 300_000_i64, message: "lease_ttl_ms must be between 1000 and 300000"
+  end
+
+  struct CompleteTaskRequest
+    include Contract
+
+    getter worker_id : String
+    @[URI::Params::Field(ignore: true)]
+    getter output : JSON::Any = JSON::Any.new(nil)
+    @[URI::Params::Field(ignore: true)]
+    getter checkpoints : Hash(String, JSON::Any)? = nil
+
+    def initialize(@worker_id, @output = JSON::Any.new(nil), @checkpoints = nil)
+    end
+
+    validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
+  end
+
+  struct FailTaskRequest
+    include Contract
+
+    getter worker_id : String
+    getter error_class : String
+    getter error_message : String
+    getter retryable : Bool = true
+    getter sdk_language : String = "unknown"
+    @[URI::Params::Field(ignore: true)]
+    getter stack_frames : Array(Views::PolyglotFrame) = [] of Views::PolyglotFrame
+    getter raw_stacktrace : String? = nil
+    @[URI::Params::Field(ignore: true)]
+    getter checkpoints : Hash(String, JSON::Any)? = nil
+
+    def initialize(@worker_id, @error_class, @error_message, @retryable = true,
+                   @sdk_language = "unknown", @stack_frames = [] of Views::PolyglotFrame,
+                   @raw_stacktrace = nil, @checkpoints = nil)
+    end
+
+    validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
+    validate error_class, presence: true, size: 1..200, message: "error_class is required"
+    validate error_message, presence: true, size: 1..4000, message: "error_message is required"
+  end
+end

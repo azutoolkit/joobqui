@@ -21,10 +21,20 @@ const operationPages: Record<string, Component> = {
   'workflow-archive': defineAsyncComponent(() => import('~/pages/workflow-archive/index.vue')),
   schedules: defineAsyncComponent(() => import('~/pages/schedules/index.vue')),
   alerts: defineAsyncComponent(() => import('~/pages/alerts/index.vue')),
+  access: defineAsyncComponent(() => import('~/pages/access.vue')),
+  audit: defineAsyncComponent(() => import('~/pages/audit.vue')),
+  security: defineAsyncComponent(() => import('~/pages/security.vue')),
+  settings: defineAsyncComponent(() => import('~/pages/settings.vue')),
 }
+const selfHostedPageNames = new Set(['access', 'audit', 'security', 'settings'])
+const selfHostedResource = computed(() => {
+  const name = route.path.replace(/^\//, '')
+  return scope.selfHosted.value && selfHostedPageNames.has(name) ? name : ''
+})
+const activeOperationResource = computed(() => String(route.meta.operationsResource || selfHostedResource.value || ''))
 const selectedEnvironment = computed(() => scope.environments.value.find(item => item.id === scope.environment.value))
-const hasOperationsService = computed(() => !scope.demo.value && Boolean(selectedEnvironment.value?.observation?.reasons?.includes('private_operations_service')))
-const useOperationsSurface = computed(() => Boolean(route.meta.operations || (route.meta.operationsResource && hasOperationsService.value)))
+const hasOperationsService = computed(() => !scope.demo.value && (scope.selfHosted.value || Boolean(selectedEnvironment.value?.observation?.reasons?.includes('private_operations_service'))))
+const useOperationsSurface = computed(() => Boolean(route.meta.operations || selfHostedResource.value || (route.meta.operationsResource && hasOperationsService.value)))
 const dark = ref(true)
 const token = ref(''), email = ref(''), password = ref('')
 const signInMode = ref<'password' | 'credential'>('password')
@@ -55,13 +65,13 @@ async function organization(id: string) { try { await scope.switchOrganization(i
 <template>
   <ConsoleShellSkeleton v-if="!scope.ready.value" :collapsed="shell.collapsed.value" :demo="route.query.demo === '1'" />
   <main v-else-if="scope.identity.value?.mfa_enrolling" class="grid min-h-dvh place-items-center bg-base-200 p-5"><section class="console-panel max-w-lg p-8"><h1 class="text-xl font-semibold">Set up two-factor authentication</h1><p class="my-4">Your organization requires a second factor before you can open the console.</p><AccountMfa @completed="scope.initialize(false)" /><button class="btn btn-ghost mt-4" @click="logout">Sign out</button></section></main>
-  <ConsoleShell v-else-if="scope.identity.value" :collapsed="shell.collapsed.value" :mobile-open="shell.mobileOpen.value" :profile-open="shell.profileOpen.value" :health="shell.health.value" :environments-loading="scope.environmentsLoading.value" :identity="scope.identity.value" :environments="scope.environments.value" :organization="scope.organization.value" :environment="scope.environment.value" :demo="scope.demo.value" :dark="dark" :path="route.path" @organization="organization" @environment="scope.switchEnvironment" @collapsed="shell.setCollapsed" @mobile="shell.mobileOpen.value = $event" @profile="shell.profileOpen.value = $event" @command="shell.commandOpen.value = true" @switcher="shell.focusSwitcher" @theme="toggleTheme" @logout="logout">
+  <ConsoleShell v-else-if="scope.identity.value" :collapsed="shell.collapsed.value" :mobile-open="shell.mobileOpen.value" :profile-open="shell.profileOpen.value" :health="shell.health.value" :environments-loading="scope.environmentsLoading.value" :identity="scope.identity.value" :environments="scope.environments.value" :organization="scope.organization.value" :environment="scope.environment.value" :demo="scope.demo.value" :self-hosted="scope.selfHosted.value" :dark="dark" :path="route.path" @organization="organization" @environment="scope.switchEnvironment" @collapsed="shell.setCollapsed" @mobile="shell.mobileOpen.value = $event" @profile="shell.profileOpen.value = $event" @command="shell.commandOpen.value = true" @switcher="shell.focusSwitcher" @theme="toggleTheme" @logout="logout">
     <p v-if="scope.error.value && route.path !== '/'" class="console-scope-error alert alert-error mb-5 text-sm" role="alert">{{ scope.error.value }}</p>
     <template v-if="useOperationsSurface">
       <section v-if="!scope.environment.value" class="console-panel p-8 text-center"><h1 class="text-xl font-semibold">Select an environment</h1><p class="console-muted mt-3">Choose an environment in the header to operate its queues and workflows.</p><NuxtLink v-if="!scope.environments.value.length" to="/connect" class="btn btn-primary mt-5">Connect environment</NuxtLink></section>
       <section v-else-if="operationsError" class="alert alert-error flex items-center justify-between gap-3" role="alert"><span>{{ operationsError }}</span><button type="button" class="btn btn-xs btn-ghost" @click="operationsRetry++">Retry</button></section>
       <div v-else-if="!operationsReady" class="skeleton h-64" aria-label="Loading environment controls" />
-      <div v-else class="console-operation-surface"><component :is="operationPages[String(route.meta.operationsResource)]" v-if="route.meta.operationsResource" :key="`${scope.organization.value}:${scope.environment.value}:${String(route.meta.operationsResource)}`" /><NuxtPage v-else :key="`${scope.organization.value}:${scope.environment.value}`" /></div>
+      <div v-else class="console-operation-surface"><component :is="operationPages[activeOperationResource]" v-if="activeOperationResource" :key="`${scope.organization.value}:${scope.environment.value}:${activeOperationResource}`" /><NuxtPage v-else :key="`${scope.organization.value}:${scope.environment.value}`" /></div>
     </template>
     <NuxtPage v-else />
     <Toaster />

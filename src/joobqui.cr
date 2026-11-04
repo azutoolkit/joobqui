@@ -86,10 +86,8 @@ require "./initializers/authly"
 require "./responses/control_plane/json_response"
 require "./endpoints/identity/oauth_endpoints"
 require "./services/identity/runtime"
-require "./services/operations/authly_grant"
 
 # 6. HTTP Handlers, Web Endpoints & CLI
 require "./handlers/*"
-require "./services/operations/agent"
 require "./endpoints/web/*"
 require "./cli/self_hosted_cli"

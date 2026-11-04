@@ -9,12 +9,15 @@ export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<C
   const commandOpen = ref(false), query = ref(''), active = ref(0), now = ref(Date.now())
   let previousFocus: HTMLElement | null = null
   let clock: ReturnType<typeof setInterval> | undefined
+  const selfHostedHiddenPaths = new Set(['/environment-settings', '/licensing', '/connect'])
   const commands = computed<CommandItem[]>(() => [
-    ...operationalNavigation.filter(item => item.available).map(item => ({ id: item.path, title: item.label, detail: 'Environment operations', group: 'Navigate', kind: 'navigate' as const, value: item.path })),
+    ...operationalNavigation.filter(item => item.available && (!scope.selfHosted.value || !selfHostedHiddenPaths.has(item.path))).map(item => ({ id: item.path, title: scope.selfHosted.value && item.path === '/overview' ? 'Live telemetry' : item.label, detail: scope.selfHosted.value ? 'Self-hosted operations' : 'Environment operations', group: 'Navigate', kind: 'navigate' as const, value: item.path })),
     { id: documentationNavigation.path, title: documentationNavigation.label, detail: 'Diátaxis guides, tutorials & reference', group: 'Navigate', kind: 'navigate' as const, value: documentationNavigation.path },
-    ...(scope.identity.value?.role === 'admin' ? [{ id: 'connect', title: 'Connect environment', detail: 'Add a Redis connection', group: 'Navigate', kind: 'navigate', value: '/connect' } as CommandItem] : []),
-    { id: 'all', title: 'All environments on this page', detail: 'View the fleet', group: 'Environments', kind: 'environment', value: '' },
-    ...scope.environments.value.map(env => ({ id: env.id, title: env.name, detail: env.slug, group: 'Environments', kind: 'environment' as const, value: env.id })),
+    ...(scope.identity.value?.role === 'admin' && !scope.selfHosted.value ? [{ id: 'connect', title: 'Connect environment', detail: 'Add a Redis connection', group: 'Navigate', kind: 'navigate', value: '/connect' } as CommandItem] : []),
+    ...(!scope.selfHosted.value ? [
+      { id: 'all', title: 'All environments on this page', detail: 'View the fleet', group: 'Environments', kind: 'environment' as const, value: '' },
+      ...scope.environments.value.map(env => ({ id: env.id, title: env.name, detail: env.slug, group: 'Environments', kind: 'environment' as const, value: env.id })),
+    ] : []),
     ...actions.value.map(action => ({ id: `action:${action.id}`, title: action.title, detail: action.detail, group: 'Actions', kind: 'action' as const, value: action.id })),
     { id: 'theme', title: 'Toggle color theme', detail: 'Switch light / dark', group: 'Appearance', kind: 'theme', value: '' },
   ])
@@ -26,6 +29,10 @@ export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<C
     return matches
   })
   const health = computed<{ label: string; detail: string; tone: Tone }>(() => {
+    if (scope.selfHosted.value) {
+      if (scope.fleetError.value) return { label: 'Telemetry unavailable', detail: scope.fleetError.value, tone: 'error' }
+      return { label: 'Engine connected', detail: 'Local Redis & Polyglot SDK Gateway (/api/v1/sdk) reporting', tone: 'success' }
+    }
     const fleet = scope.lastFleet.value
     const matching = fleet && fleet.environments.every(row => row.environment.organization_id === scope.organization.value && (!scope.environment.value || row.environment.id === scope.environment.value))
     if (scope.fleetError.value) return { label: 'Telemetry unavailable', detail: scope.fleetError.value, tone: 'error' }

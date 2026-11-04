@@ -12,9 +12,8 @@ module JoobQUI::ControlPlane
     end
   end
 
-  def self.api_handlers(readiness : JoobQPro::Tenancy::Readiness, metrics : String, auth : Authenticator, directory : JoobQPro::Tenancy::Directory, provider : StoreProvider, redis_metrics : MetricsSource? = nil, gateway : OperationsGateway? = nil) : Array(HTTP::Handler)
+  def self.api_handlers(readiness : JoobQPro::Tenancy::Readiness, metrics : String, auth : Authenticator, directory : JoobQPro::Tenancy::Directory, provider : StoreProvider, redis_metrics : MetricsSource? = nil) : Array(HTTP::Handler)
     handlers = [Azu::Handler::RequestId.new, RequestLog.new, ApiBoundary.new, AuthHandler.new(auth), RequestBodyLimiter.new, OperationsHandler.new(readiness, metrics, redis_metrics)] of HTTP::Handler
-    handlers << gateway if gateway
     handlers << EnvironmentHandler.new(directory, provider)
     handlers << JoobQUI::Api::StaticUi.new(ENV["JOOBQUI_UI_DIR"]? || "public/ui")
     handlers

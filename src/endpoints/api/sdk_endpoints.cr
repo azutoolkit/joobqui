@@ -1,0 +1,156 @@
+module JoobQUI::Api::Endpoints::Sdk
+  struct OpenApiEndpoint
+    include Azu::Endpoint(NoInput, Endpoints::ApiDescription::Document)
+    include Served
+
+    get "/sdk/openapi.json"
+    public!
+    summary "Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Endpoints::ApiDescription::Document
+      Endpoints::ApiDescription::Document.new(@gateway.openapi_document.to_json)
+    end
+  end
+
+  struct EnqueueJobEndpoint
+    include Azu::Endpoint(EnqueueJobRequest, Azu::Response::Json(Views::SdkJobEnqueued))
+    include Served
+
+    post "/sdk/jobs"
+    success_status 201
+    summary "Enqueue a background job onto a queue"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkJobEnqueued)
+      status 201
+      Azu::Response::Json.new(@gateway.enqueue_job(enqueue_job_request, api))
+    end
+  end
+
+  struct StartWorkflowEndpoint
+    include Azu::Endpoint(StartWorkflowRequest, Azu::Response::Json(Views::SdkWorkflowStarted))
+    include Served
+
+    post "/sdk/workflows"
+    success_status 201
+    summary "Start a durable workflow execution"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkWorkflowStarted)
+      status 201
+      Azu::Response::Json.new(@gateway.start_workflow(start_workflow_request, api))
+    end
+  end
+
+  struct SignalWorkflowEndpoint
+    include Azu::Endpoint(SignalWorkflowRequest, Azu::Response::Json(Views::SdkWorkflowSignaled))
+    include Served
+
+    post "/sdk/workflows/:id/signal"
+    summary "Deliver an asynchronous signal to a running workflow"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkWorkflowSignaled)
+      Azu::Response::Json.new(@gateway.signal_workflow(params["id"], signal_workflow_request, api))
+    end
+  end
+
+  struct RegisterWorkerEndpoint
+    include Azu::Endpoint(RegisterWorkerRequest, Azu::Response::Json(Views::SdkWorkerRegistered))
+    include Served
+
+    post "/sdk/workers/register"
+    summary "Register or heartbeat a polyglot SDK worker"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkWorkerRegistered)
+      Azu::Response::Json.new(@gateway.register_worker(register_worker_request))
+    end
+  end
+
+  struct DeregisterWorkerEndpoint
+    include Azu::Endpoint(NoInput, Azu::Response::Json(Views::SdkWorkerRegistered))
+    include Served
+
+    post "/sdk/workers/:id/deregister"
+    summary "Deregister a polyglot SDK worker on shutdown"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkWorkerRegistered)
+      Azu::Response::Json.new(@gateway.deregister_worker(params["id"]))
+    end
+  end
+
+  struct PollTasksEndpoint
+    include Azu::Endpoint(PollTasksRequest, Azu::Response::Json(Views::SdkPollResponse))
+    include Served
+
+    post "/sdk/tasks/poll"
+    summary "Claim due job, activity, or workflow tasks from unpaused queues"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkPollResponse)
+      Azu::Response::Json.new(@gateway.poll_tasks(poll_tasks_request))
+    end
+  end
+
+  struct HeartbeatTaskEndpoint
+    include Azu::Endpoint(HeartbeatTaskRequest, Azu::Response::Json(Views::SdkHeartbeatResponse))
+    include Served
+
+    post "/sdk/tasks/:token/heartbeat"
+    summary "Extend an active task lease and check for cancellation"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkHeartbeatResponse)
+      Azu::Response::Json.new(@gateway.heartbeat_task(params["token"], heartbeat_task_request))
+    end
+  end
+
+  struct CompleteTaskEndpoint
+    include Azu::Endpoint(CompleteTaskRequest, Azu::Response::Json(Views::SdkTaskOutcome))
+    include Served
+
+    post "/sdk/tasks/:token/complete"
+    summary "Commit task completion, checkpoints, and output"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkTaskOutcome)
+      Azu::Response::Json.new(@gateway.complete_task(params["token"], complete_task_request))
+    end
+  end
+
+  struct FailTaskEndpoint
+    include Azu::Endpoint(FailTaskRequest, Azu::Response::Json(Views::SdkTaskOutcome))
+    include Served
+
+    post "/sdk/tasks/:token/fail"
+    summary "Record structured polyglot task failure and stack frames"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkTaskOutcome)
+      Azu::Response::Json.new(@gateway.fail_task(params["token"], fail_task_request))
+    end
+  end
+end

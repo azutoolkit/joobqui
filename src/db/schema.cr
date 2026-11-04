@@ -1,7 +1,7 @@
 JOOBQ_DB = CQL::Schema.define(
   :joobqui_db,
   adapter: CQL::Adapter::Postgres,
-  uri: JoobQUI.database_url,
+  uri: JoobQUI.database_configured? ? JoobQUI.database_url : nil,
 ) do
   table :accounts do
     primary :id, Int64

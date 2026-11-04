@@ -9,7 +9,7 @@ FROM console-deps AS console
 WORKDIR /frontend
 RUN ln -s /console/node_modules /frontend/node_modules
 COPY frontend/ ./
-RUN NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate
+RUN NUXT_CONTROL_PLANE=true NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate
 
 FROM crystallang/crystal:1.22.2-alpine@sha256:a0c2fb92a6ce855e8d40bdffe729e2fcccf98dac929d0f9f589fad8c88e297a1 AS builder
 WORKDIR /app

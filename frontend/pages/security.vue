@@ -26,6 +26,7 @@ async function load() {
   }
 }
 onMounted(load)
+watch(() => sharedIdentity.live, (live) => !live && load())
 
 // Enrolling: ask for a secret, put it in an app, prove the app shows the right codes.
 const setup = ref<MfaSetup | null>(null)

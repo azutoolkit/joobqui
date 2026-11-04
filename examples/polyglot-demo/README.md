@@ -1,0 +1,45 @@
+# Acme Commerce — Real-World Polyglot Worker & Application Demo
+
+This directory contains realistic microservice applications and embedded JoobQ workers for all **9 supported languages** (`Python`, `TypeScript`, `Ruby`, `Go`, `Rust`, `Java`, `PHP`, `.NET`, and `Crystal`).
+
+Each application demonstrates how a real service embeds a `JoobQWorker` with:
+1. **Application Dependency Container (`ctx.app`)**: Database pools, payment gateways, ML fraud models, or ERP clients injected into every job/workflow handler.
+2. **Ambient Request & Tenant Context Propagation (`ctx.context`)**: `tenant_id`, `region`, `request_id`, and W3C `traceparent` automatically forwarded across service boundaries (`Python -> TypeScript -> Go -> Ruby`).
+3. **Durable Workflow Step Checkpoints (`ctx.step(...)`)**: Memoized step execution inside code-first workflows (`SubscriptionRenewalWorkflow`, `OrderCheckoutWorkflow`, `CustomerOnboardingWorkflow`, `InternationalCustomsWorkflow`, `TreasuryReconciliationWorkflow`, `MerchantKycVerificationWorkflow`, `MonthlyTaxFilingWorkflow`, `PurchaseOrderReplenishmentWorkflow`).
+4. **Cross-Language Stacktrace & DLQ Observability**: Periodic simulated failures emit language-native `stack_frames` and `raw_stacktrace` payloads visible in `/ui/dlq` and `/ui/workflows`.
+
+---
+
+## Quick Start (One Command)
+
+From the repository root:
+
+```bash
+./script/polyglot-demo
+```
+
+Or run in the background and inspect live status:
+
+```bash
+./script/polyglot-demo --daemon
+./script/polyglot-demo --status
+./script/polyglot-demo --stop
+```
+
+Then open **http://localhost:8080/ui/** (sign in with `admin@acme.io` / `AdminSecret123!`).
+
+---
+
+## Microservices by Language
+
+| Language | App File | Service Name | Queue | Jobs & Workflows |
+|----------|----------|--------------|-------|------------------|
+| **Python** | [`python/app.py`](./python/app.py) | `ai-fraud-billing-service` | `billing-python` | `FraudRiskAssessmentJob`, `SubscriptionRenewalWorkflow` |
+| **TypeScript** | [`typescript/app.ts`](./typescript/app.ts) | `checkout-orchestrator-service` | `orders-typescript` | `CapturePaymentJob`, `OrderCheckoutWorkflow` |
+| **Ruby** | [`ruby/app.rb`](./ruby/app.rb) | `customer-lifecycle-crm` | `crm-ruby` | `TransactionalEmailJob`, `CustomerOnboardingWorkflow` |
+| **Go** | [`go/main.go`](./go/main.go) | `logistics-fulfillment-service` | `fulfillment-go` | `AllocateWarehouseShipmentJob`, `InternationalCustomsWorkflow` |
+| **Rust** | [`rust/src/main.rs`](./rust/src/main.rs) | `ledger-settlement-service` | `ledger-rust` | `SettleJournalEntryJob`, `TreasuryReconciliationWorkflow` |
+| **Java** | [`java/App.java`](./java/App.java) | `risk-compliance-kyc-service` | `compliance-java` | `SanctionsScreeningJob`, `MerchantKycVerificationWorkflow` |
+| **PHP** | [`php/app.php`](./php/app.php) | `invoice-vat-pdf-service` | `invoicing-php` | `GenerateVatInvoicePdfJob`, `MonthlyTaxFilingWorkflow` |
+| **.NET** | [`dotnet/Program.cs`](./dotnet/Program.cs) | `erp-inventory-sync-service` | `erp-dotnet` | `SyncNetSuiteInventoryJob`, `PurchaseOrderReplenishmentWorkflow` |
+| **Crystal** | [`../../src/demo_worker.cr`](../../src/demo_worker.cr) | `core-workflow-engine` | `wf_activities`, `default`, `critical`, `mailers` | `Demo::OrderFulfilment`, `Demo::LedgerClose`, `EmailJob`, `TestJob`, `FailJob` |

@@ -12,7 +12,22 @@ module JoobQUI::Licensing
       raise Failure.new(503, "invalid_license_client_secret") unless /\A[0-9a-f]{64}\z/.matches?(@secret)
     end
 
+    def self.dev_bypass?(env = ENV) : Bool
+      %w[1 true yes on].includes?(env["JOOBQUI_LICENSE_DEV_BYPASS"]?.try(&.strip.downcase))
+    end
+
     def self.from_env(env = ENV) : Settings
+      if dev_bypass?(env) && env["JOOBQUI_SAAS_ISSUER"]?.try(&.strip.presence).nil?
+        port = env["PORT"]?.try(&.strip.presence) || "8080"
+        origin = env["JOOBQUI_PUBLIC_ORIGIN"]?.try(&.strip.presence) || "https://localhost:#{port}"
+        return new(
+          origin,
+          origin,
+          UUID.new("00000000-0000-0000-0000-000000000000"),
+          UUID.new("00000000-0000-0000-0000-000000000000"),
+          "0" * 64
+        )
+      end
       new(required(env, "JOOBQUI_SAAS_ISSUER"), required(env, "JOOBQUI_PUBLIC_ORIGIN"), UUID.new(required(env, "JOOBQUI_SAAS_ORGANIZATION_ID")), UUID.new(required(env, "JOOBQUI_SAAS_CLIENT_ID")), required(env, "JOOBQUI_SAAS_CLIENT_SECRET"))
     rescue ArgumentError
       raise Failure.new(503, "invalid_license_configuration")
@@ -203,6 +218,9 @@ module JoobQUI::Licensing
     def initialize(@identity : RemoteIdentity); end
 
     def authenticate(context : HTTP::Server::Context) : JoobQUI::Api::Principal?
+      if existing = context.principal?.try(&.as?(JoobQUI::Api::Principal))
+        return existing
+      end
       header = context.request.headers["Authorization"]?.to_s
       cookie = context.request.cookies["joobqui.saas"]?.try(&.value)
       bearer = header.starts_with?("Bearer ")

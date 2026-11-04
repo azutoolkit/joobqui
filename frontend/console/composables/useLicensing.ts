@@ -11,6 +11,16 @@ export function useLicensing() {
   async function refresh() {
     const id = ++request, generation = scope.generation(); error.value = ''; pending.value = true
     if (scope.demo.value) { pending.value = false; return }
+    if (scope.selfHosted.value) {
+      try {
+        await scope.api<{ configured: boolean; issuer: string }>('/api/v1/license')
+        if (id === request && generation === scope.generation()) {
+          data.value = { eligible: true, status: 'active', deployments: [{ id: 'self-hosted', origin: window.location.origin, disabled: false }] }
+        }
+      } catch (e) { if (id === request && generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
+      finally { if (id === request) pending.value = false }
+      return
+    }
     try { const result = await scope.api<LicenseStatus>('/v1/licensing'); if (id === request && generation === scope.generation()) data.value = result }
     catch (e) { if (id === request && generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { if (id === request) pending.value = false }

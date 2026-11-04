@@ -12,8 +12,14 @@ const lit = computed(() => Math.round((props.worker.fibers_active / Math.max(pro
   <Card :data-testid="`worker-${worker.id}`" :class="stale && 'border-danger/50'">
     <CardHeader class="flex-row items-start justify-between gap-2 space-y-0">
       <div class="min-w-0">
-        <CardTitle class="truncate font-mono">{{ worker.host }}</CardTitle>
-        <CardDescription>pid {{ worker.pid }} · v{{ worker.version }} · up {{ formatDuration(now - worker.started_at) }}</CardDescription>
+        <div class="flex items-center gap-2">
+          <CardTitle class="truncate font-mono">{{ worker.host }}</CardTitle>
+          <Badge variant="outline" class="font-mono text-[10px] uppercase">{{ worker.sdk_language || 'crystal' }}</Badge>
+          <Badge v-if="worker.delivery_mode === 'push'" variant="muted" class="font-mono text-[10px]">push</Badge>
+        </div>
+        <CardDescription>
+          <span v-if="worker.service_name" class="font-medium text-foreground">{{ worker.service_name }} · </span>pid {{ worker.pid }} · v{{ worker.sdk_version || worker.version }} · up {{ formatDuration(now - worker.started_at) }}<span v-if="worker.poll_latency_ms != null"> · {{ worker.poll_latency_ms.toFixed(1) }} ms poll</span>
+        </CardDescription>
       </div>
       <StatusBadge :status="stale ? 'failed' : 'running'" />
     </CardHeader>

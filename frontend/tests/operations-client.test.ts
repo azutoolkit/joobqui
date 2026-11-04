@@ -35,4 +35,13 @@ describe('SaaS operational transport', () => {
   it('adds the organization selector to downloads without any credentials', () => {
     expect(operationsDownload(initial, '/api/v1/export/dlq?format=json')).toBe('/v1/environments/env-a/console/api/v1/export/dlq?format=json&organization_id=org-a')
   })
+  it('routes directly to /api/v1 when running in self-hosted mode', async () => {
+    const selfHostedScope = { organization: 'self-hosted', environment: 'local', generation: 1, selfHosted: true }
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('{"items":[]}'))
+    const controller = new AbortController()
+    const http = operationsHttp(selfHostedScope, () => selfHostedScope, controller.signal, fetcher)
+    await http('GET', '/api/v1/queues')
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/queues', expect.objectContaining({ credentials: 'same-origin' }))
+    expect(operationsDownload(selfHostedScope, '/api/v1/stream')).toBe('/api/v1/stream')
+  })
 })

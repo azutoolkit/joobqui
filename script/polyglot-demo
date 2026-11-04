@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# Launch the full JoobQUI Polyglot Demo:
+#   - Self-Hosted Console & Polyglot SDK Gateway on http://127.0.0.1:8080/ui/
+#   - 9 Language Workers (Crystal, Python, TypeScript, Ruby, Go, Rust, Java, PHP, .NET)
+#   - Continuous Acme Commerce multi-service job & workflow traffic generator
+#
+# Usage:
+#   ./script/polyglot-demo            # Run in foreground (Ctrl-C stops all workers)
+#   ./script/polyglot-demo --daemon   # Run in background (logs in tmp/polyglot-demo/)
+#   ./script/polyglot-demo --status   # Show live worker/queue/workflow counts
+#   ./script/polyglot-demo --stop     # Stop background demo processes
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+export HOST="${HOST:-127.0.0.1}"
+export PORT="${PORT:-8080}"
+export REDIS_HOST="${REDIS_HOST:-localhost}"
+export REDIS_PORT="${REDIS_PORT:-6379}"
+export SESSION_SECRET="${SESSION_SECRET:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}"
+export JOOBQUI_ADMIN_USER="${JOOBQUI_ADMIN_USER:-admin@acme.io}"
+export JOOBQUI_ADMIN_PASSWORD="${JOOBQUI_ADMIN_PASSWORD:-AdminSecret123!}"
+export JOOBQUI_API_TOKEN="${JOOBQUI_API_TOKEN:-demo-admin-token}"
+export JOOBQUI_API_TOKEN_ROLE="${JOOBQUI_API_TOKEN_ROLE:-admin}"
+export JOOBQUI_SDK_TOKEN="${JOOBQUI_SDK_TOKEN:-demo-polyglot-sdk-token}"
+export JOOBQUI_LICENSE_DEV_BYPASS="true"
+export JOOBQUI_UI_DIR="${JOOBQUI_UI_DIR:-$ROOT/public/ui}"
+export JOOBQ_GATEWAY_URL="http://${HOST}:${PORT}"
+
+STATE_DIR="$ROOT/tmp/polyglot-demo"
+PID_FILE="$STATE_DIR/pids.txt"
+mkdir -p "$STATE_DIR"
+
+stop_demo() {
+  if [[ -f "$PID_FILE" ]]; then
+    while read -r pid name; do
+      if [[ -n "${pid:-}" ]] && kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+      fi
+    done < "$PID_FILE"
+    rm -f "$PID_FILE"
+  fi
+  pkill -f "examples/polyglot-demo/" 2>/dev/null || true
+  pkill -f "joobqui-demo-worker" 2>/dev/null || true
+  echo "Stopped polyglot demo workers."
+}
+
+status_demo() {
+  echo "=== JoobQUI Polyglot Demo Status (${JOOBQ_GATEWAY_URL}) ==="
+  curl -fsS -H "Authorization: Bearer ${JOOBQUI_API_TOKEN}" "${JOOBQ_GATEWAY_URL}/api/v1/workers" \
+    | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+items = data.get("items", [])
+print(f"Registered Workers ({len(items)}):")
+for w in items:
+    lang = w.get("sdk_language") or "crystal"
+    svc = w.get("service_name") or "core-workflow-engine"
+    wid = w.get("id", "")
+    st = w.get("status", "")
+    queues = ",".join(w.get("queues", []))
+    print(f"  - [{lang:<10}] {wid:<32} service={svc:<30} queues={queues:<22} status={st}")
+'
+  echo ""
+  curl -fsS -H "Authorization: Bearer ${JOOBQUI_API_TOKEN}" "${JOOBQ_GATEWAY_URL}/api/v1/queues" \
+    | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+items = data.get("items", [])
+print(f"Active Queues ({len(items)}):")
+for q in items:
+    name = q.get("name", "")
+    size = q.get("size", 0)
+    proc = q.get("processing", 0)
+    dead = q.get("dead", 0)
+    rate = q.get("throughput", 0.0)
+    print(f"  - {name:<22} waiting={size:<4} processing={proc:<4} dead={dead:<4} rate={rate:.1f}/s")
+'
+  echo ""
+  curl -fsS -H "Authorization: Bearer ${JOOBQUI_API_TOKEN}" "${JOOBQ_GATEWAY_URL}/api/v1/telemetry/summary?window=15m" \
+    | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+kpis = data.get("kpis", {})
+wn = kpis.get("worker_nodes", 0)
+tp = kpis.get("throughput_per_sec", 0.0)
+aw = kpis.get("active_workflows", 0)
+fw = kpis.get("failed_workflows", 0)
+dlq = kpis.get("dlq_count", 0)
+p99 = kpis.get("p99_ms")
+print("Live Telemetry KPIs:")
+print(f"  - Worker Nodes:      {wn}")
+print(f"  - Throughput:        {tp} jobs/sec")
+print(f"  - Active Workflows:  {aw}")
+print(f"  - Failed Workflows:  {fw}")
+print(f"  - Dead Letters:      {dlq}")
+print(f"  - Latency p99:       {p99} ms")
+'
+}
+
+case "${1:-}" in
+  --stop)
+    stop_demo
+    exit 0
+    ;;
+  --status)
+    status_demo
+    exit 0
+    ;;
+esac
+
+if [[ ! -x "$ROOT/bin/joobqui-selfhosted" || ! -x "$ROOT/bin/joobqui-demo-worker" ]]; then
+  echo "Building joobqui-selfhosted and joobqui-demo-worker..."
+  shards build joobqui-selfhosted joobqui-demo-worker
+fi
+
+# Stop any prior demo processes so worker IDs and tokens are clean
+stop_demo >/dev/null 2>&1 || true
+if lsof -ti :"$PORT" >/dev/null 2>&1; then
+  kill $(lsof -ti :"$PORT") 2>/dev/null || true
+  sleep 1
+fi
+
+: > "$PID_FILE"
+
+start_proc() {
+  local name="$1"
+  shift
+  nohup "$@" </dev/null > "$STATE_DIR/${name}.log" 2>&1 &
+  local pid=$!
+  echo "$pid $name" >> "$PID_FILE"
+  echo "  [+] Started $name (pid=$pid)"
+}
+
+echo "Starting JoobQUI Self-Hosted Console & Polyglot SDK Gateway on ${JOOBQ_GATEWAY_URL}..."
+start_proc "joobqui-selfhosted" "$ROOT/bin/joobqui-selfhosted"
+
+for _ in {1..40}; do
+  if curl -fsS "${JOOBQ_GATEWAY_URL}/api/v1/capabilities" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.25
+done
+
+echo "Starting Polyglot Application Workers (9 languages)..."
+start_proc "worker-crystal"    "$ROOT/bin/joobqui-demo-worker" --continuous
+start_proc "worker-python"     python3 "$ROOT/examples/polyglot-demo/python/app.py"
+start_proc "worker-typescript" node "$ROOT/examples/polyglot-demo/typescript/app.ts"
+start_proc "worker-ruby"       ruby "$ROOT/examples/polyglot-demo/ruby/app.rb"
+start_proc "worker-go"         bash -c "cd '$ROOT/examples/polyglot-demo/go' && go run ."
+start_proc "polyglot-cluster"  python3 "$ROOT/examples/polyglot-demo/workload_simulator.py"
+
+echo ""
+echo "========================================================================"
+echo "  JoobQUI Polyglot Demo is LIVE!"
+echo "  Console UI:      http://localhost:${PORT}/ui/"
+echo "  Sign-in Email:   ${JOOBQUI_ADMIN_USER}"
+echo "  Password:        ${JOOBQUI_ADMIN_PASSWORD}"
+echo "  SDK OpenAPI:     http://localhost:${PORT}/api/v1/sdk/openapi.json"
+echo "  Logs Directory:  $STATE_DIR/"
+echo "  Check Status:    ./script/polyglot-demo --status"
+echo "  Stop Demo:       ./script/polyglot-demo --stop"
+echo "========================================================================"
+
+if [[ "${1:-}" == "--daemon" ]]; then
+  exit 0
+fi
+
+trap 'stop_demo; exit 0' INT TERM
+tail -f "$STATE_DIR"/*.log

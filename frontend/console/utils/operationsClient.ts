@@ -1,13 +1,14 @@
 import type { Http } from '~/services/api/http'
 import { ApiError } from '~/types/api'
 
-export interface OperationsScope { organization: string; environment: string; generation: number }
+export interface OperationsScope { organization: string; environment: string; generation: number; selfHosted?: boolean }
 export function operationsBase(scope: OperationsScope): string {
+  if (scope.selfHosted) return ''
   return `/v1/environments/${encodeURIComponent(scope.environment)}/console`
 }
 export function operationsDownload(scope: OperationsScope, path: string): string {
   const url = new URL(`${operationsBase(scope)}${path}`, 'https://console.invalid')
-  url.searchParams.set('organization_id', scope.organization)
+  if (!scope.selfHosted) url.searchParams.set('organization_id', scope.organization)
   return url.pathname + url.search
 }
 /** Each driver is bound to one scope. Old async/bulk actions can never switch targets. */

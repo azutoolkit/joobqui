@@ -43,9 +43,19 @@ module JoobQUI::Licensing
       if LOCAL_IDENTITY.matches?(path) || (path == "/api/v1/session" && method != "GET")
         raise Failure.new(403, "saas_managed_identity")
       end
+      if path == "/api/v1/sdk/openapi.json" && method == "GET"
+        return call_next(context)
+      elsif path == "/api/v1/sdk" || path.starts_with?("/api/v1/sdk/")
+        authenticate_sdk_token!(context)
+        return call_next(context)
+      end
       if path.starts_with?("/api/v1/") || path == "/metrics"
         unless path == "/api/v1/capabilities" || path == "/api/v1/openapi.json"
-          raise Failure.new(401, "saas_login_required") unless @authenticator.authenticate(context)
+          if Settings.dev_bypass?
+            context.principal ||= Api::Principal.new("dev@localhost", cookie: false, role: Api::Role::Admin, env: true)
+          else
+            raise Failure.new(401, "saas_login_required") unless @authenticator.authenticate(context)
+          end
         end
       end
       call_next(context)
@@ -58,12 +68,24 @@ module JoobQUI::Licensing
       json(context, {error: {code: ex.code, message: message(ex.code)}}.to_json, ex.http_status)
     end
 
+    private def authenticate_sdk_token!(context : HTTP::Server::Context) : Nil
+      expected = ENV["JOOBQUI_SDK_TOKEN"]?.try(&.strip.presence) || raise Failure.new(503, "sdk_token_not_configured")
+      header = context.request.headers["Authorization"]?
+      provided = header.try(&.lchop?("Bearer ")).try(&.strip)
+      unless provided && provided.bytesize == expected.bytesize && Crypto::Subtle.constant_time_compare(provided.to_slice, expected.to_slice)
+        raise Failure.new(401, "sdk_token_required")
+      end
+      context.principal = Api::Principal.new("sdk-worker", cookie: false, role: Api::Role::Operator, env: true)
+    end
+
     private def message(code)
       case code
-      when "saas_managed_identity" then "Accounts and sign-in are managed through JoobQUI SaaS."
-      when "paid_license_required" then "An active paid self-hosted license is required."
-      when "saas_login_required"   then "Sign in through JoobQUI SaaS to continue."
-      else                              "Shared sign-in or license verification could not be completed."
+      when "saas_managed_identity"    then "Accounts and sign-in are managed through JoobQUI SaaS."
+      when "paid_license_required"    then "An active paid self-hosted license is required."
+      when "saas_login_required"      then "Sign in through JoobQUI SaaS to continue."
+      when "sdk_token_not_configured" then "JOOBQUI_SDK_TOKEN is not configured on this self-hosted instance."
+      when "sdk_token_required"       then "A valid Bearer JOOBQUI_SDK_TOKEN is required for /api/v1/sdk/*."
+      else                                 "Shared sign-in or license verification could not be completed."
       end
     end
 

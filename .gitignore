@@ -18,6 +18,7 @@
 /frontend/node_modules/
 /frontend/.nuxt/
 /frontend/.output/
+/public/ui
 shard.override.yml
 /tools/lib/
 /tools/bin/

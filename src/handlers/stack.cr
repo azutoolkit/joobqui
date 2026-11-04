@@ -16,10 +16,22 @@ module JoobQUI
     outermost.try { |handler| stack << handler }
     stack << Handler::Rescuer.new << request_log << security_headers
     before_console.try { |handler| stack << handler }
-    stack << Api::StaticUi.new(ENV.fetch("JOOBQUI_UI_DIR", "public/ui"))
+    stack << Api::StaticUi.new(default_ui_dir)
     stack << Handlers::SessionManager.new(session)
     stack << Handlers::Authentication.new(session: session, signin_path: "/ui/login", whitelist: SESSION_WHITELIST_REGEX)
     stack << api.metrics << api.handler << Handlers::JoobQGuard.new << Handlers::JoobQHealth.new
+  end
+
+  def self.default_ui_dir : String
+    if configured = ENV["JOOBQUI_UI_DIR"]?.try(&.strip.presence)
+      configured
+    elsif File.file?("public/ui/index.html")
+      "public/ui"
+    elsif File.file?("frontend/.output/public/index.html")
+      "frontend/.output/public"
+    else
+      "public/ui"
+    end
   end
 
   CONTENT_SECURITY_POLICY = [

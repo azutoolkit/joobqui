@@ -66,7 +66,6 @@ require "../services/api/sso/provider"
 require "../services/api/sso/protocol"
 require "../services/joobqui/redis_endpoint"
 require "../services/joobqui/operations_publisher"
-require "../services/operations/grant"
 
 # 5. Typed Responses
 require "../responses/control_plane/json_response"
@@ -88,7 +87,6 @@ require "../services/identity/stores"
 require "../services/identity/clients"
 require "../endpoints/identity/oauth_endpoints"
 require "../services/identity/runtime"
-require "../services/operations/authly_grant"
 require "../services/licensing/contracts"
 require "../services/licensing/ledger"
 require "../services/licensing/stripe"
@@ -118,9 +116,7 @@ require "../services/control_plane/operations"
 
 # 9. Channels, Handlers & Endpoints
 require "../handlers/static_ui_handler"
-require "../channels/operations_proxy_channel"
 require "../handlers/control_plane/auth_handler"
-require "../handlers/control_plane/operations_gateway"
 require "../endpoints/control_plane/health_endpoint"
 require "../endpoints/control_plane/openapi_endpoint"
 require "../endpoints/control_plane/console_endpoints"
@@ -373,7 +369,6 @@ module JoobQUI::ControlPlane
       app.config.host = ENV["HOST"]? || "0.0.0.0"
       state = PostgresControlState.new(db, config.box)
       provider = RedisStoreProvider.new(config.box, limits: config.redis_limits)
-      services = OperationsServices.new(db: db, identity: identity)
       limits = PostgresRateLimits.new(db)
       directory = ConsoleDirectory.new(PostgresOrganizationsReader.new(db), state.environments)
       sessions = PostgresBrowserSessions.new(db, identity)
@@ -382,7 +377,7 @@ module JoobQUI::ControlPlane
       ControlPlane.register_api(app, SubmitJob.new(state.idempotency, limits, state.audit), onboarding)
       ControlPlane.register_management(app, TenantManagement.new(PostgresManagement.new(db), limits))
       ControlPlane.register_operations(app, TenantOperations.new(limits, state.audit, state.idempotency))
-      ControlPlane.register_console(app, directory, FleetTelemetry.new(OperationsFleetReader.new(services, RedisFleetReader.new(provider)), limits, config.redis_limits.polling), sessions)
+      ControlPlane.register_console(app, directory, FleetTelemetry.new(RedisFleetReader.new(provider), limits, config.redis_limits.polling), sessions)
       mfa = identity && identity.settings.issue? ? IdentityMfa.new(db, limits, Api::Notifications::SecretBox.new(Identity::Settings.secret(ENV, "JOOBQUI_SECRETS_KEY"))) : nil
       login = PasswordLogin.new(db, limits, directory, sessions, mfa)
       if identity
@@ -398,13 +393,11 @@ module JoobQUI::ControlPlane
         endpoint PasswordLoginMfaEndpoint.new(login, mfa) if mfa
       end
       ControlPlane.register_licensing(app, db, limits, identity)
-      alerts = AlertEvaluator.new(PostgresAlertObservations.new(db), state.environments, provider, state.leadership)
-      maintenance = Maintenance.new(db, -> { provider.sweep; alerts.tick })
+      maintenance = Maintenance.new(db, -> { provider.sweep })
       maintenance.start
       begin
         auth = PostgresAuthenticator.new(db, identity)
-        gateway = OperationsGateway.new(services, state.environments, auth, state.audit)
-        handlers = ControlPlane.api_handlers(PostgresReadiness.new(db), config.metrics_token, auth, state.environments, provider, PostgresConnectionMetrics.new(db, provider.telemetry), gateway)
+        handlers = ControlPlane.api_handlers(PostgresReadiness.new(db), config.metrics_token, auth, state.environments, provider, PostgresConnectionMetrics.new(db, provider.telemetry))
         app.start(handlers)
       ensure
         maintenance.stop

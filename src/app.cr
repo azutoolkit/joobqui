@@ -3,10 +3,12 @@ require "./joobqui"
 license_settings = (JoobQUI::Cli.task?(ARGV) || ARGV == ["migrate"]) ? nil : JoobQUI::Licensing::Settings.from_env
 
 JoobQUI.boot_checks!
-JoobQUI::Boot.retry("applying the database migrations") { JoobQUI.migrate! }
+if JoobQUI.database_configured?
+  JoobQUI::Boot.retry("applying the database migrations") { JoobQUI.migrate! }
+end
 
 if ARGV == ["migrate"]
-  puts "Database migrations complete."
+  puts(JoobQUI.database_configured? ? "Database migrations complete." : "DATABASE_URL not configured; using Redis-only storage.")
   exit 0
 end
 

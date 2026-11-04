@@ -11,8 +11,8 @@ export default defineNuxtPlugin((app) => {
   const error = useState('operations:error', () => '')
   const retry = useState('operations:retry', () => 0)
   let controller = new AbortController(), disconnect = () => {}, clock: ReturnType<typeof setInterval> | undefined
-  const current = (): OperationsScope => ({ organization: scope.organization.value, environment: scope.environment.value, generation: scope.generation() })
-  watch([scope.organization, scope.environment, scope.environments, scope.identity, scope.demo, retry], async () => {
+  const current = (): OperationsScope => ({ organization: scope.organization.value, environment: scope.environment.value, generation: scope.generation(), selfHosted: scope.selfHosted.value })
+  watch([scope.organization, scope.environment, scope.environments, scope.identity, scope.demo, scope.selfHosted, retry], async () => {
     ready.value = false; error.value = ''; controller.abort(); disconnect(); if (clock) clearInterval(clock)
     controller = new AbortController()
     const selection = current(), signal = controller.signal
@@ -21,14 +21,14 @@ export default defineNuxtPlugin((app) => {
     const pinia = app.$pinia as ReturnType<typeof usePinia> & { _s: Map<string, { $dispose(): void }> }
     for (const [id, store] of pinia._s) { store.$dispose(); delete pinia.state.value[id] }
     const selected = scope.environments.value.find(item => item.id === selection.environment)
-    if (!scope.identity.value || !selection.environment || (!scope.demo.value && !selected?.observation?.reasons?.includes('private_operations_service'))) return
+    if (!scope.identity.value || !selection.environment || (!scope.demo.value && !scope.selfHosted.value && !selected?.observation?.reasons?.includes('private_operations_service'))) return
     try {
       const api = scope.demo.value
         ? (await import('~/services/api/mockDriver')).createMockDriver({ failureRate: 0, role: scope.identity.value.role })
         : createLiveDriver(operationsHttp(selection, current, signal), () => new WsTransport(
           () => location.origin.replace(/^http/, 'ws') + operationsDownload(selection, '/api/v1/stream'),
           () => { void scope.initialize(false) },
-          () => { void scope.api('/v1/console/session').catch(() => {}) },
+          () => { void scope.api(scope.selfHosted.value ? '/api/v1/session' : '/v1/console/session').catch(() => {}) },
         ))
       if (signal.aborted) return
       setApi(api)

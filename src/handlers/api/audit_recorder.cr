@@ -27,8 +27,11 @@ module JoobQUI::Api
 
       private def record(context : HTTP::Server::Context) : Nil
         method = context.request.method
-        # The live feed is one long connection, not a request: the audit log leaves it out.
-        return if method == "GET" && Handler.path(context) == "/stream"
+        subpath = Handler.path(context)
+        # The live feed and high-frequency SDK worker transport calls (poll, heartbeat, complete, fail, register)
+        # are data-plane transport, not operator management mutations: leave them out of the audit log.
+        return if method == "GET" && subpath == "/stream"
+        return if subpath.starts_with?("/sdk/tasks") || subpath.starts_with?("/sdk/workers")
 
         note = context.joobqui_api_request.try(&.note)
         # Reads are not recorded, unless the route named itself: the single sign-on callback is a GET that signs someone in.

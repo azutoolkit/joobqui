@@ -128,7 +128,8 @@ module JoobQUI
   # A stored token that was turned away because its owner must enrol a second factor first, for the audit log (the reason is a
   # fixed word). The caller is not authenticated, so this is written without a principal.
   def self.token_refused(token : Api::ApiToken, reason : String) : Nil
-    AuditStore.new.record("attempt:token:#{Api.clean(token.name, 100)}", token.role, "", "token.refused", "token #{token.id}", reason, "denied")
+    store = database_configured? ? AuditStore.new : RedisAuditStore.new
+    store.record("attempt:token:#{Api.clean(token.name, 100)}", token.role, "", "token.refused", "token #{token.id}", reason, "denied")
   end
 
   # Whether this is a production deployment (`CRYSTAL_ENV=production`).
@@ -241,9 +242,11 @@ module JoobQUI
     log.info { "Two-factor authentication is required for: #{required.map(&.wire).join(", ")}" } unless required.empty?
     exempt = Api::Sso::Config.truthy?(ENV["JOOBQUI_MFA_SSO_EXEMPT"]?, false)
     security_warnings(required, sso, exempt)
+    audit_store = database_configured? ? AuditStore.new : RedisAuditStore.new
+    channel_store = database_configured? ? PgChannelStore.new : RedisChannelStore.new
     Api::Server.new(authenticator, {"joobq" => JoobQ::VERSION, "joobq_pro" => JoobQPro::VERSION, "joobqui" => VERSION},
-      AccountCredentials.new(store, sso.try(&.only?) || false, sso_exempt: exempt), ping_every: shared_saas_identity ? 5.seconds : stream_ping, sign_up: shared_saas_identity ? Api::SignUp::Closed : Api::SignUp.from_env, identity_info: shared_saas_identity ? Api::Sso::Info.new(true, "JoobQUI SaaS", true) : nil, audit: AuditStore.new, tokens: TokenRepository.new, directory: AccountDirectory.new,
-      audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: PgChannelStore.new, verify_email: AccountRecovery.verification_required?,
+      AccountCredentials.new(store, sso.try(&.only?) || false, sso_exempt: exempt), ping_every: shared_saas_identity ? 5.seconds : stream_ping, sign_up: shared_saas_identity ? Api::SignUp::Closed : Api::SignUp.from_env, identity_info: shared_saas_identity ? Api::Sso::Info.new(true, "JoobQUI SaaS", true) : nil, audit: audit_store, tokens: TokenRepository.new, directory: AccountDirectory.new,
+      audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: channel_store, verify_email: AccountRecovery.verification_required?,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
       mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,
       workflow_scheduler: workflow_scheduler?, archive: Api::WorkflowArchive.from_env)

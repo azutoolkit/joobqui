@@ -18,10 +18,19 @@ export type StepKind = 'activity' | 'signal' | 'timer' | 'child_workflow' | 'com
 /** Statuses the UI shows as a step colour; `compensated` is derived (see derive-state). */
 export type StepDisplayStatus = StepStatus | 'compensated' | 'timed_out'
 
+export interface PolyglotFrame {
+  file: string
+  line: number
+  function: string
+}
+
 export interface StepError {
   type: string
   message: string
   retryable: boolean
+  sdk_language?: string | null
+  stack_frames?: PolyglotFrame[] | null
+  raw_stacktrace?: string | null
 }
 
 export interface StepView {

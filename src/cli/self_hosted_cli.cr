@@ -15,6 +15,8 @@ module JoobQUI
                                                        a role that must have it enrols again at the next sign-in
         invites:create [DAYS] [--role ROLE]            print a one-use sign-up invite code, valid for DAYS (1 to 365, default 7);
                                                        the account made with it gets ROLE (default viewer)
+        sdk:openapi [OUTPUT_PATH]                      export the Polyglot SDK Gateway OpenAPI 3.1 spec (default openapi/joobq-sdk.openapi.json)
+        sdk:generate [--lang LANG]                     render the 8 thin polyglot SDKs from Crinja templates (templates/sdks -> sdks/)
       TEXT
 
     # Anything shaped like `task:name` is meant as a task, so a typo is refused instead of starting the server.
@@ -37,6 +39,8 @@ module JoobQUI
       when "accounts:erase"     then erase_account(args, stdout, stderr)
       when "accounts:mfa:reset" then reset_mfa(args, stdout, stderr)
       when "invites:create"     then create_invite(args, role, stdout, stderr)
+      when "sdk:openapi"        then export_sdk_openapi(args, stdout, stderr)
+      when "sdk:generate"       then generate_sdks(args, stdout, stderr)
       else
         stderr.puts "Unknown task #{args.first?.inspect}.\n#{USAGE}"
         1
@@ -213,6 +217,26 @@ module JoobQUI
       stdout.puts code
       stderr.puts "That code works once, for #{days} day#{"s" unless days == 1}, and makes a #{role.wire} account. Sign-up needs JOOBQUI_SIGNUP=invite to ask for it."
       0
+    end
+
+    private def self.export_sdk_openapi(args : Array(String), stdout : IO, stderr : IO) : Int32
+      output_path = args[1]? || "openapi/joobq-sdk.openapi.json"
+      written = SdkGenerator.export_openapi(output_path)
+      stdout.puts "Exported Polyglot SDK OpenAPI 3.1 specification to #{written}"
+      0
+    rescue ex
+      stderr.puts "Failed to export OpenAPI spec: #{ex.message}"
+      1
+    end
+
+    private def self.generate_sdks(args : Array(String), stdout : IO, stderr : IO) : Int32
+      args, lang = take_option(args, "--lang")
+      files = SdkGenerator.generate_all(only_lang: lang)
+      stdout.puts "Generated #{files.size} SDK files across #{lang || SdkGenerator::LANGUAGES.join(", ")}."
+      0
+    rescue ex
+      stderr.puts "Failed to generate SDKs: #{ex.message}"
+      1
     end
 
     # Tasks run on the machine, with no sign-in: they are recorded as the actor `cli:<operating system user>`. False when

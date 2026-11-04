@@ -120,22 +120,5 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         JSON.parse(runtime.introspect_token(target.id.to_s, access))["active"].as_bool.should be_false
       end
     end
-
-    it "rejects delegated replay across independent verifier instances and exact-target tampering" do
-      DB.open(url) do |db|
-        runtime, state, account, org, mfa, login = IdentitySpec.fixture(db)
-        # The production replay table is in the agent profile, not the SaaS profile.
-        db.exec("CREATE TABLE IF NOT EXISTS authly_request_replays(key_hash text PRIMARY KEY,expires_at timestamptz NOT NULL)")
-        env = UUID.random
-        issuer = JoobQUI::Operations::AuthlyGrants.new(db, runtime.settings, runtime)
-        verifier = JoobQUI::Operations::AuthlyGrants.new(db, runtime.settings)
-        claims = JoobQUI::Operations::Claims.new(org.id, env, "account:#{account}", "admin", true, "POST", "/api/v1/queues/a/pause?x=1", "{}")
-        token = issuer.sign(claims)
-        expect_raises(JoobQUI::Operations::InvalidGrant) { verifier.verify(token, org.id, env, "POST", "/api/v1/queues/a/pause?x=2", "{}") }
-        verifier.verify(token, org.id, env, "POST", claims.target, "{}").browser.should be_true
-        expect_raises(JoobQUI::Operations::InvalidGrant) { issuer.verify(token, org.id, env, "POST", claims.target, "{}") }
-        expect_raises(JoobQUI::Operations::InvalidGrant) { JoobQUI::Operations::AuthlyGrants.new(db, runtime.settings).verify(token, org.id, env, "POST", claims.target, "{}") }
-      end
-    end
   end
 end

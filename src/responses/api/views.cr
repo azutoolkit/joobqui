@@ -65,7 +65,9 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
-  record StepError, type : String, message : String, retryable : Bool do
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record StepError, type : String, message : String, retryable : Bool,
+    sdk_language : String? = nil, stack_frames : Array(PolyglotFrame)? = nil, raw_stacktrace : String? = nil do
     include JSON::Serializable
   end
 

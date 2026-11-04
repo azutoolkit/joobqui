@@ -240,3 +240,16 @@ if ENV["CONTROL_TLS_TEST"]? == "1"
     end
   end
 end
+
+describe "Scoped operational payload limits" do
+  it "preserves the operational API's 256 KiB limit while native SaaS jobs keep 64 KiB" do
+    handler = TO::CP::RequestBodyLimiter.new
+    body = {input: "x" * 100_000}.to_json
+    env = UUID.random
+    context = HTTP::Server::Context.new(HTTP::Request.new("POST", "/v1/environments/#{env}/console/api/v1/workflows", HTTP::Headers{"Content-Type" => "application/json"}, body), HTTP::Server::Response.new(IO::Memory.new))
+    handler.call(context)
+    context.request.body.not_nil!.gets_to_end.should eq(body)
+    native = HTTP::Server::Context.new(HTTP::Request.new("POST", "/v1/environments/#{env}/jobs", HTTP::Headers{"Content-Type" => "application/json"}, body), HTTP::Server::Response.new(IO::Memory.new))
+    expect_raises(TO::CP::ApiFailure, "request_too_large") { handler.call(native) }
+  end
+end

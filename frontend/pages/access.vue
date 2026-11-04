@@ -33,6 +33,7 @@ async function load() {
 }
 onMounted(() => isAdmin.value && load())
 watch(isAdmin, (admin) => admin && !loaded.value && load())
+watch(() => sharedIdentity.live, (live) => !live && isAdmin.value && load())
 
 function replace<T extends { id: number }>(list: Ref<T[]>, row: T) {
   list.value = list.value.map((r) => (r.id === row.id ? row : r))

@@ -76,7 +76,13 @@ module JoobQUI::Api::Resources
     # `live: false` for a state that is no longer in Redis (an archived run): nothing is asked about its build's workers.
     def detail(state : State, live : Bool = true) : Views::WorkflowDetail
       definition = @definitions.for(state)
-      steps = definition ? definition.steps.map { |step| step_view(step, state) } : state.steps.map { |id, s| loose_step(id, s) }
+      steps = if definition
+                declared_ids = definition.steps.map(&.id)
+                extra = state.steps.compact_map { |id, s| loose_step(id, s) unless declared_ids.includes?(id) }
+                definition.steps.map { |step| step_view(step, state) } + extra
+              else
+                state.steps.map { |id, s| loose_step(id, s) }
+              end
       Views::WorkflowDetail.new(state.workflow_id, state.name, wire(state.status), state.started_at || 0_i64,
         state.closed_at, state.def_hash, state.seq, state.parent_id, steps.size, state.steps.values.count(&.terminal?),
         JobPayload.redact(state.input), JobPayload.redact(state.output || JSON::Any.new(nil)), state.failure.try { |f| error(f) },
@@ -134,8 +140,25 @@ module JoobQUI::Api::Resources
       hash = raw.as_h?
       return Views::StepError.new("error", JobPayload.redact_text(raw.to_s), false) unless hash
 
-      Views::StepError.new(hash["type"]?.try(&.as_s?) || "error", JobPayload.redact_text(hash["message"]?.try(&.as_s?) || raw.to_s),
-        hash["retryable"]?.try(&.as_bool?) || false)
+      frames = hash["stack_frames"]?.try(&.as_a?).try do |arr|
+        arr.compact_map do |item|
+          fh = item.as_h? || next
+          file = fh["file"]?.try(&.as_s?) || next
+          line = fh["line"]?.try(&.as_i?) || 0
+          func = fh["function"]?.try(&.as_s?) || "<anonymous>"
+          Views::PolyglotFrame.new(Api.clean(file, 300), line, Api.clean(func, 200))
+        end
+      end
+      sdk_lang = hash["sdk_language"]?.try(&.as_s?).try { |l| Api.clean(l, 32) }
+      raw_trace = hash["raw_stacktrace"]?.try(&.as_s?).try { |t| JobPayload.redact_text(Api.clean(t, 4_000)) }
+      Views::StepError.new(
+        hash["type"]?.try(&.as_s?) || "error",
+        JobPayload.redact_text(hash["message"]?.try(&.as_s?) || raw.to_s),
+        hash["retryable"]?.try(&.as_bool?) || false,
+        sdk_lang,
+        frames,
+        raw_trace
+      )
     end
 
     def wire(value : Enum) : String

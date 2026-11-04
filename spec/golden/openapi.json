@@ -168,6 +168,10 @@
       },
       "JoobQ.WorkerInfo": {
         "properties": {
+          "active_leases": {
+            "format": "int32",
+            "type": "integer"
+          },
           "concurrency": {
             "format": "int32",
             "type": "integer"
@@ -175,6 +179,9 @@
           "cpu_pct": {
             "format": "double",
             "type": "number"
+          },
+          "delivery_mode": {
+            "type": "string"
           },
           "fibers_active": {
             "format": "int32",
@@ -194,6 +201,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "poll_latency_ms": {
+            "format": "double",
+            "type": "number"
+          },
           "queues": {
             "items": {
               "type": "string"
@@ -203,6 +214,15 @@
           "rss_kb": {
             "format": "int64",
             "type": "integer"
+          },
+          "sdk_language": {
+            "type": "string"
+          },
+          "sdk_version": {
+            "type": "string"
+          },
+          "service_name": {
+            "type": "string"
           },
           "started_at": {
             "format": "int64",
@@ -1776,6 +1796,26 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.PolyglotFrame": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "function": {
+            "type": "string"
+          },
+          "line": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file",
+          "line",
+          "function"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.QueryResult": {
         "properties": {
           "result": {}
@@ -2146,6 +2186,184 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.SdkHeartbeatResponse": {
+        "properties": {
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "lease_until_ms": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cancel_requested",
+          "lease_until_ms"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkJobEnqueued": {
+        "properties": {
+          "jid": {
+            "type": "string"
+          },
+          "queue": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "jid",
+          "queue",
+          "status"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkLeasedTask": {
+        "properties": {
+          "attempt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "checkpoints": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "context": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "lease_until_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_retries": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payload": {},
+          "queue": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "workflow_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease_token",
+          "kind",
+          "id",
+          "queue",
+          "name",
+          "attempt",
+          "max_retries",
+          "payload",
+          "context",
+          "checkpoints",
+          "lease_until_ms"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkPollResponse": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkLeasedTask"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkTaskOutcome": {
+        "properties": {
+          "lease_token": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease_token",
+          "status"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkWorkerRegistered": {
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "ttl_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "worker_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker_id",
+          "status",
+          "ttl_ms"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkWorkflowSignaled": {
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "accepted"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkWorkflowStarted": {
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created",
+          "status"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.Series": {
         "properties": {
           "t": {
@@ -2257,8 +2475,20 @@
           "message": {
             "type": "string"
           },
+          "raw_stacktrace": {
+            "type": "string"
+          },
           "retryable": {
             "type": "boolean"
+          },
+          "sdk_language": {
+            "type": "string"
+          },
+          "stack_frames": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.PolyglotFrame"
+            },
+            "type": "array"
           },
           "type": {
             "type": "string"
@@ -5308,6 +5538,860 @@
         "summary": "Enqueue one run of a schedule now",
         "tags": [
           "Schedules"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/jobs": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.EnqueueJobEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "context": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  },
+                  "delay_ms": {
+                    "format": "int64",
+                    "maximum": 86400000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "encrypt_fields": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "jid": {
+                    "type": "string"
+                  },
+                  "job_type": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "max_retries": {
+                    "format": "int32",
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "payload": {},
+                  "queue": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "unique_key": {
+                    "type": "string"
+                  },
+                  "unique_ttl_ms": {
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "queue",
+                  "job_type"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkJobEnqueued"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Enqueue a background job onto a queue",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/openapi.json": {
+      "get": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.OpenApiEndpoint",
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [],
+        "summary": "Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document",
+        "tags": [
+          "Sdk"
+        ]
+      }
+    },
+    "/api/v1/sdk/tasks/poll": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.PollTasksEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "lease_ttl_ms": {
+                    "format": "int64",
+                    "maximum": 300000,
+                    "minimum": 1000,
+                    "type": "integer"
+                  },
+                  "max_tasks": {
+                    "format": "int32",
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "task_queues": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "timeout_ms": {
+                    "format": "int64",
+                    "maximum": 25000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "worker_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "worker_id",
+                  "task_queues"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkPollResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Claim due job, activity, or workflow tasks from unpaused queues",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/tasks/{token}/complete": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.CompleteTaskEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "checkpoints": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  },
+                  "output": {},
+                  "worker_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "worker_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkTaskOutcome"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Commit task completion, checkpoints, and output",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/tasks/{token}/fail": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.FailTaskEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "checkpoints": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  },
+                  "error_class": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "error_message": {
+                    "maxLength": 4000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "raw_stacktrace": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  },
+                  "sdk_language": {
+                    "type": "string"
+                  },
+                  "stack_frames": {
+                    "items": {
+                      "$ref": "#/components/schemas/JoobQUI.Api.Views.PolyglotFrame"
+                    },
+                    "type": "array"
+                  },
+                  "worker_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "worker_id",
+                  "error_class",
+                  "error_message"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkTaskOutcome"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Record structured polyglot task failure and stack frames",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/tasks/{token}/heartbeat": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.HeartbeatTaskEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "lease_ttl_ms": {
+                    "format": "int64",
+                    "maximum": 300000,
+                    "minimum": 1000,
+                    "type": "integer"
+                  },
+                  "worker_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "worker_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkHeartbeatResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Extend an active task lease and check for cancellation",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/workers/register": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.RegisterWorkerEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "active_leases": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "callback_url": {
+                    "type": "string"
+                  },
+                  "concurrency": {
+                    "format": "int32",
+                    "maximum": 1000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "cpu_pct": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "delivery_mode": {
+                    "type": "string"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "pid": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "poll_latency_ms": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "rss_kb": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "sdk_language": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "sdk_version": {
+                    "type": "string"
+                  },
+                  "service_name": {
+                    "type": "string"
+                  },
+                  "task_queues": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "worker_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "worker_id",
+                  "sdk_language",
+                  "task_queues"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkWorkerRegistered"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Register or heartbeat a polyglot SDK worker",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/workers/{id}/deregister": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.DeregisterWorkerEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkWorkerRegistered"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Deregister a polyglot SDK worker on shutdown",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/workflows": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.StartWorkflowEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "build": {
+                    "type": "string"
+                  },
+                  "context": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "input": {},
+                  "name": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "search_attributes": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  },
+                  "task_queue": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "task_queue"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkWorkflowStarted"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Start a durable workflow execution",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/workflows/{id}/signal": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.SignalWorkflowEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "payload": {}
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkWorkflowSignaled"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Deliver an asynchronous signal to a running workflow",
+        "tags": [
+          "Sdk"
         ],
         "x-required-role": "operator"
       }
