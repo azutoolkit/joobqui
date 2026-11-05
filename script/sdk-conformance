@@ -19,6 +19,8 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as futures
 import hashlib
+import http.client
+import http.server
 import json
 import os
 import secrets
@@ -29,6 +31,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
@@ -37,9 +40,14 @@ LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "p
 SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_parallel_overlap", "wf_signal", "wf_timer",
-    "wf_query", "wf_blueprint", "wf_resume", "worker_shutdown",
+    "wf_query", "wf_blueprint", "wf_resume", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
-CONCURRENT = SCENARIOS[:-2]  # the last two kill or stop the worker
+CONCURRENT = SCENARIOS[:-5]  # the last five kill, stop or reconnect the worker
+# The worker transport's defaults (templates/sdks/CONTRACT.md, "Worker loop"): leases held beyond the free slots, outcomes
+# queued before handlers wait, and the most outcomes one `POST /sdk/tasks/ack` carries.
+def PREFETCH(c: int) -> int: return max(1, c // 2)
+def ACK_BUFFER(c: int) -> int: return 4 * c
+ACK_BATCH = 100
 APP_MARKER = "conformance-app"
 # Cells that fail for a reason outside this repository, named with that reason (examples/conformance/known-gaps.json).
 # They are reported as KNOWN, never as passes, and one that starts passing fails the run until it is removed from the file.
@@ -50,6 +58,10 @@ LEASE_TTL_MS = 4000
 
 class Fail(Exception):
     pass
+
+
+class NotApplicable(Exception):
+    """A scenario that does not apply to this language (reported as n/a)."""
 
 
 def check(cond: bool, message: str) -> None:
@@ -155,10 +167,12 @@ class Worker:
         if code != 0:
             raise Fail(f"build failed (exit {code}), see {log}: {tail(log)}")
 
-    def start(self) -> str:
+    def start(self, gateway: Optional[str] = None) -> str:
         self.generation += 1
         worker_id = f"conf-{self.lang}-{self.generation}-{secrets.token_hex(3)}"
         env = dict(self.env, CONF_WORKER_ID=worker_id)
+        if gateway:
+            env["JOOBQ_GATEWAY_URL"] = gateway
         log = open(os.path.join(self.log_dir, f"{self.lang}-worker-{self.generation}.log"), "wb")
         self.proc = subprocess.Popen([os.path.join(self.dir, "run.sh"), "start"], cwd=ROOT, env=env, stdout=log,
                                      stderr=subprocess.STDOUT, start_new_session=True)
@@ -176,6 +190,80 @@ class Worker:
         if self.alive():
             self.signal(signal.SIGKILL)
             self.proc.wait(10)
+
+
+class SlowGateway:
+    """A proxy in front of the gateway that delays, or holds until `release()`, the calls that report outcomes and renew
+    leases (`/api/v1/sdk/tasks/<...>` other than the poll). Everything else, the poll and the handlers' enqueues among it,
+    passes at once."""
+
+    def __init__(self, upstream: str, delay_ms: int = 0, hold: bool = False, hold_limit_s: float = 10.0,
+                 heartbeats: bool = False) -> None:
+        self.upstream = urllib.parse.urlsplit(upstream)
+        self.delay = delay_ms / 1000.0
+        self.gate = threading.Event()
+        if not hold:
+            self.gate.set()
+        self.hold_limit = hold_limit_s
+        self.heartbeats = heartbeats
+        self.held = 0
+        self.lock = threading.Lock()
+        proxy = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if proxy.slowed(self.path):
+                    with proxy.lock:
+                        proxy.held += 1
+                    proxy.gate.wait(proxy.hold_limit)
+                    if proxy.delay:
+                        time.sleep(proxy.delay)
+                    with proxy.lock:
+                        proxy.held -= 1
+                conn = getattr(proxy.local, "conn", None) or http.client.HTTPConnection(proxy.upstream.hostname, proxy.upstream.port, timeout=60)
+                proxy.local.conn = conn
+                headers = {k: v for k, v in self.headers.items() if k.lower() in ("authorization", "content-type")}
+                try:
+                    conn.request("POST", self.path, body, headers)
+                    res = conn.getresponse()
+                    data = res.read()
+                except (http.client.HTTPException, OSError):
+                    conn.close()
+                    proxy.local.conn = None
+                    self.send_response(502)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.send_response(res.status)
+                self.send_header("Content-Type", res.getheader("Content-Type") or "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.local = threading.local()
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def slowed(self, path: str) -> bool:
+        if not path.startswith("/api/v1/sdk/tasks/") or path.endswith("/poll"):
+            return False
+        return self.heartbeats or not path.endswith("heartbeat")
+
+    def release(self) -> None:
+        self.gate.set()
+
+    def close(self) -> None:
+        self.gate.set()
+        self.server.shutdown()
+        self.server.server_close()
 
 
 def tail(path: str, lines: int = 6) -> str:
@@ -468,6 +556,135 @@ class Suite:
         slow = (step_of(run, "slow") or {}).get("output") or {}
         check((slow.get("attempt") or 0) >= 2, f"slow finished on attempt {slow.get('attempt')!r}")
 
+    # -- the worker transport (SDK languages only: the Crystal worker has no gateway between it and Redis) ---------
+    def restart(self, gateway: Optional[str] = None) -> None:
+        """Stops the worker with SIGTERM and starts a new one, through `gateway` when given."""
+        if self.worker.alive():
+            self.worker.signal(signal.SIGTERM)
+            try:
+                self.worker.proc.wait(40)
+            except subprocess.TimeoutExpired:
+                self.worker.stop()
+        self.worker.start(gateway)
+        wait_registered(self.api, self.worker)
+
+    def concurrency(self) -> int:
+        for w in self.api.get("/api/v1/workers").get("items", []):
+            if w.get("id") == self.worker.worker_id:
+                return int(w.get("concurrency") or 1)
+        raise Fail("the worker is not registered")
+
+    def all_results(self, scenario: str, prefix: str) -> List[dict]:
+        """Every result job of `scenario` whose probe starts with `prefix`, across pages."""
+        found, cursor = [], None
+        for _ in range(20):
+            page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100" + (f"&cursor={cursor}" if cursor else ""))
+            for item in page.get("items", []):
+                payload = (item.get("job") or {}).get("payload") or {}
+                if payload.get("scenario") == scenario and str(payload.get("probe", "")).startswith(prefix):
+                    found.append(payload)
+            cursor = page.get("next_cursor")
+            if not cursor:
+                break
+        return found
+
+    def queue_view(self) -> dict:
+        for q in self.api.get("/api/v1/queues").get("items", []):
+            if q.get("name") == self.queue:
+                return q
+        return {"size": 0, "processing": 0, "dead": 0}
+
+    def ack_shutdown(self) -> None:
+        # Outcomes waiting in the acker when SIGTERM arrives are sent before the worker exits: none runs twice.
+        if self.native:
+            raise NotApplicable("the Crystal worker settles jobs in Redis, with no outcome buffer")
+        prefix = self.probe("ack_shutdown") + "-"
+        count = 24
+        for i in range(count):
+            self.enqueue("conf.slow", {"probe": f"{prefix}{i}", "ms": 200})
+        wait_for("the first of the jobs to finish", lambda: self.all_results("slow", prefix), 30)
+        self.worker.signal(signal.SIGTERM)
+        try:
+            code = self.worker.proc.wait(40)
+        except subprocess.TimeoutExpired:
+            raise Fail("the worker did not exit within 40 s of SIGTERM")
+        check(code == 0, f"the worker exited with {code} after SIGTERM")
+        self.worker.start()
+        wait_registered(self.api, self.worker)
+        done = wait_for(f"all {count} jobs to finish",
+                        lambda: (r := self.all_results("slow", prefix)) and len({p["probe"] for p in r}) >= count and r, 60)
+        time.sleep(LEASE_TTL_MS / 1000 + 1.5)  # a lost outcome comes back after its lease and runs again
+        runs: Dict[str, int] = {}
+        for payload in self.all_results("slow", prefix):
+            runs[payload["probe"]] = runs.get(payload["probe"], 0) + 1
+        twice = sorted(p for p, n in runs.items() if n > 1)
+        check(len(runs) == count, f"{count - len(runs)} of {count} jobs never finished")
+        check(not twice, f"{len(twice)} jobs ran again after SIGTERM (their outcome was lost): {twice[:5]}")
+        check(done is not None, "no result")
+
+    def slow_gateway(self) -> None:
+        # The outcome and lease calls take 400 ms each; handlers must not wait for them.
+        if self.native:
+            raise NotApplicable("the Crystal worker makes no gateway calls")
+        delay = 400
+        proxy = SlowGateway(self.api.base, delay_ms=delay)
+        try:
+            self.restart(proxy.url)
+            c = self.concurrency()
+            rounds, work = 4, 100
+            prefix = self.probe("slow_gateway") + "-"
+            for i in range(rounds * c):
+                self.enqueue("conf.slow", {"probe": f"{prefix}{i}", "ms": work})
+            done = wait_for("the jobs to finish through the slow gateway",
+                            lambda: (r := self.all_results("slow", prefix)) and len({p["probe"] for p in r}) >= rounds * c and r, 90)
+            ends = sorted(p["now_ms"] for p in done)
+            span = ends[-1] - ends[0]
+            # Waiting for each outcome call, a slot needs (work + delay) per job: (rounds - 1) x 500 ms between the first
+            # and the last end. Not waiting, it needs about work per job.
+            limit = (rounds - 1) * (work + delay // 2)
+            check(span < limit, f"{rounds * c} jobs of {work} ms on {c} slots ended over {span} ms (limit {limit} ms): "
+                                f"handlers waited for the {delay} ms outcome calls")
+        finally:
+            proxy.close()
+            self.restart()
+
+    def ack_backpressure(self) -> None:
+        # With every outcome call held, the worker takes at most what its slots, buffer and outcome queue hold.
+        if self.native:
+            raise NotApplicable("the Crystal worker has no outcome queue")
+        proxy = SlowGateway(self.api.base, hold=True, hold_limit_s=15)
+        try:
+            self.restart(proxy.url)
+            c = self.concurrency()
+            bound = c + PREFETCH(c) + ACK_BUFFER(c) + ACK_BATCH
+            count = bound + 40
+            before = self.queue_view()
+            jobs = [{"queue": self.queue, "job_type": "conf.unhandled", "payload": {"i": i}, "max_retries": 0}
+                    for i in range(count)]
+            self.api.call("POST", "/api/v1/sdk/jobs/batch", {"jobs": jobs}, sdk=True)
+            time.sleep(LEASE_TTL_MS / 1000 + 1.0)  # longer than a lease: the held tasks must be renewed meanwhile
+            held = self.queue_view()
+            check(proxy.held >= 1, "no outcome call reached the gateway")
+            check(held["processing"] <= bound,
+                  f"the worker holds {held['processing']} tasks while its outcome calls are stuck (at most {bound})")
+            check(held["size"] >= count - bound, f"only {held['size']} of {count} jobs are still waiting")
+            check(held["dead"] - before["dead"] == 0, f"{held['dead'] - before['dead']} jobs settled while every outcome call was held")
+            proxy.release()
+
+            def settled() -> Optional[dict]:
+                q = self.queue_view()
+                return q if q["size"] == 0 and q["processing"] == 0 and q["dead"] - before["dead"] >= count else None
+            wait_for("every job to reach the dead letter queue", settled, 60)
+            time.sleep(1.0)
+            after = self.queue_view()
+            check(after["dead"] - before["dead"] == count, f"{after['dead'] - before['dead']} dead letters for {count} jobs")
+            expired = [d for d in self.api.get(f"/api/v1/dlq?limit=100&queue={self.queue}").get("items", [])
+                       if "LeaseExpired" in json.dumps(self.error_of(d))]
+            check(not expired, f"{len(expired)} held tasks lost their lease: the worker did not renew them")
+        finally:
+            proxy.close()
+            self.restart()
+
     def worker_shutdown(self) -> None:
         probe = self.probe("worker_shutdown")
         self.enqueue("conf.slow", {"probe": probe, "ms": 2500})
@@ -530,6 +747,8 @@ def run_language(api: Api, lang: str, env: Dict[str, str], log_dir: str, skip_bu
         try:
             getattr(suite, name)()
             cells[name] = {"pass": True, "seconds": round(time.time() - started, 1)}
+        except NotApplicable as why:
+            cells[name] = {"pass": True, "na": str(why)}
         except Exception as err:  # Fail, or a harness error: both fail the cell
             cells[name] = {"pass": False, "error": str(err)[:500], "seconds": round(time.time() - started, 1)}
 
@@ -580,7 +799,7 @@ def print_matrix(results: Dict[str, Dict[str, Any]], languages: List[str]) -> No
         row = []
         for lang in languages:
             cell = results.get(lang, {}).get(s)
-            label = "PASS" if cell and cell["pass"] else ("KNOWN" if f"{lang}/{s}" in KNOWN_GAPS else "FAIL") if cell else "-"
+            label = ("n/a" if cell.get("na") else "PASS") if cell and cell["pass"] else ("KNOWN" if f"{lang}/{s}" in KNOWN_GAPS else "FAIL") if cell else "-"
             row.append(label.ljust(10))
         print(s.ljust(width) + "  " + "  ".join(row))
     print()

@@ -81,3 +81,4 @@ website/src/generated
 # script/sdk-gateway-bench builds these
 /bench/sdk-gateway/go/bench-worker
 /bench/sdk-gateway/crystal/bench
+/bench/sdk-gateway/java/classes/

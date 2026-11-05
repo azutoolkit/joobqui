@@ -16,7 +16,7 @@ Everything runs on one machine, so the numbers are indicative: they show orders 
 with workers and instances, not what a production deployment does.
 
 Usage:
-  script/sdk-gateway-bench [--languages python,go,crystal] [--workers 1,2,4] [--instances 1,2] [--jobs 2000]
+  script/sdk-gateway-bench [--languages python,go,typescript,java,crystal] [--workers 1,2,4] [--instances 1,2] [--jobs 2000]
                            [--rate 100] [--seconds 10] [--repeats 3] [--json tmp/sdk-gateway-bench.json] [--skip-build]
 
 Needs DATABASE_URL (an empty database), Redis (REDIS_HOST, REDIS_PORT; a throwaway one) and the server binary
@@ -46,7 +46,7 @@ from typing import Any, Dict, List, Optional, Tuple
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BENCH = os.path.join(ROOT, "bench", "sdk-gateway")
 LOG_DIR = os.path.join(ROOT, "tmp", "sdk-gateway-bench")
-GATEWAY_LANGUAGES = ["python", "go"]
+GATEWAY_LANGUAGES = ["python", "go", "typescript", "java"]
 PRODUCERS = 8
 
 
@@ -195,6 +195,11 @@ def enqueue_crystal(env: Dict[str, str], queue: str, count: int, rate: float) ->
 def build(lang: str) -> None:
     if lang == "go":
         subprocess.run(["go", "build", "-o", "bench-worker", "."], cwd=os.path.join(BENCH, "go"), check=True)
+    elif lang == "java":
+        java = os.path.join(BENCH, "java")
+        subprocess.run(["javac", "-d", os.path.join(java, "classes"),
+                        os.path.join(ROOT, "sdks", "java", "src", "main", "java", "io", "joobq", "JoobQClient.java"),
+                        os.path.join(java, "Bench.java")], check=True)
     elif lang == "crystal":
         subprocess.run(["crystal", "build", "--release", "--no-debug", os.path.join(BENCH, "crystal", "bench.cr"), "-o",
                         os.path.join(BENCH, "crystal", "bench")], cwd=ROOT, check=True)
@@ -204,6 +209,8 @@ def worker_command(lang: str) -> List[str]:
     return {
         "python": [sys.executable, "-u", os.path.join(BENCH, "python", "worker.py")],
         "go": [os.path.join(BENCH, "go", "bench-worker")],
+        "typescript": ["node", os.path.join(BENCH, "typescript", "worker.ts")],
+        "java": ["java", "-cp", os.path.join(BENCH, "java", "classes"), "Bench"],
         "crystal": [os.path.join(BENCH, "crystal", "bench"), "worker"],
     }[lang]
 
@@ -343,7 +350,7 @@ def print_table(rows: List[Dict[str, Any]], args: argparse.Namespace) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--languages", default="python,go,crystal")
+    parser.add_argument("--languages", default="python,go,typescript,java,crystal")
     parser.add_argument("--workers", default="1,2,4")
     parser.add_argument("--instances", default="1,2")
     parser.add_argument("--jobs", type=int, default=2000)
