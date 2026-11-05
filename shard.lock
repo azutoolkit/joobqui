@@ -1,3 +1,4 @@
+# NOTICE: This lockfile contains some overrides from shard.override.yml
 version: 2.0
 shards:
   authly:
@@ -32,9 +33,9 @@ shards:
     git: https://github.com/spider-gazelle/ed25519.git
     version: 1.1.0
 
-  joobq:
+  joobq: # Overridden
     git: https://github.com/azutoolkit/joobq.git
-    version: 0.4.2+git.commit.2e5be17d145ead36d2d419c8ba4e4029837dd9c5
+    version: 0.5.6
 
   joobq_pro:
     git: https://github.com/azutoolkit/joobq-pro.git

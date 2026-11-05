@@ -43,6 +43,7 @@ services:
         - Dockerfile
         - shard.yml
         - shard.lock
+        - shard.override.yml
     envVars:
       - key: DATABASE_URL
         fromDatabase:
