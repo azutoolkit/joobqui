@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+"""Measures the SDK gateway's throughput and latency (jobs per second, enqueue-to-complete p50/p99).
+
+It boots the self-hosted server the way script/sdk-conformance does (it imports that script's `boot_server`), one or
+two instances on the same Redis and PostgreSQL, and runs a no-op job through the worker of each language
+(`bench/sdk-gateway/<lang>/`) with 1 to 4 worker processes. Crystal is the baseline: a native JoobQ worker against
+Redis directly, no gateway. Each configuration runs two phases:
+
+  backlog  enqueue --jobs jobs first (enqueue/s), then start the workers and time how fast they drain the queue (jobs/s,
+           from the first completion to the last)
+  paced    with the workers running, enqueue --rate jobs per second for --seconds seconds; the latency of each job is
+           the time from just before its enqueue call to its `job.completed` event (p50, p99)
+
+Completions are read from JoobQ's event stream (`joobq:events`), which the gateway and the Crystal worker both write.
+Everything runs on one machine, so the numbers are indicative: they show orders of magnitude and how the gateway scales
+with workers and instances, not what a production deployment does.
+
+Usage:
+  script/sdk-gateway-bench [--languages python,go,crystal] [--workers 1,2,4] [--instances 1,2] [--jobs 2000]
+                           [--rate 100] [--seconds 10] [--repeats 3] [--json tmp/sdk-gateway-bench.json] [--skip-build]
+
+Needs DATABASE_URL (an empty database), Redis (REDIS_HOST, REDIS_PORT; a throwaway one) and the server binary
+($JOOBQUI_BIN, default bin/joobqui-selfhosted; build it with --release for numbers worth comparing).
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import importlib.machinery
+import importlib.util
+import json
+import os
+import platform
+import secrets
+import signal
+import socket
+import statistics
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from typing import Any, Dict, List, Optional, Tuple
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BENCH = os.path.join(ROOT, "bench", "sdk-gateway")
+LOG_DIR = os.path.join(ROOT, "tmp", "sdk-gateway-bench")
+GATEWAY_LANGUAGES = ["python", "go"]
+PRODUCERS = 8
+
+
+def load_conformance():
+    path = os.path.join(ROOT, "script", "sdk-conformance")
+    loader = importlib.machinery.SourceFileLoader("sdk_conformance", path)
+    spec = importlib.util.spec_from_loader("sdk_conformance", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+conformance = load_conformance()
+
+
+# -- Redis (only XRANGE on the event stream), a minimal RESP client -------------------------------------------------
+class Redis:
+    def __init__(self, host: str, port: int) -> None:
+        self.sock = socket.create_connection((host, port))
+        self.file = self.sock.makefile("rb")
+
+    def command(self, *args: str) -> Any:
+        out = [f"*{len(args)}\r\n".encode()]
+        for a in args:
+            b = a.encode()
+            out.append(b"$%d\r\n%s\r\n" % (len(b), b))
+        self.sock.sendall(b"".join(out))
+        return self._read()
+
+    def _read(self) -> Any:
+        line = self.file.readline()
+        kind, rest = line[:1], line[1:-2]
+        if kind == b"+":
+            return rest.decode()
+        if kind == b"-":
+            raise RuntimeError(rest.decode())
+        if kind == b":":
+            return int(rest)
+        if kind == b"$":
+            n = int(rest)
+            if n < 0:
+                return None
+            data = self.file.read(n + 2)[:-2]
+            return data.decode()
+        if kind == b"*":
+            n = int(rest)
+            return None if n < 0 else [self._read() for _ in range(n)]
+        raise RuntimeError(f"unexpected reply {line!r}")
+
+    def last_event_id(self) -> str:
+        entries = self.command("XREVRANGE", "joobq:events", "+", "-", "COUNT", "1")
+        return entries[0][0] if entries else "0-0"
+
+    def completions(self, after: str, queue: str) -> Tuple[Dict[str, int], str]:
+        """`job.completed` events for `queue` after the stream id `after`: {jid: ts_ms}, and the last id read."""
+        done: Dict[str, int] = {}
+        cursor = after
+        while True:
+            entries = self.command("XRANGE", "joobq:events", "(" + cursor, "+", "COUNT", "5000")
+            if not entries:
+                return done, cursor
+            for entry_id, fields in entries:
+                cursor = entry_id
+                f = dict(zip(fields[::2], fields[1::2]))
+                if f.get("type") != "job.completed":
+                    continue
+                data = json.loads(f.get("data", "{}"))
+                if data.get("queue") == queue:
+                    done[data["jid"]] = int(f["ts"])
+
+
+# -- producers ----------------------------------------------------------------------------------------------------
+class Gateway:
+    """A keep-alive connection to one server instance, for enqueueing through `POST /api/v1/sdk/jobs`."""
+
+    def __init__(self, base: str, token: str) -> None:
+        url = urllib.parse.urlparse(base)
+        self.host, self.port = url.hostname, url.port
+        self.token = token
+        self.conn = http.client.HTTPConnection(self.host, self.port, timeout=30)
+
+    def enqueue(self, queue: str, jid: str) -> None:
+        body = json.dumps({"queue": queue, "job_type": "bench.noop", "payload": {}, "jid": jid, "max_retries": 0})
+        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
+        for attempt in range(3):
+            try:
+                self.conn.request("POST", "/api/v1/sdk/jobs", body, headers)
+                res = self.conn.getresponse()
+                res.read()
+                if res.status >= 300:
+                    raise RuntimeError(f"enqueue answered {res.status}")
+                return
+            except (http.client.HTTPException, OSError):
+                self.conn.close()
+                self.conn = http.client.HTTPConnection(self.host, self.port, timeout=30)
+                if attempt == 2:
+                    raise
+
+
+def enqueue_gateway(bases: List[str], token: str, queue: str, count: int, rate: float) -> Dict[str, int]:
+    """Enqueues `count` jobs from PRODUCERS threads (round robin over the instances); rate 0 means as fast as possible.
+    Returns {jid: ms just before the enqueue call}."""
+    sent: Dict[str, int] = {}
+    lock = threading.Lock()
+    started = time.monotonic()
+    errors: List[BaseException] = []
+
+    def producer(k: int) -> None:
+        gw = Gateway(bases[k % len(bases)], token)
+        try:
+            for i in range(k, count, PRODUCERS):
+                if rate > 0:
+                    wait = started + i / rate - time.monotonic()
+                    if wait > 0:
+                        time.sleep(wait)
+                jid = f"bench-{i}-{secrets.token_hex(4)}"
+                at = int(time.time() * 1000)
+                gw.enqueue(queue, jid)
+                with lock:
+                    sent[jid] = at
+        except BaseException as err:  # reported after the threads end
+            errors.append(err)
+
+    threads = [threading.Thread(target=producer, args=(k,)) for k in range(PRODUCERS)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if errors:
+        raise errors[0]
+    return sent
+
+
+def enqueue_crystal(env: Dict[str, str], queue: str, count: int, rate: float) -> Dict[str, int]:
+    out = subprocess.run([os.path.join(BENCH, "crystal", "bench"), "produce", str(count), str(rate)], cwd=ROOT,
+                         env=dict(env, BENCH_QUEUE=queue), check=True, capture_output=True, text=True).stdout
+    sent = {}
+    for line in out.splitlines():  # JoobQ logs to stdout too: keep the "jid ms" lines
+        parts = line.split()
+        if len(parts) == 2 and parts[1].isdigit():
+            sent[parts[0]] = int(parts[1])
+    return sent
+
+
+# -- workers ------------------------------------------------------------------------------------------------------
+def build(lang: str) -> None:
+    if lang == "go":
+        subprocess.run(["go", "build", "-o", "bench-worker", "."], cwd=os.path.join(BENCH, "go"), check=True)
+    elif lang == "crystal":
+        subprocess.run(["crystal", "build", "--release", "--no-debug", os.path.join(BENCH, "crystal", "bench.cr"), "-o",
+                        os.path.join(BENCH, "crystal", "bench")], cwd=ROOT, check=True)
+
+
+def worker_command(lang: str) -> List[str]:
+    return {
+        "python": [sys.executable, "-u", os.path.join(BENCH, "python", "worker.py")],
+        "go": [os.path.join(BENCH, "go", "bench-worker")],
+        "crystal": [os.path.join(BENCH, "crystal", "bench"), "worker"],
+    }[lang]
+
+
+def start_workers(lang: str, n: int, bases: List[str], env: Dict[str, str], queue: str, tag: str) -> List[subprocess.Popen]:
+    procs = []
+    for i in range(n):
+        wenv = dict(env, BENCH_QUEUE=queue, BENCH_WORKER_ID=f"bench-{lang}-{tag}-{i}",
+                    JOOBQ_GATEWAY_URL=bases[i % len(bases)] if bases else "")
+        log = open(os.path.join(LOG_DIR, f"{lang}-{tag}-{i}.log"), "wb")
+        procs.append(subprocess.Popen(worker_command(lang), cwd=ROOT, env=wenv, stdout=log, stderr=subprocess.STDOUT,
+                                      start_new_session=True))
+    return procs
+
+
+def stop_workers(procs: List[subprocess.Popen]) -> None:
+    for p in procs:
+        if p.poll() is None:
+            os.killpg(p.pid, signal.SIGTERM)
+    for p in procs:
+        try:
+            p.wait(40)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+
+
+def wait_registered(api, ids: List[str], timeout: float = 60) -> None:
+    def ready() -> bool:
+        listed = {w.get("id") or w.get("worker_id") for w in (api.get("/api/v1/workers") or {}).get("items", [])}
+        return all(i in listed for i in ids)
+    conformance.wait_for("the bench workers to register", ready, timeout, 0.25)
+
+
+def wait_completed(redis: Redis, mark: str, queue: str, expected: int, timeout: float) -> Dict[str, int]:
+    done: Dict[str, int] = {}
+    cursor = mark
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        more, cursor = redis.completions(cursor, queue)
+        done.update(more)
+        if len(done) >= expected:
+            return done
+        time.sleep(0.2)
+    return done
+
+
+def percentile(values: List[float], q: float) -> float:
+    ordered = sorted(values)
+    if not ordered:
+        return float("nan")
+    k = min(len(ordered) - 1, max(0, int(round(q * (len(ordered) - 1)))))
+    return ordered[k]
+
+
+# -- one configuration --------------------------------------------------------------------------------------------
+def run_once(lang: str, workers: int, bases: List[str], env: Dict[str, str], api, redis: Redis,
+             args: argparse.Namespace) -> Dict[str, Any]:
+    tag = secrets.token_hex(3)
+    gateway = lang != "crystal"
+    result: Dict[str, Any] = {}
+
+    # backlog: enqueue first, then drain
+    queue = f"bench-{lang}-{tag}-backlog"
+    mark = redis.last_event_id()
+    t0 = time.monotonic()
+    sent = enqueue_gateway(bases, env["JOOBQUI_SDK_TOKEN"], queue, args.jobs, 0) if gateway \
+        else enqueue_crystal(env, queue, args.jobs, 0)
+    result["enqueue_per_s"] = len(sent) / (time.monotonic() - t0)
+    procs = start_workers(lang, workers, bases if gateway else [], env, queue, tag + "b")
+    try:
+        done = wait_completed(redis, mark, queue, len(sent), args.timeout)
+    finally:
+        stop_workers(procs)
+    times = sorted(done.values())
+    result["backlog_completed"] = len(done)
+    result["jobs_per_s"] = (len(times) - 1) * 1000.0 / max(1, times[-1] - times[0]) if len(times) > 1 else 0.0
+
+    # paced: workers first, then a steady rate
+    queue = f"bench-{lang}-{tag}-paced"
+    procs = start_workers(lang, workers, bases if gateway else [], env, queue, tag + "p")
+    try:
+        if gateway:
+            wait_registered(api, [f"bench-{lang}-{tag}p-{i}" for i in range(workers)])
+        else:
+            time.sleep(3)  # the native worker has no registration to wait for
+        mark = redis.last_event_id()
+        count = int(args.rate * args.seconds)
+        sent = enqueue_gateway(bases, env["JOOBQUI_SDK_TOKEN"], queue, count, args.rate) if gateway \
+            else enqueue_crystal(env, queue, count, args.rate)
+        done = wait_completed(redis, mark, queue, len(sent), args.timeout)
+    finally:
+        stop_workers(procs)
+    latencies = [done[j] - sent[j] for j in sent if j in done]
+    result["paced_completed"] = len(latencies)
+    result["paced_sent"] = len(sent)
+    result["p50_ms"] = percentile(latencies, 0.50)
+    result["p99_ms"] = percentile(latencies, 0.99)
+    return result
+
+
+def summarize(runs: List[Dict[str, Any]]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {"repeats": len(runs)}
+    for key in ("jobs_per_s", "enqueue_per_s", "p50_ms", "p99_ms"):
+        values = [r[key] for r in runs]
+        out[key] = {"median": statistics.median(values), "min": min(values), "max": max(values)}
+    out["complete"] = all(r["backlog_completed"] >= 1 and r["paced_completed"] == r["paced_sent"] for r in runs)
+    return out
+
+
+def machine() -> Dict[str, Any]:
+    mem = 0
+    try:
+        with open("/proc/meminfo") as f:
+            mem = int(f.readline().split()[1]) // 1024
+    except OSError:
+        pass
+    return {"nproc": os.cpu_count(), "memory_mib": mem, "platform": platform.platform(),
+            "crystal_workers": os.environ.get("CRYSTAL_WORKERS", "4")}
+
+
+def print_table(rows: List[Dict[str, Any]], args: argparse.Namespace) -> None:
+    print(f"\n{args.jobs} jobs drained per backlog run, {args.rate:g} jobs/s for {args.seconds:g} s per paced run, "
+          f"{args.repeats} repeats (median, min-max)\n")
+    print("| worker | worker processes | server instances | drain jobs/s | enqueue/s | p50 ms | p99 ms |")
+    print("|---|---:|---:|---:|---:|---:|---:|")
+
+    def cell(m: Dict[str, float], digits: int = 0) -> str:
+        return f"{m['median']:.{digits}f} ({m['min']:.{digits}f}-{m['max']:.{digits}f})"
+
+    for r in rows:
+        s = r["summary"]
+        servers = "none (Redis)" if r["language"] == "crystal" else str(r["instances"])
+        flag = "" if s["complete"] else " (incomplete)"
+        print(f"| {r['language']}{flag} | {r['workers']} | {servers} | {cell(s['jobs_per_s'])} | {cell(s['enqueue_per_s'])} | "
+              f"{cell(s['p50_ms'])} | {cell(s['p99_ms'])} |")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--languages", default="python,go,crystal")
+    parser.add_argument("--workers", default="1,2,4")
+    parser.add_argument("--instances", default="1,2")
+    parser.add_argument("--jobs", type=int, default=2000)
+    parser.add_argument("--rate", type=float, default=100)
+    parser.add_argument("--seconds", type=float, default=10)
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--json", default=os.path.join(LOG_DIR, "results.json"))
+    parser.add_argument("--skip-build", action="store_true")
+    args = parser.parse_args()
+    languages = [l for l in args.languages.split(",") if l]
+    worker_counts = [int(w) for w in args.workers.split(",") if w]
+    instance_counts = [int(i) for i in args.instances.split(",") if i]
+    for lang in languages:
+        if lang not in GATEWAY_LANGUAGES + ["crystal"]:
+            print(f"unknown language {lang}", file=sys.stderr)
+            return 2
+    if not os.environ.get("DATABASE_URL"):
+        print("DATABASE_URL is required (an empty database)", file=sys.stderr)
+        return 2
+
+    os.makedirs(LOG_DIR, exist_ok=True)
+    if not args.skip_build:
+        for lang in languages:
+            build(lang)
+
+    env = dict(os.environ)
+    env.setdefault("JOOBQUI_SDK_TOKEN", "bench-sdk-" + secrets.token_hex(16))
+    env.setdefault("CONFORMANCE_ADMIN_TOKEN", "bench-admin-" + secrets.token_hex(16))
+    env.setdefault("SESSION_SECRET", secrets.token_hex(32))
+    env.update({"HOST": "127.0.0.1", "JOOBQUI_API_TOKEN": env["CONFORMANCE_ADMIN_TOKEN"], "JOOBQUI_API_TOKEN_ROLE": "admin",
+                "JOOBQUI_LICENSE_DEV_BYPASS": "true", "LOG_LEVEL": env.get("LOG_LEVEL", "WARN")})
+    redis = Redis(env.get("REDIS_HOST", "localhost"), int(env.get("REDIS_PORT", "6379")))
+
+    rows: List[Dict[str, Any]] = []
+    crystal_done = False
+    for instances in instance_counts:
+        servers: List[subprocess.Popen] = []
+        bases: List[str] = []
+        try:
+            for i in range(instances):
+                port = conformance.free_port()
+                base = f"http://127.0.0.1:{port}"
+                server_env = dict(env, PORT=str(port), GATEWAY_URL=base)
+                log_dir = os.path.join(LOG_DIR, f"server-{instances}-{i}")
+                os.makedirs(log_dir, exist_ok=True)
+                servers.append(conformance.boot_server(server_env, log_dir))
+                bases.append(base)
+            api = conformance.Api(bases[0], env["CONFORMANCE_ADMIN_TOKEN"], env["JOOBQUI_SDK_TOKEN"])
+            for lang in languages:
+                if lang == "crystal" and crystal_done:
+                    continue  # the baseline does not use the server: run it once
+                for workers in worker_counts:
+                    runs = []
+                    for rep in range(args.repeats):
+                        r = run_once(lang, workers, bases, env, api, redis, args)
+                        print(f"[{lang} workers={workers} instances={instances} run={rep + 1}] "
+                              f"drain {r['jobs_per_s']:.0f} jobs/s, enqueue {r['enqueue_per_s']:.0f}/s, "
+                              f"p50 {r['p50_ms']:.0f} ms, p99 {r['p99_ms']:.0f} ms, "
+                              f"paced {r['paced_completed']}/{r['paced_sent']}", flush=True)
+                        runs.append(r)
+                    rows.append({"language": lang, "workers": workers, "instances": 0 if lang == "crystal" else instances,
+                                 "runs": runs, "summary": summarize(runs)})
+                if lang == "crystal":
+                    crystal_done = True
+        finally:
+            for s in servers:
+                if s.poll() is None:
+                    os.killpg(s.pid, signal.SIGTERM)
+                    try:
+                        s.wait(30)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(s.pid, signal.SIGKILL)
+
+    print_table(rows, args)
+    os.makedirs(os.path.dirname(args.json), exist_ok=True)
+    with open(args.json, "w") as f:
+        json.dump({"machine": machine(), "args": vars(args), "rows": rows}, f, indent=2)
+    print(f"\nmachine: {machine()}\nresults written to {args.json}")
+    return 0 if all(r["summary"]["complete"] for r in rows) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
