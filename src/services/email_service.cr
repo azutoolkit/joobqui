@@ -4,7 +4,7 @@ module JoobQUI
     class_getter smtp_port : Int32 { ENV.fetch("SMTP_PORT", "587").to_i }
     class_getter smtp_username : String { ENV.fetch("SMTP_USERNAME", "") }
     class_getter smtp_password : String { ENV.fetch("SMTP_PASSWORD", "") }
-    class_getter from_email : String { ENV.fetch("SMTP_FROM", "noreply@joobq.dev") }
+    class_getter from_email : String { ENV.fetch("SMTP_FROM", "noreply@joobq.io") }
     class_getter from_name : String { ENV.fetch("SMTP_FROM_NAME", "JoobQ") }
 
     # Whether mail can be sent: a real host (not the placeholder) and a user name (an anonymous relay is not supported).
@@ -115,7 +115,7 @@ module JoobQUI
 
         <div style="border-top: 1px solid #e0e0e0; padding-top: 20px; font-size: 12px; color: #999; text-align: center;">
           <p>&copy; #{Time.utc.year} JoobQ. All rights reserved.</p>
-          <p><a href="https://joobq.dev/terms" style="color: #999;">Terms</a> &middot; <a href="https://joobq.dev/privacy" style="color: #999;">Privacy</a></p>
+          <p><a href="https://joobq.io/terms" style="color: #999;">Terms</a> &middot; <a href="https://joobq.io/privacy" style="color: #999;">Privacy</a></p>
         </div>
       </body>
       </html>
@@ -137,12 +137,12 @@ module JoobQUI
 
           <h3 style="color: #696cff;">Helpful Links</h3>
           <ul style="line-height: 1.8;">
-            <li><a href="https://joobq.dev/dashboard" style="color: #696cff;">Dashboard</a></li>
-            <li><a href="https://joobq.dev/onboarding" style="color: #696cff;">Onboarding Checklist</a></li>
-            <li><a href="https://joobq.dev/pricing" style="color: #696cff;">View Plans</a></li>
+            <li><a href="https://joobq.io/dashboard" style="color: #696cff;">Dashboard</a></li>
+            <li><a href="https://joobq.io/onboarding" style="color: #696cff;">Onboarding Checklist</a></li>
+            <li><a href="https://joobq.io/pricing" style="color: #696cff;">View Plans</a></li>
           </ul>
 
-          <p>If you have any questions or feedback, don't hesitate to reach out through the <a href="https://joobq.dev/feedback" style="color: #696cff;">feedback form</a>.</p>
+          <p>If you have any questions or feedback, don't hesitate to reach out through the <a href="https://joobq.io/feedback" style="color: #696cff;">feedback form</a>.</p>
 
           <p>Happy monitoring!<br>The JoobQ Team</p>
         HTML
@@ -164,10 +164,10 @@ module JoobQUI
           </ul>
 
           <h3 style="color: #696cff;">We Want Your Feedback</h3>
-          <p>As a beta user, your feedback is invaluable. Please share your experience, report any issues, or suggest features through our <a href="https://joobq.dev/feedback" style="color: #696cff;">feedback form</a>.</p>
+          <p>As a beta user, your feedback is invaluable. Please share your experience, report any issues, or suggest features through our <a href="https://joobq.io/feedback" style="color: #696cff;">feedback form</a>.</p>
 
           <div style="text-align: center; padding: 20px 0;">
-            <a href="https://joobq.dev/dashboard" style="display: inline-block; background: #696cff; color: white; padding: 12px 30px; border-radius: 6px; text-decoration: none; font-weight: bold;">Open Dashboard</a>
+            <a href="https://joobq.io/dashboard" style="display: inline-block; background: #696cff; color: white; padding: 12px 30px; border-radius: 6px; text-decoration: none; font-weight: bold;">Open Dashboard</a>
           </div>
 
           <p>Thank you for being an early adopter!<br>The JoobQ Team</p>
@@ -187,7 +187,7 @@ module JoobQUI
           </div>
 
           <h3 style="color: #696cff;">Manage Your Subscription</h3>
-          <p>You can manage your subscription, update payment methods, or view invoices through the <a href="https://joobq.dev/pricing/portal" style="color: #696cff;">billing portal</a>.</p>
+          <p>You can manage your subscription, update payment methods, or view invoices through the <a href="https://joobq.io/pricing/portal" style="color: #696cff;">billing portal</a>.</p>
 
           <p>Thank you for choosing JoobQ!<br>The JoobQ Team</p>
         HTML

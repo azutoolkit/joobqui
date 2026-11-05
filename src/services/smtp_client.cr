@@ -23,6 +23,18 @@ module JoobQUI
                    @security : Security = Security::StartTls)
     end
 
+    # The name this client greets the server with (EHLO): the domain of its own From address, so each deployment
+    # introduces itself as the domain it sends for; `localhost` when that is not a plain hostname.
+    def self.helo_name(from : String) : String
+      domain = from.rpartition('@').last.strip.downcase
+      valid = !domain.empty? && domain.size <= 253 && domain.split('.').all? { |label| /\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/.matches?(label) }
+      valid ? domain : "localhost"
+    end
+
+    private def helo_name : String
+      self.class.helo_name(@from)
+    end
+
     def deliver(to : String, subject : String, html_body : String) : Nil
       [to, subject, @from, @from_name].each { |value| raise Error.new("A header value contains a line break", false) if value.includes?('\r') || value.includes?('\n') }
 
@@ -70,11 +82,11 @@ module JoobQUI
     private def converse(socket : TCPSocket, to : String, subject : String, html_body : String, accepted : Atomic(Int32)) : Nil
       io : IO = socket
       expect(read_reply(io), 220)
-      command(io, "EHLO joobq.dev", 250)
+      command(io, "EHLO #{helo_name}", 250)
       if @security.start_tls?
         command(io, "STARTTLS", 220)
         io = OpenSSL::SSL::Socket::Client.new(socket, context: OpenSSL::SSL::Context::Client.new, sync_close: false, hostname: @host)
-        command(io, "EHLO joobq.dev", 250)
+        command(io, "EHLO #{helo_name}", 250)
       end
       unless @username.empty?
         command(io, "AUTH LOGIN", 334)
