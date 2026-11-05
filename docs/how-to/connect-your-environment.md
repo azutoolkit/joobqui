@@ -154,12 +154,16 @@ Browser callers never see `https://operations.internal:4445` or the secret. Ever
 {% tab title="⚡ Option B: Direct Redis + Crystal Publishers" %}
 If you prefer not to run `joobqui-agent` and only need queue monitoring, job inspection, validated job enqueuing, pause/resume controls, and single-item DLQ redrive, you can connect the SaaS console directly to your TLS/ACL-protected Redis and publish metadata from your Crystal workers.
 
+This option is for Crystal workers, which write to that Redis themselves. Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET workers never open Redis: they reach it through a JoobQUI server's SDK gateway (`/api/v1/sdk`), so each step below says what their SDK does instead.
+
 {% stepper %}
 {% step %}
 ### Publish Job Schemas (`JobRegistryPublisher`)
 
 Because the SaaS control plane never loads your Crystal code, your worker publishes a JSON Schema for each job class it wants operators or API callers to enqueue:
 
+{% tabs %}
+{% tab title="💎 Crystal" %}
 {% code title="src/workers/boot.cr" lineNumbers="true" %}
 ```crystal
 require "joobq"
@@ -198,6 +202,56 @@ JoobQUI::ControlPlane::JobRegistryPublisher.publish(
 )
 ```
 {% endcode %}
+{% endtab %}
+
+{% tab title="🐍 Python" %}
+{% hint style="info" %}
+Job schemas are published by Crystal workers only. Python SDK workers do not write to Redis: they talk to a JoobQUI server's SDK gateway (`/api/v1/sdk`), and `client.register_worker(...)` (or `JoobQWorker.start()`) lists the worker and its queues on the **Workers** page. There is no schema publishing for Python jobs yet, so the console's validated enqueue form does not offer them.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🟦 TypeScript" %}
+{% hint style="info" %}
+Job schemas are published by Crystal workers only. TypeScript SDK workers do not write to Redis: they talk to a JoobQUI server's SDK gateway (`/api/v1/sdk`), and `client.registerWorker(...)` (or `JoobQWorker.start()`) lists the worker and its queues on the **Workers** page. There is no schema publishing for TypeScript jobs yet, so the console's validated enqueue form does not offer them.
+{% endhint %}
+{% endtab %}
+
+{% tab title="💎 Ruby" %}
+{% hint style="info" %}
+Job schemas are published by Crystal workers only. Ruby SDK workers do not write to Redis: they talk to a JoobQUI server's SDK gateway (`/api/v1/sdk`), and `client.register_worker(...)` lists the worker and its queues on the **Workers** page. There is no schema publishing for Ruby jobs yet, so the console's validated enqueue form does not offer them.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🐹 Go" %}
+{% hint style="info" %}
+Job schemas are published by Crystal workers only. Go SDK workers do not write to Redis: they talk to a JoobQUI server's SDK gateway (`/api/v1/sdk`), and `client.RegisterWorker(...)` lists the worker and its queues on the **Workers** page. There is no schema publishing for Go jobs yet, so the console's validated enqueue form does not offer them.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🦀 Rust" %}
+{% hint style="info" %}
+Job schemas are published by Crystal workers only. Rust SDK workers do not write to Redis: they talk to a JoobQUI server's SDK gateway (`/api/v1/sdk`), and a `POST /api/v1/sdk/workers/register` request lists the worker and its queues on the **Workers** page. There is no schema publishing for Rust jobs yet, so the console's validated enqueue form does not offer them.
+{% endhint %}
+{% endtab %}
+
+{% tab title="☕ Java" %}
+{% hint style="info" %}
+Job schemas are published by Crystal workers only. Java SDK workers do not write to Redis: they talk to a JoobQUI server's SDK gateway (`/api/v1/sdk`), and `client.registerWorker(...)` lists the worker and its queues on the **Workers** page. There is no schema publishing for Java jobs yet, so the console's validated enqueue form does not offer them.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🐘 PHP" %}
+{% hint style="info" %}
+Job schemas are published by Crystal workers only. PHP SDK workers do not write to Redis: they talk to a JoobQUI server's SDK gateway (`/api/v1/sdk`), and `$client->registerWorker(...)` lists the worker and its queues on the **Workers** page. There is no schema publishing for PHP jobs yet, so the console's validated enqueue form does not offer them.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🟣 .NET" %}
+{% hint style="info" %}
+Job schemas are published by Crystal workers only. .NET SDK workers do not write to Redis: they talk to a JoobQUI server's SDK gateway (`/api/v1/sdk`), and `client.RegisterWorkerAsync(...)` lists the worker and its queues on the **Workers** page. There is no schema publishing for .NET jobs yet, so the console's validated enqueue form does not offer them.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 {% endstep %}
 
 {% step %}
@@ -205,6 +259,8 @@ JoobQUI::ControlPlane::JobRegistryPublisher.publish(
 
 Live workers register their active queues automatically, but empty queues (with no active workers yet) and YAML schedules should be published explicitly at worker startup so the console discovers them without scanning the Redis keyspace:
 
+{% tabs %}
+{% tab title="💎 Crystal" %}
 {% code title="src/workers/publish_catalog.cr" lineNumbers="true" %}
 ```crystal
 require "joobqui/operations_publisher"
@@ -229,6 +285,56 @@ JoobQUI::OperationsPublisher.publish(
 )
 ```
 {% endcode %}
+{% endtab %}
+
+{% tab title="🐍 Python" %}
+{% hint style="info" %}
+Queue and schedule catalogs are published by Crystal workers only. A Python worker's queues appear while it is registered with the SDK gateway (`client.register_worker(...)` (or `JoobQWorker.start()`), renewed at least every 30 seconds); empty queues and schedules of Python workers cannot be published yet.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🟦 TypeScript" %}
+{% hint style="info" %}
+Queue and schedule catalogs are published by Crystal workers only. A TypeScript worker's queues appear while it is registered with the SDK gateway (`client.registerWorker(...)` (or `JoobQWorker.start()`), renewed at least every 30 seconds); empty queues and schedules of TypeScript workers cannot be published yet.
+{% endhint %}
+{% endtab %}
+
+{% tab title="💎 Ruby" %}
+{% hint style="info" %}
+Queue and schedule catalogs are published by Crystal workers only. A Ruby worker's queues appear while it is registered with the SDK gateway (`client.register_worker(...)`, renewed at least every 30 seconds); empty queues and schedules of Ruby workers cannot be published yet.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🐹 Go" %}
+{% hint style="info" %}
+Queue and schedule catalogs are published by Crystal workers only. A Go worker's queues appear while it is registered with the SDK gateway (`client.RegisterWorker(...)`, renewed at least every 30 seconds); empty queues and schedules of Go workers cannot be published yet.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🦀 Rust" %}
+{% hint style="info" %}
+Queue and schedule catalogs are published by Crystal workers only. A Rust worker's queues appear while it is registered with the SDK gateway (a `POST /api/v1/sdk/workers/register` request, renewed at least every 30 seconds); empty queues and schedules of Rust workers cannot be published yet.
+{% endhint %}
+{% endtab %}
+
+{% tab title="☕ Java" %}
+{% hint style="info" %}
+Queue and schedule catalogs are published by Crystal workers only. A Java worker's queues appear while it is registered with the SDK gateway (`client.registerWorker(...)`, renewed at least every 30 seconds); empty queues and schedules of Java workers cannot be published yet.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🐘 PHP" %}
+{% hint style="info" %}
+Queue and schedule catalogs are published by Crystal workers only. A PHP worker's queues appear while it is registered with the SDK gateway (`$client->registerWorker(...)`, renewed at least every 30 seconds); empty queues and schedules of PHP workers cannot be published yet.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🟣 .NET" %}
+{% hint style="info" %}
+Queue and schedule catalogs are published by Crystal workers only. A .NET worker's queues appear while it is registered with the SDK gateway (`client.RegisterWorkerAsync(...)`, renewed at least every 30 seconds); empty queues and schedules of .NET workers cannot be published yet.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 {% endstep %}
 
 {% step %}
@@ -236,6 +342,8 @@ JoobQUI::OperationsPublisher.publish(
 
 If your workers archive finished `joobq-pro` workflow runs to disk (`JoobQPro::Workflows::FileArchive`), publish a lightweight metadata record *after* each durable write so the SaaS **Workflow archive** page can list them:
 
+{% tabs %}
+{% tab title="💎 Crystal" %}
 {% code title="src/workers/archive_hook.cr" lineNumbers="true" %}
 ```crystal
 require "joobqui/operations_publisher"
@@ -250,6 +358,56 @@ if archive.delete(run_id)
 end
 ```
 {% endcode %}
+{% endtab %}
+
+{% tab title="🐍 Python" %}
+{% hint style="info" %}
+Archived workflow metadata is published by Crystal workers only: the Python SDK has no workflow archive, so there is nothing to publish.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🟦 TypeScript" %}
+{% hint style="info" %}
+Archived workflow metadata is published by Crystal workers only: the TypeScript SDK has no workflow archive, so there is nothing to publish.
+{% endhint %}
+{% endtab %}
+
+{% tab title="💎 Ruby" %}
+{% hint style="info" %}
+Archived workflow metadata is published by Crystal workers only: the Ruby SDK has no workflow archive, so there is nothing to publish.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🐹 Go" %}
+{% hint style="info" %}
+Archived workflow metadata is published by Crystal workers only: the Go SDK has no workflow archive, so there is nothing to publish.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🦀 Rust" %}
+{% hint style="info" %}
+Archived workflow metadata is published by Crystal workers only: the Rust SDK has no workflow archive, so there is nothing to publish.
+{% endhint %}
+{% endtab %}
+
+{% tab title="☕ Java" %}
+{% hint style="info" %}
+Archived workflow metadata is published by Crystal workers only: the Java SDK has no workflow archive, so there is nothing to publish.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🐘 PHP" %}
+{% hint style="info" %}
+Archived workflow metadata is published by Crystal workers only: the PHP SDK has no workflow archive, so there is nothing to publish.
+{% endhint %}
+{% endtab %}
+
+{% tab title="🟣 .NET" %}
+{% hint style="info" %}
+Archived workflow metadata is published by Crystal workers only: the .NET SDK has no workflow archive, so there is nothing to publish.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 {% endstep %}
 {% endstepper %}
 {% endtab %}
