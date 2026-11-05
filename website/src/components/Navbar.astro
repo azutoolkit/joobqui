@@ -47,12 +47,10 @@ const { announcement, nav, navCta } = site;
     </ul>
 
     <div class="ml-auto flex items-center gap-2">
-      <a
-        href={site.controlPlaneUrl}
-        class="btn btn-secondary hidden !py-1.5 md:inline-flex"
-      >
+      <a href={site.controlPlaneUrl} class="btn btn-secondary !px-2.5 !py-1.5 sm:!px-3" title={site.controlPlaneLogin}>
         <LogIn size={15} aria-hidden="true" />
-        {site.controlPlaneLogin}
+        <span class="sm:hidden">Log in</span>
+        <span class="hidden sm:inline">{site.controlPlaneLogin}</span>
       </a>
       <button type="button" class="icon-btn" data-theme-toggle hidden aria-label="Switch theme">
         <Sun size={16} class="theme-icon-dark" aria-hidden="true" />
@@ -79,12 +77,6 @@ const { announcement, nav, navCta } = site;
               ))
             }
             <li class="mt-1 border-t border-line pt-2">
-              <a href={site.controlPlaneUrl} class="btn btn-secondary w-full justify-center">
-                <LogIn size={15} aria-hidden="true" />
-                {site.controlPlaneLogin}
-              </a>
-            </li>
-            <li class="mt-2">
               <a href={url(navCta.href)} class="btn btn-primary w-full justify-center">{navCta.label}</a>
             </li>
           </ul>

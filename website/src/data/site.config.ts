@@ -119,7 +119,7 @@ export const site: SiteConfig = {
     href: '/docs/tutorials/02-your-first-durable-workflow',
   },
   hero: {
-    eyebrow: 'Open source core · Pro workflows · 9 languages · Self-hosted console',
+    eyebrow: 'Open source core · Pro workflows · Self-hosted console',
     // The brief asked for "Sub-Millisecond ..."; the repository's measurements do not back a
     // sub-millisecond claim (design/implementation-validation.md), so the headline names no number.
     // 9 languages: Crystal (the joobq / joobq_pro shards) plus the 8 SDKs in joobqui's sdks/ (dotnet, go, java,
