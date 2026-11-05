@@ -1,0 +1,390 @@
+name: SDK release
+
+# Publishes the 8 SDKs (sdks/<lang>, generated from templates/sdks) to their registries.
+#
+#   tag sdk-v<version>      builds, checks and publishes; <version> must be SdkGenerator::SDK_VERSION
+#   workflow_dispatch       builds and checks; publishes only with dry_run unticked
+#   pull_request            builds and checks (a dry run), when the SDKs or this file change
+#
+# Each registry is skipped, with a notice, until it is set up (docs/reference/worker-sdk.md, "Publishing the SDKs"):
+#   PyPI, npm, crates.io, RubyGems, NuGet  trusted publishing (OIDC); turned on by the repository variables
+#                                          SDK_PUBLISH_PYPI, SDK_PUBLISH_NPM, SDK_PUBLISH_CRATES, SDK_PUBLISH_RUBYGEMS,
+#                                          SDK_PUBLISH_NUGET = true (NuGet also needs NUGET_USER)
+#   Maven Central                          secrets MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD, MAVEN_GPG_PRIVATE_KEY,
+#                                          MAVEN_GPG_PASSPHRASE
+#   Go, Packagist                          secret SDK_MIRROR_TOKEN (contents: write on azutoolkit/joobq-sdk-go and
+#                                          azutoolkit/joobq-sdk-php); Packagist also PACKAGIST_USERNAME, PACKAGIST_TOKEN
+
+on:
+  push:
+    tags: ["sdk-v*"]
+  pull_request:
+    paths:
+      - "templates/sdks/**"
+      - "sdks/**"
+      - "src/services/sdk_generator.cr"
+      - "script/sdk-package"
+      - ".github/workflows/sdk-release.yml"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and check only (untick to publish the version in src/services/sdk_generator.cr)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          version="$(sed -n 's/^ *SDK_VERSION = "\(.*\)"/\1/p' src/services/sdk_generator.cr)"
+          test -n "$version" || { echo "::error::SDK_VERSION not found in src/services/sdk_generator.cr"; exit 1; }
+          publish=false
+          if [ "$EVENT" = push ]; then
+            test "$REF" = "refs/tags/sdk-v$version" || { echo "::error::tag ${REF#refs/tags/} does not match SDK_VERSION $version"; exit 1; }
+            publish=true
+          elif [ "$EVENT" = workflow_dispatch ] && [ "$DRY_RUN" = false ]; then
+            publish=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "SDK $version, publish: $publish" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build and install check (${{ matrix.lang }})
+    needs: version
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [python, typescript, ruby, go, rust, java, php, dotnet]
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.lang == 'python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - if: matrix.lang == 'typescript'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - if: matrix.lang == 'ruby'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3.6"
+      - if: matrix.lang == 'go'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.7"
+          cache: false
+      - if: matrix.lang == 'rust'
+        run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - if: matrix.lang == 'java'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - if: matrix.lang == 'php'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer:v2
+      - if: matrix.lang == 'dotnet'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: script/sdk-package ${{ matrix.lang }} dist/${{ matrix.lang }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ matrix.lang }}
+          path: dist/${{ matrix.lang }}/
+          if-no-files-found: error
+
+  # The same 13 scenarios as CI's sdk-conformance job, against the sources that were packaged. Release runs only:
+  # pull requests already run it in ci.yml.
+  conformance:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      redis:
+        image: redis:7.4
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: joobqui_conformance
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: 1.22.2
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-dev redis-tools
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3.6"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.7"
+          cache-dependency-path: examples/conformance/go/go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pcntl, posix
+      - run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - name: Access to the private joobq-pro repository
+        env:
+          TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
+        run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+      - run: shards install --frozen
+      - run: mkdir -p bin && crystal build --no-debug src/self_hosted.cr -o bin/joobqui-selfhosted
+      - name: The generated SDKs match their templates
+        run: |
+          REDIS_PORT=6379 bin/joobqui-selfhosted sdk:generate
+          git diff --exit-code sdks/
+      - run: script/sdk-conformance --json tmp/conformance/matrix.json
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/joobqui_conformance
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+
+  pypi:
+    needs: [version, build, conformance]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-release
+    permissions:
+      id-token: write
+    steps:
+      - if: vars.SDK_PUBLISH_PYPI != 'true'
+        run: echo "::notice title=PyPI skipped::Set the repository variable SDK_PUBLISH_PYPI=true once the trusted publisher for joobq-sdk is configured."
+      - if: vars.SDK_PUBLISH_PYPI == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: sdk-python
+          path: dist
+      - if: vars.SDK_PUBLISH_PYPI == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+
+  npm:
+    needs: [version, build, conformance]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-release
+    permissions:
+      id-token: write
+    steps:
+      - if: vars.SDK_PUBLISH_NPM != 'true'
+        run: echo "::notice title=npm skipped::Set the repository variable SDK_PUBLISH_NPM=true once the @joobq org and the trusted publisher for @joobq/sdk are configured."
+      - if: vars.SDK_PUBLISH_NPM == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: sdk-typescript
+          path: dist
+      - if: vars.SDK_PUBLISH_NPM == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+          registry-url: "https://registry.npmjs.org"
+      # Trusted publishing needs npm 11.5.1 or newer. The repository is private, so no provenance statement.
+      - if: vars.SDK_PUBLISH_NPM == 'true'
+        run: npm install -g npm@11.5.1 && npm publish dist/joobq-sdk-${{ needs.version.outputs.version }}.tgz --access public
+
+  crates:
+    needs: [version, build, conformance]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-release
+    permissions:
+      id-token: write
+    steps:
+      - if: vars.SDK_PUBLISH_CRATES != 'true'
+        run: echo "::notice title=crates.io skipped::Set the repository variable SDK_PUBLISH_CRATES=true once the trusted publisher for joobq-sdk is configured (the first version must be published with a token)."
+      - if: vars.SDK_PUBLISH_CRATES == 'true'
+        uses: actions/checkout@v4
+      - if: vars.SDK_PUBLISH_CRATES == 'true'
+        run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - if: vars.SDK_PUBLISH_CRATES == 'true'
+        uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - if: vars.SDK_PUBLISH_CRATES == 'true'
+        run: cargo publish --manifest-path sdks/rust/Cargo.toml
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  rubygems:
+    needs: [version, build, conformance]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-release
+    permissions:
+      id-token: write
+    steps:
+      - if: vars.SDK_PUBLISH_RUBYGEMS != 'true'
+        run: echo "::notice title=RubyGems skipped::Set the repository variable SDK_PUBLISH_RUBYGEMS=true once the trusted publisher for joobq-sdk is configured."
+      - if: vars.SDK_PUBLISH_RUBYGEMS == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: sdk-ruby
+          path: dist
+      - if: vars.SDK_PUBLISH_RUBYGEMS == 'true'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3.6"
+      - if: vars.SDK_PUBLISH_RUBYGEMS == 'true'
+        uses: rubygems/configure-rubygems-credentials@v1.0.0
+      - if: vars.SDK_PUBLISH_RUBYGEMS == 'true'
+        run: gem push dist/joobq-sdk-${{ needs.version.outputs.version }}.gem
+
+  nuget:
+    needs: [version, build, conformance]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-release
+    permissions:
+      id-token: write
+    steps:
+      - if: vars.SDK_PUBLISH_NUGET != 'true' || vars.NUGET_USER == ''
+        run: echo "::notice title=NuGet skipped::Set SDK_PUBLISH_NUGET=true and NUGET_USER (the nuget.org account) once the trusted publishing policy for JoobQ.Sdk is configured."
+      - if: vars.SDK_PUBLISH_NUGET == 'true' && vars.NUGET_USER != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: sdk-dotnet
+          path: dist
+      - if: vars.SDK_PUBLISH_NUGET == 'true' && vars.NUGET_USER != ''
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - if: vars.SDK_PUBLISH_NUGET == 'true' && vars.NUGET_USER != ''
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - if: vars.SDK_PUBLISH_NUGET == 'true' && vars.NUGET_USER != ''
+        run: dotnet nuget push "dist/JoobQ.Sdk.${{ needs.version.outputs.version }}.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json
+
+  maven:
+    needs: [version, build, conformance]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-release
+    env:
+      HAVE_SECRETS: ${{ secrets.MAVEN_CENTRAL_USERNAME != '' && secrets.MAVEN_CENTRAL_PASSWORD != '' && secrets.MAVEN_GPG_PRIVATE_KEY != '' }}
+    steps:
+      - if: env.HAVE_SECRETS != 'true'
+        run: echo "::notice title=Maven Central skipped::Add MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD (a Central Portal user token), MAVEN_GPG_PRIVATE_KEY and MAVEN_GPG_PASSPHRASE, and verify the io.joobq namespace."
+      - if: env.HAVE_SECRETS == 'true'
+        uses: actions/checkout@v4
+      - if: env.HAVE_SECRETS == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          server-id: central
+          server-username: MAVEN_CENTRAL_USERNAME
+          server-password: MAVEN_CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - if: env.HAVE_SECRETS == 'true'
+        run: mvn -B -P release -f sdks/java/pom.xml deploy
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+
+  # Go modules and Packagist read public git repositories, and this one is private: the Go and PHP folders are pushed
+  # to their own public mirrors, tagged v<version>, and Packagist is told to read the new tag.
+  mirrors:
+    needs: [version, build, conformance]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: sdk-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lang: go
+            repo: azutoolkit/joobq-sdk-go
+          - lang: php
+            repo: azutoolkit/joobq-sdk-php
+    env:
+      HAVE_TOKEN: ${{ secrets.SDK_MIRROR_TOKEN != '' }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - if: env.HAVE_TOKEN != 'true'
+        run: echo "::notice title=${{ matrix.repo }} skipped::Create the public repository ${{ matrix.repo }} and add SDK_MIRROR_TOKEN (contents write on it)."
+      - if: env.HAVE_TOKEN == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: sdk-${{ matrix.lang }}
+          path: package
+      - if: env.HAVE_TOKEN == 'true'
+        env:
+          TOKEN: ${{ secrets.SDK_MIRROR_TOKEN }}
+          REPO: ${{ matrix.repo }}
+        run: |
+          git clone --quiet "https://x-access-token:${TOKEN}@github.com/${REPO}.git" mirror
+          cd mirror
+          if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
+            echo "::notice title=${REPO}::v${VERSION} is already there"; exit 0
+          fi
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R ../package/. .
+          git config user.name "joobqui release"
+          git config user.email "noreply@github.com"
+          git add -A
+          git commit --quiet --allow-empty -m "joobq SDK v${VERSION} (from ${GITHUB_REPOSITORY}@${GITHUB_SHA::12})"
+          git tag "v${VERSION}"
+          git push --quiet origin HEAD "v${VERSION}"
+      - if: env.HAVE_TOKEN == 'true' && matrix.lang == 'go'
+        run: GOPROXY=https://proxy.golang.org GOFLAGS=-mod=mod go list -m "github.com/azutoolkit/joobq-sdk-go@v${VERSION}" || echo "::warning::proxy.golang.org has not seen v${VERSION} yet"
+      - if: env.HAVE_TOKEN == 'true' && matrix.lang == 'php'
+        env:
+          PACKAGIST_USERNAME: ${{ secrets.PACKAGIST_USERNAME }}
+          PACKAGIST_TOKEN: ${{ secrets.PACKAGIST_TOKEN }}
+        run: |
+          if [ -z "$PACKAGIST_USERNAME" ] || [ -z "$PACKAGIST_TOKEN" ]; then
+            echo "::notice title=Packagist::No PACKAGIST_USERNAME/PACKAGIST_TOKEN: submit https://github.com/azutoolkit/joobq-sdk-php on packagist.org once, then its GitHub hook updates it."
+            exit 0
+          fi
+          curl -fsS -X POST -H 'Content-Type: application/json' \
+            "https://packagist.org/api/update-package?username=${PACKAGIST_USERNAME}&apiToken=${PACKAGIST_TOKEN}" \
+            -d '{"repository":{"url":"https://github.com/azutoolkit/joobq-sdk-php"}}'

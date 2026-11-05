@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Builds one SDK package and checks it installs: `script/sdk-package LANG [OUT_DIR]` (.github/workflows/sdk-release.yml).
+#
+#   build   sdks/<LANG> -> OUT_DIR (default dist/<LANG>): the file the registry receives (wheel and sdist, npm tarball,
+#           gem, crate, jar with sources and javadoc, nupkg) or, for Go and PHP, the folder their mirror repository gets
+#   check   installs that package into a fresh project in a temporary directory, the way a customer would, and
+#           compiles the worker example from the package's README against it
+#
+# The version is SdkGenerator::SDK_VERSION (src/services/sdk_generator.cr). Needs the language's toolchain only.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+lang="${1:?usage: script/sdk-package LANG [OUT_DIR]}"
+out="$(mkdir -p "${2:-$root/dist/$lang}" && cd "${2:-$root/dist/$lang}" && pwd)"
+version="$(sed -n 's/^ *SDK_VERSION = "\(.*\)"/\1/p' "$root/src/services/sdk_generator.cr")"
+src="$root/sdks/$lang"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+[ -d "$src" ] || { echo "no SDK in sdks/$lang" >&2; exit 2; }
+echo "== $lang $version -> $out"
+
+# The README's worker example: the first fenced block after "## A worker" that is not the shell block.
+example() {
+  awk -v lang="$1" '/^## A worker/{on=1} on && $0 ~ "^```"lang"$"{grab=1; next} grab && /^```/{exit} grab{print}' "$src/README.md"
+}
+
+case "$lang" in
+python)
+  python3 -m pip install --quiet "build==1.2.2.post1"
+  rm -rf "$src/build" "$src"/*.egg-info
+  python3 -m build --outdir "$out" "$src" >/dev/null
+  rm -rf "$src/build" "$src"/*.egg-info
+  python3 -m venv "$tmp/venv"
+  "$tmp/venv/bin/pip" install --quiet "$out/joobq_sdk-$version-py3-none-any.whl"
+  example python > "$tmp/worker.py"
+  (cd "$tmp" && "$tmp/venv/bin/python" -I -c "import joobq, py_compile; assert joobq.SDK_VERSION == '$version'; py_compile.compile('worker.py', doraise=True)")
+  ;;
+typescript)
+  (cd "$src" && rm -rf dist && npm install --no-save --no-package-lock --silent && npm run --silent build && npm pack --silent --pack-destination "$out" >/dev/null)
+  tarball="$out/joobq-sdk-$version.tgz"
+  mkdir -p "$tmp/app/src" && cd "$tmp/app"
+  printf '{"name":"check","private":true,"type":"module"}\n' > package.json
+  npm install --silent --no-package-lock "$tarball" "typescript@5.9.3" "@types/node@22.15.30"
+  example typescript > src/worker.ts
+  printf '{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"noEmit":true,"types":["node"]},"include":["src"]}\n' > tsconfig.json
+  npx tsc -p tsconfig.json
+  node -e "import('@joobq/sdk').then(m => { if (!m.JoobQClient) process.exit(1) })"
+  ;;
+ruby)
+  (cd "$src" && gem build --silent joobq-sdk.gemspec --output "$out/joobq-sdk-$version.gem")
+  gem install --silent --no-document --install-dir "$tmp/gems" "$out/joobq-sdk-$version.gem"
+  example ruby > "$tmp/worker.rb"
+  GEM_HOME="$tmp/gems" GEM_PATH="$tmp/gems" ruby -e 'require "joobq"; abort unless defined?(JoobQ::Worker)'
+  ruby -c "$tmp/worker.rb" >/dev/null
+  ;;
+go)
+  rm -rf "$out" && mkdir -p "$out" && cp -R "$src"/. "$out"/
+  (cd "$out" && go vet ./... && go build ./...)
+  mkdir -p "$tmp/app" && cd "$tmp/app"
+  printf 'module example.com/check\n\ngo 1.22\n\nrequire github.com/azutoolkit/joobq-sdk-go v%s\n\nreplace github.com/azutoolkit/joobq-sdk-go => %s\n' "$version" "$out" > go.mod
+  example go > main.go
+  GOFLAGS=-mod=mod go build -o /dev/null .
+  ;;
+rust)
+  (cd "$src" && cargo package --quiet --allow-dirty --target-dir "$tmp/target")
+  cp "$tmp/target/package/joobq-sdk-$version.crate" "$out/"
+  mkdir -p "$tmp/crate" && tar -xzf "$out/joobq-sdk-$version.crate" -C "$tmp/crate"
+  mkdir -p "$tmp/app/src" && cd "$tmp/app"
+  printf '[package]\nname = "check"\nversion = "0.0.0"\nedition = "2021"\n\n[dependencies]\njoobq-sdk = { path = "%s" }\n' "$tmp/crate/joobq-sdk-$version" > Cargo.toml
+  example rust > src/main.rs
+  cargo build --quiet --target-dir "$tmp/target"
+  ;;
+java)
+  (cd "$src" && mvn -B -q -DskipTests package)
+  cp "$src/target/joobq-sdk-$version.jar" "$src/target/joobq-sdk-$version-sources.jar" "$src/target/joobq-sdk-$version-javadoc.jar" "$out/"
+  cp "$src/pom.xml" "$out/joobq-sdk-$version.pom"
+  rm -rf "$src/target"
+  example java > "$tmp/Worker.java"
+  javac -d "$tmp/classes" -cp "$out/joobq-sdk-$version.jar" "$tmp/Worker.java"
+  ;;
+php)
+  rm -rf "$out" && mkdir -p "$out" && cp -R "$src"/. "$out"/
+  (cd "$out" && composer validate --strict --no-check-publish --quiet)
+  mkdir -p "$tmp/app" && cd "$tmp/app"
+  printf '{"repositories":[{"type":"path","url":"%s","options":{"symlink":false,"versions":{"joobq/sdk":"%s"}}}],"require":{"joobq/sdk":"%s"}}\n' "$out" "$version" "$version" > composer.json
+  composer install --quiet --no-interaction
+  example php > worker.php
+  php -l worker.php >/dev/null
+  php -r 'require "vendor/autoload.php"; exit(class_exists("JoobQ\\JoobQClient") && class_exists("JoobQ\\JoobQWorker") ? 0 : 1);'
+  ;;
+dotnet)
+  dotnet pack "$src/JoobQ.Sdk.csproj" -c Release -o "$out" --nologo -v quiet -p:IntermediateOutputPath="$tmp/obj/" -p:OutputPath="$tmp/bin/"
+  mkdir -p "$tmp/app" && cd "$tmp/app"
+  dotnet new console --force --name Check --output . >/dev/null
+  dotnet add package JoobQ.Sdk --version "$version" --source "$out" >/dev/null
+  example csharp > Program.cs
+  dotnet build --nologo -v quiet
+  ;;
+*)
+  echo "unknown language $lang" >&2; exit 2 ;;
+esac
+echo "ok: $lang $version"
