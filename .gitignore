@@ -76,3 +76,4 @@ examples/polyglot-demo/rust/Cargo.lock
 website/node_modules
 website/dist
 website/.astro
+website/src/generated
