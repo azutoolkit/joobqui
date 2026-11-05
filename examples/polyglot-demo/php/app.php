@@ -55,6 +55,9 @@ final class GenerateVatInvoicePdfJob extends Job
         $tenantId = (string)($ctx->context['tenant_id'] ?? 'acme-eu');
         $amountCents = (int)($payload['amount_cents'] ?? 19900);
         $country = (string)($payload['country'] ?? 'DE');
+        if (!empty($payload['simulate_error'])) {
+            throw new NonRetryableException("VAT number rejected by the tax authority for order {$orderId}");
+        }
 
         return $ctx->app->renderInvoicePdf($orderId, $tenantId, $amountCents, $country);
     }
@@ -93,18 +96,8 @@ $client = new JoobQClient($gatewayUrl, $sdkToken, fn () => [
     'tax_authority' => $app->taxAuthority,
 ]);
 
-$worker = new JoobQWorker($client, $workerId, $queues, $app);
+$worker = new JoobQWorker($client, $workerId, $queues, $app, serviceName: $app->serviceName);
 $worker->registerJob(GenerateVatInvoicePdfJob::class)->registerWorkflow($monthlyTaxFilingWorkflow);
 
 echo "[php] Starting {$app->serviceName} worker={$workerId}\n";
-$client->registerWorker($workerId, $queues, 4, 'poll', null, $app->serviceName);
-while (true) {
-    $tasks = $client->pollTasks($workerId, $queues, 4);
-    if (empty($tasks)) {
-        usleep(350000);
-        continue;
-    }
-    foreach ($tasks as $task) {
-        $worker->processTask($task);
-    }
-}
+$worker->run(); // polls, runs one task at a time, renews its lease; SIGTERM drains and deregisters

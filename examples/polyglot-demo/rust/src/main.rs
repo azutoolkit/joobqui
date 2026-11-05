@@ -33,6 +33,9 @@ fn tenant(ctx: &Ctx) -> String {
 
 pub fn build_ledger_job() -> JobDef<LedgerApp> {
     JobDef::new("SettleJournalEntryJob", "ledger-rust", |payload: Value, ctx: &Ctx| {
+        if payload["simulate_error"] == true {
+            return Err(Error::non_retryable(format!("ledger out of balance for order {}", payload["order_id"])));
+        }
         let amount = payload["amount_cents"].as_i64().unwrap_or(125_000);
         ctx.app.post_journal_entry(&format!("settlement:{}", tenant(ctx)), amount)
     })

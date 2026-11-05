@@ -44,6 +44,7 @@ stop_demo() {
   fi
   pkill -f "examples/polyglot-demo/" 2>/dev/null || true
   pkill -f "logistics-fulfillment" 2>/dev/null || true
+  pkill -f "acme-ledger-settlement|java -cp classes App|erp-sync.dll" 2>/dev/null || true
   pkill -f "joobqui-demo-worker" 2>/dev/null || true
   redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" DEL joobq:workers >/dev/null 2>&1 || true
   echo "Stopped polyglot demo workers."
@@ -168,6 +169,10 @@ start_proc "worker-python"     env JOOBQ_TEAM="payments-fintech"   python3 "$ROO
 start_proc "worker-typescript" env JOOBQ_TEAM="commerce-checkout"  node "$ROOT/examples/polyglot-demo/typescript/app.ts"
 start_proc "worker-ruby"       env JOOBQ_TEAM="commerce-checkout"  ruby "$ROOT/examples/polyglot-demo/ruby/app.rb"
 start_proc "worker-go"         bash -c "cd '$ROOT/examples/polyglot-demo/go' && JOOBQ_TEAM='supply-chain-ops' go run ."
+start_proc "worker-rust"       bash -c "cd '$ROOT/examples/polyglot-demo/rust' && cargo build -q && JOOBQ_TEAM='payments-fintech' exec ./target/debug/acme-ledger-settlement"
+start_proc "worker-java"       bash -c "cd '$ROOT/examples/polyglot-demo/java' && mkdir -p classes && javac -d classes '$ROOT/sdks/java/src/main/java/io/joobq/JoobQClient.java' App.java && JOOBQ_TEAM='risk-compliance' exec java -cp classes App"
+start_proc "worker-php"        env JOOBQ_TEAM="finance-ops"        php "$ROOT/examples/polyglot-demo/php/app.php"
+start_proc "worker-dotnet"     bash -c "cd '$ROOT/examples/polyglot-demo/dotnet' && dotnet build -nologo -v q -o out && JOOBQ_TEAM='supply-chain-ops' exec dotnet out/erp-sync.dll"
 start_proc "polyglot-cluster"  python3 "$ROOT/examples/polyglot-demo/workload_simulator.py"
 
 echo ""

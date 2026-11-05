@@ -34,7 +34,9 @@ public final class App {
     // 1. Declarative Job Definition (mirrors JoobQ::Job)
     public static final JobDefinition<KycComplianceApp> SANCTIONS_SCREENING_JOB = JobDefinition.<KycComplianceApp>of(
         "SanctionsScreeningJob", "compliance-java", 3,
-        (payload, ctx) -> ctx.app().screenEntity(field(payload, "merchant_id", "merch_8841"), field(payload, "jurisdiction", "GB"))
+        (payload, ctx) -> ctx.app().screenEntity(
+            "true".equals(field(payload, "simulate_error", "false")) ? "SANCTIONED-ENTITY" : field(payload, "merchant_id", "merch_8841"),
+            field(payload, "jurisdiction", "GB"))
     ).encryptedFields("tax_id");
 
     // 2. Declarative Workflow Definition (mirrors JoobQPro::Workflows::DSL)

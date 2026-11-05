@@ -35,10 +35,12 @@ namespace Acme.ErpSync
     {
         // 1. Declarative Job Definition (mirrors JoobQ::Job)
         public static readonly JobDefinition<ErpSyncApp> SyncInventoryLedgerJob = JobDefinition<ErpSyncApp>.Define(
-            name: "SyncInventoryLedgerJob",
+            name: "SyncNetSuiteInventoryJob",
             queue: "erp-dotnet",
             retries: 3,
-            perform: (payload, ctx) => ctx.App.SyncSkuInventoryAsync(payload?["sku"]?.GetValue<string>() ?? "SKU-PRO-CONSOLE", -1,
+            perform: (payload, ctx) => payload?["simulate_error"]?.GetValue<bool>() == true
+                ? throw new NonRetryableException($"SAP RFC lock conflict on material={payload?["sku"]}")
+                : ctx.App.SyncSkuInventoryAsync(payload?["sku"]?.GetValue<string>() ?? "SKU-PRO-CONSOLE", -1,
                 ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>() ?? "acme-us")
         );
 
