@@ -77,8 +77,14 @@ jobs:
       - name: Format
         run: crystal tool format --check src spec
       - name: Specs
-        # Debug info and parallel LLVM modules took the compile of the whole suite past the runner's memory (exit 137).
-        run: crystal spec --no-debug --threads 2
+        # One binary for the whole suite needs more memory than the runner has (the compiler was killed, exit 137):
+        # four binaries, each compiled without debug info, run one after the other.
+        run: |
+          set -e
+          crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr
+          crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
+          crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
+          crystal spec --no-debug --threads 2 spec/*_spec.cr spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/workflows
 
   console:
     name: console (types, unit tests, build, browser)
