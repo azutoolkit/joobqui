@@ -69,6 +69,14 @@ fn main() {
         }),
     ];
 
+    fn ok(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        Ok(json!({"ok": true}))
+    }
+    fn branch(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        let start = now_ms();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        Ok(json!({"start_ms": start, "end_ms": now_ms()}))
+    }
     let wf = |kind: &str| Workflow::<App>::new(format!("conf-{}-{}", kind, lang)).task_queue(wf_queue.clone());
     let workflows = vec![
         wf("steps")
@@ -107,6 +115,20 @@ fn main() {
                 }
                 Ok(json!({"attempt": ctx.attempt()}))
             }),
+        wf("overlap").parallel(|b| b.step("s1", branch).step("s2", branch)),
+        wf("query")
+            .step_with("a", |i: Value, _c: &Ctx| Ok(json!({"doubled": i["x"].as_i64().unwrap_or(0) * 2})),
+                StepOptions { input: json!({"x": input(Some("x"))}), ..Default::default() })
+            .wait_for("hold", "release", 60_000)
+            .step("b", ok)
+            .query("doubled", output("a", Some("doubled")))
+            .query("who", input(Some("who")))
+            .query("released_by", output("hold", Some("by"))),
+        wf("blueprint")
+            .step_with("first", ok, StepOptions { retry: Some(retry_policy(2, 100, 2.0, 1000)), ..Default::default() })
+            .parallel(|b| b.step("left", ok).step("right", ok))
+            .wait_for("gate", "go", 60_000)
+            .step("last", ok),
     ];
 
     let mut client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));

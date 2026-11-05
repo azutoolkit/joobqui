@@ -207,7 +207,21 @@ module Conf
     end
   end
 
-  {% for a in %w[StepA StepB Flaky Reserve Release Charge One Two Join Ok Approved Now First Slow] %}
+  class Branch
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      start = Conf.now_ms
+      sleep 1500.milliseconds
+      Conf.any({start_ms: start, end_ms: Conf.now_ms})
+    end
+  end
+
+  class Doubled
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({doubled: input["x"].as_i64 * 2})
+    end
+  end
+
+  {% for a in %w[StepA StepB Flaky Reserve Release Charge One Two Join Ok Approved Now First Slow Branch Doubled] %}
     JoobQPro::Workflows.register_activity Conf::{{ a.id }}, "conf.{{ a.id.underscore }}"
   {% end %}
 
@@ -243,6 +257,29 @@ module Conf
       workflow "conf-resume-#{LANG}" do
         step "first", First
         step "slow", Slow, retry: retry_policy(attempts: 3, initial: 100.milliseconds), heartbeat: 4.seconds
+      end,
+      workflow "conf-overlap-#{LANG}" do
+        parallel do
+          step "s1", Branch
+          step "s2", Branch
+        end
+      end,
+      workflow "conf-query-#{LANG}" do
+        step "a", Doubled, input: {x: input(:x)}
+        wait_for "hold", signal: "release", timeout: 60.seconds
+        step "b", Ok
+        query "doubled", ref("steps.a.output.doubled")
+        query "who", ref("input.who")
+        query "released_by", ref("steps.hold.output.by")
+      end,
+      workflow "conf-blueprint-#{LANG}" do
+        step "first", Ok, retry: retry_policy(attempts: 2, initial: 100.milliseconds)
+        parallel do
+          step "left", Ok
+          step "right", Ok
+        end
+        wait_for "gate", signal: "go", timeout: 60.seconds
+        step "last", Ok
       end,
     ]
   end

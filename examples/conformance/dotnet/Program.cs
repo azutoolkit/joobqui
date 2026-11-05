@@ -79,6 +79,13 @@ namespace Conformance
                 }),
             };
 
+            static Task<object?> Ok(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { ok = true });
+            static async Task<object?> Branch(JsonNode? i, ExecutionContext<App> c)
+            {
+                var start = NowMs();
+                await Task.Delay(1500);
+                return new { start_ms = start, end_ms = NowMs() };
+            }
             var workflows = new List<WorkflowBlueprint<App>>
             {
                 Wf("steps")
@@ -110,6 +117,19 @@ namespace Conformance
                         if (ctx.Attempt == 1) await Task.Delay(60000);
                         return new { attempt = ctx.Attempt };
                     }),
+                Wf("overlap").Parallel(b => b.Step("s1", Branch).Step("s2", Branch)),
+                Wf("query")
+                    .Step("a", (i, c) => Task.FromResult<object?>(new { doubled = Num(i?["x"]) * 2 }), input: new { x = Dsl.Input("x") })
+                    .WaitFor("hold", "release", 60000)
+                    .Step("b", Ok)
+                    .Query("doubled", Dsl.Output("a", "doubled"))
+                    .Query("who", Dsl.Input("who"))
+                    .Query("released_by", Dsl.Output("hold", "by")),
+                Wf("blueprint")
+                    .Step("first", Ok, retry: Dsl.RetryPolicy(attempts: 2, initialMs: 100))
+                    .Parallel(b => b.Step("left", Ok).Step("right", Ok))
+                    .WaitFor("gate", "go", 60000)
+                    .Step("last", Ok),
             };
 
             var client = new JoobQClient(Env("JOOBQ_GATEWAY_URL"), Env("JOOBQ_SDK_TOKEN")) { ServiceName = $"conformance-{Lang}" };
