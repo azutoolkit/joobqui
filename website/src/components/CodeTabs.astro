@@ -7,14 +7,16 @@ interface Props {
   examples: CodeExample[];
   /** Unique per page; prefixes the tab and panel ids. */
   id: string;
+  /** Accessible name of the tab list. */
+  label?: string;
 }
-const { examples, id } = Astro.props;
+const { examples, id, label = 'Code examples' } = Astro.props;
 const tone = { oss: 'pill-accent', pro: 'pill-pro', console: 'pill-neutral' } as const;
 ---
 
 <div data-tabs class="panel overflow-hidden">
   <div class="flex items-center gap-2 border-b border-line bg-surface px-3">
-    <div role="tablist" aria-label="Code examples" class="flex min-w-0 gap-1 overflow-x-auto py-2">
+    <div role="tablist" aria-label={label} class="flex min-w-0 gap-1 overflow-x-auto py-2">
       {
         examples.map((example, i) => (
           <button
@@ -43,7 +45,11 @@ const tone = { oss: 'pill-accent', pro: 'pill-pro', console: 'pill-neutral' } as
       >
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2 px-4 py-2 font-mono text-[0.72rem]">
           <span class="text-faint">{example.files.map((file) => file.filename).join(' · ')}</span>
-          <span class={`pill pill-dot font-sans ${tone[example.product]}`}>{editionLabels[example.product]}</span>
+          {example.product ? (
+            <span class={`pill pill-dot font-sans ${tone[example.product]}`}>{editionLabels[example.product]}</span>
+          ) : (
+            example.badge && <span class="pill pill-neutral font-sans">{example.badge}</span>
+          )}
         </div>
         {example.files.map((file) => (
           <div class="code-block max-h-[30rem] overflow-y-auto">

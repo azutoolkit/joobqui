@@ -5,7 +5,21 @@
 // - console:  joobqui Dockerfile.selfhosted and src/cli/self_hosted_cli.cr
 // When an API changes, update the sample here and run `pnpm build`.
 
-export type CodeLang = 'crystal' | 'yaml' | 'bash' | 'dockerfile' | 'json' | 'text';
+export type CodeLang =
+  | 'crystal'
+  | 'yaml'
+  | 'bash'
+  | 'dockerfile'
+  | 'json'
+  | 'text'
+  | 'python'
+  | 'typescript'
+  | 'ruby'
+  | 'go'
+  | 'toml'
+  | 'java'
+  | 'php'
+  | 'csharp';
 
 export interface CodeFile {
   filename: string;
@@ -18,7 +32,10 @@ export interface CodeExample {
   label: string;
   /** One sentence under the tab, saying what the sample does. */
   caption: string;
-  product: 'oss' | 'pro' | 'console';
+  /** Edition pill in the tab header. Leave it out and set `badge` for samples that are not about one edition. */
+  product?: 'oss' | 'pro' | 'console';
+  /** Plain label shown instead of the edition pill. */
+  badge?: string;
   files: CodeFile[];
 }
 

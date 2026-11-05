@@ -69,7 +69,7 @@ export const pillars: Pillar[] = [
     edition: 'oss',
     name: 'JoobQ',
     tag: 'Open source · MIT',
-    summary: 'Redis-backed job queues for Crystal, with typed jobs and nothing else to run.',
+    summary: 'Redis-backed job queues, native to Crystal, with typed jobs and nothing else to run.',
     points: [
       'Typed `JoobQ::Job` structs, per-queue workers and throttles',
       'Exponential-backoff retries and a dead-letter set',
@@ -113,9 +113,9 @@ export const featureSections: FeatureSection[] = [
   {
     id: 'features',
     eyebrow: 'Queues',
-    title: 'Background jobs the Crystal way',
+    title: 'Background jobs, native in Crystal',
     intro:
-      'Jobs are structs checked by the compiler. JoobQ keeps them in Redis, runs them on fibers, and stops cleanly on SIGTERM.',
+      'In Crystal, jobs are structs checked by the compiler. JoobQ keeps them in Redis, runs them on fibers, and stops cleanly on SIGTERM. Workers in the other 8 languages reach the same queues through the SDK gateway.',
     features: [
       {
         edition: 'oss',

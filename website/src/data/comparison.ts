@@ -38,6 +38,8 @@ export const comparison: ComparisonGroup[] = [
     group: 'Queues and jobs',
     rows: [
       { feature: 'Typed jobs, Redis queues, per-queue workers', oss: true, pro: true, console: 'Pause, resume, clear, resize' },
+      // joobqui sdks/ + src/endpoints/api/sdk_endpoints.cr (the gateway the 8 SDKs call).
+      { feature: 'Worker languages', oss: 'Crystal', pro: 'Crystal', console: '+ 8 SDKs via /api/v1/sdk' },
       { feature: 'Retries with exponential backoff', oss: true, pro: true, console: 'Retry and delete jobs' },
       { feature: 'Dead-letter set and redrive', oss: true, pro: true, console: 'Bulk redrive and purge' },
       { feature: 'Delayed, recurring and cron jobs', oss: true, pro: true, console: 'Pause, resume, run now' },

@@ -84,9 +84,9 @@ export interface SiteConfig {
 
 export const site: SiteConfig = {
   name: 'JoobQ',
-  title: 'JoobQ: job queues and durable workflows for Crystal',
+  title: 'JoobQ: job queues and durable workflows for 9 languages, first-class in Crystal',
   description:
-    'Open-source Redis job queues for Crystal, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.',
+    'Open-source Redis job queues for Crystal, worker SDKs for 8 more languages, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.',
   // The site's own repository (navbar GitHub link, issues, "Edit this page"). The JoobQ library
   // keeps its own link in `products` and the footer.
   repoUrl: 'https://github.com/azutoolkit/joobqui',
@@ -102,6 +102,7 @@ export const site: SiteConfig = {
   ],
   nav: [
     { label: 'Features', href: '#features' },
+    { label: 'Languages', href: '#sdks' },
     { label: 'Workflows', href: '#workflows' },
     { label: 'Console', href: '#console' },
     { label: 'Comparison', href: '#comparison' },
@@ -116,12 +117,14 @@ export const site: SiteConfig = {
     href: '/docs/tutorials/first-durable-workflow',
   },
   hero: {
-    eyebrow: 'Open source core · Pro workflows · Self-hosted console',
+    eyebrow: 'Open source core · Pro workflows · 9 languages · Self-hosted console',
     // The brief asked for "Sub-Millisecond ..."; the repository's measurements do not back a
     // sub-millisecond claim (design/implementation-validation.md), so the headline names no number.
-    headline: 'Type-Safe Job Queues & Durable Workflows for Crystal.',
+    // 9 languages: Crystal (the joobq / joobq_pro shards) plus the 8 SDKs in joobqui's sdks/ (dotnet, go, java,
+    // php, python, ruby, rust, typescript), which talk to the JoobQUI SDK gateway (/api/v1/sdk).
+    headline: 'Type-safe job queues & durable workflows for 9 languages — first-class in Crystal.',
     subheadline:
-      'Start with open-source Redis queues in 5 minutes. Scale to event-sourced sagas, deterministic replay, and a real-time self-hosted operator console without leaving Crystal.',
+      'Start with open-source Redis queues in Crystal in 5 minutes, and run workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through the JoobQUI gateway. Scale to event-sourced sagas, deterministic replay and a real-time self-hosted operator console.',
     primary: { label: 'Quickstart Guide', href: '/docs/tutorials/first-10-minutes' },
     secondary: { label: 'Explore JoobQUI Console', href: '#console' },
   },
