@@ -48,9 +48,9 @@ A workflow is code: a blueprint of nodes the worker runs in order, each recorded
 | `step(name, activity, input:, retry:, compensate:)` | Runs the activity with its resolved input. `retry` re-runs it in the worker (attempts, initial delay, backoff, maximum). |
 | `wait_for(name, signal:, timeout_ms:)` | Durable wait for a signal (below). Its output is the signal's payload. |
 | `timer(name, for_ms:)` | Durable wait for a time (below). Its output is `{"timer": name, "fired_at": ms}`. |
-| `parallel { ... }` | Runs the children (concurrently where the language allows); its output is `{child: output}`. |
+| `parallel { ... }` | Runs the children concurrently (threads, goroutines, tasks or promises; PHP forks a process per branch, see below); its output is `{child: output}`. |
 | `sequence { ... }` | Runs the children in order; its output is `{child: output}`. |
-| `query(name, ref)` | Declares a query (kept in the blueprint; not served by the gateway yet). |
+| `query(name, ref)` | Declares a query, answered by the server from the run's input and checkpoints (below). |
 
 - **References** resolve against the workflow input and the checkpoints: `input()`, `input("k")`, `output("step")`,
   `output("step", "k")`, `ref("steps.a.output.k")`. A reference to an unknown or later step is an error when the blueprint
@@ -62,6 +62,49 @@ A workflow is code: a blueprint of nodes the worker runs in order, each recorded
   checkpoint `compensate:<step>`; the input defaults to the step's output, or is the `compensate` input reference. Then the
   task fails and the run is `failed`.
 - **Output:** the output of the last top-level node.
+
+### Blueprint registration
+
+At start, before it registers itself, the worker sends each registered workflow's blueprint with
+`POST /sdk/blueprints` `{name, sdk_language, worker_id, blueprint}`:
+
+```json
+{"name": "checkout", "version": 1, "task_queue": "workflows",
+ "queries": {"total": "${steps.charge.output.amount}"},
+ "nodes": [
+   {"name": "reserve", "kind": "step", "activity": "reserve_stock", "references": ["${input.sku}"],
+    "retry": {"attempts": 3, "initial_ms": 100, "backoff": 2.0, "maximum_ms": 1000},
+    "compensate": {"activity": "release_stock", "references": ["${steps.reserve.output}"]}},
+   {"name": "parallel_2", "kind": "parallel", "children": [{"name": "charge", "kind": "step", "references": ["${input}"]}]},
+   {"name": "approval", "kind": "wait_for", "signal": "approve", "timeout_ms": 60000},
+   {"name": "cool_off", "kind": "timer", "for_ms": 1000}]}
+```
+
+- A step sends the references its input makes (`["${input}"]` for the whole input), never the literal values around
+  them. `activity` is the handler's name where the language has one (a named function or class), else null.
+- The gateway keeps only these fields, checks them (unique node names, references to steps the blueprint has, query
+  names other than `state` and `steps`, a reserved signal or step name is refused with 422; a name a Crystal workflow
+  uses is refused with 409) and versions the blueprint by the SHA-256 of its canonical JSON (sorted keys):
+  `{name, blueprint_hash, created, definition}`. A known hash changes nothing (`created: false`). A new one is kept
+  beside the old ones (`joobqui:sdk:blueprints:<name>`, the newest 50) and gets an engine stand-in definition of its own
+  (`definition`) carrying its queries: runs started from then on are pinned to it, runs in flight keep theirs.
+- A blueprint the gateway refuses (4xx) is logged and not sent again; a 5xx or a network error is retried with the
+  worker's registration.
+- The console then shows an SDK run with the blueprint's structure: every node (also those not run yet), each depending
+  on the nodes before it (a parallel group's branches all start after what precedes it, and what follows waits for every
+  branch), with its kind, signal, activity and retry attempts.
+- Only runs started after their version was registered get its structure and queries; a run started before any worker
+  registered a blueprint shows the steps it ran, as before.
+
+### Queries
+
+`POST /api/v1/workflows/:id/query {name}` (the console's query box, operator) answers a blueprint's query on the server:
+the reference is resolved against the run's input and checkpoints with the same rules as a step input
+(`${input...}`, `${steps.<step>.output...}`), by the engine's `Query.run`, so no worker is asked and a closed run still
+answers. A step that has not run answers `null`; an unknown query is a 404. `state` and `steps` are the built-in queries
+every run answers. Values with secret-looking names are masked, as everywhere in the API. A query that needs code (a
+computed answer) is not supported: it would need a round-trip to a live worker that holds the run, which a closed or
+waiting run does not have.
 
 ### Durable waits
 
@@ -90,7 +133,14 @@ A worker never holds a lease while a run waits:
 - When the gateway cannot be reached or answers 5xx, it waits 250 ms, doubling up to 5 s, and goes on.
 - **Shutdown:** SIGTERM or SIGINT (or `stop()`) stops polling, lets the tasks it runs finish (30 s by default), then
   deregisters. A task it gives up on is left to its lease.
-- PHP runs one task at a time (no threads); the other SDKs run `concurrency` tasks concurrently.
+- PHP (no threads) forks: with ext-pcntl and `concurrency` > 1 the worker is a parent and a pool of `concurrency`
+  processes, each running the poll loop one task at a time; the parent registers, replaces a process that died and on
+  SIGTERM/SIGINT forwards the signal, waits for the running tasks, then deregisters. A `parallel` runs each branch in a
+  forked process that reports its checkpoints to the gateway and sends its outputs back over a pipe as JSON. Processes
+  share no state: each has its own copy of the app (`appFactory` builds one per process, else the app is copied at the
+  fork, and a connection opened before the fork is shared, so open connections lazily or in `appFactory`). Without
+  ext-pcntl the worker runs one task at a time and a `parallel` runs its branches in turn (logged once). The other SDKs
+  run `concurrency` tasks concurrently in one process.
 
 ## Error reports
 

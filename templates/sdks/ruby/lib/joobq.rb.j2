@@ -41,7 +41,7 @@ module JoobQ
   end
 
   RetryPolicy = Struct.new(:attempts, :initial_ms, :backoff, :maximum_ms, keyword_init: true)
-  Compensation = Struct.new(:handler, :input, keyword_init: true)
+  Compensation = Struct.new(:handler, :input, :activity, keyword_init: true)
   DataRef = Struct.new(:expr) do
     def to_s
       expr
@@ -54,7 +54,7 @@ module JoobQ
     end
 
     def compensation(handler, input: nil)
-      Compensation.new(handler: JoobQ.normalize_callable(handler), input: input)
+      Compensation.new(handler: JoobQ.normalize_callable(handler), input: input, activity: JoobQ.activity_name(handler))
     end
 
     def input(key = nil)
@@ -76,6 +76,26 @@ module JoobQ
   end
 
   extend DSL
+
+  # The `${...}` references a step input makes (a blueprint sends these, never the literal values around them).
+  def self.collect_references(spec, found = [])
+    case spec
+    when DataRef then found << spec.expr unless found.include?(spec.expr)
+    when Hash then spec.each_value { |v| collect_references(v, found) }
+    when Array then spec.each { |v| collect_references(v, found) }
+    end
+    found
+  end
+
+  # A readable name for a step's activity: its class or job name; nil for a block or lambda.
+  def self.activity_name(target)
+    return target.job_name if target.respond_to?(:job_name)
+    return target.name if target.is_a?(Class) || target.is_a?(Module)
+    return target.name.to_s if target.is_a?(Method)
+    return nil if target.nil? || target.is_a?(Proc)
+
+    target.class.name
+  end
 
   def self.normalize_callable(target)
     return target if target.respond_to?(:call)
@@ -221,6 +241,7 @@ module JoobQ
         kind: "step",
         name: step_name,
         handler: callable,
+        activity: JoobQ.activity_name(activity),
         input_spec: input,
         retry: retry_policy || binding.local_variable_get(:retry),
         compensate: compensate
@@ -260,23 +281,38 @@ module JoobQ
       self
     end
 
+    # The workflow's structure as data, as the worker registers it with the gateway (`CONTRACT.md`).
     def to_blueprint
       {
         "name" => @name,
         "version" => @version,
-        "timeout_ms" => @timeout_ms,
         "task_queue" => @task_queue,
         "queries" => @queries.transform_values(&:to_s),
-        "steps" => @steps.map do |s|
-          {
-            "name" => s[:name],
-            "kind" => s[:kind],
-            "dependencies" => JoobQ.extract_step_dependencies(s[:input_spec]),
-            "has_compensation" => !s[:compensate].nil?,
-            "retry_attempts" => s[:retry] ? s[:retry].attempts : 1
-          }
-        end
+        "nodes" => @steps.map { |s| blueprint_node(s) }
       }
+    end
+
+    private def blueprint_node(node)
+      out = { "name" => node[:name], "kind" => node[:kind] }
+      case node[:kind]
+      when "parallel", "sequence"
+        out["children"] = node[:children].map { |c| blueprint_node(c) }
+      when "wait_for"
+        out.merge!("signal" => node[:signal], "timeout_ms" => node[:timeout_ms])
+      when "timer"
+        out["for_ms"] = node[:duration_ms]
+      else
+        out["activity"] = node[:activity]
+        out["references"] = node[:input_spec].nil? ? ["${input}"] : JoobQ.collect_references(node[:input_spec])
+        if (r = node[:retry])
+          out["retry"] = { "attempts" => r.attempts, "initial_ms" => r.initial_ms, "backoff" => r.backoff, "maximum_ms" => r.maximum_ms }
+        end
+        if (c = node[:compensate])
+          out["compensate"] = { "activity" => c.activity,
+                                "references" => JoobQ.collect_references(c.input.nil? ? output(node[:name]) : c.input) }
+        end
+      end
+      out
     end
 
     def execute(workflow_input, ctx)
@@ -516,6 +552,16 @@ module JoobQ
       })
     end
 
+    # Sends a workflow's blueprint; the gateway keeps each new content hash (`created`) and ignores a known one.
+    def register_blueprint(workflow_def, worker_id: nil)
+      post("/api/v1/sdk/blueprints", {
+        name: workflow_def.name,
+        sdk_language: "ruby",
+        worker_id: worker_id,
+        blueprint: workflow_def.to_blueprint
+      })
+    end
+
     def register_worker(worker_id:, task_queues:, concurrency: 4, service_name: nil, team: nil, delivery_mode: "poll", callback_url: nil)
       post("/api/v1/sdk/workers/register", {
         worker_id: worker_id,
@@ -643,6 +689,8 @@ module JoobQ
       @inflight = {}
       @lock = Mutex.new
       @stopping = false
+      @workflows = {}
+      @blueprints_sent = {}
     end
 
     def use(&block)
@@ -660,6 +708,7 @@ module JoobQ
       if workflow_def.respond_to?(:task_queue) && !@task_queues.include?(workflow_def.task_queue)
         @task_queues << workflow_def.task_queue
       end
+      @workflows[workflow_def.name] = workflow_def
       @handlers[workflow_def.name] = ->(payload, ctx) { workflow_def.execute(payload, ctx) }
       self
     end
@@ -771,8 +820,25 @@ module JoobQ
     private
 
     def register
+      register_blueprints # first: a worker that shows up has its blueprints in
       @client.register_worker(worker_id: @worker_id, task_queues: @task_queues, concurrency: @concurrency,
                               service_name: @service_name, team: @team)
+    end
+
+    # Registers every workflow's blueprint once; one the gateway refuses (4xx) is logged and not sent again.
+    def register_blueprints
+      @workflows.each do |name, wf|
+        next if @blueprints_sent[name]
+
+        begin
+          @client.register_blueprint(wf, worker_id: @worker_id)
+        rescue GatewayError => e
+          raise if e.status >= 500
+
+          warn "joobq: blueprint of #{name} refused: #{e.message}"
+        end
+        @blueprints_sent[name] = true
+      end
     end
 
     def renew_leases
