@@ -74,7 +74,7 @@ A task is leased to one worker at a time. If that worker stops renewing the leas
 
 So a handler **can run more than once** for the same job: once on the worker that died after doing the work but before reporting it, once on the next one. Write handlers so that running them twice is harmless: use the job's id (on the leased task, `ctx.task`) or a business key as an idempotency key with your payment provider, upsert instead of insert, check before you send the email.
 
-A worker that receives SIGTERM or SIGINT stops polling, lets its running tasks finish (30 seconds by default) and deregisters, so deploys and scale-downs do not cause duplicate runs. PHP runs one task at a time; the other SDKs run `concurrency` tasks concurrently.
+A worker that receives SIGTERM or SIGINT stops polling, lets its running tasks finish (30 seconds by default) and deregisters, so deploys and scale-downs do not cause duplicate runs. The SDKs run `concurrency` tasks concurrently. PHP does so with ext-pcntl and ext-posix, as `concurrency` forked worker processes, and runs one task at a time without them (the forked pool needs #39, `claude/sdk-queries-blueprints`; before it, PHP runs one task at a time).
 
 ---
 
