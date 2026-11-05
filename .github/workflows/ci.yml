@@ -77,7 +77,8 @@ jobs:
       - name: Format
         run: crystal tool format --check src spec
       - name: Specs
-        run: crystal spec
+        # Debug info and parallel LLVM modules took the compile of the whole suite past the runner's memory (exit 137).
+        run: crystal spec --no-debug --threads 2
 
   console:
     name: console (types, unit tests, build, browser)
@@ -230,7 +231,7 @@ jobs:
           TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
         run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
       - run: shards install --frozen
-      - run: crystal build src/self_hosted.cr -o bin/joobqui-selfhosted
+      - run: mkdir -p bin && crystal build --no-debug src/self_hosted.cr -o bin/joobqui-selfhosted
       - name: The generated SDKs match their templates
         run: |
           REDIS_PORT=6379 bin/joobqui-selfhosted sdk:generate
