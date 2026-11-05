@@ -57,7 +57,7 @@ public final class Worker {
     }
 
     static WorkflowBlueprint<App> wf(String kind) {
-        return DSL.<App>workflow("conf." + kind + "." + LANG).taskQueue(WF_QUEUE);
+        return DSL.<App>workflow("conf-" + kind + "-" + LANG).taskQueue(WF_QUEUE);
     }
 
     public static void main(String[] args) throws Exception {
@@ -75,6 +75,7 @@ public final class Worker {
                 return report(ctx, "retry", p, map("attempt", ctx.attempt()));
             }),
             JobDefinition.<App>of("conf.dead", QUEUE, 3, (p, ctx) -> {
+                report(ctx, "dead_attempt", p, Map.of());
                 throw new NonRetryableException("permanent failure " + m(p).get("probe"));
             }),
             JobDefinition.<App>of("conf.exhaust", QUEUE, 1, (p, ctx) -> {

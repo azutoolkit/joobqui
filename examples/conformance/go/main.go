@@ -68,6 +68,7 @@ func main() {
 			return report(ec, "retry", p, map[string]any{"attempt": ec.Task.Attempt})
 		}),
 		joobq.DefineJob[*App]("conf.dead", opts, func(p map[string]any, ec *EC) (any, error) {
+			_, _ = report(ec, "dead_attempt", p, nil)
 			return nil, joobq.NewNonRetryableError(fmt.Sprintf("permanent failure %v", p["probe"]))
 		}),
 		joobq.DefineJob[*App]("conf.exhaust", joobq.JobOptions{Queue: queue, Retries: 1}, func(p map[string]any, ec *EC) (any, error) {
@@ -92,7 +93,7 @@ func main() {
 	}
 
 	wf := func(kind string) *joobq.WorkflowBlueprint[*App] {
-		return joobq.Workflow[*App](fmt.Sprintf("conf.%s.%s", kind, lang), joobq.WorkflowOptions{TaskQueue: wfQueue})
+		return joobq.Workflow[*App](fmt.Sprintf("conf-%s-%s", kind, lang), joobq.WorkflowOptions{TaskQueue: wfQueue})
 	}
 	value := func(v int) func(map[string]any, *EC) (any, error) {
 		return func(map[string]any, *EC) (any, error) { return map[string]any{"v": v}, nil }

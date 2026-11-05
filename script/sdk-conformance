@@ -187,7 +187,7 @@ class Suite:
         return f"{scenario}-{self.nonce}"
 
     def wf_name(self, kind: str) -> str:
-        return f"conf.{kind}.{self.lang}"
+        return f"conf-{kind}-{self.lang}"
 
     def result(self, scenario: str, probe: str, timeout: float = 30.0) -> dict:
         def find() -> Optional[dict]:
@@ -271,7 +271,10 @@ class Suite:
             check(bool(err.get("raw_stacktrace")), "no raw_stacktrace in the dead letter")
         else:
             check(bool(err.get("backtrace")), "no backtrace in the dead letter")
-        # A non-retryable error is not retried: the run is attempt 1, so no retry result exists.
+        # A non-retryable error is not retried: the handler ran exactly once.
+        time.sleep(1.0)
+        attempts = self.results_for("dead_attempt", probe)
+        check(len(attempts) == 1, f"the handler ran {len(attempts)} times; a non-retryable error must not be retried")
 
     def job_retry_exhausted(self) -> None:
         probe = self.probe("job_retry_exhausted")
@@ -292,7 +295,8 @@ class Suite:
         if stored is None:
             check(sealed is None, "the delayed job ran before its delay")
             raise Fail(f"the delayed job {jid} is not in the scheduled set")
-        raw_card = json.dumps((stored.get("job") or {}).get("payload", {}).get("card_number"))
+        job = stored.get("job") or {}
+        raw_card = json.dumps((job if self.native else job.get("payload") or {}).get("card_number"))
         check(card not in raw_card, "the sealed field is stored in plain text")
         check("jqe1:" in raw_card or "redacted" in raw_card.lower() or raw_card != "null",
               f"the sealed field is not sealed at rest: {raw_card}")
@@ -300,6 +304,11 @@ class Suite:
         check(done.get("card_sha256") == hashlib.sha256(card.encode()).hexdigest(), "the handler did not see the opened value")
         check(done.get("now_ms", 0) - produced.get("now_ms", 0) >= 1400,
               f"ran {done.get('now_ms', 0) - produced.get('now_ms', 0)} ms after enqueue, delay was 1500 ms")
+
+    def results_for(self, scenario: str, probe: str) -> List[dict]:
+        page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")
+        return [i for i in page.get("items", []) if ((i.get("job") or {}).get("payload") or {}).get("scenario") == scenario
+                and ((i.get("job") or {}).get("payload") or {}).get("probe") == probe]
 
     def result_now(self, scenario: str, probe: str) -> Optional[dict]:
         page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")
@@ -442,7 +451,9 @@ def run_language(api: Api, lang: str, env: Dict[str, str], log_dir: str, skip_bu
     except Fail as err:
         stop_sink.set()
         worker.stop()
-        return {s: {"pass": False, "error": f"worker: {err}"} for s in SCENARIOS}
+        cells = {s: {"pass": False, "error": "worker did not start (see the first scenario)"} for s in SCENARIOS}
+        cells[SCENARIOS[0]]["error"] = f"worker: {err}"[:500]
+        return cells
 
     def run(name: str) -> None:
         started = time.time()

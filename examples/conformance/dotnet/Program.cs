@@ -44,7 +44,7 @@ namespace Conformance
             return null;
         }
 
-        static WorkflowBlueprint<App> Wf(string kind) => Dsl.Workflow<App>($"conf.{kind}.{Lang}", taskQueue: WfQueue);
+        static WorkflowBlueprint<App> Wf(string kind) => Dsl.Workflow<App>($"conf-{kind}-{Lang}", taskQueue: WfQueue);
 
         public static async Task Main()
         {
@@ -60,7 +60,11 @@ namespace Conformance
                     if (ctx.Attempt < 3) throw new InvalidOperationException($"transient failure on attempt {ctx.Attempt}");
                     return Report(ctx, "retry", p, new() { ["attempt"] = ctx.Attempt });
                 }),
-                JobDefinition<App>.Define("conf.dead", Queue, 3, (p, ctx) => throw new NonRetryableException($"permanent failure {p?["probe"]}")),
+                JobDefinition<App>.Define("conf.dead", Queue, 3, async (p, ctx) =>
+                {
+                    await Report(ctx, "dead_attempt", p);
+                    throw new NonRetryableException($"permanent failure {p?["probe"]}");
+                }),
                 JobDefinition<App>.Define("conf.exhaust", Queue, 1, (p, ctx) => throw new InvalidOperationException($"always failing {p?["probe"]}")),
                 sealedJob,
                 JobDefinition<App>.Define("conf.produce", Queue, 3, async (p, ctx) =>

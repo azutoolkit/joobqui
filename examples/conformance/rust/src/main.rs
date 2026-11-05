@@ -56,7 +56,7 @@ fn main() {
             }
             report(ctx, "retry", &p, json!({"attempt": ctx.attempt()}))
         }).retries(3),
-        JobDef::new("conf.dead", queue.clone(), |p: Value, _ctx: &Ctx| Err(Error::non_retryable(format!("permanent failure {}", p["probe"].as_str().unwrap_or(""))))),
+        JobDef::new("conf.dead", queue.clone(), |p: Value, ctx: &Ctx| report(ctx, "dead_attempt", &p, json!({})).and(Err(Error::non_retryable(format!("permanent failure {}", p["probe"].as_str().unwrap_or("")))))),
         JobDef::new("conf.exhaust", queue.clone(), |p: Value, _ctx: &Ctx| Err(Error::new(format!("always failing {}", p["probe"].as_str().unwrap_or(""))))).retries(1),
         JobDef::new("conf.sealed", queue.clone(), move |p: Value, ctx: &Ctx| (sealed.handler)(p, ctx)).encrypted_fields(vec!["card_number".into()]),
         JobDef::new("conf.produce", queue.clone(), move |p: Value, ctx: &Ctx| {
@@ -69,7 +69,7 @@ fn main() {
         }),
     ];
 
-    let wf = |kind: &str| Workflow::<App>::new(format!("conf.{}.{}", kind, lang)).task_queue(wf_queue.clone());
+    let wf = |kind: &str| Workflow::<App>::new(format!("conf-{}-{}", kind, lang)).task_queue(wf_queue.clone());
     let workflows = vec![
         wf("steps")
             .step_with("a", |i: Value, ctx: &Ctx| Ok(json!({"doubled": i["x"].as_i64().unwrap_or(0) * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")})),

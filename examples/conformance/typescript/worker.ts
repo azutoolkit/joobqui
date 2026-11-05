@@ -45,7 +45,10 @@ const jobs = [
     if (ctx.attempt < 3) throw new Error(`transient failure on attempt ${ctx.attempt}`)
     return report(ctx, 'retry', p, { attempt: ctx.attempt })
   } }),
-  defineJob<App>({ name: 'conf.dead', queue: QUEUE, perform: async (p) => { throw new NonRetryableError(`permanent failure ${p.probe}`) } }),
+  defineJob<App>({ name: 'conf.dead', queue: QUEUE, perform: async (p, ctx) => {
+    await report(ctx, 'dead_attempt', p)
+    throw new NonRetryableError(`permanent failure ${p.probe}`)
+  } }),
   defineJob<App>({ name: 'conf.exhaust', queue: QUEUE, retries: 1, perform: async (p) => { throw new Error(`always failing ${p.probe}`) } }),
   sealed,
   defineJob<App>({ name: 'conf.produce', queue: QUEUE, perform: async (p, ctx) => {
@@ -55,7 +58,7 @@ const jobs = [
   defineJob<App>({ name: 'conf.slow', queue: QUEUE, perform: async (p, ctx) => { await sleep(p.ms ?? 2500); return report(ctx, 'slow', p) } }),
 ]
 
-const wf = (kind: string) => workflow<App>(`conf.${kind}.${LANG}`, { taskQueue: WF_QUEUE })
+const wf = (kind: string) => workflow<App>(`conf-${kind}-${LANG}`, { taskQueue: WF_QUEUE })
 const value = (v: number) => async () => ({ v })
 const workflows = [
   wf('steps')

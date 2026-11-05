@@ -52,7 +52,10 @@ class DeadJob
   include JoobQ::Job
   job_name "conf.dead"
   queue QUEUE
-  def self.perform(p, _ctx) = raise(JoobQ::NonRetryableError, "permanent failure #{p['probe']}")
+  def self.perform(p, ctx)
+    report(ctx, "dead_attempt", p)
+    raise JoobQ::NonRetryableError, "permanent failure #{p['probe']}"
+  end
 end
 
 class ExhaustJob
@@ -93,7 +96,7 @@ end
 
 include JoobQ::DSL
 
-def wf(kind) = JoobQ::WorkflowBlueprint.new("conf.#{kind}.#{LANG}", task_queue: WF_QUEUE)
+def wf(kind) = JoobQ::WorkflowBlueprint.new("conf-#{kind}-#{LANG}", task_queue: WF_QUEUE)
 
 workflows = [
   wf("steps")

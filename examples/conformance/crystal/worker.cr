@@ -1,0 +1,280 @@
+# Crystal reference worker for script/sdk-conformance (templates/sdks/CONTRACT.md): JoobQ jobs and JoobQ Pro workflows
+# running natively, the behaviour the SDKs are measured against. Build from the repository root (it uses lib/).
+#
+#   worker           run the queues and the workflow worker until SIGTERM/SIGINT
+#   produce TYPE JSON MAX_RETRIES   enqueue a job (prints its jid): JoobQ jobs are enqueued by Crystal code
+require "http/client"
+require "digest/sha256"
+require "joobq"
+require "joobq_pro"
+
+module Conf
+  LANG    = ENV["CONF_LANG"]? || "crystal"
+  QUEUE   = ENV["CONF_QUEUE"]? || "conf-crystal"
+  SEALED  = "#{QUEUE}-sealed"
+  RESULTS = ENV["CONF_RESULTS_QUEUE"]? || "conf-results-crystal"
+
+  # The application's container. A Crystal app holds it where its classes reach it: JoobQ builds jobs and activities
+  # itself, so there is no `ctx.app` (and no request context) to hand over.
+  class App
+    getter marker = ENV["CONF_APP_MARKER"]? || ""
+    @calls = Hash(String, Int32).new(0)
+    @lock = Mutex.new
+
+    def count(key : String) : Int32
+      @lock.synchronize { @calls[key] += 1 }
+    end
+  end
+
+  class_getter app = App.new
+
+  def self.now_ms : Int64
+    Time.utc.to_unix_ms
+  end
+
+  # Results go to the harness's sink queue through the gateway (that queue has no Crystal job class).
+  def self.report(scenario : String, probe : String, values = {} of String => JSON::Any) : Nil
+    body = {"scenario" => JSON::Any.new(scenario), "probe" => JSON::Any.new(probe), "now_ms" => JSON::Any.new(now_ms)}.merge(values)
+    headers = HTTP::Headers{"Authorization" => "Bearer #{ENV["JOOBQ_SDK_TOKEN"]}", "Content-Type" => "application/json"}
+    HTTP::Client.post("#{ENV["JOOBQ_GATEWAY_URL"]}/api/v1/sdk/jobs", headers: headers,
+      body: {queue: RESULTS, job_type: "conf.result", payload: body}.to_json)
+  end
+
+  def self.any(v) : JSON::Any
+    JSON.parse(v.to_json)
+  end
+
+  class NonRetryableError < Exception
+  end
+
+  # One job class dispatching on `kind`: a JoobQ queue runs a single job class.
+  struct ConfJob
+    include JoobQ::Job
+
+    @queue = QUEUE
+    @retries = 3
+    @max_retries = 3
+    @expires = 1.day.from_now.to_unix_ms
+
+    property kind : String = ""
+    property probe : String = ""
+    property x : Int64 = 0
+    property ms : Int64 = 2500
+    property card_number : String = ""
+
+    def initialize
+    end
+
+    def initialize(@kind, @probe, @x = 0_i64, @ms = 2500_i64, @card_number = "", retries : Int32 = 3)
+      @retries = retries
+      @max_retries = retries
+    end
+
+    def attempt : Int32
+      max_retries - retries + 1
+    end
+
+    def perform
+      case kind
+      when "conf.context" then Conf.report("context", probe, {"app_marker" => Conf.any(Conf.app.marker), "x" => Conf.any(x)})
+      when "conf.retry"
+        raise "transient failure on attempt #{attempt}" if attempt < 3
+        Conf.report("retry", probe, {"attempt" => Conf.any(attempt)})
+      when "conf.dead"
+        Conf.report("dead_attempt", probe)
+        raise NonRetryableError.new("permanent failure #{probe}")
+      when "conf.exhaust" then raise "always failing #{probe}"
+      when "conf.produce"
+        jid = SealedJob.delay(for: 1.5.seconds, probe: probe, card_number: card_number)
+        Conf.report("produce", probe, {"jid" => Conf.any(jid.to_s)})
+      when "conf.slow"
+        sleep ms.milliseconds
+        Conf.report("slow", probe)
+      else raise "unknown kind #{kind}"
+      end
+    end
+  end
+
+  struct SealedJob
+    include JoobQ::Job
+
+    @queue = SEALED
+    @retries = 3
+    @max_retries = 3
+    @expires = 1.day.from_now.to_unix_ms
+
+    property probe : String = ""
+    encrypted_property card_number : String = "", job_name: "Conf::SealedJob"
+
+    def initialize
+    end
+
+    def initialize(@probe : String, @card_number : String)
+    end
+
+    def perform
+      Conf.report("sealed", probe, {"card_sha256" => Conf.any(Digest::SHA256.hexdigest(card_number))})
+    end
+  end
+
+  extend JoobQPro::Workflows::DSL
+
+
+  class StepA
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({doubled: input["x"].as_i64 * 2, marker: Conf.app.marker})
+    end
+  end
+
+  class StepB
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({plus_one: input["v"].as_i64 + 1})
+    end
+  end
+
+  class Flaky
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      calls = Conf.app.count("flaky:#{ctx.workflow_id}")
+      raise "flaky call #{calls}" if calls < 3
+      Conf.any({calls: calls})
+    end
+  end
+
+  class Reserve
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({reservation: "res-#{input["probe"].as_s}"})
+    end
+  end
+
+  class Release
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({released: input})
+    end
+  end
+
+  class Charge
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      raise JoobQPro::Workflows::NonRetryableError.new("card declined")
+    end
+  end
+
+  class One
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({v: 1})
+    end
+  end
+
+  class Two
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({v: 2})
+    end
+  end
+
+  class Join
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({sum: input["a"].as_i64 + input["b"].as_i64})
+    end
+  end
+
+  class Ok
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({ok: true})
+    end
+  end
+
+  class Approved
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({approved_by: input["by"]})
+    end
+  end
+
+  class Now
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({now_ms: Conf.now_ms})
+    end
+  end
+
+  class First
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({attempt: ctx.attempt, pid: Process.pid})
+    end
+  end
+
+  class Slow
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      sleep 60.seconds if ctx.attempt == 1
+      Conf.any({attempt: ctx.attempt})
+    end
+  end
+
+  {% for a in %w[StepA StepB Flaky Reserve Release Charge One Two Join Ok Approved Now First Slow] %}
+    JoobQPro::Workflows.register_activity Conf::{{ a.id }}, "conf.{{ a.id.underscore }}"
+  {% end %}
+
+  def self.blueprints : Array(JoobQPro::Workflows::Blueprint)
+    [
+      workflow "conf-steps-#{LANG}" do
+        step "a", StepA, input: {x: input(:x)}
+        step "b", StepB, input: {v: ref("steps.a.output.doubled")}
+      end,
+      workflow "conf-retry-#{LANG}" do
+        step "flaky", Flaky, retry: retry_policy(attempts: 3, initial: 100.milliseconds)
+      end,
+      workflow "conf-saga-#{LANG}" do
+        step "reserve", Reserve, input: {probe: input(:probe)}, compensate: compensation(Release, input: ref("steps.reserve.output.reservation"))
+        step "charge", Charge
+      end,
+      workflow "conf-parallel-#{LANG}" do
+        parallel do
+          step "p1", One
+          step "p2", Two
+        end
+        step "join", Join, input: {a: ref("steps.p1.output.v"), b: ref("steps.p2.output.v")}
+      end,
+      workflow "conf-signal-#{LANG}" do
+        step "before", Ok
+        wait_for "approval", signal: "approve", timeout: 60.seconds
+        step "after", Approved, input: {by: ref("steps.approval.output.by")}
+      end,
+      workflow "conf-timer-#{LANG}" do
+        timer "pause", for: 3.seconds
+        step "after", Now
+      end,
+      workflow "conf-resume-#{LANG}" do
+        step "first", First
+        step "slow", Slow, retry: retry_policy(attempts: 3, initial: 100.milliseconds), heartbeat: 4.seconds
+      end,
+    ]
+  end
+end
+
+# JoobQ.forge starts the queues of QueueFactory (what the YAML configuration builds), so they are added there.
+JoobQ::QueueFactory.register_job_type(Conf::ConfJob)
+JoobQ::QueueFactory.register_job_type(Conf::SealedJob)
+JoobQ::QueueFactory.queues[Conf::QUEUE] = JoobQ::QueueFactory.create_queue(Conf::QUEUE, Conf::ConfJob.name, 8)
+JoobQ::QueueFactory.queues[Conf::SEALED] = JoobQ::QueueFactory.create_queue(Conf::SEALED, Conf::SealedJob.name, 2)
+if keys = ENV["JOOBQUI_PAYLOAD_KEYS"]?
+  JoobQ.config.payload_keys = JoobQ::Encryption::Keys.parse(keys, "JOOBQUI_PAYLOAD_KEYS")
+end
+
+case ARGV[0]?
+when "produce"
+  type, raw, retries = ARGV[1], JSON.parse(ARGV[2]), ARGV[3].to_i
+  job = Conf::ConfJob.new(type, raw["probe"].as_s, raw["x"]?.try(&.as_i64?) || 0_i64, raw["ms"]?.try(&.as_i64?) || 2500_i64,
+    raw["card_number"]?.try(&.as_s?) || "", retries)
+  JoobQ.add(job)
+  puts job.jid
+else
+  worker = JoobQPro::Workflows::Worker.new(activity_workers: 8)
+  Conf.blueprints.each { |bp| worker.register(bp) }
+  worker.start
+  registry = JoobQ::WorkerRegistry.new(id: ENV["CONF_WORKER_ID"]? || "conf-crystal")
+  registry.start
+  spawn { JoobQ.forge(trap_signals: false) }
+  stop = Channel(Nil).new
+  {Signal::INT, Signal::TERM}.each { |sig| sig.trap { stop.send(nil) } }
+  stop.receive
+  worker.stop
+  JoobQ.shutdown
+  registry.stop
+end

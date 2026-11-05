@@ -55,6 +55,7 @@ def retry_job(payload, ctx):
 
 @job("conf.dead", queue=QUEUE)
 def dead_job(payload, ctx):
+    report(ctx, "dead_attempt", payload)
     raise NonRetryableError(f"permanent failure {payload['probe']}")
 
 
@@ -139,7 +140,7 @@ def slow_step(inp, ctx):
 
 def blueprints():
     def wf(kind):
-        return workflow(f"conf.{kind}.{LANG}", task_queue=WF_QUEUE)
+        return workflow(f"conf-{kind}-{LANG}", task_queue=WF_QUEUE)
 
     return [
         wf("steps").step("a", step_a, input={"x": input("x")}).step("b", step_b, input={"v": output("a", "doubled")}),

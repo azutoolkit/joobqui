@@ -86,6 +86,7 @@ final class DeadJob extends ConfJob
     public static function jobName(): string { return 'conf.dead'; }
     public static function perform(array $p, ExecutionContext $ctx): mixed
     {
+        report($ctx, 'dead_attempt', $p);
         throw new NonRetryableException("permanent failure {$p['probe']}");
     }
 }
@@ -132,7 +133,7 @@ final class SlowJob extends ConfJob
 
 function wf(string $kind): \JoobQ\WorkflowBlueprint
 {
-    return DSL::workflow('conf.' . $kind . '.' . LANG, taskQueue: WF_QUEUE);
+    return DSL::workflow('conf-' . $kind . '-' . LANG, taskQueue: WF_QUEUE);
 }
 
 $workflows = [
