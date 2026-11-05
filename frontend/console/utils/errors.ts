@@ -17,6 +17,7 @@ const messages: Record<string, string> = {
   invalid_management_request: 'Check the form fields and try again.',
   alert_limit_reached: 'This environment has reached its 32-rule limit. Remove an existing rule first.',
 
+  sign_up_closed: 'Self-service sign-up is closed. Contact sales or ask the platform operator for an account.',
   invalid_credentials: 'The email or password is incorrect, or this account requires another sign-in method.',
   billing_not_configured: 'Billing is not configured. Ask the SaaS operator to configure Stripe.',
   billing_unavailable: 'Stripe is temporarily unavailable. No license has been granted. Try again shortly.',

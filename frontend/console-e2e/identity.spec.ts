@@ -86,3 +86,14 @@ test('SSO MFA continuation preserves OIDC consent and logout clears the browser 
   await expect(page.getByLabel('Password', { exact: true })).toBeVisible()
   expect(signedOut).toBe(true)
 })
+test('the sign-up toggle shows only when the control plane says sign-up is open', async ({ page }) => {
+  let policy = 'closed'
+  await page.route('**/auth/capabilities', r => r.fulfill({ json: { ...capabilities, sign_up: policy } }))
+  await page.route('**/v1/console/session', r => r.fulfill({ status: 401, json: { error: { code: 'unauthenticated' } } }))
+  await page.goto(base)
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New customer? Create an organization' })).toHaveCount(0)
+  policy = 'open'
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'New customer? Create an organization' })).toBeVisible()
+})
