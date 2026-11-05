@@ -240,7 +240,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
-name = "joobq"
+name = "joobq-conformance"
+version = "0.1.0"
+dependencies = [
+ "joobq-sdk",
+ "sha2",
+]
+
+[[package]]
+name = "joobq-sdk"
 version = "0.1.0"
 dependencies = [
  "hmac",
@@ -249,14 +257,6 @@ dependencies = [
  "sha2",
  "signal-hook",
  "ureq",
-]
-
-[[package]]
-name = "joobq-conformance"
-version = "0.1.0"
-dependencies = [
- "joobq",
- "sha2",
 ]
 
 [[package]]

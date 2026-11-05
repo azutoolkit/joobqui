@@ -81,3 +81,11 @@ website/src/generated
 # script/sdk-gateway-bench builds these
 /bench/sdk-gateway/go/bench-worker
 /bench/sdk-gateway/crystal/bench
+# script/sdk-package and .github/workflows/sdk-release.yml
+/dist/
+/sdks/typescript/node_modules/
+/sdks/typescript/dist/
+/sdks/java/target/
+/sdks/dotnet/bin/
+/sdks/dotnet/obj/
+/sdks/php/vendor/

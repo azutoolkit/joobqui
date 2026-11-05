@@ -1,0 +1,11 @@
+{
+  "name": "joobq/sdk",
+  "description": "JoobQ worker and producer SDK for the JoobQUI SDK gateway: jobs, durable workflows, retries and sealed fields",
+  "type": "library",
+  "license": "MIT",
+  "homepage": "https://joobq-website.onrender.com/docs/reference/worker-sdk",
+  "keywords": ["joobq", "joobqui", "jobs", "queue", "workflow", "worker"],
+  "require": { "php": ">=8.1", "ext-json": "*" },
+  "suggest": { "ext-pcntl": "SIGTERM/SIGINT drain in JoobQWorker::run()" },
+  "autoload": { "classmap": ["src/"] }
+}

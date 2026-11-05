@@ -1,0 +1,18 @@
+{
+  "name": "@joobq/sdk",
+  "version": "0.1.0",
+  "description": "JoobQ worker and producer SDK for the JoobQUI SDK gateway: jobs, durable workflows, retries and sealed fields",
+  "license": "MIT",
+  "homepage": "https://joobq-website.onrender.com/docs/reference/worker-sdk",
+  "repository": { "type": "git", "url": "git+https://github.com/azutoolkit/joobqui.git", "directory": "sdks/typescript" },
+  "keywords": ["joobq", "joobqui", "jobs", "queue", "workflow", "worker"],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist", "src", "README.md", "LICENSE"],
+  "engines": { "node": ">=20" },
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "devDependencies": { "@types/node": "22.15.30", "typescript": "5.9.3" },
+  "publishConfig": { "access": "public" }
+}

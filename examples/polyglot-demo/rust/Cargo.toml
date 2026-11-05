@@ -4,4 +4,4 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-joobq = { path = "../../../sdks/rust" }
+joobq = { package = "joobq-sdk", path = "../../../sdks/rust" }
