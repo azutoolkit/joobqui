@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url'
 
 const controlPlane = process.env.NUXT_CONTROL_PLANE === 'true'
 const root = fileURLToPath(new URL('.', import.meta.url))
+// The JoobQ mark (website/public/favicon.svg, components/common/JoobQBrandMark.vue) as the tab icon of both consoles.
+// Inline, so it needs no public file and works under any base URL.
+const favicon = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#11161F"/><rect x="0.5" y="0.5" width="31" height="31" rx="6.5" fill="none" stroke="#2D3642"/><path d="M8 11h10M8 16h16M8 21h7" stroke="#19CEC6" stroke-width="2.5" stroke-linecap="round"/><circle cx="22" cy="21" r="2.5" fill="#E8EBF1"/></svg>')}`
 
 export default defineNuxtConfig({
   srcDir: controlPlane ? 'console' : '.',
@@ -27,6 +30,7 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: 'en' },
       title: 'JoobQ Console',
       meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
+      link: [{ rel: 'icon', type: 'image/svg+xml', href: favicon }],
     },
   },
   runtimeConfig: {

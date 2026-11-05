@@ -33,7 +33,7 @@ async function confirm() {
     <Card class="console-panel w-full max-w-md shadow-xl">
       <CardHeader>
         <div class="mb-2 flex items-center gap-3">
-          <AzuBrandMark class="size-8 shrink-0" />
+          <JoobQBrandMark class="size-8 shrink-0" />
           <CardTitle class="text-xl font-bold">JoobQ Console</CardTitle>
         </div>
         <CardDescription>Confirm your email address.</CardDescription>
