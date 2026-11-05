@@ -84,22 +84,24 @@ describe('code examples in all 9 languages', () => {
     expect(tabGroups(doc.blocks).filter((titles) => titles[0] === LANGUAGE_TABS[0])).toHaveLength(3)
   })
 
-  it('names no package that is not published', () => {
-    const unpublished = [
-      '@joobq/sdk',
-      'pip install joobq',
-      'gem "joobq"',
-      'bundle add joobq',
-      'go get github.com/azutoolkit/joobq',
-      'cargo add joobq',
-      'joobq_sdk',
-      'io.joobq:joobq-sdk',
-      'composer require azutoolkit/joobq',
-      'dotnet add package',
+  // The 8 SDK packages are the ones .github/workflows/sdk-release.yml publishes (names in templates/sdks/<lang>/):
+  // joobq-sdk (PyPI, RubyGems, crates.io), @joobq/sdk, github.com/azutoolkit/joobq-sdk-go, io.joobq:joobq-sdk,
+  // joobq/sdk (Packagist) and JoobQ.Sdk. The docs must not name any other package.
+  it('names only the SDK packages the release workflow publishes', () => {
+    const wrong = [
+      /pip install joobq(?!-sdk)/,
+      /gem (install )?"?joobq(?!-sdk)\b/,
+      /bundle add joobq(?!-sdk)/,
+      /go get github\.com\/azutoolkit\/joobq(?!-sdk-go)/,
+      /cargo add joobq(?!-sdk)/,
+      /npm install (?!@joobq\/sdk)[@\w/-]*joobq/,
+      /composer require (?!joobq\/sdk)[\w/-]*joobq/,
+      /dotnet add package (?!JoobQ\.Sdk)/,
+      /io\.joobq:(?!joobq-sdk)/,
     ]
     for (const entry of DOCUMENTATION_CATALOG) {
-      for (const name of unpublished) {
-        expect(entry.markdown.includes(name), `${entry.id} mentions ${name}`).toBe(false)
+      for (const pattern of wrong) {
+        expect(pattern.test(entry.markdown), `${entry.id} matches ${pattern}`).toBe(false)
       }
     }
   })

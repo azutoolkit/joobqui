@@ -53,7 +53,7 @@ toggled. Until the script runs (or without JavaScript) the source is shown.
 | Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false` or a short string |
 | Feature grid and the three pillars | `src/data/features.ts` (icons: add a lucide name to `IconName` and to `ICONS` in `FeatureGrid.astro`) |
 | Hero code tabs | `src/data/code-examples.ts` |
-| SDK install tabs (landing page and `/docs/reference/sdk-installation`) | `src/data/sdks.ts`: only install methods that work today (path dependencies for the 8 SDKs, none is on a registry) |
+| SDK install tabs (landing page and `/docs/reference/sdk-installation`) | `src/data/sdks.ts`: the registry packages published by `.github/workflows/sdk-release.yml` (names in `templates/sdks/<lang>/`); copying `sdks/<lang>` is the fallback in the note |
 | Console mock-ups | `src/data/console-preview.ts` |
 | FAQ | `src/data/faq.ts` |
 | Hero copy, nav, footer, links, versions, the Control Plane Login URL (`controlPlaneUrl`) | `src/data/site.config.ts` |

@@ -1,12 +1,10 @@
 // How to add JoobQ to a project, in each of the 9 languages. Shown as tabs on the landing page and on
 // /docs/reference/sdk-installation. Every line is checked against the joobqui repository:
 // - Crystal: the shards joobq (MIT) and joobq_pro (commercial, private repository), as in joobqui's shard.yml.
-// - The other 8: the SDKs in sdks/<lang>/, generated from templates/sdks/** by src/services/sdk_generator.cr
-//   (`joobqui-selfhosted sdk:generate [--lang LANG]`). None is published to a package registry: only
-//   sdks/go/go.mod (module github.com/azutoolkit/joobq-sdk-go) and sdks/rust/Cargo.toml (crate joobq) are
-//   manifests, and examples/polyglot-demo/ uses every SDK by path (Go `replace`, Cargo `path`,
-//   require_relative, require_once, sys.path, a relative import). The tabs show exactly that.
-// Do not add registry commands (pip install, npm install, ...) until a package is really published.
+// - The other 8: the SDKs in sdks/<lang>/, generated from templates/sdks/** by src/services/sdk_generator.cr and
+//   published by .github/workflows/sdk-release.yml under the names below (SdkGenerator::SDK_VERSION, one version
+//   for all 8). The package names are the ones in templates/sdks/<lang>/ (pyproject.toml, package.json, the gemspec,
+//   Cargo.toml, pom.xml, composer.json, the csproj; Go's go.mod). Copying sdks/<lang> stays the fallback (note).
 
 import type { CodeExample } from './code-examples';
 import { site } from './site.config';
@@ -15,12 +13,12 @@ export const sdkHeading = {
   eyebrow: 'Nine languages',
   title: 'Workers in the language your service is written in',
   intro:
-    'Crystal jobs and workflows run natively on the JoobQ shards. Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET workers use thin SDKs that talk to the JoobQUI SDK gateway (`/api/v1/sdk`) with an API token: poll tasks, heartbeat, complete or fail them with a stack trace.',
-  note: 'The 8 SDKs are not published to package registries yet. Copy `sdks/<language>` from the joobqui repository into your project (or render it with `joobqui-selfhosted sdk:generate --lang <language>`) and reference it by path, as `examples/polyglot-demo` does.',
+    'Crystal jobs and workflows run natively on the JoobQ shards. Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET workers use thin SDKs that talk to the JoobQUI SDK gateway (`/api/v1/sdk`) with the server SDK token: poll tasks, heartbeat, complete or fail them with a stack trace.',
+  note: 'The 8 SDKs are published from the tag `sdk-v0.1.0` on. Before a version is on a registry, copy `sdks/<language>` from the joobqui repository into your project and reference it by path, as `examples/polyglot-demo` does.',
 };
 
-/** Where every non-Crystal tab expects the copied SDK; the paths in the samples below use it. */
-const vendor = 'vendor/joobq-sdk';
+/** The SDK version every package is published under (SdkGenerator::SDK_VERSION). */
+const sdk = '0.1.0';
 const gateway = 'export JOOBQ_GATEWAY_URL=http://127.0.0.1:8080   # the JoobQUI server\nexport JOOBQUI_SDK_TOKEN=...                       # JOOBQUI_SDK_TOKEN set on the server';
 
 export const sdkInstall: CodeExample[] = [
@@ -58,16 +56,9 @@ export const sdkInstall: CodeExample[] = [
     id: 'python',
     label: 'Python',
     badge: 'Via JoobQUI gateway',
-    caption: 'One package, `joobq`, standard library only. Not on PyPI: copy it and put its folder on the import path.',
+    caption: 'Package `joobq-sdk` on PyPI, module `joobq`, standard library only (Python 3.9+).',
     files: [
-      {
-        filename: 'terminal',
-        lang: 'bash',
-        code: `mkdir -p ${vendor}/python
-cp -r joobqui/sdks/python/joobq ${vendor}/python/
-export PYTHONPATH=${vendor}/python
-${gateway}`,
-      },
+      { filename: 'terminal', lang: 'bash', code: `pip install joobq-sdk==${sdk}\n${gateway}` },
       {
         filename: 'app.py',
         lang: 'python',
@@ -82,19 +73,13 @@ client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQUI_SDK_TO
     id: 'typescript',
     label: 'TypeScript',
     badge: 'Via JoobQUI gateway',
-    caption: 'One file, `index.ts`, on Node built-ins (`fetch`, `node:crypto`). Not on npm: import it by path; Node 22.18+ runs `.ts` files directly.',
+    caption: 'Package `@joobq/sdk` on npm: ESM with type declarations, no runtime dependencies (Node 20+).',
     files: [
-      {
-        filename: 'terminal',
-        lang: 'bash',
-        code: `mkdir -p ${vendor}/typescript
-cp joobqui/sdks/typescript/src/index.ts ${vendor}/typescript/
-${gateway}`,
-      },
+      { filename: 'terminal', lang: 'bash', code: `npm install @joobq/sdk@${sdk}\n${gateway}` },
       {
         filename: 'app.ts',
         lang: 'typescript',
-        code: `import { JoobQClient, JoobQWorker, defineJob } from './${vendor}/typescript/index.ts'
+        code: `import { JoobQClient, JoobQWorker, defineJob } from '@joobq/sdk'
 
 const client = new JoobQClient(process.env.JOOBQ_GATEWAY_URL!, process.env.JOOBQUI_SDK_TOKEN!)`,
       },
@@ -104,19 +89,13 @@ const client = new JoobQClient(process.env.JOOBQ_GATEWAY_URL!, process.env.JOOBQ
     id: 'ruby',
     label: 'Ruby',
     badge: 'Via JoobQUI gateway',
-    caption: 'One file, `lib/joobq.rb`, on `json` and `net/http`. Not a published gem: require it by path.',
+    caption: 'Gem `joobq-sdk` on RubyGems; you `require "joobq"`. Standard library only (Ruby 3.1+).',
     files: [
-      {
-        filename: 'terminal',
-        lang: 'bash',
-        code: `mkdir -p ${vendor}/ruby
-cp -r joobqui/sdks/ruby/lib ${vendor}/ruby/
-${gateway}`,
-      },
+      { filename: 'Gemfile', lang: 'ruby', code: `gem "joobq-sdk", "${sdk}"` },
       {
         filename: 'app.rb',
         lang: 'ruby',
-        code: `require_relative "${vendor}/ruby/lib/joobq"
+        code: `require "joobq"
 
 client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQUI_SDK_TOKEN"))`,
       },
@@ -126,24 +105,13 @@ client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: E
     id: 'go',
     label: 'Go',
     badge: 'Via JoobQUI gateway',
-    caption: 'Module `github.com/azutoolkit/joobq-sdk-go` (Go 1.22, no dependencies). It is not fetchable with `go get`: point the module path at the copy with `replace`.',
+    caption: 'Module `github.com/azutoolkit/joobq-sdk-go` (Go 1.22+, no dependencies).',
     files: [
-      {
-        filename: 'go.mod',
-        lang: 'text',
-        code: `module example.com/billing
-
-go 1.22
-
-require github.com/azutoolkit/joobq-sdk-go v0.1.0
-
-replace github.com/azutoolkit/joobq-sdk-go => ./${vendor}/go`,
-      },
+      { filename: 'terminal', lang: 'bash', code: `go get github.com/azutoolkit/joobq-sdk-go@v${sdk}\n${gateway}` },
       {
         filename: 'main.go',
         lang: 'go',
-        code: `// cp -r joobqui/sdks/go ${vendor}/go
-import joobq "github.com/azutoolkit/joobq-sdk-go"
+        code: `import joobq "github.com/azutoolkit/joobq-sdk-go"
 
 client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK_TOKEN"))`,
       },
@@ -153,15 +121,9 @@ client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK
     id: 'rust',
     label: 'Rust',
     badge: 'Via JoobQUI gateway',
-    caption: 'Crate `joobq` 0.1.0 (edition 2021, no dependencies). Not on crates.io: add it as a path dependency.',
+    caption: 'Crate `joobq-sdk` on crates.io; its library is `joobq` (edition 2021).',
     files: [
-      {
-        filename: 'Cargo.toml',
-        lang: 'toml',
-        code: `# cp -r joobqui/sdks/rust ${vendor}/rust
-[dependencies]
-joobq = { path = "${vendor}/rust" }`,
-      },
+      { filename: 'Cargo.toml', lang: 'toml', code: `[dependencies]\njoobq-sdk = "${sdk}"` },
       {
         filename: 'src/main.rs',
         lang: 'text',
@@ -175,16 +137,16 @@ let client = JoobQClient::new(env::var("JOOBQ_GATEWAY_URL")?, env::var("JOOBQUI_
     id: 'java',
     label: 'Java',
     badge: 'Via JoobQUI gateway',
-    caption: 'One source file, `io/joobq/JoobQClient.java`, on the JDK only (`java.net.http`, records: JDK 16+). Not on Maven Central: compile it with your sources.',
+    caption: 'Artifact `io.joobq:joobq-sdk` on Maven Central, on the JDK only (`java.net.http`, JDK 17+).',
     files: [
       {
-        filename: 'terminal',
-        lang: 'bash',
-        code: `mkdir -p ${vendor}/java
-cp -r joobqui/sdks/java/src ${vendor}/java/
-javac -d out $(find ${vendor}/java/src/main/java -name '*.java') App.java
-${gateway}
-java -cp out App`,
+        filename: 'pom.xml',
+        lang: 'text',
+        code: `<dependency>
+  <groupId>io.joobq</groupId>
+  <artifactId>joobq-sdk</artifactId>
+  <version>${sdk}</version>
+</dependency>`,
       },
       {
         filename: 'App.java',
@@ -200,20 +162,14 @@ JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.
     id: 'php',
     label: 'PHP',
     badge: 'Via JoobQUI gateway',
-    caption: 'One file, `src/JoobQClient.php`, namespace `JoobQ` (PHP 8.1+, readonly properties). Not on Packagist: require it by path.',
+    caption: 'Package `joobq/sdk` on Packagist, namespace `JoobQ` (PHP 8.1+).',
     files: [
-      {
-        filename: 'terminal',
-        lang: 'bash',
-        code: `mkdir -p ${vendor}/php
-cp -r joobqui/sdks/php/src ${vendor}/php/
-${gateway}`,
-      },
+      { filename: 'terminal', lang: 'bash', code: `composer require joobq/sdk:${sdk}\n${gateway}` },
       {
         filename: 'app.php',
         lang: 'php',
         code: `<?php
-require_once __DIR__ . '/${vendor}/php/src/JoobQClient.php';
+require __DIR__ . '/vendor/autoload.php';
 
 use JoobQ\\JoobQClient;
 use JoobQ\\JoobQWorker;
@@ -226,17 +182,9 @@ $client = new JoobQClient(getenv('JOOBQ_GATEWAY_URL'), getenv('JOOBQUI_SDK_TOKEN
     id: 'dotnet',
     label: '.NET',
     badge: 'Via JoobQUI gateway',
-    caption: 'One file, `JoobQClient.cs`, namespace `JoobQ`, on `System.Net.Http` and `System.Text.Json`. Not on NuGet: copy it into your project folder.',
+    caption: 'Package `JoobQ.Sdk` on NuGet, namespace `JoobQ`, on `System.Net.Http` and `System.Text.Json` (.NET 8+).',
     files: [
-      {
-        filename: 'terminal',
-        lang: 'bash',
-        code: `# SDK-style projects compile every .cs file under the project folder
-mkdir -p ${vendor}/dotnet
-cp joobqui/sdks/dotnet/JoobQClient.cs ${vendor}/dotnet/
-${gateway}
-dotnet run`,
-      },
+      { filename: 'terminal', lang: 'bash', code: `dotnet add package JoobQ.Sdk --version ${sdk}\n${gateway}\ndotnet run` },
       {
         filename: 'Program.cs',
         lang: 'csharp',

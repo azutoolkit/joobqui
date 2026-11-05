@@ -41,7 +41,20 @@ The SDKs share one vocabulary (a job's `queue` and `retries`, sealed fields, `No
 ## 0. Installation & Prerequisites
 
 - **Crystal**: add `azutoolkit/joobq` (and `azutoolkit/joobq-pro` for workflows) to your `shard.yml` and run `shards install`.
-- **The other 8**: none is published to a package registry yet. Copy `sdks/<language>` from the joobqui repository into your project (or render it with `./bin/joobqui-selfhosted sdk:generate --lang <language>`) and reference it by path, as `examples/polyglot-demo/<language>` does. The examples on this page expect the copy in `vendor/joobq-sdk/<language>`; the website's SDK installation page shows the import for each language.
+- **The other 8** come from their package registries (from SDK version 0.1.0, tag `sdk-v0.1.0`):
+
+| Language | Package | Install | Import |
+| :--- | :--- | :--- | :--- |
+| Python | `joobq-sdk` (PyPI) | `pip install joobq-sdk` | `from joobq import ...` |
+| TypeScript | `@joobq/sdk` (npm) | `npm install @joobq/sdk` | `import { ... } from '@joobq/sdk'` |
+| Ruby | `joobq-sdk` (RubyGems) | `gem install joobq-sdk` | `require "joobq"` |
+| Go | `github.com/azutoolkit/joobq-sdk-go` | `go get github.com/azutoolkit/joobq-sdk-go@v0.1.0` | `joobq "github.com/azutoolkit/joobq-sdk-go"` |
+| Rust | `joobq-sdk` (crates.io) | `cargo add joobq-sdk` | `use joobq::...` |
+| Java | `io.joobq:joobq-sdk` (Maven Central) | Maven/Gradle dependency `io.joobq:joobq-sdk:0.1.0` | `import io.joobq.JoobQClient;` |
+| PHP | `joobq/sdk` (Packagist) | `composer require joobq/sdk` | `use JoobQ\JoobQClient;` |
+| .NET | `JoobQ.Sdk` (NuGet) | `dotnet add package JoobQ.Sdk` | `using JoobQ;` |
+
+Each package's version is the SDK version (`SdkGenerator::SDK_VERSION` in `src/services/sdk_generator.cr`), the same for all 8. Before a version is on a registry, or to pin an unreleased change, copy `sdks/<language>` from the joobqui repository into your project and reference it by path, as `examples/polyglot-demo/<language>` does (Rust: `joobq-sdk = { path = "vendor/joobq-sdk/rust" }`; Go: a `replace` directive). The examples on this page import the copy in `vendor/joobq-sdk/<language>`; with the registry package, import the package name from the table instead.
 
 Every SDK worker needs the gateway's address and the SDK token. A self-hosted JoobQUI server serves the gateway once its own `JOOBQUI_SDK_TOKEN` is set (else it answers `503 sdk_token_not_configured`) and accepts that value as the Bearer token; the calls run with the operator role:
 
@@ -1156,3 +1169,18 @@ await new JoobQWorker<AppContext>(client, "dotnet-worker-1", new[] { "billing-do
 SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default) and deregisters.
 {% endtab %}
 {% endtabs %}
+
+---
+
+## Publishing the SDKs (maintainers)
+
+`.github/workflows/sdk-release.yml` publishes all 8 packages when the tag `sdk-v<SDK_VERSION>` is pushed. It builds each package with `script/sdk-package <language>` (which also installs it into a fresh project and compiles the README's worker example), runs the 13 conformance scenarios, then publishes to each registry that is set up and skips the others with a notice. Pull requests that touch the SDKs run the build and install check as a dry run.
+
+| Registry | How the workflow authenticates | Set up once |
+| :--- | :--- | :--- |
+| PyPI, npm, crates.io, RubyGems, NuGet | Trusted publishing (OIDC, environment `sdk-release`) | Add `azutoolkit/joobqui`, workflow `sdk-release.yml`, environment `sdk-release` as the trusted publisher; set the variable `SDK_PUBLISH_PYPI` / `_NPM` / `_CRATES` / `_RUBYGEMS` / `_NUGET` to `true` (NuGet also `NUGET_USER`) |
+| Maven Central | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` | Verify the `io.joobq` namespace in the Central Portal |
+| Go, Packagist | `SDK_MIRROR_TOKEN` (and `PACKAGIST_USERNAME`, `PACKAGIST_TOKEN`) | Create the public repositories `azutoolkit/joobq-sdk-go` and `azutoolkit/joobq-sdk-php`: this repository is private, and both registries read public git repositories |
+
+To release: raise `SDK_VERSION`, regenerate (`bin/joobqui-selfhosted sdk:generate`), merge, then `git tag sdk-v<version> && git push origin sdk-v<version>`.
+

@@ -44,7 +44,7 @@ sequenceDiagram
 - An organization **admin** account on the portal, **https://app.joobq.io/ui/**.
 - A host with Docker Engine and Docker Compose v2, and a domain name pointing at it (`queues.example.com` below).
 - Your Redis (version 5 or newer; `noeviction` or a `volatile-*` policy). The Compose file can also start one for a trial (profile `redis`).
-- A checkout of the joobqui repository at the release you deploy: it has the Compose file (`deploy/`), the SDKs (`sdks/`) and the example worker.
+- A checkout of the joobqui repository at the release you deploy: it has the Compose file (`deploy/`) and the example worker.
 
 ---
 
@@ -159,7 +159,7 @@ export JOOBQUI_SDK_TOKEN=$(cat secrets/selfhosted_sdk_token)
 ```
 {% endcode %}
 
-Add the SDK to your project, then use the job and worker from the [Quick Start](../tutorials/01-first-10-minutes.md) (steps "Define a Background Job" and "Configure and Start Your Worker"): they define `WelcomeEmailJob` on the `emails` queue.
+Add the SDK package to your project (the [SDK reference](../reference/worker-sdk.md) lists every package name), then use the job and worker from the [Quick Start](../tutorials/01-first-10-minutes.md) (steps "Define a Background Job" and "Configure and Start Your Worker"): they define `WelcomeEmailJob` on the `emails` queue.
 
 {% tabs %}
 {% tab title="💎 Crystal" %}
@@ -186,9 +186,7 @@ crystal run src/worker.cr
 {% tab title="🐍 Python" %}
 {% code title="terminal" %}
 ```sh
-mkdir -p vendor/joobq-sdk/python
-cp -r joobqui/sdks/python/joobq vendor/joobq-sdk/python/
-export PYTHONPATH=vendor/joobq-sdk/python
+pip install joobq-sdk
 python3 worker.py
 ```
 {% endcode %}
@@ -197,9 +195,8 @@ python3 worker.py
 {% tab title="🟦 TypeScript" %}
 {% code title="terminal" %}
 ```sh
-mkdir -p vendor/joobq-sdk/typescript
-cp joobqui/sdks/typescript/src/index.ts vendor/joobq-sdk/typescript/
-node src/worker.ts    # Node 22.18+ runs .ts files directly
+npm install @joobq/sdk
+node src/worker.ts    # Node 22.18+ runs .ts files directly; import from '@joobq/sdk'
 ```
 {% endcode %}
 {% endtab %}
@@ -207,53 +204,38 @@ node src/worker.ts    # Node 22.18+ runs .ts files directly
 {% tab title="💎 Ruby" %}
 {% code title="terminal" %}
 ```sh
-mkdir -p vendor/joobq-sdk/ruby
-cp -r joobqui/sdks/ruby/lib vendor/joobq-sdk/ruby/
+gem install joobq-sdk    # or gem "joobq-sdk" in your Gemfile; then require "joobq"
 ruby worker.rb
 ```
 {% endcode %}
 {% endtab %}
 
 {% tab title="🐹 Go" %}
-{% code title="go.mod" %}
-```text
-require github.com/azutoolkit/joobq-sdk-go v0.1.0
-
-replace github.com/azutoolkit/joobq-sdk-go => ./vendor/joobq-sdk/go
-```
-{% endcode %}
-
 {% code title="terminal" %}
 ```sh
-cp -r joobqui/sdks/go vendor/joobq-sdk/go
+go get github.com/azutoolkit/joobq-sdk-go@v0.1.0
 go run .
 ```
 {% endcode %}
 {% endtab %}
 
 {% tab title="🦀 Rust" %}
-{% code title="Cargo.toml" %}
-```toml
-[dependencies]
-joobq = { path = "vendor/joobq-sdk/rust" }
-```
-{% endcode %}
-
 {% code title="terminal" %}
 ```sh
-cp -r joobqui/sdks/rust vendor/joobq-sdk/rust
+cargo add joobq-sdk    # the library is `joobq`: use joobq::...
 cargo run --release
 ```
 {% endcode %}
 {% endtab %}
 
 {% tab title="☕ Java" %}
-{% code title="terminal" %}
-```sh
-mkdir -p vendor/joobq-sdk/java
-cp -r joobqui/sdks/java/src vendor/joobq-sdk/java/
-javac -d out $(find vendor/joobq-sdk/java/src/main/java src/main/java -name '*.java')
-java -cp out com.acme.Worker
+{% code title="pom.xml" %}
+```text
+<dependency>
+  <groupId>io.joobq</groupId>
+  <artifactId>joobq-sdk</artifactId>
+  <version>0.1.0</version>
+</dependency>
 ```
 {% endcode %}
 {% endtab %}
@@ -261,9 +243,8 @@ java -cp out com.acme.Worker
 {% tab title="🐘 PHP" %}
 {% code title="terminal" %}
 ```sh
-mkdir -p vendor/joobq-sdk/php
-cp -r joobqui/sdks/php/src vendor/joobq-sdk/php/
-php worker.php     # PHP 8.1+; runs one task at a time
+composer require joobq/sdk    # then require 'vendor/autoload.php'
+php worker.php                # PHP 8.1+; runs one task at a time
 ```
 {% endcode %}
 {% endtab %}
@@ -271,14 +252,14 @@ php worker.php     # PHP 8.1+; runs one task at a time
 {% tab title="🟣 .NET" %}
 {% code title="terminal" %}
 ```sh
-# SDK-style projects compile every .cs file under the project folder
-mkdir -p vendor/joobq-sdk/dotnet
-cp joobqui/sdks/dotnet/JoobQClient.cs vendor/joobq-sdk/dotnet/
+dotnet add package JoobQ.Sdk
 dotnet run
 ```
 {% endcode %}
 {% endtab %}
 {% endtabs %}
+
+The packages are published from SDK version 0.1.0 on. Until a version is on a registry (or to try an unreleased change), copy `sdks/<language>` from the joobqui repository into your project and reference it by path, as the [SDK reference](../reference/worker-sdk.md) shows.
 
 Run the worker as its own long-lived process (a container, a systemd unit, a Kubernetes Deployment) next to your application, not inside a web request. To handle more work, run more worker processes; on SIGTERM a worker finishes the tasks it holds before it exits. Your handlers run in that process, with your application's container in `ctx.app`: [How Workers Run Your Code](../explanation/how-workers-run-your-code.md) explains what that means for retries, workflow changes and payloads.
 
