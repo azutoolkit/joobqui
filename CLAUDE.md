@@ -323,7 +323,8 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_WORKFLOW_RETENTION_DAYS`, `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | kept for ever, kept for ever, 500, 60 | Dead-letter and finished-workflow expiry (workflow deletion cannot be undone) and their pacing |
 | `JOOBQUI_WORKFLOW_SCHEDULER` | false | `true`: the web process runs the engine's scheduler, so workflow schedules fire without a joobq-pro Worker |
 | `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | `name:type,...` search attributes registered at start (keyword, int, float, bool, time) |
-| `LOG_LEVEL` | INFO | Logging level, via `Log.setup_from_env` in JoobQ |
+| `LOG_LEVEL` | INFO (control plane: warn) | Logging level, via `Log.setup_from_env` in JoobQ; `joobqui-control-plane serve` reads it with a `warn` default |
+| `JOOBQUI_REQUEST_LOG`, `JOOBQUI_SLOW_REQUEST_MS` | warn, 2000 | Control plane request log (`ControlPlane::RequestLog`): `info` every request, `warn` 4xx except 404 and slow ones plus 5xx, `error` 5xx only, `off` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | smtp.example.com, 587, "", "", noreply@joobq.dev, JoobQ | Mail (`EmailService`); `EmailService.ready?(host, username)` is the one test for "can mail be sent" (a real host and a user name), used by the sender and the start-up checks; STARTTLS only |
 | `JOOBQ_ENV` | | `test` lets the specs run (they flush Redis) |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: another YAML file |

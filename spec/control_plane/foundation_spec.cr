@@ -7,6 +7,19 @@ alias Tenancy = JoobQPro::Tenancy
 
 KEY = Base64.strict_encode(Bytes.new(32, 7_u8))
 
+describe CP::RequestLog do
+  it "prints only requests worth reading by default" do
+    CP::RequestLog.level(200, 3.0, 2000.0).should eq("info")
+    CP::RequestLog.level(404, 1.0, 2000.0).should eq("info")
+    CP::RequestLog.level(422, 1.0, 2000.0).should eq("warn")
+    CP::RequestLog.level(200, 2500.0, 2000.0).should eq("warn")
+    CP::RequestLog.level(503, 1.0, 2000.0).should eq("error")
+    CP::RequestLog.new({} of String => String).threshold.should eq(CP::RequestLog::LEVELS["warn"])
+    CP::RequestLog.new({"JOOBQUI_REQUEST_LOG" => "INFO"}).threshold.should eq(CP::RequestLog::LEVELS["info"])
+    CP::RequestLog.new({"JOOBQUI_REQUEST_LOG" => "nonsense"}).threshold.should eq(CP::RequestLog::LEVELS["warn"])
+  end
+end
+
 describe CP::SecretBox do
   it "authenticates credentials, tenant binding, tampering and key rotation" do
     scope = Tenancy::Scope.new(UUID.random, UUID.random)

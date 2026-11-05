@@ -401,7 +401,9 @@ module JoobQUI::ControlPlane
       formatter = Log::Formatter.new do |entry, io|
         io << {time: entry.timestamp.to_rfc3339, level: entry.severity.to_s.downcase, event: entry.message}.to_json
       end
-      Log.setup(:info, Log::IOBackend.new(formatter: formatter))
+      # LOG_LEVEL (default warn): info lines are routine; set LOG_LEVEL=info to see them while debugging.
+      level = Log::Severity.parse?(ENV["LOG_LEVEL"]? || "warn") || Log::Severity::Warn
+      Log.setup(level, Log::IOBackend.new(formatter: formatter))
       app = Azu::App.new
       app.config.port = config.port
       app.config.host = ENV["HOST"]? || "0.0.0.0"
