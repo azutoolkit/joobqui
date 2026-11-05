@@ -4,24 +4,131 @@
 {% endfor %}// NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use hmac::{Hmac, Mac};
+use serde::Deserialize;
+use sha2::Sha256;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub use serde_json::{json, Value};
 
 pub const SDK_VERSION: &str = "{{ version }}";
 {% raw %}
+/// A JSON object: payloads, request context and checkpoints.
+pub type Map = serde_json::Map<String, Value>;
 
-pub type RequestContext = HashMap<String, String>;
-
-#[derive(Debug, Clone)]
-pub struct NonRetryableError {
-    pub message: String,
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PolyglotFrame {
+    pub file: String,
+    pub line: u32,
+    pub function: String,
 }
 
-impl NonRetryableError {
+/// A failure of a job, an activity or a call to the gateway. A non-retryable one goes to the dead letter queue at once.
+/// It keeps the backtrace of where it was made (shown in the console's dead letter view).
+#[derive(Debug, Clone)]
+pub struct Error {
+    pub class: String,
+    pub message: String,
+    pub retryable: bool,
+    /// The gateway's status when the gateway refused a call.
+    pub status: Option<u16>,
+    pub backtrace: String,
+    suspend: Option<Value>,
+}
+
+impl Error {
+    /// A retryable failure.
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into() }
+        Self::make("Error", message.into(), true)
+    }
+
+    /// A permanent failure: no retry, straight to the dead letter queue (and compensation in a workflow).
+    pub fn non_retryable(message: impl Into<String>) -> Self {
+        Self::make("NonRetryableError", message.into(), false)
+    }
+
+    pub fn with_class(mut self, class: impl Into<String>) -> Self {
+        self.class = class.into();
+        self
+    }
+
+    fn make(class: &str, message: String, retryable: bool) -> Self {
+        Error {
+            class: class.to_string(),
+            message,
+            retryable,
+            status: None,
+            backtrace: std::backtrace::Backtrace::force_capture().to_string(),
+            suspend: None,
+        }
+    }
+
+    fn suspended(suspend: Value) -> Self {
+        Error { class: "WorkflowSuspended".into(), message: "waiting".into(), retryable: true, status: None, backtrace: String::new(), suspend: Some(suspend) }
+    }
+
+    /// True for the marker a durable wait raises inside `Workflow::execute` (the worker suspends the run).
+    pub fn is_suspended(&self) -> bool {
+        self.suspend.is_some()
+    }
+
+    /// The frames of the backtrace, innermost first, without the SDK's own and the runtime's frames.
+    pub fn frames(&self) -> Vec<PolyglotFrame> {
+        let mut frames = Vec::new();
+        let mut function: Option<String> = None;
+        for line in self.backtrace.lines() {
+            let t = line.trim();
+            if let Some(rest) = t.strip_prefix("at ") {
+                if let Some(f) = function.take() {
+                    let mut parts = rest.rsplitn(3, ':');
+                    let _col = parts.next();
+                    let line_no = parts.next().and_then(|l| l.parse().ok()).unwrap_or(0);
+                    let file = parts.next().unwrap_or(rest).to_string();
+                    frames.push(PolyglotFrame { file, line: line_no, function: f });
+                }
+            } else if let Some((idx, f)) = t.split_once(": ") {
+                if idx.chars().all(|c| c.is_ascii_digit()) {
+                    function = Some(f.to_string());
+                }
+            }
+        }
+        frames.retain(|f| !f.function.starts_with("std::backtrace") && !f.function.starts_with("joobq::Error::"));
+        frames
     }
 }
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.class, self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<String> for Error {
+    fn from(message: String) -> Self {
+        Error::new(message)
+    }
+}
+
+impl From<&str> for Error {
+    fn from(message: &str) -> Self {
+        Error::new(message)
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(err: serde_json::Error) -> Self {
+        Error::new(err.to_string()).with_class("JsonError")
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Clone)]
 pub struct RetryPolicy {
@@ -31,155 +138,250 @@ pub struct RetryPolicy {
     pub maximum_ms: u64,
 }
 
-impl RetryPolicy {
-    pub fn new(attempts: u32, initial_ms: u64, backoff: f64, maximum_ms: u64) -> Self {
-        Self { attempts, initial_ms, backoff, maximum_ms }
-    }
-}
-
 pub fn retry_policy(attempts: u32, initial_ms: u64, backoff: f64, maximum_ms: u64) -> RetryPolicy {
-    RetryPolicy::new(attempts, initial_ms, backoff, maximum_ms)
+    RetryPolicy { attempts, initial_ms, backoff, maximum_ms }
 }
 
-#[derive(Debug, Clone)]
-pub struct DataRef {
-    pub expr: String,
+/// `${input}` or `${input.key}`: a reference to the workflow input, resolved when the step runs.
+pub fn input(key: Option<&str>) -> Value {
+    Value::String(match key {
+        Some(k) => format!("${{input.{}}}", k),
+        None => "${input}".to_string(),
+    })
 }
 
-pub fn input(key: Option<&str>) -> DataRef {
-    match key {
-        Some(k) if !k.is_empty() => DataRef { expr: format!("${{input.{}}}", k) },
-        _ => DataRef { expr: "${input}".to_string() },
-    }
+/// `${steps.<name>.output[.key]}`: a reference to a finished step's output.
+pub fn output(step_name: &str, key: Option<&str>) -> Value {
+    Value::String(match key {
+        Some(k) => format!("${{steps.{}.output.{}}}", step_name, k),
+        None => format!("${{steps.{}.output}}", step_name),
+    })
 }
 
-pub fn output(step_name: &str, key: Option<&str>) -> DataRef {
-    match key {
-        Some(k) if !k.is_empty() => DataRef { expr: format!("${{steps.{}.output.{}}}", step_name, k) },
-        _ => DataRef { expr: format!("${{steps.{}.output}}", step_name) },
-    }
-}
-
-pub fn reference(path: &str) -> DataRef {
+/// Any dotted path below `input` or `steps`, e.g. `reference("steps.a.output.total")`.
+pub fn reference(path: &str) -> Value {
     let clean = path.trim();
     if clean.starts_with("${") && clean.ends_with('}') {
-        DataRef { expr: clean.to_string() }
+        Value::String(clean.to_string())
     } else {
-        DataRef { expr: format!("${{{}}}", clean) }
+        Value::String(format!("${{{}}}", clean))
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct PolyglotFrame {
-    pub file: String,
-    pub line: u32,
-    pub function: String,
+fn lookup<'a>(mut cur: &'a Value, dotted: &str) -> Option<&'a Value> {
+    for part in dotted.split('.').filter(|p| !p.is_empty()) {
+        cur = cur.get(part)?;
+    }
+    Some(cur)
 }
 
-#[derive(Debug, Clone)]
+/// Replaces every reference in `spec` with its value. A `null` spec is the workflow input.
+pub fn resolve_references(spec: &Value, workflow_input: &Value, checkpoints: &Map) -> Value {
+    match spec {
+        Value::Null => workflow_input.clone(),
+        Value::String(s) if s.starts_with("${") && s.ends_with('}') => {
+            let path = &s[2..s.len() - 1];
+            if path == "input" {
+                return workflow_input.clone();
+            }
+            if let Some(rest) = path.strip_prefix("input.") {
+                return lookup(workflow_input, rest).cloned().unwrap_or(Value::Null);
+            }
+            if path == "steps" {
+                return Value::Object(checkpoints.clone());
+            }
+            if let Some(rest) = path.strip_prefix("steps.") {
+                let mut parts = rest.splitn(3, '.');
+                let step = parts.next().unwrap_or("");
+                let out = checkpoints.get(step).cloned().unwrap_or(Value::Null);
+                let _output = parts.next();
+                return match parts.next() {
+                    Some(k) => lookup(&out, k).cloned().unwrap_or(Value::Null),
+                    None => out,
+                };
+            }
+            Value::String(s.clone())
+        }
+        Value::Object(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), resolve_references(v, workflow_input, checkpoints))).collect()),
+        Value::Array(a) => Value::Array(a.iter().map(|v| resolve_references(v, workflow_input, checkpoints)).collect()),
+        other => other.clone(),
+    }
+}
+
+fn step_dependencies(spec: &Value, out: &mut Vec<String>) {
+    match spec {
+        Value::String(s) if s.starts_with("${steps.") => {
+            if let Some(name) = s[8..s.len().saturating_sub(1)].split('.').next() {
+                if !name.is_empty() && !out.iter().any(|d| d == name) {
+                    out.push(name.to_string());
+                }
+            }
+        }
+        Value::Object(m) => m.values().for_each(|v| step_dependencies(v, out)),
+        Value::Array(a) => a.iter().for_each(|v| step_dependencies(v, out)),
+        _ => {}
+    }
+}
+
+/// A task as the gateway leases it.
+#[derive(Debug, Clone, Deserialize)]
 pub struct LeasedTask {
     pub lease_token: String,
     pub kind: String,
     pub id: String,
     pub queue: String,
     pub name: String,
-    pub attempt: i32,
-    pub max_retries: i32,
-    pub payload_json: String,
-    pub context: RequestContext,
+    pub attempt: i64,
+    #[serde(default)]
+    pub max_retries: i64,
+    #[serde(default)]
+    pub payload: Value,
+    #[serde(default)]
+    pub context: Map,
+    #[serde(default)]
     pub workflow_id: Option<String>,
+    #[serde(default)]
     pub step_id: Option<String>,
-    pub checkpoints: HashMap<String, String>,
+    #[serde(default)]
+    pub checkpoints: Map,
+    #[serde(default)]
     pub lease_until_ms: i64,
+    /// `wait_for` steps whose signal did not arrive in time.
+    #[serde(default)]
+    pub timed_out: Vec<String>,
 }
 
+/// What a handler gets besides its input: the app's container (`app`), the request context, the task, checkpoints.
 pub struct ExecutionContext<TApp> {
     pub app: Arc<TApp>,
     pub task: LeasedTask,
     pub worker_id: String,
-    pub context: RequestContext,
-    pub checkpoints: HashMap<String, String>,
+    /// The request context the producer attached (tenant_id, request_id, traceparent, ...).
+    pub context: Map,
+    client: Option<JoobQClient>,
+    checkpoints: Mutex<Map>,
+    lease_ttl_ms: u64,
 }
 
 impl<TApp> ExecutionContext<TApp> {
-    pub fn new(app: Arc<TApp>, task: LeasedTask, worker_id: impl Into<String>) -> Self {
+    pub fn new(app: Arc<TApp>, task: LeasedTask, worker_id: impl Into<String>, client: Option<JoobQClient>, lease_ttl_ms: u64) -> Self {
         let context = task.context.clone();
-        let checkpoints = task.checkpoints.clone();
-        Self {
-            app,
-            task,
-            worker_id: worker_id.into(),
-            context,
-            checkpoints,
-        }
+        let checkpoints = Mutex::new(task.checkpoints.clone());
+        ExecutionContext { app, task, worker_id: worker_id.into(), context, client, checkpoints, lease_ttl_ms }
+    }
+
+    pub fn attempt(&self) -> i64 {
+        self.task.attempt
     }
 
     pub fn dedupe_key(&self) -> String {
-        let wf = self.task.workflow_id.as_deref().unwrap_or(&self.task.id);
-        let st = self.task.step_id.as_deref().unwrap_or(&self.task.name);
-        format!("{}:{}:{}", wf, st, self.task.attempt)
+        let wf = self.task.workflow_id.clone().unwrap_or_else(|| self.task.id.clone());
+        let step = self.task.step_id.clone().unwrap_or_else(|| self.task.name.clone());
+        format!("{}:{}:{}", wf, step, self.task.attempt)
     }
 
-    pub fn step<F>(&mut self, step_id: &str, f: F) -> Result<String, String>
+    pub fn checkpoint(&self, step_id: &str) -> Option<Value> {
+        self.checkpoints.lock().unwrap().get(step_id).cloned()
+    }
+
+    pub fn checkpoints(&self) -> Map {
+        self.checkpoints.lock().unwrap().clone()
+    }
+
+    /// Runs `f` once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at once
+    /// (with the lease heartbeat) so a worker that takes the run over resumes after it.
+    pub fn step<F>(&self, step_id: &str, f: F) -> Result<Value>
     where
-        F: FnOnce() -> Result<String, String>,
+        F: FnOnce() -> Result<Value>,
     {
-        if let Some(cached) = self.checkpoints.get(step_id) {
-            return Ok(cached.clone());
+        if let Some(v) = self.checkpoint(step_id) {
+            return Ok(v);
         }
-        let val = f()?;
-        self.checkpoints.insert(step_id.to_string(), val.clone());
-        Ok(val)
+        let value = f()?;
+        self.checkpoints.lock().unwrap().insert(step_id.to_string(), value.clone());
+        if let (Some(client), Some(_)) = (&self.client, &self.task.workflow_id) {
+            let mut one = Map::new();
+            one.insert(step_id.to_string(), value.clone());
+            let _ = client.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms, Some(one));
+        }
+        Ok(value)
+    }
+
+    /// Renews the lease; true when cancellation was requested.
+    pub fn heartbeat(&self) -> Result<bool> {
+        match &self.client {
+            Some(c) => c.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms, None),
+            None => Ok(false),
+        }
+    }
+
+    fn client(&self) -> Result<&JoobQClient> {
+        self.client.as_ref().ok_or_else(|| Error::new("no gateway client"))
+    }
+
+    fn merged(&self, extra: &Map) -> Map {
+        let mut m = self.context.clone();
+        m.extend(extra.clone());
+        m
+    }
+
+    /// Enqueues a defined job (its queue, retries and sealed fields), carrying this handler's request context on.
+    pub fn enqueue<A>(&self, job: &JobDef<A>, payload: Value, mut options: EnqueueOptions) -> Result<String> {
+        options.context = self.merged(&options.context);
+        self.client()?.enqueue(job, payload, options)
+    }
+
+    pub fn enqueue_job(&self, queue: &str, job_type: &str, payload: Value) -> Result<String> {
+        let ctx = self.context.clone();
+        self.client()?.enqueue_job(EnqueueJob { queue: queue.into(), job_type: job_type.into(), payload, context: ctx, ..Default::default() })
+    }
+
+    pub fn start_workflow(&self, name: &str, input: Value, mut options: StartOptions) -> Result<String> {
+        options.context = self.merged(&options.context);
+        self.client()?.start_workflow(name, input, options)
     }
 }
 
-pub type StepHandler<TApp> = Arc<dyn Fn(&str, &mut ExecutionContext<TApp>) -> Result<String, String> + Send + Sync>;
+/// A handler of jobs, activities and compensations: its input and the context.
+pub type Handler<TApp> = Arc<dyn Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync>;
 
 pub struct Compensation<TApp> {
-    pub handler: StepHandler<TApp>,
-    pub input_ref: Option<DataRef>,
+    pub handler: Handler<TApp>,
+    /// The compensation's input (a reference or a value); the step's output when `None`.
+    pub input: Option<Value>,
 }
 
-// By hand: `#[derive(Clone)]` would require `TApp: Clone`, but the handler is shared, not copied.
 impl<TApp> Clone for Compensation<TApp> {
     fn clone(&self) -> Self {
-        Self { handler: self.handler.clone(), input_ref: self.input_ref.clone() }
+        Compensation { handler: self.handler.clone(), input: self.input.clone() }
     }
 }
 
 impl<TApp> Compensation<TApp> {
-    pub fn new<F>(handler: F, input_ref: Option<DataRef>) -> Self
+    pub fn new<F>(handler: F, input: Option<Value>) -> Self
     where
-        F: Fn(&str, &mut ExecutionContext<TApp>) -> Result<String, String> + Send + Sync + 'static,
+        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
     {
-        Self {
-            handler: Arc::new(handler),
-            input_ref,
-        }
+        Compensation { handler: Arc::new(handler), input }
     }
 }
 
-#[derive(Clone)]
+/// A job type: name, queue, retries and sealed fields, with its handler.
 pub struct JobDef<TApp> {
     pub name: String,
     pub queue: String,
     pub retries: i32,
     pub encrypted_fields: Vec<String>,
-    pub handler: StepHandler<TApp>,
+    pub unique_ttl_ms: Option<i64>,
+    pub handler: Handler<TApp>,
 }
 
 impl<TApp> JobDef<TApp> {
     pub fn new<F>(name: impl Into<String>, queue: impl Into<String>, handler: F) -> Self
     where
-        F: Fn(&str, &mut ExecutionContext<TApp>) -> Result<String, String> + Send + Sync + 'static,
+        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
     {
-        Self {
-            name: name.into(),
-            queue: queue.into(),
-            retries: 3,
-            encrypted_fields: Vec::new(),
-            handler: Arc::new(handler),
-        }
+        JobDef { name: name.into(), queue: queue.into(), retries: 3, encrypted_fields: vec![], unique_ttl_ms: None, handler: Arc::new(handler) }
     }
 
     pub fn retries(mut self, retries: i32) -> Self {
@@ -193,32 +395,81 @@ impl<TApp> JobDef<TApp> {
     }
 }
 
-#[derive(Clone)]
-pub struct WorkflowStepNode<TApp> {
-    pub name: String,
-    pub handler: StepHandler<TApp>,
+/// The per-call options of an enqueue (the rest comes from the job's definition).
+#[derive(Debug, Clone, Default)]
+pub struct EnqueueOptions {
+    pub delay_ms: i64,
+    pub jid: Option<String>,
+    pub unique_key: Option<String>,
+    pub context: Map,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct EnqueueJob {
+    pub queue: String,
+    pub job_type: String,
+    pub payload: Value,
+    pub context: Map,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jid: Option<String>,
+    pub max_retries: i32,
+    pub delay_ms: i64,
+    pub encrypt_fields: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unique_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unique_ttl_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct StartOptions {
+    pub id: Option<String>,
+    pub task_queue: Option<String>,
+    pub context: Map,
+}
+
+/// Options of a workflow step.
+pub struct StepOptions<TApp> {
+    pub input: Value,
     pub retry: Option<RetryPolicy>,
     pub compensate: Option<Compensation<TApp>>,
 }
 
-#[derive(Clone)]
+impl<TApp> Default for StepOptions<TApp> {
+    fn default() -> Self {
+        StepOptions { input: Value::Null, retry: None, compensate: None }
+    }
+}
+
+enum Node<TApp> {
+    Step { name: String, handler: Handler<TApp>, input: Value, retry: Option<RetryPolicy>, compensate: Option<Compensation<TApp>> },
+    WaitFor { name: String, signal: String, timeout_ms: u64 },
+    Timer { name: String, duration_ms: u64 },
+    Group { name: String, parallel: bool, children: Vec<Node<TApp>> },
+}
+
+impl<TApp> Node<TApp> {
+    fn name(&self) -> &str {
+        match self {
+            Node::Step { name, .. } | Node::WaitFor { name, .. } | Node::Timer { name, .. } | Node::Group { name, .. } => name,
+        }
+    }
+}
+
+/// A code-first workflow, the same DSL as `JoobQPro::Workflows::DSL` (step, wait_for, timer, parallel, sequence).
 pub struct Workflow<TApp> {
     pub name: String,
     pub version: u32,
     pub timeout_ms: u64,
     pub task_queue: String,
-    pub steps: Vec<WorkflowStepNode<TApp>>,
+    pub queries: HashMap<String, Value>,
+    nodes: Vec<Node<TApp>>,
+    declared: HashSet<String>,
 }
 
-impl<TApp> Workflow<TApp> {
+impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            version: 1,
-            timeout_ms: 900_000,
-            task_queue: "workflows".to_string(),
-            steps: Vec::new(),
-        }
+        Workflow { name: name.into(), version: 1, timeout_ms: 900_000, task_queue: "workflows".into(), queries: HashMap::new(), nodes: vec![], declared: HashSet::new() }
     }
 
     pub fn version(mut self, version: u32) -> Self {
@@ -236,182 +487,476 @@ impl<TApp> Workflow<TApp> {
         self
     }
 
-    pub fn step<F>(
-        mut self,
-        name: impl Into<String>,
-        handler: F,
-        retry: Option<RetryPolicy>,
-        compensate: Option<Compensation<TApp>>,
-    ) -> Self
-    where
-        F: Fn(&str, &mut ExecutionContext<TApp>) -> Result<String, String> + Send + Sync + 'static,
-    {
-        self.steps.push(WorkflowStepNode {
-            name: name.into(),
-            handler: Arc::new(handler),
-            retry,
-            compensate,
-        });
+    pub fn query(mut self, name: impl Into<String>, expr: Value) -> Self {
+        self.queries.insert(name.into(), expr);
         self
     }
 
-    pub fn execute(&self, input_json: &str, ctx: &mut ExecutionContext<TApp>) -> Result<String, String> {
-        let mut completed_comps: Vec<(String, Compensation<TApp>)> = Vec::new();
-        let mut last_out = "{}".to_string();
+    fn declare(&mut self, name: &str, input: &Value) {
+        assert!(self.declared.insert(name.to_string()), "duplicate step {:?} in workflow {:?}", name, self.name);
+        let mut deps = vec![];
+        step_dependencies(input, &mut deps);
+        for d in deps {
+            assert!(d == name || self.declared.contains(&d), "step {:?} references unknown or later step {:?}", name, d);
+        }
+    }
 
-        for node in &self.steps {
-            let max_attempts = node.retry.as_ref().map(|r| r.attempts.max(1)).unwrap_or(1);
-            let step_res = if let Some(cached) = ctx.checkpoints.get(&node.name) {
-                Ok(cached.clone())
-            } else {
-                let mut attempt = 0;
-                let res = loop {
-                    attempt += 1;
-                    match (node.handler)(input_json, ctx) {
-                        Ok(val) => break Ok(val),
-                        Err(err) if attempt >= max_attempts => break Err(err),
-                        Err(_) => continue,
-                    }
-                };
-                if let Ok(ref v) = res {
-                    ctx.checkpoints.insert(node.name.clone(), v.clone());
-                }
-                res
-            };
+    /// A step that gets the workflow input.
+    pub fn step<F>(self, name: impl Into<String>, handler: F) -> Self
+    where
+        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
+    {
+        self.step_with(name, handler, StepOptions::default())
+    }
 
-            match step_res {
-                Ok(val) => {
-                    if let Some(ref comp) = node.compensate {
-                        completed_comps.push((node.name.clone(), comp.clone()));
+    pub fn step_with<F>(mut self, name: impl Into<String>, handler: F, options: StepOptions<TApp>) -> Self
+    where
+        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
+    {
+        let name = name.into();
+        self.declare(&name, &options.input);
+        self.nodes.push(Node::Step { name, handler: Arc::new(handler), input: options.input, retry: options.retry, compensate: options.compensate });
+        self
+    }
+
+    /// A durable wait for a signal; its output is the signal's payload.
+    pub fn wait_for(mut self, name: impl Into<String>, signal: impl Into<String>, timeout_ms: u64) -> Self {
+        let name = name.into();
+        self.declare(&name, &Value::Null);
+        self.nodes.push(Node::WaitFor { name, signal: signal.into(), timeout_ms });
+        self
+    }
+
+    /// A durable wait for a time.
+    pub fn timer(mut self, name: impl Into<String>, duration_ms: u64) -> Self {
+        let name = name.into();
+        self.declare(&name, &Value::Null);
+        self.nodes.push(Node::Timer { name, duration_ms });
+        self
+    }
+
+    /// Runs the branches built on `b` on threads; its output is {child: output}.
+    pub fn parallel(self, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+        self.group(true, build)
+    }
+
+    /// Runs the nodes built on `b` in order; its output is {child: output}.
+    pub fn sequence(self, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+        self.group(false, build)
+    }
+
+    fn group(mut self, parallel: bool, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+        let mut sub = Workflow::new(self.name.clone());
+        sub.declared = self.declared.clone();
+        let sub = build(sub);
+        self.declared.extend(sub.declared);
+        let name = format!("{}_{}", if parallel { "parallel" } else { "sequence" }, self.nodes.len() + 1);
+        self.nodes.push(Node::Group { name, parallel, children: sub.nodes });
+        self
+    }
+
+    /// Runs the workflow from its checkpoints (see `ExecutionContext::step`); compensates the finished steps in reverse
+    /// order when a node fails. The output is the last top-level node's.
+    pub fn execute(&self, workflow_input: &Value, ctx: &ExecutionContext<TApp>) -> Result<Value> {
+        let compensations: Mutex<Vec<(String, Compensation<TApp>)>> = Mutex::new(vec![]);
+        let mut last = Value::Null;
+        for node in &self.nodes {
+            match run_node(node, workflow_input, ctx, &compensations) {
+                Ok(v) => last = v,
+                Err(e) if e.is_suspended() => return Err(e),
+                Err(e) => {
+                    let done = compensations.lock().unwrap().clone();
+                    for (step, comp) in done.into_iter().rev() {
+                        let spec = comp.input.clone().unwrap_or_else(|| output(&step, None));
+                        let comp_in = resolve_references(&spec, workflow_input, &ctx.checkpoints());
+                        let _ = ctx.step(&format!("compensate:{}", step), || (comp.handler)(comp_in, ctx));
                     }
-                    last_out = val;
-                }
-                Err(err) => {
-                    for (step_name, comp) in completed_comps.into_iter().rev() {
-                        let comp_key = format!("compensate:{}", step_name);
-                        if !ctx.checkpoints.contains_key(&comp_key) {
-                            let prev_out = ctx.checkpoints.get(&step_name).cloned().unwrap_or_else(|| input_json.to_string());
-                            if let Ok(c_val) = (comp.handler)(&prev_out, ctx) {
-                                ctx.checkpoints.insert(comp_key, c_val);
-                            }
-                        }
-                    }
-                    return Err(err);
+                    return Err(e);
                 }
             }
         }
-        Ok(last_out)
+        Ok(last)
     }
 }
 
+fn run_node<TApp: Send + Sync + 'static>(
+    node: &Node<TApp>,
+    input: &Value,
+    ctx: &ExecutionContext<TApp>,
+    comps: &Mutex<Vec<(String, Compensation<TApp>)>>,
+) -> Result<Value> {
+    match node {
+        Node::Group { parallel: false, children, .. } => {
+            let mut out = Map::new();
+            for c in children {
+                out.insert(c.name().to_string(), run_node(c, input, ctx, comps)?);
+            }
+            Ok(Value::Object(out))
+        }
+        Node::Group { parallel: true, children, .. } => {
+            let results: Vec<(String, Result<Value>)> = thread::scope(|s| {
+                let handles: Vec<_> = children.iter().map(|c| (c.name().to_string(), s.spawn(move || run_node(c, input, ctx, comps)))).collect();
+                handles.into_iter().map(|(n, h)| (n, h.join().unwrap_or_else(|_| Err(Error::new("parallel branch panicked"))))).collect()
+            });
+            let mut out = Map::new();
+            for (name, r) in results {
+                out.insert(name, r?);
+            }
+            Ok(Value::Object(out))
+        }
+        Node::Timer { name, duration_ms } => match ctx.checkpoint(name) {
+            Some(v) => Ok(v),
+            None => Err(Error::suspended(json!({"step_id": name, "kind": "timer", "duration_ms": duration_ms}))),
+        },
+        Node::WaitFor { name, signal, timeout_ms } => {
+            if let Some(v) = ctx.checkpoint(name) {
+                return Ok(v);
+            }
+            if ctx.task.timed_out.iter().any(|t| t == name) {
+                return Err(Error::non_retryable(format!("No {:?} signal arrived within {} ms at {}", signal, timeout_ms, name)).with_class("SignalTimeout"));
+            }
+            Err(Error::suspended(json!({"step_id": name, "kind": "signal", "signal": signal, "timeout_ms": timeout_ms})))
+        }
+        Node::Step { name, handler, input: spec, retry, compensate } => {
+            let step_in = resolve_references(spec, input, &ctx.checkpoints());
+            let out = ctx.step(name, || {
+                let attempts = retry.as_ref().map(|r| r.attempts.max(1)).unwrap_or(1);
+                let mut delay = retry.as_ref().map(|r| r.initial_ms).unwrap_or(0);
+                let mut attempt = 0;
+                loop {
+                    attempt += 1;
+                    match handler(step_in.clone(), ctx) {
+                        Ok(v) => return Ok(v),
+                        Err(e) if !e.retryable || e.is_suspended() || attempt >= attempts => return Err(e),
+                        Err(_) => {
+                            if delay > 0 {
+                                thread::sleep(Duration::from_millis(delay.min(200)));
+                                let r = retry.as_ref().unwrap();
+                                delay = ((delay as f64 * r.backoff) as u64).min(r.maximum_ms);
+                            }
+                        }
+                    }
+                }
+            })?;
+            if let Some(c) = compensate {
+                comps.lock().unwrap().push((name.clone(), c.clone()));
+            }
+            Ok(out)
+        }
+    }
+}
+
+/// The gateway's HTTP client (`/api/v1/sdk/*`, bearer `JOOBQUI_SDK_TOKEN`).
 #[derive(Clone)]
 pub struct JoobQClient {
     pub gateway_url: String,
-    pub token: String,
+    token: String,
+    agent: ureq::Agent,
+    pub service_name: Option<String>,
+    pub team: Option<String>,
 }
 
 impl JoobQClient {
     pub fn new(gateway_url: impl Into<String>, token: impl Into<String>) -> Self {
-        Self {
+        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(60)).build();
+        JoobQClient {
             gateway_url: gateway_url.into().trim_end_matches('/').to_string(),
             token: token.into(),
+            agent,
+            service_name: std::env::var("JOOBQ_SERVICE_NAME").ok(),
+            team: std::env::var("JOOBQ_TEAM").ok(),
         }
-    }
-
-    pub fn auth_header(&self) -> String {
-        format!("Bearer {}", self.token)
     }
 
     pub fn endpoint(&self, path: &str) -> String {
         format!("{}{}", self.gateway_url, path)
     }
 
-    pub fn enqueue_job_body(queue: &str, job_type: &str, payload_json: &str, context_json: &str, max_retries: i32) -> String {
-        format!(
-            "{{\"queue\":\"{}\",\"job_type\":\"{}\",\"payload\":{},\"context\":{},\"max_retries\":{}}}",
-            queue, job_type, payload_json, context_json, max_retries
-        )
-    }
-
-    pub fn start_workflow_body(name: &str, input_json: &str, context_json: &str, task_queue: &str) -> String {
-        format!(
-            "{{\"name\":\"{}\",\"input\":{},\"context\":{},\"task_queue\":\"{}\"}}",
-            name, input_json, context_json, task_queue
-        )
-    }
-
-    pub fn poll_tasks_body(worker_id: &str, queue: &str, max_tasks: i32, timeout_ms: i64) -> String {
-        format!(
-            "{{\"worker_id\":\"{}\",\"task_queues\":[\"{}\"],\"max_tasks\":{},\"timeout_ms\":{}}}",
-            worker_id, queue, max_tasks, timeout_ms
-        )
-    }
-
-    /// Body of `POST /api/v1/sdk/tasks/{token}/complete`. `output_json` and `checkpoints_json` are JSON documents.
-    pub fn complete_task_body(worker_id: &str, output_json: &str, checkpoints_json: &str) -> String {
-        format!(
-            "{{\"worker_id\":{},\"output\":{},\"checkpoints\":{}}}",
-            json_string(worker_id), output_json, checkpoints_json
-        )
-    }
-
-    /// Body of `POST /api/v1/sdk/tasks/{token}/fail`. `stack_frames_json` is a JSON array of `{file, line, function}`.
-    pub fn fail_task_body(
-        worker_id: &str,
-        error_class: &str,
-        error_message: &str,
-        retryable: bool,
-        stack_frames_json: &str,
-        raw_stacktrace: &str,
-        checkpoints_json: &str,
-    ) -> String {
-        format!(
-            "{{\"worker_id\":{},\"error_class\":{},\"error_message\":{},\"retryable\":{},\"sdk_language\":\"rust\",\"stack_frames\":{},\"raw_stacktrace\":{},\"checkpoints\":{}}}",
-            json_string(worker_id), json_string(error_class), json_string(error_message), retryable,
-            stack_frames_json, json_string(raw_stacktrace), checkpoints_json
-        )
-    }
-{% endraw %}
-}
-
-{% raw %}
-/// A JSON string literal for `value` (quotes, backslashes and control characters escaped).
-pub fn json_string(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
+    fn post(&self, path: &str, body: Value) -> Result<Value> {
+        let res = self.agent.post(&self.endpoint(path)).set("Authorization", &format!("Bearer {}", self.token)).send_json(body);
+        match res {
+            Ok(r) => {
+                let text = r.into_string().map_err(|e| Error::new(e.to_string()).with_class("TransportError"))?;
+                if text.trim().is_empty() {
+                    Ok(Value::Null)
+                } else {
+                    Ok(serde_json::from_str(&text)?)
+                }
+            }
+            Err(ureq::Error::Status(code, r)) => {
+                let body = r.into_string().unwrap_or_default();
+                let mut e = Error::new(format!("gateway answered {}: {}", code, &body[..body.len().min(300)])).with_class("GatewayError");
+                e.status = Some(code);
+                Err(e)
+            }
+            Err(e) => Err(Error::new(e.to_string()).with_class("TransportError")),
         }
     }
-    out.push('"');
-    out
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn escapes_json_strings() {
-        assert_eq!(json_string("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
+    pub fn enqueue_job(&self, job: EnqueueJob) -> Result<String> {
+        let res = self.post("/api/v1/sdk/jobs", serde_json::to_value(job)?)?;
+        Ok(res["jid"].as_str().unwrap_or_default().to_string())
     }
 
-    #[test]
-    fn builds_complete_and_fail_bodies() {
-        assert_eq!(
-            JoobQClient::complete_task_body("rs-1", "{\"ok\":true}", "{}"),
-            "{\"worker_id\":\"rs-1\",\"output\":{\"ok\":true},\"checkpoints\":{}}"
-        );
-        let body = JoobQClient::fail_task_body("rs-1", "ledger::Err", "bad \"x\"", false, "[]", "trace", "{}");
-        assert!(body.contains("\"error_message\":\"bad \\\"x\\\"\""));
-        assert!(body.contains("\"sdk_language\":\"rust\""));
+    /// Enqueues a defined job now (or after `delay_ms`) with its queue, retries and sealed fields.
+    pub fn enqueue<A>(&self, job: &JobDef<A>, payload: Value, options: EnqueueOptions) -> Result<String> {
+        self.enqueue_job(EnqueueJob {
+            queue: job.queue.clone(),
+            job_type: job.name.clone(),
+            payload,
+            context: options.context,
+            jid: options.jid,
+            max_retries: job.retries,
+            delay_ms: options.delay_ms,
+            encrypt_fields: job.encrypted_fields.clone(),
+            unique_key: options.unique_key,
+            unique_ttl_ms: job.unique_ttl_ms,
+        })
+    }
+
+    pub fn start_workflow(&self, name: &str, input: Value, options: StartOptions) -> Result<String> {
+        let res = self.post("/api/v1/sdk/workflows", json!({
+            "name": name, "input": input, "context": options.context, "id": options.id,
+            "task_queue": options.task_queue.unwrap_or_else(|| "workflows".into()),
+        }))?;
+        Ok(res["id"].as_str().unwrap_or_default().to_string())
+    }
+
+    pub fn signal_workflow(&self, id: &str, name: &str, payload: Value) -> Result<bool> {
+        let res = self.post(&format!("/api/v1/sdk/workflows/{}/signal", id), json!({"name": name, "payload": payload}))?;
+        Ok(res["accepted"].as_bool().unwrap_or(false))
+    }
+
+    pub fn register_worker(&self, worker_id: &str, queues: &[String], concurrency: usize) -> Result<()> {
+        self.post("/api/v1/sdk/workers/register", json!({
+            "worker_id": worker_id, "sdk_language": "rust", "sdk_version": SDK_VERSION,
+            "service_name": self.service_name, "team": self.team,
+            "host": std::env::var("HOSTNAME").unwrap_or_else(|_| "worker".into()), "pid": std::process::id(),
+            "task_queues": queues, "concurrency": concurrency, "delivery_mode": "poll",
+        }))?;
+        Ok(())
+    }
+
+    pub fn deregister_worker(&self, worker_id: &str) -> Result<()> {
+        self.post(&format!("/api/v1/sdk/workers/{}/deregister", worker_id), json!({}))?;
+        Ok(())
+    }
+
+    pub fn poll_tasks(&self, worker_id: &str, queues: &[String], max_tasks: usize, timeout_ms: u64, lease_ttl_ms: u64) -> Result<Vec<LeasedTask>> {
+        let res = self.post("/api/v1/sdk/tasks/poll", json!({
+            "worker_id": worker_id, "task_queues": queues, "max_tasks": max_tasks,
+            "timeout_ms": timeout_ms, "lease_ttl_ms": lease_ttl_ms,
+        }))?;
+        Ok(serde_json::from_value(res["tasks"].clone()).unwrap_or_default())
+    }
+
+    pub fn heartbeat_task(&self, token: &str, worker_id: &str, lease_ttl_ms: u64, checkpoints: Option<Map>) -> Result<bool> {
+        let res = self.post(&format!("/api/v1/sdk/tasks/{}/heartbeat", token), json!({
+            "worker_id": worker_id, "lease_ttl_ms": lease_ttl_ms, "checkpoints": checkpoints,
+        }))?;
+        Ok(res["cancel_requested"].as_bool().unwrap_or(false))
+    }
+
+    pub fn complete_task(&self, token: &str, worker_id: &str, output: Value, checkpoints: Option<Map>, suspend: Option<Value>) -> Result<()> {
+        self.post(&format!("/api/v1/sdk/tasks/{}/complete", token), json!({
+            "worker_id": worker_id, "output": output, "checkpoints": checkpoints, "suspend": suspend,
+        }))?;
+        Ok(())
+    }
+
+    pub fn fail_task(&self, token: &str, worker_id: &str, error: &Error, checkpoints: Option<Map>) -> Result<()> {
+        self.post(&format!("/api/v1/sdk/tasks/{}/fail", token), json!({
+            "worker_id": worker_id, "error_class": error.class, "error_message": error.message,
+            "retryable": error.retryable, "sdk_language": "rust", "stack_frames": error.frames(),
+            "raw_stacktrace": format!("{}\n{}", error, error.backtrace), "checkpoints": checkpoints,
+        }))?;
+        Ok(())
+    }
+
+    /// Checks `X-JoobQ-Signature` (`t=<ms>,v1=<hex hmac-sha256 of "<t>.<body>">`) of a pushed task.
+    pub fn verify_signature(&self, raw_body: &str, header: &str, tolerance_ms: i64) -> bool {
+        let (mut ts, mut v1) = (None, None);
+        for part in header.split(',') {
+            match part.trim().split_once('=') {
+                Some(("t", v)) => ts = v.parse::<i64>().ok(),
+                Some(("v1", v)) => v1 = Some(v.to_string()),
+                _ => {}
+            }
+        }
+        let (Some(ts), Some(v1)) = (ts, v1) else { return false };
+        if (now_ms() - ts).abs() > tolerance_ms {
+            return false;
+        }
+        let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(self.token.as_bytes()) else { return false };
+        mac.update(format!("{}.{}", ts, raw_body).as_bytes());
+        let Some(expected) = (0..v1.len() / 2).map(|i| u8::from_str_radix(v1.get(i * 2..i * 2 + 2)?, 16).ok()).collect::<Option<Vec<u8>>>() else { return false };
+        mac.verify_slice(&expected).is_ok()
+    }
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// In-app worker: long-polls the gateway, runs up to `concurrency` jobs and workflow tasks at once on threads with the
+/// app's container, renews their leases, and on SIGTERM/SIGINT (or `stop_handle()`) drains them and deregisters.
+pub struct Worker<TApp> {
+    client: JoobQClient,
+    pub worker_id: String,
+    pub queues: Vec<String>,
+    app: Arc<TApp>,
+    handlers: HashMap<String, Handler<TApp>>,
+    pub concurrency: usize,
+    pub lease_ttl_ms: u64,
+    pub poll_timeout_ms: u64,
+    pub drain_timeout: Duration,
+    stop: Arc<AtomicBool>,
+}
+
+impl<TApp: Send + Sync + 'static> Worker<TApp> {
+    pub fn new(client: JoobQClient, worker_id: impl Into<String>, queues: Vec<String>, app: TApp) -> Self {
+        Worker {
+            client,
+            worker_id: worker_id.into(),
+            queues,
+            app: Arc::new(app),
+            handlers: HashMap::new(),
+            concurrency: 4,
+            lease_ttl_ms: 30_000,
+            poll_timeout_ms: 5_000,
+            drain_timeout: Duration::from_secs(30),
+            stop: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn add_queue(&mut self, q: &str) {
+        if !q.is_empty() && !self.queues.iter().any(|x| x == q) {
+            self.queues.push(q.to_string());
+        }
+    }
+
+    pub fn register_job(mut self, job: JobDef<TApp>) -> Self {
+        self.add_queue(&job.queue);
+        self.handlers.insert(job.name.clone(), job.handler);
+        self
+    }
+
+    pub fn register_workflow(mut self, wf: Workflow<TApp>) -> Self {
+        self.add_queue(&wf.task_queue.clone());
+        let name = wf.name.clone();
+        let wf = Arc::new(wf);
+        self.handlers.insert(name, Arc::new(move |payload: Value, ctx: &ExecutionContext<TApp>| wf.execute(&payload, ctx)));
+        self
+    }
+
+    /// Set it to true to make `run` stop polling and return after the running tasks.
+    pub fn stop_handle(&self) -> Arc<AtomicBool> {
+        self.stop.clone()
+    }
+
+    pub fn process_task(&self, task: LeasedTask) {
+        let token = task.lease_token.clone();
+        let Some(handler) = self.handlers.get(&task.name).cloned() else {
+            let err = Error::non_retryable(format!("No handler registered for {}", task.name));
+            self.report(|| self.client.fail_task(&token, &self.worker_id, &err, None));
+            return;
+        };
+        let ctx = ExecutionContext::new(self.app.clone(), task, self.worker_id.clone(), Some(self.client.clone()), self.lease_ttl_ms);
+        let payload = ctx.task.payload.clone();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(payload, &ctx)))
+            .unwrap_or_else(|p| Err(Error::new(p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into())).with_class("Panic")));
+        let cps = Some(ctx.checkpoints());
+        match result {
+            Ok(out) => self.report(|| self.client.complete_task(&token, &self.worker_id, out.clone(), cps.clone(), None)),
+            Err(e) if e.is_suspended() => self.report(|| self.client.complete_task(&token, &self.worker_id, Value::Null, cps.clone(), e.suspend.clone())),
+            Err(e) => self.report(|| self.client.fail_task(&token, &self.worker_id, &e, cps.clone())),
+        }
+    }
+
+    /// Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease.
+    fn report(&self, call: impl Fn() -> Result<()>) {
+        let mut delay = 250;
+        for _ in 0..6 {
+            match call() {
+                Ok(()) => return,
+                Err(e) if e.status.map(|s| s < 500).unwrap_or(false) => return,
+                Err(_) => {
+                    thread::sleep(Duration::from_millis(delay));
+                    delay = (delay * 2).min(5000);
+                }
+            }
+        }
+    }
+
+    /// Runs until SIGTERM/SIGINT or the stop handle, then drains the running tasks and deregisters.
+    pub fn run(self) -> Result<()> {
+        for sig in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
+            let _ = signal_hook::flag::register(sig, self.stop.clone());
+        }
+        let me = Arc::new(self);
+        let concurrency = me.concurrency.max(1);
+        let mut backoff = 250u64;
+        while !me.stop.load(Ordering::SeqCst) {
+            if me.client.register_worker(&me.worker_id, &me.queues, concurrency).is_ok() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(backoff));
+            backoff = (backoff * 2).min(5000);
+        }
+        let inflight: Arc<(Mutex<HashSet<String>>, Condvar)> = Arc::new((Mutex::new(HashSet::new()), Condvar::new()));
+        {
+            let (me, inflight) = (me.clone(), inflight.clone());
+            thread::spawn(move || {
+                let every = Duration::from_millis((me.lease_ttl_ms / 3).max(500));
+                let mut last_register = Instant::now();
+                loop {
+                    thread::sleep(every);
+                    let tokens: Vec<String> = inflight.0.lock().unwrap().iter().cloned().collect();
+                    for t in &tokens {
+                        let _ = me.client.heartbeat_task(t, &me.worker_id, me.lease_ttl_ms, None);
+                    }
+                    if !me.stop.load(Ordering::SeqCst) && last_register.elapsed() > Duration::from_secs(10) {
+                        let _ = me.client.register_worker(&me.worker_id, &me.queues, concurrency);
+                        last_register = Instant::now();
+                    }
+                }
+            });
+        }
+        backoff = 250;
+        while !me.stop.load(Ordering::SeqCst) {
+            let free = concurrency - inflight.0.lock().unwrap().len();
+            if free == 0 {
+                let guard = inflight.0.lock().unwrap();
+                let _ = inflight.1.wait_timeout(guard, Duration::from_millis(100));
+                continue;
+            }
+            let tasks = match me.client.poll_tasks(&me.worker_id, &me.queues, free, me.poll_timeout_ms, me.lease_ttl_ms) {
+                Ok(t) => {
+                    backoff = 250;
+                    t
+                }
+                Err(_) => {
+                    thread::sleep(Duration::from_millis(backoff));
+                    backoff = (backoff * 2).min(5000);
+                    continue;
+                }
+            };
+            for task in tasks {
+                let token = task.lease_token.clone();
+                inflight.0.lock().unwrap().insert(token.clone());
+                let (me, inflight) = (me.clone(), inflight.clone());
+                thread::spawn(move || {
+                    me.process_task(task);
+                    inflight.0.lock().unwrap().remove(&token);
+                    inflight.1.notify_all();
+                });
+            }
+        }
+        let deadline = Instant::now() + me.drain_timeout;
+        while !inflight.0.lock().unwrap().is_empty() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        me.client.deregister_worker(&me.worker_id)
     }
 }
 {% endraw %}

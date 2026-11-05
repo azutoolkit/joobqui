@@ -1,0 +1,127 @@
+// Rust conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
+use joobq::{input, json, now_ms, output, retry_policy, Compensation, EnqueueOptions, Error, ExecutionContext, JobDef, JoobQClient, StepOptions, Value, Worker, Workflow};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::env;
+use std::sync::{Arc, Mutex};
+
+/// The application's container: what every handler must receive.
+struct App {
+    marker: String,
+    calls: Mutex<HashMap<String, u32>>,
+}
+
+impl App {
+    fn count(&self, key: &str) -> u32 {
+        let mut calls = self.calls.lock().unwrap();
+        let n = calls.entry(key.to_string()).or_insert(0);
+        *n += 1;
+        *n
+    }
+}
+
+type Ctx = ExecutionContext<App>;
+
+fn var(k: &str) -> String {
+    env::var(k).unwrap_or_default()
+}
+
+fn report(ctx: &Ctx, scenario: &str, p: &Value, values: Value) -> joobq::Result<Value> {
+    let mut body = json!({"scenario": scenario, "probe": p["probe"], "now_ms": now_ms()});
+    if let (Some(b), Some(v)) = (body.as_object_mut(), values.as_object()) {
+        b.extend(v.clone());
+    }
+    ctx.enqueue_job(&var("CONF_RESULTS_QUEUE"), "conf.result", body)?;
+    Ok(Value::Null)
+}
+
+fn main() {
+    let lang = var("CONF_LANG");
+    let queue = var("CONF_QUEUE");
+    let wf_queue = var("CONF_WF_QUEUE");
+
+    let sealed = Arc::new(JobDef::new("conf.sealed", queue.clone(), |p: Value, ctx: &Ctx| {
+        let sum = Sha256::digest(p["card_number"].as_str().unwrap_or("").as_bytes());
+        report(ctx, "sealed", &p, json!({"card_sha256": sum.iter().map(|b| format!("{:02x}", b)).collect::<String>()}))
+    }).encrypted_fields(vec!["card_number".into()]));
+
+    let producer_sealed = sealed.clone();
+    let jobs: Vec<JobDef<App>> = vec![
+        JobDef::new("conf.context", queue.clone(), |p: Value, ctx: &Ctx| {
+            report(ctx, "context", &p, json!({"app_marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id"), "x": p["x"]}))
+        }),
+        JobDef::new("conf.retry", queue.clone(), |p: Value, ctx: &Ctx| {
+            if ctx.attempt() < 3 {
+                return Err(Error::new(format!("transient failure on attempt {}", ctx.attempt())));
+            }
+            report(ctx, "retry", &p, json!({"attempt": ctx.attempt()}))
+        }).retries(3),
+        JobDef::new("conf.dead", queue.clone(), |p: Value, _ctx: &Ctx| Err(Error::non_retryable(format!("permanent failure {}", p["probe"].as_str().unwrap_or(""))))),
+        JobDef::new("conf.exhaust", queue.clone(), |p: Value, _ctx: &Ctx| Err(Error::new(format!("always failing {}", p["probe"].as_str().unwrap_or(""))))).retries(1),
+        JobDef::new("conf.sealed", queue.clone(), move |p: Value, ctx: &Ctx| (sealed.handler)(p, ctx)).encrypted_fields(vec!["card_number".into()]),
+        JobDef::new("conf.produce", queue.clone(), move |p: Value, ctx: &Ctx| {
+            let jid = ctx.enqueue(&producer_sealed, json!({"probe": p["probe"], "card_number": p["card_number"]}), EnqueueOptions { delay_ms: 1500, ..Default::default() })?;
+            report(ctx, "produce", &p, json!({"jid": jid}))
+        }),
+        JobDef::new("conf.slow", queue.clone(), |p: Value, ctx: &Ctx| {
+            std::thread::sleep(std::time::Duration::from_millis(p["ms"].as_u64().unwrap_or(2500)));
+            report(ctx, "slow", &p, json!({}))
+        }),
+    ];
+
+    let wf = |kind: &str| Workflow::<App>::new(format!("conf.{}.{}", kind, lang)).task_queue(wf_queue.clone());
+    let workflows = vec![
+        wf("steps")
+            .step_with("a", |i: Value, ctx: &Ctx| Ok(json!({"doubled": i["x"].as_i64().unwrap_or(0) * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")})),
+                StepOptions { input: json!({"x": input(Some("x"))}), ..Default::default() })
+            .step_with("b", |i: Value, _ctx: &Ctx| Ok(json!({"plus_one": i["v"].as_i64().unwrap_or(0) + 1})),
+                StepOptions { input: json!({"v": output("a", Some("doubled"))}), ..Default::default() }),
+        wf("retry").step_with("flaky", |_i: Value, ctx: &Ctx| {
+            let calls = ctx.app.count(&format!("flaky:{}", ctx.task.workflow_id.clone().unwrap_or_default()));
+            if calls < 3 {
+                return Err(Error::new(format!("flaky call {}", calls)));
+            }
+            Ok(json!({"calls": calls}))
+        }, StepOptions { retry: Some(retry_policy(3, 100, 2.0, 1000)), ..Default::default() }),
+        wf("saga")
+            .step_with("reserve", |i: Value, _ctx: &Ctx| Ok(json!({"reservation": format!("res-{}", i["probe"].as_str().unwrap_or(""))})), StepOptions {
+                input: json!({"probe": input(Some("probe"))}),
+                compensate: Some(Compensation::new(|i: Value, _ctx: &Ctx| Ok(json!({"released": i})), Some(output("reserve", Some("reservation"))))),
+                ..Default::default()
+            })
+            .step("charge", |_i: Value, _ctx: &Ctx| Err(Error::non_retryable("card declined"))),
+        wf("parallel")
+            .parallel(|b| b.step("p1", |_i: Value, _c: &Ctx| Ok(json!({"v": 1}))).step("p2", |_i: Value, _c: &Ctx| Ok(json!({"v": 2}))))
+            .step_with("join", |i: Value, _ctx: &Ctx| Ok(json!({"sum": i["a"].as_i64().unwrap_or(0) + i["b"].as_i64().unwrap_or(0)})),
+                StepOptions { input: json!({"a": output("p1", Some("v")), "b": output("p2", Some("v"))}), ..Default::default() }),
+        wf("signal")
+            .step("before", |_i: Value, _c: &Ctx| Ok(json!({"ok": true})))
+            .wait_for("approval", "approve", 60_000)
+            .step_with("after", |i: Value, _c: &Ctx| Ok(json!({"approved_by": i["by"]})), StepOptions { input: json!({"by": output("approval", Some("by"))}), ..Default::default() }),
+        wf("timer").timer("pause", 3000).step("after", |_i: Value, _c: &Ctx| Ok(json!({"now_ms": now_ms()}))),
+        wf("resume")
+            .step("first", |_i: Value, ctx: &Ctx| Ok(json!({"attempt": ctx.attempt(), "pid": std::process::id()})))
+            .step("slow", |_i: Value, ctx: &Ctx| {
+                if ctx.attempt() == 1 {
+                    std::thread::sleep(std::time::Duration::from_secs(60));
+                }
+                Ok(json!({"attempt": ctx.attempt()}))
+            }),
+    ];
+
+    let mut client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));
+    client.service_name = Some(format!("conformance-{}", lang));
+    let mut worker = Worker::new(client, var("CONF_WORKER_ID"), vec![queue.clone(), wf_queue.clone()],
+        App { marker: var("CONF_APP_MARKER"), calls: Mutex::new(HashMap::new()) });
+    worker.concurrency = 8;
+    worker.lease_ttl_ms = var("CONF_LEASE_TTL_MS").parse().unwrap_or(30_000);
+    for j in jobs {
+        worker = worker.register_job(j);
+    }
+    for w in workflows {
+        worker = worker.register_workflow(w);
+    }
+    if let Err(e) = worker.run() {
+        eprintln!("{}", e);
+    }
+}

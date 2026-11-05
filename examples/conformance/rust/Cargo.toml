@@ -1,0 +1,9 @@
+[package]
+name = "joobq-conformance"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+joobq = { path = "../../../sdks/rust" }
+sha2 = "=0.10.8"
