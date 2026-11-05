@@ -149,6 +149,10 @@ module JoobQUI::ControlPlane
       getter sso_allowed : Bool
       getter manual_override : Bool
       getter paid_until : Time?
+      # The tiers sold through Stripe Checkout (those with a price); others are contact-sales. Empty without Stripe.
+      getter self_serve_tiers : Array(String)
+      # Whether a Stripe customer is recorded, so the billing portal can be opened.
+      getter billing_portal : Bool
 
       def initialize(
         @eligible : Bool,
@@ -160,7 +164,19 @@ module JoobQUI::ControlPlane
         @sso_allowed : Bool = false,
         @manual_override : Bool = false,
         @paid_until : Time? = nil,
+        @self_serve_tiers : Array(String) = [] of String,
+        @billing_portal : Bool = false,
       )
+      end
+    end
+
+    # The answer to a portal sign-up: the account exists and its verification link was mailed; no session yet.
+    struct SignUpAccepted
+      include JSON::Serializable
+
+      getter verification : String
+
+      def initialize(@verification : String = "sent")
       end
     end
 

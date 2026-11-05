@@ -354,23 +354,24 @@ module JoobQUI::ControlPlane
   end
 
   class CustomerSignUpEndpoint
-    include Azu::Endpoint(CustomerSignUpRequest, Json(Views::OrganizationList))
+    include Azu::Endpoint(CustomerSignUpRequest, Json(Views::SignUpAccepted))
 
     post "/auth/signup"
     public!
-    summary "Register customer account, create organization with admin role, and issue session"
+    summary "Register a customer account and organization; mails the email verification link (no session until verified)"
+    success_status 202
 
     def initialize(@service : PasswordLogin?)
     end
 
-    def call : Json(Views::OrganizationList)
+    def call : Json(Views::SignUpAccepted)
       raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
       service = @service
       # Closed unless JOOBQUI_SIGNUP_POLICY=open: answered before the body is read.
       raise ApiFailure.new(403, "sign_up_closed") unless service && service.signup_open?
-      peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
+      peer = ClientAddress.of(context)
       req = CustomerSignUpRequest.from_context(context, pre_read: @params.try(&.json))
-      cookie, response = service.signup(
+      service.signup(
         email: req.email,
         username: req.username,
         password: req.password,
@@ -378,8 +379,7 @@ module JoobQUI::ControlPlane
         organization_slug: req.organization_slug,
         peer: peer,
       )
-      cookies JoobQUI::SessionCookies.control_session(cookie)
-      Json(Views::OrganizationList).new(response)
+      Json(Views::SignUpAccepted).new(Views::SignUpAccepted.new, status: 202)
     end
   end
 
@@ -394,7 +394,7 @@ module JoobQUI::ControlPlane
 
     def call : Json(Views::OrganizationList)
       raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
-      peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
+      peer = ClientAddress.of(context)
       login = @service.not_nil!
       cookie, response = if context.request.path == "/auth/login/mfa"
                            mfa_req = MfaLoginChallengeRequest.from_context(context, pre_read: @params.try(&.json))
@@ -422,7 +422,7 @@ module JoobQUI::ControlPlane
 
     def call : Json(Views::OrganizationList)
       raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
-      peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
+      peer = ClientAddress.of(context)
       mfa_req = MfaLoginChallengeRequest.from_context(context, pre_read: @params.try(&.json))
       service = @mfa || raise ApiFailure.new(503, "mfa_unavailable")
       challenge = mfa_req.challenge == "browser" ? cookies[JoobQUI::SessionCookies::MFA_CHALLENGE_COOKIE]?.try(&.value).to_s : mfa_req.challenge

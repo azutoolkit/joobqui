@@ -616,6 +616,9 @@
       },
       "JoobQUI.ControlPlane.Views.LicensingStatus": {
         "properties": {
+          "billing_portal": {
+            "type": "boolean"
+          },
           "deployments": {
             "items": {
               "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingDeploymentSummary"
@@ -640,6 +643,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "self_serve_tiers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "sso_allowed": {
             "type": "boolean"
           },
@@ -658,7 +667,9 @@
           "max_users",
           "max_deployments",
           "sso_allowed",
-          "manual_override"
+          "manual_override",
+          "self_serve_tiers",
+          "billing_portal"
         ],
         "type": "object"
       },
@@ -1165,6 +1176,17 @@
           "environments",
           "environments_limit",
           "observed_at"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.SignUpAccepted": {
+        "properties": {
+          "verification": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "verification"
         ],
         "type": "object"
       }
@@ -2223,11 +2245,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.OrganizationList"
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.SignUpAccepted"
                 }
               }
             },
@@ -2241,7 +2263,7 @@
           }
         },
         "security": [],
-        "summary": "Register customer account, create organization with admin role, and issue session",
+        "summary": "Register a customer account and organization; mails the email verification link (no session until verified)",
         "tags": [
           "ControlPlane"
         ]

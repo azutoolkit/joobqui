@@ -79,6 +79,7 @@ require "../services/licensing/contracts"
 require "../services/licensing/ledger"
 require "../services/licensing/stripe"
 require "../services/licensing/billing"
+require "../services/licensing/billing_configuration"
 
 # 8. Control Plane Domain Services
 require "../services/control_plane/postgres"
@@ -87,6 +88,7 @@ require "../services/control_plane/browser_sessions"
 require "../services/control_plane/identity_mfa"
 require "../services/control_plane/auth"
 require "../services/control_plane/console"
+require "../services/control_plane/client_address"
 require "../services/control_plane/password_login"
 require "../services/control_plane/identity_federation"
 require "../services/control_plane/identity_recovery"
@@ -113,7 +115,7 @@ module JoobQUI::ControlPlane
     # Serialize account creation shared by bootstrap and member-add.
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
     CREDENTIAL_TABLES         = %w[control_tokens control_sessions control_browser_sessions licensed_access_tokens]
-    COMMANDS                  = %w[serve doctor migrate openapi bootstrap platform:grant-license token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
+    COMMANDS                  = %w[serve doctor migrate openapi bootstrap platform:grant-license platform:clear-override billing:attach-customer token token-revoke session member-add account-password sessions-revoke-all client-create client-rotate client-revoke deployment-auth-protocol account-mfa-reset]
 
     def self.run(args : Array(String), stdout : IO = STDOUT, err : IO = STDERR) : Int32
       command = args.first? || "serve"
@@ -127,7 +129,7 @@ module JoobQUI::ControlPlane
         return 0
       end
       unless COMMANDS.includes?(command)
-        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|platform:grant-license ORG TIER [DAYS]|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
+        err.puts "Usage: joobqui serve|doctor|migrate|version|bootstrap SLUG NAME EMAIL USERNAME|platform:grant-license ORG TIER [DAYS]|platform:clear-override ORG|billing:attach-customer ORG CUSTOMER_ID|token ORGANIZATION_UUID ACCOUNT_ID [ENVIRONMENT_UUID]|token-revoke|session ACCOUNT_ID|member-add ORGANIZATION_UUID EMAIL USERNAME ROLE|account-password ACCOUNT_ID|sessions-revoke-all"
         return 1
       end
       config = Configuration.new
@@ -148,6 +150,14 @@ module JoobQUI::ControlPlane
           stdout.puts({organization_id: row[0].to_s, account_id: row[1]}.to_json)
         when "platform:grant-license"
           platform_grant_license(db, args, stdout)
+        when "platform:clear-override"
+          raise ArgumentError.new("platform:clear-override requires ORGANIZATION_UUID") unless args.size == 2
+          cleared = JoobQUI::Licensing::Ledger.new(db).platform_clear_override(UUID.new(args[1]), "cli:platform")
+          stdout.puts(cleared ? "Manual licence removed; Stripe evidence decides from now on." : "No manual licence on that organization.")
+        when "billing:attach-customer"
+          raise ArgumentError.new("billing:attach-customer requires ORGANIZATION_UUID CUSTOMER_ID (cus_...)") unless args.size == 3
+          JoobQUI::Licensing::Ledger.new(db).platform_attach_customer(UUID.new(args[1]), args[2], "cli:platform")
+          stdout.puts "Stripe customer attached. The next licensing read or webhook verifies its subscription."
         when "member-add"
           member_add(db, args, stdout)
         when "account-mfa-reset"
@@ -223,9 +233,9 @@ module JoobQUI::ControlPlane
         c.exec("INSERT INTO organization_memberships(organization_id,account_id,role) VALUES ($1,$2,'admin')", org, account)
         c.exec(
           "INSERT INTO billing_accounts(organization_id,customer_id,state,tier,max_users,max_deployments,sso_allowed,manual_override,paid_until,verified_at) " \
-          "VALUES ($1, 'cus_platform_creator', 'active', 'enterprise', 0, 100, true, true, now()+interval '100 years', now()) " \
+          "VALUES ($1, $2, 'active', 'enterprise', 0, 100, true, true, now()+interval '100 years', now()) " \
           "ON CONFLICT(organization_id) DO UPDATE SET tier='enterprise',state='active',manual_override=true,max_users=0,max_deployments=100,sso_allowed=true,paid_until=now()+interval '100 years'",
-          org
+          org, JoobQUI::Licensing::Ledger.manual_customer(org)
         )
         c.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,$2,'organization.bootstrap','success')", org, "account:#{account}")
       end
@@ -255,7 +265,7 @@ module JoobQUI::ControlPlane
           "ON CONFLICT(organization_id) DO UPDATE SET " \
           "state='active', tier=EXCLUDED.tier, max_users=EXCLUDED.max_users, max_deployments=EXCLUDED.max_deployments, " \
           "sso_allowed=EXCLUDED.sso_allowed, manual_override=true, paid_until=EXCLUDED.paid_until, verified_at=now()",
-          org, "cus_override_#{org.to_s[0..7]}", tier.to_s.downcase, max_users, max_deployments, sso_allowed, paid_until
+          org, JoobQUI::Licensing::Ledger.manual_customer(org), tier.to_s.downcase, max_users, max_deployments, sso_allowed, paid_until
         )
         c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, 'cli:platform', 'license.override', $2)", org, tier.to_s.downcase)
       end
@@ -280,11 +290,23 @@ module JoobQUI::ControlPlane
       end
     end
 
-    private def self.doctor(db : DB::Database, stdout : IO) : Int32
+    private def self.doctor(db : DB::Database, stdout : IO, env = ENV) : Int32
       db.query_one("SELECT 1", as: Int32)
       ready = Migrations.ready?(db)
-      ControlPlane.register_licensing(Azu::App.new, db, PostgresRateLimits.new(db))
-      stdout.puts({configuration: "valid", postgres: "reachable", schema: ready ? "current" : "migration_required", billing: (ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY") || ENV.has_key?("JOOBQUI_STRIPE_SECRET_KEY_FILE")) ? "configured" : "disabled"}.to_json)
+      # Reads the identity settings (and their key files) without starting anything, so a missing or wrong key is
+      # reported here rather than by the first licence key minted.
+      identity = Identity::Settings.enabled?(env) ? Identity::Settings.new(env, track_current: false) : nil
+      billing = JoobQUI::Licensing::BillingConfiguration.configured?(env) ? JoobQUI::Licensing::BillingConfiguration.from_env(env, identity.try(&.issuer)) : nil
+      stdout.puts({
+        configuration: "valid",
+        postgres:      "reachable",
+        schema:        ready ? "current" : "migration_required",
+        identity:      identity ? "configured" : "disabled",
+        issuer:        identity.try(&.issuer),
+        billing:       billing ? (billing.live? ? "live" : "test") : "disabled",
+        tiers:         billing.try(&.prices.keys),
+        signup:        env["JOOBQUI_SIGNUP_POLICY"]? || "closed",
+      }.to_json)
       ready ? 0 : 1
     end
 
@@ -392,7 +414,7 @@ module JoobQUI::ControlPlane
       mfa = identity && identity.settings.issue? ? IdentityMfa.new(db, limits, Api::Notifications::SecretBox.new(Identity::Settings.secret(ENV, "JOOBQUI_SECRETS_KEY"))) : nil
       recovery = identity ? IdentityRecovery.new(db, identity, limits) : nil
       # Self-service sign-up follows JOOBQUI_SIGNUP_POLICY (closed unless `open`); without Authly it is closed.
-      login = PasswordLogin.new(db, limits, directory, sessions, mfa, signup_open: recovery.try(&.signup) || false)
+      login = PasswordLogin.new(db, limits, directory, sessions, mfa, recovery)
       if identity
         federation = mfa ? IdentityFederation.new(db, identity, limits, login, mfa) : nil
         ControlPlane.register_identity(app, db, identity, limits, mfa, login, federation, recovery)
@@ -406,8 +428,9 @@ module JoobQUI::ControlPlane
         endpoint PasswordLoginEndpoint.new(login)
         endpoint PasswordLoginMfaEndpoint.new(login, mfa) if mfa
       end
-      ControlPlane.register_licensing(app, db, limits, identity)
-      maintenance = Maintenance.new(db)
+      billing = ControlPlane.register_licensing(app, db, limits, identity)
+      # Every minute: re-read the subscriptions whose Stripe evidence is older than 6 hours (a missed webhook).
+      maintenance = Maintenance.new(db, -> { billing.try(&.reconcile_stale); nil })
       maintenance.start
       begin
         auth = PostgresAuthenticator.new(db, identity)

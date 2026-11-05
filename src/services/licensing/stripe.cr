@@ -64,25 +64,26 @@ module JoobQUI::Licensing
   class StripeGateway < BillingGateway
     @prices : Hash(String, String)
 
+    # Only the tiers given a price are sold through Checkout; the rest (Enterprise by default) are contact-sales.
+    # A single String price is the Starter price (the older JOOBQUI_STRIPE_SELF_HOSTED_PRICE).
     def initialize(@http : BillingHTTP, prices : Hash(String, String) | String, public_origin : String, @live : Bool = true)
       @origin = Licensing.origin(public_origin)
-      if prices.is_a?(String)
-        raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(prices)
-        @prices = {
-          "starter"    => prices,
-          "team"       => prices,
-          "enterprise" => prices,
-        }
-      else
-        prices.each do |tier, price_id|
-          raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(price_id)
-        end
-        @prices = prices
+      prices = {"starter" => prices} if prices.is_a?(String)
+      raise Failure.new(503, "stripe_price_required") if prices.empty?
+      prices.each do |tier, price_id|
+        Tier.parse(tier)
+        raise Failure.new(503, "stripe_price_required") unless /\Aprice_[A-Za-z0-9]{1,200}\z/.matches?(price_id)
       end
+      raise Failure.new(503, "stripe_prices_not_distinct") unless prices.values.uniq.size == prices.size
+      @prices = prices.transform_keys(&.downcase)
+    end
+
+    def tiers : Array(String)
+      %w[starter team enterprise].select { |tier| @prices.has_key?(tier) }
     end
 
     def price_for(tier : String) : String
-      @prices[tier.downcase]? || @prices["starter"]? || raise Failure.new(422, "invalid_license_tier")
+      @prices[tier.downcase]? || raise Failure.new(422, "tier_not_self_serve")
     end
 
     def tier_for_price(price_id : String) : String?
@@ -109,7 +110,13 @@ module JoobQUI::Licensing
         "line_items[0][price]"                              => price,
         "line_items[0][quantity]"                           => "1",
         "payment_method_types[0]"                           => "card",
-        "success_url"                                       => "#{@origin}/ui/licensing?checkout=complete",
+        "automatic_tax[enabled]"                            => "true",
+        "billing_address_collection"                        => "required",
+        "customer_update[address]"                          => "auto",
+        "customer_update[name]"                             => "auto",
+        "tax_id_collection[enabled]"                        => "true",
+        "allow_promotion_codes"                             => "false",
+        "success_url"                                       => "#{@origin}/ui/licensing?checkout=complete&session_id={CHECKOUT_SESSION_ID}",
         "cancel_url"                                        => "#{@origin}/ui/licensing",
         "subscription_data[metadata][joobqui_organization]" => organization_id.to_s,
         "subscription_data[metadata][joobqui_tier]"         => tier.downcase,
@@ -129,7 +136,9 @@ module JoobQUI::Licensing
       customer = stripe_id(value["customer"].as_s, "cus_")
       state = value["status"].as_s
       until_time = Time.unix(value["current_period_end"].as_i64)
+      period_start = value["current_period_start"]?.try(&.as_i64?).try { |t| Time.unix(t) }
       eligible = false
+      in_arrears = false
       tier = "starter"
 
       if invoice = value["latest_invoice"]?.try(&.as_h?)
@@ -151,10 +160,22 @@ module JoobQUI::Licensing
                        valid_price?(price_id) &&
                        items[0]["quantity"].as_i == 1 &&
                        paid_period
+            # A renewal that failed: the subscription is past_due, nothing was refunded or disputed. The ledger may
+            # keep access for the grace period (JOOBQUI_BILLING_GRACE_DAYS) counted from the period start.
+            in_arrears = state == "past_due" &&
+                         value["livemode"].as_bool == @live &&
+                         charge["refunded"]?.try(&.as_bool?) != true &&
+                         charge["disputed"]?.try(&.as_bool?) != true &&
+                         valid_price?(price_id) &&
+                         items[0]["quantity"].as_i == 1
           end
+        elsif state == "past_due" && value["livemode"].as_bool == @live && (items = value["items"]["data"].as_a).size == 1 && valid_price?(items[0]["price"]["id"].as_s) && items[0]["quantity"].as_i == 1
+          # The failed renewal invoice may carry no charge at all (no payment method could be attempted).
+          tier = tier_for_price(items[0]["price"]["id"].as_s) || "starter"
+          in_arrears = true
         end
       end
-      Subscription.new(customer, id, state, until_time, eligible, tier)
+      Subscription.new(customer, id, state, until_time, eligible, tier, in_arrears ? period_start : nil)
     rescue ex : Failure
       raise ex
     rescue

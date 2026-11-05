@@ -27,8 +27,26 @@ module PaidLicenseSpec
     end
   end
 
+  class RecordingHTTP < L::BillingHTTP
+    getter params = [] of URI::Params
+
+    def initialize(@value : JSON::Any); end
+
+    def call(method : String, path : String, params : URI::Params, key : String? = nil) : JSON::Any
+      @params << params
+      @value
+    end
+  end
+
   class Gateway < L::BillingGateway
     property eligible = true
+    property arrears_since : Time? = nil
+    property sold = %w[starter team]
+
+    def tiers : Array(String)
+      sold
+    end
+
     property customer_id = "cus_license_test"
     property subscription_id = "sub_license_test"
     getter reads = 0
@@ -47,12 +65,39 @@ module PaidLicenseSpec
 
     def subscription(id : String) : L::Subscription
       @reads += 1
-      L::Subscription.new(customer_id, id, eligible ? "active" : "past_due", Time.utc + 30.days, eligible, "starter")
+      L::Subscription.new(customer_id, id, eligible ? "active" : "past_due", Time.utc + 30.days, eligible, "starter", eligible ? nil : arrears_since)
     end
 
     def customer_for_charge(id : String) : String
       customer_id
     end
+  end
+
+  class CapturingMailer < JoobQUI::SmtpClient
+    getter sent = [] of {String, String, String}
+
+    def initialize
+      super("localhost", 25, "", "", "noreply@example.test", "Test")
+    end
+
+    def deliver(to : String, subject : String, html_body : String) : Nil
+      sent << {to, subject, html_body}
+    end
+  end
+
+  def self.token_in(html : String) : String
+    html.match(/#token=([0-9a-f]{64})/).not_nil![1]
+  end
+
+  def self.past_due_subscription
+    value = subscription
+    value.as_h["status"] = JSON::Any.new("past_due")
+    value.as_h["current_period_start"] = JSON::Any.new((Time.utc - 2.days).to_unix)
+    value["latest_invoice"].as_h["paid"] = JSON::Any.new(false)
+    value["latest_invoice"].as_h["status"] = JSON::Any.new("open")
+    value["latest_invoice"].as_h["amount_paid"] = JSON::Any.new(0_i64)
+    value["latest_invoice"]["charge"].as_h["paid"] = JSON::Any.new(false)
+    value
   end
 
   def self.subscription
@@ -156,22 +201,81 @@ describe "Smart Token specification and offline verification" do
 end
 
 describe "Multi-tier Stripe pricing and checkout" do
-  it "maps prices correctly across starter, team, and enterprise tiers" do
+  it "maps each tier to its own price and sells only the tiers that have one" do
     http = PL::HTTP.new(PL.subscription)
-    prices = {
-      "starter"    => "price_starter123",
-      "team"       => "price_team456",
-      "enterprise" => "price_enterprise789",
-    }
-    gateway = PL::L::StripeGateway.new(http, prices, "https://console.example", false)
+    gateway = PL::L::StripeGateway.new(http, {"starter" => "price_starter123", "team" => "price_team456"}, "https://console.example", false)
     gateway.price_for("starter").should eq("price_starter123")
     gateway.price_for("team").should eq("price_team456")
-    gateway.price_for("enterprise").should eq("price_enterprise789")
+    gateway.tiers.should eq(%w[starter team])
+    expect_raises(PL::L::Failure, "tier_not_self_serve") { gateway.price_for("enterprise") }
     gateway.tier_for_price("price_starter123").should eq("starter")
     gateway.tier_for_price("price_team456").should eq("team")
-    gateway.tier_for_price("price_enterprise789").should eq("enterprise")
-    gateway.valid_price?("price_starter123").should be_true
     gateway.valid_price?("price_invalid").should be_false
+    single = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", false)
+    single.tiers.should eq(%w[starter])
+    expect_raises(PL::L::Failure, "tier_not_self_serve") { single.price_for("team") }
+    expect_raises(PL::L::Failure, "stripe_prices_not_distinct") do
+      PL::L::StripeGateway.new(http, {"starter" => "price_same", "team" => "price_same"}, "https://console.example", false)
+    end
+  end
+
+  it "asks Checkout for tax, a billing address and tax ids, no promotion codes, and returns the session id" do
+    recorder = PL::RecordingHTTP.new(JSON.parse({url: "https://checkout.stripe.com/c/pay/cs_test"}.to_json))
+    gateway = PL::L::StripeGateway.new(recorder, {"starter" => "price_starter123", "team" => "price_team456"}, "https://app.joobq.io", false)
+    gateway.checkout("cus_test123", UUID.random, "key-1", "team").should eq("https://checkout.stripe.com/c/pay/cs_test")
+    sent = recorder.params.last
+    sent["line_items[0][price]"].should eq("price_team456")
+    sent["automatic_tax[enabled]"].should eq("true")
+    sent["billing_address_collection"].should eq("required")
+    sent["customer_update[address]"].should eq("auto")
+    sent["tax_id_collection[enabled]"].should eq("true")
+    sent["allow_promotion_codes"].should eq("false")
+    sent["success_url"].should eq("https://app.joobq.io/ui/licensing?checkout=complete&session_id={CHECKOUT_SESSION_ID}")
+  end
+end
+
+describe "Control-plane billing configuration" do
+  issuer = "https://app.joobq.io"
+  base = {
+    "JOOBQUI_STRIPE_SECRET_KEY"     => "rk_test_" + "a" * 24,
+    "JOOBQUI_STRIPE_WEBHOOK_SECRET" => "whsec_" + "b" * 32,
+    "JOOBQUI_STRIPE_STARTER_PRICE"  => "price_starter1",
+    "JOOBQUI_STRIPE_TEAM_PRICE"     => "price_team1",
+    "JOOBQUI_STRIPE_LIVE_MODE"      => "false",
+    "JOOBQUI_PUBLIC_ORIGIN"         => "https://app.joobq.io",
+  }
+
+  it "accepts a consistent test-mode configuration" do
+    config = PL::L::BillingConfiguration.from_env(base, issuer)
+    config.live?.should be_false
+    config.prices.should eq({"starter" => "price_starter1", "team" => "price_team1"})
+    config.grace_days.should eq(7)
+    config.inspect.should_not contain("rk_test_")
+  end
+
+  it "refuses Stripe without Authly identity" do
+    expect_raises(ArgumentError, /requires Authly/) { PL::L::BillingConfiguration.from_env(base, nil) }
+  end
+
+  it "refuses a key whose mode disagrees with JOOBQUI_STRIPE_LIVE_MODE" do
+    expect_raises(ArgumentError, /test-mode key but JOOBQUI_STRIPE_LIVE_MODE=true/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_LIVE_MODE" => "true"}), issuer) }
+    expect_raises(ArgumentError, /live-mode key but JOOBQUI_STRIPE_LIVE_MODE=false/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_SECRET_KEY" => "sk_live_" + "a" * 24}), issuer) }
+    expect_raises(ArgumentError, /must be a Stripe secret/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_SECRET_KEY" => "pk_test_" + "a" * 24}), issuer) }
+  end
+
+  it "refuses an issuer that is not the public origin" do
+    expect_raises(ArgumentError, /JOOBQUI_AUTH_ISSUER must equal JOOBQUI_PUBLIC_ORIGIN/) { PL::L::BillingConfiguration.from_env(base, "https://joobqui-control-plane.onrender.com") }
+    PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_PUBLIC_ORIGIN" => "https://APP.joobq.io/"}), issuer).origin.should eq("https://app.joobq.io")
+  end
+
+  it "refuses a Team price equal to the Starter price and does not fall back to Starter" do
+    expect_raises(ArgumentError, /TEAM_PRICE must differ/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_STRIPE_TEAM_PRICE" => "price_starter1"}), issuer) }
+    PL::L::BillingConfiguration.from_env(base.reject("JOOBQUI_STRIPE_TEAM_PRICE"), issuer).prices.keys.should eq(%w[starter])
+  end
+
+  it "bounds the grace period" do
+    expect_raises(ArgumentError, /GRACE_DAYS/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_BILLING_GRACE_DAYS" => "31"}), issuer) }
+    PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_BILLING_GRACE_DAYS" => "0"}), issuer).grace_days.should eq(0)
   end
 end
 
@@ -202,6 +306,25 @@ describe "Stripe paid evidence and webhook authenticity" do
     http.value = PL.subscription
     live = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", true)
     live.subscription("sub_paid").eligible.should be_false
+  end
+
+  it "reports a failed renewal as arrears from the period start, but not a refunded or disputed one" do
+    http = PL::HTTP.new(PL.past_due_subscription)
+    gateway = PL::L::StripeGateway.new(http, "price_selfhost", "https://console.example", false)
+    evidence = gateway.subscription("sub_paid")
+    evidence.eligible.should be_false
+    evidence.arrears_since.not_nil!.to_unix.should eq(http.value["current_period_start"].as_i64)
+    %w[refunded disputed].each do |flag|
+      http.value = PL.past_due_subscription
+      http.value["latest_invoice"]["charge"].as_h[flag] = JSON::Any.new(true)
+      gateway.subscription("sub_paid").arrears_since.should be_nil
+    end
+    http.value = PL.past_due_subscription
+    http.value["latest_invoice"].as_h.delete("charge")
+    gateway.subscription("sub_paid").arrears_since.should_not be_nil
+    gateway.subscription("sub_paid").eligible.should be_false
+    http.value = PL.subscription
+    gateway.subscription("sub_paid").arrears_since.should be_nil
   end
 
   it "checks Stripe signatures, timestamp bounds and rotated signature entries" do
@@ -464,11 +587,18 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     it "refuses customer self-service sign-up unless JOOBQUI_SIGNUP_POLICY is open" do
       closed = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db))
       closed.signup_open?.should be_false
+      mailer = PL::CapturingMailer.new
+      policy_closed = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {} of String => String, mailer: mailer)
+      closed_with_recovery = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, policy_closed)
+      closed_with_recovery.signup_open?.should be_false
       email = "closed-cust-#{UUID.random}@example.test"
-      expect_raises(PL::CP::ApiFailure, "sign_up_closed") do
-        closed.signup(email, "custuser", "StrongSecretPassw0rd!", "Closed Company", nil, "127.0.0.1")
+      [closed, closed_with_recovery].each do |login|
+        expect_raises(PL::CP::ApiFailure, "sign_up_closed") do
+          login.signup(email, "custuser", "StrongSecretPassw0rd!", "Closed Company", nil, "127.0.0.1")
+        end
       end
       db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
+      mailer.sent.should be_empty
 
       app = Azu::App.new
       PL::CP.register_api(app)
@@ -480,24 +610,145 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
     end
 
-    it "handles customer self-service sign-up when the policy is open" do
-      login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), signup_open: true)
+    it "signs up an unverified account with no billing row, mails the link, and lets it in only once verified" do
+      mailer = PL::CapturingMailer.new
+      recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
+      login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
       new_email = "new-cust-#{UUID.random}@example.test"
-      cookie, body = login.signup(new_email, "custuser", "StrongSecretPassw0rd!", "My New Company", nil, "127.0.0.1")
-      resp = JSON.parse(body)
-      new_acc = resp["account_id"].as_i64
-      new_org = UUID.new(resp["organization_id"].as_s)
+      new_password = "StrongSecretPassw0rd!"
+      expect_raises(PL::CP::ApiFailure, "invalid_password") { login.signup(new_email, "custuser", "Short1!", "My New Company", nil, "127.0.0.1") }
 
-      # Account created and verified active
-      db.query_one("SELECT active FROM accounts WHERE id=$1", new_acc, as: Bool).should be_true
+      app = Azu::App.new
+      PL::CP.register_api(app)
+      app.routes { endpoint PL::CP::CustomerSignUpEndpoint.new(login) }
+      client = Azu::Testing::Client.new(app, [PL::CP::ApiBoundary.new] of HTTP::Handler)
+      response = client.post("/auth/signup", body: {email: new_email, username: "custuser", password: new_password, organization_name: "My New Company"}.to_json, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
+      response.status_code.should eq(202)
+      JSON.parse(response.body)["verification"].as_s.should eq("sent")
+      response.headers["Set-Cookie"]?.to_s.should_not contain(JoobQUI::SessionCookies::CONTROL_SESSION_COOKIE)
 
-      # Organization membership is admin
-      db.query_one("SELECT role FROM organization_memberships WHERE organization_id=$1 AND account_id=$2", new_org, new_acc, as: String).should eq("admin")
+      new_acc, verified = db.query_one("SELECT id, email_verified FROM accounts WHERE email=$1", new_email, as: {Int64, Bool})
+      verified.should be_false
+      new_org = db.query_one("SELECT organization_id FROM organization_memberships WHERE account_id=$1 AND role='admin'", new_acc, as: UUID)
+      db.query_one("SELECT count(*) FROM billing_accounts WHERE organization_id=$1", new_org, as: Int64).should eq(0)
+      ledger.status(new_org).should eq("unlicensed")
+      ledger.platform_organizations.find { |o| o.id == new_org }.not_nil!.state.should eq("unlicensed")
 
-      # Duplicate email is rejected
+      expect_raises(PL::CP::ApiFailure, "invalid_credentials") { login.call(new_email, new_password, nil, "127.0.0.1") }
+      mailer.sent.size.should eq(1)
+      to, subject, html = mailer.sent.first
+      to.should eq(new_email)
+      subject.should contain("Verify")
+      html.should contain("/ui/?recovery=verify#token=")
+      recovery.verify(PL.token_in(html))
+      cookie, body = login.call(new_email, new_password, nil, "127.0.0.1")
+      JSON.parse(body)["organization_id"].as_s.should eq(new_org.to_s)
+      expect_raises(PL::CP::ApiFailure, "invalid_recovery_token") { recovery.verify(PL.token_in(html)) }
+
       expect_raises(PL::CP::ApiFailure, "email_already_registered") do
-        login.signup(new_email, "custuser2", "StrongSecretPassw0rd!", "Another Company", nil, "127.0.0.1")
+        login.signup(new_email, "custuser2", new_password, "Another Company", nil, "127.0.0.1")
       end
+    end
+
+    it "keeps a hand-granted licence usable after its verification is more than 90 seconds old" do
+      granted = state.organizations.create("granted-#{UUID.random}", "Granted organization")
+      state.organizations.grant(granted.id, account, PL::T::Role::Admin)
+      ledger.platform_override_license(granted.id, PL::CP::PlatformLicenseOverrideRequest.new(tier: "enterprise", state: "active", max_users: 0, max_deployments: 3, sso_allowed: true, paid_until: Time.utc + 30.days))
+      target, _, _ = ledger.register(actor.copy_with(organization_id: granted.id), "https://granted-#{UUID.random.to_s[0..7]}.example")
+      db.exec("UPDATE billing_accounts SET verified_at=now()-interval '1 hour' WHERE organization_id=$1", granted.id)
+      # Without Stripe (no billing refresh), the runtime reads the row itself: the bootstrap/Enterprise case.
+      runtime = ledger.identity_runtime
+      saved = runtime.billing_refresh
+      begin
+        runtime.billing_refresh = nil
+        JSON.parse(runtime.introspect_token(target.id.to_s, "not-a-token"))["reason"].as_s.should eq("session_revoked")
+      ensure
+        runtime.billing_refresh = saved
+      end
+    end
+
+    it "upserts a platform override, clears it, and attaches a real Stripe customer in place of the placeholder" do
+      fresh = state.organizations.create("override-#{UUID.random}", "Never billed")
+      ledger.platform_override_license(fresh.id, PL::CP::PlatformLicenseOverrideRequest.new(tier: "team", state: "active", max_users: 25, max_deployments: 3, sso_allowed: true, paid_until: Time.utc + 30.days))
+      db.query_one("SELECT tier, manual_override, customer_id FROM billing_accounts WHERE organization_id=$1", fresh.id, as: {String, Bool, String}).should eq({"team", true, "manual:#{fresh.id}"})
+      ledger.customer(fresh.id).should be_nil
+      ledger.eligible?(fresh.id).should be_true
+
+      ledger.platform_clear_override(fresh.id).should be_true
+      ledger.platform_clear_override(fresh.id).should be_false
+      ledger.eligible?(fresh.id).should be_false
+      db.query_one("SELECT manual_override, state FROM billing_accounts WHERE organization_id=$1", fresh.id, as: {Bool, String}).should eq({false, "unverified"})
+
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      ledger.platform_attach_customer(fresh.id, customer)
+      ledger.customer(fresh.id).should eq(customer)
+      expect_raises(PL::L::Failure, "customer_already_attached") { ledger.platform_attach_customer(fresh.id, "cus_another123") }
+      expect_raises(PL::L::Failure, "customer_already_attached") { ledger.platform_attach_customer(org.id, customer) }
+      expect_raises(PL::L::Failure, "invalid_billing_reference") { ledger.platform_attach_customer(fresh.id, "manual:x") }
+      ledger.attach_customer(fresh.id, "cus_ignored123").should eq(customer)
+      db.query_one("SELECT count(*) FROM control_audit WHERE organization_id=$1 AND action IN ('platform.license.clear_override','billing.customer.attach')", fresh.id, as: Int64).should eq(3)
+
+      cli_out = IO::Memory.new
+      PL::CP::CLI.run(["platform:clear-override", fresh.id.to_s], stdout: cli_out).should eq(0)
+      cli_out.to_s.should contain("No manual licence")
+    end
+
+    it "sells only priced tiers through Checkout" do
+      tiered = state.organizations.create("tiered-#{UUID.random}", "Tiered")
+      state.organizations.grant(tiered.id, account, PL::T::Role::Admin)
+      shop = PL::Gateway.new
+      shop.customer_id = "cus_#{UUID.random.to_s.delete('-')}"
+      shop.eligible = false
+      sales = PL::L::Billing.new(ledger, shop)
+      buyer = actor.copy_with(organization_id: tiered.id)
+      expect_raises(PL::L::Failure, "tier_not_self_serve") { sales.checkout(buyer, "key-enterprise", "enterprise") }
+      sales.checkout(buyer, "key-team", "team").should start_with("https://checkout.stripe.com/")
+    end
+
+    it "keeps a past-due renewal active for the grace period counted from the unpaid period, then ends it" do
+      graced = state.organizations.create("grace-#{UUID.random}", "Grace")
+      customer = "cus_#{UUID.random.to_s.delete('-')}"
+      sub = "sub_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(graced.id, customer)
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "team"))
+      ledger.eligible?(graced.id).should be_true
+
+      started = Time.utc - 2.days
+      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", started))
+      ledger.eligible?(graced.id).should be_true
+      paid_until = db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", graced.id, as: Time)
+      (paid_until - (started + 7.days)).abs.should be < 1.second
+      # A later event in the same arrears does not extend it.
+      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", started))
+      (db.query_one("SELECT paid_until FROM billing_accounts WHERE organization_id=$1", graced.id, as: Time) - paid_until).abs.should be < 1.second
+
+      ledger.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", Time.utc - 8.days))
+      ledger.eligible?(graced.id).should be_false
+      # A refund or dispute has no grace (no arrears date), even on an active row.
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "team"))
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, false, "team"))
+      ledger.eligible?(graced.id).should be_false
+
+      no_grace = PL::L::Ledger.new(db, grace_days: 0)
+      ledger.update(PL::L::Subscription.new(customer, sub, "active", Time.utc + 1.day, true, "team"))
+      no_grace.update(PL::L::Subscription.new(customer, sub, "past_due", Time.utc + 28.days, false, "team", Time.utc - 1.hour))
+      ledger.eligible?(graced.id).should be_false
+    end
+
+    it "reconciles subscriptions whose evidence is older than six hours and downgrades them" do
+      stale_org = state.organizations.create("stale-#{UUID.random}", "Stale")
+      stale = PL::Gateway.new
+      stale.customer_id = "cus_#{UUID.random.to_s.delete('-')}"
+      stale.subscription_id = "sub_#{UUID.random.to_s.delete('-')}"
+      ledger.attach_customer(stale_org.id, stale.customer_id)
+      ledger.update(stale.subscription(stale.subscription_id))
+      db.exec("UPDATE billing_accounts SET verified_at=now()-interval '7 hours' WHERE organization_id=$1", stale_org.id)
+      stale.eligible = false
+      before = stale.reads
+      PL::L::Billing.new(ledger, stale).reconcile_stale(limit: 200)
+      stale.reads.should be > before
+      db.query_one("SELECT state FROM billing_accounts WHERE organization_id=$1", stale_org.id, as: String).should eq("unverified")
+      ledger.stale_subscriptions(limit: 200).includes?(stale_org.id).should be_false
     end
 
     it "invalidates licensed credentials when an organization membership is removed" do

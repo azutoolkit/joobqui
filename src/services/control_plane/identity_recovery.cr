@@ -3,10 +3,13 @@ module JoobQUI::ControlPlane
     @mailer : JoobQUI::SmtpClient?
     getter signup : Bool
 
-    def initialize(@db : DB::Database, @identity : Identity::Runtime, @limits : RateLimiter, env = ENV)
+    # `mailer` replaces the SMTP client built from `SMTP_*` (specs pass one that records what it was asked to send).
+    def initialize(@db : DB::Database, @identity : Identity::Runtime, @limits : RateLimiter, env = ENV, mailer : JoobQUI::SmtpClient? = nil)
       @signup = env["JOOBQUI_SIGNUP_POLICY"]? == "open"
       raise ArgumentError.new("JOOBQUI_SIGNUP_POLICY must be closed or open") unless %w[closed open].includes?(env["JOOBQUI_SIGNUP_POLICY"]? || "closed")
-      if host = env["SMTP_HOST"]?.presence
+      if mailer
+        @mailer = mailer
+      elsif host = env["SMTP_HOST"]?.presence
         @mailer = JoobQUI::SmtpClient.new(host, (env["SMTP_PORT"]? || "587").to_i, Identity::Settings.secret(env, "SMTP_USERNAME"), Identity::Settings.secret(env, "SMTP_PASSWORD"), env["SMTP_FROM"]? || "noreply@joobqui.example", "JoobQUI")
       end
       raise ArgumentError.new("Open signup requires SMTP") if @signup && !@mailer
@@ -21,7 +24,7 @@ module JoobQUI::ControlPlane
       raise ApiFailure.new(403, "csrf_required") unless context.request.headers["X-Requested-With"]? == "joobqui"
       raise ApiFailure.new(415, "unsupported_media_type") unless context.request.headers["Content-Type"]?.to_s.split(';').first == "application/json"
       raise ApiFailure.new(503, "recovery_unavailable") unless enabled?
-      peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
+      peer = ClientAddress.of(context)
       raise ApiFailure.new(429, "rate_limited") unless @limits.allow?("recovery:peer:#{Digest::SHA256.hexdigest(peer)}", 20, 900)
       text = IO::Memory.new
       context.request.body.try { |io| IO.copy(io, text, 4097) }
@@ -54,7 +57,9 @@ module JoobQUI::ControlPlane
       raise ApiFailure.new(422, "invalid_recovery_request")
     end
 
-    private def request_link(email : String, purpose : String) : Nil
+    # Mails a single-use link (`verify` or `reset`) when the account is eligible; silent otherwise, so the answer
+    # never tells whether an address has an account. Used by recovery and by the portal's sign-up.
+    def request_link(email : String, purpose : String) : Nil
       valid_email!(email)
       return unless @limits.allow?("recovery:email:#{Digest::SHA256.hexdigest(email)}", 3, 900)
       acc = Records::Account.on(@db).where(active: true).where { CQL.raw("lower(email) = ?", email) }.first || return
@@ -99,10 +104,19 @@ module JoobQUI::ControlPlane
     end
 
     private def valid_email!(email)
-      raise ApiFailure.new(422, "invalid_email") unless email.bytesize <= 254 && /\A[^@\s]+@[^@\s]+\z/.matches?(email)
+      IdentityRecovery.valid_email!(email)
     end
 
     private def valid_password!(password)
+      IdentityRecovery.valid_password!(password)
+    end
+
+    def self.valid_email!(email : String) : Nil
+      raise ApiFailure.new(422, "invalid_email") unless email.bytesize <= 254 && /\A[^@\s]+@[^@\s]+\z/.matches?(email)
+    end
+
+    # The one password rule of the portal (sign-up, reset): 12 to 72 bytes (bcrypt reads no further).
+    def self.valid_password!(password : String) : Nil
       raise ApiFailure.new(422, "invalid_password") unless (12..72).includes?(password.bytesize)
     end
   end

@@ -108,7 +108,9 @@ module JoobQUI::Licensing
   end
 
   record Actor, organization_id : UUID, account_id : Int64, role : String, restricted : Bool = false
-  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "starter"
+  # `arrears_since` is set only for a subscription whose renewal failed (past_due) without a refund or dispute: the start
+  # of the unpaid period, from which the grace period is counted.
+  record Subscription, customer_id : String, subscription_id : String, state : String, paid_until : Time, eligible : Bool, tier : String = "starter", arrears_since : Time? = nil
 
   record Deployment,
     id : UUID,
@@ -385,6 +387,11 @@ module JoobQUI::Licensing
     abstract def portal(customer_id : String) : String
     abstract def subscription(id : String) : Subscription
     abstract def customer_for_charge(id : String) : String
+
+    # The tiers sold through Checkout (those with a price).
+    def tiers : Array(String)
+      %w[starter team enterprise]
+    end
   end
 
   abstract class RemoteIdentity

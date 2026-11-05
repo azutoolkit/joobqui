@@ -61,6 +61,8 @@ module JoobQUI::ControlPlane
             sso_allowed: sso_allowed,
             manual_override: manual_override,
             paid_until: paid_until,
+            self_serve_tiers: billing ? billing.tiers : [] of String,
+            billing_portal: !billing.nil? && !ledger.customer(actor.organization_id).nil?,
           )
         )
       when "checkout"
@@ -523,26 +525,18 @@ module JoobQUI::ControlPlane
     end
   end
 
-  def self.register_licensing(app : Azu::App, db : DB::Database, limiter : RateLimiter, identity : Identity::Runtime? = nil) : Nil
+  # Mounts the licensing routes and returns the Stripe billing service (nil when Stripe is not configured).
+  # Refuses to start (ArgumentError) on a billing configuration that would sell broken licences; see
+  # `Licensing::BillingConfiguration.from_env`.
+  def self.register_licensing(app : Azu::App, db : DB::Database, limiter : RateLimiter, identity : Identity::Runtime? = nil, env = ENV) : JoobQUI::Licensing::Billing?
     configure_auth!(app)
-    configured = %w[JOOBQUI_STRIPE_SECRET_KEY JOOBQUI_STRIPE_SECRET_KEY_FILE JOOBQUI_STRIPE_WEBHOOK_SECRET JOOBQUI_STRIPE_WEBHOOK_SECRET_FILE JOOBQUI_STRIPE_SELF_HOSTED_PRICE JOOBQUI_STRIPE_STARTER_PRICE].any? { |key| ENV.has_key?(key) }
-    if configured
-      ledger = JoobQUI::Licensing::Ledger.new(db, (ENV["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity)
-      secret = Configuration.secret(ENV, "JOOBQUI_STRIPE_SECRET_KEY")
-      webhook = Configuration.secret(ENV, "JOOBQUI_STRIPE_WEBHOOK_SECRET")
-      origin = ENV["JOOBQUI_PUBLIC_ORIGIN"]? || raise ArgumentError.new("Missing JOOBQUI_PUBLIC_ORIGIN")
-      starter_price = ENV["JOOBQUI_STRIPE_STARTER_PRICE"]? || ENV["JOOBQUI_STRIPE_SELF_HOSTED_PRICE"]? || raise ArgumentError.new("Missing JOOBQUI_STRIPE_STARTER_PRICE or JOOBQUI_STRIPE_SELF_HOSTED_PRICE")
-      team_price = ENV["JOOBQUI_STRIPE_TEAM_PRICE"]? || starter_price
-      enterprise_price = ENV["JOOBQUI_STRIPE_ENTERPRISE_PRICE"]? || starter_price
-      prices = {
-        "starter"    => starter_price,
-        "team"       => team_price,
-        "enterprise" => enterprise_price,
-      }
-      raise ArgumentError.new("JOOBQUI_STRIPE_LIVE_MODE must be true or false") unless %w[true false].includes?(ENV["JOOBQUI_STRIPE_LIVE_MODE"]? || "true")
-      gateway = JoobQUI::Licensing::StripeGateway.new(JoobQUI::Licensing::StripeHTTP.new(secret), prices, origin, ENV["JOOBQUI_STRIPE_LIVE_MODE"]? != "false")
+    billing = nil.as(JoobQUI::Licensing::Billing?)
+    if JoobQUI::Licensing::BillingConfiguration.configured?(env)
+      settings = JoobQUI::Licensing::BillingConfiguration.from_env(env, identity.try(&.settings.issuer))
+      ledger = JoobQUI::Licensing::Ledger.new(db, (env["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity, grace_days: settings.grace_days)
+      gateway = JoobQUI::Licensing::StripeGateway.new(JoobQUI::Licensing::StripeHTTP.new(settings.secret), settings.prices, settings.origin, settings.live?)
       billing = JoobQUI::Licensing::Billing.new(ledger, gateway)
-      signature = JoobQUI::Licensing::StripeSignature.new(webhook)
+      signature = JoobQUI::Licensing::StripeSignature.new(settings.webhook_secret)
       mount_oauth_endpoints(app)
       app.routes do
         endpoint LicensingSubscriptionEndpoint.new(ledger, billing, limiter)
@@ -562,7 +556,7 @@ module JoobQUI::ControlPlane
         endpoint PlatformDeploymentEnableEndpoint.new(ledger)
       end
     elsif identity
-      ledger = JoobQUI::Licensing::Ledger.new(db, (ENV["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity)
+      ledger = JoobQUI::Licensing::Ledger.new(db, (env["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity)
       mount_oauth_endpoints(app)
       app.routes do
         endpoint LicensingSubscriptionEndpoint.new(ledger, nil, limiter)
@@ -593,5 +587,6 @@ module JoobQUI::ControlPlane
         endpoint LicensingUnavailable.new("billing_not_configured")
       end
     end
+    billing
   end
 end
