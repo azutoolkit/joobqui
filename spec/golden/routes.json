@@ -609,6 +609,107 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Endpoints.Sdk.AckItem": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "error_class": {
+                "type": "string"
+              },
+              "error_message": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "output": {},
+              "raw_stacktrace": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              },
+              "suspend": {},
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest": {
+            "properties": {
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "delay_ms": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "encrypt_fields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "jid": {
+                "type": "string"
+              },
+              "job_type": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "unique_key": {
+                "type": "string"
+              },
+              "unique_ttl_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Member": {
             "properties": {
               "active": {
@@ -2073,6 +2174,33 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkAckResponse": {
+            "properties": {
+              "results": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkAckResult": {
+            "properties": {
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkBlueprintRegistered": {
             "properties": {
               "blueprint_hash": {
@@ -2104,6 +2232,34 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkHeartbeatsResponse": {
+            "properties": {
+              "leases": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkItemError": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkJobEnqueued": {
             "properties": {
               "jid": {
@@ -2113,6 +2269,37 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobsEnqueued": {
+            "properties": {
+              "jobs": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeaseRenewal": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
                 "type": "string"
               }
             },
@@ -4970,6 +5157,63 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/jobs/batch": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "jobs": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      }
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/openapi.json": {
           "get": {
             "operationId": "string",
@@ -4990,6 +5234,138 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/ack": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "items": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "leases": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/poll": {
@@ -8004,6 +8380,107 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Endpoints.Sdk.AckItem": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "error_class": {
+                "type": "string"
+              },
+              "error_message": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "output": {},
+              "raw_stacktrace": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              },
+              "suspend": {},
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest": {
+            "properties": {
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "delay_ms": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "encrypt_fields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "jid": {
+                "type": "string"
+              },
+              "job_type": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "unique_key": {
+                "type": "string"
+              },
+              "unique_ttl_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.PolyglotFrame": {
             "properties": {
               "file": {
@@ -8014,6 +8491,33 @@
               },
               "line": {
                 "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkAckResponse": {
+            "properties": {
+              "results": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkAckResult": {
+            "properties": {
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
                 "type": "string"
               }
             },
@@ -8051,6 +8555,34 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkHeartbeatsResponse": {
+            "properties": {
+              "leases": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkItemError": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkJobEnqueued": {
             "properties": {
               "jid": {
@@ -8060,6 +8592,37 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobsEnqueued": {
+            "properties": {
+              "jobs": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeaseRenewal": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
                 "type": "string"
               }
             },
@@ -8363,6 +8926,63 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/jobs/batch": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "jobs": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      }
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/openapi.json": {
           "get": {
             "operationId": "string",
@@ -8383,6 +9003,138 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/ack": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "items": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "leases": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/poll": {
@@ -9534,6 +10286,19 @@
     "request_id": true,
     "status": 422
   },
+  "admin POST /sdk/jobs/batch": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "jobs must hold 1 to 500 jobs"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
   "admin POST /sdk/tasks/:token/complete": {
     "body": {
       "error": {
@@ -9561,6 +10326,32 @@
     "status": 422
   },
   "admin POST /sdk/tasks/:token/heartbeat": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/tasks/ack": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/tasks/heartbeat": {
     "body": {
       "error": {
         "code": "invalid_request",
@@ -10696,6 +11487,107 @@
               },
               "token": {
                 "$ref": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.AckItem": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "error_class": {
+                "type": "string"
+              },
+              "error_message": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "output": {},
+              "raw_stacktrace": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              },
+              "suspend": {},
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest": {
+            "properties": {
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "delay_ms": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "encrypt_fields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "jid": {
+                "type": "string"
+              },
+              "job_type": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "unique_key": {
+                "type": "string"
+              },
+              "unique_ttl_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
               }
             },
             "required": "array",
@@ -12165,6 +13057,33 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkAckResponse": {
+            "properties": {
+              "results": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkAckResult": {
+            "properties": {
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkBlueprintRegistered": {
             "properties": {
               "blueprint_hash": {
@@ -12196,6 +13115,34 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkHeartbeatsResponse": {
+            "properties": {
+              "leases": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkItemError": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkJobEnqueued": {
             "properties": {
               "jid": {
@@ -12205,6 +13152,37 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobsEnqueued": {
+            "properties": {
+              "jobs": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeaseRenewal": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
                 "type": "string"
               }
             },
@@ -15062,6 +16040,63 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/jobs/batch": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "jobs": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      }
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/openapi.json": {
           "get": {
             "operationId": "string",
@@ -15082,6 +16117,138 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/ack": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "items": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "leases": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/poll": {
@@ -18104,6 +19271,107 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Endpoints.Sdk.AckItem": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "error_class": {
+                "type": "string"
+              },
+              "error_message": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "output": {},
+              "raw_stacktrace": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              },
+              "suspend": {},
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest": {
+            "properties": {
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "delay_ms": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "encrypt_fields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "jid": {
+                "type": "string"
+              },
+              "job_type": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "unique_key": {
+                "type": "string"
+              },
+              "unique_ttl_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.PolyglotFrame": {
             "properties": {
               "file": {
@@ -18114,6 +19382,33 @@
               },
               "line": {
                 "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkAckResponse": {
+            "properties": {
+              "results": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkAckResult": {
+            "properties": {
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
                 "type": "string"
               }
             },
@@ -18151,6 +19446,34 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkHeartbeatsResponse": {
+            "properties": {
+              "leases": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkItemError": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkJobEnqueued": {
             "properties": {
               "jid": {
@@ -18160,6 +19483,37 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobsEnqueued": {
+            "properties": {
+              "jobs": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeaseRenewal": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
                 "type": "string"
               }
             },
@@ -18463,6 +19817,63 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/jobs/batch": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "jobs": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      }
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/openapi.json": {
           "get": {
             "operationId": "string",
@@ -18483,6 +19894,138 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/ack": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "items": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "leases": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/poll": {
@@ -19642,6 +21185,19 @@
     "request_id": true,
     "status": 401
   },
+  "anonymous POST /sdk/jobs/batch": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
   "anonymous POST /sdk/tasks/:token/complete": {
     "body": {
       "error": {
@@ -19669,6 +21225,32 @@
     "status": 401
   },
   "anonymous POST /sdk/tasks/:token/heartbeat": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/tasks/ack": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/tasks/heartbeat": {
     "body": {
       "error": {
         "code": "unauthenticated",
@@ -20787,6 +22369,107 @@
               },
               "token": {
                 "$ref": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.AckItem": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "error_class": {
+                "type": "string"
+              },
+              "error_message": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "output": {},
+              "raw_stacktrace": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              },
+              "suspend": {},
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest": {
+            "properties": {
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "delay_ms": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "encrypt_fields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "jid": {
+                "type": "string"
+              },
+              "job_type": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "unique_key": {
+                "type": "string"
+              },
+              "unique_ttl_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
               }
             },
             "required": "array",
@@ -22256,6 +23939,33 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkAckResponse": {
+            "properties": {
+              "results": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkAckResult": {
+            "properties": {
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkBlueprintRegistered": {
             "properties": {
               "blueprint_hash": {
@@ -22287,6 +23997,34 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkHeartbeatsResponse": {
+            "properties": {
+              "leases": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkItemError": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkJobEnqueued": {
             "properties": {
               "jid": {
@@ -22296,6 +24034,37 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobsEnqueued": {
+            "properties": {
+              "jobs": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeaseRenewal": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
                 "type": "string"
               }
             },
@@ -25153,6 +26922,63 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/jobs/batch": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "jobs": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      }
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/openapi.json": {
           "get": {
             "operationId": "string",
@@ -25173,6 +26999,138 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/ack": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "items": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "leases": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/poll": {
@@ -28187,6 +30145,107 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Endpoints.Sdk.AckItem": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "error_class": {
+                "type": "string"
+              },
+              "error_message": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "output": {},
+              "raw_stacktrace": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              },
+              "suspend": {},
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest": {
+            "properties": {
+              "context": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "delay_ms": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "encrypt_fields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "jid": {
+                "type": "string"
+              },
+              "job_type": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "max_retries": {
+                "format": "string",
+                "maximum": "integer",
+                "minimum": "integer",
+                "type": "string"
+              },
+              "payload": {},
+              "queue": {
+                "maxLength": "integer",
+                "minLength": "integer",
+                "type": "string"
+              },
+              "unique_key": {
+                "type": "string"
+              },
+              "unique_ttl_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
+            "properties": {
+              "checkpoints": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.PolyglotFrame": {
             "properties": {
               "file": {
@@ -28197,6 +30256,33 @@
               },
               "line": {
                 "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkAckResponse": {
+            "properties": {
+              "results": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkAckResult": {
+            "properties": {
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "status": {
                 "type": "string"
               }
             },
@@ -28234,6 +30320,34 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkHeartbeatsResponse": {
+            "properties": {
+              "leases": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkItemError": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkJobEnqueued": {
             "properties": {
               "jid": {
@@ -28243,6 +30357,37 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkJobsEnqueued": {
+            "properties": {
+              "jobs": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkLeaseRenewal": {
+            "properties": {
+              "cancel_requested": {
+                "type": "string"
+              },
+              "error": {
+                "$ref": "string"
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until_ms": {
+                "format": "string",
                 "type": "string"
               }
             },
@@ -28546,6 +30691,63 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/jobs/batch": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "jobs": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      }
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "201": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/openapi.json": {
           "get": {
             "operationId": "string",
@@ -28566,6 +30768,138 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/tasks/ack": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "items": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/tasks/heartbeat": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "lease_ttl_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "leases": {
+                        "items": {
+                          "$ref": "string"
+                        },
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/poll": {
@@ -29723,6 +32057,19 @@
     "request_id": true,
     "status": 422
   },
+  "operator POST /sdk/jobs/batch": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "jobs must hold 1 to 500 jobs"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
   "operator POST /sdk/tasks/:token/complete": {
     "body": {
       "error": {
@@ -29750,6 +32097,32 @@
     "status": 422
   },
   "operator POST /sdk/tasks/:token/heartbeat": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/tasks/ack": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "worker_id is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/tasks/heartbeat": {
     "body": {
       "error": {
         "code": "invalid_request",
