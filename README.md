@@ -479,6 +479,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE`, `JOOBQUI_DB_CHECKOUT_TIMEOUT` | `20` (2 to 500), `10` (or the pool size when smaller), `5.0` seconds | PostgreSQL pool, added to `DATABASE_URL` as `max_pool_size`, `max_idle_pool_size`, `checkout_timeout` unless its query string already sets them (a value in the URL wins) |
 | `JOOBQUI_BOOT_WAIT_SECONDS` | `60` (0 to 3600) | How long start-up retries while PostgreSQL or Redis does not answer, before it prints one line naming what failed and exits with status 1 |
 | `JOOBQUI_SIGNUP` | `closed` | Who may sign up through the API: `open`, `invite` (needs an invite code) or `closed`; any other value is read as `closed` |
+| `JOOBQUI_SIGNUP_POLICY` | `closed` | Control plane only: `open` lets customers create an organization at `POST /auth/signup` (needs Authly and SMTP); `closed` answers `403 sign_up_closed` |
 | `JOOBQUI_ACCOUNT_PASSWORD` | | The password for `accounts:create` (it asks for one when this is unset) |
 | `JOOBQUI_CLIENT_IP_HEADER` | none | The header a trusted reverse proxy sets to the caller's address (`Fly-Client-IP` on Fly), used for the rate limits. Without it every request behind a proxy counts as one client. Set it only when clients cannot forge the header |
 | `JOOBQUI_PUBLIC_URL` | none | How people reach the console (`https://queues.example.com`): the base of mailed links and of the single sign-on redirect URI |

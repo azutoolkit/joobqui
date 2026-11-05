@@ -8,7 +8,7 @@
 ## 1. Architecture Overview
 
 The **Control Plane** (`bin/joobqui-control-plane`, built from `src/control.cr` and `Dockerfile`) is a stateless Crystal + Azu web service backed by **PostgreSQL** (no Redis required). It provides:
-- **Customer Self-Service License Portal (`/ui/`)**: Organization sign-up (`POST /auth/signup`), Stripe seat-tier checkout & billing portal (`Starter`, `Team`, `Enterprise`), deployment registration, and Smart License Key (`jq_lic_<jwt>.<secret>`) issuance.
+- **Customer Self-Service License Portal (`/ui/`)**: Organization sign-up (`POST /auth/signup`, closed with `403 sign_up_closed` unless `JOOBQUI_SIGNUP_POLICY=open`), Stripe seat-tier checkout & billing portal (`Starter`, `Team`, `Enterprise`), deployment registration, and Smart License Key (`jq_lic_<jwt>.<secret>`) issuance.
 - **Deployment Heartbeat & Auto-Renewal (`POST /v1/licensing/heartbeat`)**: Authenticates customer self-hosted deployments via Basic Auth (`deployment_id:secret`), records seat/version telemetry, and returns renewed RS256-signed Smart License Keys.
 - **Platform Creator Console (`/ui/platform` & `/v1/platform/*`)**: Global visibility and manual license overrides across all customer organizations and connected self-hosted deployments.
 
