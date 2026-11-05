@@ -151,9 +151,8 @@ describe('deriveStateAt', () => {
 describe('layoutDag', () => {
   const steps = [{ id: 'a', depends_on: [] }, { id: 'b', depends_on: ['a'] }, { id: 'c', depends_on: ['a'] }, { id: 'd', depends_on: ['b', 'c'] }]
 
-  it('lays dependencies out top to bottom by default, without overlap', () => {
-    expect(DEFAULT_GRAPH_DIRECTION).toBe('TB')
-    const { nodes, edges } = layoutDag(steps)
+  it('lays dependencies out top to bottom when asked, without overlap', () => {
+    const { nodes, edges } = layoutDag(steps, 'TB')
     const at = Object.fromEntries(nodes.map((n) => [n.id, n]))
     expect(at.a!.y + NODE_HEIGHT).toBeLessThan(at.b!.y)
     expect(at.b!.y + NODE_HEIGHT).toBeLessThan(at.d!.y)
@@ -162,8 +161,9 @@ describe('layoutDag', () => {
     expect(edges.map((e) => e.id).sort()).toEqual(['a->b', 'a->c', 'b->d', 'c->d'])
   })
 
-  it('still lays them out left to right when asked', () => {
-    const { nodes } = layoutDag(steps, 'LR')
+  it('lays them out left to right by default', () => {
+    expect(DEFAULT_GRAPH_DIRECTION).toBe('LR')
+    const { nodes } = layoutDag(steps)
     const at = Object.fromEntries(nodes.map((n) => [n.id, n]))
     expect(at.a!.x + NODE_WIDTH).toBeLessThan(at.b!.x)
     expect(at.b!.x + NODE_WIDTH).toBeLessThan(at.d!.x)

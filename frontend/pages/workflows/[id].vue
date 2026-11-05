@@ -32,7 +32,7 @@ const stepIsOpen = computed(() => store.isOpen)
 const stepBusy = ref(false)
 
 // ---- tabs (kept in the URL so a view can be shared) ---------------------------------------------------
-const TABS = ['graph', 'timeline', 'history', 'payloads', 'updates', 'versions'] as const
+const TABS = ['graph', 'steps', 'timeline', 'history', 'payloads', 'updates', 'versions'] as const
 const tabEnabled = (t: (typeof TABS)[number]) => (t === 'updates' ? supports('workflow_updates') : t === 'versions' ? supports('workflow_versioning') : true)
 const tab = ref<(typeof TABS)[number]>(TABS.find((t) => t === route.query.tab && tabEnabled(t)) ?? 'graph')
 // Graph and timeline stay mounted once visited, so their zoom, pan and scroll survive a tab switch.
@@ -149,6 +149,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <div class="max-w-full overflow-x-auto pb-1">
         <TabsList aria-label="Workflow views">
           <TabsTrigger value="graph">Graph</TabsTrigger>
+          <TabsTrigger value="steps">Steps</TabsTrigger>
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="history">History <Badge variant="muted" class="ml-1.5">{{ store.events.length }}</Badge></TabsTrigger>
           <TabsTrigger value="payloads">Payloads</TabsTrigger>
@@ -158,6 +159,9 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       </div>
       <TabsContent value="graph" class="mt-4 data-[state=inactive]:hidden" force-mount>
         <GraphViewer v-if="visited.has('graph')" :steps="view.steps" :compensations="view.compensations" :selected-id="store.selectedStepId" @select="selectStep" />
+      </TabsContent>
+      <TabsContent value="steps" class="mt-4">
+        <StepsView :workflow="view" :events="store.events" :scrub-seq="store.live ? null : store.scrubSeq" :max-seq="store.maxSeq" :selected-id="store.selectedStepId" @select="selectStep" @update:scrub-seq="(seq: number | null) => (store.scrubSeq = seq)" />
       </TabsContent>
       <TabsContent value="timeline" class="mt-4 data-[state=inactive]:hidden" force-mount>
         <TimelineViewer v-if="visited.has('timeline')" :timeline="timeline" :selected-id="store.selectedStepId" @select="selectStep" />

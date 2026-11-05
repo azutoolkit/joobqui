@@ -7,7 +7,7 @@ import { DEFAULT_GRAPH_DIRECTION, NODE_HEIGHT, NODE_WIDTH, type GraphDirection }
 import { titleCase } from '~/utils/format'
 
 const props = defineProps<{ data: { step: StepView; selected: boolean; direction?: GraphDirection } }>()
-// Edges enter at the top and leave at the bottom in the default top-to-bottom graph, left/right otherwise.
+// Edges enter on the left and leave on the right by default; top and bottom in a top-to-bottom graph.
 const vertical = computed(() => (props.data.direction ?? DEFAULT_GRAPH_DIRECTION) === 'TB')
 
 const ICONS: Record<string, Component> = { activity: Activity, signal: Radio, timer: Clock, child_workflow: GitBranch, compensation: Undo2 }

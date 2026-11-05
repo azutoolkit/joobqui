@@ -16,9 +16,9 @@ const props = defineProps<{ steps: StepView[]; compensations: StepView[]; select
 const emit = defineEmits<{ select: [id: string] }>()
 
 const all = computed(() => [...props.steps, ...props.compensations.map((c) => ({ ...c, depends_on: [] as string[] }))])
-// Top to bottom by default; the choice is remembered per browser.
+// Left to right by default; the choice is remembered per browser.
 const stored = useLocalStorage<GraphDirection>('joobqui_graph_direction', DEFAULT_GRAPH_DIRECTION)
-const direction = computed<GraphDirection>({ get: () => (stored.value === 'LR' ? 'LR' : 'TB'), set: (v) => (stored.value = v) })
+const direction = computed<GraphDirection>({ get: () => (stored.value === 'TB' ? 'TB' : 'LR'), set: (v) => (stored.value = v) })
 
 // Layout depends only on topology and direction, so a status change re-colours nodes without moving them.
 const layout = shallowRef(layoutDag(props.steps, direction.value))
