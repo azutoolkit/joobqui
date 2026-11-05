@@ -305,6 +305,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_SESSION_TTL_MINUTES` | 60 | Session lifetime, 5 to 1440 (`JOOBQUI_SESSION_IDLE` is not supported and only warns) |
 | `JOOBQUI_UI_DIR` | public/ui | Where the built console is served from |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes, each optionally `:viewer`, `:operator` (default) or `:admin` |
+| `JOOBQUI_SDK_TOKEN` | none | Bearer token of the SDK gateway (`/api/v1/sdk/*`, `src/handlers/licensed_gate.cr`) for every SDK worker and producer; unset, it answers `503 sdk_token_not_configured`. Also `JOOBQUI_SDK_TOKEN_FILE` |
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | false | An admin env token may create tokens and change or erase users |
 | `JOOBQUI_STREAM_PING_SECONDS` | 25 | Live stream session re-check (1-3600) |
 | `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` | Seals channel secrets and second-factor secrets; changing it makes them unreadable |

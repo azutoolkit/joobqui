@@ -19,7 +19,7 @@ every job, activity and compensation it runs:
 | Python     | `JoobQWorker(..., app_context=app)`    | `ctx.app`, `ctx.context` |
 | TypeScript | `new JoobQWorker({ ..., app })`        | `ctx.app`, `ctx.context` |
 | Ruby       | `JoobQ::Worker.new(..., app: app)`     | `ctx.app`, `ctx.context` |
-| Go         | `joobq.NewWorker(client, id, queues, app)` | `ec.App`, `ec.Context` |
+| Go         | `joobq.NewWorker(client, id, queues, app)` | `ec.App`, `ec.Meta` |
 | Rust       | `Worker::new(client, id, queues, app)` | `ctx.app`, `ctx.context` |
 | Java       | `new JoobQWorker<>(client, id, queues, app)` | `ctx.app()`, `ctx.context()` |
 | PHP        | `new JoobQWorker($client, $id, $queues, $app)` | `$ctx->app`, `$ctx->context` |

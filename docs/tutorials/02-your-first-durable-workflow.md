@@ -244,37 +244,37 @@ func NotifyCustomer(in map[string]any, _ Ctx) (any, error) {
 {% tab title="🦀 Rust" %}
 {% code title="src/fulfilment_activities.rs" lineNumbers="true" %}
 ```rust
-use joobq::ExecutionContext;
+use joobq::{json, Error, ExecutionContext, Value};
 
 /// What your activities need (database pools, payment clients, ...).
 pub struct App;
+pub type Ctx = ExecutionContext<App>;
 
-// Handlers get JSON text in and return JSON text: parse it with the JSON crate you use.
-pub fn reserve_inventory(_order: &str, _ctx: &mut ExecutionContext<App>) -> Result<String, String> {
-    Ok(r#"{"reservation":"res-ord-42"}"#.to_string())
+pub fn reserve_inventory(order: Value, _ctx: &Ctx) -> joobq::Result<Value> {
+    Ok(json!({"reservation": format!("res-{}", order["order_id"].as_str().unwrap_or(""))}))
 }
 
-pub fn release_inventory(reserved: &str, _ctx: &mut ExecutionContext<App>) -> Result<String, String> {
-    Ok(format!(r#"{{"released":{reserved}}}"#))
+pub fn release_inventory(reserved: Value, _ctx: &Ctx) -> joobq::Result<Value> {
+    Ok(json!({"released": reserved}))
 }
 
-pub fn charge_card(_order: &str, _ctx: &mut ExecutionContext<App>) -> Result<String, String> {
-    Ok(r#"{"charge":"ch-ord-42","amount":250}"#.to_string())
+pub fn charge_card(order: Value, _ctx: &Ctx) -> joobq::Result<Value> {
+    Ok(json!({"charge": format!("ch-{}", order["order_id"].as_str().unwrap_or("")), "amount": order["amount"]}))
 }
 
-pub fn refund_card(charged: &str, _ctx: &mut ExecutionContext<App>) -> Result<String, String> {
-    Ok(format!(r#"{{"refunded":{charged}}}"#))
+pub fn refund_card(charged: Value, _ctx: &Ctx) -> joobq::Result<Value> {
+    Ok(json!({"refunded": charged}))
 }
 
-pub fn pack_items(order: &str, _ctx: &mut ExecutionContext<App>) -> Result<String, String> {
-    if order.contains(r#""fail_at":"pack_items""#) {
-        return Err("Warehouse out of stock".to_string());
+pub fn pack_items(order: Value, _ctx: &Ctx) -> joobq::Result<Value> {
+    if order["fail_at"] == "pack_items" {
+        return Err(Error::non_retryable("Warehouse out of stock"));
     }
-    Ok(r#""packed""#.to_string())
+    Ok(json!("packed"))
 }
 
-pub fn notify_customer(_order: &str, _ctx: &mut ExecutionContext<App>) -> Result<String, String> {
-    Ok(r#""notified""#.to_string())
+pub fn notify_customer(_order: Value, _ctx: &Ctx) -> joobq::Result<Value> {
+    Ok(json!("notified"))
 }
 ```
 {% endcode %}
@@ -287,37 +287,40 @@ package com.acme;
 
 import io.joobq.JoobQClient.ExecutionContext;
 import io.joobq.JoobQClient.NonRetryableException;
+import java.util.Map;
 
-/** Handlers get JSON text in and return JSON text: parse it with the JSON library you use. */
+/** Inputs and outputs are plain Java values (Map, List, String, Long, Double, Boolean). */
 public final class FulfilmentActivities {
     /** What your activities need (database pools, payment clients, ...). */
     public record App() {}
 
-    public static String reserveInventory(String order, ExecutionContext<App> ctx) {
-        return "{\"reservation\":\"res-ord-42\"}";
+    static Map<?, ?> m(Object o) { return (Map<?, ?>) o; }
+
+    public static Object reserveInventory(Object order, ExecutionContext<App> ctx) {
+        return Map.of("reservation", "res-" + m(order).get("order_id"));
     }
 
-    public static String releaseInventory(String reserved, ExecutionContext<App> ctx) {
-        return "{\"released\":" + reserved + "}";
+    public static Object releaseInventory(Object reserved, ExecutionContext<App> ctx) {
+        return Map.of("released", reserved);
     }
 
-    public static String chargeCard(String order, ExecutionContext<App> ctx) {
-        return "{\"charge\":\"ch-ord-42\",\"amount\":250}";
+    public static Object chargeCard(Object order, ExecutionContext<App> ctx) {
+        return Map.of("charge", "ch-" + m(order).get("order_id"), "amount", m(order).get("amount"));
     }
 
-    public static String refundCard(String charged, ExecutionContext<App> ctx) {
-        return "{\"refunded\":" + charged + "}";
+    public static Object refundCard(Object charged, ExecutionContext<App> ctx) {
+        return Map.of("refunded", charged);
     }
 
-    public static String packItems(String order, ExecutionContext<App> ctx) {
-        if (order.contains("\"fail_at\":\"pack_items\"")) {
+    public static Object packItems(Object order, ExecutionContext<App> ctx) {
+        if ("pack_items".equals(m(order).get("fail_at"))) {
             throw new NonRetryableException("Warehouse out of stock");
         }
-        return "\"packed\"";
+        return "packed";
     }
 
-    public static String notifyCustomer(String order, ExecutionContext<App> ctx) {
-        return "\"notified\"";
+    public static Object notifyCustomer(Object order, ExecutionContext<App> ctx) {
+        return "notified";
     }
 
     private FulfilmentActivities() {}
@@ -380,34 +383,35 @@ final class FulfilmentActivities
 {% tab title="🟣 .NET" %}
 {% code title="Workflows/FulfilmentActivities.cs" lineNumbers="true" %}
 ```csharp
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using JoobQ;
 
 /// <summary>What your activities need (database pools, payment clients, ...).</summary>
 public sealed record App;
 
-/// <summary>Handlers get the workflow input as JSON text: parse it with System.Text.Json.</summary>
+/// <summary>Inputs are System.Text.Json nodes; return any serializable object.</summary>
 public static class FulfilmentActivities
 {
-    public static Task<object?> ReserveInventory(string order, ExecutionContext<App> ctx) =>
-        Task.FromResult<object?>(new { reservation = "res-ord-42" });
+    public static Task<object?> ReserveInventory(JsonNode? order, ExecutionContext<App> ctx) =>
+        Task.FromResult<object?>(new { reservation = $"res-{order?["order_id"]}" });
 
-    public static Task<object?> ReleaseInventory(string order, ExecutionContext<App> ctx) =>
-        Task.FromResult<object?>("released");
+    public static Task<object?> ReleaseInventory(JsonNode? reserved, ExecutionContext<App> ctx) =>
+        Task.FromResult<object?>(new { released = reserved });
 
-    public static Task<object?> ChargeCard(string order, ExecutionContext<App> ctx) =>
-        Task.FromResult<object?>(new { charge = "ch-ord-42", amount = 250 });
+    public static Task<object?> ChargeCard(JsonNode? order, ExecutionContext<App> ctx) =>
+        Task.FromResult<object?>(new { charge = $"ch-{order?["order_id"]}", amount = order?["amount"]?.GetValue<int>() });
 
-    public static Task<object?> RefundCard(string order, ExecutionContext<App> ctx) =>
-        Task.FromResult<object?>("refunded");
+    public static Task<object?> RefundCard(JsonNode? charged, ExecutionContext<App> ctx) =>
+        Task.FromResult<object?>(new { refunded = charged });
 
-    public static Task<object?> PackItems(string order, ExecutionContext<App> ctx) =>
-        order.Contains("\"fail_at\":\"pack_items\"")
-            ? throw new NonRetryableException("Warehouse out of stock")
-            : Task.FromResult<object?>("packed");
+    public static Task<object?> PackItems(JsonNode? order, ExecutionContext<App> ctx)
+    {
+        if (order?["fail_at"]?.GetValue<string>() == "pack_items") throw new NonRetryableException("Warehouse out of stock");
+        return Task.FromResult<object?>("packed");
+    }
 
-    public static Task<object?> NotifyCustomer(string order, ExecutionContext<App> ctx) =>
-        Task.FromResult<object?>("notified");
+    public static Task<object?> NotifyCustomer(JsonNode? order, ExecutionContext<App> ctx) => Task.FromResult<object?>("notified");
 }
 ```
 {% endcode %}
@@ -475,7 +479,7 @@ OrderFulfilment = (
 {% endcode %}
 
 {% hint style="info" %}
-An SDK workflow runs as one task in your worker, start to finish: `wait_for` and `timer` record a checkpoint and do not pause the run, and retries happen inside the worker. For a run that waits for the `approve` signal, start the Crystal-defined `order-fulfilment` workflow from Python (next step): the JoobQUI engine runs it.
+An SDK workflow runs as one task in your worker and records each finished step as a checkpoint. At `wait_for` and `timer` the worker hands the run back to JoobQUI and holds no lease: the run waits in the gateway until the `approve` signal (or the timer) arrives, then a worker resumes it after its last checkpoint. Start either `sdk-order-fulfilment` (this blueprint) or the Crystal-defined `order-fulfilment` in the next step: both wait for `approve`.
 {% endhint %}
 {% endtab %}
 
@@ -506,7 +510,7 @@ export const OrderFulfilment = workflow('sdk-order-fulfilment', { taskQueue: 'fu
 {% endcode %}
 
 {% hint style="info" %}
-An SDK workflow runs as one task in your worker, start to finish: `waitFor` and `timer` record a checkpoint and do not pause the run, and retries happen inside the worker. For a run that waits for the `approve` signal, start the Crystal-defined `order-fulfilment` workflow from TypeScript (next step): the JoobQUI engine runs it.
+An SDK workflow runs as one task in your worker and records each finished step as a checkpoint. At `waitFor` and `timer` the worker hands the run back to JoobQUI and holds no lease: the run waits in the gateway until the `approve` signal (or the timer) arrives, then a worker resumes it after its last checkpoint. Start either `sdk-order-fulfilment` (this blueprint) or the Crystal-defined `order-fulfilment` in the next step: both wait for `approve`.
 {% endhint %}
 {% endtab %}
 
@@ -533,7 +537,7 @@ end
 {% endcode %}
 
 {% hint style="info" %}
-An SDK workflow runs as one task in your worker, start to finish: `wait_for` and `timer` record a checkpoint and do not pause the run, and retries happen inside the worker. For a run that waits for the `approve` signal, start the Crystal-defined `order-fulfilment` workflow from Ruby (next step): the JoobQUI engine runs it.
+An SDK workflow runs as one task in your worker and records each finished step as a checkpoint. At `wait_for` and `timer` the worker hands the run back to JoobQUI and holds no lease: the run waits in the gateway until the `approve` signal (or the timer) arrives, then a worker resumes it after its last checkpoint. Start either `sdk-order-fulfilment` (this blueprint) or the Crystal-defined `order-fulfilment` in the next step: both wait for `approve`.
 {% endhint %}
 {% endtab %}
 
@@ -568,7 +572,7 @@ var OrderFulfilment = joobq.Workflow[*App]("sdk-order-fulfilment", joobq.Workflo
 {% endcode %}
 
 {% hint style="info" %}
-An SDK workflow runs as one task in your worker, start to finish: `WaitFor` and `Timer` record a checkpoint and do not pause the run, and a step's retries run back to back inside the worker. For a run that waits for the `approve` signal, start the Crystal-defined `order-fulfilment` workflow from Go (next step): the JoobQUI engine runs it.
+An SDK workflow runs as one task in your worker and records each finished step as a checkpoint. At `WaitFor` and `Timer` the worker hands the run back to JoobQUI and holds no lease: the run waits in the gateway until the `approve` signal (or the timer) arrives, then a worker resumes it after its last checkpoint. Start either `sdk-order-fulfilment` (this blueprint) or the Crystal-defined `order-fulfilment` in the next step: both wait for `approve`.
 {% endhint %}
 {% endtab %}
 
@@ -576,27 +580,27 @@ An SDK workflow runs as one task in your worker, start to finish: `WaitFor` and 
 {% code title="src/order_fulfilment.rs" lineNumbers="true" %}
 ```rust
 use crate::fulfilment_activities::*;
-use joobq::{retry_policy, Compensation, Workflow};
+use joobq::{input, json, retry_policy, Compensation, StepOptions, Workflow};
 
 pub fn order_fulfilment() -> Workflow<App> {
+    let order = json!({"order_id": input(Some("order_id")), "amount": input(Some("amount")), "fail_at": input(Some("fail_at"))});
+    let with = |compensate: Option<Compensation<App>>| StepOptions { input: order.clone(), compensate, ..Default::default() };
     Workflow::new("sdk-order-fulfilment")
         .task_queue("fulfilment-rust")
-        .step("reserve_inventory", reserve_inventory, None, Some(Compensation::new(release_inventory, None)))
-        .step(
-            "charge_card",
-            charge_card,
-            Some(retry_policy(3, 1500, 2.0, 60_000)),
-            Some(Compensation::new(refund_card, None)),
-        )
-        .step("pack_items", pack_items, None, None)
-        .step("notify_customer", notify_customer, None, None)
+        .step_with("reserve_inventory", reserve_inventory, with(Some(Compensation::new(release_inventory, None))))
+        .step_with("charge_card", charge_card, StepOptions {
+            retry: Some(retry_policy(3, 1500, 2.0, 60_000)),
+            ..with(Some(Compensation::new(refund_card, None)))
+        })
+        .wait_for("manager_approval", "approve", 600_000)
+        .step_with("pack_items", pack_items, with(None))
+        .timer("cool_down", 2_000)
+        .step_with("notify_customer", notify_customer, with(None))
 }
+
+// In main.rs: Worker::new(client, "fulfilment-rs-1", vec![], App).register_workflow(order_fulfilment()).run()
 ```
 {% endcode %}
-
-{% hint style="info" %}
-The Rust `Workflow` has no `wait_for`, `timer` or step input references yet: every step gets the workflow input, a compensation gets its step's output, and every `Err` is retried (there is no non-retryable error). It runs in your process with `workflow.execute(input_json, &mut ctx)`. For a run that waits for the `approve` signal, start the Crystal-defined `order-fulfilment` workflow (next step).
-{% endhint %}
 {% endtab %}
 
 {% tab title="☕ Java" %}
@@ -606,26 +610,32 @@ package com.acme;
 
 import com.acme.FulfilmentActivities.App;
 import io.joobq.JoobQClient.DSL;
+import io.joobq.JoobQClient.StepOptions;
 import io.joobq.JoobQClient.WorkflowBlueprint;
+import java.util.Map;
 
 public final class OrderFulfilment {
+    static final Map<String, Object> ORDER = Map.of(
+        "order_id", DSL.input("order_id"), "amount", DSL.input("amount"), "fail_at", DSL.input("fail_at"));
+
     public static final WorkflowBlueprint<App> WORKFLOW = DSL.<App>workflow("sdk-order-fulfilment")
         .taskQueue("fulfilment-java")
-        .step("reserve_inventory", FulfilmentActivities::reserveInventory, null,
-            DSL.compensation(FulfilmentActivities::releaseInventory, DSL.output("reserve_inventory")))
-        .step("charge_card", FulfilmentActivities::chargeCard, DSL.retryPolicy(3, 1500, 2.0, 60_000),
-            DSL.compensation(FulfilmentActivities::refundCard, DSL.output("charge_card")))
-        .step("pack_items", FulfilmentActivities::packItems)
-        .step("notify_customer", FulfilmentActivities::notifyCustomer);
+        .step("reserve_inventory", FulfilmentActivities::reserveInventory,
+            StepOptions.<App>input(ORDER).compensate(DSL.compensation(FulfilmentActivities::releaseInventory)))
+        .step("charge_card", FulfilmentActivities::chargeCard,
+            StepOptions.<App>input(ORDER).retry(DSL.retryPolicy(3, 1500, 2.0, 60_000))
+                .compensate(DSL.compensation(FulfilmentActivities::refundCard)))
+        .waitFor("manager_approval", "approve", 600_000)
+        .step("pack_items", FulfilmentActivities::packItems, StepOptions.input(ORDER))
+        .timer("cool_down", 2_000)
+        .step("notify_customer", FulfilmentActivities::notifyCustomer, StepOptions.input(ORDER));
+
+    // In your worker: new JoobQWorker<>(client, "fulfilment-java-1", List.of(), new App()).register(WORKFLOW).run();
 
     private OrderFulfilment() {}
 }
 ```
 {% endcode %}
-
-{% hint style="info" %}
-The Java `WorkflowBlueprint` has no `waitFor`, `timer` or step input references yet: every step gets the workflow input and a compensation gets its step's output. It runs in your process with `WORKFLOW.execute(inputJson, ctx)`. For a run that waits for the `approve` signal, start the Crystal-defined `order-fulfilment` workflow (next step).
-{% endhint %}
 {% endtab %}
 
 {% tab title="🐘 PHP" %}
@@ -655,7 +665,7 @@ $orderFulfilment = DSL::workflow('sdk-order-fulfilment', taskQueue: 'fulfilment-
 {% endcode %}
 
 {% hint style="info" %}
-An SDK workflow runs as one task in your worker, start to finish: `waitFor` and `timer` record a checkpoint and do not pause the run, and a step's retries run back to back inside the worker. For a run that waits for the `approve` signal, start the Crystal-defined `order-fulfilment` workflow from PHP (next step): the JoobQUI engine runs it.
+An SDK workflow runs as one task in your worker and records each finished step as a checkpoint. At `waitFor` and `timer` the worker hands the run back to JoobQUI and holds no lease: the run waits in the gateway until the `approve` signal (or the timer) arrives, then a worker resumes it after its last checkpoint. Start either `sdk-order-fulfilment` (this blueprint) or the Crystal-defined `order-fulfilment` in the next step: both wait for `approve`.
 {% endhint %}
 {% endtab %}
 
@@ -666,22 +676,24 @@ using JoobQ;
 
 public static class OrderFulfilment
 {
+    static readonly object Order = new { order_id = Dsl.Input("order_id"), amount = Dsl.Input("amount"), fail_at = Dsl.Input("fail_at") };
+
     public static readonly WorkflowBlueprint<App> Workflow =
         Dsl.Workflow<App>("sdk-order-fulfilment", taskQueue: "fulfilment-dotnet")
-            .Step("reserve_inventory", FulfilmentActivities.ReserveInventory,
+            .Step("reserve_inventory", FulfilmentActivities.ReserveInventory, input: Order,
                 compensate: Dsl.Compensation<App>(FulfilmentActivities.ReleaseInventory))
-            .Step("charge_card", FulfilmentActivities.ChargeCard,
+            .Step("charge_card", FulfilmentActivities.ChargeCard, input: Order,
                 retry: Dsl.RetryPolicy(attempts: 3, initialMs: 1500),
                 compensate: Dsl.Compensation<App>(FulfilmentActivities.RefundCard))
-            .Step("pack_items", FulfilmentActivities.PackItems)
-            .Step("notify_customer", FulfilmentActivities.NotifyCustomer);
+            .WaitFor("manager_approval", "approve", timeoutMs: 600_000)
+            .Step("pack_items", FulfilmentActivities.PackItems, input: Order)
+            .Timer("cool_down", forMs: 2_000)
+            .Step("notify_customer", FulfilmentActivities.NotifyCustomer, input: Order);
+
+    // In your worker: await new JoobQWorker<App>(client, "fulfilment-dotnet-1", new string[0], new App()).Register(Workflow).RunAsync();
 }
 ```
 {% endcode %}
-
-{% hint style="info" %}
-The .NET `WorkflowBlueprint` has no `WaitFor`, `Timer` or step input references yet: every step and every compensation gets the workflow input. It runs in your process with `Workflow.ExecuteAsync(inputJson, ctx)`. For a run that waits for the `approve` signal, start the Crystal-defined `order-fulfilment` workflow (next step).
-{% endhint %}
 {% endtab %}
 {% endtabs %}
 
@@ -735,15 +747,14 @@ runID, err := client.StartWorkflow(ctx, joobq.StartWorkflowInput{
 
 {% tab title="🦀 Rust" %}
 ```rust
-// POST /api/v1/sdk/workflows with your HTTP client; the answer is {"id": ..., "created": ..., "status": ...}
-let body = JoobQClient::start_workflow_body("order-fulfilment", r#"{"order_id":"ord-42","amount":250}"#, "{}", "workflows");
+// {"id": ..., "created": ..., "status": ...} -> the run id
+let run_id = client.start_workflow("order-fulfilment", json!({"order_id": "ord-42", "amount": 250}), StartOptions::default())?;
 ```
 {% endtab %}
 
 {% tab title="☕ Java" %}
 ```java
-// The gateway's JSON answer: {"id": ..., "created": ..., "status": ...}
-String run = client.startWorkflow("order-fulfilment", "{\"order_id\":\"ord-42\",\"amount\":250}", "workflows");
+String runId = client.startWorkflow("order-fulfilment", Map.of("order_id", "ord-42", "amount", 250), "workflows", Map.of());
 ```
 {% endtab %}
 
@@ -757,8 +768,7 @@ $runId = $run['id'];
 
 {% tab title="🟣 .NET" %}
 ```csharp
-// The gateway's JSON answer: {"id": ..., "created": ..., "status": ...}
-var run = await client.StartWorkflowAsync("order-fulfilment", new { order_id = "ord-42", amount = 250 });
+var runId = await client.StartWorkflowAsync("order-fulfilment", new { order_id = "ord-42", amount = 250 });
 ```
 {% endtab %}
 {% endtabs %}
@@ -839,14 +849,14 @@ err := client.SignalWorkflow(ctx, runID, "approve", map[string]any{"approved_by"
 {% endtab %}
 
 {% tab title="🦀 Rust" %}
-{% hint style="info" %}
-The Rust SDK has no signal call yet. Send `POST /api/v1/sdk/workflows/<run id>/signal` with the body `{"name": "approve", "payload": {"approved_by": "alex@acme.io"}}` and the SDK token as the Bearer token, with your HTTP client.
-{% endhint %}
+```rust
+client.signal_workflow(&run_id, "approve", json!({"approved_by": "alex@acme.io"}))?;
+```
 {% endtab %}
 
 {% tab title="☕ Java" %}
 ```java
-client.signalWorkflow(runId, "approve", "{\"approved_by\":\"alex@acme.io\"}");
+client.signalWorkflow(runId, "approve", Map.of("approved_by", "alex@acme.io"));
 ```
 {% endtab %}
 
