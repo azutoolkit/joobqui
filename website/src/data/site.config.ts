@@ -124,7 +124,7 @@ export const site: SiteConfig = {
     // sub-millisecond claim (design/implementation-validation.md), so the headline names no number.
     // 9 languages: Crystal (the joobq / joobq_pro shards) plus the 8 SDKs in joobqui's sdks/ (dotnet, go, java,
     // php, python, ruby, rust, typescript), which talk to the JoobQUI SDK gateway (/api/v1/sdk).
-    headline: 'Type-safe job queues & durable workflows for 9 languages — first-class in Crystal.',
+    headline: 'Type-safe job queues & durable workflows.',
     subheadline:
       'Start with open-source Redis queues in Crystal in 5 minutes, and run workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through the JoobQUI gateway. Scale to event-sourced sagas, deterministic replay and a real-time self-hosted operator console.',
     primary: { label: 'Quickstart Guide', href: '/docs/tutorials/01-first-10-minutes' },
