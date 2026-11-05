@@ -1,7 +1,0 @@
-# joobq_pro 0.2.3 pins joobq to commit 2e5be17 (0.4.2 + fixes). JoobQ 0.5.6 (azutoolkit/joobq#29) descends from that
-# commit and adds what the app needs: every failure retried once, JoobQ::NonRetryableError, errors kept on dead
-# letters. Remove this file once a joobq_pro release depends on joobq >= 0.5.6.
-dependencies:
-  joobq:
-    github: azutoolkit/joobq
-    version: "= 0.5.6"
