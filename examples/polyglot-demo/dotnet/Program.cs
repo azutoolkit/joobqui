@@ -1,6 +1,6 @@
 // Acme Commerce — ERP & Warehouse Inventory Sync Microservice (.NET SDK)
 // Demonstrates the unified JoobQ Job & Workflow DSL (`JobDefinition<T>.Define`, `Dsl.Workflow`,
-// `Dsl.RetryPolicy`, `Dsl.Compensation`, `Dsl.Output`, `NonRetryableException`).
+// `Dsl.RetryPolicy`, `Dsl.Compensation`, `Dsl.Output`, `NonRetryableException`) and the worker loop (`JoobQWorker.RunAsync`).
 
 using System;
 using System.Collections.Generic;
@@ -38,7 +38,8 @@ namespace Acme.ErpSync
             name: "SyncInventoryLedgerJob",
             queue: "erp-dotnet",
             retries: 3,
-            perform: (payloadJson, ctx) => ctx.App.SyncSkuInventoryAsync("SKU-PRO-CONSOLE", -1, "acme-us")
+            perform: (payload, ctx) => ctx.App.SyncSkuInventoryAsync(payload?["sku"]?.GetValue<string>() ?? "SKU-PRO-CONSOLE", -1,
+                ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>() ?? "acme-us")
         );
 
         // 2. Declarative Workflow Definition (mirrors JoobQPro::Workflows::DSL)
@@ -75,19 +76,12 @@ namespace Acme.ErpSync
                     ["erp_bridge"] = app.ErpSystem
                 });
 
-            await client.RegisterWorkerAsync(workerId, queues, concurrency: 4);
+            client.ServiceName = app.ServiceName;
             Console.WriteLine($"[dotnet] Started {app.ServiceName} worker={workerId} queues={string.Join(",", queues)}");
-
-            var ctx = new ExecutionContext<ErpSyncApp>(
-                app,
-                leaseToken: "demo-lease",
-                workerId: workerId,
-                context: new Dictionary<string, object?> { ["tenant_id"] = "acme-us" },
-                checkpoints: null,
-                client: client);
-
-            var synced = await PurchaseOrderReplenishmentWorkflow.ExecuteAsync("{\"sku\":\"SKU-PRO-CONSOLE\"}", ctx);
-            Console.WriteLine($"[dotnet] Reconciled stock workflow: {synced}");
+            await new JoobQWorker<ErpSyncApp>(client, workerId, queues, app)
+                .Register(SyncInventoryLedgerJob)
+                .Register(PurchaseOrderReplenishmentWorkflow)
+                .RunAsync();
         }
     }
 }

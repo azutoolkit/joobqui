@@ -5,13 +5,18 @@
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,328 +27,766 @@ namespace JoobQ
         public const string Version = "{{ version }}";
     }
 {% raw %}
-    public sealed class NonRetryableException : Exception
+    /// <summary>A permanent failure: no retry, straight to the dead letter queue (and compensation in a workflow).</summary>
+    public class NonRetryableException : Exception
     {
         public NonRetryableException(string message) : base(message) { }
     }
 
+    /// <summary>A <c>WaitFor</c> whose signal did not arrive within its timeout (the run compensates and fails).</summary>
+    public sealed class SignalTimeoutException : NonRetryableException
+    {
+        public SignalTimeoutException(string message) : base(message) { }
+    }
+
+    /// <summary>Thrown inside <c>ExecuteAsync</c> at a durable wait: the worker hands the run back to the gateway.</summary>
+    public sealed class WorkflowSuspendedException : Exception
+    {
+        public Dictionary<string, object?> Suspend { get; }
+        public WorkflowSuspendedException(Dictionary<string, object?> suspend) : base($"waiting at {suspend["step_id"]}") => Suspend = suspend;
+    }
+
+    /// <summary>The gateway answered with an error status.</summary>
+    public sealed class GatewayException : Exception
+    {
+        public int Status { get; }
+        public GatewayException(int status, string body) : base($"JoobQ Gateway {status}: {(body.Length > 300 ? body[..300] : body)}") => Status = status;
+    }
+
     public sealed record RetryPolicy(int Attempts = 3, long InitialMs = 1000, double Backoff = 2.0, long MaximumMs = 30000);
+
+    /// <summary>A reference to the workflow input or a step's output, resolved when the step runs.</summary>
+    [JsonConverter(typeof(DataRefConverter))]
     public sealed record DataRef(string Expr);
-    public sealed record Compensation<TApp>(Func<string, ExecutionContext<TApp>, Task<object?>> Handler, DataRef? InputRef = null);
+
+    public sealed class DataRefConverter : JsonConverter<DataRef>
+    {
+        public override DataRef Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(reader.GetString() ?? "");
+        public override void Write(Utf8JsonWriter writer, DataRef value, JsonSerializerOptions options) => writer.WriteStringValue(value.Expr);
+    }
+
+    /// <summary>A job, activity or compensation: its input (JSON) and the context; the result is serialized to JSON.</summary>
+    public delegate Task<object?> TaskHandler<TApp>(JsonNode? input, ExecutionContext<TApp> ctx);
+
+    /// <summary>A compensation; <c>Input</c> is a reference or a value (the step's output when null).</summary>
+    public sealed record Compensation<TApp>(TaskHandler<TApp> Handler, object? Input = null);
 
     public static class Dsl
     {
-        public static DataRef Input(string? key = null)
-            => new(string.IsNullOrEmpty(key) ? "${input}" : $"${{input.{key}}}");
+        public static DataRef Input(string? key = null) => new(string.IsNullOrEmpty(key) ? "${input}" : $"${{input.{key}}}");
 
         public static DataRef Output(string stepName, string? key = null)
             => new(string.IsNullOrEmpty(key) ? $"${{steps.{stepName}.output}}" : $"${{steps.{stepName}.output.{key}}}");
 
         public static DataRef Ref(string path)
         {
-            var clean = (path ?? string.Empty).Trim();
+            var clean = path.Trim();
             return clean.StartsWith("${") && clean.EndsWith("}") ? new DataRef(clean) : new DataRef($"${{{clean}}}");
         }
 
         public static RetryPolicy RetryPolicy(int attempts = 3, long initialMs = 1000, double backoff = 2.0, long maximumMs = 30000)
-            => new(Math.Max(1, attempts), initialMs, backoff, maximumMs);
+            => new(attempts, initialMs, backoff, maximumMs);
 
-        public static Compensation<TApp> Compensation<TApp>(Func<string, ExecutionContext<TApp>, Task<object?>> handler, DataRef? inputRef = null)
-            => new(handler, inputRef);
+        public static Compensation<TApp> Compensation<TApp>(TaskHandler<TApp> handler, object? input = null) => new(handler, input);
 
         public static WorkflowBlueprint<TApp> Workflow<TApp>(string name, int version = 1, long timeoutMs = 900000, string taskQueue = "workflows")
             => new(name, version, timeoutMs, taskQueue);
+
+        internal static JsonNode? ToNode(object? value) => value switch
+        {
+            null => null,
+            JsonNode n => n.DeepClone(),
+            _ => JsonSerializer.SerializeToNode(value, value.GetType()),
+        };
+
+        /// <summary>Replaces every <c>${...}</c> reference in the spec with its value; a null spec is the workflow input.</summary>
+        public static JsonNode? Resolve(object? spec, JsonNode? input, IReadOnlyDictionary<string, JsonNode?> checkpoints)
+            => spec == null ? input?.DeepClone() : ResolveNode(ToNode(spec), input, checkpoints);
+
+        private static JsonNode? ResolveNode(JsonNode? node, JsonNode? input, IReadOnlyDictionary<string, JsonNode?> checkpoints)
+        {
+            switch (node)
+            {
+                case JsonObject o:
+                    var obj = new JsonObject();
+                    foreach (var (k, v) in o) obj[k] = ResolveNode(v, input, checkpoints);
+                    return obj;
+                case JsonArray a:
+                    var arr = new JsonArray();
+                    foreach (var v in a) arr.Add(ResolveNode(v, input, checkpoints));
+                    return arr;
+                case JsonValue v when v.TryGetValue<string>(out var s) && s.StartsWith("${") && s.EndsWith("}"):
+                    var path = s[2..^1];
+                    if (path == "input") return input?.DeepClone();
+                    if (path.StartsWith("input.")) return Lookup(input, path[6..])?.DeepClone();
+                    if (path == "steps") return new JsonObject(checkpoints.Select(kv => KeyValuePair.Create(kv.Key, kv.Value?.DeepClone())));
+                    if (path.StartsWith("steps."))
+                    {
+                        var parts = path[6..].Split('.', 3);
+                        checkpoints.TryGetValue(parts[0], out var output);
+                        return (parts.Length < 3 ? output : Lookup(output, parts[2]))?.DeepClone();
+                    }
+                    return JsonValue.Create(s);
+                default:
+                    return node?.DeepClone();
+            }
+        }
+
+        private static JsonNode? Lookup(JsonNode? root, string dotted)
+        {
+            var cur = root;
+            foreach (var part in dotted.Split('.', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (cur is not JsonObject o || !o.TryGetPropertyValue(part, out cur)) return null;
+            }
+            return cur;
+        }
+
+        internal static void Dependencies(object? spec, List<string> deps)
+        {
+            void Walk(JsonNode? n)
+            {
+                switch (n)
+                {
+                    case JsonObject o: foreach (var (_, v) in o) Walk(v); break;
+                    case JsonArray a: foreach (var v in a) Walk(v); break;
+                    case JsonValue v when v.TryGetValue<string>(out var s) && s.StartsWith("${steps."):
+                        var name = s[8..^1].Split('.')[0];
+                        if (name.Length > 0 && !deps.Contains(name)) deps.Add(name);
+                        break;
+                }
+            }
+            if (spec != null) Walk(ToNode(spec));
+        }
     }
 
+    /// <summary>A job type: name, queue, retries and sealed fields, with its handler.</summary>
     public sealed class JobDefinition<TApp>
     {
         public string Name { get; }
         public string Queue { get; }
         public int Retries { get; }
         public IReadOnlyList<string> EncryptedFields { get; }
-        public Func<string, ExecutionContext<TApp>, Task<object?>> Perform { get; }
+        public long? UniqueTtlMs { get; }
+        public TaskHandler<TApp> Perform { get; }
 
-        public JobDefinition(
-            string name,
-            string queue,
-            int retries,
-            IReadOnlyList<string>? encryptedFields,
-            Func<string, ExecutionContext<TApp>, Task<object?>> perform)
+        public JobDefinition(string name, string queue, int retries, IReadOnlyList<string> encryptedFields, TaskHandler<TApp> perform, long? uniqueTtlMs = null)
         {
             Name = name;
-            Queue = string.IsNullOrEmpty(queue) ? "default" : queue;
-            Retries = retries <= 0 ? 3 : retries;
-            EncryptedFields = encryptedFields ?? Array.Empty<string>();
+            Queue = queue;
+            Retries = retries;
+            EncryptedFields = encryptedFields;
             Perform = perform;
+            UniqueTtlMs = uniqueTtlMs;
         }
 
-        public static JobDefinition<TApp> Define(
-            string name,
-            string queue,
-            int retries,
-            Func<string, ExecutionContext<TApp>, Task<object?>> perform)
-            => new(name, queue, retries, Array.Empty<string>(), perform);
+        public static JobDefinition<TApp> Define(string name, string queue, int retries, TaskHandler<TApp> perform, string[]? encryptedFields = null, long? uniqueTtlMs = null)
+            => new(name, queue, retries, encryptedFields ?? Array.Empty<string>(), perform, uniqueTtlMs);
     }
 
+    /// <summary>Per-call options of an enqueue; the queue, retries and sealed fields come from the definition.</summary>
+    public sealed record EnqueueOptions(long DelayMs = 0, string? Jid = null, string? UniqueKey = null, Dictionary<string, object?>? Context = null);
+
+    /// <summary>A code-first workflow, the same DSL as <c>JoobQPro::Workflows::DSL</c>.</summary>
     public sealed class WorkflowBlueprint<TApp>
     {
-        public sealed record StepNode(
-            string Name,
-            Func<string, ExecutionContext<TApp>, Task<object?>> Handler,
-            RetryPolicy? Retry,
-            Compensation<TApp>? Compensate);
+        private sealed record Node(string Kind, string Name, TaskHandler<TApp>? Handler = null, object? Input = null, RetryPolicy? Retry = null,
+                                   Compensation<TApp>? Compensate = null, string? Signal = null, long Ms = 0, List<Node>? Children = null);
 
+        private readonly List<Node> _nodes = new();
+        private readonly HashSet<string> _declared;
         public string Name { get; }
         public int Version { get; }
         public long TimeoutMs { get; }
         public string TaskQueue { get; }
-        private readonly List<StepNode> _steps = new();
+        public Dictionary<string, DataRef> Queries { get; } = new();
 
         public WorkflowBlueprint(string name, int version = 1, long timeoutMs = 900000, string taskQueue = "workflows")
+            : this(name, version, timeoutMs, taskQueue, new HashSet<string>()) { }
+
+        private WorkflowBlueprint(string name, int version, long timeoutMs, string taskQueue, HashSet<string> declared)
         {
             Name = name;
             Version = version;
             TimeoutMs = timeoutMs;
             TaskQueue = taskQueue;
+            _declared = declared;
         }
 
-        public WorkflowBlueprint<TApp> Step(
-            string name,
-            Func<string, ExecutionContext<TApp>, Task<object?>> handler,
-            RetryPolicy? retry = null,
-            Compensation<TApp>? compensate = null)
+        private void Declare(string step, object? input)
         {
-            _steps.Add(new StepNode(name, handler, retry, compensate));
+            if (!_declared.Add(step)) throw new ArgumentException($"Duplicate step '{step}' in workflow '{Name}'");
+            var deps = new List<string>();
+            Dsl.Dependencies(input, deps);
+            foreach (var d in deps)
+                if (d == step || !_declared.Contains(d)) throw new ArgumentException($"Step '{step}' references unknown or later step '{d}'");
+        }
+
+        public WorkflowBlueprint<TApp> Query(string name, DataRef expr)
+        {
+            Queries[name] = expr;
             return this;
         }
 
-        public async Task<object?> ExecuteAsync(string inputJson, ExecutionContext<TApp> ctx)
+        public WorkflowBlueprint<TApp> Step(string name, TaskHandler<TApp> handler, object? input = null, RetryPolicy? retry = null, Compensation<TApp>? compensate = null)
         {
-            var completedCompensations = new List<StepNode>();
-            object? lastOutput = null;
+            Declare(name, input);
+            _nodes.Add(new Node("step", name, handler, input, retry, compensate));
+            return this;
+        }
 
+        /// <summary>A durable wait for a signal; its output is the signal's payload.</summary>
+        public WorkflowBlueprint<TApp> WaitFor(string name, string signal, long timeoutMs = 600000)
+        {
+            Declare(name, null);
+            _nodes.Add(new Node("wait_for", name, Signal: signal, Ms: timeoutMs));
+            return this;
+        }
+
+        /// <summary>A durable wait for a time.</summary>
+        public WorkflowBlueprint<TApp> Timer(string name, long forMs)
+        {
+            Declare(name, null);
+            _nodes.Add(new Node("timer", name, Ms: forMs));
+            return this;
+        }
+
+        /// <summary>Runs the branches built on the given blueprint concurrently; its output is {child: output}.</summary>
+        public WorkflowBlueprint<TApp> Parallel(Action<WorkflowBlueprint<TApp>> build) => Group("parallel", build);
+
+        /// <summary>Runs the nodes built on the given blueprint in order; its output is {child: output}.</summary>
+        public WorkflowBlueprint<TApp> Sequence(Action<WorkflowBlueprint<TApp>> build) => Group("sequence", build);
+
+        private WorkflowBlueprint<TApp> Group(string kind, Action<WorkflowBlueprint<TApp>> build)
+        {
+            var sub = new WorkflowBlueprint<TApp>(Name, Version, TimeoutMs, TaskQueue, _declared);
+            build(sub);
+            _nodes.Add(new Node(kind, $"{kind}_{_nodes.Count + 1}", Children: sub._nodes));
+            return this;
+        }
+
+        /// <summary>
+        /// Runs the workflow from its checkpoints; when a node fails, compensates the finished steps in reverse order and
+        /// rethrows. The output is the last top-level node's.
+        /// </summary>
+        public async Task<object?> ExecuteAsync(JsonNode? input, ExecutionContext<TApp> ctx)
+        {
+            var compensations = new List<(string Step, Compensation<TApp> Comp)>();
+            JsonNode? last = null;
             try
             {
-                foreach (var node in _steps)
-                {
-                    var maxAttempts = node.Retry != null ? Math.Max(1, node.Retry.Attempts) : 1;
-                    lastOutput = await ctx.StepAsync<object?>(node.Name, async () =>
-                    {
-                        var attempt = 0;
-                        while (true)
-                        {
-                            attempt++;
-                            try
-                            {
-                                return await node.Handler(inputJson, ctx).ConfigureAwait(false);
-                            }
-                            catch (NonRetryableException)
-                            {
-                                throw;
-                            }
-                            catch (Exception)
-                            {
-                                if (attempt >= maxAttempts) throw;
-                            }
-                        }
-                    }).ConfigureAwait(false);
-
-                    if (node.Compensate != null)
-                    {
-                        completedCompensations.Add(node);
-                    }
-                }
-                return lastOutput;
+                foreach (var node in _nodes) last = await RunAsync(node, input, ctx, compensations);
+                return last;
+            }
+            catch (WorkflowSuspendedException)
+            {
+                throw;
             }
             catch (Exception)
             {
-                for (var i = completedCompensations.Count - 1; i >= 0; i--)
+                List<(string Step, Compensation<TApp> Comp)> done;
+                lock (compensations) done = compensations.AsEnumerable().Reverse().ToList();
+                foreach (var (step, comp) in done)
                 {
-                    var compNode = completedCompensations[i];
+                    var compIn = Dsl.Resolve(comp.Input ?? Dsl.Output(step), input, ctx.Checkpoints);
                     try
                     {
-                        await ctx.StepAsync<object?>($"compensate:{compNode.Name}", () => compNode.Compensate!.Handler(inputJson, ctx)).ConfigureAwait(false);
+                        await ctx.StepAsync($"compensate:{step}", () => comp.Handler(compIn, ctx));
                     }
-                    catch
+                    catch (Exception)
                     {
+                        // the run fails with the original error
                     }
                 }
                 throw;
             }
         }
+
+        private async Task<JsonNode?> RunAsync(Node node, JsonNode? input, ExecutionContext<TApp> ctx, List<(string, Compensation<TApp>)> comps)
+        {
+            switch (node.Kind)
+            {
+                case "sequence":
+                {
+                    var outObj = new JsonObject();
+                    foreach (var c in node.Children!) outObj[c.Name] = await RunAsync(c, input, ctx, comps);
+                    return outObj;
+                }
+                case "parallel":
+                {
+                    var tasks = node.Children!.Select(c => (c.Name, Task: RunAsync(c, input, ctx, comps))).ToList();
+                    await Task.WhenAll(tasks.Select(t => t.Task));
+                    var outObj = new JsonObject();
+                    foreach (var (name, t) in tasks) outObj[name] = t.Result;
+                    return outObj;
+                }
+                case "timer":
+                    if (ctx.Checkpoints.TryGetValue(node.Name, out var fired)) return fired?.DeepClone();
+                    throw new WorkflowSuspendedException(new() { ["step_id"] = node.Name, ["kind"] = "timer", ["duration_ms"] = node.Ms });
+                case "wait_for":
+                    if (ctx.Checkpoints.TryGetValue(node.Name, out var received)) return received?.DeepClone();
+                    if (ctx.Task.TimedOut.Contains(node.Name))
+                        throw new SignalTimeoutException($"No \"{node.Signal}\" signal arrived within {node.Ms} ms at {node.Name}");
+                    throw new WorkflowSuspendedException(new() { ["step_id"] = node.Name, ["kind"] = "signal", ["signal"] = node.Signal, ["timeout_ms"] = node.Ms });
+            }
+            var stepIn = Dsl.Resolve(node.Input, input, ctx.Checkpoints);
+            var output = await ctx.StepAsync(node.Name, async () =>
+            {
+                var attempts = Math.Max(1, node.Retry?.Attempts ?? 1);
+                var delay = node.Retry?.InitialMs ?? 0;
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        return await node.Handler!(stepIn?.DeepClone(), ctx);
+                    }
+                    catch (Exception e) when (e is not NonRetryableException && e is not WorkflowSuspendedException && attempt < attempts)
+                    {
+                        if (delay > 0)
+                        {
+                            await Task.Delay((int)Math.Min(delay, 200));
+                            delay = (long)Math.Min(delay * node.Retry!.Backoff, node.Retry.MaximumMs);
+                        }
+                    }
+                }
+            });
+            if (node.Compensate != null) lock (comps) comps.Add((node.Name, node.Compensate));
+            return output;
+        }
     }
 
+    /// <summary>A task as the gateway leases it.</summary>
+    public sealed class LeasedTask
+    {
+        [JsonPropertyName("lease_token")] public string LeaseToken { get; set; } = "";
+        [JsonPropertyName("kind")] public string Kind { get; set; } = "";
+        [JsonPropertyName("id")] public string Id { get; set; } = "";
+        [JsonPropertyName("queue")] public string Queue { get; set; } = "";
+        [JsonPropertyName("name")] public string Name { get; set; } = "";
+        [JsonPropertyName("attempt")] public int Attempt { get; set; }
+        [JsonPropertyName("max_retries")] public int MaxRetries { get; set; }
+        [JsonPropertyName("payload")] public JsonNode? Payload { get; set; }
+        [JsonPropertyName("context")] public Dictionary<string, JsonNode?>? Context { get; set; }
+        [JsonPropertyName("workflow_id")] public string? WorkflowId { get; set; }
+        [JsonPropertyName("step_id")] public string? StepId { get; set; }
+        [JsonPropertyName("checkpoints")] public Dictionary<string, JsonNode?>? Checkpoints { get; set; }
+        [JsonPropertyName("lease_until_ms")] public long LeaseUntilMs { get; set; }
+        /// <summary><c>WaitFor</c> steps whose signal did not arrive in time.</summary>
+        [JsonPropertyName("timed_out")] public List<string> TimedOut { get; set; } = new();
+    }
+
+    /// <summary>What a handler gets besides its input: the app's container, the request context, the task, checkpoints.</summary>
     public sealed class ExecutionContext<TApp>
     {
-        public TApp App { get; }
-        public string LeaseToken { get; }
-        public string WorkerId { get; }
-        public Dictionary<string, object?> Context { get; }
-        public Dictionary<string, object?> Checkpoints { get; }
-        private readonly JoobQClient _client;
+        private readonly ConcurrentDictionary<string, JsonNode?> _checkpoints;
+        private readonly JoobQClient? _client;
+        private readonly long _leaseTtlMs;
 
-        public ExecutionContext(
-            TApp app,
-            string leaseToken,
-            string workerId,
-            Dictionary<string, object?>? context,
-            Dictionary<string, object?>? checkpoints,
-            JoobQClient client)
+        public TApp App { get; }
+        public LeasedTask Task { get; }
+        public string WorkerId { get; }
+        /// <summary>The request context the producer attached (tenant_id, request_id, traceparent, ...).</summary>
+        public Dictionary<string, JsonNode?> Context { get; }
+        public int Attempt => Task.Attempt;
+        public IReadOnlyDictionary<string, JsonNode?> Checkpoints => _checkpoints;
+
+        public ExecutionContext(TApp app, LeasedTask task, string workerId, JoobQClient? client, long leaseTtlMs = 30000)
         {
             App = app;
-            LeaseToken = leaseToken;
+            Task = task;
             WorkerId = workerId;
-            Context = context != null ? new Dictionary<string, object?>(context) : new Dictionary<string, object?>();
-            Checkpoints = checkpoints != null ? new Dictionary<string, object?>(checkpoints) : new Dictionary<string, object?>();
+            Context = new Dictionary<string, JsonNode?>(task.Context ?? new());
+            _checkpoints = new ConcurrentDictionary<string, JsonNode?>(task.Checkpoints ?? new());
             _client = client;
+            _leaseTtlMs = leaseTtlMs;
         }
 
-        public async Task<TResult> StepAsync<TResult>(string stepId, Func<Task<TResult>> action)
+        public string DedupeKey => $"{Task.WorkflowId ?? Task.Id}:{Task.StepId ?? Task.Name}:{Task.Attempt}";
+
+        /// <summary>
+        /// Runs the action once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at
+        /// once (with the lease heartbeat) so a worker that takes the run over resumes after it.
+        /// </summary>
+        public async Task<JsonNode?> StepAsync(string stepId, Func<Task<object?>> action)
         {
-            if (Checkpoints.TryGetValue(stepId, out var cached) && cached is TResult typed)
+            if (_checkpoints.TryGetValue(stepId, out var existing)) return existing?.DeepClone();
+            var result = Dsl.ToNode(await action());
+            _checkpoints[stepId] = result;
+            if (Task.WorkflowId != null && _client != null)
             {
-                return typed;
+                try
+                {
+                    await _client.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, new Dictionary<string, JsonNode?> { [stepId] = result?.DeepClone() });
+                }
+                catch (Exception)
+                {
+                    // reported again with the outcome
+                }
             }
-            var result = await action().ConfigureAwait(false);
-            Checkpoints[stepId] = result;
-            return result;
+            return result?.DeepClone();
         }
 
-        public Task<string> HeartbeatAsync(long leaseTtlMs = 30000, CancellationToken ct = default)
-            => _client.HeartbeatTaskAsync(LeaseToken, WorkerId, leaseTtlMs, ct);
+        /// <summary>Renews the lease; true when cancellation was requested.</summary>
+        public Task<bool> HeartbeatAsync(CancellationToken ct = default)
+            => _client?.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, null, ct) ?? System.Threading.Tasks.Task.FromResult(false);
 
-        public Task<string> EnqueueJobAsync(string queue, string jobType, object payload, int maxRetries = 3, CancellationToken ct = default)
-            => _client.EnqueueJobAsync(queue, jobType, payload, Context, maxRetries, ct);
+        private Dictionary<string, object?> Merged(Dictionary<string, object?>? extra)
+        {
+            var m = Context.ToDictionary(kv => kv.Key, kv => (object?)kv.Value?.DeepClone());
+            if (extra != null) foreach (var (k, v) in extra) m[k] = v;
+            return m;
+        }
+
+        private JoobQClient Client => _client ?? throw new InvalidOperationException("no gateway client");
+
+        /// <summary>Enqueues a defined job (its queue, retries and sealed fields), carrying this handler's context on.</summary>
+        public Task<string> EnqueueAsync<TJob>(JobDefinition<TJob> job, object? payload, EnqueueOptions? options = null, CancellationToken ct = default)
+            => Client.EnqueueAsync(job, payload, (options ?? new EnqueueOptions()) with { Context = Merged(options?.Context) }, ct);
+
+        public Task<string> EnqueueJobAsync(string queue, string jobType, object? payload, int maxRetries = 3, CancellationToken ct = default)
+            => Client.EnqueueJobAsync(queue, jobType, payload, Merged(null), maxRetries, ct);
+
+        public Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", CancellationToken ct = default)
+            => Client.StartWorkflowAsync(name, input, taskQueue, Merged(null), ct);
     }
 
+    /// <summary>The gateway's HTTP client (<c>/api/v1/sdk/*</c>, bearer <c>JOOBQUI_SDK_TOKEN</c>).</summary>
     public sealed class JoobQClient
     {
-        public const string SdkVersion = JoobQSdkInfo.Version;
-
+        private static readonly JsonSerializerOptions JsonOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
+        private readonly HttpClient _http;
         private readonly string _gatewayUrl;
         private readonly string _token;
-        private readonly HttpClient _http;
         private readonly Func<Dictionary<string, object?>>? _contextProvider;
+        public string? ServiceName { get; set; } = Environment.GetEnvironmentVariable("JOOBQ_SERVICE_NAME");
+        public string? Team { get; set; } = Environment.GetEnvironmentVariable("JOOBQ_TEAM");
 
         public JoobQClient(string gatewayUrl, string token, HttpClient? http = null, Func<Dictionary<string, object?>>? contextProvider = null)
         {
             _gatewayUrl = gatewayUrl.TrimEnd('/');
             _token = token;
-            _http = http ?? new HttpClient();
+            _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
             _contextProvider = contextProvider;
         }
 
-        public Task<string> EnqueueJobAsync(string queue, string jobType, object payload, int maxRetries = 3, CancellationToken ct = default)
-            => EnqueueJobAsync(queue, jobType, payload, null, maxRetries, ct);
+        private Dictionary<string, object?> ContextOf(Dictionary<string, object?>? explicitContext)
+        {
+            var m = _contextProvider?.Invoke() ?? new Dictionary<string, object?>();
+            if (explicitContext != null) foreach (var (k, v) in explicitContext) m[k] = v;
+            return m;
+        }
 
-        public Task<string> EnqueueJobAsync(string queue, string jobType, object payload, Dictionary<string, object?>? context, int maxRetries = 3, CancellationToken ct = default)
-            => PostAsync("/api/v1/sdk/jobs", new { queue, job_type = jobType, payload, context = ResolveContext(context), max_retries = maxRetries }, ct);
-
-        public Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", Dictionary<string, object?>? context = null, CancellationToken ct = default)
-            => PostAsync("/api/v1/sdk/workflows", new { name, input, context = ResolveContext(context), task_queue = taskQueue }, ct);
-
-        public Task<string> SignalWorkflowAsync(string id, string name, object? payload = null, CancellationToken ct = default)
-            => PostAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(id)}/signal", new { name, payload }, ct);
-
-        public Task<string> RegisterWorkerAsync(string workerId, string[] taskQueues, int concurrency = 4, CancellationToken ct = default)
-            => PostAsync("/api/v1/sdk/workers/register", new
+        /// <summary>Enqueues a defined job now (or after its delay) with its queue, retries and sealed fields.</summary>
+        public async Task<string> EnqueueAsync<TApp>(JobDefinition<TApp> job, object? payload, EnqueueOptions? options = null, CancellationToken ct = default)
+        {
+            var o = options ?? new EnqueueOptions();
+            var res = await PostAsync("/api/v1/sdk/jobs", new Dictionary<string, object?>
             {
-                worker_id = workerId,
-                sdk_language = "dotnet",
-                sdk_version = SdkVersion,
-                team = Environment.GetEnvironmentVariable("JOOBQ_TEAM"),
-                host = Environment.MachineName,
-                pid = Environment.ProcessId,
-                task_queues = taskQueues,
-                concurrency
+                ["queue"] = job.Queue, ["job_type"] = job.Name, ["payload"] = payload ?? new Dictionary<string, object?>(),
+                ["context"] = ContextOf(o.Context), ["jid"] = o.Jid, ["max_retries"] = job.Retries, ["delay_ms"] = o.DelayMs,
+                ["encrypt_fields"] = job.EncryptedFields, ["unique_key"] = o.UniqueKey, ["unique_ttl_ms"] = job.UniqueTtlMs,
+            }, ct);
+            return res?["jid"]?.GetValue<string>() ?? "";
+        }
+
+        public async Task<string> EnqueueJobAsync(string queue, string jobType, object? payload, Dictionary<string, object?>? context = null, int maxRetries = 3, CancellationToken ct = default)
+        {
+            var res = await PostAsync("/api/v1/sdk/jobs", new Dictionary<string, object?>
+            {
+                ["queue"] = queue, ["job_type"] = jobType, ["payload"] = payload ?? new Dictionary<string, object?>(),
+                ["context"] = ContextOf(context), ["max_retries"] = maxRetries,
+            }, ct);
+            return res?["jid"]?.GetValue<string>() ?? "";
+        }
+
+        public async Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", Dictionary<string, object?>? context = null, CancellationToken ct = default)
+        {
+            var res = await PostAsync("/api/v1/sdk/workflows", new Dictionary<string, object?>
+            {
+                ["name"] = name, ["input"] = input, ["task_queue"] = taskQueue, ["context"] = ContextOf(context),
+            }, ct);
+            return res?["id"]?.GetValue<string>() ?? "";
+        }
+
+        public async Task<bool> SignalWorkflowAsync(string id, string name, object? payload = null, CancellationToken ct = default)
+        {
+            var res = await PostAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(id)}/signal", new Dictionary<string, object?> { ["name"] = name, ["payload"] = payload }, ct);
+            return res?["accepted"]?.GetValue<bool>() ?? false;
+        }
+
+        public Task RegisterWorkerAsync(string workerId, IEnumerable<string> taskQueues, int concurrency = 4, CancellationToken ct = default)
+            => PostAsync("/api/v1/sdk/workers/register", new Dictionary<string, object?>
+            {
+                ["worker_id"] = workerId, ["sdk_language"] = "dotnet", ["sdk_version"] = JoobQSdkInfo.Version,
+                ["service_name"] = ServiceName, ["team"] = Team, ["host"] = Environment.MachineName, ["pid"] = Environment.ProcessId,
+                ["task_queues"] = taskQueues.ToArray(), ["concurrency"] = concurrency, ["delivery_mode"] = "poll",
             }, ct);
 
-        public Task<string> PollTasksAsync(string workerId, string[] taskQueues, int maxTasks = 1, long timeoutMs = 0, CancellationToken ct = default)
-            => PostAsync("/api/v1/sdk/tasks/poll", new { worker_id = workerId, task_queues = taskQueues, max_tasks = maxTasks, timeout_ms = timeoutMs }, ct);
+        public Task DeregisterWorkerAsync(string workerId, CancellationToken ct = default)
+            => PostAsync($"/api/v1/sdk/workers/{Uri.EscapeDataString(workerId)}/deregister", new Dictionary<string, object?>(), ct);
 
-        public Task<string> HeartbeatTaskAsync(string leaseToken, string workerId, long leaseTtlMs = 30000, CancellationToken ct = default)
-            => PostAsync($"/api/v1/sdk/tasks/{Uri.EscapeDataString(leaseToken)}/heartbeat", new { worker_id = workerId, lease_ttl_ms = leaseTtlMs }, ct);
-
-        public Task<string> CompleteTaskAsync(string leaseToken, string workerId, object? output = null, object? checkpoints = null, CancellationToken ct = default)
-            => PostAsync($"/api/v1/sdk/tasks/{Uri.EscapeDataString(leaseToken)}/complete", new { worker_id = workerId, output, checkpoints }, ct);
-
-        public Task<string> FailTaskAsync(string leaseToken, string workerId, Exception ex, bool retryable = true, object? checkpoints = null, CancellationToken ct = default)
+        public async Task<List<LeasedTask>> PollTasksAsync(string workerId, IEnumerable<string> taskQueues, int maxTasks = 1, long timeoutMs = 0, long leaseTtlMs = 30000, CancellationToken ct = default)
         {
-            var shouldRetry = retryable && ex is not NonRetryableException;
-            var frames = new List<object>();
-            var st = new StackTrace(ex, true);
-            foreach (var frame in st.GetFrames() ?? Array.Empty<StackFrame>())
+            var res = await PostAsync("/api/v1/sdk/tasks/poll", new Dictionary<string, object?>
             {
-                frames.Add(new
+                ["worker_id"] = workerId, ["task_queues"] = taskQueues.ToArray(), ["max_tasks"] = maxTasks,
+                ["timeout_ms"] = timeoutMs, ["lease_ttl_ms"] = leaseTtlMs,
+            }, ct);
+            return res?["tasks"]?.Deserialize<List<LeasedTask>>() ?? new List<LeasedTask>();
+        }
+
+        public async Task<bool> HeartbeatTaskAsync(string leaseToken, string workerId, long leaseTtlMs = 30000, Dictionary<string, JsonNode?>? checkpoints = null, CancellationToken ct = default)
+        {
+            var res = await PostAsync($"/api/v1/sdk/tasks/{Uri.EscapeDataString(leaseToken)}/heartbeat", new Dictionary<string, object?>
+            {
+                ["worker_id"] = workerId, ["lease_ttl_ms"] = leaseTtlMs, ["checkpoints"] = checkpoints,
+            }, ct);
+            return res?["cancel_requested"]?.GetValue<bool>() ?? false;
+        }
+
+        public Task CompleteTaskAsync(string leaseToken, string workerId, object? output = null, IReadOnlyDictionary<string, JsonNode?>? checkpoints = null,
+                                      Dictionary<string, object?>? suspend = null, CancellationToken ct = default)
+            => PostAsync($"/api/v1/sdk/tasks/{Uri.EscapeDataString(leaseToken)}/complete", new Dictionary<string, object?>
+            {
+                ["worker_id"] = workerId, ["output"] = output, ["checkpoints"] = checkpoints?.ToDictionary(kv => kv.Key, kv => kv.Value?.DeepClone()), ["suspend"] = suspend,
+            }, ct);
+
+        public Task FailTaskAsync(string leaseToken, string workerId, Exception ex, bool retryable = true, IReadOnlyDictionary<string, JsonNode?>? checkpoints = null, CancellationToken ct = default)
+        {
+            var frames = new StackTrace(ex, true).GetFrames()
+                .Select(f => new Dictionary<string, object?>
                 {
-                    file = frame.GetFileName() ?? "unknown",
-                    line = frame.GetFileLineNumber(),
-                    function = frame.GetMethod()?.Name ?? "unknown"
-                });
-            }
-            return PostAsync($"/api/v1/sdk/tasks/{Uri.EscapeDataString(leaseToken)}/fail", new
+                    ["file"] = f.GetFileName() ?? f.GetMethod()?.DeclaringType?.FullName ?? "unknown",
+                    ["line"] = Math.Max(0, f.GetFileLineNumber()),
+                    ["function"] = $"{f.GetMethod()?.DeclaringType?.FullName}.{f.GetMethod()?.Name}",
+                }).ToList();
+            return PostAsync($"/api/v1/sdk/tasks/{Uri.EscapeDataString(leaseToken)}/fail", new Dictionary<string, object?>
             {
-                worker_id = workerId,
-                error_class = ex.GetType().FullName ?? "System.Exception",
-                error_message = ex.Message,
-                retryable = shouldRetry,
-                sdk_language = "dotnet",
-                stack_frames = frames,
-                raw_stacktrace = ex.ToString(),
-                checkpoints
+                ["worker_id"] = workerId, ["error_class"] = ex.GetType().Name, ["error_message"] = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().FullName : ex.Message,
+                ["retryable"] = retryable, ["sdk_language"] = "dotnet", ["stack_frames"] = frames, ["raw_stacktrace"] = ex.ToString(),
+                ["checkpoints"] = checkpoints?.ToDictionary(kv => kv.Key, kv => kv.Value?.DeepClone()),
             }, ct);
         }
 
+        /// <summary>Checks <c>X-JoobQ-Signature</c> (<c>t=&lt;ms&gt;,v1=&lt;hex hmac-sha256 of "&lt;t&gt;.&lt;body&gt;"&gt;</c>) of a pushed task.</summary>
         public bool VerifySignature(string rawBody, string? signatureHeader, long toleranceMs = 300000)
         {
             if (string.IsNullOrWhiteSpace(signatureHeader)) return false;
-            string? tsStr = null;
-            string? v1Str = null;
+            long ts = 0;
+            string? v1 = null;
             foreach (var part in signatureHeader.Split(','))
             {
                 var kv = part.Trim().Split('=', 2);
-                if (kv.Length == 2)
+                if (kv.Length != 2) continue;
+                if (kv[0] == "t") long.TryParse(kv[1], out ts);
+                if (kv[0] == "v1") v1 = kv[1];
+            }
+            if (ts == 0 || v1 == null || Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - ts) > toleranceMs) return false;
+            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_token));
+            var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{ts}.{rawBody}"))).ToLowerInvariant();
+            return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(v1));
+        }
+
+        private async Task<JsonNode?> PostAsync(string path, object body, CancellationToken ct)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, _gatewayUrl + path)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(body, JsonOptions), Encoding.UTF8, "application/json"),
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            using var res = await _http.SendAsync(req, ct);
+            var text = await res.Content.ReadAsStringAsync(ct);
+            if ((int)res.StatusCode >= 300) throw new GatewayException((int)res.StatusCode, text);
+            return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
+        }
+    }
+
+    /// <summary>
+    /// In-app worker: long-polls the gateway, runs up to <c>Concurrency</c> jobs and workflow tasks at once with the app's
+    /// container, renews their leases, and on SIGTERM/SIGINT (or cancellation, or <c>Stop</c>) drains and deregisters.
+    /// </summary>
+    public sealed class JoobQWorker<TApp>
+    {
+        private readonly JoobQClient _client;
+        private readonly string _workerId;
+        private readonly List<string> _queues;
+        private readonly TApp _app;
+        private readonly Dictionary<string, TaskHandler<TApp>> _handlers = new();
+        private readonly ConcurrentDictionary<string, Task> _inflight = new();
+        private readonly CancellationTokenSource _stop = new();
+        public int Concurrency { get; set; } = 4;
+        public long LeaseTtlMs { get; set; } = 30000;
+        public long PollTimeoutMs { get; set; } = 5000;
+        public TimeSpan DrainTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+        public JoobQWorker(JoobQClient client, string workerId, IEnumerable<string> taskQueues, TApp app)
+        {
+            _client = client;
+            _workerId = workerId;
+            _queues = taskQueues.ToList();
+            _app = app;
+        }
+
+        private void AddQueue(string q)
+        {
+            if (!string.IsNullOrEmpty(q) && !_queues.Contains(q)) _queues.Add(q);
+        }
+
+        public JoobQWorker<TApp> Register(JobDefinition<TApp> job)
+        {
+            AddQueue(job.Queue);
+            _handlers[job.Name] = job.Perform;
+            return this;
+        }
+
+        public JoobQWorker<TApp> Register(WorkflowBlueprint<TApp> wf)
+        {
+            AddQueue(wf.TaskQueue);
+            _handlers[wf.Name] = (input, ctx) => wf.ExecuteAsync(input, ctx);
+            return this;
+        }
+
+        public JoobQWorker<TApp> Handle(string name, TaskHandler<TApp> handler)
+        {
+            _handlers[name] = handler;
+            return this;
+        }
+
+        /// <summary>Stops polling; <c>RunAsync</c> returns after the running tasks finish.</summary>
+        public void Stop() => _stop.Cancel();
+
+        public async Task ProcessTaskAsync(LeasedTask task)
+        {
+            if (!_handlers.TryGetValue(task.Name, out var handler))
+            {
+                await ReportAsync(() => _client.FailTaskAsync(task.LeaseToken, _workerId, new NonRetryableException($"No handler registered for {task.Name}"), false));
+                return;
+            }
+            var ctx = new ExecutionContext<TApp>(_app, task, _workerId, _client, LeaseTtlMs);
+            object? output;
+            try
+            {
+                output = await handler(task.Payload, ctx);
+            }
+            catch (WorkflowSuspendedException e)
+            {
+                await ReportAsync(() => _client.CompleteTaskAsync(task.LeaseToken, _workerId, null, ctx.Checkpoints, e.Suspend));
+                return;
+            }
+            catch (Exception e)
+            {
+                await ReportAsync(() => _client.FailTaskAsync(task.LeaseToken, _workerId, e, e is not NonRetryableException, ctx.Checkpoints));
+                return;
+            }
+            await ReportAsync(() => _client.CompleteTaskAsync(task.LeaseToken, _workerId, output, ctx.Checkpoints));
+        }
+
+        /// <summary>Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease.</summary>
+        private static async Task ReportAsync(Func<Task> call)
+        {
+            var delay = 250;
+            for (var i = 0; i < 6; i++)
+            {
+                try
                 {
-                    if (kv[0] == "t") tsStr = kv[1];
-                    else if (kv[0] == "v1") v1Str = kv[1];
+                    await call();
+                    return;
+                }
+                catch (GatewayException e) when (e.Status < 500)
+                {
+                    return;
+                }
+                catch (Exception)
+                {
+                    await Task.Delay(delay);
+                    delay = Math.Min(delay * 2, 5000);
                 }
             }
-            if (!long.TryParse(tsStr, out var ts) || string.IsNullOrEmpty(v1Str)) return false;
-            var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if (Math.Abs(nowMs - ts) > toleranceMs) return false;
-
-            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_token));
-            var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes($"{ts}.{rawBody}"));
-            var expected = Convert.ToHexString(hash).ToLowerInvariant();
-            return CryptographicOperations.FixedTimeEquals(
-                Encoding.UTF8.GetBytes(expected),
-                Encoding.UTF8.GetBytes(v1Str));
         }
 
-        private Dictionary<string, object?> ResolveContext(Dictionary<string, object?>? explicitCtx)
+        /// <summary>Runs until SIGTERM/SIGINT, the token, or <c>Stop</c>; then drains the running tasks and deregisters.</summary>
+        public async Task RunAsync(CancellationToken cancellationToken = default)
         {
-            var merged = _contextProvider != null
-                ? new Dictionary<string, object?>(_contextProvider())
-                : new Dictionary<string, object?>();
-            if (explicitCtx != null)
+            using var linked = cancellationToken.Register(Stop);
+            using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, c => { c.Cancel = true; Stop(); });
+            using var intr = PosixSignalRegistration.Create(PosixSignal.SIGINT, c => { c.Cancel = true; Stop(); });
+            var stop = _stop.Token;
+            var concurrency = Math.Max(1, Concurrency);
+            var backoff = 250;
+            while (!stop.IsCancellationRequested)
             {
-                foreach (var kv in explicitCtx) merged[kv.Key] = kv.Value;
+                try
+                {
+                    await _client.RegisterWorkerAsync(_workerId, _queues, concurrency);
+                    break;
+                }
+                catch (Exception)
+                {
+                    await Pause(backoff, stop);
+                    backoff = Math.Min(backoff * 2, 5000);
+                }
             }
-            return merged;
+            using var renewStop = new CancellationTokenSource();
+            var renewer = RenewAsync(concurrency, renewStop.Token);
+            backoff = 250;
+            while (!stop.IsCancellationRequested)
+            {
+                var free = concurrency - _inflight.Count;
+                if (free <= 0)
+                {
+                    await Task.WhenAny(Task.WhenAny(_inflight.Values), Task.Delay(100));
+                    continue;
+                }
+                List<LeasedTask> tasks;
+                try
+                {
+                    tasks = await _client.PollTasksAsync(_workerId, _queues, free, PollTimeoutMs, LeaseTtlMs);
+                    backoff = 250;
+                }
+                catch (Exception)
+                {
+                    await Pause(backoff + Random.Shared.Next(100), stop);
+                    backoff = Math.Min(backoff * 2, 5000);
+                    continue;
+                }
+                foreach (var task in tasks)
+                {
+                    var token = task.LeaseToken;
+                    _inflight[token] = Task.Run(async () =>
+                    {
+                        try { await ProcessTaskAsync(task); }
+                        finally { _inflight.TryRemove(token, out _); }
+                    });
+                }
+            }
+            await Task.WhenAny(Task.WhenAll(_inflight.Values), Task.Delay(DrainTimeout));
+            renewStop.Cancel();
+            try { await renewer; } catch (OperationCanceledException) { }
+            try { await _client.DeregisterWorkerAsync(_workerId); } catch (Exception) { }
         }
 
-        private async Task<string> PostAsync(string path, object body, CancellationToken ct)
+        private static async Task Pause(int ms, CancellationToken stop)
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post, _gatewayUrl + path);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-            req.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-            using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-            var content = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
+            try { await Task.Delay(ms, stop); } catch (OperationCanceledException) { }
+        }
+
+        private async Task RenewAsync(int concurrency, CancellationToken ct)
+        {
+            var every = TimeSpan.FromMilliseconds(Math.Max(500, LeaseTtlMs / 3));
+            var lastRegister = Stopwatch.StartNew();
+            while (!ct.IsCancellationRequested)
             {
-                throw new HttpRequestException($"JoobQ Gateway {(int)resp.StatusCode}: {content}");
+                await Task.Delay(every, ct);
+                foreach (var token in _inflight.Keys)
+                {
+                    try { await _client.HeartbeatTaskAsync(token, _workerId, LeaseTtlMs); } catch (Exception) { }
+                }
+                if (!_stop.IsCancellationRequested && lastRegister.Elapsed > TimeSpan.FromSeconds(10))
+                {
+                    try { await _client.RegisterWorkerAsync(_workerId, _queues, concurrency); } catch (Exception) { }
+                    lastRegister.Restart();
+                }
             }
-            return content;
         }
     }
 {% endraw %}

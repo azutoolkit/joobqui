@@ -1,0 +1,122 @@
+// .NET conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
+using System;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using JoobQ;
+
+namespace Conformance
+{
+    /// <summary>The application's container: what every handler must receive.</summary>
+    public sealed class App
+    {
+        private readonly Dictionary<string, int> _calls = new();
+        public string Marker { get; } = Environment.GetEnvironmentVariable("CONF_APP_MARKER") ?? "";
+
+        public int Count(string key)
+        {
+            lock (_calls)
+            {
+                _calls[key] = _calls.GetValueOrDefault(key) + 1;
+                return _calls[key];
+            }
+        }
+    }
+
+    public static class Program
+    {
+        static readonly string Lang = Env("CONF_LANG");
+        static readonly string Queue = Env("CONF_QUEUE");
+        static readonly string WfQueue = Env("CONF_WF_QUEUE");
+        static readonly string Results = Env("CONF_RESULTS_QUEUE");
+
+        static string Env(string k) => Environment.GetEnvironmentVariable(k) ?? "";
+        static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        static long Num(JsonNode? n) => n == null ? 0 : (long)n.GetValue<double>();
+
+        static async Task<object?> Report(ExecutionContext<App> ctx, string scenario, JsonNode? p, Dictionary<string, object?>? values = null)
+        {
+            var body = new Dictionary<string, object?> { ["scenario"] = scenario, ["probe"] = p?["probe"]?.GetValue<string>(), ["now_ms"] = NowMs() };
+            if (values != null) foreach (var (k, v) in values) body[k] = v;
+            await ctx.EnqueueJobAsync(Results, "conf.result", body);
+            return null;
+        }
+
+        static WorkflowBlueprint<App> Wf(string kind) => Dsl.Workflow<App>($"conf.{kind}.{Lang}", taskQueue: WfQueue);
+
+        public static async Task Main()
+        {
+            var sealedJob = JobDefinition<App>.Define("conf.sealed", Queue, 3, (p, ctx) =>
+                Report(ctx, "sealed", p, new() { ["card_sha256"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(p!["card_number"]!.GetValue<string>()))).ToLowerInvariant() }),
+                encryptedFields: new[] { "card_number" });
+            var jobs = new List<JobDefinition<App>>
+            {
+                JobDefinition<App>.Define("conf.context", Queue, 3, (p, ctx) =>
+                    Report(ctx, "context", p, new() { ["app_marker"] = ctx.App.Marker, ["tenant"] = ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>(), ["x"] = Num(p?["x"]) })),
+                JobDefinition<App>.Define("conf.retry", Queue, 3, (p, ctx) =>
+                {
+                    if (ctx.Attempt < 3) throw new InvalidOperationException($"transient failure on attempt {ctx.Attempt}");
+                    return Report(ctx, "retry", p, new() { ["attempt"] = ctx.Attempt });
+                }),
+                JobDefinition<App>.Define("conf.dead", Queue, 3, (p, ctx) => throw new NonRetryableException($"permanent failure {p?["probe"]}")),
+                JobDefinition<App>.Define("conf.exhaust", Queue, 1, (p, ctx) => throw new InvalidOperationException($"always failing {p?["probe"]}")),
+                sealedJob,
+                JobDefinition<App>.Define("conf.produce", Queue, 3, async (p, ctx) =>
+                {
+                    var jid = await ctx.EnqueueAsync(sealedJob, new { probe = p?["probe"]?.GetValue<string>(), card_number = p?["card_number"]?.GetValue<string>() }, new EnqueueOptions(DelayMs: 1500));
+                    return await Report(ctx, "produce", p, new() { ["jid"] = jid });
+                }),
+                JobDefinition<App>.Define("conf.slow", Queue, 3, async (p, ctx) =>
+                {
+                    await Task.Delay((int)(p?["ms"] == null ? 2500 : Num(p["ms"])));
+                    return await Report(ctx, "slow", p);
+                }),
+            };
+
+            var workflows = new List<WorkflowBlueprint<App>>
+            {
+                Wf("steps")
+                    .Step("a", (i, ctx) => Task.FromResult<object?>(new { doubled = Num(i?["x"]) * 2, marker = ctx.App.Marker, tenant = ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>() }),
+                        input: new { x = Dsl.Input("x") })
+                    .Step("b", (i, ctx) => Task.FromResult<object?>(new { plus_one = Num(i?["v"]) + 1 }), input: new { v = Dsl.Output("a", "doubled") }),
+                Wf("retry").Step("flaky", (i, ctx) =>
+                {
+                    var calls = ctx.App.Count("flaky:" + ctx.Task.WorkflowId);
+                    if (calls < 3) throw new InvalidOperationException($"flaky call {calls}");
+                    return Task.FromResult<object?>(new { calls });
+                }, retry: Dsl.RetryPolicy(attempts: 3, initialMs: 100)),
+                Wf("saga")
+                    .Step("reserve", (i, ctx) => Task.FromResult<object?>(new { reservation = "res-" + i?["probe"]?.GetValue<string>() }), input: new { probe = Dsl.Input("probe") },
+                        compensate: Dsl.Compensation<App>((i, ctx) => Task.FromResult<object?>(new { released = i }), Dsl.Output("reserve", "reservation")))
+                    .Step("charge", (i, ctx) => throw new NonRetryableException("card declined")),
+                Wf("parallel")
+                    .Parallel(b => b.Step("p1", (i, c) => Task.FromResult<object?>(new { v = 1 })).Step("p2", (i, c) => Task.FromResult<object?>(new { v = 2 })))
+                    .Step("join", (i, ctx) => Task.FromResult<object?>(new { sum = Num(i?["a"]) + Num(i?["b"]) }), input: new { a = Dsl.Output("p1", "v"), b = Dsl.Output("p2", "v") }),
+                Wf("signal")
+                    .Step("before", (i, c) => Task.FromResult<object?>(new { ok = true }))
+                    .WaitFor("approval", "approve", 60000)
+                    .Step("after", (i, c) => Task.FromResult<object?>(new { approved_by = i?["by"]?.GetValue<string>() }), input: new { by = Dsl.Output("approval", "by") }),
+                Wf("timer").Timer("pause", 3000).Step("after", (i, c) => Task.FromResult<object?>(new { now_ms = NowMs() })),
+                Wf("resume")
+                    .Step("first", (i, ctx) => Task.FromResult<object?>(new { attempt = ctx.Attempt, pid = Environment.ProcessId }))
+                    .Step("slow", async (i, ctx) =>
+                    {
+                        if (ctx.Attempt == 1) await Task.Delay(60000);
+                        return new { attempt = ctx.Attempt };
+                    }),
+            };
+
+            var client = new JoobQClient(Env("JOOBQ_GATEWAY_URL"), Env("JOOBQ_SDK_TOKEN")) { ServiceName = $"conformance-{Lang}" };
+            var worker = new JoobQWorker<App>(client, Env("CONF_WORKER_ID"), new[] { Queue, WfQueue }, new App())
+            {
+                Concurrency = 8,
+                LeaseTtlMs = long.TryParse(Env("CONF_LEASE_TTL_MS"), out var ttl) ? ttl : 30000,
+            };
+            foreach (var j in jobs) worker.Register(j);
+            foreach (var w in workflows) worker.Register(w);
+            await worker.RunAsync();
+        }
+    }
+}
