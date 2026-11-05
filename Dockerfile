@@ -17,7 +17,7 @@ WORKDIR /app
 # runtime stage never sees it, so it is not in the deployed image. Read it with `printenv`, never as a shell
 # variable reference: Render prints the RUN line with build-arg references expanded, which put the token in the log.
 ARG GITHUB_TOKEN
-COPY shard.yml shard.lock ./
+COPY shard.yml shard.lock shard.override.yml ./
 RUN --mount=type=secret,id=github_token --mount=type=secret,id=proxy_ca \
     set -eu; \
     if [ -s /run/secrets/proxy_ca ]; then export SSL_CERT_FILE=/run/secrets/proxy_ca GIT_SSL_CAINFO=/run/secrets/proxy_ca; fi; \
