@@ -840,7 +840,7 @@ err := client.SignalWorkflow(ctx, runID, "approve", map[string]any{"approved_by"
 
 {% tab title="🦀 Rust" %}
 {% hint style="info" %}
-The Rust SDK has no signal call yet. Send `POST /api/v1/sdk/workflows/<run id>/signal` with the body `{"name": "approve", "payload": {"approved_by": "alex@acme.io"}}` and your operator token, with your HTTP client.
+The Rust SDK has no signal call yet. Send `POST /api/v1/sdk/workflows/<run id>/signal` with the body `{"name": "approve", "payload": {"approved_by": "alex@acme.io"}}` and the SDK token as the Bearer token, with your HTTP client.
 {% endhint %}
 {% endtab %}
 

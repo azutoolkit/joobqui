@@ -19,7 +19,7 @@ layout:
 
 # Polyglot Worker SDKs & Unified DSL Reference
 
-JoobQ workers run in 9 languages: **Crystal**, **Python**, **TypeScript** (Node.js), **Ruby**, **Go**, **Rust**, **Java**, **PHP**, and **.NET** (C#). Crystal workers use the JoobQ and JoobQ Pro shards and talk to your Redis directly. The other 8 SDKs (`sdks/<language>` in the joobqui repository) talk to the JoobQUI SDK gateway (`/api/v1/sdk`) with an operator API token: they enqueue jobs, start and signal workflows, poll tasks, heartbeat, and complete or fail tasks with a stack trace.
+JoobQ workers run in 9 languages: **Crystal**, **Python**, **TypeScript** (Node.js), **Ruby**, **Go**, **Rust**, **Java**, **PHP**, and **.NET** (C#). Crystal workers use the JoobQ and JoobQ Pro shards and talk to your Redis directly. The other 8 SDKs (`sdks/<language>` in the joobqui repository) talk to the JoobQUI SDK gateway (`/api/v1/sdk`) with the SDK token: they enqueue jobs, start and signal workflows, poll tasks, heartbeat, and complete or fail tasks with a stack trace.
 
 The SDKs share one vocabulary (a job's `queue` and `retries`, sealed fields, `NonRetryableError` / `NonRetryableException`, `workflow`, `step`, `compensation`, `retry_policy`, `input` / `output` / `ref`), but they are not equally complete yet. The table says what each one has today; the tabs below show the real API and say in a note where a language has a gap.
 
@@ -44,11 +44,11 @@ The SDKs share one vocabulary (a job's `queue` and `retries`, sealed fields, `No
 - **Crystal**: add `azutoolkit/joobq` (and `azutoolkit/joobq-pro` for workflows) to your `shard.yml` and run `shards install`.
 - **The other 8**: none is published to a package registry yet. Copy `sdks/<language>` from the joobqui repository into your project (or render it with `./bin/joobqui-selfhosted sdk:generate --lang <language>`) and reference it by path, as `examples/polyglot-demo/<language>` does. The examples on this page expect the copy in `vendor/joobq-sdk/<language>`; the website's SDK installation page shows the import for each language.
 
-Every SDK worker needs the gateway's address and an operator API token:
+Every SDK worker needs the gateway's address and the SDK token. A self-hosted JoobQUI server serves the gateway once its own `JOOBQUI_SDK_TOKEN` is set (else it answers `503 sdk_token_not_configured`) and accepts that value as the Bearer token; the calls run with the operator role:
 
 ```bash
 export JOOBQ_GATEWAY_URL=http://127.0.0.1:8080   # the JoobQUI server
-export JOOBQUI_SDK_TOKEN=...                       # an operator API token
+export JOOBQUI_SDK_TOKEN=...                       # the server's JOOBQUI_SDK_TOKEN
 ```
 
 ---

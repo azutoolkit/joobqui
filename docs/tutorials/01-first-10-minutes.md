@@ -7,7 +7,7 @@ icon: rocket
 
 # 1. Quickstart: Connect Your App & Run Your First Job
 
-In this 10-minute quickstart, you will integrate **JoobQ** into your application, connect your environment to the **JoobQUI Console**, enqueue a background job, and see how JoobQUI helps you recover failed jobs with a single click. Every code step is shown in all 9 languages: Crystal workers use the JoobQ shards and your Redis directly; the other 8 SDKs talk to the JoobQUI SDK gateway (`/api/v1/sdk`) with an operator API token, and the gateway writes to the same Redis.
+In this 10-minute quickstart, you will integrate **JoobQ** into your application, connect your environment to the **JoobQUI Console**, enqueue a background job, and see how JoobQUI helps you recover failed jobs with a single click. Every code step is shown in all 9 languages: Crystal workers use the JoobQ shards and your Redis directly; the other 8 SDKs talk to the JoobQUI SDK gateway (`/api/v1/sdk`) with the SDK token, and the gateway writes to the same Redis.
 
 ```mermaid
 stateDiagram-v2
@@ -48,11 +48,11 @@ Install your shards:
 shards install
 ```
 
-For Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET, copy the SDK from `sdks/<language>` in the joobqui repository into `vendor/joobq-sdk/<language>` (none is on a package registry yet; the website's SDK installation page has every language's setup), and give the worker the gateway's address and an operator API token:
+For Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET, copy the SDK from `sdks/<language>` in the joobqui repository into `vendor/joobq-sdk/<language>` (none is on a package registry yet; the website's SDK installation page has every language's setup), and give the worker the gateway's address and the SDK token (a self-hosted JoobQUI server serves the gateway once its own `JOOBQUI_SDK_TOKEN` is set, and accepts that value as the Bearer token):
 
 ```bash
 export JOOBQ_GATEWAY_URL=http://127.0.0.1:8080   # the JoobQUI server
-export JOOBQUI_SDK_TOKEN=...                       # an operator API token
+export JOOBQUI_SDK_TOKEN=...                       # the server's JOOBQUI_SDK_TOKEN
 ```
 {% endstep %}
 
