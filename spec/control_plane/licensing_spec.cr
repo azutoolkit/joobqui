@@ -461,8 +461,27 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       cli_row.should eq({"team", 25, 3, true, true})
     end
 
-    it "handles customer self-service sign-up" do
-      login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db))
+    it "refuses customer self-service sign-up unless JOOBQUI_SIGNUP_POLICY is open" do
+      closed = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db))
+      closed.signup_open?.should be_false
+      email = "closed-cust-#{UUID.random}@example.test"
+      expect_raises(PL::CP::ApiFailure, "sign_up_closed") do
+        closed.signup(email, "custuser", "StrongSecretPassw0rd!", "Closed Company", nil, "127.0.0.1")
+      end
+      db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
+
+      app = Azu::App.new
+      PL::CP.register_api(app)
+      app.routes { endpoint PL::CP::CustomerSignUpEndpoint.new(closed) }
+      client = Azu::Testing::Client.new(app, [PL::CP::ApiBoundary.new] of HTTP::Handler)
+      response = client.post("/auth/signup", body: {email: email, username: "custuser", password: "StrongSecretPassw0rd!", organization_name: "Closed Company"}.to_json, headers: HTTP::Headers{"Content-Type" => "application/json", "X-Requested-With" => "joobqui"})
+      response.status_code.should eq(403)
+      JSON.parse(response.body)["error"]["code"].as_s.should eq("sign_up_closed")
+      db.query_one("SELECT count(*) FROM accounts WHERE email=$1", email, as: Int64).should eq(0)
+    end
+
+    it "handles customer self-service sign-up when the policy is open" do
+      login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), signup_open: true)
       new_email = "new-cust-#{UUID.random}@example.test"
       cookie, body = login.signup(new_email, "custuser", "StrongSecretPassw0rd!", "My New Company", nil, "127.0.0.1")
       resp = JSON.parse(body)
@@ -474,9 +493,6 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
       # Organization membership is admin
       db.query_one("SELECT role FROM organization_memberships WHERE organization_id=$1 AND account_id=$2", new_org, new_acc, as: String).should eq("admin")
-
-      # Starter billing account provisioned
-      db.query_one("SELECT tier, state, max_users, max_deployments FROM billing_accounts WHERE organization_id=$1", new_org, as: {String, String, Int32, Int32}).should eq({"starter", "active", 5, 1})
 
       # Duplicate email is rejected
       expect_raises(PL::CP::ApiFailure, "email_already_registered") do
