@@ -21,6 +21,8 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       CONTROL_TEST_DATABASE_URL: postgres://postgres:integration-only@postgres/control_test
+      # spec/db boots the app's initializers, and src/initializers/session.cr stops without a session secret.
+      SESSION_SECRET: control-plane-ci-only-0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@v4
       - name: Configure private dependency access

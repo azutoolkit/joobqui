@@ -60,8 +60,24 @@ describe "session settings" do
     refusals, _ = JoobQUI.boot_problems(base.merge({"SMTP_HOST" => "smtp.example.org"}), true)
     refusals.should_not be_empty # the public address is missing too
 
-    ready = base.merge({"SMTP_HOST" => "smtp.example.org", "SMTP_USERNAME" => "mailer", "JOOBQUI_PUBLIC_URL" => "https://q.example.org", "JOOBQUI_CLIENT_IP_HEADER" => "Fly-Client-IP"})
+    ready = base.merge({"SMTP_HOST" => "smtp.example.org", "SMTP_USERNAME" => "mailer", "JOOBQUI_PUBLIC_URL" => "https://q.example.org",
+                        "JOOBQUI_CLIENT_IP_HEADER" => "Fly-Client-IP", "JOOBQUI_SDK_TOKEN" => "ab" * 20})
     JoobQUI.boot_problems(ready, true).should eq({[] of String, [] of String})
+  end
+
+  it "refuses the license bypass and a weak SDK token in production, and warns when the SDK gateway is off" do
+    base = {"CRYSTAL_ENV" => "production", "JOOBQUI_SDK_TOKEN" => "ab" * 20}
+
+    refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_LICENSE_DEV_BYPASS" => "true"}), false)
+    refusals.join.should contain("JOOBQUI_LICENSE_DEV_BYPASS")
+    refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_SDK_TOKEN" => "short-token"}), false)
+    refusals.join.should contain("JOOBQUI_SDK_TOKEN is too weak")
+    refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_SDK_TOKEN" => "x" * 40}), false)
+    refusals.join.should contain("JOOBQUI_SDK_TOKEN is too weak")
+    refusals, warnings = JoobQUI.boot_problems(base.reject("JOOBQUI_SDK_TOKEN"), false)
+    refusals.should be_empty
+    warnings.join.should contain("JOOBQUI_SDK_TOKEN is not set")
+    JoobQUI.boot_problems({"CRYSTAL_ENV" => "development", "JOOBQUI_LICENSE_DEV_BYPASS" => "true"}, false).should eq({[] of String, [] of String})
   end
 
   it "refuses and warns about nothing outside production" do

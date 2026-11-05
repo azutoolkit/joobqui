@@ -17,6 +17,18 @@ module JoobQUI
       warnings << "SMTP_HOST, SMTP_USERNAME or JOOBQUI_PUBLIC_URL is not set: password reset emails cannot be sent (requests are accepted and logged as not sent)."
     end
 
+    if %w[1 true yes on].includes?(env["JOOBQUI_LICENSE_DEV_BYPASS"]?.try(&.strip.downcase))
+      refusals << "JOOBQUI_LICENSE_DEV_BYPASS is on: it skips the license check (and, with the shared SaaS login, signs every caller in as an admin). It is for local development only; unset it in production."
+    end
+
+    if sdk_token = env["JOOBQUI_SDK_TOKEN"]?.try(&.strip.presence)
+      if sdk_token.size < 32 || sdk_token.chars.uniq.size == 1
+        refusals << "JOOBQUI_SDK_TOKEN is too weak for production: every SDK worker and producer authenticates with it. Use at least 32 random characters (openssl rand -hex 32)."
+      end
+    else
+      warnings << "JOOBQUI_SDK_TOKEN is not set: the SDK gateway (/api/v1/sdk/*) answers 503 and no SDK worker can run jobs or workflows. Set it if you use the SDKs."
+    end
+
     {refusals, warnings}
   end
 
