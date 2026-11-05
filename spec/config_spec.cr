@@ -60,8 +60,24 @@ describe "session settings" do
     refusals, _ = JoobQUI.boot_problems(base.merge({"SMTP_HOST" => "smtp.example.org"}), true)
     refusals.should_not be_empty # the public address is missing too
 
-    ready = base.merge({"SMTP_HOST" => "smtp.example.org", "SMTP_USERNAME" => "mailer", "JOOBQUI_PUBLIC_URL" => "https://q.example.org", "JOOBQUI_CLIENT_IP_HEADER" => "Fly-Client-IP"})
+    ready = base.merge({"SMTP_HOST" => "smtp.example.org", "SMTP_USERNAME" => "mailer", "JOOBQUI_PUBLIC_URL" => "https://q.example.org",
+                        "JOOBQUI_CLIENT_IP_HEADER" => "Fly-Client-IP", "JOOBQUI_SDK_TOKEN" => "ab" * 20})
     JoobQUI.boot_problems(ready, true).should eq({[] of String, [] of String})
+  end
+
+  it "refuses the license bypass and a weak SDK token in production, and warns when the SDK gateway is off" do
+    base = {"CRYSTAL_ENV" => "production", "JOOBQUI_SDK_TOKEN" => "ab" * 20}
+
+    refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_LICENSE_DEV_BYPASS" => "true"}), false)
+    refusals.join.should contain("JOOBQUI_LICENSE_DEV_BYPASS")
+    refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_SDK_TOKEN" => "short-token"}), false)
+    refusals.join.should contain("JOOBQUI_SDK_TOKEN is too weak")
+    refusals, _ = JoobQUI.boot_problems(base.merge({"JOOBQUI_SDK_TOKEN" => "x" * 40}), false)
+    refusals.join.should contain("JOOBQUI_SDK_TOKEN is too weak")
+    refusals, warnings = JoobQUI.boot_problems(base.reject("JOOBQUI_SDK_TOKEN"), false)
+    refusals.should be_empty
+    warnings.join.should contain("JOOBQUI_SDK_TOKEN is not set")
+    JoobQUI.boot_problems({"CRYSTAL_ENV" => "development", "JOOBQUI_LICENSE_DEV_BYPASS" => "true"}, false).should eq({[] of String, [] of String})
   end
 
   it "refuses and warns about nothing outside production" do
@@ -86,6 +102,7 @@ describe "database pool settings" do
     url.query_params["max_pool_size"].should eq("20")
     url.query_params["max_idle_pool_size"].should eq("10")
     url.query_params["checkout_timeout"].should eq("5.0")
+    url.query_params["initial_pool_size"].should eq("0") # connect on first use, inside the boot retry, not at load
 
     own = URI.parse(JoobQUI.database_url({"DATABASE_URL" => "postgres://u@db/app?max_pool_size=7&sslmode=require", "JOOBQUI_DB_POOL_SIZE" => "50"}))
     own.query_params["max_pool_size"].should eq("7") # the URL wins

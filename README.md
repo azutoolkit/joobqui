@@ -490,6 +490,11 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_SESSION_TTL_MINUTES` | `60` | Session lifetime from sign-in, 5 to 1440 (clamped); not a number: 60 |
 | `JOOBQUI_UI_DIR` | `public/ui` | Where the built console is served from, under `/ui/` |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens for scripts, each optionally `:viewer`, `:operator` (the default) or `:admin` |
+| `JOOBQUI_SDK_TOKEN` | none | Bearer token of the SDK gateway (`/api/v1/sdk/*`) that every SDK worker and producer sends; unset, the gateway answers `503 sdk_token_not_configured` (also `JOOBQUI_SDK_TOKEN_FILE`) |
+| `JOOBQUI_LICENSE`, `JOOBQUI_LICENSE_FILE` | none | Self-hosted: the licence key (`jq_lic_...`) from the portal, as a value or a file (not both); without either the server reads `/app/config/license.key` (`JOOBQUI_LICENSE_PATH`). See [Self-Hosted Setup](docs/how-to/deploy-licensed-self-hosted.md) |
+| `JOOBQUI_PUBLIC_ORIGIN` | the key's origin | Self-hosted: the deployment's HTTPS origin, overriding the one in the licence key |
+| `JOOBQUI_LICENSE_DEV_BYPASS` | `false` | Development only: skip the licence check; production refuses to start with it on |
+| `JOOBQUI_SAAS_ISSUER`, `JOOBQUI_SAAS_ORGANIZATION_ID`, `JOOBQUI_SAAS_CLIENT_ID`, `JOOBQUI_SAAS_CLIENT_SECRET` | none | Self-hosted, older OAuth licence mode: read only when no licence key is found (`JOOBQUI_SAAS_CLIENT_SECRET_FILE` too) |
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | `false` | `true`: an admin token from `JOOBQUI_API_TOKENS` may create tokens and change or erase users |
 | `JOOBQUI_STREAM_PING_SECONDS` | `25` | How often (1 to 3600) the live stream checks that a connection's session is still valid |
 | `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` (a warning is logged) | Seals notification-channel URLs and keys and two-factor secrets; production needs it to turn 2FA on. Changing it makes them unreadable |

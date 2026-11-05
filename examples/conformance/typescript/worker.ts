@@ -1,0 +1,99 @@
+// TypeScript conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
+import { createHash } from 'node:crypto'
+import {
+  type ExecutionContext,
+  JoobQClient,
+  JoobQWorker,
+  NonRetryableError,
+  compensation,
+  defineJob,
+  input,
+  output,
+  retryPolicy,
+  workflow,
+} from '../../../sdks/typescript/src/index.ts'
+
+const env = (k: string) => process.env[k] as string
+const LANG = env('CONF_LANG')
+const QUEUE = env('CONF_QUEUE')
+const WF_QUEUE = env('CONF_WF_QUEUE')
+const RESULTS = env('CONF_RESULTS_QUEUE')
+
+class App {
+  readonly marker = env('CONF_APP_MARKER')
+  private readonly calls = new Map<string, number>()
+  count(key: string): number {
+    const n = (this.calls.get(key) ?? 0) + 1
+    this.calls.set(key, n)
+    return n
+  }
+}
+type Ctx = ExecutionContext<App>
+
+const report = (ctx: Ctx, scenario: string, payload: any, values: Record<string, unknown> = {}) =>
+  ctx.enqueueJob({ queue: RESULTS, jobType: 'conf.result', payload: { scenario, probe: payload.probe, now_ms: Date.now(), ...values } })
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const sealed = defineJob<App>({
+  name: 'conf.sealed', queue: QUEUE, encryptedFields: ['card_number'],
+  perform: async (p, ctx) => report(ctx, 'sealed', p, { card_sha256: createHash('sha256').update(p.card_number).digest('hex') }),
+})
+const jobs = [
+  defineJob<App>({ name: 'conf.context', queue: QUEUE, perform: async (p, ctx) =>
+    report(ctx, 'context', p, { app_marker: ctx.app.marker, tenant: ctx.context.tenant_id, x: p.x }) }),
+  defineJob<App>({ name: 'conf.retry', queue: QUEUE, retries: 3, perform: async (p, ctx) => {
+    if (ctx.attempt < 3) throw new Error(`transient failure on attempt ${ctx.attempt}`)
+    return report(ctx, 'retry', p, { attempt: ctx.attempt })
+  } }),
+  defineJob<App>({ name: 'conf.dead', queue: QUEUE, perform: async (p, ctx) => {
+    await report(ctx, 'dead_attempt', p)
+    throw new NonRetryableError(`permanent failure ${p.probe}`)
+  } }),
+  defineJob<App>({ name: 'conf.exhaust', queue: QUEUE, retries: 1, perform: async (p) => { throw new Error(`always failing ${p.probe}`) } }),
+  sealed,
+  defineJob<App>({ name: 'conf.produce', queue: QUEUE, perform: async (p, ctx) => {
+    const res = await ctx.enqueue(sealed, { probe: p.probe, card_number: p.card_number }, { delayMs: 1500 })
+    return report(ctx, 'produce', p, { jid: res.jid })
+  } }),
+  defineJob<App>({ name: 'conf.slow', queue: QUEUE, perform: async (p, ctx) => { await sleep(p.ms ?? 2500); return report(ctx, 'slow', p) } }),
+]
+
+const wf = (kind: string) => workflow<App>(`conf-${kind}-${LANG}`, { taskQueue: WF_QUEUE })
+const value = (v: number) => async () => ({ v })
+const workflows = [
+  wf('steps')
+    .step('a', async (i: any, ctx: Ctx) => ({ doubled: i.x * 2, marker: ctx.app.marker, tenant: ctx.context.tenant_id }), { input: { x: input('x') } })
+    .step('b', async (i: any) => ({ plus_one: i.v + 1 }), { input: { v: output('a', 'doubled') } }),
+  wf('retry').step('flaky', async (_i: any, ctx: Ctx) => {
+    const calls = ctx.app.count(`flaky:${ctx.task.workflow_id}`)
+    if (calls < 3) throw new Error(`flaky call ${calls}`)
+    return { calls }
+  }, { retry: retryPolicy({ attempts: 3, initialMs: 100 }) }),
+  wf('saga')
+    .step('reserve', async (i: any) => ({ reservation: `res-${i.probe}` }), {
+      input: { probe: input('probe') },
+      compensate: compensation(async (i: any) => ({ released: i }), { input: output('reserve', 'reservation') }),
+    })
+    .step('charge', async () => { throw new NonRetryableError('card declined') }),
+  wf('parallel')
+    .parallel((b) => { b.step('p1', value(1)).step('p2', value(2)) })
+    .step('join', async (i: any) => ({ sum: i.a + i.b }), { input: { a: output('p1', 'v'), b: output('p2', 'v') } }),
+  wf('signal')
+    .step('before', async () => ({ ok: true }))
+    .waitFor('approval', { signal: 'approve', timeoutMs: 60000 })
+    .step('after', async (i: any) => ({ approved_by: i.by }), { input: { by: output('approval', 'by') } }),
+  wf('timer').timer('pause', { forMs: 3000 }).step('after', async () => ({ now_ms: Date.now() })),
+  wf('resume')
+    .step('first', async (_i: any, ctx: Ctx) => ({ attempt: ctx.attempt, pid: process.pid }))
+    .step('slow', async (_i: any, ctx: Ctx) => { if (ctx.attempt === 1) await sleep(60000); return { attempt: ctx.attempt } }),
+]
+
+const client = new JoobQClient(env('JOOBQ_GATEWAY_URL'), env('JOOBQ_SDK_TOKEN'))
+const worker = new JoobQWorker<App>(client, {
+  workerId: env('CONF_WORKER_ID'), taskQueues: [QUEUE, WF_QUEUE], app: new App(), appContext: new App(),
+  concurrency: 8, serviceName: `conformance-${LANG}`, leaseTtlMs: Number(process.env.CONF_LEASE_TTL_MS ?? 30000),
+} as any)
+for (const j of jobs) worker.registerJob(j)
+for (const w of workflows) worker.registerWorkflow(w)
+await worker.start()
+process.exit(0)

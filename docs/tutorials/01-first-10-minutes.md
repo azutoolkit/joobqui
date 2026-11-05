@@ -195,19 +195,19 @@ var WelcomeEmailJob = joobq.DefineJob[*App]("WelcomeEmailJob", joobq.JobOptions{
 {% tab title="🦀 Rust" %}
 {% code title="src/jobs.rs" lineNumbers="true" %}
 ```rust
-use joobq::{ExecutionContext, JobDef};
+use joobq::{json, Error, ExecutionContext, JobDef, Value};
 
 /// What your handlers need (database pools, mail clients, ...).
 pub struct App;
 
 pub fn welcome_email_job() -> JobDef<App> {
-    // The handler gets the payload as JSON text: parse it with the JSON crate you use.
-    JobDef::new("WelcomeEmailJob", "emails", |payload: &str, _ctx: &mut ExecutionContext<App>| {
-        if payload.contains("@bounce.test") {
-            return Err(format!("SMTP gateway timeout: {payload}"));
+    JobDef::new("WelcomeEmailJob", "emails", |payload: Value, _ctx: &ExecutionContext<App>| {
+        let recipient = payload["recipient"].as_str().unwrap_or_default();
+        if recipient.ends_with("@bounce.test") {
+            return Err(Error::new(format!("SMTP gateway timeout for {recipient}")));
         }
-        println!("Delivered welcome email: {payload}");
-        Ok("{}".to_string())
+        println!("Delivered welcome email to {recipient}");
+        Ok(json!({"delivered": recipient}))
     })
     .retries(3)
 }
@@ -221,18 +221,20 @@ pub fn welcome_email_job() -> JobDef<App> {
 package com.acme;
 
 import io.joobq.JoobQClient.JobDefinition;
+import java.util.Map;
 
 public final class WelcomeEmailJob {
     /** What your handlers need (database pools, mail clients, ...). */
     public record App() {}
 
-    // The handler gets the payload as JSON text: parse it with the JSON library you use.
-    public static final JobDefinition<App> JOB = JobDefinition.of("WelcomeEmailJob", "emails", 3, (payloadJson, ctx) -> {
-        if (payloadJson.contains("@bounce.test")) {
-            throw new IllegalStateException("SMTP gateway timeout: " + payloadJson);
+    // The payload is plain Java values (Map, List, String, Long, Double, Boolean).
+    public static final JobDefinition<App> JOB = JobDefinition.<App>of("WelcomeEmailJob", "emails", 3, (payload, ctx) -> {
+        String recipient = String.valueOf(((Map<?, ?>) payload).get("recipient"));
+        if (recipient.endsWith("@bounce.test")) {
+            throw new IllegalStateException("SMTP gateway timeout for " + recipient);
         }
-        System.out.println("Delivered welcome email: " + payloadJson);
-        return "{}";
+        System.out.println("Delivered welcome email to " + recipient);
+        return Map.of("delivered", recipient);
     });
 
     private WelcomeEmailJob() {}
@@ -276,7 +278,6 @@ final class WelcomeEmailJob extends Job
 {% code title="Jobs/WelcomeEmailJob.cs" lineNumbers="true" %}
 ```csharp
 using System;
-using System.Text.Json;
 using System.Threading.Tasks;
 using JoobQ;
 
@@ -285,18 +286,18 @@ public sealed record App;
 
 public static class WelcomeEmailJob
 {
+    // The payload is a System.Text.Json node.
     public static readonly JobDefinition<App> Job = JobDefinition<App>.Define(
         name: "WelcomeEmailJob",
         queue: "emails",
         retries: 3,
-        perform: (payloadJson, ctx) =>
+        perform: (payload, ctx) =>
         {
-            using var doc = JsonDocument.Parse(payloadJson);
-            var recipient = doc.RootElement.GetProperty("recipient").GetString() ?? "";
+            var recipient = payload?["recipient"]?.GetValue<string>() ?? "";
             if (recipient.EndsWith("@bounce.test"))
                 throw new InvalidOperationException($"SMTP gateway timeout for {recipient}");
             Console.WriteLine($"Delivered welcome email to {recipient}");
-            return Task.FromResult<object?>(null);
+            return Task.FromResult<object?>(new { delivered = recipient });
         });
 }
 ```
@@ -370,17 +371,10 @@ await worker.start() // registers with the gateway, then polls for tasks
 require_relative "vendor/joobq-sdk/ruby/lib/joobq"
 require_relative "app/jobs/welcome_email_job"
 
-worker_id = "emails-worker-1"
 client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQUI_SDK_TOKEN"))
-worker = JoobQ::Worker.new(client: client, worker_id: worker_id, service_name: "signup-service")
+worker = JoobQ::Worker.new(client: client, worker_id: "emails-worker-1", service_name: "signup-service")
 worker.register_job(WelcomeEmailJob) # subscribes the worker to the "emails" queue
-
-# JoobQ::Worker has no run loop of its own: register, then poll and hand each task to the worker
-client.register_worker(worker_id: worker_id, task_queues: worker.task_queues, service_name: "signup-service")
-loop do
-  tasks = client.poll_tasks(worker_id: worker_id, task_queues: worker.task_queues, max_tasks: 4)
-  tasks.empty? ? sleep(0.5) : tasks.each { |task| worker.process_task(task) }
-end
+worker.start # registers, polls and runs tasks until SIGTERM/SIGINT
 ```
 {% endcode %}
 {% endtab %}
@@ -392,32 +386,21 @@ package main
 
 import (
 	"context"
+	"log"
 	"os"
-	"time"
 
 	joobq "github.com/azutoolkit/joobq-sdk-go"
 )
 
 func main() {
-	ctx := context.Background()
-	workerID := "emails-worker-1"
 	client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK_TOKEN"))
 	client.ServiceName = "signup-service"
 
-	worker := joobq.NewWorker[*App](client, workerID, nil, &App{})
+	worker := joobq.NewWorker[*App](client, "emails-worker-1", nil, &App{})
 	worker.RegisterJob(WelcomeEmailJob) // subscribes the worker to the "emails" queue
-
-	// The Go worker has no run loop of its own: register, then poll and hand each task to the worker
-	_ = client.RegisterWorker(ctx, workerID, worker.TaskQueues, 4)
-	for {
-		tasks, err := client.PollTasks(ctx, workerID, worker.TaskQueues, 4, 0)
-		if err != nil || len(tasks) == 0 {
-			time.Sleep(500 * time.Millisecond)
-			continue
-		}
-		for _, task := range tasks {
-			_ = worker.ProcessTask(ctx, task)
-		}
+	// Registers, polls and runs tasks until SIGTERM/SIGINT
+	if err := worker.Run(context.Background()); err != nil {
+		log.Fatal(err)
 	}
 }
 ```
@@ -429,28 +412,23 @@ func main() {
 ```rust
 mod jobs;
 
-use joobq::JoobQClient;
+use joobq::{JoobQClient, Worker};
 use std::env;
 
 fn main() {
-    let client = JoobQClient::new(
+    let mut client = JoobQClient::new(
         env::var("JOOBQ_GATEWAY_URL").expect("JOOBQ_GATEWAY_URL"),
         env::var("JOOBQUI_SDK_TOKEN").expect("JOOBQUI_SDK_TOKEN"),
     );
-    let job = jobs::welcome_email_job();
-
-    // The crate builds the gateway's request bodies; send them with your HTTP client,
-    // with `Authorization: <auth_header()>`.
-    let url = client.endpoint("/api/v1/sdk/tasks/poll");
-    let body = JoobQClient::poll_tasks_body("emails-worker-1", &job.queue, 4, 5_000);
-    println!("POST {url} {body}");
+    client.service_name = Some("signup-service".into());
+    // Registers, polls and runs tasks until SIGTERM/SIGINT
+    Worker::new(client, "emails-worker-1", vec![], jobs::App)
+        .register_job(jobs::welcome_email_job())
+        .run()
+        .expect("worker");
 }
 ```
 {% endcode %}
-
-{% hint style="info" %}
-The Rust SDK has no HTTP transport and no worker loop yet: it gives you `JobDef`, `Workflow`, `ExecutionContext` and the request bodies (`poll_tasks_body`, `complete_task_body`, `fail_task_body`). Register the worker with `POST /api/v1/sdk/workers/register`, poll with the body above, run `(job.handler)(payload, &mut ctx)` for each task, and report with `complete_task_body` or `fail_task_body`.
-{% endhint %}
 {% endtab %}
 
 {% tab title="☕ Java" %}
@@ -459,24 +437,21 @@ The Rust SDK has no HTTP transport and no worker loop yet: it gives you `JobDef`
 package com.acme;
 
 import io.joobq.JoobQClient;
+import io.joobq.JoobQClient.JoobQWorker;
 import java.util.List;
 
 public final class Worker {
     public static void main(String[] args) throws Exception {
         JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQUI_SDK_TOKEN"));
-        List<String> queues = List.of(WelcomeEmailJob.JOB.getQueue());
-
-        client.registerWorker("emails-worker-1", queues, 4);
-        String polled = client.pollTasks("emails-worker-1", queues, 4, 5_000);
-        System.out.println(polled); // the gateway's JSON: {"tasks": [...]}
+        client.serviceName = "signup-service";
+        // Registers, polls and runs tasks until SIGTERM/SIGINT
+        new JoobQWorker<>(client, "emails-worker-1", List.of(), new WelcomeEmailJob.App())
+            .register(WelcomeEmailJob.JOB)
+            .run();
     }
 }
 ```
 {% endcode %}
-
-{% hint style="info" %}
-The Java SDK has no worker loop yet: `registerWorker` and `pollTasks` return the gateway's raw JSON. Parse `tasks` with your JSON library, call `WelcomeEmailJob.JOB.getHandler()` with each task's payload and an `ExecutionContext`, and report with `completeTask` or `failTask`. Re-register at least every 30 seconds so the worker stays listed.
-{% endhint %}
 {% endtab %}
 
 {% tab title="🐘 PHP" %}
@@ -493,24 +468,10 @@ use Acme\Jobs\WelcomeEmailJob;
 use JoobQ\JoobQClient;
 use JoobQ\JoobQWorker;
 
-$workerId = 'emails-worker-1';
-$queues = [WelcomeEmailJob::$queue];
 $client = new JoobQClient((string) getenv('JOOBQ_GATEWAY_URL'), (string) getenv('JOOBQUI_SDK_TOKEN'));
-$worker = new JoobQWorker($client, $workerId, $queues);
-$worker->registerJob(WelcomeEmailJob::class);
-
-// JoobQWorker has no run loop of its own: register, then poll and hand each task to the worker
-$client->registerWorker($workerId, $queues, 4, 'poll', null, 'signup-service');
-while (true) {
-    $tasks = $client->pollTasks($workerId, $queues, 4);
-    if ($tasks === []) {
-        usleep(500_000);
-        continue;
-    }
-    foreach ($tasks as $task) {
-        $worker->processTask($task);
-    }
-}
+$worker = new JoobQWorker($client, 'emails-worker-1', [], null, serviceName: 'signup-service');
+$worker->registerJob(WelcomeEmailJob::class); // subscribes the worker to the "emails" queue
+$worker->run(); // registers, polls and runs tasks (one at a time) until SIGTERM/SIGINT
 ```
 {% endcode %}
 {% endtab %}
@@ -523,18 +484,14 @@ using JoobQ;
 
 var client = new JoobQClient(
     Environment.GetEnvironmentVariable("JOOBQ_GATEWAY_URL")!,
-    Environment.GetEnvironmentVariable("JOOBQUI_SDK_TOKEN")!);
-var queues = new[] { WelcomeEmailJob.Job.Queue };
+    Environment.GetEnvironmentVariable("JOOBQUI_SDK_TOKEN")!) { ServiceName = "signup-service" };
 
-await client.RegisterWorkerAsync("emails-worker-1", queues, concurrency: 4);
-var polled = await client.PollTasksAsync("emails-worker-1", queues, maxTasks: 4, timeoutMs: 5000);
-Console.WriteLine(polled); // the gateway's JSON: {"tasks": [...]}
+// Registers, polls and runs tasks until SIGTERM/SIGINT
+await new JoobQWorker<App>(client, "emails-worker-1", Array.Empty<string>(), new App())
+    .Register(WelcomeEmailJob.Job)
+    .RunAsync();
 ```
 {% endcode %}
-
-{% hint style="info" %}
-The .NET SDK has no worker loop yet: `RegisterWorkerAsync` and `PollTasksAsync` return the gateway's raw JSON. Parse `tasks` with `System.Text.Json`, call `WelcomeEmailJob.Job.Perform` with each task's payload and an `ExecutionContext<App>`, and report with `CompleteTaskAsync` or `FailTaskAsync`. Re-register at least every 30 seconds so the worker stays listed.
-{% endhint %}
 {% endtab %}
 {% endtabs %}
 {% endstep %}
@@ -689,25 +646,16 @@ func enqueueWelcomeEmail(ctx context.Context, client *joobq.Client) error {
 {% tab title="🦀 Rust" %}
 {% code title="src/signup.rs" %}
 ```rust
-use joobq::JoobQClient;
+use joobq::{json, EnqueueOptions, JoobQClient};
 
-/// The body of `POST /api/v1/sdk/jobs`; send it with your HTTP client.
-pub fn welcome_email_body() -> String {
+pub fn enqueue_welcome_email(client: &JoobQClient) -> joobq::Result<String> {
     let job = crate::jobs::welcome_email_job();
-    JoobQClient::enqueue_job_body(
-        &job.queue,
-        &job.name,
-        r#"{"recipient":"alex@acme.io","customer_name":"Alex Rivera","api_token":"sk_live_secret_99"}"#,
-        "{}",
-        job.retries,
-    )
+    let payload = json!({"recipient": "alex@acme.io", "customer_name": "Alex Rivera", "api_token": "sk_live_secret_99"});
+    // Enqueue immediately; `delay_ms: 5 * 60_000` schedules it for 5 minutes from now
+    client.enqueue(&job, payload, EnqueueOptions::default())
 }
 ```
 {% endcode %}
-
-{% hint style="info" %}
-Delayed enqueue is not in the Rust SDK yet: `enqueue_job_body` has no `delay_ms`. The gateway accepts it: add `"delay_ms": 300000` to the JSON body you send to `POST /api/v1/sdk/jobs`.
-{% endhint %}
 {% endtab %}
 
 {% tab title="☕ Java" %}
@@ -716,24 +664,20 @@ Delayed enqueue is not in the Rust SDK yet: `enqueue_job_body` has no `delay_ms`
 package com.acme;
 
 import io.joobq.JoobQClient;
+import io.joobq.JoobQClient.EnqueueOptions;
+import java.util.Map;
 
 public final class Signup {
     public static String enqueueWelcomeEmail(JoobQClient client) throws Exception {
-        return client.enqueueJob(
-            WelcomeEmailJob.JOB.getQueue(),
-            WelcomeEmailJob.JOB.getName(),
-            "{\"recipient\":\"alex@acme.io\",\"customer_name\":\"Alex Rivera\",\"api_token\":\"sk_live_secret_99\"}",
-            WelcomeEmailJob.JOB.getRetries());
+        Map<String, Object> payload = Map.of("recipient", "alex@acme.io", "customer_name", "Alex Rivera", "api_token", "sk_live_secret_99");
+        // Enqueue immediately; EnqueueOptions.delay(5 * 60_000) schedules it for 5 minutes from now
+        return client.enqueue(WelcomeEmailJob.JOB, payload, new EnqueueOptions());
     }
 
     private Signup() {}
 }
 ```
 {% endcode %}
-
-{% hint style="info" %}
-Delayed enqueue is not in the Java SDK yet: `enqueueJob` sends no `delay_ms`. The gateway accepts it: post `"delay_ms": 300000` in the body of `POST /api/v1/sdk/jobs` with your own HTTP call.
-{% endhint %}
 {% endtab %}
 
 {% tab title="🐘 PHP" %}
@@ -748,18 +692,15 @@ use JoobQ\JoobQClient;
 
 $client = new JoobQClient((string) getenv('JOOBQ_GATEWAY_URL'), (string) getenv('JOOBQUI_SDK_TOKEN'));
 
-// Enqueue immediately
-$client->enqueueJob(WelcomeEmailJob::$queue, WelcomeEmailJob::jobName(), [
+// Enqueue immediately (the class gives the queue, retries and sealed fields)
+$client->enqueue(WelcomeEmailJob::class, [
     'recipient' => 'alex@acme.io',
     'customer_name' => 'Alex Rivera',
     'api_token' => 'sk_live_secret_99',
-], ['max_retries' => WelcomeEmailJob::$retries]);
+]);
 
 // Or schedule for 5 minutes from now
-$client->enqueueJob(WelcomeEmailJob::$queue, WelcomeEmailJob::jobName(), [
-    'recipient' => 'alex@acme.io',
-    'customer_name' => 'Alex Rivera',
-], ['max_retries' => WelcomeEmailJob::$retries, 'delay_ms' => 5 * 60_000]);
+$client->enqueue(WelcomeEmailJob::class, ['recipient' => 'alex@acme.io', 'customer_name' => 'Alex Rivera'], ['delay_ms' => 5 * 60_000]);
 ```
 {% endcode %}
 {% endtab %}
@@ -772,19 +713,13 @@ using JoobQ;
 
 public static class Signup
 {
+    // Enqueue immediately; new EnqueueOptions(DelayMs: 5 * 60_000) schedules it for 5 minutes from now
     public static Task<string> EnqueueWelcomeEmailAsync(JoobQClient client) =>
-        client.EnqueueJobAsync(
-            WelcomeEmailJob.Job.Queue,
-            WelcomeEmailJob.Job.Name,
-            new { recipient = "alex@acme.io", customer_name = "Alex Rivera", api_token = "sk_live_secret_99" },
-            WelcomeEmailJob.Job.Retries);
+        client.EnqueueAsync(WelcomeEmailJob.Job,
+            new { recipient = "alex@acme.io", customer_name = "Alex Rivera", api_token = "sk_live_secret_99" });
 }
 ```
 {% endcode %}
-
-{% hint style="info" %}
-Delayed enqueue is not in the .NET SDK yet: `EnqueueJobAsync` sends no `delay_ms`. The gateway accepts it: post `"delay_ms": 300000` in the body of `POST /api/v1/sdk/jobs` with your own `HttpClient` call.
-{% endhint %}
 {% endtab %}
 {% endtabs %}
 
@@ -823,36 +758,32 @@ WelcomeEmailJob.enqueue(client, { "recipient" => "fail@bounce.test", "customer_n
 
 {% tab title="🐹 Go" %}
 ```go
-_, err := client.EnqueueJob(ctx, joobq.EnqueueJobInput{
-	Queue: WelcomeEmailJob.Queue, JobType: WelcomeEmailJob.Name, MaxRetries: WelcomeEmailJob.Retries,
-	Payload: map[string]any{"recipient": "fail@bounce.test", "customer_name": "Bounce Test"},
-})
+_, err := WelcomeEmailJob.Enqueue(ctx, client, map[string]any{"recipient": "fail@bounce.test", "customer_name": "Bounce Test"}, joobq.EnqueueOptions{})
 ```
 {% endtab %}
 
 {% tab title="🦀 Rust" %}
 ```rust
-let job = jobs::welcome_email_job();
-let body = JoobQClient::enqueue_job_body(&job.queue, &job.name, r#"{"recipient":"fail@bounce.test","customer_name":"Bounce Test"}"#, "{}", job.retries);
+client.enqueue(&jobs::welcome_email_job(), json!({"recipient": "fail@bounce.test", "customer_name": "Bounce Test"}), EnqueueOptions::default())?;
 ```
 {% endtab %}
 
 {% tab title="☕ Java" %}
 ```java
-client.enqueueJob("emails", "WelcomeEmailJob", "{\"recipient\":\"fail@bounce.test\",\"customer_name\":\"Bounce Test\"}", 3);
+client.enqueue(WelcomeEmailJob.JOB, Map.of("recipient", "fail@bounce.test", "customer_name", "Bounce Test"), new EnqueueOptions());
 ```
 {% endtab %}
 
 {% tab title="🐘 PHP" %}
 ```php
 <?php
-$client->enqueueJob('emails', 'WelcomeEmailJob', ['recipient' => 'fail@bounce.test', 'customer_name' => 'Bounce Test'], ['max_retries' => 3]);
+$client->enqueue(WelcomeEmailJob::class, ['recipient' => 'fail@bounce.test', 'customer_name' => 'Bounce Test']);
 ```
 {% endtab %}
 
 {% tab title="🟣 .NET" %}
 ```csharp
-await client.EnqueueJobAsync("emails", "WelcomeEmailJob", new { recipient = "fail@bounce.test", customer_name = "Bounce Test" }, 3);
+await client.EnqueueAsync(WelcomeEmailJob.Job, new { recipient = "fail@bounce.test", customer_name = "Bounce Test" });
 ```
 {% endtab %}
 {% endtabs %}

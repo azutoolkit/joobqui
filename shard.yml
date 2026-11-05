@@ -32,7 +32,7 @@ dependencies:
     version: "= 1.1.0"
   joobq:
     github: azutoolkit/joobq
-    commit: 2e5be17d145ead36d2d419c8ba4e4029837dd9c5
+    version: "= 0.5.6"
   joobq_pro:
     github: azutoolkit/joobq-pro
-    version: "= 0.2.3"
+    version: "= 0.2.4"

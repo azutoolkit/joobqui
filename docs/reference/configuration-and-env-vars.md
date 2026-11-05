@@ -74,6 +74,7 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | `JOOBQUI_ACCOUNT_PASSWORD` | *none* | 8..72 bytes | Password read by `accounts:create` CLI task when run non-interactively. |
 | `JOOBQUI_API_TOKENS` | *none* | `sha256[:role],...` | Comma-separated SHA-256 token hashes with optional `:viewer`, `:operator` (default), or `:admin`. |
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | `false` | Boolean | Allow an `:admin` token from `JOOBQUI_API_TOKENS` to manage users and tokens. |
+| `JOOBQUI_SDK_TOKEN` | *none* | String | Bearer token of the SDK gateway (`/api/v1/sdk/*`) for every SDK worker and producer; unset, the gateway answers `503 sdk_token_not_configured`. Also `JOOBQUI_SDK_TOKEN_FILE`. |
 | `JOOBQUI_MFA_REQUIRED_ROLES` | *none* | `admin,operator` | Comma-separated roles that must enrol TOTP 2FA at sign-in. |
 | `JOOBQUI_MFA_SSO_EXEMPT` | `false` | Boolean | Exempt OIDC single sign-on sessions from local TOTP enrollment. |
 | `JOOBQUI_OIDC_ISSUER` | *none* | `https://...` | OIDC provider issuer URL (enables SSO when set along with Client ID, Secret, and Public URL). |

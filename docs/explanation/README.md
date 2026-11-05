@@ -44,5 +44,10 @@ layout:
       <td>Why secret-looking keys like <code>author</code> are masked, how 30-second signed operations grants work, fail-closed auditing, and SSRF protection.</td>
       <td><a href="security-audit-and-redaction.md">security-audit-and-redaction.md</a></td>
     </tr>
+    <tr>
+      <td><strong>How Workers Run Your Code</strong></td>
+      <td>Why your handlers run in your own process, how SDK workers reach JoobQUI over outbound HTTPS, what at-least-once delivery and checkpoints mean for your code, and why the SDKs use the gateway.</td>
+      <td><a href="how-workers-run-your-code.md">how-workers-run-your-code.md</a></td>
+    </tr>
   </tbody>
 </table>

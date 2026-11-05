@@ -83,7 +83,7 @@ test.describe('real stack', () => {
     expect(workers.length).toBeGreaterThan(0)
 
     await open(page, '/workers')
-    await expect(page.getByText(workers[0].host)).toBeVisible()
+    await expect(page.getByText(workers[0].host).first()).toBeVisible() // the host is in the card title, its filter and a menu
   })
 
   test('telemetry: jobs the workers process show up in the throughput series', async ({ request }) => {

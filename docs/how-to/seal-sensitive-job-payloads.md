@@ -207,7 +207,7 @@ func enqueueSealedEmail(ctx context.Context, client *joobq.Client, email, note s
 
 {% tab title="🦀 Rust" %}
 {% hint style="info" %}
-Sealed fields are not sent by the Rust SDK yet: `JobDef::encrypted_fields` is stored, but `enqueue_job_body` has no `encrypt_fields`. Until it does, add the list to the JSON body you send to `POST /api/v1/sdk/jobs` yourself: the gateway seals the named fields.
+`client.enqueue(&job, payload, EnqueueOptions::default())` (or `ctx.enqueue` in a handler) sends the definition's sealed fields as `encrypt_fields`; the gateway seals them before the job is stored and opens them again when a worker leases it.
 {% endhint %}
 
 ```json
@@ -223,7 +223,7 @@ Sealed fields are not sent by the Rust SDK yet: `JobDef::encrypted_fields` is st
 
 {% tab title="☕ Java" %}
 {% hint style="info" %}
-Sealed fields are not sent by the Java SDK yet: `JobDefinition` stores `encryptedFields`, but `enqueueJob` sends no `encrypt_fields`. Until it does, post the job to `POST /api/v1/sdk/jobs` with your own HTTP call and add the list: the gateway seals the named fields.
+`client.enqueue(JOB, payload, new EnqueueOptions())` (or `ctx.enqueue` in a handler) sends the definition's sealed fields as `encrypt_fields`; the gateway seals them before the job is stored and opens them again when a worker leases it.
 {% endhint %}
 
 ```json
@@ -275,7 +275,7 @@ final class SealedEmailJob extends Job
 
 {% tab title="🟣 .NET" %}
 {% hint style="info" %}
-Sealed fields are not sent by the .NET SDK yet: `JobDefinition` stores `EncryptedFields`, but `EnqueueJobAsync` sends no `encrypt_fields`. Until it does, post the job to `POST /api/v1/sdk/jobs` with your own `HttpClient` call and add the list: the gateway seals the named fields.
+`client.EnqueueAsync(Job, payload)` (or `ctx.EnqueueAsync` in a handler) sends the definition's sealed fields as `encrypt_fields`; the gateway seals them before the job is stored and opens them again when a worker leases it.
 {% endhint %}
 
 ```json

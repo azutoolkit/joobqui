@@ -33,7 +33,8 @@ module JoobQUI::Api::Views
     workflow_id : String?,
     step_id : String?,
     checkpoints : Hash(String, JSON::Any),
-    lease_until_ms : Int64 do
+    lease_until_ms : Int64,
+    timed_out : Array(String) do
     include JSON::Serializable
   end
 

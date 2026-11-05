@@ -229,6 +229,12 @@
           "step_id": {
             "type": "string"
           },
+          "timed_out": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "workflow_id": {
             "type": "string"
           }
@@ -244,7 +250,8 @@
           "payload",
           "context",
           "checkpoints",
-          "lease_until_ms"
+          "lease_until_ms",
+          "timed_out"
         ],
         "type": "object"
       },
@@ -591,6 +598,7 @@
                     "type": "object"
                   },
                   "output": {},
+                  "suspend": {},
                   "worker_id": {
                     "maxLength": 200,
                     "minLength": 1,
@@ -782,6 +790,10 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "checkpoints": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  },
                   "lease_ttl_ms": {
                     "format": "int64",
                     "maximum": 300000,

@@ -364,7 +364,9 @@ def main() -> None:
     signal.signal(signal.SIGTERM, handle_sig)
 
     threads: List[threading.Thread] = []
-    for spec in ADDITIONAL_RUNTIMES:
+    # The Rust, Java, PHP and .NET demo apps are real SDK workers now (script/polyglot-demo starts them); stand-ins that
+    # register under their names run only on request.
+    for spec in (ADDITIONAL_RUNTIMES if os.environ.get("POLYGLOT_FAKE_RUNTIMES") == "1" else []):
         t = threading.Thread(target=run_runtime_worker, args=(spec,), daemon=True)
         t.start()
         threads.append(t)

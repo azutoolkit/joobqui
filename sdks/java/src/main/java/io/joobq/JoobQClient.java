@@ -28,31 +28,80 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BiFunction;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+/**
+ * The JoobQ gateway client and worker SDK. JSON values are plain Java objects: {@code Map<String, Object>},
+ * {@code List<Object>}, {@code String}, {@code Long}, {@code Double}, {@code Boolean} and {@code null}.
+ */
 public final class JoobQClient {
     public static final String SDK_VERSION = "0.1.0";
 
-
-    public static final class NonRetryableException extends RuntimeException {
+    /** A permanent failure: no retry, straight to the dead letter queue (and compensation in a workflow). */
+    public static class NonRetryableException extends RuntimeException {
         public NonRetryableException(String message) {
             super(message);
         }
     }
 
+    /** A {@code waitFor} whose signal did not arrive within its timeout (the run compensates and fails). */
+    public static final class SignalTimeout extends NonRetryableException {
+        public SignalTimeout(String message) {
+            super(message);
+        }
+    }
+
+    /** Thrown inside {@code execute} at a durable wait: the worker hands the run back to the gateway. */
+    public static final class WorkflowSuspended extends RuntimeException {
+        public final Map<String, Object> suspend;
+
+        public WorkflowSuspended(Map<String, Object> suspend) {
+            super("waiting at " + suspend.get("step_id"), null, false, false);
+            this.suspend = suspend;
+        }
+    }
+
+    /** The gateway answered with an error status. */
+    public static final class GatewayException extends IOException {
+        public final int status;
+
+        public GatewayException(int status, String body) {
+            super("JoobQ Gateway " + status + ": " + (body.length() > 300 ? body.substring(0, 300) : body));
+            this.status = status;
+        }
+    }
+
+    /** A job, activity or compensation: its input and the context. */
+    @FunctionalInterface
+    public interface Handler<TApp> {
+        Object handle(Object input, ExecutionContext<TApp> ctx) throws Exception;
+    }
+
     public record RetryPolicy(int attempts, long initialMs, double backoff, long maximumMs) {}
+
+    /** A reference to the workflow input or a step's output, resolved when the step runs. */
     public record DataRef(String expr) {}
-    public record Compensation<TApp>(BiFunction<String, ExecutionContext<TApp>, String> handler, DataRef inputRef) {}
+
+    public record Compensation<TApp>(Handler<TApp> handler, Object input) {}
 
     public static final class DSL {
         private DSL() {}
 
         public static RetryPolicy retryPolicy(int attempts, long initialMs, double backoff, long maximumMs) {
-            return new RetryPolicy(Math.max(1, attempts), initialMs, backoff, maximumMs);
+            return new RetryPolicy(attempts, initialMs, backoff, maximumMs);
         }
 
         public static DataRef input() {
@@ -60,7 +109,7 @@ public final class JoobQClient {
         }
 
         public static DataRef input(String key) {
-            return new DataRef(key == null || key.isEmpty() ? "${input}" : "${input." + key + "}");
+            return new DataRef("${input." + key + "}");
         }
 
         public static DataRef output(String stepName) {
@@ -68,94 +117,226 @@ public final class JoobQClient {
         }
 
         public static DataRef output(String stepName, String key) {
-            return new DataRef(key == null || key.isEmpty() ? "${steps." + stepName + ".output}" : "${steps." + stepName + ".output." + key + "}");
+            return new DataRef("${steps." + stepName + ".output." + key + "}");
         }
 
         public static DataRef ref(String path) {
-            String clean = path == null ? "" : path.trim();
-            if (clean.startsWith("${") && clean.endsWith("}")) return new DataRef(clean);
-            return new DataRef("${" + clean + "}");
+            String clean = path.trim();
+            return clean.startsWith("${") && clean.endsWith("}") ? new DataRef(clean) : new DataRef("${" + clean + "}");
         }
 
-        public static <TApp> Compensation<TApp> compensation(BiFunction<String, ExecutionContext<TApp>, String> handler, DataRef inputRef) {
-            return new Compensation<>(handler, inputRef);
+        /** A compensation; {@code input} is a reference or a value (the step's output when null). */
+        public static <TApp> Compensation<TApp> compensation(Handler<TApp> handler, Object input) {
+            return new Compensation<>(handler, input);
+        }
+
+        public static <TApp> Compensation<TApp> compensation(Handler<TApp> handler) {
+            return new Compensation<>(handler, null);
         }
 
         public static <TApp> WorkflowBlueprint<TApp> workflow(String name) {
             return new WorkflowBlueprint<>(name);
         }
+
+        @SuppressWarnings("unchecked")
+        static Object resolve(Object spec, Object input, Map<String, Object> checkpoints) {
+            if (spec == null) return input;
+            if (spec instanceof DataRef ref) {
+                String path = ref.expr().substring(2, ref.expr().length() - 1);
+                if (path.equals("input")) return input;
+                if (path.startsWith("input.")) return lookup(input, path.substring(6));
+                if (path.equals("steps")) return new LinkedHashMap<>(checkpoints);
+                if (path.startsWith("steps.")) {
+                    String[] parts = path.substring(6).split("\\.", 3);
+                    Object out = checkpoints.get(parts[0]);
+                    return parts.length < 3 ? out : lookup(out, parts[2]);
+                }
+                return ref.expr();
+            }
+            if (spec instanceof Map<?, ?> m) {
+                Map<String, Object> out = new LinkedHashMap<>();
+                m.forEach((k, v) -> out.put(String.valueOf(k), resolve(v, input, checkpoints)));
+                return out;
+            }
+            if (spec instanceof List<?> l) {
+                List<Object> out = new ArrayList<>();
+                l.forEach(v -> out.add(resolve(v, input, checkpoints)));
+                return out;
+            }
+            return spec;
+        }
+
+        private static Object lookup(Object root, String dotted) {
+            Object cur = root;
+            for (String part : dotted.split("\\.")) {
+                if (part.isEmpty()) continue;
+                if (!(cur instanceof Map<?, ?> m)) return null;
+                cur = m.get(part);
+            }
+            return cur;
+        }
+
+        static void dependencies(Object spec, List<String> out) {
+            if (spec instanceof DataRef ref && ref.expr().startsWith("${steps.")) {
+                String name = ref.expr().substring(8, ref.expr().length() - 1).split("\\.")[0];
+                if (!name.isEmpty() && !out.contains(name)) out.add(name);
+            } else if (spec instanceof Map<?, ?> m) {
+                m.values().forEach(v -> dependencies(v, out));
+            } else if (spec instanceof List<?> l) {
+                l.forEach(v -> dependencies(v, out));
+            }
+        }
     }
 
+    /** A job type: name, queue, retries and sealed fields, with its handler. */
     public static final class JobDefinition<TApp> {
         private final String name;
         private final String queue;
         private final int retries;
-        private final List<String> encryptedFields;
-        private final BiFunction<String, ExecutionContext<TApp>, String> handler;
+        private List<String> encryptedFields = List.of();
+        private final Handler<TApp> handler;
 
-        public JobDefinition(String name, String queue, int retries, List<String> encryptedFields, BiFunction<String, ExecutionContext<TApp>, String> handler) {
+        public JobDefinition(String name, String queue, int retries, List<String> encryptedFields, Handler<TApp> handler) {
             this.name = name;
-            this.queue = queue == null || queue.isEmpty() ? "default" : queue;
-            this.retries = retries <= 0 ? 3 : retries;
-            this.encryptedFields = encryptedFields != null ? List.copyOf(encryptedFields) : List.of();
+            this.queue = queue;
+            this.retries = retries;
+            this.encryptedFields = List.copyOf(encryptedFields);
             this.handler = handler;
         }
 
-        public static <TApp> JobDefinition<TApp> of(String name, String queue, int retries, BiFunction<String, ExecutionContext<TApp>, String> handler) {
+        public static <TApp> JobDefinition<TApp> of(String name, String queue, int retries, Handler<TApp> handler) {
             return new JobDefinition<>(name, queue, retries, List.of(), handler);
+        }
+
+        /** The payload fields the gateway seals before storing the job (JOOBQUI_PAYLOAD_KEYS). */
+        public JobDefinition<TApp> encryptedFields(String... fields) {
+            this.encryptedFields = List.of(fields);
+            return this;
         }
 
         public String getName() { return name; }
         public String getQueue() { return queue; }
         public int getRetries() { return retries; }
         public List<String> getEncryptedFields() { return encryptedFields; }
-        public BiFunction<String, ExecutionContext<TApp>, String> getHandler() { return handler; }
+        public Handler<TApp> getHandler() { return handler; }
     }
 
+    /** Per-call options of an enqueue; the queue, retries and sealed fields come from the definition. */
+    public static final class EnqueueOptions {
+        long delayMs;
+        String jid;
+        String uniqueKey;
+        Map<String, Object> context = new LinkedHashMap<>();
+
+        public static EnqueueOptions delay(long delayMs) {
+            EnqueueOptions o = new EnqueueOptions();
+            o.delayMs = delayMs;
+            return o;
+        }
+
+        public EnqueueOptions jid(String jid) { this.jid = jid; return this; }
+        public EnqueueOptions uniqueKey(String key) { this.uniqueKey = key; return this; }
+        public EnqueueOptions context(Map<String, Object> context) { this.context.putAll(context); return this; }
+    }
+
+    /** Options of a workflow step: its input (references or values), retry policy and compensation. */
+    public static final class StepOptions<TApp> {
+        Object input;
+        RetryPolicy retry;
+        Compensation<TApp> compensate;
+
+        public static <TApp> StepOptions<TApp> input(Object input) {
+            StepOptions<TApp> o = new StepOptions<>();
+            o.input = input;
+            return o;
+        }
+
+        public static <TApp> StepOptions<TApp> none() { return new StepOptions<>(); }
+        public StepOptions<TApp> retry(RetryPolicy retry) { this.retry = retry; return this; }
+        public StepOptions<TApp> compensate(Compensation<TApp> c) { this.compensate = c; return this; }
+    }
+
+    /** A code-first workflow, the same DSL as {@code JoobQPro::Workflows::DSL}. */
     public static final class WorkflowBlueprint<TApp> {
-        public record StepNode<TApp>(
-            String name,
-            BiFunction<String, ExecutionContext<TApp>, String> handler,
-            RetryPolicy retry,
-            Compensation<TApp> compensate
-        ) {}
+        record Node<TApp>(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal,
+                          long ms, List<Node<TApp>> children) {}
 
         private final String name;
         private int version = 1;
         private long timeoutMs = 900_000L;
         private String taskQueue = "workflows";
-        private final List<StepNode<TApp>> steps = new ArrayList<>();
+        private final List<Node<TApp>> nodes = new ArrayList<>();
+        private final Map<String, DataRef> queries = new LinkedHashMap<>();
+        private final Set<String> declared;
 
         public WorkflowBlueprint(String name) {
+            this(name, new HashSet<>());
+        }
+
+        private WorkflowBlueprint(String name, Set<String> declared) {
             this.name = name;
+            this.declared = declared;
         }
 
-        public WorkflowBlueprint<TApp> version(int version) {
-            this.version = version;
+        public WorkflowBlueprint<TApp> version(int version) { this.version = version; return this; }
+        public WorkflowBlueprint<TApp> timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
+        public WorkflowBlueprint<TApp> taskQueue(String taskQueue) { this.taskQueue = taskQueue; return this; }
+        public WorkflowBlueprint<TApp> query(String name, DataRef expr) { queries.put(name, expr); return this; }
+
+        private void declare(String step, Object input) {
+            if (!declared.add(step)) throw new IllegalArgumentException("Duplicate step '" + step + "' in workflow '" + name + "'");
+            List<String> deps = new ArrayList<>();
+            DSL.dependencies(input, deps);
+            for (String d : deps) {
+                if (!declared.contains(d) || d.equals(step)) {
+                    throw new IllegalArgumentException("Step '" + step + "' references unknown or later step '" + d + "'");
+                }
+            }
+        }
+
+        public WorkflowBlueprint<TApp> step(String name, Handler<TApp> handler) {
+            return step(name, handler, StepOptions.none());
+        }
+
+        public WorkflowBlueprint<TApp> step(String name, Handler<TApp> handler, StepOptions<TApp> options) {
+            declare(name, options.input);
+            nodes.add(new Node<>("step", name, handler, options, null, 0, List.of()));
             return this;
         }
 
-        public WorkflowBlueprint<TApp> timeoutMs(long timeoutMs) {
-            this.timeoutMs = timeoutMs;
+        /** A step with a retry policy and a compensation, its input the workflow input. */
+        public WorkflowBlueprint<TApp> step(String name, Handler<TApp> handler, RetryPolicy retry, Compensation<TApp> compensate) {
+            return step(name, handler, StepOptions.<TApp>none().retry(retry).compensate(compensate));
+        }
+
+        /** A durable wait for a signal; its output is the signal's payload. */
+        public WorkflowBlueprint<TApp> waitFor(String name, String signal, long timeoutMs) {
+            declare(name, null);
+            nodes.add(new Node<>("wait_for", name, null, null, signal, timeoutMs, List.of()));
             return this;
         }
 
-        public WorkflowBlueprint<TApp> taskQueue(String taskQueue) {
-            this.taskQueue = taskQueue;
+        /** A durable wait for a time. */
+        public WorkflowBlueprint<TApp> timer(String name, long forMs) {
+            declare(name, null);
+            nodes.add(new Node<>("timer", name, null, null, null, forMs, List.of()));
             return this;
         }
 
-        public WorkflowBlueprint<TApp> step(String name, BiFunction<String, ExecutionContext<TApp>, String> handler) {
-            return step(name, handler, null, null);
+        /** Runs the branches built on the given blueprint concurrently; its output is {child: output}. */
+        public WorkflowBlueprint<TApp> parallel(Consumer<WorkflowBlueprint<TApp>> build) {
+            return group("parallel", build);
         }
 
-        public WorkflowBlueprint<TApp> step(
-            String name,
-            BiFunction<String, ExecutionContext<TApp>, String> handler,
-            RetryPolicy retry,
-            Compensation<TApp> compensate
-        ) {
-            steps.add(new StepNode<>(name, handler, retry, compensate));
+        /** Runs the nodes built on the given blueprint in order; its output is {child: output}. */
+        public WorkflowBlueprint<TApp> sequence(Consumer<WorkflowBlueprint<TApp>> build) {
+            return group("sequence", build);
+        }
+
+        private WorkflowBlueprint<TApp> group(String kind, Consumer<WorkflowBlueprint<TApp>> build) {
+            WorkflowBlueprint<TApp> sub = new WorkflowBlueprint<>(name, declared);
+            build.accept(sub);
+            nodes.add(new Node<>(kind, kind + "_" + (nodes.size() + 1), null, null, null, 0, sub.nodes));
             return this;
         }
 
@@ -163,258 +344,798 @@ public final class JoobQClient {
         public int getVersion() { return version; }
         public long getTimeoutMs() { return timeoutMs; }
         public String getTaskQueue() { return taskQueue; }
-        public List<StepNode<TApp>> getSteps() { return Collections.unmodifiableList(steps); }
+        public Map<String, DataRef> getQueries() { return Collections.unmodifiableMap(queries); }
 
-        public String execute(String inputJson, ExecutionContext<TApp> ctx) {
-            List<StepNode<TApp>> completedWithComp = new ArrayList<>();
-            String lastOutput = "{}";
+        /**
+         * Runs the workflow from its checkpoints; when a node fails, compensates the finished steps in reverse order
+         * and rethrows. The output is the last top-level node's.
+         */
+        public Object execute(Object input, ExecutionContext<TApp> ctx) throws Exception {
+            List<Object[]> compensations = Collections.synchronizedList(new ArrayList<>());
+            Object last = null;
             try {
-                for (StepNode<TApp> node : steps) {
-                    int maxAttempts = node.retry() != null ? Math.max(1, node.retry().attempts()) : 1;
-                    lastOutput = ctx.step(node.name(), () -> {
-                        RuntimeException lastErr = null;
-                        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-                            try {
-                                return node.handler().apply(inputJson, ctx);
-                            } catch (NonRetryableException e) {
-                                throw e;
-                            } catch (RuntimeException e) {
-                                lastErr = e;
-                                if (attempt >= maxAttempts) throw e;
-                            }
-                        }
-                        throw lastErr != null ? lastErr : new RuntimeException("Step failed");
-                    });
-                    if (node.compensate() != null) {
-                        completedWithComp.add(node);
+                for (Node<TApp> node : nodes) {
+                    last = run(node, input, ctx, compensations);
+                }
+                return last;
+            } catch (WorkflowSuspended e) {
+                throw e;
+            } catch (Exception e) {
+                List<Object[]> done = new ArrayList<>(compensations);
+                Collections.reverse(done);
+                for (Object[] entry : done) {
+                    String step = (String) entry[0];
+                    @SuppressWarnings("unchecked") Compensation<TApp> comp = (Compensation<TApp>) entry[1];
+                    Object spec = comp.input() != null ? comp.input() : DSL.output(step);
+                    Object compIn = DSL.resolve(spec, input, ctx.getCheckpoints());
+                    try {
+                        ctx.step("compensate:" + step, () -> comp.handler().handle(compIn, ctx));
+                    } catch (Exception ignored) {
+                        // the run fails with the original error
                     }
                 }
-                return lastOutput;
-            } catch (RuntimeException err) {
-                for (int i = completedWithComp.size() - 1; i >= 0; i--) {
-                    StepNode<TApp> compNode = completedWithComp.get(i);
-                    String prevOut = ctx.getCheckpoints().getOrDefault(compNode.name(), inputJson);
-                    try {
-                        ctx.step("compensate:" + compNode.name(), () -> compNode.compensate().handler().apply(prevOut, ctx));
-                    } catch (Exception ignored) {}
+                throw e;
+            }
+        }
+
+        private Object run(Node<TApp> node, Object input, ExecutionContext<TApp> ctx, List<Object[]> comps) throws Exception {
+            switch (node.kind()) {
+                case "sequence" -> {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    for (Node<TApp> c : node.children()) out.put(c.name(), run(c, input, ctx, comps));
+                    return out;
                 }
-                throw err;
+                case "parallel" -> {
+                    ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, node.children().size()));
+                    try {
+                        Map<String, Future<Object>> running = new LinkedHashMap<>();
+                        for (Node<TApp> c : node.children()) running.put(c.name(), pool.submit(() -> run(c, input, ctx, comps)));
+                        Map<String, Object> out = new LinkedHashMap<>();
+                        for (Map.Entry<String, Future<Object>> e : running.entrySet()) {
+                            try {
+                                out.put(e.getKey(), e.getValue().get());
+                            } catch (java.util.concurrent.ExecutionException ex) {
+                                if (ex.getCause() instanceof Exception cause) throw cause;
+                                throw ex;
+                            }
+                        }
+                        return out;
+                    } finally {
+                        pool.shutdown();
+                    }
+                }
+                case "timer" -> {
+                    if (ctx.hasCheckpoint(node.name())) return ctx.getCheckpoints().get(node.name());
+                    throw new WorkflowSuspended(Map.of("step_id", node.name(), "kind", "timer", "duration_ms", node.ms()));
+                }
+                case "wait_for" -> {
+                    if (ctx.hasCheckpoint(node.name())) return ctx.getCheckpoints().get(node.name());
+                    if (ctx.getTask().timedOut().contains(node.name())) {
+                        throw new SignalTimeout("No \"" + node.signal() + "\" signal arrived within " + node.ms() + " ms at " + node.name());
+                    }
+                    throw new WorkflowSuspended(Map.of("step_id", node.name(), "kind", "signal", "signal", node.signal(), "timeout_ms", node.ms()));
+                }
+                default -> {
+                    StepOptions<TApp> o = node.options();
+                    Object stepIn = DSL.resolve(o.input, input, ctx.getCheckpoints());
+                    Object out = ctx.step(node.name(), () -> {
+                        int attempts = o.retry != null ? Math.max(1, o.retry.attempts()) : 1;
+                        long delay = o.retry != null ? o.retry.initialMs() : 0;
+                        for (int attempt = 1; ; attempt++) {
+                            try {
+                                return node.handler().handle(stepIn, ctx);
+                            } catch (NonRetryableException | WorkflowSuspended e) {
+                                throw e;
+                            } catch (Exception e) {
+                                if (attempt >= attempts) throw e;
+                                if (delay > 0) {
+                                    Thread.sleep(Math.min(delay, 200));
+                                    delay = Math.min((long) (delay * o.retry.backoff()), o.retry.maximumMs());
+                                }
+                            }
+                        }
+                    });
+                    if (o.compensate != null) comps.add(new Object[] {node.name(), o.compensate});
+                    return out;
+                }
             }
         }
     }
 
+    /** A task as the gateway leases it. */
+    public record LeasedTask(String leaseToken, String kind, String id, String queue, String name, long attempt,
+                             long maxRetries, Object payload, Map<String, Object> context, String workflowId,
+                             String stepId, Map<String, Object> checkpoints, long leaseUntilMs, List<String> timedOut) {
+        @SuppressWarnings("unchecked")
+        static LeasedTask from(Map<String, Object> m) {
+            List<String> timedOut = new ArrayList<>();
+            if (m.get("timed_out") instanceof List<?> l) l.forEach(v -> timedOut.add(String.valueOf(v)));
+            return new LeasedTask(str(m.get("lease_token")), str(m.get("kind")), str(m.get("id")), str(m.get("queue")),
+                str(m.get("name")), num(m.get("attempt")), num(m.get("max_retries")), m.get("payload"),
+                m.get("context") instanceof Map<?, ?> c ? (Map<String, Object>) c : Map.of(), (String) m.get("workflow_id"),
+                (String) m.get("step_id"), m.get("checkpoints") instanceof Map<?, ?> c ? (Map<String, Object>) c : Map.of(),
+                num(m.get("lease_until_ms")), timedOut);
+        }
+
+        private static String str(Object v) { return v == null ? null : String.valueOf(v); }
+        private static long num(Object v) { return v instanceof Number n ? n.longValue() : 0; }
+    }
+
+    /** What a handler gets besides its input: the app's container, the request context, the task, checkpoints. */
     public static final class ExecutionContext<TApp> {
         private final TApp app;
-        private final String leaseToken;
+        private final LeasedTask task;
         private final String workerId;
-        private final Map<String, String> context;
-        private final Map<String, String> checkpoints;
+        private final Map<String, Object> context;
+        private final Map<String, Object> checkpoints;
         private final JoobQClient client;
+        private final long leaseTtlMs;
 
-        public ExecutionContext(TApp app, String leaseToken, String workerId, Map<String, String> context, Map<String, String> checkpoints, JoobQClient client) {
+        public ExecutionContext(TApp app, LeasedTask task, String workerId, JoobQClient client, long leaseTtlMs) {
             this.app = app;
-            this.leaseToken = leaseToken;
+            this.task = task;
             this.workerId = workerId;
-            this.context = new HashMap<>(context != null ? context : Map.of());
-            this.checkpoints = new HashMap<>(checkpoints != null ? checkpoints : Map.of());
+            this.context = new LinkedHashMap<>(task.context());
+            this.checkpoints = new ConcurrentHashMap<>();
+            task.checkpoints().forEach((k, v) -> { if (v != null) checkpoints.put(k, v); });
             this.client = client;
+            this.leaseTtlMs = leaseTtlMs;
         }
 
+        public TApp app() { return app; }
         public TApp getApp() { return app; }
-        public Map<String, String> getContext() { return context; }
-        public Map<String, String> getCheckpoints() { return checkpoints; }
+        /** The request context the producer attached (tenant_id, request_id, traceparent, ...). */
+        public Map<String, Object> context() { return context; }
+        public Map<String, Object> getContext() { return context; }
+        public LeasedTask getTask() { return task; }
+        public long attempt() { return task.attempt(); }
+        public Map<String, Object> getCheckpoints() { return checkpoints; }
+        public boolean hasCheckpoint(String step) { return checkpoints.containsKey(step); }
 
-        public String step(String stepId, Supplier<String> fn) {
-            if (checkpoints.containsKey(stepId)) {
-                return checkpoints.get(stepId);
+        public String dedupeKey() {
+            String wf = task.workflowId() != null ? task.workflowId() : task.id();
+            String step = task.stepId() != null ? task.stepId() : task.name();
+            return wf + ":" + step + ":" + task.attempt();
+        }
+
+        @FunctionalInterface
+        public interface StepBody {
+            Object run() throws Exception;
+        }
+
+        /**
+         * Runs the body once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at
+         * once (with the lease heartbeat) so a worker that takes the run over resumes after it.
+         */
+        public Object step(String stepId, StepBody body) throws Exception {
+            if (checkpoints.containsKey(stepId)) return checkpoints.get(stepId);
+            Object result = Json.parse(Json.write(body.run()));
+            if (result != null) checkpoints.put(stepId, result);
+            if (task.workflowId() != null && client != null) {
+                Map<String, Object> one = new LinkedHashMap<>();
+                one.put(stepId, result);
+                try {
+                    client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs, one);
+                } catch (Exception ignored) {
+                    // reported again with the outcome
+                }
             }
-            String out = fn.get();
-            checkpoints.put(stepId, out);
-            return out;
+            return result;
         }
 
-        public String heartbeat(long leaseTtlMs) throws IOException, InterruptedException {
-            return client.heartbeatTask(leaseToken, workerId, leaseTtlMs);
+        /** Renews the lease; true when cancellation was requested. */
+        public boolean heartbeat() throws IOException, InterruptedException {
+            return client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs, null);
         }
 
-        public String enqueueJob(String queue, String jobType, String payloadJson, int maxRetries) throws IOException, InterruptedException {
-            return client.enqueueJob(queue, jobType, payloadJson, context, maxRetries);
+        private Map<String, Object> merged(Map<String, Object> extra) {
+            Map<String, Object> m = new LinkedHashMap<>(context);
+            m.putAll(extra);
+            return m;
+        }
+
+        /** Enqueues a defined job (its queue, retries and sealed fields), carrying this handler's context on. */
+        public String enqueue(JobDefinition<?> job, Object payload, EnqueueOptions options) throws IOException, InterruptedException {
+            options.context = merged(options.context);
+            return client.enqueue(job, payload, options);
+        }
+
+        public String enqueueJob(String queue, String jobType, Object payload) throws IOException, InterruptedException {
+            return client.enqueueJob(queue, jobType, payload, merged(Map.of()), 3, 0, List.of());
+        }
+
+        public String startWorkflow(String name, Object input, String taskQueue) throws IOException, InterruptedException {
+            return client.startWorkflow(name, input, taskQueue, merged(Map.of()));
         }
     }
 
     private final String gatewayUrl;
     private final String token;
     private final HttpClient http;
-    private final Supplier<Map<String, String>> contextProvider;
+    private final Supplier<Map<String, Object>> contextProvider;
+    public String serviceName = System.getenv("JOOBQ_SERVICE_NAME");
+    public String team = System.getenv("JOOBQ_TEAM");
 
     public JoobQClient(String gatewayUrl, String token) {
-        this(gatewayUrl, token, null);
+        this(gatewayUrl, token, Map::of);
     }
 
-    public JoobQClient(String gatewayUrl, String token, Supplier<Map<String, String>> contextProvider) {
+    public JoobQClient(String gatewayUrl, String token, Supplier<Map<String, Object>> contextProvider) {
         this.gatewayUrl = gatewayUrl.replaceAll("/+$", "");
         this.token = token;
         this.contextProvider = contextProvider;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     }
 
-    public String enqueueJob(String queue, String jobType, String payloadJson, int maxRetries) throws IOException, InterruptedException {
-        return enqueueJob(queue, jobType, payloadJson, Map.of(), maxRetries);
+    private Map<String, Object> context(Map<String, Object> explicit) {
+        Map<String, Object> m = new LinkedHashMap<>(contextProvider.get());
+        m.putAll(explicit);
+        return m;
     }
 
-    public String enqueueJob(String queue, String jobType, String payloadJson, Map<String, String> context, int maxRetries) throws IOException, InterruptedException {
-        String ctxJson = buildContextJson(context);
-        String body = String.format(
-            "{\"queue\":\"%s\",\"job_type\":\"%s\",\"payload\":%s,\"context\":%s,\"max_retries\":%d}",
-            escape(queue), escape(jobType), payloadJson == null ? "{}" : payloadJson, ctxJson, maxRetries
-        );
-        return post("/api/v1/sdk/jobs", body);
+    /** Enqueues a defined job now (or after its delay) with its queue, retries and sealed fields. */
+    public String enqueue(JobDefinition<?> job, Object payload, EnqueueOptions o) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("queue", job.getQueue());
+        body.put("job_type", job.getName());
+        body.put("payload", payload == null ? Map.of() : payload);
+        body.put("context", context(o.context));
+        body.put("jid", o.jid);
+        body.put("max_retries", job.getRetries());
+        body.put("delay_ms", o.delayMs);
+        body.put("encrypt_fields", job.getEncryptedFields());
+        body.put("unique_key", o.uniqueKey);
+        return String.valueOf(post("/api/v1/sdk/jobs", body).get("jid"));
     }
 
-    public String startWorkflow(String name, String inputJson, String taskQueue) throws IOException, InterruptedException {
-        return startWorkflow(name, inputJson, taskQueue, Map.of());
+    public String enqueueJob(String queue, String jobType, Object payload, Map<String, Object> context, int maxRetries,
+                             long delayMs, List<String> encryptFields) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("queue", queue);
+        body.put("job_type", jobType);
+        body.put("payload", payload == null ? Map.of() : payload);
+        body.put("context", context(context));
+        body.put("max_retries", maxRetries);
+        body.put("delay_ms", delayMs);
+        body.put("encrypt_fields", encryptFields);
+        return String.valueOf(post("/api/v1/sdk/jobs", body).get("jid"));
     }
 
-    public String startWorkflow(String name, String inputJson, String taskQueue, Map<String, String> context) throws IOException, InterruptedException {
-        String ctxJson = buildContextJson(context);
-        String body = String.format(
-            "{\"name\":\"%s\",\"input\":%s,\"context\":%s,\"task_queue\":\"%s\"}",
-            escape(name), inputJson == null ? "null" : inputJson, ctxJson, escape(taskQueue == null ? "workflows" : taskQueue)
-        );
-        return post("/api/v1/sdk/workflows", body);
+    public String startWorkflow(String name, Object input, String taskQueue, Map<String, Object> context) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        body.put("input", input);
+        body.put("task_queue", taskQueue);
+        body.put("context", context(context));
+        return String.valueOf(post("/api/v1/sdk/workflows", body).get("id"));
     }
 
-    public String signalWorkflow(String workflowId, String signalName, String payloadJson) throws IOException, InterruptedException {
-        String body = String.format("{\"name\":\"%s\",\"payload\":%s}", escape(signalName), payloadJson == null ? "null" : payloadJson);
-        return post("/api/v1/sdk/workflows/" + encode(workflowId) + "/signal", body);
+    public boolean signalWorkflow(String workflowId, String signalName, Object payload) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", signalName);
+        body.put("payload", payload);
+        return Boolean.TRUE.equals(post("/api/v1/sdk/workflows/" + enc(workflowId) + "/signal", body).get("accepted"));
     }
 
-    public String registerWorker(String workerId, List<String> queues, int concurrency) throws IOException, InterruptedException {
-        String host = InetAddress.getLocalHost().getHostName();
-        long pid = ProcessHandle.current().pid();
-        StringBuilder qJson = new StringBuilder("[");
-        for (int i = 0; i < queues.size(); i++) {
-            if (i > 0) qJson.append(",");
-            qJson.append("\"").append(escape(queues.get(i))).append("\"");
+    public void registerWorker(String workerId, List<String> queues, int concurrency) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("worker_id", workerId);
+        body.put("sdk_language", "java");
+        body.put("sdk_version", SDK_VERSION);
+        body.put("service_name", serviceName);
+        body.put("team", team);
+        String host;
+        try {
+            host = InetAddress.getLocalHost().getHostName();
+        } catch (IOException e) {
+            host = "worker";
         }
-        qJson.append("]");
-        String body = String.format(
-            "{\"worker_id\":\"%s\",\"sdk_language\":\"java\",\"sdk_version\":\"%s\",\"host\":\"%s\",\"pid\":%d,\"task_queues\":%s,\"concurrency\":%d}",
-            escape(workerId), SDK_VERSION, escape(host), pid, qJson, concurrency
-        );
-        return post("/api/v1/sdk/workers/register", body);
+        body.put("host", host);
+        body.put("pid", ProcessHandle.current().pid());
+        body.put("task_queues", queues);
+        body.put("concurrency", concurrency);
+        body.put("delivery_mode", "poll");
+        post("/api/v1/sdk/workers/register", body);
     }
 
-    public String pollTasks(String workerId, List<String> queues, int maxTasks, long timeoutMs) throws IOException, InterruptedException {
-        StringBuilder qJson = new StringBuilder("[");
-        for (int i = 0; i < queues.size(); i++) {
-            if (i > 0) qJson.append(",");
-            qJson.append("\"").append(escape(queues.get(i))).append("\"");
+    public void deregisterWorker(String workerId) throws IOException, InterruptedException {
+        post("/api/v1/sdk/workers/" + enc(workerId) + "/deregister", Map.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<LeasedTask> pollTasks(String workerId, List<String> queues, int maxTasks, long timeoutMs, long leaseTtlMs)
+            throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("worker_id", workerId);
+        body.put("task_queues", queues);
+        body.put("max_tasks", maxTasks);
+        body.put("timeout_ms", timeoutMs);
+        body.put("lease_ttl_ms", leaseTtlMs);
+        List<LeasedTask> out = new ArrayList<>();
+        if (post("/api/v1/sdk/tasks/poll", body).get("tasks") instanceof List<?> tasks) {
+            for (Object t : tasks) out.add(LeasedTask.from((Map<String, Object>) t));
         }
-        qJson.append("]");
-        String body = String.format(
-            "{\"worker_id\":\"%s\",\"task_queues\":%s,\"max_tasks\":%d,\"timeout_ms\":%d}",
-            escape(workerId), qJson, maxTasks, timeoutMs
-        );
-        return post("/api/v1/sdk/tasks/poll", body);
+        return out;
     }
 
-    public String heartbeatTask(String leaseToken, String workerId, long leaseTtlMs) throws IOException, InterruptedException {
-        String body = String.format("{\"worker_id\":\"%s\",\"lease_ttl_ms\":%d}", escape(workerId), leaseTtlMs);
-        return post("/api/v1/sdk/tasks/" + encode(leaseToken) + "/heartbeat", body);
+    public boolean heartbeatTask(String leaseToken, String workerId, long leaseTtlMs, Map<String, Object> checkpoints)
+            throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("worker_id", workerId);
+        body.put("lease_ttl_ms", leaseTtlMs);
+        body.put("checkpoints", checkpoints);
+        return Boolean.TRUE.equals(post("/api/v1/sdk/tasks/" + enc(leaseToken) + "/heartbeat", body).get("cancel_requested"));
     }
 
-    public String completeTask(String leaseToken, String workerId, String outputJson) throws IOException, InterruptedException {
-        String body = String.format("{\"worker_id\":\"%s\",\"output\":%s}", escape(workerId), outputJson == null ? "null" : outputJson);
-        return post("/api/v1/sdk/tasks/" + encode(leaseToken) + "/complete", body);
+    public void completeTask(String leaseToken, String workerId, Object output, Map<String, Object> checkpoints,
+                             Map<String, Object> suspend) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("worker_id", workerId);
+        body.put("output", output);
+        body.put("checkpoints", checkpoints);
+        body.put("suspend", suspend);
+        post("/api/v1/sdk/tasks/" + enc(leaseToken) + "/complete", body);
     }
 
-    public String failTask(String leaseToken, String workerId, Throwable error, boolean retryable) throws IOException, InterruptedException {
-        boolean shouldRetry = retryable && !(error instanceof NonRetryableException);
-        StringBuilder frames = new StringBuilder("[");
-        StackTraceElement[] trace = error.getStackTrace();
-        for (int i = 0; i < trace.length; i++) {
-            if (i > 0) frames.append(",");
-            StackTraceElement el = trace[i];
-            frames.append(String.format(
-                "{\"file\":\"%s\",\"line\":%d,\"function\":\"%s.%s\"}",
-                escape(el.getFileName() != null ? el.getFileName() : "unknown"),
-                Math.max(el.getLineNumber(), 0),
-                escape(el.getClassName()),
-                escape(el.getMethodName())
-            ));
+    public void failTask(String leaseToken, String workerId, Throwable error, boolean retryable, Map<String, Object> checkpoints)
+            throws IOException, InterruptedException {
+        List<Object> frames = new ArrayList<>();
+        for (StackTraceElement el : error.getStackTrace()) {
+            Map<String, Object> f = new LinkedHashMap<>();
+            String cls = el.getClassName();
+            String pkg = cls.lastIndexOf('.') < 0 ? "" : cls.substring(0, cls.lastIndexOf('.')).replace('.', '/') + "/";
+            f.put("file", el.getFileName() != null ? pkg + el.getFileName() : cls);
+            f.put("line", Math.max(0, el.getLineNumber()));
+            f.put("function", el.getClassName() + "." + el.getMethodName());
+            frames.add(f);
         }
-        frames.append("]");
-        String body = String.format(
-            "{\"worker_id\":\"%s\",\"error_class\":\"%s\",\"error_message\":\"%s\",\"retryable\":%s,\"sdk_language\":\"java\",\"stack_frames\":%s}",
-            escape(workerId), escape(error.getClass().getName()), escape(String.valueOf(error.getMessage())), shouldRetry, frames
-        );
-        return post("/api/v1/sdk/tasks/" + encode(leaseToken) + "/fail", body);
+        java.io.StringWriter trace = new java.io.StringWriter();
+        error.printStackTrace(new java.io.PrintWriter(trace));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("worker_id", workerId);
+        body.put("error_class", error.getClass().getSimpleName());
+        String message = error.getMessage();
+        body.put("error_message", message == null || message.isBlank() ? error.getClass().getName() : message);
+        body.put("retryable", retryable);
+        body.put("sdk_language", "java");
+        body.put("stack_frames", frames);
+        body.put("raw_stacktrace", trace.toString());
+        body.put("checkpoints", checkpoints);
+        post("/api/v1/sdk/tasks/" + enc(leaseToken) + "/fail", body);
     }
 
+    /** Checks {@code X-JoobQ-Signature} ({@code t=<ms>,v1=<hex hmac-sha256 of "<t>.<body>">}) of a pushed task. */
     public boolean verifySignature(String rawBody, String signatureHeader, long toleranceMs) {
-        if (signatureHeader == null || signatureHeader.isEmpty()) return false;
-        String tsStr = null;
-        String v1Str = null;
+        if (signatureHeader == null || signatureHeader.isBlank()) return false;
+        long ts = 0;
+        String v1 = null;
         for (String part : signatureHeader.split(",")) {
             String[] kv = part.trim().split("=", 2);
-            if (kv.length == 2) {
-                if ("t".equals(kv[0])) tsStr = kv[1];
-                else if ("v1".equals(kv[0])) v1Str = kv[1];
+            if (kv.length != 2) continue;
+            if (kv[0].equals("t")) {
+                try { ts = Long.parseLong(kv[1]); } catch (NumberFormatException e) { return false; }
+            } else if (kv[0].equals("v1")) {
+                v1 = kv[1];
             }
         }
-        if (tsStr == null || v1Str == null) return false;
+        if (ts == 0 || v1 == null || Math.abs(System.currentTimeMillis() - ts) > toleranceMs) return false;
         try {
-            long ts = Long.parseLong(tsStr);
-            if (Math.abs(System.currentTimeMillis() - ts) > toleranceMs) return false;
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(token.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             byte[] digest = mac.doFinal((ts + "." + rawBody).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(digest.length * 2);
+            StringBuilder hex = new StringBuilder();
             for (byte b : digest) hex.append(String.format("%02x", b));
-            return MessageDigest.isEqual(hex.toString().getBytes(StandardCharsets.UTF_8), v1Str.getBytes(StandardCharsets.UTF_8));
+            return MessageDigest.isEqual(hex.toString().getBytes(StandardCharsets.UTF_8), v1.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             return false;
         }
     }
 
-    private String buildContextJson(Map<String, String> explicit) {
-        Map<String, String> merged = new HashMap<>();
-        if (contextProvider != null) {
-            Map<String, String> ambient = contextProvider.get();
-            if (ambient != null) merged.putAll(ambient);
-        }
-        if (explicit != null) merged.putAll(explicit);
-        StringBuilder sb = new StringBuilder("{");
-        int i = 0;
-        for (Map.Entry<String, String> entry : merged.entrySet()) {
-            if (i++ > 0) sb.append(",");
-            sb.append("\"").append(escape(entry.getKey())).append("\":\"").append(escape(entry.getValue())).append("\"");
-        }
-        sb.append("}");
-        return sb.toString();
-    }
-
-    private String post(String path, String jsonBody) throws IOException, InterruptedException {
-        HttpRequest req = HttpRequest.newBuilder()
-            .uri(URI.create(gatewayUrl + path))
-            .header("Authorization", "Bearer " + token)
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
-            .build();
-        HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() >= 300) {
-            throw new IOException("JoobQ Gateway HTTP " + resp.statusCode() + ": " + resp.body());
-        }
-        return resp.body();
-    }
-
-    private static String encode(String s) {
+    private static String enc(String s) {
         return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }
 
-    private static String escape(String s) {
-        return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\"");
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> post(String path, Map<String, Object> body) throws IOException, InterruptedException {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(gatewayUrl + path))
+            .timeout(Duration.ofSeconds(60))
+            .header("Authorization", "Bearer " + token)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(Json.write(body)))
+            .build();
+        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (res.statusCode() >= 300) throw new GatewayException(res.statusCode(), res.body());
+        Object parsed = res.body().isBlank() ? null : Json.parse(res.body());
+        return parsed instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
     }
 
+    /**
+     * In-app worker: long-polls the gateway, runs up to {@code concurrency} jobs and workflow tasks at once with the app's
+     * container, renews their leases, and on SIGTERM/SIGINT (a shutdown hook) or {@link #stop()} drains and deregisters.
+     */
+    public static final class JoobQWorker<TApp> {
+        private final JoobQClient client;
+        private final String workerId;
+        private final List<String> queues;
+        private final TApp app;
+        private final Map<String, Handler<TApp>> handlers = new ConcurrentHashMap<>();
+        private final Set<String> inflight = ConcurrentHashMap.newKeySet();
+        private final AtomicBoolean stopping = new AtomicBoolean();
+        private final java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(1);
+        private int concurrency = 4;
+        private long leaseTtlMs = 30_000;
+        private long pollTimeoutMs = 5_000;
+        private long drainTimeoutMs = 30_000;
+
+        public JoobQWorker(JoobQClient client, String workerId, List<String> queues, TApp app) {
+            this.client = client;
+            this.workerId = workerId;
+            this.queues = new ArrayList<>(queues);
+            this.app = app;
+        }
+
+        public JoobQWorker<TApp> concurrency(int n) { this.concurrency = Math.max(1, n); return this; }
+        public JoobQWorker<TApp> leaseTtlMs(long ms) { this.leaseTtlMs = ms; return this; }
+        public JoobQWorker<TApp> pollTimeoutMs(long ms) { this.pollTimeoutMs = ms; return this; }
+        public JoobQWorker<TApp> drainTimeoutMs(long ms) { this.drainTimeoutMs = ms; return this; }
+
+        private void addQueue(String q) {
+            if (q != null && !q.isEmpty() && !queues.contains(q)) queues.add(q);
+        }
+
+        public JoobQWorker<TApp> register(JobDefinition<TApp> job) {
+            addQueue(job.getQueue());
+            handlers.put(job.getName(), job.getHandler());
+            return this;
+        }
+
+        public JoobQWorker<TApp> register(WorkflowBlueprint<TApp> wf) {
+            addQueue(wf.getTaskQueue());
+            handlers.put(wf.getName(), wf::execute);
+            return this;
+        }
+
+        public JoobQWorker<TApp> handle(String name, Handler<TApp> handler) {
+            handlers.put(name, handler);
+            return this;
+        }
+
+        /** Stops polling; {@link #run()} returns after the running tasks finish. */
+        public void stop() {
+            stopping.set(true);
+        }
+
+        public void processTask(LeasedTask task) {
+            Handler<TApp> handler = handlers.get(task.name());
+            String token = task.leaseToken();
+            if (handler == null) {
+                report(() -> client.failTask(token, workerId, new NonRetryableException("No handler registered for " + task.name()), false, null));
+                return;
+            }
+            ExecutionContext<TApp> ctx = new ExecutionContext<>(app, task, workerId, client, leaseTtlMs);
+            Object output;
+            try {
+                output = handler.handle(task.payload(), ctx);
+            } catch (WorkflowSuspended e) {
+                report(() -> client.completeTask(token, workerId, null, ctx.getCheckpoints(), e.suspend));
+                return;
+            } catch (Throwable e) {
+                boolean retryable = !(e instanceof NonRetryableException);
+                report(() -> client.failTask(token, workerId, e, retryable, ctx.getCheckpoints()));
+                return;
+            }
+            report(() -> client.completeTask(token, workerId, output, ctx.getCheckpoints(), null));
+        }
+
+        @FunctionalInterface
+        private interface Call {
+            void run() throws Exception;
+        }
+
+        /** Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease. */
+        private void report(Call call) {
+            long delay = 250;
+            for (int i = 0; i < 6; i++) {
+                try {
+                    call.run();
+                    return;
+                } catch (GatewayException e) {
+                    if (e.status < 500) return;
+                } catch (Exception ignored) {
+                    // retried
+                }
+                sleep(delay);
+                delay = Math.min(delay * 2, 5000);
+            }
+        }
+
+        private static void sleep(long ms) {
+            try {
+                Thread.sleep(ms);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        /**
+         * Makes SIGTERM and SIGINT call {@link #stop()} so {@link #run()} returns and the process exits 0 (sun.misc.Signal,
+         * through reflection; false where it is missing, and a shutdown hook drains instead).
+         */
+        private boolean trapSignals() {
+            try {
+                Class<?> signal = Class.forName("sun.misc.Signal");
+                Class<?> handler = Class.forName("sun.misc.SignalHandler");
+                Object proxy = java.lang.reflect.Proxy.newProxyInstance(handler.getClassLoader(), new Class<?>[] {handler},
+                    (p, m, a) -> { if (m.getName().equals("handle")) stop(); return null; });
+                for (String name : new String[] {"TERM", "INT"}) {
+                    signal.getMethod("handle", signal, handler).invoke(null, signal.getConstructor(String.class).newInstance(name), proxy);
+                }
+                return true;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return false;
+            }
+        }
+
+        /** Runs until SIGTERM/SIGINT or {@link #stop()}, then drains the running tasks and deregisters. */
+        public void run() throws InterruptedException {
+            Thread hook = new Thread(() -> {
+                stop();
+                try {
+                    finished.await(drainTimeoutMs + 10_000, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException ignored) {
+                    // exiting
+                }
+            });
+            if (!trapSignals()) Runtime.getRuntime().addShutdownHook(hook);
+            long backoff = 250;
+            while (!stopping.get()) {
+                try {
+                    client.registerWorker(workerId, queues, concurrency);
+                    break;
+                } catch (Exception e) {
+                    sleep(backoff);
+                    backoff = Math.min(backoff * 2, 5000);
+                }
+            }
+            ExecutorService pool = Executors.newFixedThreadPool(concurrency);
+            Semaphore slots = new Semaphore(concurrency);
+            Thread renewer = new Thread(() -> {
+                long lastRegister = System.currentTimeMillis();
+                while (!Thread.currentThread().isInterrupted()) {
+                    sleep(Math.max(500, leaseTtlMs / 3));
+                    for (String t : inflight) {
+                        try {
+                            client.heartbeatTask(t, workerId, leaseTtlMs, null);
+                        } catch (Exception ignored) {
+                            // the next beat retries
+                        }
+                    }
+                    if (!stopping.get() && System.currentTimeMillis() - lastRegister > 10_000) {
+                        try {
+                            client.registerWorker(workerId, queues, concurrency);
+                        } catch (Exception ignored) {
+                            // retried in 10 s
+                        }
+                        lastRegister = System.currentTimeMillis();
+                    }
+                }
+            }, "joobq-lease-renewer");
+            renewer.setDaemon(true);
+            renewer.start();
+            backoff = 250;
+            while (!stopping.get()) {
+                int free = slots.availablePermits();
+                if (free == 0) {
+                    if (slots.tryAcquire(100, TimeUnit.MILLISECONDS)) slots.release();
+                    continue;
+                }
+                List<LeasedTask> tasks;
+                try {
+                    tasks = client.pollTasks(workerId, queues, free, pollTimeoutMs, leaseTtlMs);
+                    backoff = 250;
+                } catch (Exception e) {
+                    sleep(backoff + (long) (Math.random() * 100));
+                    backoff = Math.min(backoff * 2, 5000);
+                    continue;
+                }
+                for (LeasedTask task : tasks) {
+                    slots.acquire();
+                    inflight.add(task.leaseToken());
+                    pool.submit(() -> {
+                        try {
+                            processTask(task);
+                        } finally {
+                            inflight.remove(task.leaseToken());
+                            slots.release();
+                        }
+                    });
+                }
+            }
+            pool.shutdown();
+            pool.awaitTermination(drainTimeoutMs, TimeUnit.MILLISECONDS);
+            renewer.interrupt();
+            try {
+                client.deregisterWorker(workerId);
+            } catch (Exception ignored) {
+                // its registration expires
+            }
+            finished.countDown();
+            try {
+                Runtime.getRuntime().removeShutdownHook(hook);
+            } catch (IllegalStateException | IllegalArgumentException ignored) {
+                // already shutting down, or never added
+            }
+        }
+    }
+
+    /** A small JSON codec (the SDK has no dependencies). */
+    public static final class Json {
+        private Json() {}
+
+        public static String write(Object v) {
+            StringBuilder sb = new StringBuilder();
+            write(v, sb);
+            return sb.toString();
+        }
+
+        private static void write(Object v, StringBuilder sb) {
+            if (v == null) {
+                sb.append("null");
+            } else if (v instanceof String s) {
+                quote(s, sb);
+            } else if (v instanceof Boolean || v instanceof Integer || v instanceof Long || v instanceof Short || v instanceof Byte) {
+                sb.append(v);
+            } else if (v instanceof Number n) {
+                double d = n.doubleValue();
+                if (Double.isNaN(d) || Double.isInfinite(d)) sb.append("null");
+                else if (d == Math.rint(d) && Math.abs(d) < 1e15) sb.append((long) d);
+                else sb.append(d);
+            } else if (v instanceof DataRef r) {
+                quote(r.expr(), sb);
+            } else if (v instanceof Map<?, ?> m) {
+                sb.append('{');
+                boolean first = true;
+                for (Map.Entry<?, ?> e : m.entrySet()) {
+                    if (!first) sb.append(',');
+                    first = false;
+                    quote(String.valueOf(e.getKey()), sb);
+                    sb.append(':');
+                    write(e.getValue(), sb);
+                }
+                sb.append('}');
+            } else if (v instanceof Iterable<?> it) {
+                sb.append('[');
+                boolean first = true;
+                for (Object o : it) {
+                    if (!first) sb.append(',');
+                    first = false;
+                    write(o, sb);
+                }
+                sb.append(']');
+            } else if (v instanceof Object[] arr) {
+                write(List.of(arr), sb);
+            } else {
+                quote(v.toString(), sb);
+            }
+        }
+
+        private static void quote(String s, StringBuilder sb) {
+            sb.append('"');
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                switch (c) {
+                    case '"' -> sb.append("\\\"");
+                    case '\\' -> sb.append("\\\\");
+                    case '\n' -> sb.append("\\n");
+                    case '\r' -> sb.append("\\r");
+                    case '\t' -> sb.append("\\t");
+                    default -> {
+                        if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
+                        else sb.append(c);
+                    }
+                }
+            }
+            sb.append('"');
+        }
+
+        public static Object parse(String text) {
+            Parser p = new Parser(text);
+            p.ws();
+            Object v = p.value();
+            p.ws();
+            if (p.i != text.length()) throw new IllegalArgumentException("trailing JSON at " + p.i);
+            return v;
+        }
+
+        private static final class Parser {
+            final String s;
+            int i;
+
+            Parser(String s) { this.s = s; }
+
+            void ws() {
+                while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+            }
+
+            Object value() {
+                if (i >= s.length()) throw new IllegalArgumentException("unexpected end of JSON");
+                char c = s.charAt(i);
+                if (c == '{') return object();
+                if (c == '[') return array();
+                if (c == '"') return string();
+                if (s.startsWith("true", i)) { i += 4; return Boolean.TRUE; }
+                if (s.startsWith("false", i)) { i += 5; return Boolean.FALSE; }
+                if (s.startsWith("null", i)) { i += 4; return null; }
+                return number();
+            }
+
+            Map<String, Object> object() {
+                Map<String, Object> m = new LinkedHashMap<>();
+                i++;
+                ws();
+                if (s.charAt(i) == '}') { i++; return m; }
+                while (true) {
+                    ws();
+                    String k = string();
+                    ws();
+                    i++; // :
+                    ws();
+                    m.put(k, value());
+                    ws();
+                    char c = s.charAt(i++);
+                    if (c == '}') return m;
+                }
+            }
+
+            List<Object> array() {
+                List<Object> l = new ArrayList<>();
+                i++;
+                ws();
+                if (s.charAt(i) == ']') { i++; return l; }
+                while (true) {
+                    ws();
+                    l.add(value());
+                    ws();
+                    char c = s.charAt(i++);
+                    if (c == ']') return l;
+                }
+            }
+
+            String string() {
+                StringBuilder sb = new StringBuilder();
+                i++;
+                while (true) {
+                    char c = s.charAt(i++);
+                    if (c == '"') return sb.toString();
+                    if (c == '\\') {
+                        char e = s.charAt(i++);
+                        switch (e) {
+                            case 'n' -> sb.append('\n');
+                            case 'r' -> sb.append('\r');
+                            case 't' -> sb.append('\t');
+                            case 'b' -> sb.append('\b');
+                            case 'f' -> sb.append('\f');
+                            case 'u' -> { sb.append((char) Integer.parseInt(s.substring(i, i + 4), 16)); i += 4; }
+                            default -> sb.append(e);
+                        }
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+
+            Object number() {
+                int start = i;
+                while (i < s.length() && "+-0123456789.eE".indexOf(s.charAt(i)) >= 0) i++;
+                String n = s.substring(start, i);
+                if (n.isEmpty()) throw new IllegalArgumentException("bad JSON at " + start);
+                if (n.contains(".") || n.contains("e") || n.contains("E")) return Double.parseDouble(n);
+                try {
+                    return Long.parseLong(n);
+                } catch (NumberFormatException e) {
+                    return Double.parseDouble(n);
+                }
+            }
+        }
+    }
 }

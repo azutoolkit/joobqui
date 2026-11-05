@@ -1,0 +1,167 @@
+// Go conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+
+	joobq "github.com/azutoolkit/joobq-sdk-go"
+)
+
+// App is the application's container: what every handler must receive.
+type App struct {
+	Marker string
+	mu     sync.Mutex
+	calls  map[string]int
+}
+
+func (a *App) Count(key string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls[key]++
+	return a.calls[key]
+}
+
+type EC = joobq.ExecutionContext[*App]
+
+var (
+	lang    = os.Getenv("CONF_LANG")
+	queue   = os.Getenv("CONF_QUEUE")
+	wfQueue = os.Getenv("CONF_WF_QUEUE")
+	results = os.Getenv("CONF_RESULTS_QUEUE")
+)
+
+func nowMs() int64 { return time.Now().UnixMilli() }
+
+func report(ec *EC, scenario string, p map[string]any, values map[string]any) (any, error) {
+	body := map[string]any{"scenario": scenario, "probe": p["probe"], "now_ms": nowMs()}
+	for k, v := range values {
+		body[k] = v
+	}
+	_, err := ec.EnqueueJob(joobq.EnqueueJobInput{Queue: results, JobType: "conf.result", Payload: body})
+	return nil, err
+}
+
+func num(v any) float64 { f, _ := v.(float64); return f }
+
+func main() {
+	opts := joobq.JobOptions{Queue: queue}
+	sealed := joobq.DefineJob[*App]("conf.sealed", joobq.JobOptions{Queue: queue, EncryptedFields: []string{"card_number"}},
+		func(p map[string]any, ec *EC) (any, error) {
+			sum := sha256.Sum256([]byte(p["card_number"].(string)))
+			return report(ec, "sealed", p, map[string]any{"card_sha256": hex.EncodeToString(sum[:])})
+		})
+	jobs := []*joobq.JobDefinition[*App]{
+		joobq.DefineJob[*App]("conf.context", opts, func(p map[string]any, ec *EC) (any, error) {
+			return report(ec, "context", p, map[string]any{"app_marker": ec.App.Marker, "tenant": ec.Meta["tenant_id"], "x": p["x"]})
+		}),
+		joobq.DefineJob[*App]("conf.retry", joobq.JobOptions{Queue: queue, Retries: 3}, func(p map[string]any, ec *EC) (any, error) {
+			if ec.Task.Attempt < 3 {
+				return nil, joobq.Errorf("transient failure on attempt %d", ec.Task.Attempt)
+			}
+			return report(ec, "retry", p, map[string]any{"attempt": ec.Task.Attempt})
+		}),
+		joobq.DefineJob[*App]("conf.dead", opts, func(p map[string]any, ec *EC) (any, error) {
+			_, _ = report(ec, "dead_attempt", p, nil)
+			return nil, joobq.NewNonRetryableError(fmt.Sprintf("permanent failure %v", p["probe"]))
+		}),
+		joobq.DefineJob[*App]("conf.exhaust", joobq.JobOptions{Queue: queue, Retries: 1}, func(p map[string]any, ec *EC) (any, error) {
+			return nil, joobq.Errorf("always failing %v", p["probe"])
+		}),
+		sealed,
+		joobq.DefineJob[*App]("conf.produce", opts, func(p map[string]any, ec *EC) (any, error) {
+			jid, err := sealed.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "card_number": p["card_number"]}, joobq.EnqueueOptions{DelayMs: 1500})
+			if err != nil {
+				return nil, err
+			}
+			return report(ec, "produce", p, map[string]any{"jid": jid})
+		}),
+		joobq.DefineJob[*App]("conf.slow", opts, func(p map[string]any, ec *EC) (any, error) {
+			ms := num(p["ms"])
+			if ms == 0 {
+				ms = 2500
+			}
+			time.Sleep(time.Duration(ms) * time.Millisecond)
+			return report(ec, "slow", p, nil)
+		}),
+	}
+
+	wf := func(kind string) *joobq.WorkflowBlueprint[*App] {
+		return joobq.Workflow[*App](fmt.Sprintf("conf-%s-%s", kind, lang), joobq.WorkflowOptions{TaskQueue: wfQueue})
+	}
+	value := func(v int) func(map[string]any, *EC) (any, error) {
+		return func(map[string]any, *EC) (any, error) { return map[string]any{"v": v}, nil }
+	}
+	workflows := []*joobq.WorkflowBlueprint[*App]{
+		wf("steps").
+			Step("a", func(in map[string]any, ec *EC) (any, error) {
+				return map[string]any{"doubled": num(in["x"]) * 2, "marker": ec.App.Marker, "tenant": ec.Meta["tenant_id"]}, nil
+			}, joobq.WithInput[*App](map[string]any{"x": joobq.Input("x")})).
+			Step("b", func(in map[string]any, ec *EC) (any, error) {
+				return map[string]any{"plus_one": num(in["v"]) + 1}, nil
+			}, joobq.WithInput[*App](map[string]any{"v": joobq.Output("a", "doubled")})),
+		wf("retry").Step("flaky", func(in map[string]any, ec *EC) (any, error) {
+			calls := ec.App.Count("flaky:" + ec.Task.WorkflowID)
+			if calls < 3 {
+				return nil, joobq.Errorf("flaky call %d", calls)
+			}
+			return map[string]any{"calls": calls}, nil
+		}, joobq.WithRetry[*App](joobq.RetryPolicy(3, 100, 2, 1000))),
+		wf("saga").
+			Step("reserve", func(in map[string]any, ec *EC) (any, error) {
+				return map[string]any{"reservation": fmt.Sprintf("res-%v", in["probe"])}, nil
+			}, joobq.WithInput[*App](map[string]any{"probe": joobq.Input("probe")}),
+				joobq.WithCompensate[*App](joobq.Compensation[*App](func(in map[string]any, ec *EC) (any, error) {
+					return map[string]any{"released": in["value"]}, nil
+				}, joobq.Output("reserve", "reservation")))).
+			Step("charge", func(map[string]any, *EC) (any, error) { return nil, joobq.NewNonRetryableError("card declined") }),
+		wf("parallel").
+			Parallel(func(b *joobq.WorkflowBlueprint[*App]) { b.Step("p1", value(1)).Step("p2", value(2)) }).
+			Step("join", func(in map[string]any, ec *EC) (any, error) {
+				return map[string]any{"sum": num(in["a"]) + num(in["b"])}, nil
+			}, joobq.WithInput[*App](map[string]any{"a": joobq.Output("p1", "v"), "b": joobq.Output("p2", "v")})),
+		wf("signal").
+			Step("before", func(map[string]any, *EC) (any, error) { return map[string]any{"ok": true}, nil }).
+			WaitFor("approval", "approve", 60000).
+			Step("after", func(in map[string]any, ec *EC) (any, error) {
+				return map[string]any{"approved_by": in["by"]}, nil
+			}, joobq.WithInput[*App](map[string]any{"by": joobq.Output("approval", "by")})),
+		wf("timer").Timer("pause", 3000).Step("after", func(map[string]any, *EC) (any, error) {
+			return map[string]any{"now_ms": nowMs()}, nil
+		}),
+		wf("resume").
+			Step("first", func(_ map[string]any, ec *EC) (any, error) {
+				return map[string]any{"attempt": ec.Task.Attempt, "pid": os.Getpid()}, nil
+			}).
+			Step("slow", func(_ map[string]any, ec *EC) (any, error) {
+				if ec.Task.Attempt == 1 {
+					time.Sleep(60 * time.Second)
+				}
+				return map[string]any{"attempt": ec.Task.Attempt}, nil
+			}),
+	}
+
+	client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQ_SDK_TOKEN"))
+	client.ServiceName = "conformance-" + lang
+	worker := joobq.NewWorker[*App](client, os.Getenv("CONF_WORKER_ID"), []string{queue, wfQueue},
+		&App{Marker: os.Getenv("CONF_APP_MARKER"), calls: map[string]int{}})
+	worker.Concurrency = 8
+	if ttl, err := strconv.ParseInt(os.Getenv("CONF_LEASE_TTL_MS"), 10, 64); err == nil {
+		worker.LeaseTTLMs = ttl
+	}
+	for _, j := range jobs {
+		worker.RegisterJob(j)
+	}
+	for _, w := range workflows {
+		worker.RegisterWorkflow(w)
+	}
+	if err := worker.Run(context.Background()); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
+}

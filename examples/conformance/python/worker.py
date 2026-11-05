@@ -1,0 +1,174 @@
+"""Python conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md)."""
+
+import hashlib
+import inspect
+import os
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "sdks", "python"))
+
+from joobq import (  # noqa: E402
+    JoobQClient, JoobQWorker, NonRetryableError, compensation, input, job, output, retry_policy, workflow,
+)
+
+LANG = os.environ["CONF_LANG"]
+QUEUE = os.environ["CONF_QUEUE"]
+WF_QUEUE = os.environ["CONF_WF_QUEUE"]
+RESULTS = os.environ["CONF_RESULTS_QUEUE"]
+
+
+class App:
+    """The application's container: what every handler must receive."""
+
+    def __init__(self) -> None:
+        self.marker = os.environ["CONF_APP_MARKER"]
+        self.calls = {}
+        self.lock = threading.Lock()
+
+    def count(self, key: str) -> int:
+        with self.lock:
+            self.calls[key] = self.calls.get(key, 0) + 1
+            return self.calls[key]
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def report(ctx, scenario, payload, **values):
+    ctx.enqueue_job(RESULTS, "conf.result", {"scenario": scenario, "probe": payload.get("probe"), "now_ms": now_ms(), **values})
+
+
+@job("conf.context", queue=QUEUE)
+def context_job(payload, ctx):
+    report(ctx, "context", payload, app_marker=ctx.app.marker, tenant=ctx.context.get("tenant_id"), x=payload.get("x"))
+
+
+@job("conf.retry", queue=QUEUE, retries=3)
+def retry_job(payload, ctx):
+    if ctx.attempt < 3:
+        raise RuntimeError(f"transient failure on attempt {ctx.attempt}")
+    report(ctx, "retry", payload, attempt=ctx.attempt)
+
+
+@job("conf.dead", queue=QUEUE)
+def dead_job(payload, ctx):
+    report(ctx, "dead_attempt", payload)
+    raise NonRetryableError(f"permanent failure {payload['probe']}")
+
+
+@job("conf.exhaust", queue=QUEUE, retries=1)
+def exhaust_job(payload, ctx):
+    raise RuntimeError(f"always failing {payload['probe']}")
+
+
+@job("conf.sealed", queue=QUEUE, encrypted_fields=["card_number"])
+def sealed_job(payload, ctx):
+    report(ctx, "sealed", payload, card_sha256=hashlib.sha256(payload["card_number"].encode()).hexdigest())
+
+
+@job("conf.produce", queue=QUEUE)
+def produce_job(payload, ctx):
+    res = ctx.enqueue(sealed_job, {"probe": payload["probe"], "card_number": payload["card_number"]}, delay_ms=1500)
+    report(ctx, "produce", payload, jid=res["jid"])
+
+
+@job("conf.slow", queue=QUEUE)
+def slow_job(payload, ctx):
+    time.sleep(payload.get("ms", 2500) / 1000.0)
+    report(ctx, "slow", payload)
+
+
+def step_a(inp, ctx):
+    return {"doubled": inp["x"] * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")}
+
+
+def step_b(inp, ctx):
+    return {"plus_one": inp["v"] + 1}
+
+
+def flaky(inp, ctx):
+    calls = ctx.app.count("flaky:" + ctx.task.workflow_id)
+    if calls < 3:
+        raise RuntimeError(f"flaky call {calls}")
+    return {"calls": calls}
+
+
+def reserve(inp, ctx):
+    return {"reservation": "res-" + inp["probe"]}
+
+
+def release(inp, ctx):
+    return {"released": inp}
+
+
+def charge(inp, ctx):
+    raise NonRetryableError("card declined")
+
+
+def value(v):
+    return lambda inp, ctx: {"v": v}
+
+
+def join(inp, ctx):
+    return {"sum": inp["a"] + inp["b"]}
+
+
+def before(inp, ctx):
+    return {"ok": True}
+
+
+def approved(inp, ctx):
+    return {"approved_by": inp["by"]}
+
+
+def after_timer(inp, ctx):
+    return {"now_ms": now_ms()}
+
+
+def first(inp, ctx):
+    return {"attempt": ctx.attempt, "pid": os.getpid()}
+
+
+def slow_step(inp, ctx):
+    if ctx.attempt == 1:
+        time.sleep(60)
+    return {"attempt": ctx.attempt}
+
+
+def blueprints():
+    def wf(kind):
+        return workflow(f"conf-{kind}-{LANG}", task_queue=WF_QUEUE)
+
+    return [
+        wf("steps").step("a", step_a, input={"x": input("x")}).step("b", step_b, input={"v": output("a", "doubled")}),
+        wf("retry").step("flaky", flaky, retry=retry_policy(attempts=3, initial_ms=100)),
+        wf("saga").step("reserve", reserve, input={"probe": input("probe")},
+                        compensate=compensation(release, input=output("reserve", "reservation")))
+                  .step("charge", charge),
+        wf("parallel").parallel(lambda b: b.step("p1", value(1)).step("p2", value(2)))
+                      .step("join", join, input={"a": output("p1", "v"), "b": output("p2", "v")}),
+        wf("signal").step("before", before).wait_for("approval", signal="approve", timeout_ms=60000)
+                    .step("after", approved, input={"by": output("approval", "by")}),
+        wf("timer").timer("pause", for_ms=3000).step("after", after_timer),
+        wf("resume").step("first", first).step("slow", slow_step),
+    ]
+
+
+def main():
+    client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQ_SDK_TOKEN"])
+    options = {"app_context": App(), "concurrency": 8, "service_name": f"conformance-{LANG}"}
+    if "lease_ttl_ms" in inspect.signature(JoobQWorker.__init__).parameters:
+        options["lease_ttl_ms"] = int(os.environ.get("CONF_LEASE_TTL_MS", "30000"))
+    worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
+    for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job):
+        worker.register_job(j)
+    for bp in blueprints():
+        worker.register_workflow(bp)
+    worker.start()
+
+
+if __name__ == "__main__":
+    main()

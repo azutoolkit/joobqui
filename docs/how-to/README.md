@@ -60,8 +60,8 @@ layout:
       <td><a href="configure-rbac-sso-and-mfa.md">configure-rbac-sso-and-mfa.md</a></td>
     </tr>
     <tr>
-      <td><strong>Deploy & Activate Paid Self-Hosted JoobQUI</strong></td>
-      <td>Purchase a license in SaaS, register your HTTPS origin, and launch <code>joobqui-selfhosted</code> with Docker Compose.</td>
+      <td><strong>Deploy Self-Hosted JoobQUI and Connect Your Workers</strong></td>
+      <td>Buy a licence on app.joobq.io, deploy <code>joobqui-selfhosted</code> with Docker Compose, create the first admin, and connect your first worker in any of 9 languages.</td>
       <td><a href="deploy-licensed-self-hosted.md">deploy-licensed-self-hosted.md</a></td>
     </tr>
   </tbody>

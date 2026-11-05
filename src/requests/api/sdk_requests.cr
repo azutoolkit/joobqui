@@ -114,8 +114,11 @@ module JoobQUI::Api::Endpoints::Sdk
 
     getter worker_id : String
     getter lease_ttl_ms : Int64 = 30_000_i64
+    # Workflow nodes finished since the last report (durable progress: a run taken over by another worker resumes after them).
+    @[URI::Params::Field(ignore: true)]
+    getter checkpoints : Hash(String, JSON::Any)? = nil
 
-    def initialize(@worker_id, @lease_ttl_ms = 30_000_i64)
+    def initialize(@worker_id, @lease_ttl_ms = 30_000_i64, @checkpoints = nil)
     end
 
     validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
@@ -130,8 +133,12 @@ module JoobQUI::Api::Endpoints::Sdk
     getter output : JSON::Any = JSON::Any.new(nil)
     @[URI::Params::Field(ignore: true)]
     getter checkpoints : Hash(String, JSON::Any)? = nil
+    # A workflow task that reached a durable wait: `{step_id, kind: "signal", signal, timeout_ms}` or
+    # `{step_id, kind: "timer", duration_ms}`. The run keeps running; the gateway queues the task again when the wait ends.
+    @[URI::Params::Field(ignore: true)]
+    getter suspend : JSON::Any? = nil
 
-    def initialize(@worker_id, @output = JSON::Any.new(nil), @checkpoints = nil)
+    def initialize(@worker_id, @output = JSON::Any.new(nil), @checkpoints = nil, @suspend = nil)
     end
 
     validate worker_id, presence: true, size: 1..200, message: "worker_id is required"

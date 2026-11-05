@@ -1,0 +1,181 @@
+<?php
+// PHP conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
+declare(strict_types=1);
+
+require_once __DIR__ . '/../../../sdks/php/src/JoobQClient.php';
+
+use JoobQ\DSL;
+use JoobQ\ExecutionContext;
+use JoobQ\Job;
+use JoobQ\JoobQClient;
+use JoobQ\JoobQWorker;
+use JoobQ\NonRetryableException;
+
+define('LANG', getenv('CONF_LANG'));
+define('QUEUE', getenv('CONF_QUEUE'));
+define('WF_QUEUE', getenv('CONF_WF_QUEUE'));
+define('RESULTS', getenv('CONF_RESULTS_QUEUE'));
+
+/** The application's container: what every handler must receive. */
+final class App
+{
+    public string $marker;
+    private array $calls = [];
+
+    public function __construct()
+    {
+        $this->marker = (string)getenv('CONF_APP_MARKER');
+    }
+
+    public function count(string $key): int
+    {
+        $this->calls[$key] = ($this->calls[$key] ?? 0) + 1;
+        return $this->calls[$key];
+    }
+}
+
+function now_ms(): int
+{
+    return (int)round(microtime(true) * 1000);
+}
+
+function report(ExecutionContext $ctx, string $scenario, array $p, array $values = []): array
+{
+    return $ctx->enqueueJob(RESULTS, 'conf.result', ['scenario' => $scenario, 'probe' => $p['probe'] ?? null, 'now_ms' => now_ms()] + $values);
+}
+
+/** Sleeps for the whole time even when a signal interrupts usleep. */
+function sleep_ms(int $ms): void
+{
+    $until = microtime(true) + $ms / 1000;
+    while (($left = $until - microtime(true)) > 0) {
+        usleep((int)($left * 1_000_000));
+    }
+}
+
+abstract class ConfJob extends Job
+{
+    public static string $queue = QUEUE;
+}
+
+final class ContextJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.context'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        return report($ctx, 'context', $p, ['app_marker' => $ctx->app->marker, 'tenant' => $ctx->context['tenant_id'] ?? null, 'x' => $p['x'] ?? null]);
+    }
+}
+
+final class RetryJob extends ConfJob
+{
+    public static int $retries = 3;
+    public static function jobName(): string { return 'conf.retry'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $attempt = (int)$ctx->task['attempt'];
+        if ($attempt < 3) {
+            throw new RuntimeException("transient failure on attempt {$attempt}");
+        }
+        return report($ctx, 'retry', $p, ['attempt' => $attempt]);
+    }
+}
+
+final class DeadJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.dead'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        report($ctx, 'dead_attempt', $p);
+        throw new NonRetryableException("permanent failure {$p['probe']}");
+    }
+}
+
+final class ExhaustJob extends ConfJob
+{
+    public static int $retries = 1;
+    public static function jobName(): string { return 'conf.exhaust'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        throw new RuntimeException("always failing {$p['probe']}");
+    }
+}
+
+final class SealedJob extends ConfJob
+{
+    public static array $encryptedFields = ['card_number'];
+    public static function jobName(): string { return 'conf.sealed'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        return report($ctx, 'sealed', $p, ['card_sha256' => hash('sha256', $p['card_number'])]);
+    }
+}
+
+final class ProduceJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.produce'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $res = $ctx->enqueue(SealedJob::class, ['probe' => $p['probe'], 'card_number' => $p['card_number']], ['delay_ms' => 1500]);
+        return report($ctx, 'produce', $p, ['jid' => $res['jid']]);
+    }
+}
+
+final class SlowJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.slow'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        sleep_ms((int)($p['ms'] ?? 2500));
+        return report($ctx, 'slow', $p);
+    }
+}
+
+function wf(string $kind): \JoobQ\WorkflowBlueprint
+{
+    return DSL::workflow('conf-' . $kind . '-' . LANG, taskQueue: WF_QUEUE);
+}
+
+$workflows = [
+    wf('steps')
+        ->step('a', fn ($i, $ctx) => ['doubled' => $i['x'] * 2, 'marker' => $ctx->app->marker, 'tenant' => $ctx->context['tenant_id'] ?? null], input: ['x' => DSL::input('x')])
+        ->step('b', fn ($i, $ctx) => ['plus_one' => $i['v'] + 1], input: ['v' => DSL::output('a', 'doubled')]),
+    wf('retry')->step('flaky', function ($i, $ctx) {
+        $calls = $ctx->app->count('flaky:' . $ctx->task['workflow_id']);
+        if ($calls < 3) {
+            throw new RuntimeException("flaky call {$calls}");
+        }
+        return ['calls' => $calls];
+    }, retry: DSL::retryPolicy(attempts: 3, initialMs: 100)),
+    wf('saga')
+        ->step('reserve', fn ($i, $ctx) => ['reservation' => 'res-' . $i['probe']], input: ['probe' => DSL::input('probe')],
+            compensate: DSL::compensation(fn ($i, $ctx) => ['released' => $i], DSL::output('reserve', 'reservation')))
+        ->step('charge', fn ($i, $ctx) => throw new NonRetryableException('card declined')),
+    wf('parallel')
+        ->parallel(fn ($b) => $b->step('p1', fn () => ['v' => 1])->step('p2', fn () => ['v' => 2]))
+        ->step('join', fn ($i, $ctx) => ['sum' => $i['a'] + $i['b']], input: ['a' => DSL::output('p1', 'v'), 'b' => DSL::output('p2', 'v')]),
+    wf('signal')
+        ->step('before', fn () => ['ok' => true])
+        ->waitFor('approval', 'approve', 60000)
+        ->step('after', fn ($i, $ctx) => ['approved_by' => $i['by']], input: ['by' => DSL::output('approval', 'by')]),
+    wf('timer')->timer('pause', 3000)->step('after', fn () => ['now_ms' => now_ms()]),
+    wf('resume')
+        ->step('first', fn ($i, $ctx) => ['attempt' => (int)$ctx->task['attempt'], 'pid' => getmypid()])
+        ->step('slow', function ($i, $ctx) {
+            if ((int)$ctx->task['attempt'] === 1) {
+                sleep_ms(60000);
+            }
+            return ['attempt' => (int)$ctx->task['attempt']];
+        }),
+];
+
+$client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('JOOBQ_SDK_TOKEN'));
+$worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
+    leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG);
+foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, SlowJob::class] as $job) {
+    $worker->registerJob($job);
+}
+foreach ($workflows as $w) {
+    $worker->registerWorkflow($w);
+}
+$worker->run();

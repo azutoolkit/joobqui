@@ -74,8 +74,45 @@ module ApiSpec
     false
   end
 
+  # Two spec runs on one Redis break each other: one's flush lands in the middle of the other's example. So the flush
+  # also takes a lock key for this run, in the same script; a run that finds another's lock stops instead of flushing.
+  # The lock is given back when the process exits, and expires on its own if the process is killed.
+  RUN_LOCK     = "joobqui:spec:run"
+  RUN_LOCK_TTL = 600
+
+  FLUSH_UNDER_LOCK = <<-LUA
+    local holder = redis.call('GET', KEYS[1])
+    if holder and holder ~= ARGV[1] then return holder end
+    redis.call('FLUSHDB')
+    redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+    return ''
+    LUA
+
+  RELEASE_LOCK = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
+
+  class_getter run_id : String = "#{System.hostname}:#{Process.pid}:#{Random::Secure.hex(6)}"
+  @@holding = false
+
+  # Flushes the test Redis and takes the lock, unless another run holds it: then it flushes nothing and names the holder.
+  def self.flush_under_lock : String?
+    holder = store.redis.eval(FLUSH_UNDER_LOCK, [RUN_LOCK], [run_id, RUN_LOCK_TTL.to_s]).to_s
+    return holder unless holder.empty?
+    unless @@holding
+      @@holding = true
+      at_exit { store.redis.eval(RELEASE_LOCK, [RUN_LOCK], [run_id]) rescue nil }
+    end
+    nil
+  end
+
+  def self.flush_test_redis : Nil
+    return unless holder = flush_under_lock
+    abort "Another spec run (#{holder}) is using Redis #{ENV["REDIS_HOST"]? || "localhost"}:#{ENV["REDIS_PORT"]? || 6379}: " \
+          "these specs flush it, so two runs break each other. Wait for it, give this run its own Redis, " \
+          "or, if that run is gone, delete the key #{RUN_LOCK} (it expires after #{RUN_LOCK_TTL} s).", 2
+  end
+
   def self.reset : Nil
-    store.redis.flushdb
+    flush_test_redis
     server.latency.clear
     browser.user = nil
     browser.role = JoobQUI::Api::Role::Operator

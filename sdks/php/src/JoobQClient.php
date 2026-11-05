@@ -21,8 +21,31 @@ namespace JoobQ;
 const SDK_VERSION = '0.1.0';
 
 
-final class NonRetryableException extends \RuntimeException
+class NonRetryableException extends \RuntimeException
 {
+}
+
+/** A `waitFor` whose signal did not arrive within its timeout (the run compensates and fails). */
+final class SignalTimeout extends NonRetryableException
+{
+}
+
+/** Thrown inside `execute` at a durable wait: the worker hands the run back to the gateway until the wait ends. */
+final class WorkflowSuspended extends \RuntimeException
+{
+    public function __construct(public readonly array $suspend)
+    {
+        parent::__construct('waiting at ' . ($suspend['step_id'] ?? '?'));
+    }
+}
+
+/** The gateway answered with an error status. */
+final class GatewayException extends \RuntimeException
+{
+    public function __construct(public readonly int $status, string $body)
+    {
+        parent::__construct("JoobQ Gateway {$status}: " . substr($body, 0, 300));
+    }
 }
 
 final class DataRef
@@ -202,50 +225,94 @@ final class WorkflowBlueprint
         return $this;
     }
 
+    /** Runs the branches built on the given blueprint (one after another in PHP); its output is [child => output]. */
+    public function parallel(callable $build): self
+    {
+        return $this->group('parallel', $build);
+    }
+
+    /** Runs the nodes built on the given blueprint in order; its output is [child => output]. */
+    public function sequence(callable $build): self
+    {
+        return $this->group('sequence', $build);
+    }
+
+    private function group(string $kind, callable $build): self
+    {
+        $sub = new WorkflowBlueprint($this->name, $this->version, $this->timeoutMs, $this->taskQueue);
+        $build($sub);
+        $this->steps[] = ['kind' => $kind, 'name' => $kind . '_' . (count($this->steps) + 1), 'children' => $sub->steps];
+        return $this;
+    }
+
     public function execute(mixed $workflowInput, ExecutionContext $ctx): mixed
     {
         $compensations = [];
         $lastOut = null;
 
-        try {
-            foreach ($this->steps as $node) {
-                $kind = $node['kind'];
-                $stepName = $node['name'];
-                if ($kind === 'timer') {
-                    $lastOut = $ctx->step($stepName, fn () => ['timer' => $stepName, 'elapsed_ms' => $node['duration_ms']]);
-                    continue;
+        $runNode = function (array $node) use (&$runNode, &$compensations, $workflowInput, $ctx): mixed {
+            $kind = $node['kind'];
+            $stepName = $node['name'];
+            if ($kind === 'parallel' || $kind === 'sequence') {
+                $out = [];
+                foreach ($node['children'] as $child) {
+                    $out[$child['name']] = $runNode($child);
                 }
-                if ($kind === 'wait_for') {
-                    $lastOut = $ctx->step($stepName, fn () => ['signal' => $node['signal'], 'status' => 'received']);
-                    continue;
+                return $out;
+            }
+            if ($kind === 'timer') {
+                if (array_key_exists($stepName, $ctx->checkpoints)) {
+                    return $ctx->checkpoints[$stepName];
                 }
-                $stepIn = DSL::resolveReferences($node['input'], $workflowInput, $ctx->checkpoints);
-                /** @var RetryPolicy|null $retry */
-                $retry = $node['retry'];
+                throw new WorkflowSuspended(['step_id' => $stepName, 'kind' => 'timer', 'duration_ms' => $node['duration_ms']]);
+            }
+            if ($kind === 'wait_for') {
+                if (array_key_exists($stepName, $ctx->checkpoints)) {
+                    return $ctx->checkpoints[$stepName];
+                }
+                if (in_array($stepName, (array)($ctx->task['timed_out'] ?? []), true)) {
+                    throw new SignalTimeout("No \"{$node['signal']}\" signal arrived within {$node['timeout_ms']} ms at {$stepName}");
+                }
+                throw new WorkflowSuspended(['step_id' => $stepName, 'kind' => 'signal', 'signal' => $node['signal'], 'timeout_ms' => $node['timeout_ms']]);
+            }
+            $stepIn = DSL::resolveReferences($node['input'], $workflowInput, $ctx->checkpoints);
+            /** @var RetryPolicy|null $retry */
+            $retry = $node['retry'];
+            $handler = $node['handler'];
+            $out = $ctx->step($stepName, function () use ($handler, $stepIn, $ctx, $retry) {
                 $maxAttempts = $retry ? max(1, $retry->attempts) : 1;
-                $handler = $node['handler'];
-
-                $lastOut = $ctx->step($stepName, function () use ($handler, $stepIn, $ctx, $maxAttempts) {
-                    $attempt = 0;
-                    while (true) {
-                        $attempt++;
-                        try {
-                            return $handler($stepIn, $ctx);
-                        } catch (NonRetryableException $e) {
+                $delay = $retry ? $retry->initialMs : 0;
+                $attempt = 0;
+                while (true) {
+                    $attempt++;
+                    try {
+                        return $handler($stepIn, $ctx);
+                    } catch (NonRetryableException $e) {
+                        throw $e;
+                    } catch (\Throwable $e) {
+                        if ($attempt >= $maxAttempts) {
                             throw $e;
-                        } catch (\Throwable $e) {
-                            if ($attempt >= $maxAttempts) {
-                                throw $e;
-                            }
+                        }
+                        if ($delay > 0) {
+                            usleep(min($delay, 200) * 1000);
+                            $delay = (int)min($delay * $retry->backoff, $retry->maximumMs);
                         }
                     }
-                });
-
-                if ($node['compensate'] instanceof Compensation) {
-                    $compensations[] = [$stepName, $node['compensate']];
                 }
+            });
+            if ($node['compensate'] instanceof Compensation) {
+                $compensations[] = [$stepName, $node['compensate']];
+            }
+            return $out;
+        };
+
+        try {
+            foreach ($this->steps as $node) {
+                $lastOut = $runNode($node);
             }
             return $lastOut;
+        } catch (WorkflowSuspended $e) {
+            throw $e;
         } catch (\Throwable $e) {
             foreach (array_reverse($compensations) as [$stepName, $comp]) {
                 $compIn = DSL::resolveReferences($comp->input ?? DSL::output($stepName), $workflowInput, $ctx->checkpoints);
@@ -268,7 +335,8 @@ final class ExecutionContext
         public readonly mixed $app,
         public readonly array $task,
         public readonly string $workerId,
-        private readonly JoobQClient $client
+        public readonly JoobQClient $client,
+        public readonly int $leaseTtlMs = 30000
     ) {
         $this->checkpoints = (array)($task['checkpoints'] ?? []);
         $this->context = (array)($task['context'] ?? []);
@@ -281,12 +349,19 @@ final class ExecutionContext
         }
         $result = $fn();
         $this->checkpoints[$stepId] = $result;
+        if (!empty($this->task['workflow_id'])) {
+            // Durable progress: a worker that takes the run over resumes after this node.
+            try {
+                $this->client->heartbeatTask((string)$this->task['lease_token'], $this->workerId, $this->leaseTtlMs, [$stepId => $result]);
+            } catch (\Throwable) {
+            }
+        }
         return $result;
     }
 
-    public function heartbeat(int $leaseTtlMs = 30000): bool
+    public function heartbeat(?int $leaseTtlMs = null): bool
     {
-        $res = $this->client->heartbeatTask((string)$this->task['lease_token'], $this->workerId, $leaseTtlMs);
+        $res = $this->client->heartbeatTask((string)$this->task['lease_token'], $this->workerId, $leaseTtlMs ?? $this->leaseTtlMs);
         return (bool)($res['cancel_requested'] ?? false);
     }
 
@@ -294,6 +369,13 @@ final class ExecutionContext
     {
         $options['context'] = array_merge($this->context, (array)($options['context'] ?? []));
         return $this->client->enqueueJob($queue, $jobType, $payload, $options);
+    }
+
+    /** @param class-string<Job> $jobClass  Enqueues a defined job, carrying this handler's request context on. */
+    public function enqueue(string $jobClass, array $payload = [], array $options = []): array
+    {
+        $options['context'] = array_merge($this->context, (array)($options['context'] ?? []));
+        return $this->client->enqueue($jobClass, $payload, $options);
     }
 
     public function startWorkflow(string $name, mixed $input = null, array $options = []): array
@@ -317,6 +399,19 @@ final class JoobQClient
         $this->gatewayUrl = rtrim($gatewayUrl, '/');
         $this->token = $token;
         $this->contextProvider = $contextProvider;
+    }
+
+    /**
+     * Enqueues a defined job with its queue, retries and sealed fields (options: delay_ms, jid, unique_key, context).
+     * @param class-string<Job> $jobClass
+     */
+    public function enqueue(string $jobClass, array $payload = [], array $options = []): array
+    {
+        return $this->enqueueJob($jobClass::$queue, $jobClass::jobName(), $payload, $options + [
+            'max_retries' => $jobClass::$retries,
+            'encrypt_fields' => $jobClass::$encryptedFields,
+            'unique_ttl_ms' => $jobClass::$uniqueTtlMs,
+        ]);
     }
 
     public function enqueueJob(
@@ -384,32 +479,39 @@ final class JoobQClient
         ]);
     }
 
-    public function pollTasks(string $workerId, array $taskQueues, int $maxTasks = 1, int $timeoutMs = 0): array
+    public function pollTasks(string $workerId, array $taskQueues, int $maxTasks = 1, int $timeoutMs = 0, int $leaseTtlMs = 30000): array
     {
         $res = $this->post('/api/v1/sdk/tasks/poll', [
             'worker_id' => $workerId,
             'task_queues' => array_values($taskQueues),
             'max_tasks' => $maxTasks,
             'timeout_ms' => $timeoutMs,
-            'lease_ttl_ms' => 30000,
+            'lease_ttl_ms' => $leaseTtlMs,
         ]);
         return $res['tasks'] ?? [];
     }
 
-    public function heartbeatTask(string $leaseToken, string $workerId, int $leaseTtlMs = 30000): array
+    public function deregisterWorker(string $workerId): array
+    {
+        return $this->post('/api/v1/sdk/workers/' . rawurlencode($workerId) . '/deregister', []);
+    }
+
+    public function heartbeatTask(string $leaseToken, string $workerId, int $leaseTtlMs = 30000, ?array $checkpoints = null): array
     {
         return $this->post('/api/v1/sdk/tasks/' . rawurlencode($leaseToken) . '/heartbeat', [
             'worker_id' => $workerId,
             'lease_ttl_ms' => $leaseTtlMs,
+            'checkpoints' => $checkpoints === null ? null : (object)$checkpoints,
         ]);
     }
 
-    public function completeTask(string $leaseToken, string $workerId, mixed $output = null, ?array $checkpoints = null): array
+    public function completeTask(string $leaseToken, string $workerId, mixed $output = null, ?array $checkpoints = null, ?array $suspend = null): array
     {
         return $this->post('/api/v1/sdk/tasks/' . rawurlencode($leaseToken) . '/complete', [
             'worker_id' => $workerId,
             'output' => $output,
-            'checkpoints' => $checkpoints,
+            'checkpoints' => $checkpoints === null ? null : (object)$checkpoints,
+            'suspend' => $suspend,
         ]);
     }
 
@@ -436,8 +538,8 @@ final class JoobQClient
             'retryable' => $shouldRetry,
             'sdk_language' => 'php',
             'stack_frames' => $frames,
-            'raw_stacktrace' => $error->getTraceAsString(),
-            'checkpoints' => $checkpoints,
+            'raw_stacktrace' => get_class($error) . ': ' . $error->getMessage() . "\n" . $error->getTraceAsString(),
+            'checkpoints' => $checkpoints === null ? null : (object)$checkpoints,
         ]);
     }
 
@@ -475,29 +577,48 @@ final class JoobQClient
             'http' => [
                 'method' => 'POST',
                 'header' => "Authorization: Bearer {$this->token}\r\nContent-Type: application/json\r\n",
-                'content' => json_encode($body, JSON_THROW_ON_ERROR),
+                'content' => json_encode((object)$body, JSON_THROW_ON_ERROR),
                 'ignore_errors' => true,
+                'timeout' => 60,
             ],
         ]);
-        $raw = file_get_contents($this->gatewayUrl . $path, false, $ctx);
+        $raw = @file_get_contents($this->gatewayUrl . $path, false, $ctx);
         if ($raw === false) {
             throw new \RuntimeException("JoobQ Gateway request failed: {$path}");
+        }
+        $status = 0;
+        foreach ($http_response_header ?? [] as $line) {
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $m)) {
+                $status = (int)$m[1];
+            }
+        }
+        if ($status >= 300) {
+            throw new GatewayException($status, $raw);
         }
         return json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
     }
 }
 
+/**
+ * In-app worker. `run()` long-polls the gateway and runs one task at a time (PHP has no threads) with the app's container
+ * (`$app`), renews the lease from a forked child while the task runs, and on SIGTERM/SIGINT (or `stop()`) finishes the
+ * running task and deregisters.
+ */
 final class JoobQWorker
 {
     private array $handlers = [];
     private array $middlewares = [];
     private array $taskQueues;
+    private bool $stopping = false;
 
     public function __construct(
         private readonly JoobQClient $client,
         private readonly string $workerId,
         array $taskQueues = [],
-        private readonly mixed $appContext = null
+        private readonly mixed $appContext = null,
+        private readonly int $leaseTtlMs = 30000,
+        private readonly ?string $serviceName = null,
+        private readonly int $pollTimeoutMs = 5000
     ) {
         $this->taskQueues = array_values($taskQueues);
     }
@@ -521,6 +642,9 @@ final class JoobQWorker
 
     public function registerWorkflow(WorkflowBlueprint $workflow): self
     {
+        if ($workflow->taskQueue !== '' && !in_array($workflow->taskQueue, $this->taskQueues, true)) {
+            $this->taskQueues[] = $workflow->taskQueue;
+        }
         $this->handlers[$workflow->name] = fn (mixed $payload, ExecutionContext $ctx) => $workflow->execute($payload, $ctx);
         return $this;
     }
@@ -542,10 +666,10 @@ final class JoobQWorker
         $name = (string)($task['name'] ?? '');
         $token = (string)($task['lease_token'] ?? '');
         if (!isset($this->handlers[$name])) {
-            $this->client->failTask($token, $this->workerId, new \RuntimeException("Unregistered task {$name}"), false);
+            $this->report(fn () => $this->client->failTask($token, $this->workerId, new NonRetryableException("No handler registered for {$name}"), false));
             return ['status' => 'failed'];
         }
-        $ctx = new ExecutionContext($this->appContext, $task, $this->workerId, $this->client);
+        $ctx = new ExecutionContext($this->appContext, $task, $this->workerId, $this->client, $this->leaseTtlMs);
         $handler = $this->handlers[$name];
         $runner = fn () => $handler($task['payload'] ?? null, $ctx);
         foreach (array_reverse($this->middlewares) as $mw) {
@@ -554,12 +678,34 @@ final class JoobQWorker
         }
         try {
             $output = $runner();
-            $this->client->completeTask($token, $this->workerId, $output, $ctx->checkpoints);
-            return ['status' => 'completed', 'output' => $output];
+        } catch (WorkflowSuspended $e) {
+            $this->report(fn () => $this->client->completeTask($token, $this->workerId, null, $ctx->checkpoints, $e->suspend));
+            return ['status' => 'waiting'];
         } catch (\Throwable $e) {
             $retryable = !($e instanceof NonRetryableException);
-            $this->client->failTask($token, $this->workerId, $e, $retryable, $ctx->checkpoints);
+            $this->report(fn () => $this->client->failTask($token, $this->workerId, $e, $retryable, $ctx->checkpoints));
             return ['status' => 'failed'];
+        }
+        $this->report(fn () => $this->client->completeTask($token, $this->workerId, $output, $ctx->checkpoints));
+        return ['status' => 'completed', 'output' => $output];
+    }
+
+    /** Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease. */
+    private function report(callable $call): void
+    {
+        $delay = 250;
+        for ($i = 0; $i < 6; $i++) {
+            try {
+                $call();
+                return;
+            } catch (GatewayException $e) {
+                if ($e->status < 500) {
+                    return;
+                }
+            } catch (\Throwable) {
+            }
+            usleep($delay * 1000);
+            $delay = min($delay * 2, 5000);
         }
     }
 
@@ -570,5 +716,95 @@ final class JoobQWorker
         }
         $task = json_decode($rawBody, true, 512, JSON_THROW_ON_ERROR);
         return $this->processTask($task);
+    }
+
+    /** Stops polling; `run()` returns after the running task. */
+    public function stop(): void
+    {
+        $this->stopping = true;
+    }
+
+    private function register(): void
+    {
+        $this->client->registerWorker($this->workerId, $this->taskQueues, 1, serviceName: $this->serviceName);
+    }
+
+    /** Runs until SIGTERM/SIGINT or `stop()`, then deregisters. */
+    public function run(): void
+    {
+        if (function_exists('pcntl_async_signals')) {
+            pcntl_async_signals(true);
+            pcntl_signal(SIGTERM, fn () => $this->stop());
+            pcntl_signal(SIGINT, fn () => $this->stop());
+        }
+        $backoff = 250;
+        while (!$this->stopping) {
+            try {
+                $this->register();
+                break;
+            } catch (\Throwable) {
+                usleep($backoff * 1000);
+                $backoff = min($backoff * 2, 5000);
+            }
+        }
+        $lastRegister = microtime(true);
+        $backoff = 250;
+        while (!$this->stopping) {
+            try {
+                if (microtime(true) - $lastRegister > 10) {
+                    $this->register();
+                    $lastRegister = microtime(true);
+                }
+                $tasks = $this->client->pollTasks($this->workerId, $this->taskQueues, 1, $this->pollTimeoutMs, $this->leaseTtlMs);
+                $backoff = 250;
+            } catch (\Throwable) {
+                usleep(($backoff + random_int(0, 100)) * 1000);
+                $backoff = min($backoff * 2, 5000);
+                continue;
+            }
+            foreach ($tasks as $task) {
+                $renewer = $this->renewInChild((string)$task['lease_token']);
+                try {
+                    $this->processTask($task);
+                } finally {
+                    if ($renewer > 0) {
+                        posix_kill($renewer, SIGKILL);
+                        pcntl_waitpid($renewer, $status);
+                    }
+                }
+            }
+        }
+        try {
+            $this->client->deregisterWorker($this->workerId);
+        } catch (\Throwable) {
+        }
+    }
+
+    /** Forks a child that renews the lease every third of its TTL while the parent runs the task (0 without pcntl). */
+    private function renewInChild(string $token): int
+    {
+        if (!function_exists('pcntl_fork')) {
+            return 0;
+        }
+        $pid = pcntl_fork();
+        if ($pid !== 0) {
+            return max($pid, 0);
+        }
+        pcntl_signal(SIGTERM, SIG_DFL);
+        pcntl_signal(SIGINT, SIG_IGN);
+        $every = max(500, intdiv($this->leaseTtlMs, 3));
+        while (true) {
+            usleep($every * 1000);
+            try {
+                $this->client->heartbeatTask($token, $this->workerId, $this->leaseTtlMs);
+            } catch (\Throwable) {
+            }
+        }
+    }
+
+    /** @deprecated use run() */
+    public function start(): void
+    {
+        $this->run();
     }
 }

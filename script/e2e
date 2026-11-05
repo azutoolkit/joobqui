@@ -68,7 +68,7 @@ export JOOBQUI_STREAM_PING_SECONDS=2 # so a signed-out page is noticed in second
 log "Starting joobqui on :$E2E_PORT and a workflow worker"
 ./bin/joobqui-e2e >"$logs/joobqui.log" 2>&1 &
 pids+=($!)
-./bin/joobqui-demo-worker >"$logs/worker.log" 2>&1 &
+./bin/joobqui-selfhosted --demo-worker >"$logs/worker.log" 2>&1 & # the demo workflow worker (no joobqui-demo-worker target any more)
 pids+=($!)
 wait_for joobqui curl -sf "http://localhost:$E2E_PORT/api/v1/capabilities"
 

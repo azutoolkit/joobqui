@@ -54,5 +54,8 @@ RUN --mount=type=secret,id=joobqui_license \
     chown -R joobqui:joobqui /app/config
 USER 10001
 EXPOSE 4000
-# A worker process has no HTTP listener; configure the deployment's health probe.
+# The web process answers GET /joobq/health/check without credentials (JoobQGuard lets only it through to JoobQ's API).
+# A `--worker` process has no HTTP listener: run it with `healthcheck: disable: true` (compose) or --no-healthcheck.
+HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=3 \
+  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-4000}/joobq/health/check" || exit 1
 CMD ["./joobqui-selfhosted"]

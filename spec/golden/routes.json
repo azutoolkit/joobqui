@@ -2142,6 +2142,12 @@
               "step_id": {
                 "type": "string"
               },
+              "timed_out": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -4997,6 +5003,7 @@
                         "type": "string"
                       },
                       "output": {},
+                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -5148,6 +5155,10 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -7994,6 +8005,12 @@
               "step_id": {
                 "type": "string"
               },
+              "timed_out": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -8295,6 +8312,7 @@
                         "type": "string"
                       },
                       "output": {},
+                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -8446,6 +8464,10 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -12031,6 +12053,12 @@
               "step_id": {
                 "type": "string"
               },
+              "timed_out": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -14886,6 +14914,7 @@
                         "type": "string"
                       },
                       "output": {},
+                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -15037,6 +15066,10 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -17891,6 +17924,12 @@
               "step_id": {
                 "type": "string"
               },
+              "timed_out": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -18192,6 +18231,7 @@
                         "type": "string"
                       },
                       "output": {},
+                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -18343,6 +18383,10 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -21919,6 +21963,12 @@
               "step_id": {
                 "type": "string"
               },
+              "timed_out": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -24774,6 +24824,7 @@
                         "type": "string"
                       },
                       "output": {},
+                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -24925,6 +24976,10 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -27771,6 +27826,12 @@
               "step_id": {
                 "type": "string"
               },
+              "timed_out": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -28072,6 +28133,7 @@
                         "type": "string"
                       },
                       "output": {},
+                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -28223,6 +28285,10 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "checkpoints": {
+                        "additionalProperties": {},
+                        "type": "string"
+                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
