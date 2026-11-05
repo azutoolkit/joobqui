@@ -2,7 +2,10 @@
 // Supported Gateway Operations:
 //   - POST /api/v1/sdk/blueprints: Register a workflow blueprint, versioned by its content hash
 //   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
+//   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+//   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
+//   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
 //   - POST /api/v1/sdk/tasks/poll: Claim due job, activity, or workflow tasks from unpaused queues
 //   - POST /api/v1/sdk/tasks/{token}/complete: Commit task completion, checkpoints, and output
 //   - POST /api/v1/sdk/tasks/{token}/fail: Record structured polyglot task failure and stack frames
@@ -36,6 +39,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -297,6 +301,13 @@ type ExecutionContext[TApp any] struct {
 	Meta       map[string]any
 	LeaseTTLMs int64
 	mu         sync.Mutex
+	transport  taskTransport
+}
+
+// taskTransport is what a running worker's transport offers a handler: checkpoints and cancellation, without HTTP.
+type taskTransport interface {
+	checkpoint(leaseToken, stepID string, output any)
+	cancelRequested(leaseToken string) bool
 }
 
 // Checkpoint returns the recorded output of a workflow node, if it has one.
@@ -364,14 +375,20 @@ func (ec *ExecutionContext[TApp]) Step(stepID string, fn func() (any, error)) (a
 	}
 	ec.Checkpoints[stepID] = res
 	ec.mu.Unlock()
-	if ec.Task.WorkflowID != "" && ec.Client != nil {
+	if ec.Task.WorkflowID != "" && ec.transport != nil {
+		ec.transport.checkpoint(ec.Task.LeaseToken, stepID, res) // sent by the worker's heartbeat goroutine at once
+	} else if ec.Task.WorkflowID != "" && ec.Client != nil {
 		_, _ = ec.Client.HeartbeatTaskWithCheckpoints(ec.Ctx, ec.Task.LeaseToken, ec.WorkerID, ec.LeaseTTLMs, map[string]any{stepID: res})
 	}
 	return res, nil
 }
 
-// Heartbeat renews the lease and reports whether cancellation was requested.
+// Heartbeat reports whether cancellation was requested. In a running worker it answers what the last lease renewal
+// said (and asks for one) without waiting for the gateway; the worker renews every lease on its own.
 func (ec *ExecutionContext[TApp]) Heartbeat() (bool, error) {
+	if ec.transport != nil {
+		return ec.transport.cancelRequested(ec.Task.LeaseToken), nil
+	}
 	return ec.Client.HeartbeatTask(ec.Ctx, ec.Task.LeaseToken, ec.WorkerID, ec.LeaseTTLMs)
 }
 
@@ -417,6 +434,11 @@ type EnqueueOptions struct {
 func (j *JobDefinition[TApp]) input(payload any, o EnqueueOptions) EnqueueJobInput {
 	return EnqueueJobInput{Queue: j.Queue, JobType: j.Name, Payload: payload, Context: o.Context, JID: o.JID,
 		MaxRetries: j.Retries, DelayMs: o.DelayMs, EncryptFields: j.EncryptedFields, UniqueKey: o.UniqueKey, UniqueTTLMs: j.UniqueTTLMs}
+}
+
+// Job is the enqueue input for this definition, for Client.EnqueueMany.
+func (j *JobDefinition[TApp]) Job(payload any, o EnqueueOptions) EnqueueJobInput {
+	return j.input(payload, o)
 }
 
 // Enqueue enqueues the job now (or after o.DelayMs) with the definition's queue, retries and sealed fields.
@@ -859,8 +881,17 @@ func NewClient(gatewayURL, token string) *Client {
 		Token:       token,
 		ServiceName: os.Getenv("JOOBQ_SERVICE_NAME"),
 		Team:        os.Getenv("JOOBQ_TEAM"),
-		HTTPClient:  &http.Client{Timeout: 30 * time.Second},
+		HTTPClient:  &http.Client{Timeout: 30 * time.Second, Transport: keepAliveTransport()},
 	}
+}
+
+// keepAliveTransport keeps enough idle connections to the gateway for a worker's poll, ack and heartbeat goroutines
+// and its handlers' enqueues (http.DefaultTransport keeps 2 per host and closes the rest after each call).
+func keepAliveTransport() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConns = 256
+	t.MaxIdleConnsPerHost = 64
+	return t
 }
 
 func (c *Client) resolveContext(ctx context.Context, explicit map[string]any) map[string]any {
@@ -883,6 +914,44 @@ func (c *Client) EnqueueJob(ctx context.Context, in EnqueueJobInput) (string, er
 	}
 	err := c.post(ctx, "/api/v1/sdk/jobs", in, &out)
 	return out.JID, err
+}
+
+// EnqueueResult is the gateway's answer for one job: status is enqueued, scheduled or deduplicated.
+type EnqueueResult struct {
+	JID    string `json:"jid"`
+	Queue  string `json:"queue"`
+	Status string `json:"status"`
+	Err    error  `json:"-"`
+}
+
+// EnqueueMany enqueues many jobs with POST /sdk/jobs/batch (500 per call) and answers one result per job, in order.
+func (c *Client) EnqueueMany(ctx context.Context, jobs []EnqueueJobInput) ([]EnqueueResult, error) {
+	out := make([]EnqueueResult, 0, len(jobs))
+	for start := 0; start < len(jobs); start += 500 {
+		chunk := append([]EnqueueJobInput{}, jobs[start:min(start+500, len(jobs))]...)
+		for i := range chunk {
+			chunk[i].Context = c.resolveContext(ctx, chunk[i].Context)
+		}
+		var res struct {
+			Jobs []EnqueueResult `json:"jobs"`
+		}
+		if err := c.post(ctx, "/api/v1/sdk/jobs/batch", map[string]any{"jobs": chunk}, &res); err != nil {
+			return out, err
+		}
+		out = append(out, res.Jobs...)
+	}
+	return out, nil
+}
+
+// EnqueueAsync enqueues in a goroutine; the channel receives the result (with Err set on failure) once the gateway
+// answered. EnqueueJob is the call that returns only once the job is stored.
+func (c *Client) EnqueueAsync(ctx context.Context, in EnqueueJobInput) <-chan EnqueueResult {
+	done := make(chan EnqueueResult, 1)
+	go func() {
+		jid, err := c.EnqueueJob(ctx, in)
+		done <- EnqueueResult{JID: jid, Queue: in.Queue, Status: "enqueued", Err: err}
+	}()
+	return done
 }
 
 func (c *Client) StartWorkflow(ctx context.Context, in StartWorkflowInput) (string, error) {
@@ -987,6 +1056,13 @@ func (c *Client) CompleteTask(ctx context.Context, leaseToken, workerID string, 
 }
 
 func (c *Client) FailTask(ctx context.Context, leaseToken, workerID, errorClass string, taskErr error, retryable bool, checkpoints map[string]any) error {
+	body := FailureFields(errorClass, taskErr, retryable, checkpoints)
+	body["worker_id"] = workerID
+	return c.post(ctx, fmt.Sprintf("/api/v1/sdk/tasks/%s/fail", leaseToken), body, nil)
+}
+
+// FailureFields are the fields that report taskErr to the gateway (FailTask, and a "fail" item of AckTasks).
+func FailureFields(errorClass string, taskErr error, retryable bool, checkpoints map[string]any) map[string]any {
 	var stack []PolyglotFrame
 	var traced interface{ StackFrames() []PolyglotFrame }
 	if errors.As(taskErr, &traced) && len(traced.StackFrames()) > 0 {
@@ -994,17 +1070,71 @@ func (c *Client) FailTask(ctx context.Context, leaseToken, workerID, errorClass 
 	} else {
 		stack = callers(3)
 	}
-	body := map[string]any{
-		"worker_id":      workerID,
+	message := taskErr.Error()
+	if message == "" {
+		message = errorClass
+	}
+	if len(message) > 4000 {
+		message = message[:4000]
+	}
+	raw := formatFrames(errorClass+": "+message, stack)
+	if len(raw) > 4000 {
+		raw = raw[:4000]
+	}
+	return map[string]any{
 		"error_class":    errorClass,
-		"error_message":  taskErr.Error(),
+		"error_message":  message,
 		"retryable":      retryable,
 		"sdk_language":   "go",
 		"stack_frames":   stack,
-		"raw_stacktrace": formatFrames(errorClass+": "+taskErr.Error(), stack),
+		"raw_stacktrace": raw,
 		"checkpoints":    checkpoints,
 	}
-	return c.post(ctx, fmt.Sprintf("/api/v1/sdk/tasks/%s/fail", leaseToken), body, nil)
+}
+
+// AckResult is the gateway's answer for one outcome of AckTasks; Error is set when that item was refused.
+type AckResult struct {
+	LeaseToken string `json:"lease_token"`
+	Status     string `json:"status"`
+	Error      *struct {
+		Status  int    `json:"status"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// AckTasks settles up to 100 leases in one call (POST /sdk/tasks/ack). An item is {"token", "outcome": "complete",
+// "output", "checkpoints", "suspend"} or {"token", "outcome": "fail", ...FailureFields}.
+func (c *Client) AckTasks(ctx context.Context, workerID string, items []map[string]any) ([]AckResult, error) {
+	var out struct {
+		Results []AckResult `json:"results"`
+	}
+	err := c.post(ctx, "/api/v1/sdk/tasks/ack", map[string]any{"worker_id": workerID, "items": items}, &out)
+	return out.Results, err
+}
+
+// LeaseRenewal is the gateway's answer for one lease of HeartbeatTasks; Error is set when the lease is gone.
+type LeaseRenewal struct {
+	LeaseToken      string          `json:"lease_token"`
+	CancelRequested bool            `json:"cancel_requested"`
+	LeaseUntilMs    int64           `json:"lease_until_ms"`
+	Error           json.RawMessage `json:"error"`
+}
+
+// HeartbeatTasks renews many leases in one call (POST /sdk/tasks/heartbeat); checkpoints may be nil.
+func (c *Client) HeartbeatTasks(ctx context.Context, workerID string, leaseTTLMs int64, tokens []string, checkpoints map[string]map[string]any) ([]LeaseRenewal, error) {
+	leases := make([]map[string]any, len(tokens))
+	for i, t := range tokens {
+		leases[i] = map[string]any{"token": t}
+		if cp, ok := checkpoints[t]; ok {
+			leases[i]["checkpoints"] = cp
+		}
+	}
+	var out struct {
+		Leases []LeaseRenewal `json:"leases"`
+	}
+	err := c.post(ctx, "/api/v1/sdk/tasks/heartbeat", map[string]any{"worker_id": workerID, "lease_ttl_ms": leaseTTLMs, "leases": leases}, &out)
+	return out.Leases, err
 }
 
 func (c *Client) VerifySignature(rawBody []byte, signatureHeader string, tolerance time.Duration) bool {
@@ -1065,9 +1195,15 @@ func (c *Client) post(ctx context.Context, path string, in any, out any) error {
 type TaskHandler[TApp any] func(payload json.RawMessage, ec *ExecutionContext[TApp]) (any, error)
 type Middleware[TApp any] func(ec *ExecutionContext[TApp], next func() (any, error)) (any, error)
 
-// Worker runs jobs and workflow tasks with the application's container (App, or ScopeFactory per task). Run polls the
-// gateway, runs up to Concurrency tasks at once, renews their leases, and on SIGTERM/SIGINT (or ctx cancellation, or
-// Stop) drains the running tasks and deregisters.
+// Worker runs jobs and workflow tasks with the application's container (App, or ScopeFactory per task). Run runs up
+// to Concurrency tasks at once and on SIGTERM/SIGINT (or ctx cancellation, or Stop) drains the running tasks, sends
+// their outcomes and deregisters.
+//
+// Its gateway calls run in goroutines of their own, so a handler never waits for HTTP: a poller keeps a small buffer of
+// leased tasks (free slots plus Prefetch), an acker sends the outcomes handlers queue (POST /sdk/tasks/ack, up to 100
+// per call after at most AckLinger, retried while the gateway is unavailable; a task stays leased until its outcome is
+// acknowledged; when AckBuffer outcomes wait, handlers wait), and a heartbeater renews every lease the worker holds in
+// one call (POST /sdk/tasks/heartbeat).
 type Worker[TApp any] struct {
 	Client       *Client
 	WorkerID     string
@@ -1078,13 +1214,19 @@ type Worker[TApp any] struct {
 	LeaseTTLMs   int64
 	PollTimeout  time.Duration
 	DrainTimeout time.Duration
-	handlers     map[string]TaskHandler[TApp]
-	middlewares  []Middleware[TApp]
-	blueprints   map[string]map[string]any
-	sent         map[string]bool
-	stop         chan struct{}
-	stopOnce     sync.Once
-	inflight     sync.Map
+	// Prefetch is how many leases the worker holds beyond its free slots (default Concurrency / 2, at least 1).
+	Prefetch int
+	// AckBuffer is how many outcomes wait for the acker before handlers wait (default 4 x Concurrency).
+	AckBuffer int
+	// AckLinger is how long the acker waits for more outcomes before it sends a batch (default 5 ms).
+	AckLinger   time.Duration
+	handlers    map[string]TaskHandler[TApp]
+	middlewares []Middleware[TApp]
+	blueprints  map[string]map[string]any
+	sent        map[string]bool
+	stop        chan struct{}
+	stopOnce    sync.Once
+	transport   atomic.Pointer[transport]
 }
 
 func NewWorker[TApp any](client *Client, workerID string, queues []string, app TApp) *Worker[TApp] {
@@ -1097,6 +1239,8 @@ func NewWorker[TApp any](client *Client, workerID string, queues []string, app T
 		LeaseTTLMs:   30000,
 		PollTimeout:  5 * time.Second,
 		DrainTimeout: 30 * time.Second,
+		Prefetch:     -1,
+		AckLinger:    5 * time.Millisecond,
 		handlers:     map[string]TaskHandler[TApp]{},
 		blueprints:   map[string]map[string]any{},
 		sent:         map[string]bool{},
@@ -1104,7 +1248,7 @@ func NewWorker[TApp any](client *Client, workerID string, queues []string, app T
 	}
 }
 
-// Stop makes Run stop polling and return once the running tasks have finished.
+// Stop makes Run stop polling and return once the running tasks have finished and their outcomes are acknowledged.
 func (w *Worker[TApp]) Stop() {
 	w.stopOnce.Do(func() { close(w.stop) })
 }
@@ -1115,6 +1259,209 @@ func (w *Worker[TApp]) stopped() bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// transport holds every lease the worker has (buffered, running, or waiting for its ack) and the queues between the
+// poller, the handlers and the acker.
+type transport struct {
+	client      *Client
+	workerID    string
+	leaseTTLMs  int64
+	linger      time.Duration
+	ready       chan LeasedTask
+	acks        chan map[string]any
+	ackDone     chan struct{} // closed: the acker exits once the outcome queue is empty
+	giveUp      chan struct{} // closed: the drain timeout passed, unsent outcomes are left to their leases
+	beatStop    chan struct{}
+	beatWake    chan struct{}
+	changed     chan struct{}
+	held        atomic.Int64 // buffered + running
+	mu          sync.Mutex
+	leased      map[string]bool
+	cancelled   map[string]bool
+	checkpoints map[string]map[string]any
+}
+
+func (t *transport) signal(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func (t *transport) settle(item map[string]any) {
+	select {
+	case t.acks <- item:
+	case <-t.giveUp: // left to its lease
+	}
+}
+
+func (t *transport) checkpoint(token, stepID string, output any) {
+	t.mu.Lock()
+	if t.checkpoints[token] == nil {
+		t.checkpoints[token] = map[string]any{}
+	}
+	t.checkpoints[token][stepID] = output
+	t.mu.Unlock()
+	t.signal(t.beatWake)
+}
+
+func (t *transport) cancelRequested(token string) bool {
+	t.signal(t.beatWake)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cancelled[token]
+}
+
+func (t *transport) release(token string) {
+	t.mu.Lock()
+	delete(t.leased, token)
+	delete(t.cancelled, token)
+	delete(t.checkpoints, token)
+	t.mu.Unlock()
+}
+
+func (t *transport) ack() {
+	for {
+		var first map[string]any
+		select {
+		case first = <-t.acks:
+		case <-t.ackDone:
+			select {
+			case first = <-t.acks:
+			default:
+				return
+			}
+		}
+		batch := []map[string]any{first}
+		timer := time.NewTimer(t.linger)
+	collect:
+		for len(batch) < 100 {
+			select {
+			case item := <-t.acks:
+				batch = append(batch, item)
+			case <-timer.C:
+				break collect
+			case <-t.ackDone:
+				for len(batch) < 100 {
+					select {
+					case item := <-t.acks:
+						batch = append(batch, item)
+					default:
+						break collect
+					}
+				}
+			}
+		}
+		timer.Stop()
+		t.sendAcks(batch)
+	}
+}
+
+func (t *transport) sendAcks(batch []map[string]any) {
+	delay := 250 * time.Millisecond
+	for {
+		_, err := t.client.AckTasks(context.Background(), t.workerID, batch)
+		if err == nil {
+			break // a refused item (its lease is gone) is not sent again either
+		}
+		var gw *GatewayError
+		if errors.As(err, &gw) && gw.Status == 413 && len(batch) > 1 { // too large for one call: in halves
+			half := len(batch) / 2
+			t.sendAcks(batch[:half])
+			t.sendAcks(batch[half:])
+			return
+		}
+		if errors.As(err, &gw) && gw.Status < 500 && gw.Status != 429 {
+			fmt.Fprintf(os.Stderr, "joobq: the gateway refused %d outcomes: %v\n", len(batch), err)
+			break
+		}
+		select {
+		case <-t.giveUp:
+			delay = 0 // shutting down: the leases bring these tasks back
+		case <-time.After(delay):
+			delay = min(delay*2, 5*time.Second)
+		}
+		if delay == 0 {
+			break
+		}
+	}
+	for _, item := range batch {
+		t.release(item["token"].(string))
+	}
+}
+
+func (t *transport) heartbeat(register func()) {
+	every := max(time.Duration(t.leaseTTLMs/3)*time.Millisecond, 500*time.Millisecond)
+	nextAll := time.Now().Add(every)
+	lastRegister := time.Now()
+	for {
+		timer := time.NewTimer(time.Until(nextAll))
+		select {
+		case <-t.beatStop:
+			timer.Stop()
+			return
+		case <-t.beatWake:
+		case <-timer.C:
+		}
+		timer.Stop()
+		all := !time.Now().Before(nextAll)
+		t.mu.Lock()
+		var tokens []string
+		if all {
+			for token := range t.leased {
+				tokens = append(tokens, token)
+			}
+		} else {
+			for token := range t.checkpoints {
+				if t.leased[token] {
+					tokens = append(tokens, token)
+				}
+			}
+		}
+		sent := map[string]map[string]any{}
+		for _, token := range tokens {
+			if cp, ok := t.checkpoints[token]; ok {
+				sent[token] = cp
+				delete(t.checkpoints, token)
+			}
+		}
+		t.mu.Unlock()
+		for start := 0; start < len(tokens); start += 500 {
+			chunk := tokens[start:min(start+500, len(tokens))]
+			renewed, err := t.client.HeartbeatTasks(context.Background(), t.workerID, t.leaseTTLMs, chunk, sent)
+			t.mu.Lock()
+			if err != nil {
+				for _, token := range chunk { // sent again with the next heartbeat (and with the outcome in any case)
+					if old, ok := sent[token]; ok && t.leased[token] {
+						merged := map[string]any{}
+						for k, v := range old {
+							merged[k] = v
+						}
+						for k, v := range t.checkpoints[token] {
+							merged[k] = v
+						}
+						t.checkpoints[token] = merged
+					}
+				}
+			}
+			for _, lease := range renewed {
+				if len(lease.Error) > 0 && string(lease.Error) != "null" {
+					delete(t.leased, lease.LeaseToken) // gone: its outcome will be refused, nothing to renew
+				} else if t.leased[lease.LeaseToken] {
+					t.cancelled[lease.LeaseToken] = lease.CancelRequested
+				}
+			}
+			t.mu.Unlock()
+		}
+		if all {
+			nextAll = time.Now().Add(every)
+		}
+		if time.Since(lastRegister) > 10*time.Second {
+			register()
+			lastRegister = time.Now()
+		}
 	}
 }
 
@@ -1132,6 +1479,15 @@ func (w *Worker[TApp]) Run(ctx context.Context) error {
 		w.Stop()
 	}()
 	concurrency := max(1, w.Concurrency)
+	prefetch := w.Prefetch
+	if prefetch < 0 {
+		prefetch = max(1, concurrency/2)
+	}
+	ackBuffer := w.AckBuffer
+	if ackBuffer <= 0 {
+		ackBuffer = 4 * concurrency
+	}
+	capacity := int64(concurrency + prefetch)
 	taskCtx := context.Background() // running tasks finish even after ctx is cancelled
 	backoff := 250 * time.Millisecond
 	for !w.stopped() {
@@ -1140,48 +1496,93 @@ func (w *Worker[TApp]) Run(ctx context.Context) error {
 		}
 		w.pause(&backoff)
 	}
-	go w.renew(concurrency)
 
-	slots := make(chan struct{}, concurrency)
-	var wg sync.WaitGroup
+	t := &transport{
+		client: w.Client, workerID: w.WorkerID, leaseTTLMs: w.LeaseTTLMs, linger: max(w.AckLinger, 0),
+		ready: make(chan LeasedTask, capacity), acks: make(chan map[string]any, ackBuffer),
+		ackDone: make(chan struct{}), giveUp: make(chan struct{}), beatStop: make(chan struct{}),
+		beatWake: make(chan struct{}, 1), changed: make(chan struct{}, 1),
+		leased: map[string]bool{}, cancelled: map[string]bool{}, checkpoints: map[string]map[string]any{},
+	}
+	w.transport.Store(t)
+	var handlers sync.WaitGroup
+	for i := 0; i < concurrency; i++ {
+		handlers.Add(1)
+		go func() {
+			defer handlers.Done()
+			for task := range t.ready {
+				_ = w.ProcessTask(taskCtx, task)
+				t.held.Add(-1)
+				t.signal(t.changed)
+			}
+		}()
+	}
+	ackerDone := make(chan struct{})
+	go func() { t.ack(); close(ackerDone) }()
+	beatDone := make(chan struct{})
+	go func() {
+		t.heartbeat(func() {
+			if !w.stopped() {
+				_ = w.register(context.Background(), concurrency)
+			}
+		})
+		close(beatDone)
+	}()
+
 	backoff = 250 * time.Millisecond
 	for !w.stopped() {
-		free := concurrency - len(slots)
-		if free <= 0 {
+		room := capacity - t.held.Load()
+		if room <= 0 {
 			select {
-			case slots <- struct{}{}:
-				<-slots
+			case <-t.changed:
 			case <-w.stop:
-			case <-time.After(50 * time.Millisecond):
+			case <-time.After(500 * time.Millisecond):
 			}
 			continue
 		}
-		tasks, err := w.Client.PollTasksWithLease(taskCtx, w.WorkerID, w.TaskQueues, free, w.PollTimeout.Milliseconds(), w.LeaseTTLMs)
+		tasks, err := w.Client.PollTasksWithLease(taskCtx, w.WorkerID, w.TaskQueues, int(min(room, 100)), w.PollTimeout.Milliseconds(), w.LeaseTTLMs)
 		if err != nil {
 			w.pause(&backoff)
 			continue
 		}
 		backoff = 250 * time.Millisecond
+		t.mu.Lock()
 		for _, task := range tasks {
-			slots <- struct{}{}
-			wg.Add(1)
-			w.inflight.Store(task.LeaseToken, true)
-			go func(t LeasedTask) {
-				defer func() {
-					w.inflight.Delete(t.LeaseToken)
-					<-slots
-					wg.Done()
-				}()
-				_ = w.ProcessTask(taskCtx, t)
-			}(task)
+			t.leased[task.LeaseToken] = true
+		}
+		t.mu.Unlock()
+		t.held.Add(int64(len(tasks)))
+		for _, task := range tasks {
+			t.ready <- task
 		}
 	}
-	done := make(chan struct{})
-	go func() { wg.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(w.DrainTimeout):
+
+	deadline := time.Now().Add(w.DrainTimeout)
+	for t.held.Load() > 0 && time.Now().Before(deadline) {
+		select {
+		case <-t.changed:
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
+	close(t.ready)
+	close(t.ackDone)
+	select {
+	case <-ackerDone:
+	case <-time.After(time.Until(deadline)):
+		close(t.giveUp)
+		select {
+		case <-ackerDone:
+		case <-time.After(5 * time.Second):
+		}
+	}
+	select {
+	case <-t.giveUp:
+	default:
+		close(t.giveUp)
+	}
+	close(t.beatStop)
+	<-beatDone
+	w.transport.Store(nil)
 	return w.Client.DeregisterWorker(context.Background(), w.WorkerID)
 }
 
@@ -1210,31 +1611,6 @@ func (w *Worker[TApp]) pause(backoff *time.Duration) {
 	case <-time.After(*backoff + time.Duration(rand.Intn(100))*time.Millisecond):
 	}
 	*backoff = min(*backoff*2, 5*time.Second)
-}
-
-func (w *Worker[TApp]) renew(concurrency int) {
-	every := max(time.Duration(w.LeaseTTLMs/3)*time.Millisecond, 500*time.Millisecond)
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
-	lastRegister := time.Now()
-	for range ticker.C {
-		active := 0
-		w.inflight.Range(func(k, _ any) bool {
-			active++
-			_, _ = w.Client.HeartbeatTask(context.Background(), k.(string), w.WorkerID, w.LeaseTTLMs)
-			return true
-		})
-		if w.stopped() {
-			if active == 0 {
-				return
-			}
-			continue
-		}
-		if time.Since(lastRegister) > 10*time.Second {
-			_ = w.register(context.Background(), concurrency)
-			lastRegister = time.Now()
-		}
-	}
 }
 
 // report sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease.
@@ -1330,9 +1706,7 @@ func (w *Worker[TApp]) HandleWorkflow(name string, h TaskHandler[TApp]) *Worker[
 func (w *Worker[TApp]) ProcessTask(ctx context.Context, task LeasedTask) error {
 	h, ok := w.handlers[task.Name]
 	if !ok {
-		return w.report(func() error {
-			return w.Client.FailTask(ctx, task.LeaseToken, w.WorkerID, "UnregisteredHandler", fmt.Errorf("no handler for %s", task.Name), false, nil)
-		})
+		return w.settle(ctx, task, failItem("UnregisteredHandler", fmt.Errorf("no handler for %s", task.Name), false, nil))
 	}
 	app := w.AppContext
 	if w.ScopeFactory != nil {
@@ -1347,6 +1721,9 @@ func (w *Worker[TApp]) ProcessTask(ctx context.Context, task LeasedTask) error {
 		Checkpoints: map[string]any{},
 		Meta:        task.Context,
 		LeaseTTLMs:  w.LeaseTTLMs,
+	}
+	if t := w.transport.Load(); t != nil {
+		ec.transport = t
 	}
 	var invoke func(int) (any, error)
 	invoke = func(i int) (res any, err error) {
@@ -1364,17 +1741,32 @@ func (w *Worker[TApp]) ProcessTask(ctx context.Context, task LeasedTask) error {
 	if err != nil {
 		var suspended *WorkflowSuspended
 		if errors.As(err, &suspended) {
-			return w.report(func() error {
-				return w.Client.SuspendTask(ctx, task.LeaseToken, w.WorkerID, ec.snapshot(), suspended.Suspend)
-			})
+			return w.settle(ctx, task, map[string]any{"outcome": "complete", "output": nil, "checkpoints": ec.snapshot(), "suspend": suspended.Suspend})
 		}
 		var nonRetry *NonRetryableError
 		retryable := !errors.As(err, &nonRetry)
-		return w.report(func() error {
-			return w.Client.FailTask(ctx, task.LeaseToken, w.WorkerID, errorClass(err), err, retryable, ec.snapshot())
-		})
+		return w.settle(ctx, task, failItem(errorClass(err), err, retryable, ec.snapshot()))
 	}
-	return w.report(func() error { return w.Client.CompleteTask(ctx, task.LeaseToken, w.WorkerID, out, ec.snapshot()) })
+	return w.settle(ctx, task, map[string]any{"outcome": "complete", "output": out, "checkpoints": ec.snapshot()})
+}
+
+func failItem(class string, err error, retryable bool, checkpoints map[string]any) map[string]any {
+	item := FailureFields(class, err, retryable, checkpoints)
+	item["outcome"] = "fail"
+	return item
+}
+
+// settle hands the outcome to the acker (waiting while its queue is full); outside Run (push delivery) it is sent here.
+func (w *Worker[TApp]) settle(ctx context.Context, task LeasedTask, item map[string]any) error {
+	item["token"] = task.LeaseToken
+	if t := w.transport.Load(); t != nil {
+		t.settle(item)
+		return nil
+	}
+	return w.report(func() error {
+		_, err := w.Client.AckTasks(ctx, w.WorkerID, []map[string]any{item})
+		return err
+	})
 }
 
 func (w *Worker[TApp]) HandlePush(ctx context.Context, rawBody []byte, signatureHeader string) error {

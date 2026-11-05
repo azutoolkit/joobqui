@@ -492,6 +492,12 @@ export interface LeasedTask {
   timed_out?: string[]
 }
 
+/** What a running worker's transport offers a handler's context: checkpoints and cancellation, without HTTP. */
+export interface TaskTransport {
+  checkpoint(leaseToken: string, stepId: string, output: unknown): void
+  cancelRequested(leaseToken: string): boolean
+}
+
 export class ExecutionContext<TApp = Record<string, unknown>> {
   readonly app: TApp
   readonly task: LeasedTask
@@ -500,6 +506,7 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   readonly checkpoints: Record<string, unknown>
   readonly context: RequestContext
   readonly leaseTtlMs: number
+  private readonly transport?: TaskTransport
 
   constructor(
     app: TApp,
@@ -507,7 +514,9 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
     workerId: string,
     client: JoobQClient,
     leaseTtlMs = 30000,
+    transport?: TaskTransport,
   ) {
+    this.transport = transport
     this.app = app
     this.task = task
     this.workerId = workerId
@@ -534,15 +543,23 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
     const result = await fn()
     this.checkpoints[stepId] = result
     if (this.task.workflow_id) {
-      // Durable progress: a worker that takes the run over resumes after this node.
-      try {
-        await this.client.heartbeatTask(this.task.lease_token, this.workerId, this.leaseTtlMs, { [stepId]: result })
-      } catch {}
+      // Durable progress: a worker that takes the run over resumes after this node. A running worker's heartbeat
+      // sends it at once; the handler does not wait for it.
+      if (this.transport) {
+        this.transport.checkpoint(this.task.lease_token, stepId, result)
+      } else {
+        try {
+          await this.client.heartbeatTask(this.task.lease_token, this.workerId, this.leaseTtlMs, { [stepId]: result })
+        } catch {}
+      }
     }
     return result
   }
 
+  /** True when the run was cancelled. In a running worker it answers what the last lease renewal said (and asks for
+   * one), without waiting for the gateway. */
   async heartbeat(leaseTtlMs = this.leaseTtlMs): Promise<boolean> {
+    if (this.transport) return this.transport.cancelRequested(this.task.lease_token)
     const res = await this.client.heartbeatTask(this.task.lease_token, this.workerId, leaseTtlMs)
     return res.cancel_requested
   }
@@ -558,18 +575,7 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
     })
   }
 
-  async enqueueJob(options: {
-    queue: string
-    jobType: string
-    payload?: unknown
-    context?: RequestContext
-    jid?: string
-    maxRetries?: number
-    delayMs?: number
-    encryptFields?: string[]
-    uniqueKey?: string
-    uniqueTtlMs?: number
-  }): Promise<{ jid: string; queue: string; status: string }> {
+  async enqueueJob(options: EnqueueJobOptions): Promise<{ jid: string; queue: string; status: string }> {
     return this.client.enqueueJob({
       ...options,
       context: { ...this.context, ...(options.context ?? {}) },
@@ -600,6 +606,36 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
       ...options,
       context: { ...this.context, ...(options.context ?? {}) },
     })
+  }
+}
+
+export interface EnqueueJobOptions {
+  queue: string
+  jobType: string
+  payload?: unknown
+  context?: RequestContext
+  jid?: string
+  maxRetries?: number
+  delayMs?: number
+  encryptFields?: string[]
+  uniqueKey?: string
+  uniqueTtlMs?: number
+}
+
+/** One outcome for `ackTasks`: `complete` (with `suspend` for a durable wait) or `fail` (with `failureFields`). */
+export type AckItem = { token: string; outcome: 'complete' | 'fail' } & Record<string, unknown>
+
+/** The fields that report `error` to the gateway (`failTask`, and a `fail` item of `ackTasks`). */
+export function failureFields(error: unknown, retryable = true, checkpoints?: Record<string, unknown>): Record<string, unknown> {
+  const err = error instanceof Error ? error : new Error(String(error))
+  return {
+    error_class: err.name || 'Error',
+    error_message: (err.message || err.name || 'Error').slice(0, 4000),
+    retryable,
+    sdk_language: 'typescript',
+    stack_frames: parseStackFrames(err.stack),
+    raw_stacktrace: err.stack?.slice(0, 4000),
+    checkpoints,
   }
 }
 
@@ -642,19 +678,12 @@ export class JoobQClient {
     })
   }
 
-  async enqueueJob(options: {
-    queue: string
-    jobType: string
-    payload?: unknown
-    context?: RequestContext
-    jid?: string
-    maxRetries?: number
-    delayMs?: number
-    encryptFields?: string[]
-    uniqueKey?: string
-    uniqueTtlMs?: number
-  }): Promise<{ jid: string; queue: string; status: string }> {
-    return this.post('/api/v1/sdk/jobs', {
+  async enqueueJob(options: EnqueueJobOptions): Promise<{ jid: string; queue: string; status: string }> {
+    return this.post('/api/v1/sdk/jobs', this.jobBody(options))
+  }
+
+  private jobBody(options: EnqueueJobOptions): Record<string, unknown> {
+    return {
       queue: options.queue,
       job_type: options.jobType,
       payload: options.payload ?? {},
@@ -665,7 +694,35 @@ export class JoobQClient {
       encrypt_fields: options.encryptFields ?? [],
       unique_key: options.uniqueKey,
       unique_ttl_ms: options.uniqueTtlMs,
+    }
+  }
+
+  /**
+   * Enqueues many jobs with `POST /sdk/jobs/batch` (500 per call); answers one `{jid, queue, status}` per job, in
+   * order. An item is `{ job, payload, jid?, delayMs?, uniqueKey?, context? }` or what `enqueueJob` takes.
+   */
+  async enqueueMany(
+    jobs: Array<EnqueueJobOptions | { job: JobDefinition<any, any, any>; payload: unknown; jid?: string; delayMs?: number; uniqueKey?: string; context?: RequestContext }>,
+  ): Promise<Array<{ jid: string; queue: string; status: string }>> {
+    const bodies = jobs.map((item) => {
+      if ('job' in item) {
+        const def = item.job
+        return this.jobBody({
+          queue: def.queue, jobType: def.name, payload: item.payload, context: item.context, jid: item.jid,
+          maxRetries: def.retries, delayMs: item.delayMs, encryptFields: def.encryptedFields, uniqueKey: item.uniqueKey,
+          uniqueTtlMs: def.uniqueTtlMs,
+        })
+      }
+      return this.jobBody(item)
     })
+    const out: Array<{ jid: string; queue: string; status: string }> = []
+    for (let i = 0; i < bodies.length; i += 500) {
+      const res = await this.post<{ jobs: Array<{ jid: string; queue: string; status: string }> }>('/api/v1/sdk/jobs/batch', {
+        jobs: bodies.slice(i, i + 500),
+      })
+      out.push(...res.jobs)
+    }
+    return out
   }
 
   async start(
@@ -801,17 +858,27 @@ export class JoobQClient {
     retryable = true,
     checkpoints?: Record<string, unknown>,
   ): Promise<{ lease_token: string; status: string }> {
-    const err = error instanceof Error ? error : new Error(String(error))
     return this.post(`/api/v1/sdk/tasks/${encodeURIComponent(leaseToken)}/fail`, {
       worker_id: workerId,
-      error_class: err.name || 'Error',
-      error_message: err.message,
-      retryable,
-      sdk_language: 'typescript',
-      stack_frames: parseStackFrames(err.stack),
-      raw_stacktrace: err.stack,
-      checkpoints,
+      ...failureFields(error, retryable, checkpoints),
     })
+  }
+
+  /** Settles up to 100 leases in one call (`POST /sdk/tasks/ack`); each item gets its own result. */
+  async ackTasks(
+    workerId: string,
+    items: AckItem[],
+  ): Promise<{ results: Array<{ lease_token: string; status: string; error: { status: number; code: string; message: string } | null }> }> {
+    return this.post('/api/v1/sdk/tasks/ack', { worker_id: workerId, items })
+  }
+
+  /** Renews many leases in one call (`POST /sdk/tasks/heartbeat`). */
+  async heartbeatTasks(
+    workerId: string,
+    leases: Array<{ token: string; checkpoints?: Record<string, unknown> }>,
+    leaseTtlMs = 30000,
+  ): Promise<{ leases: Array<{ lease_token: string; cancel_requested: boolean; lease_until_ms: number; error: unknown }> }> {
+    return this.post('/api/v1/sdk/tasks/heartbeat', { worker_id: workerId, lease_ttl_ms: leaseTtlMs, leases })
   }
 
   verifySignature(rawBody: string, signatureHeader?: string | null, toleranceMs = 300000): boolean {
@@ -859,26 +926,107 @@ export interface WorkerOptions<TApp> {
   leaseTtlMs?: number
   pollTimeoutMs?: number
   drainTimeoutMs?: number
+  /** Leases held beyond the free slots, so a handler that finishes finds its next task at once (default concurrency / 2). */
+  prefetch?: number
+  /** Outcomes queued for the acker before handlers wait for it (default 4 x concurrency). */
+  ackBuffer?: number
+  /** How long the acker waits for more outcomes before it sends a batch (default 5 ms). */
+  ackLingerMs?: number
   /** Stop on SIGTERM/SIGINT (default true). */
   handleSignals?: boolean
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+/** Something to wait for, with a time limit: `wake()` resolves every current `wait`, or the next one when none waits. */
+class Waker {
+  private waiters: Array<() => void> = []
+  private pending = false
+
+  wait(ms: number): Promise<void> {
+    if (this.pending) {
+      this.pending = false
+      return Promise.resolve()
+    }
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(done, Math.max(0, ms))
+      const self = this
+      function done() {
+        clearTimeout(timer)
+        self.waiters = self.waiters.filter((w) => w !== done)
+        resolve()
+      }
+      this.waiters.push(done)
+    })
+  }
+
+  wake(): void {
+    const waiting = this.waiters
+    this.waiters = []
+    this.pending = waiting.length === 0
+    for (const w of waiting) w()
+  }
+}
+
 /**
- * In-app worker: long-polls the gateway, runs up to `concurrency` jobs and workflow tasks at once with the app's
- * context, renews their leases, and on SIGTERM/SIGINT (or `stop()`) drains the running tasks and deregisters.
+ * In-app worker: runs up to `concurrency` jobs and workflow tasks at once with the app's context, and on
+ * SIGTERM/SIGINT (or `stop()`) drains the running tasks, sends their outcomes and deregisters.
+ *
+ * Its gateway calls run beside the handlers, never in their way: a poll loop keeps a small buffer of leased tasks (free
+ * slots plus `prefetch`), an ack loop sends the outcomes handlers queue (`POST /sdk/tasks/ack`, up to 100 per call,
+ * after at most `ackLingerMs`, retried while the gateway is unavailable; a task stays leased until its outcome is
+ * acknowledged; when `ackBuffer` outcomes wait, handlers wait), and one timer renews every lease the worker holds
+ * (`POST /sdk/tasks/heartbeat`).
  */
+/** True when `p` settled within `ms`; the timer does not keep the process alive afterwards. */
+async function within(p: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<boolean>((r) => {
+    timer = setTimeout(() => r(false), Math.max(0, ms))
+  })
+  try {
+    return await Promise.race([p.then(() => true), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export class JoobQWorker<TApp = Record<string, unknown>> {
   readonly client: JoobQClient
   private readonly options: WorkerOptions<TApp> & { taskQueues: string[] }
   private readonly handlers = new Map<string, TaskHandler<TApp>>()
   private readonly middlewares: TaskMiddleware<TApp>[] = []
-  private readonly inflight = new Map<string, Promise<unknown>>()
   private readonly workflows = new Map<string, WorkflowBlueprint<TApp>>()
   private readonly blueprintsSent = new Set<string>()
   private running = false
-  private wake: (() => void) | null = null
+  // The transport: every lease held (buffered, running or waiting for its ack), the buffer, the outcome queue.
+  private transportOn = false
+  private readonly leased = new Map<string, LeasedTask>()
+  private readonly cancelled = new Map<string, boolean>()
+  private readonly pendingCheckpoints = new Map<string, Record<string, unknown>>()
+  private readonly ready: LeasedTask[] = []
+  private readonly acks: AckItem[] = []
+  private held = 0 // buffered + running
+  private active = 0 // running
+  private ackClosing = false
+  private giveUp = false
+  private beatStop = false
+  private readonly changed = new Waker()
+  private readonly ackSpace = new Waker()
+  private readonly ackArrived = new Waker()
+  private readonly beatWake = new Waker()
+  private readonly taskTransport: TaskTransport = {
+    checkpoint: (token, stepId, output) => {
+      const pending = this.pendingCheckpoints.get(token) ?? {}
+      pending[stepId] = output
+      this.pendingCheckpoints.set(token, pending)
+      this.beatWake.wake()
+    },
+    cancelRequested: (token) => {
+      this.beatWake.wake()
+      return this.cancelled.get(token) ?? false
+    },
+  }
 
   constructor(client: JoobQClient, options: WorkerOptions<TApp>) {
     this.client = client
@@ -887,6 +1035,14 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
 
   private get concurrency(): number {
     return Math.max(1, this.options.concurrency ?? 4)
+  }
+
+  private get prefetch(): number {
+    return Math.max(0, this.options.prefetch ?? Math.max(1, Math.floor(this.concurrency / 2)))
+  }
+
+  private get ackBuffer(): number {
+    return Math.max(1, this.options.ackBuffer ?? 4 * this.concurrency)
   }
 
   private get leaseTtlMs(): number {
@@ -929,13 +1085,13 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     const workerId = this.options.workerId
     const handler = this.handlers.get(task.name)
     if (!handler) {
-      await this.report(() => this.client.failTask(task.lease_token, workerId, new NonRetryableError(`No handler registered for ${task.name}`), false))
+      await this.settle({ token: task.lease_token, outcome: 'fail', ...failureFields(new NonRetryableError(`No handler registered for ${task.name}`), false) })
       return { status: 'failed' }
     }
     const app = this.options.scopeFactory
       ? await this.options.scopeFactory(task)
       : ((this.options.app ?? this.options.appContext ?? {}) as TApp)
-    const ctx = new ExecutionContext<TApp>(app, task, workerId, this.client, this.leaseTtlMs)
+    const ctx = new ExecutionContext<TApp>(app, task, workerId, this.client, this.leaseTtlMs, this.transportOn ? this.taskTransport : undefined)
 
     let idx = -1
     const dispatch = async (i: number): Promise<unknown> => {
@@ -951,15 +1107,27 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
       output = await dispatch(0)
     } catch (err) {
       if (err instanceof WorkflowSuspended) {
-        await this.report(() => this.client.completeTask(task.lease_token, workerId, null, ctx.checkpoints, err.suspend))
+        await this.settle({ token: task.lease_token, outcome: 'complete', output: null, checkpoints: ctx.checkpoints, suspend: err.suspend })
         return { status: 'waiting' }
       }
       const retryable = !(err instanceof NonRetryableError)
-      await this.report(() => this.client.failTask(task.lease_token, workerId, err, retryable, ctx.checkpoints))
+      await this.settle({ token: task.lease_token, outcome: 'fail', ...failureFields(err, retryable, ctx.checkpoints) })
       return { status: 'failed' }
     }
-    await this.report(() => this.client.completeTask(task.lease_token, workerId, output ?? null, ctx.checkpoints))
+    await this.settle({ token: task.lease_token, outcome: 'complete', output: output ?? null, checkpoints: ctx.checkpoints })
     return { status: 'completed', output }
+  }
+
+  /** Queues an outcome for the ack loop (waiting while the queue is full); outside a running worker it is sent here. */
+  private async settle(item: AckItem): Promise<void> {
+    if (!this.transportOn) {
+      await this.report(() => this.client.ackTasks(this.options.workerId, [item]))
+      return
+    }
+    while (this.acks.length >= this.ackBuffer && !this.giveUp) await this.ackSpace.wait(500)
+    if (this.giveUp) return // left to its lease
+    this.acks.push(item)
+    this.ackArrived.wake()
   }
 
   /** Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease. */
@@ -1011,7 +1179,141 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     }
   }
 
-  /** Runs until `stop()` or SIGTERM/SIGINT; resolves once the running tasks are done and the worker deregistered. */
+  private release(token: string): void {
+    this.leased.delete(token)
+    this.cancelled.delete(token)
+    this.pendingCheckpoints.delete(token)
+  }
+
+  /** Starts buffered tasks while slots are free. */
+  private dispatch(): void {
+    while (this.active < this.concurrency && this.ready.length > 0) {
+      const task = this.ready.shift() as LeasedTask
+      this.active++
+      this.processTask(task)
+        .catch((err) => console.error(`joobq: task ${task.id} could not be settled: ${err}`))
+        .finally(() => {
+          this.active--
+          this.held--
+          this.changed.wake()
+          this.dispatch()
+        })
+    }
+  }
+
+  private async pollLoop(pollIntervalMs: number): Promise<void> {
+    const capacity = this.concurrency + this.prefetch
+    let backoff = pollIntervalMs
+    while (this.running) {
+      if (this.held >= capacity) {
+        await this.changed.wait(500)
+        continue
+      }
+      let tasks: LeasedTask[]
+      try {
+        tasks = await this.client.pollTasks({
+          workerId: this.options.workerId,
+          taskQueues: this.options.taskQueues,
+          maxTasks: Math.min(capacity - this.held, 100),
+          timeoutMs: this.options.pollTimeoutMs ?? 5000,
+          leaseTtlMs: this.leaseTtlMs,
+        })
+        backoff = pollIntervalMs
+      } catch {
+        await this.changed.wait(backoff + Math.random() * 100)
+        backoff = Math.min(backoff * 2, 5000)
+        continue
+      }
+      for (const task of tasks) {
+        this.leased.set(task.lease_token, task)
+        this.ready.push(task)
+      }
+      this.held += tasks.length
+      this.dispatch()
+    }
+  }
+
+  private async ackLoop(): Promise<void> {
+    const linger = this.options.ackLingerMs ?? 5
+    while (true) {
+      if (this.acks.length === 0) {
+        if (this.ackClosing) return
+        await this.ackArrived.wait(100)
+        continue
+      }
+      if (this.acks.length < 100 && linger > 0 && !this.ackClosing) await sleep(linger)
+      const batch = this.acks.splice(0, 100)
+      this.ackSpace.wake()
+      await this.sendAcks(batch)
+    }
+  }
+
+  private async sendAcks(batch: AckItem[]): Promise<void> {
+    let delay = 250
+    while (true) {
+      try {
+        await this.client.ackTasks(this.options.workerId, batch)
+        break // a refused item (its lease is gone) is not sent again either
+      } catch (err) {
+        if (err instanceof GatewayError && err.status === 413 && batch.length > 1) {
+          // too large for one call: in halves
+          const half = Math.floor(batch.length / 2)
+          await this.sendAcks(batch.slice(0, half))
+          await this.sendAcks(batch.slice(half))
+          return
+        }
+        if (err instanceof GatewayError && err.status < 500 && err.status !== 429) {
+          console.error(`joobq: the gateway refused ${batch.length} outcomes: ${err.message}`)
+          break
+        }
+      }
+      if (this.giveUp) break // shutting down: the leases bring these tasks back
+      await this.changed.wait(delay)
+      delay = Math.min(delay * 2, 5000)
+    }
+    for (const item of batch) this.release(item.token)
+  }
+
+  private async heartbeatLoop(): Promise<void> {
+    const every = Math.max(500, Math.floor(this.leaseTtlMs / 3))
+    let nextAll = Date.now() + every
+    let lastRegister = Date.now()
+    while (!this.beatStop) {
+      await this.beatWake.wait(nextAll - Date.now())
+      if (this.beatStop) return
+      const all = Date.now() >= nextAll
+      const tokens = all ? [...this.leased.keys()] : [...this.pendingCheckpoints.keys()].filter((t) => this.leased.has(t))
+      const sent = new Map<string, Record<string, unknown>>()
+      for (const t of tokens) {
+        const pending = this.pendingCheckpoints.get(t)
+        if (pending) sent.set(t, pending)
+        this.pendingCheckpoints.delete(t)
+      }
+      for (let i = 0; i < tokens.length; i += 500) {
+        const chunk = tokens.slice(i, i + 500)
+        try {
+          const res = await this.client.heartbeatTasks(this.options.workerId, chunk.map((t) => ({ token: t, checkpoints: sent.get(t) })), this.leaseTtlMs)
+          for (const lease of res.leases) {
+            if (lease.error) this.leased.delete(lease.lease_token) // gone: its outcome will be refused
+            else if (this.leased.has(lease.lease_token)) this.cancelled.set(lease.lease_token, lease.cancel_requested)
+          }
+        } catch {
+          for (const t of chunk) {
+            const old = sent.get(t)
+            if (old && this.leased.has(t)) this.pendingCheckpoints.set(t, { ...old, ...(this.pendingCheckpoints.get(t) ?? {}) })
+          }
+        }
+      }
+      if (all) nextAll = Date.now() + every
+      if (this.running && Date.now() - lastRegister > 10000) {
+        lastRegister = Date.now()
+        await this.register().catch(() => {})
+      }
+    }
+  }
+
+  /** Runs until `stop()` or SIGTERM/SIGINT; resolves once the running tasks are done, their outcomes sent and the
+   * worker deregistered. */
   async start(pollIntervalMs = 250): Promise<void> {
     this.running = true
     const onSignal = () => {
@@ -1027,60 +1329,31 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
         await this.register()
         break
       } catch {
-        await sleep(backoff)
+        await this.changed.wait(backoff)
         backoff = Math.min(backoff * 2, 5000)
       }
     }
-    let lastRegister = Date.now()
-    const renew = setInterval(() => {
-      for (const token of this.inflight.keys()) {
-        this.client.heartbeatTask(token, this.options.workerId, this.leaseTtlMs).catch(() => {})
-      }
-      if (this.running && Date.now() - lastRegister > 10000) {
-        lastRegister = Date.now()
-        this.register().catch(() => {})
-      }
-    }, Math.max(500, Math.floor(this.leaseTtlMs / 3)))
+    this.transportOn = true
+    this.ackClosing = this.giveUp = this.beatStop = false
+    const acker = this.ackLoop()
+    const beat = this.heartbeatLoop()
+    await this.pollLoop(pollIntervalMs)
 
-    backoff = pollIntervalMs
-    while (this.running) {
-      const free = this.concurrency - this.inflight.size
-      if (free <= 0) {
-        await new Promise<void>((r) => {
-          this.wake = r
-        })
-        continue
-      }
-      let tasks: LeasedTask[]
-      try {
-        tasks = await this.client.pollTasks({
-          workerId: this.options.workerId,
-          taskQueues: this.options.taskQueues,
-          maxTasks: free,
-          timeoutMs: this.options.pollTimeoutMs ?? 5000,
-          leaseTtlMs: this.leaseTtlMs,
-        })
-        backoff = pollIntervalMs
-      } catch {
-        await sleep(backoff + Math.random() * 100)
-        backoff = Math.min(backoff * 2, 5000)
-        continue
-      }
-      for (const task of tasks) {
-        const run = this.processTask(task)
-          .catch(() => {})
-          .finally(() => {
-            this.inflight.delete(task.lease_token)
-            const w = this.wake
-            this.wake = null
-            w?.()
-          })
-        this.inflight.set(task.lease_token, run)
-      }
+    const deadline = Date.now() + (this.options.drainTimeoutMs ?? 30000)
+    while (this.held > 0 && Date.now() < deadline) await this.changed.wait(Math.min(50, deadline - Date.now()))
+    this.ackClosing = true
+    this.ackArrived.wake()
+    if (!(await within(acker, deadline - Date.now()))) {
+      this.giveUp = true
+      this.ackSpace.wake()
+      this.changed.wake()
+      await within(acker, 5000)
     }
-    const drain = Promise.all([...this.inflight.values()])
-    await Promise.race([drain, sleep(this.options.drainTimeoutMs ?? 30000)])
-    clearInterval(renew)
+    this.giveUp = true
+    this.beatStop = true
+    this.beatWake.wake()
+    await within(beat, 5000)
+    this.transportOn = false
     process.removeListener('SIGTERM', onSignal)
     process.removeListener('SIGINT', onSignal)
     try {
@@ -1088,14 +1361,13 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     } catch {}
   }
 
-  /** Stops polling; `start()` resolves after the running tasks finish. */
+  /** Stops polling; `start()` resolves after the running tasks finish and their outcomes are acknowledged. */
   stop(): void {
     this.running = false
-    const w = this.wake
-    this.wake = null
-    w?.()
+    this.changed.wake()
   }
 }
+
 
 export function parseStackFrames(stack?: string): PolyglotFrame[] {
   if (!stack) return []

@@ -143,22 +143,62 @@ A worker never holds a lease while a run waits:
 
 ## Worker loop
 
-- `start`/`run` registers the worker (language, version, queues, concurrency, service, team), then polls with a long poll
-  (`timeout_ms` 5000) for at most as many tasks as it has free slots, and runs up to `concurrency` tasks at once.
-- It registers again every 10 seconds (its heartbeat in the Workers page) and heartbeats each task it runs every third of
-  the lease (`lease_ttl_ms`, 30 s by default). A lease that is not renewed expires: the gateway queues the task again
-  (attempt + 1, one retry used; a job with none left goes to the dead letter queue as `LeaseExpired`).
+- `start`/`run` registers the worker (language, version, queues, concurrency, service, team), then runs up to
+  `concurrency` tasks at once. It registers again every 10 seconds (its heartbeat in the Workers page).
+- **No handler waits for HTTP.** Every gateway call a running worker makes is made beside the handlers, by its
+  transport:
+  - the **poller** long-polls (`timeout_ms` 5000) for as many tasks as fit in `concurrency + prefetch` (`prefetch`
+    defaults to `max(1, concurrency / 2)`), into a buffer the handlers take from. After an empty long poll it polls again
+    at once (the gateway already waited, and answers as soon as a task arrives); when it holds all it may, it waits for a
+    handler to finish, not for a timer.
+  - handlers queue their **outcome** and take the next task. The **acker** sends the queue with `POST /sdk/tasks/ack`:
+    up to 100 outcomes per call, once 100 are there or `ack_linger` (5 ms) after the first, and at shutdown. A task stays
+    leased (and renewed) until its outcome is acknowledged; a call that fails (network, 5xx) is sent again (250 ms,
+    doubling up to 5 s), an item the gateway refuses (its lease is gone) is not. The queue holds `ack_buffer`
+    (`4 x concurrency`) outcomes: when it is full, handlers wait for it (back-pressure), nothing grows without limit.
+  - the **heartbeater** renews every lease the worker holds (buffered, running, waiting for its ack) with one
+    `POST /sdk/tasks/heartbeat` every third of the lease (`lease_ttl_ms`, 30 s by default), and sends a workflow
+    checkpoint (`ctx.step`) at once with the same call. `ctx.heartbeat()` answers what the last renewal said
+    (`cancel_requested`) and asks for one; it does not wait for the gateway (PHP's still calls it).
+- How each language runs it: Python, Ruby and Rust threads and queues (`queue.Queue`, `SizedQueue`, `mpsc`), Go
+  goroutines and channels, Java threads and `BlockingQueue`s, .NET `Task`s and `Channel<T>`, TypeScript async loops on
+  the event loop. PHP: the parent process runs the transport with `curl_multi` and hands tasks to its pool processes over
+  pipes (below).
+- Connections are kept alive (Python one `http.client` connection per thread, Ruby one `Net::HTTP` per thread, Go an
+  `http.Transport` keeping 64 idle connections, Java `HttpClient` over HTTP/1.1, .NET `HttpClient`, Rust a `ureq`
+  agent, Node `fetch`, PHP one curl handle per process).
+- A lease that is not renewed expires: the gateway queues the task again (attempt + 1, one retry used; a job with none
+  left goes to the dead letter queue as `LeaseExpired`). Delivery is at least once: a worker killed before its outcome
+  was acknowledged has the task run again.
 - When the gateway cannot be reached or answers 5xx, it waits 250 ms, doubling up to 5 s, and goes on.
-- **Shutdown:** SIGTERM or SIGINT (or `stop()`) stops polling, lets the tasks it runs finish (30 s by default), then
-  deregisters. A task it gives up on is left to its lease.
-- PHP (no threads) forks: with ext-pcntl and `concurrency` > 1 the worker is a parent and a pool of `concurrency`
-  processes, each running the poll loop one task at a time; the parent registers, replaces a process that died and on
-  SIGTERM/SIGINT forwards the signal, waits for the running tasks, then deregisters. A `parallel` runs each branch in a
-  forked process that reports its checkpoints to the gateway and sends its outputs back over a pipe as JSON. Processes
-  share no state: each has its own copy of the app (`appFactory` builds one per process, else the app is copied at the
-  fork, and a connection opened before the fork is shared, so open connections lazily or in `appFactory`). Without
-  ext-pcntl the worker runs one task at a time and a `parallel` runs its branches in turn (logged once). The other SDKs
-  run `concurrency` tasks concurrently in one process.
+- **Shutdown:** SIGTERM or SIGINT (or `stop()`) stops polling, runs what it holds (also the buffered tasks: leaving them
+  to their leases would use a retry), sends the outcomes, then deregisters, within 30 s by default (`drain_timeout`);
+  what is still unsent then is left to its lease.
+- PHP (no threads) forks: with ext-pcntl the worker is a parent and a pool of `concurrency` processes, each running one
+  task at a time. The parent makes every gateway call (the transport above, with `curl_multi`), hands each task to a free
+  process over a pipe and gets its outcome and checkpoints back; while the outcome queue is full it hands out none. It
+  replaces a process that died (what it held is left to its lease) and on SIGTERM/SIGINT drains as above (the pool
+  processes ignore the signal; the parent ends them once they are done). A `parallel` runs each branch in a forked
+  process that reports its checkpoints to the gateway and sends its outputs back over a pipe as JSON. Processes share no
+  state: each has its own copy of the app (`appFactory` builds one per process, else the app is copied at the fork, and
+  a connection opened before the fork is shared, so open connections lazily or in `appFactory`). Without ext-pcntl the
+  worker runs one task at a time and makes its calls itself, and a `parallel` runs its branches in turn (logged once).
+  The other SDKs run `concurrency` tasks concurrently in one process.
+
+## Batched calls
+
+- `POST /sdk/tasks/ack` `{worker_id, items: [{token, outcome: "complete", output, checkpoints, suspend} |
+  {token, outcome: "fail", error_class, error_message, retryable, sdk_language, stack_frames, raw_stacktrace,
+  checkpoints}]}` (1 to 100): each item is settled as `complete` or `fail` would settle it and gets its own
+  `{lease_token, status, error}`; a refused item (`not_found`, `lease_owner_mismatch`, `invalid_request`) changes nothing.
+- `POST /sdk/tasks/heartbeat` `{worker_id, lease_ttl_ms, leases: [{token, checkpoints}]}` (at most 500): each lease
+  renewed as `POST /sdk/tasks/:token/heartbeat` would, `{lease_token, cancel_requested, lease_until_ms, error}` each.
+- `POST /sdk/jobs/batch` `{jobs: [...]}` (1 to 500), each what `POST /sdk/jobs` takes; one audit row for the batch.
+  Every SDK's client has it as `enqueue_many` (`enqueueMany`, `EnqueueMany`, `EnqueueManyAsync`).
+- `enqueue` answers once the job is stored. `enqueue_async` (`enqueueAsync`, `EnqueueAsync`) does not make the caller
+  wait (a future, a promise, a channel or a thread); TypeScript's and .NET's `enqueue` are asynchronous already, and
+  PHP has none.
+- The single-task routes (`/sdk/tasks/:token/heartbeat`, `/complete`, `/fail`) stay, for push delivery and for tools.
 
 ## Error reports
 

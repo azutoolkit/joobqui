@@ -422,7 +422,8 @@ module JoobQ
   class ExecutionContext
     attr_reader :app, :task, :worker_id, :client, :checkpoints, :context, :lease_ttl_ms
 
-    def initialize(app, task, worker_id, client, lease_ttl_ms = 30_000)
+    def initialize(app, task, worker_id, client, lease_ttl_ms = 30_000, transport = nil)
+      @transport = transport
       @app = app
       @task = task
       @worker_id = worker_id
@@ -449,8 +450,11 @@ module JoobQ
 
       result = yield
       @lock.synchronize { @checkpoints[key] = result }
-      if @task["workflow_id"]
-        # Durable progress: a worker that takes the run over resumes after this node.
+      if @task["workflow_id"] && @transport
+        # Durable progress: a worker that takes the run over resumes after this node. The worker's heartbeat thread
+        # sends it at once; this one does not wait for it.
+        @transport.checkpoint(@task["lease_token"], key, result)
+      elsif @task["workflow_id"]
         begin
           @client.heartbeat_task(@task["lease_token"], worker_id: @worker_id, lease_ttl_ms: @lease_ttl_ms, checkpoints: { key => result })
         rescue StandardError
@@ -460,7 +464,11 @@ module JoobQ
       result
     end
 
+    # True when the run was cancelled. In a running worker it answers what the last lease renewal said (and asks for one)
+    # without waiting for the gateway; the worker renews every lease on its own.
     def heartbeat(lease_ttl_ms: @lease_ttl_ms)
+      return @transport.cancel_requested?(@task["lease_token"]) if @transport
+
       res = @client.heartbeat_task(@task["lease_token"], worker_id: @worker_id, lease_ttl_ms: lease_ttl_ms)
       res["cancel_requested"] == true
     end
@@ -482,6 +490,28 @@ module JoobQ
     end
   end
 
+  # The fields that report `error` to the gateway (`fail_task`, and a "fail" item of `ack_tasks`).
+  def self.failure(error, retryable: true, checkpoints: nil)
+    frames = Array(error.backtrace).map do |line|
+      if line =~ /\A(.+):(\d+):in [`'](.+)'\z/
+        { file: Regexp.last_match(1), line: Regexp.last_match(2).to_i, function: Regexp.last_match(3) }
+      else
+        { file: line, line: 0, function: "unknown" }
+      end
+    end
+    message = error.message.to_s
+    message = error.class.name if message.empty?
+    {
+      error_class: error.class.name,
+      error_message: message[0, 4000],
+      retryable: retryable,
+      sdk_language: "ruby",
+      stack_frames: frames,
+      raw_stacktrace: Array(error.backtrace).join("\n")[0, 4000],
+      checkpoints: checkpoints
+    }
+  end
+
   class Client
     attr_reader :gateway_url, :token
 
@@ -489,6 +519,34 @@ module JoobQ
       @gateway_url = gateway_url.sub(%r{/+\z}, "")
       @token = token
       @context_provider = context_provider
+      @uri = URI.parse(@gateway_url)
+      @connection_key = :"joobq_http_#{object_id}" # one kept-alive connection per thread
+    end
+
+    # Enqueues many jobs with POST /sdk/jobs/batch (500 per call). Each item is `[JobClass, payload]`,
+    # `[JobClass, payload, { delay_ms:, jid:, unique_key: }]` or a hash of `enqueue_job` arguments. Answers one
+    # `{"jid", "queue", "status"}` per job, in order.
+    def enqueue_many(jobs, context: {})
+      bodies = jobs.map do |item|
+        if item.is_a?(Hash)
+          spec = item.transform_keys(&:to_sym)
+          job_body(context: context, **spec)
+        else
+          job_cls, payload, opts = item
+          opts = (opts || {}).transform_keys(&:to_sym)
+          job_body(queue: job_cls.queue, job_type: job_cls.job_name, payload: payload || {},
+                   context: opts.fetch(:context, context), jid: opts[:jid], max_retries: job_cls.retries,
+                   delay_ms: opts.fetch(:delay_ms, 0), encrypt_fields: job_cls.encrypted_fields,
+                   unique_key: opts[:unique_key], unique_ttl_ms: job_cls.unique_ttl_ms)
+        end
+      end
+      bodies.each_slice(500).flat_map { |slice| post("/api/v1/sdk/jobs/batch", { jobs: slice })["jobs"] || [] }
+    end
+
+    # `enqueue` on a thread of its own: `value` on the returned thread waits for `{"jid", "queue", "status"}` (or raises
+    # the error). `enqueue` is the call that answers only once the job is stored.
+    def enqueue_async(job_cls, payload = {}, **opts)
+      Thread.new { enqueue(job_cls, payload, **opts) }.tap { |t| t.report_on_exception = false }
     end
 
     def enqueue(job_cls, payload = {}, context: {}, jid: nil, delay_ms: 0, unique_key: nil)
@@ -506,8 +564,12 @@ module JoobQ
       )
     end
 
-    def enqueue_job(queue:, job_type:, payload: {}, context: {}, jid: nil, max_retries: 3, delay_ms: 0, encrypt_fields: [], unique_key: nil, unique_ttl_ms: nil)
-      post("/api/v1/sdk/jobs", {
+    def enqueue_job(**opts)
+      post("/api/v1/sdk/jobs", job_body(**opts))
+    end
+
+    def job_body(queue:, job_type:, payload: {}, context: {}, jid: nil, max_retries: 3, delay_ms: 0, encrypt_fields: [], unique_key: nil, unique_ttl_ms: nil)
+      {
         queue: queue,
         job_type: job_type,
         payload: payload,
@@ -518,7 +580,7 @@ module JoobQ
         encrypt_fields: encrypt_fields,
         unique_key: unique_key,
         unique_ttl_ms: unique_ttl_ms
-      })
+      }
     end
 
     def start(workflow_def, input: nil, context: {}, id: nil, task_queue: nil, search_attributes: nil, build: nil)
@@ -611,23 +673,19 @@ module JoobQ
     end
 
     def fail_task(lease_token, worker_id:, error:, retryable: true, checkpoints: nil)
-      frames = Array(error.backtrace).map do |line|
-        if line =~ /\A(.+):(\d+):in [`'](.+)'\z/
-          { file: Regexp.last_match(1), line: Regexp.last_match(2).to_i, function: Regexp.last_match(3) }
-        else
-          { file: line, line: 0, function: "unknown" }
-        end
-      end
-      post("/api/v1/sdk/tasks/#{URI.encode_www_form_component(lease_token)}/fail", {
-        worker_id: worker_id,
-        error_class: error.class.name,
-        error_message: error.message,
-        retryable: retryable,
-        sdk_language: "ruby",
-        stack_frames: frames,
-        raw_stacktrace: Array(error.backtrace).join("\n"),
-        checkpoints: checkpoints
-      })
+      post("/api/v1/sdk/tasks/#{URI.encode_www_form_component(lease_token)}/fail",
+           { worker_id: worker_id }.merge(JoobQ.failure(error, retryable: retryable, checkpoints: checkpoints)))
+    end
+
+    # Settles up to 100 leases in one call (POST /sdk/tasks/ack): items are `{token:, outcome: "complete", output:,
+    # checkpoints:, suspend:}` or `{token:, outcome: "fail", **JoobQ.failure(error)}`; each gets its own result.
+    def ack_tasks(worker_id:, items:)
+      post("/api/v1/sdk/tasks/ack", { worker_id: worker_id, items: items })
+    end
+
+    # Renews many leases in one call (POST /sdk/tasks/heartbeat): `leases` are `{token:, checkpoints:}`.
+    def heartbeat_tasks(worker_id:, leases:, lease_ttl_ms: 30_000)
+      post("/api/v1/sdk/tasks/heartbeat", { worker_id: worker_id, lease_ttl_ms: lease_ttl_ms, leases: leases })
     end
 
     def verify_signature(raw_body, signature_header, tolerance_ms: 300_000)
@@ -652,27 +710,218 @@ module JoobQ
       ambient.merge(explicit || {})
     end
 
+    # This thread's kept-alive connection to the gateway (Net::HTTP honours the proxy environment variables).
+    def connection
+      http = Thread.current[@connection_key]
+      return http if http&.started?
+
+      http = Net::HTTP.new(@uri.hostname, @uri.port)
+      http.use_ssl = @uri.scheme == "https"
+      http.open_timeout = 10
+      http.read_timeout = 60
+      http.keep_alive_timeout = 30
+      http.start
+      Thread.current[@connection_key] = http
+    end
+
+    def drop_connection
+      http = Thread.current[@connection_key]
+      Thread.current[@connection_key] = nil
+      http&.finish if http&.started?
+    rescue IOError
+      nil
+    end
+
     def post(path, body)
-      uri = URI.parse("#{@gateway_url}#{path}")
-      req = Net::HTTP::Post.new(uri)
+      req = Net::HTTP::Post.new("#{@uri.path}#{path}")
       req["Authorization"] = "Bearer #{@token}"
       req["Content-Type"] = "application/json"
       req.body = JSON.generate(body)
 
-      res = Net::HTTP.start(uri.hostname, uri.port, use_ssl: uri.scheme == "https", open_timeout: 10, read_timeout: 60) { |http| http.request(req) }
+      attempts = 0
+      begin
+        reused = !Thread.current[@connection_key].nil?
+        res = connection.request(req)
+      rescue EOFError, Errno::ECONNRESET, Errno::EPIPE, IOError => e
+        drop_connection
+        attempts += 1
+        # The gateway closed the kept-alive connection while it was idle: once more, on a new one.
+        retry if reused && attempts == 1
+        raise e
+      rescue StandardError
+        drop_connection
+        raise
+      end
+      drop_connection if res["connection"].to_s.downcase == "close"
       raise GatewayError.new(res.code.to_i, res.body) unless res.code.to_i.between?(200, 299)
 
-      JSON.parse(res.body)
+      res.body.to_s.empty? ? {} : JSON.parse(res.body)
     end
   end
 
-  # In-app worker: long-polls the gateway, runs up to `concurrency` jobs and workflow tasks at once on threads with the
-  # app's context (`app:`), renews their leases, and on SIGTERM/SIGINT (or `stop`) drains the running tasks and deregisters.
+  # Every gateway call of a running worker, on threads of its own, so a handler thread never waits for HTTP: a poller
+  # keeps a small buffer of leased tasks (free slots plus `prefetch`), an acker sends the outcomes handlers queue
+  # (POST /sdk/tasks/ack, up to 100 per call after at most `ack_linger_ms`, retried while the gateway is unavailable; a
+  # task stays leased until its outcome is acknowledged; when `ack_buffer` outcomes wait, handlers wait), and a
+  # heartbeater renews every lease the worker holds in one call (POST /sdk/tasks/heartbeat).
+  class Transport
+    attr_reader :ready, :lock, :changed
+    attr_accessor :held
+
+    def initialize(ack_buffer)
+      @ready = Queue.new
+      @acks = SizedQueue.new(ack_buffer)
+      @lock = Mutex.new
+      @changed = ConditionVariable.new
+      @held = 0 # buffered + running
+      @leased = {}
+      @cancelled = {}
+      @checkpoints = {}
+      @beat_wake = Queue.new
+      @ack_done = false
+      @give_up = false
+      @beat_stop = false
+    end
+
+    attr_writer :ack_done, :give_up, :beat_stop
+
+    def give_up?
+      @give_up
+    end
+
+    def leased(tasks)
+      @lock.synchronize do
+        tasks.each { |t| @leased[t["lease_token"]] = true }
+        @held += tasks.size
+      end
+      tasks.each { |t| @ready << t }
+    end
+
+    def settle(item)
+      loop do
+        return if @acks.push(item, timeout: 0.5)
+        return if @give_up # left to its lease
+      end
+    end
+
+    def checkpoint(token, step_id, output)
+      @lock.synchronize { (@checkpoints[token] ||= {})[step_id] = output }
+      @beat_wake << true
+    end
+
+    def cancel_requested?(token)
+      @beat_wake << true
+      @lock.synchronize { @cancelled[token] == true }
+    end
+
+    def release(token)
+      @lock.synchronize do
+        @leased.delete(token)
+        @cancelled.delete(token)
+        @checkpoints.delete(token)
+      end
+    end
+
+    def ack(client, worker_id, linger)
+      loop do
+        first = @acks.pop(timeout: 0.1)
+        if first.nil?
+          return if @ack_done
+
+          next
+        end
+        batch = [first]
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + linger
+        while batch.size < 100
+          left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          more = left.positive? ? @acks.pop(timeout: left) : (@acks.pop(true) rescue nil)
+          break if more.nil?
+
+          batch << more
+        end
+        send_acks(client, worker_id, batch)
+      end
+    end
+
+    def send_acks(client, worker_id, batch)
+      delay = 0.25
+      loop do
+        begin
+          client.ack_tasks(worker_id: worker_id, items: batch)
+          break # a refused item (its lease is gone) is not sent again either
+        rescue GatewayError => e
+          if e.status == 413 && batch.size > 1 # too large for one call: in halves
+            half = batch.size / 2
+            send_acks(client, worker_id, batch[0, half])
+            send_acks(client, worker_id, batch[half..])
+            return
+          end
+          if e.status < 500 && e.status != 429
+            warn "joobq: the gateway refused #{batch.size} outcomes: #{e.message}"
+            break
+          end
+        rescue StandardError
+          nil
+        end
+        break if @give_up # shutting down: the leases bring these tasks back
+
+        sleep delay
+        delay = [delay * 2, 5.0].min
+      end
+      batch.each { |item| release(item[:token]) }
+    end
+
+    def heartbeat(client, worker_id, lease_ttl_ms, &register)
+      every = [lease_ttl_ms / 3000.0, 0.5].max
+      now = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+      next_all = now.call + every
+      last_register = now.call
+      until @beat_stop
+        @beat_wake.pop(timeout: [next_all - now.call, 0].max)
+        @beat_wake.clear
+        return if @beat_stop
+
+        all = now.call >= next_all
+        tokens, sent = @lock.synchronize do
+          list = all ? @leased.keys : @checkpoints.keys.select { |t| @leased.key?(t) }
+          [list, list.each_with_object({}) { |t, h| (cp = @checkpoints.delete(t)) && h[t] = cp }]
+        end
+        tokens.each_slice(500) do |chunk|
+          res = client.heartbeat_tasks(worker_id: worker_id, leases: chunk.map { |t| { token: t, checkpoints: sent[t] } },
+                                       lease_ttl_ms: lease_ttl_ms)
+          @lock.synchronize do
+            Array(res["leases"]).each do |lease|
+              token = lease["lease_token"]
+              if lease["error"]
+                @leased.delete(token) # gone: its outcome will be refused, nothing to renew
+              elsif @leased.key?(token)
+                @cancelled[token] = lease["cancel_requested"] == true
+              end
+            end
+          end
+        rescue StandardError
+          @lock.synchronize do # sent again with the next heartbeat (and with the outcome in any case)
+            chunk.each { |t| @checkpoints[t] = sent[t].merge(@checkpoints[t] || {}) if sent[t] && @leased.key?(t) }
+          end
+        end
+        next_all = now.call + every if all
+        if now.call - last_register > 10
+          register.call
+          last_register = now.call
+        end
+      end
+    end
+  end
+
+  # In-app worker: runs up to `concurrency` jobs and workflow tasks at once on threads with the app's context (`app:`),
+  # and on SIGTERM/SIGINT (or `stop`) drains the running tasks, sends their outcomes and deregisters. Its gateway calls
+  # run beside the handlers (`Transport`), never in their way.
   class Worker
     attr_reader :task_queues
 
     def initialize(client:, worker_id:, task_queues: [], app: nil, app_context: nil, scope_factory: nil, concurrency: 4,
-                   service_name: nil, team: nil, lease_ttl_ms: 30_000, poll_timeout_ms: 5_000, drain_timeout: 30.0)
+                   service_name: nil, team: nil, lease_ttl_ms: 30_000, poll_timeout_ms: 5_000, drain_timeout: 30.0,
+                   prefetch: nil, ack_buffer: nil, ack_linger_ms: 5)
       @client = client
       @worker_id = worker_id
       @task_queues = Array(task_queues).dup
@@ -684,13 +933,17 @@ module JoobQ
       @lease_ttl_ms = lease_ttl_ms
       @poll_timeout_ms = poll_timeout_ms
       @drain_timeout = drain_timeout
+      # Leases held beyond the free slots, so a handler that finishes finds its next task at once.
+      @prefetch = [prefetch.nil? ? [@concurrency / 2, 1].max : prefetch.to_i, 0].max
+      # Outcomes queued for the acker before handlers wait for it.
+      @ack_buffer = [ack_buffer.nil? ? 4 * @concurrency : ack_buffer.to_i, 1].max
+      @ack_linger = [ack_linger_ms.to_f, 0].max / 1000.0
       @handlers = {}
       @middlewares = []
-      @inflight = {}
-      @lock = Mutex.new
       @stopping = false
       @workflows = {}
       @blueprints_sent = {}
+      @transport = nil
     end
 
     def use(&block)
@@ -727,12 +980,12 @@ module JoobQ
       token = task["lease_token"]
       handler = @handlers[task["name"]]
       unless handler
-        report { @client.fail_task(token, worker_id: @worker_id, error: NonRetryableError.new("No handler registered for #{task['name']}"), retryable: false) }
+        settle(token, { outcome: "fail" }.merge(JoobQ.failure(NonRetryableError.new("No handler registered for #{task['name']}"), retryable: false)))
         return { "status" => "failed" }
       end
 
       app = @scope_factory ? @scope_factory.call(task) : @app_context
-      ctx = ExecutionContext.new(app, task, @worker_id, @client, @lease_ttl_ms)
+      ctx = ExecutionContext.new(app, task, @worker_id, @client, @lease_ttl_ms, @transport)
 
       runner = @middlewares.reverse.inject(-> { handler.call(task["payload"], ctx) }) do |next_fn, mw|
         -> { mw.call(ctx, next_fn) }
@@ -741,14 +994,14 @@ module JoobQ
       begin
         output = runner.call
       rescue WorkflowSuspended => e
-        report { @client.complete_task(token, worker_id: @worker_id, checkpoints: ctx.checkpoints, suspend: e.suspend) }
+        settle(token, { outcome: "complete", output: nil, checkpoints: ctx.checkpoints, suspend: e.suspend })
         return { "status" => "waiting" }
       rescue StandardError => e
         retryable = !e.is_a?(NonRetryableError)
-        report { @client.fail_task(token, worker_id: @worker_id, error: e, retryable: retryable, checkpoints: ctx.checkpoints) }
+        settle(token, { outcome: "fail" }.merge(JoobQ.failure(e, retryable: retryable, checkpoints: ctx.checkpoints)))
         return { "status" => "failed" }
       end
-      report { @client.complete_task(token, worker_id: @worker_id, output: output, checkpoints: ctx.checkpoints) }
+      settle(token, { outcome: "complete", output: output, checkpoints: ctx.checkpoints })
       { "status" => "completed", "output" => output }
     end
 
@@ -758,12 +1011,13 @@ module JoobQ
       process_task(JSON.parse(raw_body))
     end
 
-    # Stops polling; `start` returns once the running tasks have finished (or `drain_timeout` passed).
+    # Stops polling; `start` returns once the running tasks have finished and their outcomes are acknowledged (or
+    # `drain_timeout` passed).
     def stop
       @stopping = true
     end
 
-    # Runs until SIGTERM/SIGINT or `stop`, then drains the running tasks and deregisters.
+    # Runs until SIGTERM/SIGINT or `stop`, then drains the running tasks, sends their outcomes and deregisters.
     def start(install_signal_handlers: true)
       if install_signal_handlers
         %w[TERM INT].each { |sig| Signal.trap(sig) { @stopping = true } }
@@ -778,16 +1032,44 @@ module JoobQ
           backoff = [backoff * 2, 5.0].min
         end
       end
-      renewer = Thread.new { renew_leases }
+      t = Transport.new(@ack_buffer)
+      @transport = t
+      threads = Array.new(@concurrency) do
+        Thread.new do
+          while (task = t.ready.pop)
+            begin
+              process_task(task)
+            rescue StandardError => e
+              warn "joobq: task #{task['id']} could not be settled: #{e.message}"
+            ensure
+              t.lock.synchronize do
+                t.held -= 1
+                t.changed.broadcast
+              end
+            end
+          end
+        end
+      end
+      acker = Thread.new { t.ack(@client, @worker_id, @ack_linger) }
+      beat = Thread.new do
+        t.heartbeat(@client, @worker_id, @lease_ttl_ms) do
+          register unless @stopping
+        rescue StandardError
+          nil
+        end
+      end
+
+      capacity = @concurrency + @prefetch
       backoff = 0.25
       until @stopping
-        free = @concurrency - @lock.synchronize { @inflight.size }
-        if free <= 0
-          sleep 0.05
-          next
+        room = t.lock.synchronize do
+          t.changed.wait(t.lock, 0.5) while t.held >= capacity && !@stopping
+          capacity - t.held
         end
+        break if @stopping
+
         begin
-          tasks = @client.poll_tasks(worker_id: @worker_id, task_queues: @task_queues, max_tasks: free,
+          tasks = @client.poll_tasks(worker_id: @worker_id, task_queues: @task_queues, max_tasks: [room, 100].min,
                                      timeout_ms: @poll_timeout_ms, lease_ttl_ms: @lease_ttl_ms)
           backoff = 0.25
         rescue StandardError
@@ -795,20 +1077,22 @@ module JoobQ
           backoff = [backoff * 2, 5.0].min
           next
         end
-        tasks.each do |task|
-          token = task["lease_token"]
-          @lock.synchronize do
-            @inflight[token] = Thread.new do
-              process_task(task)
-            ensure
-              @lock.synchronize { @inflight.delete(token) }
-            end
-          end
-        end
+        t.leased(tasks)
       end
-      deadline = Time.now + @drain_timeout
-      sleep 0.05 while @lock.synchronize { @inflight.any? } && Time.now < deadline
-      renewer.kill
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @drain_timeout
+      left = -> { deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+      t.lock.synchronize { t.changed.wait(t.lock, [left.call, 0.05].min) while t.held.positive? && left.call.positive? }
+      threads.size.times { t.ready << nil }
+      t.ack_done = true
+      unless acker.join([left.call, 0.01].max)
+        t.give_up = true
+        acker.join(5)
+      end
+      t.give_up = true
+      t.beat_stop = true
+      beat.join(5)
+      @transport = nil
       begin
         @client.deregister_worker(worker_id: @worker_id)
       rescue StandardError
@@ -818,6 +1102,16 @@ module JoobQ
     alias run start
 
     private
+
+    # Hands the outcome to the acker (waiting while its queue is full); outside `start` (push delivery) it is sent here.
+    def settle(token, item)
+      item = item.merge(token: token)
+      if @transport
+        @transport.settle(item)
+      else
+        report { @client.ack_tasks(worker_id: @worker_id, items: [item]) }
+      end
+    end
 
     def register
       register_blueprints # first: a worker that shows up has its blueprints in
@@ -838,27 +1132,6 @@ module JoobQ
           warn "joobq: blueprint of #{name} refused: #{e.message}"
         end
         @blueprints_sent[name] = true
-      end
-    end
-
-    def renew_leases
-      every = [@lease_ttl_ms / 3000.0, 0.5].max
-      last_register = Time.now
-      loop do
-        sleep every
-        @lock.synchronize { @inflight.keys }.each do |token|
-          @client.heartbeat_task(token, worker_id: @worker_id, lease_ttl_ms: @lease_ttl_ms)
-        rescue StandardError
-          nil
-        end
-        next unless !@stopping && Time.now - last_register > 10
-
-        begin
-          register
-        rescue StandardError
-          nil
-        end
-        last_register = Time.now
       end
     end
 
