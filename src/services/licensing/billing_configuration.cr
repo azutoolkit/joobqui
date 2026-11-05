@@ -12,7 +12,8 @@ module JoobQUI::Licensing
     getter grace_days : Int32
 
     def self.configured?(env = ENV) : Bool
-      KEYS.any? { |key| env.has_key?(key) }
+      # An empty value (a Render `sync: false` variable not filled in yet) does not count.
+      KEYS.any? { |key| env[key]?.presence }
     end
 
     # `issuer` is the Authly issuer (`JOOBQUI_AUTH_ISSUER`), nil when identity is not configured.

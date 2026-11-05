@@ -273,6 +273,31 @@ describe "Control-plane billing configuration" do
     PL::L::BillingConfiguration.from_env(base.reject("JOOBQUI_STRIPE_TEAM_PRICE"), issuer).prices.keys.should eq(%w[starter])
   end
 
+  it "ignores Stripe variables that are present but empty (Render sync: false not filled in)" do
+    PL::L::BillingConfiguration.configured?({"JOOBQUI_STRIPE_SECRET_KEY" => "", "JOOBQUI_STRIPE_STARTER_PRICE" => ""}).should be_false
+    PL::L::BillingConfiguration.configured?({"JOOBQUI_STRIPE_STARTER_PRICE" => "price_x"}).should be_true
+  end
+
+  it "keys rate limits on the proxy's client header only when it holds an address" do
+    context = ->(value : String?) do
+      request = HTTP::Request.new("POST", "/auth/signup")
+      request.headers["True-Client-IP"] = value if value
+      request.remote_address = Socket::IPAddress.new("10.0.0.9", 443)
+      HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+    end
+    saved = PL::CP::ClientAddress.header
+    begin
+      PL::CP::ClientAddress.header = nil
+      PL::CP::ClientAddress.of(context.call("203.0.113.7")).should eq("10.0.0.9")
+      PL::CP::ClientAddress.header = "True-Client-IP"
+      PL::CP::ClientAddress.of(context.call("203.0.113.7, 10.1.1.1")).should eq("203.0.113.7")
+      PL::CP::ClientAddress.of(context.call("not-an-address")).should eq("10.0.0.9")
+      PL::CP::ClientAddress.of(context.call(nil)).should eq("10.0.0.9")
+    ensure
+      PL::CP::ClientAddress.header = saved
+    end
+  end
+
   it "bounds the grace period" do
     expect_raises(ArgumentError, /GRACE_DAYS/) { PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_BILLING_GRACE_DAYS" => "31"}), issuer) }
     PL::L::BillingConfiguration.from_env(base.merge({"JOOBQUI_BILLING_GRACE_DAYS" => "0"}), issuer).grace_days.should eq(0)
