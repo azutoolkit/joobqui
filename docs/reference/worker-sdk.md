@@ -21,20 +21,22 @@ layout:
 
 JoobQ workers run in 9 languages: **Crystal**, **Python**, **TypeScript** (Node.js), **Ruby**, **Go**, **Rust**, **Java**, **PHP**, and **.NET** (C#). Crystal workers use the JoobQ and JoobQ Pro shards and talk to your Redis directly. The other 8 SDKs (`sdks/<language>` in the joobqui repository) talk to the JoobQUI SDK gateway (`/api/v1/sdk`) with the SDK token: they enqueue jobs, start and signal workflows, poll tasks, heartbeat, and complete or fail tasks with a stack trace.
 
-The SDKs share one vocabulary (a job's `queue` and `retries`, sealed fields, `NonRetryableError` / `NonRetryableException`, `workflow`, `step`, `compensation`, `retry_policy`, `input` / `output` / `ref`) and one contract (`templates/sdks/CONTRACT.md`). `script/sdk-conformance` runs the same 13 scenarios through every language against a real server and checks the outcome through the console API.
+The SDKs share one vocabulary (a job's `queue` and `retries`, sealed fields, `NonRetryableError` / `NonRetryableException`, `workflow`, `step`, `compensation`, `retry_policy`, `input` / `output` / `ref`) and one contract (`templates/sdks/CONTRACT.md`). `script/sdk-conformance` runs the same 16 scenarios through every language against a real server and checks the outcome through the console API.
 
 | | Crystal | Python | TypeScript | Ruby | Go | Rust | Java | PHP | .NET |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Define and enqueue jobs, delayed enqueue | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Sealed fields (from the job's definition) | ✅ in the worker | ✅ by the gateway | ✅ by the gateway | ✅ by the gateway | ✅ by the gateway | ✅ by the gateway | ✅ by the gateway | ✅ by the gateway | ✅ by the gateway |
-| Worker run loop, lease renewal, graceful shutdown | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ one task at a time | ✅ |
+| Worker run loop, lease renewal, graceful shutdown | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ process pool (pcntl) | ✅ |
 | Workflow steps, retries, compensation | ✅ engine | in the worker | in the worker | in the worker | in the worker | in the worker | in the worker | in the worker | in the worker |
 | Step input references | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Durable `wait_for` / `timer` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `parallel` / `sequence` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ in order | ✅ |
+| `parallel` / `sequence` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ a process per branch (pcntl) | ✅ |
+| Queries (`POST /workflows/:id/query`) | ✅ engine | ✅ by the server | ✅ by the server | ✅ by the server | ✅ by the server | ✅ by the server | ✅ by the server | ✅ by the server | ✅ by the server |
+| Whole structure in the console graph | ✅ | ✅ blueprint | ✅ blueprint | ✅ blueprint | ✅ blueprint | ✅ blueprint | ✅ blueprint | ✅ blueprint | ✅ blueprint |
 | Resume after a worker dies | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-*In the worker*: an SDK workflow runs as one task inside your worker and reports each finished node to JoobQUI as a checkpoint (with the lease heartbeat), so a worker that takes the run over resumes after the last one. *Durable*: at a `wait_for` or `timer` the worker hands the run back to the gateway and holds no lease; the gateway queues the task again when the signal arrives, the timer is due, or the wait times out (then the step fails with `SignalTimeout` and the run compensates). Crystal jobs have no non-retryable error yet: JoobQ retries every error until the job's retries run out.
+*In the worker*: an SDK workflow runs as one task inside your worker and reports each finished node to JoobQUI as a checkpoint (with the lease heartbeat), so a worker that takes the run over resumes after the last one. *Durable*: at a `wait_for` or `timer` the worker hands the run back to the gateway and holds no lease; the gateway queues the task again when the signal arrives, the timer is due, or the wait times out (then the step fails with `SignalTimeout` and the run compensates). Crystal jobs have no non-retryable error yet: JoobQ retries every error until the job's retries run out. *Blueprint*: at start an SDK worker sends each workflow's structure (nodes, references, retry, compensation, queries) to the gateway, versioned by its content hash; the console shows an SDK run's steps from it, also those that have not run yet, and the server answers its queries from the run's input and checkpoints, without asking a worker (see `templates/sdks/CONTRACT.md`).
 
 ---
 
@@ -983,7 +985,7 @@ $wf->waitFor(name: 'manager_approval', signal: 'approve', timeoutMs: 600000)
 {% endcode %}
 
 {% hint style="info" %}
-PHP has no threads: `parallel` runs its branches one after the other (the output is the same `{child: output}` map).
+PHP has no threads: with ext-pcntl, `parallel` forks a process per branch and gets the outputs back over a pipe as JSON (the same `{child: output}` map). A branch's process has its own copy of the app (the worker's `appFactory` builds a fresh one): what it changes in memory is not seen by the workflow. Without ext-pcntl the branches run one after the other, and the log says so once.
 {% endhint %}
 {% endtab %}
 
@@ -1129,13 +1131,14 @@ SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default)
 ```php
 <?php
 $client = new JoobQClient((string) getenv('JOOBQ_GATEWAY_URL'), (string) getenv('JOOBQUI_SDK_TOKEN'));
-$worker = new JoobQWorker($client, 'php-worker-1', ['billing-php'], new BillingApp(), serviceName: 'billing-service');
+$worker = new JoobQWorker($client, 'php-worker-1', ['billing-php'], new BillingApp(), serviceName: 'billing-service',
+    concurrency: 4, appFactory: fn () => new BillingApp());
 $worker->registerJob(FraudRiskAssessmentJob::class)->registerWorkflow($checkoutWf);
 $worker->run(); // returns after SIGTERM/SIGINT (pcntl) or stop()
 ```
 {% endcode %}
 
-SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default) and deregisters. PHP runs one task at a time and renews its lease from a forked child; run more processes for more throughput.
+SIGTERM or SIGINT stops polling, lets the running tasks finish (30 s by default) and deregisters. With ext-pcntl and `concurrency` > 1 the worker forks a pool of `concurrency` processes, each polling and running one task at a time; the parent keeps the worker registered, replaces a process that dies, and on SIGTERM/SIGINT forwards the signal, waits for the running tasks (`drainTimeoutMs`) and deregisters. The processes share no state: each has its own app, built by `appFactory` (called once in each process) or copied from `$app` at the fork. A connection opened before the fork would be shared by every process, so open connections lazily or in `appFactory`. Each task's lease is renewed from a forked child. Without ext-pcntl the worker runs one task at a time and logs that once.
 {% endtab %}
 
 {% tab title="🟣 .NET" %}
