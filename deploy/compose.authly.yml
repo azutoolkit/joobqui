@@ -1,22 +1,27 @@
 # docker compose -f compose.yml -f deploy/compose.authly.yml ...
 # Generate keys first with scripts/init-authly-signing.py; preserve the original
 # JOOBQUI_SECRETS_KEY in secrets/identity_encryption_key when importing factors.
+# compose.yml mounts the secrets_data volume read-only at /run/secrets, so these
+# files go to /run/identity: Docker cannot create a mount point inside that volume.
 x-identity: &identity
   JOOBQUI_AUTH_ISSUE: ${JOOBQUI_AUTH_ISSUE:-true}
   JOOBQUI_AUTH_MODE: ${JOOBQUI_AUTH_MODE:-authly}
   JOOBQUI_AUTH_ISSUER: ${JOOBQUI_AUTH_ISSUER:?Set the central HTTPS identity origin}
   JOOBQUI_AUTH_KEY_ID: ${JOOBQUI_AUTH_KEY_ID:-identity-v1}
-  JOOBQUI_AUTH_SIGNING_KEY_FILE: /run/secrets/authly_signing_key
-  JOOBQUI_AUTH_PUBLIC_KEYS_FILE: /run/secrets/authly_public_keys
-  JOOBQUI_SECRETS_KEY_FILE: /run/secrets/identity_encryption_key
+  JOOBQUI_AUTH_SIGNING_KEY_FILE: /run/identity/authly_signing_key
+  JOOBQUI_AUTH_PUBLIC_KEYS_FILE: /run/identity/authly_public_keys
+  JOOBQUI_SECRETS_KEY_FILE: /run/identity/identity_encryption_key
   JOOBQUI_MFA_REQUIRED_ROLES: ${JOOBQUI_MFA_REQUIRED_ROLES:-}
 services:
   app:
     environment: *identity
-    secrets: [authly_signing_key, authly_public_keys, identity_encryption_key]
+    secrets: &identity-secrets
+      - {source: authly_signing_key, target: /run/identity/authly_signing_key}
+      - {source: authly_public_keys, target: /run/identity/authly_public_keys}
+      - {source: identity_encryption_key, target: /run/identity/identity_encryption_key}
   migrate:
     environment: *identity
-    secrets: [authly_signing_key, authly_public_keys, identity_encryption_key]
+    secrets: *identity-secrets
 secrets:
   authly_signing_key: {file: ./secrets/authly/signing_key.pem}
   authly_public_keys: {file: ./secrets/authly/public_keys.json}
