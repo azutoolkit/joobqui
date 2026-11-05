@@ -1,0 +1,16 @@
+# HTTPS in front of licensed self-hosted JoobQUI (deploy/selfhosted.compose.yml, profile https).
+# Requests go round robin to every `app` replica (Docker's DNS lists them); no sticky sessions are needed: sessions are
+# signed cookies and all state is in Redis and PostgreSQL. SDK long-polls last up to 5 seconds.
+{$JOOBQUI_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy {
+    dynamic a app 4000 {
+      refresh 10s
+    }
+    lb_policy round_robin
+    health_uri /joobq/health/check
+    health_interval 10s
+    # Replaces whatever the client sent: JOOBQUI_CLIENT_IP_HEADER=X-Real-IP trusts only this value.
+    header_up X-Real-IP {remote_host}
+  }
+}
