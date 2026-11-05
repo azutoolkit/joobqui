@@ -1,5 +1,6 @@
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
+import { unified } from '@astrojs/markdown-remark';
 
 // Deployment target. Render (render.yaml) serves the site from the domain root;
 // set BASE_PATH only when hosting under a sub-path (e.g. GitHub Pages: /joobqui).
@@ -39,7 +40,8 @@ export default defineConfig({
     '/docs/explanation/workflows-event-history-and-sagas': '/docs/explanation/workflow-execution-and-sagas',
   },
   markdown: {
-    rehypePlugins: [rehypeBaseLinks],
+    // The unified (remark/rehype) processor, for the rehype plugin above; Astro 7's default processor runs no plugins.
+    processor: unified({ rehypePlugins: [rehypeBaseLinks] }),
     shikiConfig: {
       // Both themes are emitted as CSS variables; global.css picks one from data-theme.
       themes: { light: 'github-light', dark: 'github-dark-dimmed' },
@@ -49,13 +51,5 @@ export default defineConfig({
   },
   vite: {
     plugins: [tailwindcss()],
-    // The docs come from the console's catalog in ../frontend/utils (src/lib/catalog.ts). Left to itself, Vite's esbuild
-    // pass reads the nearest tsconfig, frontend/tsconfig.json, which extends Nuxt's generated .nuxt/tsconfig.json: that
-    // only exists after `nuxi prepare`, so clean checkouts (Render, CI) failed. A fixed tsconfigRaw string skips the
-    // lookup; it holds the options of astro/tsconfigs/base that affect transpiling (strict only affects type checks,
-    // which `astro check` still does with tsconfig.json).
-    esbuild: {
-      tsconfigRaw: JSON.stringify({ compilerOptions: { target: 'ESNext', verbatimModuleSyntax: true, jsx: 'preserve' } }),
-    },
   },
 });
