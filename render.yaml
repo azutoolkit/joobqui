@@ -19,9 +19,9 @@ databases:
 
 services:
   # The control plane: the root Dockerfile, the `joobqui-control-plane` binary (ENTRYPOINT) with `serve` (CMD).
-  # The build reads the private joobq-pro shard with a GitHub token from the Docker build secret `github_token`:
-  # add a Secret File named exactly `github_token` to this service (a fine-grained token with read access to
-  # azutoolkit/joobq-pro). It is mounted only for that build step and never stored in the image.
+  # The build reads the private joobq-pro shard with GITHUB_TOKEN (a fine-grained token with Contents: read on
+  # azutoolkit/joobq-pro). Render hands service environment variables to Docker builds as build arguments; the
+  # Dockerfile declares it in the builder stage only, so it is not in the deployed image. Set it in the dashboard.
   - type: web
     name: joobqui-control-plane
     runtime: docker
@@ -61,6 +61,9 @@ services:
       #   echo "primary:$(openssl rand -base64 32)"
       # Changing or losing it makes the sealed values unreadable.
       - key: JOOBQUI_ENCRYPTION_KEYS
+        sync: false
+      # Read-only GitHub token for azutoolkit/joobq-pro, used by the Docker build only (see above).
+      - key: GITHUB_TOKEN
         sync: false
       # Later, when they are ready (all secrets: set them in the dashboard, never here):
       #   JOOBQUI_PUBLIC_ORIGIN                         the portal's public HTTPS origin
