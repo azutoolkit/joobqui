@@ -20,14 +20,97 @@ const HEARTBEAT_EVERY = 5000
 const METRICS_EVERY = 2000
 const SPAWN_EVERY = 7000
 
-const DEAD_ERRORS = [
-  { type: 'Redis::CommandTimeoutError', message: 'Redis command timed out after 2.0s' },
-  { type: 'PG::ConnectionLost', message: 'connection reset by peer' },
-  { type: 'JSON::ParseException', message: 'Unexpected char \'<\' at line 1, column 1' },
-  { type: 'HTTP::Client::Error', message: '503 Service Unavailable from payments-gateway' },
-  { type: 'Mailer::SmtpError', message: '421 4.7.0 try again later' },
-  { type: 'DivisionByZeroError', message: 'Division by zero' },
+/** A dead job's failure, shaped like JoobQ's `ErrorContext` (Crystal) or the SDK gateway's `fail` body (other languages). */
+interface DeadError {
+  type: string
+  message: string
+  /** Crystal: the frames between the job and the error, innermost first, as `file:line:col in 'method'`. */
+  frames?: string[]
+  /** SDK workers: the language and its structured frames (outermost first, as the SDKs send them). */
+  sdk?: { language: string; frames: { file: string; line: number; function: string }[]; raw: string }
+}
+
+// The tail every Crystal job's trace ends with: the JoobQ worker fiber that ran it.
+const WORKER_FRAMES = [
+  "lib/joobq/src/joobq/middlewares/timeout.cr:24:11 in 'call'",
+  "lib/joobq/src/joobq/middlewares/retry.cr:31:9 in 'call'",
+  "lib/joobq/src/joobq/worker.cr:262:13 in 'execute'",
+  "lib/joobq/src/joobq/worker.cr:118:9 in 'handle_job_async'",
+  "/usr/share/crystal/src/fiber.cr:170:11 in 'run'",
+  '???',
 ]
+
+const DEAD_ERRORS: DeadError[] = [
+  {
+    type: 'Redis::CommandTimeoutError', message: 'Redis command timed out after 2.0s',
+    frames: ["lib/redis/src/redis/connection.cr:87:9 in 'read'", "lib/redis/src/redis/client.cr:142:5 in 'run'", "src/services/inventory.cr:58:7 in 'reserve'", "src/jobs/{queue}_job.cr:42:7 in 'perform'"],
+  },
+  {
+    type: 'PG::ConnectionLost', message: 'connection reset by peer',
+    frames: ["/usr/share/crystal/src/io/evented.cr:77:7 in 'read'", "lib/pg/src/pq/connection.cr:212:9 in 'read_one_frame'", "lib/db/src/db/pool_statement.cr:29:30 in 'exec'", "src/repositories/ledger_repository.cr:31:5 in 'post_entry'", "src/jobs/{queue}_job.cr:27:9 in 'perform'"],
+  },
+  {
+    type: 'JSON::ParseException', message: "Unexpected char '<' at line 1, column 1",
+    frames: ["/usr/share/crystal/src/json/lexer.cr:330:7 in 'raise'", "/usr/share/crystal/src/json/pull_parser.cr:160:9 in 'read_next'", "/usr/share/crystal/src/json/from_json.cr:13:3 in 'from_json'", "src/clients/carrier_client.cr:64:16 in 'quote'", "src/jobs/{queue}_job.cr:35:7 in 'perform'"],
+  },
+  {
+    type: 'HTTP::Client::Error', message: '503 Service Unavailable from payments-gateway',
+    frames: ["src/clients/payments_gateway.cr:88:11 in 'capture'", "src/services/billing/charge.cr:22:7 in 'call'", "src/jobs/{queue}_job.cr:51:5 in 'perform'"],
+  },
+  {
+    type: 'Mailer::SmtpError', message: '421 4.7.0 try again later',
+    frames: ["lib/carbon_smtp_adapter/src/carbon/smtp_adapter.cr:46:9 in 'deliver_now'", "src/mailers/welcome_mailer.cr:19:5 in 'deliver'", "src/jobs/{queue}_job.cr:18:7 in 'perform'"],
+  },
+  {
+    type: 'DivisionByZeroError', message: 'Division by zero',
+    frames: ["/usr/share/crystal/src/int.cr:141:7 in 'check_div_argument'", "/usr/share/crystal/src/int.cr:107:5 in '//'", "src/reports/conversion_report.cr:73:20 in 'rate'", "src/jobs/{queue}_job.cr:29:9 in 'perform'"],
+  },
+  {
+    type: 'FraudModelUnavailable', message: 'risk model endpoint returned 504 after 3 attempts',
+    sdk: {
+      language: 'python',
+      frames: [
+        { file: '/srv/billing/app.py', line: 118, function: 'perform' },
+        { file: '/srv/billing/fraud/scoring.py', line: 47, function: 'score_transaction' },
+        { file: '/usr/local/lib/python3.12/site-packages/httpx/_client.py', line: 1014, function: 'send' },
+        { file: '/usr/local/lib/python3.12/site-packages/httpx/_transports/default.py', line: 233, function: 'handle_request' },
+        { file: '/usr/local/lib/python3.12/socket.py', line: 720, function: 'readinto' },
+      ],
+      raw: 'Traceback (most recent call last):\n  File "/srv/billing/app.py", line 118, in perform\n  File "/srv/billing/fraud/scoring.py", line 47, in score_transaction\nFraudModelUnavailable: risk model endpoint returned 504 after 3 attempts',
+    },
+  },
+  {
+    type: 'StockReservationError', message: 'inventory-service refused reservation: sku SKU-4410 out of stock',
+    sdk: {
+      language: 'typescript',
+      frames: [
+        { file: '/app/dist/jobs/capturePayment.js', line: 64, function: 'perform' },
+        { file: '/app/dist/services/inventory.js', line: 31, function: 'InventoryClient.reserve' },
+        { file: '/app/node_modules/undici/lib/fetch/index.js', line: 1146, function: 'fetchFinale' },
+        { file: 'node:internal/process/task_queues', line: 95, function: 'processTicksAndRejections' },
+      ],
+      raw: 'StockReservationError: inventory-service refused reservation: sku SKU-4410 out of stock\n    at perform (/app/dist/jobs/capturePayment.js:64:11)',
+    },
+  },
+  {
+    type: '*errors.errorString', message: 'carrier API 503 Service Unavailable: DHL Express manifest endpoint timed out',
+    sdk: {
+      language: 'go',
+      frames: [
+        { file: '/src/fulfillment/main.go', line: 41, function: 'main.(*LogisticsApp).AllocateShipment' },
+        { file: '/src/fulfillment/main.go', line: 77, function: 'main.allocateShipmentJob' },
+        { file: '/go/pkg/mod/github.com/azutoolkit/joobq-sdk-go@v0.1.0/joobq.go', line: 802, function: 'joobq.(*Worker[...]).run' },
+        { file: '/usr/local/go/src/runtime/asm_amd64.s', line: 1700, function: 'runtime.goexit' },
+      ],
+      raw: 'carrier API 503 Service Unavailable: DHL Express manifest endpoint timed out',
+    },
+  },
+]
+
+/** The `error` the SDK gateway stores for a failed SDK task (src/services/api/resources/sdk_gateway.cr, fail_task). */
+function sdkError(error: DeadError) {
+  return { type: error.type, message: error.message, retryable: true, sdk_language: error.sdk!.language, stack_frames: error.sdk!.frames, raw_stacktrace: error.sdk!.raw }
+}
 
 interface QueueState {
   name: string
@@ -363,14 +446,15 @@ export class MockWorld {
     })
   }
 
-  private deadEntry(queue: string, failed_at: number, error: { type: string; message: string }, redrivable: boolean): DlqEntry {
+  private deadEntry(queue: string, failed_at: number, error: DeadError, redrivable: boolean): DlqEntry {
     const jid = this.prng.uuid()
     const job = redrivable
       ? {
           jid, queue, status: 'dead', retries: 0, max_retries: 5, expires: failed_at + 3 * 24 * HOUR,
-          error: {
+          error: error.sdk ? sdkError(error) : {
             failed_at: new Date(failed_at).toISOString(), message: error.message, error_type: 'implementation_error', error_class: error.type, retry_count: 5, cause: '',
-            backtrace: `src/jobs/${queue}_job.cr:42:7 in 'perform'\nlib/joobq/src/joobq/worker.cr:118:9 in 'handle_job_async'`,
+            // As JoobQ's ErrorContext stores it: `inspect_with_backtrace`, line by line, stripped.
+            backtrace: [`${error.message} (${error.type})`, ...[...(error.frames ?? []), ...WORKER_FRAMES].map((f) => `from ${f.replace('{queue}', queue)}`)].join('\n'),
             system_context: { hostname: this.prng.pick(HOSTS), process_id: String(this.prng.int(1000, 9999)), crystal_version: '1.22.0' },
           },
           user_id: this.prng.int(1000, 99_999), payload: { attempt_token: this.prng.uuid().slice(0, 8), amount_cents: this.prng.int(500, 250_000) },
