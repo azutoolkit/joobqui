@@ -48,6 +48,7 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 | `joobqui:alerts:rules`, `joobqui:alerts:notified:*`, `joobqui:alerts:test:*` | alert rules, notification de-duplication (120 s), the pacing of channel tests |
 | `joobqui:lease:alerts`, `joobqui:lease:retention`, `joobqui:retention:lease` | leader leases (below) and the lease each dead-letter or workflow retention pass takes |
 | `joobqui:mfa:challenge:*`, `joobqui:oidc:state:*` | a sign-in waiting for its second factor (5 minutes); a single sign-on flow in progress (10 minutes) |
+| `joobqui:sdk:blueprints:<workflow>`, `joobqui:sdk:blueprint_defs:<workflow>` | SDK workflow blueprints (the newest 50 versions of each, by content hash) and which engine stand-in definition each version got |
 
 Sessions themselves are not stored on the server: they are encrypted, signed cookies (`Session::CookieStore`). Only their revocations are in Redis.
 
@@ -81,6 +82,7 @@ Lost, and not recoverable from this application:
 
 Rebuilt by itself:
 - the schedules and their definitions (they come from JoobQ's configuration, not Redis), the worker registry (workers register again), counters and latency samples (start from zero), the leader leases (an instance takes them again within 30 seconds).
+- SDK workflow blueprints: every SDK worker registers its workflows' blueprints again when it starts (before it shows up on the workers page).
 - workflow definitions are registered by the processes that call `register` when they start (I did not trace where the definition is persisted, so check that your workflows show up after the restart).
 
 Steps: bring Redis back, restart the application instances and the workers (so they register again), check `/api/v1/capabilities` and the console's workers page, tell job owners what was lost, re-create alert rules and unpause schedules that were paused. Accounts, tokens, the audit trail and notification channels are in Postgres and are untouched.
