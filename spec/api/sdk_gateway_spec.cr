@@ -15,6 +15,7 @@ describe JoobQUI::Api::Resources::SdkGateway do
     doc["openapi"].as_s.should eq("3.1.0")
     paths = doc["paths"].as_h.keys.sort!
     paths.should eq([
+      "/api/v1/sdk/blueprints",
       "/api/v1/sdk/jobs",
       "/api/v1/sdk/openapi.json",
       "/api/v1/sdk/tasks/poll",
@@ -254,6 +255,141 @@ describe JoobQUI::Api::Resources::SdkGateway do
     latest = WfSpec.engine.latest_definition("TreasuryReconciliationWorkflow").not_nil!
     latest.version.should eq(2)
     latest.steps[0].kind.signal?.should be_true
+  end
+
+  describe "workflow blueprints" do
+    blueprint = ->(extra_query : Bool) do
+      queries = {"total" => "${steps.charge.output.amount}", "customer" => "${input.customer}", "approver" => "${steps.approval.output.by}"}
+      queries["receipt"] = "${steps.receipt.output}" if extra_query
+      JSON.parse({
+        name:       "BlueprintCheckout",
+        version:    1,
+        task_queue: "checkout-py",
+        queries:    queries,
+        nodes:      [
+          {name: "reserve", kind: "step", activity: "reserve_stock", references: ["${input.sku}"],
+           compensate: {activity: "release_stock", references: ["${steps.reserve.output}"]}},
+          {name: "parallel_2", kind: "parallel", children: [
+            {name: "charge", kind: "step", activity: "charge_card", references: ["${input.customer}"],
+             retry: {attempts: 3, initial_ms: 100, backoff: 2, maximum_ms: 1000}},
+            {name: "notify", kind: "step"},
+          ]},
+          {name: "approval", kind: "wait_for", signal: "approve", timeout_ms: 60_000},
+          {name: "cool_off", kind: "timer", for_ms: 1_000},
+          {name: "receipt", kind: "step", references: ["${steps.charge.output}", "${steps.approval.output.by}"]},
+        ],
+      }.to_json)
+    end
+
+    register = ->(body : JSON::Any) do
+      ApiSpec.post("/api/v1/sdk/blueprints", {name: body["name"].as_s, sdk_language: "python", worker_id: "py-1", blueprint: body},
+        headers: {"Authorization" => "Bearer #{ApiSpec::TOKEN}"}, on: AccessSpec.api)
+    end
+
+    it "keeps each new content hash beside the old ones and does nothing for a known one" do
+      first = register.call(blueprint.call(false))
+      first.status.should eq(200)
+      first.json["created"].as_bool.should be_true
+      hash = first.json["blueprint_hash"].as_s
+      hash.size.should eq(16)
+
+      again = register.call(blueprint.call(false))
+      again.json["created"].as_bool.should be_false
+      again.json["blueprint_hash"].as_s.should eq(hash)
+      again.json["definition"].as_s.should eq(first.json["definition"].as_s)
+      WfSpec.engine.latest_definition("BlueprintCheckout").not_nil!.version.should eq(1)
+
+      changed = register.call(blueprint.call(true))
+      changed.json["created"].as_bool.should be_true
+      changed.json["blueprint_hash"].as_s.should_not eq(hash)
+      stored = ApiSpec.store.redis.hkeys("joobqui:sdk:blueprints:BlueprintCheckout").map(&.to_s).sort!
+      stored.should eq([hash, changed.json["blueprint_hash"].as_s].sort!)
+      latest = WfSpec.engine.latest_definition("BlueprintCheckout").not_nil!
+      latest.version.should eq(2)
+      latest.steps.map(&.id).should eq(["execute"]) # the engine still only waits: the SDK worker runs the nodes
+      latest.queries.has_key?("receipt").should be_true
+    end
+
+    it "shows an SDK run with its blueprint's structure and answers its queries from the input and checkpoints" do
+      register.call(blueprint.call(false)).status.should eq(200)
+      ApiSpec.post("/api/v1/sdk/workflows", {name: "BlueprintCheckout", id: "wf-blueprint-1", task_queue: "checkout-py",
+                                             input: {customer: "cust-7", sku: "sku-1", api_token: "do-not-show"}},
+        headers: headers, on: AccessSpec.api).status.should eq(201)
+      # A newer version registered while the run is in flight does not change the run's structure or queries.
+      register.call(blueprint.call(true)).json["created"].as_bool.should be_true
+
+      detail = ApiSpec.get("/api/v1/workflows/wf-blueprint-1", headers: headers, on: AccessSpec.api).json
+      steps = detail["steps"].as_a
+      steps.map(&.["id"].as_s).should eq(["reserve", "charge", "notify", "approval", "cool_off", "receipt"])
+      steps.all? { |s| s["status"].as_s == "pending" }.should be_true
+      by_id = steps.to_h { |s| {s["id"].as_s, s} }
+      by_id["reserve"]["depends_on"].as_a.should be_empty
+      by_id["charge"]["depends_on"].as_a.map(&.as_s).should eq(["reserve"])
+      by_id["notify"]["depends_on"].as_a.map(&.as_s).should eq(["reserve"])
+      by_id["approval"]["depends_on"].as_a.map(&.as_s).sort!.should eq(["charge", "notify"])
+      by_id["receipt"]["depends_on"].as_a.map(&.as_s).should eq(["cool_off"])
+      by_id["approval"]["kind"].as_s.should eq("signal")
+      by_id["approval"]["signal"].as_s.should eq("approve")
+      by_id["cool_off"]["kind"].as_s.should eq("timer")
+      by_id["charge"]["activity"].as_s.should eq("charge_card")
+      by_id["charge"]["max_attempts"].as_i.should eq(3)
+      detail["queries"].as_a.map(&.as_s).should contain("total")
+      detail["queries"].as_a.map(&.as_s).should_not contain("receipt")
+      detail["steps_total"].as_i.should eq(6)
+
+      query = ->(name : String) do
+        ApiSpec.post("/api/v1/workflows/wf-blueprint-1/query", {name: name}, headers: headers, on: AccessSpec.api)
+      end
+      query.call("customer").json["result"].as_s.should eq("cust-7")
+      query.call("total").json["result"].raw.should be_nil # charge has not run yet
+      query.call("receipt").status.should eq(404)          # the run keeps the version it started on
+
+      task = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "py-1", task_queues: ["checkout-py"], max_tasks: 1},
+        headers: headers, on: AccessSpec.api).json["tasks"].as_a.first
+      token = task["lease_token"].as_s
+      ApiSpec.post("/api/v1/sdk/tasks/#{token}/heartbeat", {
+        worker_id: "py-1", checkpoints: {"reserve" => {held: true}, "charge" => {amount: 4999}, "notify" => {sent: true}},
+      }, headers: headers, on: AccessSpec.api).status.should eq(200)
+      ApiSpec.post("/api/v1/sdk/tasks/#{token}/complete", {
+        worker_id: "py-1", suspend: {step_id: "approval", kind: "signal", signal: "approve", timeout_ms: 60_000},
+      }, headers: headers, on: AccessSpec.api).json["status"].as_s.should eq("waiting")
+
+      query.call("total").json["result"].as_i.should eq(4999)
+      detail = ApiSpec.get("/api/v1/workflows/wf-blueprint-1", headers: headers, on: AccessSpec.api).json
+      states = detail["steps"].as_a.to_h { |s| {s["id"].as_s, s["status"].as_s} }
+      states.should eq({"reserve" => "completed", "charge" => "completed", "notify" => "completed", "approval" => "waiting",
+                        "cool_off" => "pending", "receipt" => "pending"})
+
+      ApiSpec.post("/api/v1/workflows/wf-blueprint-1/signal", {name: "approve", payload: {by: "alice"}},
+        headers: headers, on: AccessSpec.api).status.should eq(204)
+      AccessSpec.api.sdk_gateway.sweep(4_i64)
+      query.call("approver").json["result"].as_s.should eq("alice")
+      ApiSpec.post("/api/v1/workflows/wf-blueprint-1/query", {name: "state"}, headers: headers, on: AccessSpec.api).status.should eq(200)
+    end
+
+    it "refuses a blueprint whose references, queries or nodes the engine could not serve" do
+      bad = ->(nodes : Array(Hash(String, JSON::Any)), queries : Hash(String, String)) do
+        ApiSpec.post("/api/v1/sdk/blueprints", {name: "BadBlueprint", sdk_language: "go",
+                                                blueprint: {nodes: nodes, queries: queries}}, headers: headers, on: AccessSpec.api)
+      end
+      step = ->(name : String, refs : Array(String)) do
+        {"name" => JSON::Any.new(name), "kind" => JSON::Any.new("step"), "references" => JSON::Any.new(refs.map { |r| JSON::Any.new(r) })}
+      end
+      ok = [step.call("a", ["${input.x}"])]
+      bad.call(ok, {"x" => "${steps.missing.output}"}).status.should eq(422)
+      bad.call(ok, {"state" => "${input}"}).status.should eq(422)
+      bad.call(ok, {"x" => "not a reference"}).status.should eq(422)
+      bad.call([step.call("a", ["${steps.ghost.output}"])], {} of String => String).status.should eq(422)
+      bad.call([step.call("a", [] of String), step.call("a", [] of String)], {} of String => String).status.should eq(422)
+      bad.call([step.call("execute", [] of String)], {} of String => String).status.should eq(422)
+      bad.call([{"name" => JSON::Any.new("w"), "kind" => JSON::Any.new("wait_for"), "signal" => JSON::Any.new("joobqui.sdk.execute")}],
+        {} of String => String).status.should eq(422)
+      bad.call(ok, {"x" => "${steps.a.output.total}"}).status.should eq(200)
+
+      WfSpec.register(JoobQPro::Workflows::Definition.new("NativeOnly", [JoobQPro::Workflows::Step.activity("a", "act")]))
+      ApiSpec.post("/api/v1/sdk/blueprints", {name: "NativeOnly", sdk_language: "go", blueprint: {nodes: ok}},
+        headers: headers, on: AccessSpec.api).status.should eq(409)
+    end
   end
 
   it "signs and verifies X-JoobQ-Signature for in-app push webhook task delivery" do

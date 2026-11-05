@@ -1,0 +1,304 @@
+module JoobQUI::Api
+  # The blueprints of code-first SDK workflows, which their workers send when they start (`POST /api/v1/sdk/blueprints`).
+  #
+  # A blueprint is the workflow's structure as data: its nodes (steps, waits, timers, parallel and sequence groups), the
+  # references each step's input makes, its retry and compensation, and its queries. It is normalized (only known fields
+  # are kept, so a literal input never reaches Redis), and versioned by the SHA-256 of that normal form.
+  #
+  # Each new version gets an engine stand-in definition of its own (the one signal step the engine waits on, plus the
+  # blueprint's queries), so a run is pinned to the version it started on by the engine's own `def_hash`, queries are
+  # answered by the engine (`Client#query`, from the run's input and checkpoints), and the console shows the run with the
+  # blueprint's real structure (`#display`). Registering a known version does nothing; a new one is kept beside the old.
+  class SdkBlueprints
+    # name => {blueprint hash => Record}
+    PREFIX = "joobqui:sdk:blueprints:"
+    # name => {engine definition hash => blueprint hash}: which blueprint a run's `def_hash` stands for.
+    BY_DEF = "joobqui:sdk:blueprint_defs:"
+
+    KINDS            = %w[step wait_for timer parallel sequence]
+    LEAVES           = %w[step wait_for timer]
+    RESERVED_QUERIES = %w[state steps]
+    REFERENCE        = /\A\$\{(input|steps|signals|updates)(?:\.([\w\-:\[\]]+))?(?:\.[\w\-:\[\]]+)*\}\z/
+    NAME             = /\A[\w\-.:]{1,200}\z/
+    MAX_NODES        =        500
+    MAX_DEPTH        =          8
+    MAX_QUERIES      =        100
+    MAX_REFERENCES   =         64
+    MAX_BYTES        =    262_144
+    MAX_VERSIONS     =         50
+    CLAIM_STALE_MS   = 30_000_i64
+    CACHE_SIZE       =      1_000
+
+    record Record, blueprint_hash : String, name : String, sdk_language : String, registered_at : Int64,
+      def_hash : String?, blueprint : JSON::Any do
+      include JSON::Serializable
+    end
+
+    # How the stand-in definition of a new version is made (the gateway's: it knows what a stand-in is).
+    alias StandIn = Proc(String, Hash(String, String), JoobQPro::Workflows::Definition)
+
+    def initialize(@redis : ::Redis::PooledClient)
+      @cache = {} of String => JoobQPro::Workflows::Definition?
+      @lock = Sync::Mutex.new
+    end
+
+    # Registers a version; `{record, created}`. The stand-in is built (not yet published) by `stand_in`, its hash written
+    # here, and only then published by `publish`, so no run can be pinned to a definition this map does not know.
+    def register(name : String, sdk_language : String, raw : JSON::Any, stand_in : StandIn,
+                 publish : Proc(JoobQPro::Workflows::Definition, Nil), now : Int64 = Time.utc.to_unix_ms) : {Record, Bool}
+      raise Invalid.new("name is not a workflow name (letters, digits, _ - . :)") unless NAME.matches?(name)
+      normal = normalize(name, raw)
+      text = canonical(normal)
+      raise Invalid.new("blueprint is larger than #{MAX_BYTES} bytes") if text.bytesize > MAX_BYTES
+      hash = Digest::SHA256.hexdigest(text)[0, 16]
+      key = PREFIX + name
+
+      if known = @redis.hget(key, hash).try { |json| Record.from_json(json) }
+        return {known, false} if known.def_hash || now - known.registered_at < CLAIM_STALE_MS
+      end
+      claim = Record.new(hash, name, Api.clean(sdk_language.downcase, 32), now, nil, normal)
+      unless known || @redis.hsetnx(key, hash, claim.to_json) == 1
+        return {Record.from_json(@redis.hget(key, hash).not_nil!), false} # another worker registers it now
+      end
+
+      queries = normal["queries"].as_h.transform_values(&.as_s)
+      definition = stand_in.call(name, queries)
+      done = Record.new(hash, name, claim.sdk_language, now, definition.hash_id, normal)
+      @redis.pipelined do |pipe|
+        pipe.hset(BY_DEF + name, definition.hash_id, hash)
+        pipe.hset(key, hash, done.to_json)
+      end
+      publish.call(definition)
+      prune(name, hash)
+      {done, true}
+    end
+
+    # The structure a run shows in the console: a definition built from its blueprint (never registered or run), or nil
+    # for a run that has none (a Crystal workflow, or an SDK run started before its worker registered a blueprint).
+    def display(state : JoobQPro::Workflows::State) : JoobQPro::Workflows::Definition?
+      cache_key = "#{state.name}:#{state.def_hash}"
+      @lock.synchronize { return @cache[cache_key] if @cache.has_key?(cache_key) }
+      found = lookup(state.name, state.def_hash)
+      @lock.synchronize do
+        @cache.clear if @cache.size >= CACHE_SIZE
+        @cache[cache_key] = found # a def_hash names one blueprint for good: safe to keep
+      end
+      found
+    end
+
+    def find(name : String, hash : String) : Record?
+      @redis.hget(PREFIX + name, hash).try { |json| Record.from_json(json) }
+    end
+
+    private def lookup(name : String, def_hash : String) : JoobQPro::Workflows::Definition?
+      hash = @redis.hget(BY_DEF + name, def_hash) || return
+      record = find(name, hash) || return
+      SdkBlueprints.definition(record.blueprint)
+    rescue JSON::ParseException | KeyError | TypeCastError
+      nil
+    end
+
+    # Steps for the console: the leaves of the blueprint, each depending on the leaves that run before it (a parallel
+    # group's branches all start after what precedes the group, and what follows waits for every branch).
+    def self.definition(blueprint : JSON::Any) : JoobQPro::Workflows::Definition
+      steps = [] of JoobQPro::Workflows::Step
+      place_all(blueprint["nodes"].as_a, [] of String, steps)
+      queries = blueprint["queries"].as_h.transform_values(&.as_s)
+      JoobQPro::Workflows::Definition.new(blueprint["name"].as_s, steps, version: blueprint["version"].as_i, queries: queries)
+    end
+
+    private def self.place_all(nodes : Array(JSON::Any), before : Array(String), steps : Array(JoobQPro::Workflows::Step)) : Array(String)
+      nodes.reduce(before) { |preds, node| place(node, preds, steps) }
+    end
+
+    private def self.place(node : JSON::Any, before : Array(String), steps : Array(JoobQPro::Workflows::Step)) : Array(String)
+      name = node["name"].as_s
+      case node["kind"].as_s
+      when "sequence" then place_all(node["children"].as_a, before, steps)
+      when "parallel"
+        ends = node["children"].as_a.flat_map { |child| place(child, before, steps) }
+        ends.empty? ? before : ends
+      when "wait_for"
+        steps << JoobQPro::Workflows::Step.signal(name, node["signal"].as_s, before.dup, timeout_ms: node["timeout_ms"]?.try(&.as_i64?))
+        [name]
+      when "timer"
+        steps << JoobQPro::Workflows::Step.timer(name, node["for_ms"].as_i64, before.dup)
+        [name]
+      else
+        retry = JoobQPro::Workflows::RetryPolicy.new(max_attempts: node["retry"]?.try(&.["attempts"]?).try(&.as_i?) || 1)
+        compensate = node["compensate"]?.try(&.as_h?).try do |comp|
+          JoobQPro::Workflows::Compensation.new(comp["activity"]?.try(&.as_s?) || "#{JoobQPro::Workflows::State::COMPENSATION_PREFIX}#{name}")
+        end
+        steps << JoobQPro::Workflows::Step.activity(name, node["activity"]?.try(&.as_s?) || name, before.dup, retry: retry, compensate: compensate)
+        [name]
+      end
+    end
+
+    # Keeps the newest MAX_VERSIONS versions of a workflow (and always the one just registered). A run of a dropped
+    # version still answers its queries (they live in its engine definition) and shows its steps as recorded.
+    private def prune(name : String, keep : String) : Nil
+      all = @redis.hgetall(PREFIX + name)
+      return if all.size <= MAX_VERSIONS
+
+      records = all.values.compact_map { |json| Record.from_json(json) rescue nil }
+      stale = records.reject { |r| r.blueprint_hash == keep }.sort_by!(&.registered_at).first(all.size - MAX_VERSIONS)
+      return if stale.empty?
+
+      stale.each do |record|
+        @redis.hdel(PREFIX + name, record.blueprint_hash)
+        record.def_hash.try { |def_hash| @redis.hdel(BY_DEF + name, def_hash) }
+      end
+    end
+
+    # ---- normal form ----------------------------------------------------------------------------------------------
+
+    private def normalize(name : String, raw : JSON::Any) : JSON::Any
+      body = raw.as_h? || raise Invalid.new("blueprint must be an object")
+      nodes = body["nodes"]?.try(&.as_a?) || raise Invalid.new("blueprint.nodes must be a list")
+      raise Invalid.new("blueprint.nodes must not be empty") if nodes.empty?
+      seen = Set(String).new
+      normal_nodes = nodes.map { |node| normal_node(node, 1, seen) }
+      raise Invalid.new("blueprint has more than #{MAX_NODES} nodes") if seen.size > MAX_NODES
+      leaves = Set(String).new
+      collect_leaves(normal_nodes, leaves)
+      normal_nodes.each { |node| check_references(node, leaves) }
+
+      queries = body["queries"]?.try { |q| q.as_h? || raise Invalid.new("blueprint.queries must be an object") } || {} of String => JSON::Any
+      raise Invalid.new("blueprint has more than #{MAX_QUERIES} queries") if queries.size > MAX_QUERIES
+      normal_queries = {} of String => JSON::Any
+      queries.each do |query, expr|
+        raise Invalid.new("query name #{Api.clean(query, 64).inspect} is not valid (letters, digits, _ and -)") unless JoobQPro::Workflows::Definition.valid_id?(query) && query.size <= 100
+        raise Invalid.new("query name #{query.inspect} is reserved") if RESERVED_QUERIES.includes?(query)
+        text = expr.as_s? || raise Invalid.new("query #{query} must be a reference string")
+        check_reference(text, leaves, "query #{query}")
+        normal_queries[query] = JSON::Any.new(text)
+      end
+
+      version = body["version"]?.try(&.as_i?) || 1
+      raise Invalid.new("blueprint.version must be between 1 and 1000000") unless 1 <= version <= 1_000_000
+      object({
+        "name"       => JSON::Any.new(name),
+        "version"    => JSON::Any.new(version.to_i64),
+        "task_queue" => JSON::Any.new(Api.clean(body["task_queue"]?.try(&.as_s?) || "workflows", 128)),
+        "queries"    => JSON::Any.new(normal_queries),
+        "nodes"      => JSON::Any.new(normal_nodes),
+      })
+    end
+
+    private def normal_node(raw : JSON::Any, depth : Int32, seen : Set(String)) : JSON::Any
+      raise Invalid.new("blueprint nests deeper than #{MAX_DEPTH} levels") if depth > MAX_DEPTH
+      node = raw.as_h? || raise Invalid.new("every blueprint node must be an object")
+      name = node["name"]?.try(&.as_s?) || raise Invalid.new("every blueprint node needs a name")
+      kind = node["kind"]?.try(&.as_s?) || raise Invalid.new("node #{Api.clean(name, 64).inspect} needs a kind")
+      raise Invalid.new("node #{Api.clean(name, 64).inspect} has an unknown kind #{Api.clean(kind, 32).inspect}") unless KINDS.includes?(kind)
+      raise Invalid.new("node name #{Api.clean(name, 64).inspect} is not valid") unless NAME.matches?(name) && !name.starts_with?(JoobQPro::Workflows::State::COMPENSATION_PREFIX)
+      raise Invalid.new("node name #{name.inspect} is reserved") if name == Resources::SdkGateway::POLYGLOT_STEP
+      raise Invalid.new("duplicate node name #{name.inspect}") unless seen.add?(name)
+      raise Invalid.new("blueprint has more than #{MAX_NODES} nodes") if seen.size > MAX_NODES
+
+      fields = {"name" => JSON::Any.new(name), "kind" => JSON::Any.new(kind)}
+      case kind
+      when "parallel", "sequence"
+        children = node["children"]?.try(&.as_a?) || raise Invalid.new("#{kind} #{name.inspect} needs children")
+        fields["children"] = JSON::Any.new(children.map { |child| normal_node(child, depth + 1, seen) })
+      when "wait_for"
+        signal = node["signal"]?.try(&.as_s?).try(&.strip.presence) || raise Invalid.new("wait_for #{name.inspect} needs a signal")
+        Resources::SdkGateway.refuse_reserved_signal!(signal)
+        fields["signal"] = JSON::Any.new(Api.clean(signal, 200))
+        fields["timeout_ms"] = JSON::Any.new(milliseconds(node["timeout_ms"]?, "#{name}.timeout_ms") || 600_000_i64)
+      when "timer"
+        fields["for_ms"] = JSON::Any.new(milliseconds(node["for_ms"]?, "#{name}.for_ms") || raise Invalid.new("timer #{name.inspect} needs for_ms"))
+      else
+        node["activity"]?.try(&.as_s?).try(&.strip.presence).try { |activity| fields["activity"] = JSON::Any.new(Api.clean(activity, 200)) }
+        fields["references"] = JSON::Any.new(references(node["references"]?, name))
+        node["retry"]?.try(&.as_h?).try { |retry| fields["retry"] = normal_retry(retry, name) }
+        node["compensate"]?.try(&.as_h?).try do |comp|
+          normal = {"references" => JSON::Any.new(references(comp["references"]?, "#{name}.compensate"))}
+          comp["activity"]?.try(&.as_s?).try(&.strip.presence).try { |activity| normal["activity"] = JSON::Any.new(Api.clean(activity, 200)) }
+          fields["compensate"] = object(normal)
+        end
+      end
+      object(fields)
+    end
+
+    private def normal_retry(retry : Hash(String, JSON::Any), name : String) : JSON::Any
+      attempts = retry["attempts"]?.try(&.as_i?) || 1
+      raise Invalid.new("#{name}.retry.attempts must be between 1 and 100") unless 1 <= attempts <= 100
+      backoff = retry["backoff"]?.try { |b| b.as_f? || b.as_i?.try(&.to_f) } || 2.0
+      raise Invalid.new("#{name}.retry.backoff must be between 1 and 10") unless 1.0 <= backoff <= 10.0
+      object({
+        "attempts"   => JSON::Any.new(attempts.to_i64),
+        "initial_ms" => JSON::Any.new(milliseconds(retry["initial_ms"]?, "#{name}.retry.initial_ms") || 1_000_i64),
+        "backoff"    => JSON::Any.new(backoff),
+        "maximum_ms" => JSON::Any.new(milliseconds(retry["maximum_ms"]?, "#{name}.retry.maximum_ms") || 30_000_i64),
+      })
+    end
+
+    private def references(raw : JSON::Any?, where : String) : Array(JSON::Any)
+      return [] of JSON::Any if raw.nil? || raw.raw.nil?
+      list = raw.as_a? || raise Invalid.new("#{where}.references must be a list")
+      raise Invalid.new("#{where} has more than #{MAX_REFERENCES} references") if list.size > MAX_REFERENCES
+      list.map do |item|
+        text = item.as_s? || raise Invalid.new("#{where}.references must be strings")
+        raise Invalid.new("#{where} has a reference that is not a ${...} path") unless REFERENCE.matches?(text)
+        JSON::Any.new(text)
+      end.uniq
+    end
+
+    private def milliseconds(value : JSON::Any?, field : String) : Int64?
+      return if value.nil? || value.raw.nil?
+      ms = value.as_i64? || value.as_f?.try(&.to_i64) || raise Invalid.new("#{field} must be a number")
+      raise Invalid.new("#{field} must be between 0 and #{Resources::SdkGateway::MAX_WAIT_MS}") unless 0 <= ms <= Resources::SdkGateway::MAX_WAIT_MS
+      ms
+    end
+
+    private def collect_leaves(nodes : Array(JSON::Any), into : Set(String)) : Nil
+      nodes.each do |node|
+        if children = node["children"]?
+          collect_leaves(children.as_a, into)
+        else
+          into << node["name"].as_s
+        end
+      end
+    end
+
+    private def check_references(node : JSON::Any, leaves : Set(String)) : Nil
+      node["children"]?.try(&.as_a.each { |child| check_references(child, leaves) })
+      node["references"]?.try(&.as_a.each { |ref| check_reference(ref.as_s, leaves, "step #{node["name"].as_s}") })
+      node["compensate"]?.try(&.["references"].as_a.each { |ref| check_reference(ref.as_s, leaves, "step #{node["name"].as_s}") })
+    end
+
+    # The SDKs' rule for step inputs: `${input...}`, `${steps.<step>.output...}` of a step the blueprint has (or the
+    # signals and updates the run received).
+    private def check_reference(text : String, leaves : Set(String), where : String) : Nil
+      match = REFERENCE.match(text) || raise Invalid.new("#{where}: #{Api.clean(text, 120).inspect} is not a ${input...} or ${steps.<step>.output...} reference")
+      return unless match[1] == "steps"
+      step = match[2]? || raise Invalid.new("#{where}: ${steps} must name a step")
+      raise Invalid.new("#{where} refers to an unknown step #{Api.clean(step, 64).inspect}") unless leaves.includes?(step)
+    end
+
+    private def object(fields : Hash(String, JSON::Any)) : JSON::Any
+      JSON::Any.new(fields)
+    end
+
+    # Sorted keys, no spaces: the same blueprint hashes the same whatever order a language wrote its keys in.
+    def canonical(node : JSON::Any) : String
+      JSON.build { |builder| SdkBlueprints.canonical(node, builder) }
+    end
+
+    def self.canonical(node : JSON::Any, builder : JSON::Builder) : Nil
+      if hash = node.as_h?
+        builder.object do
+          hash.keys.sort!.each do |key|
+            builder.string(key)
+            canonical(hash[key], builder)
+          end
+        end
+      elsif list = node.as_a?
+        builder.array { list.each { |item| canonical(item, builder) } }
+      else
+        node.to_json(builder)
+      end
+    end
+  end
+end

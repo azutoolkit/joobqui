@@ -2189,6 +2189,28 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.SdkBlueprintRegistered": {
+        "properties": {
+          "blueprint_hash": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "definition": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "blueprint_hash",
+          "created"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.SdkHeartbeatResponse": {
         "properties": {
           "cancel_requested": {
@@ -5548,6 +5570,83 @@
         "summary": "Enqueue one run of a schedule now",
         "tags": [
           "Schedules"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/blueprints": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.RegisterBlueprintEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "blueprint": {},
+                  "name": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "sdk_language": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "worker_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "sdk_language"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkBlueprintRegistered"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Register a workflow blueprint, versioned by its content hash",
+        "tags": [
+          "Sdk"
         ],
         "x-required-role": "operator"
       }

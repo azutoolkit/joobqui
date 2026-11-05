@@ -63,14 +63,17 @@ module JoobQUI::Api::Resources
     @sweeper_running = false
     @sweeper_done = ::Channel(Nil).new(1)
 
+    getter blueprints : SdkBlueprints
+
     def initialize(@store : JoobQ::RedisStore, @workflows : JoobQPro::Workflows::Store,
-                   @client : JoobQPro::Workflows::Client, @version : String = "0.1.0")
+                   @client : JoobQPro::Workflows::Client, @version : String = "0.1.0", blueprints : SdkBlueprints? = nil)
       @redis = @store.redis
+      @blueprints = blueprints || SdkBlueprints.new(@redis)
     end
 
     DESCRIPTION = "Producer and Worker Execution API for polyglot JoobQ & JoobQ Pro SDKs. Management operations (pause, resume, redrive, cancel, terminate) are intentionally excluded and performed exclusively in the JoobQUI operator console."
 
-    # Builds a standalone Azu::App with only the 10 SDK endpoints so `GET /api/v1/sdk/openapi.json`
+    # Builds a standalone Azu::App with only the 11 SDK endpoints so `GET /api/v1/sdk/openapi.json`
     # and `./bin/joobqui-selfhosted sdk:openapi` emit a clean, dedicated OpenAPI 3.1 specification.
     def openapi_document : Azu::OpenAPI::Document
       cfg = AzuAuth.configure(Azu::Configuration.new)
@@ -85,6 +88,7 @@ module JoobQUI::Api::Resources
       router.endpoint(Endpoints::Sdk::EnqueueJobEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::StartWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::SignalWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::RegisterBlueprintEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RegisterWorkerEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::DeregisterWorkerEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::PollTasksEndpoint.new(self), prefix: Handler::PREFIX)
@@ -184,6 +188,23 @@ module JoobQUI::Api::Resources
       Views::SdkWorkflowSignaled.new(id, accepted)
     rescue JoobQPro::Workflows::WorkflowNotFound
       raise NotFound.new("Workflow #{id.inspect} was not found")
+    end
+
+    # A worker's blueprint (its workflow's structure and queries). A new content hash gets a stand-in definition of its own
+    # (with the blueprint's queries), so the runs started from then on are pinned to it; a known one changes nothing.
+    def register_blueprint(req : Endpoints::Sdk::RegisterBlueprintRequest, api_req : Request) : Views::SdkBlueprintRegistered
+      name = req.name.strip
+      note = api_req.audit("sdk.blueprint.register", "workflow #{Api.clean(name, 80)}")
+      latest = @workflows.latest_definition(name)
+      if latest && !polyglot?(latest) && !legacy_polyglot?(latest)
+        raise Conflict.new("Workflow #{name.inspect} is defined by a Crystal worker; an SDK blueprint cannot replace it")
+      end
+
+      record, created = @blueprints.register(name, req.sdk_language, req.blueprint,
+        ->(wf_name : String, queries : Hash(String, String)) { stand_in(wf_name, queries) },
+        ->(definition : JoobQPro::Workflows::Definition) { @client.register(definition); nil })
+      note.detail = "blueprint #{record.blueprint_hash} #{created ? "registered" : "already known"}"
+      Views::SdkBlueprintRegistered.new(name, record.blueprint_hash, created, record.def_hash)
     end
 
     def register_worker(req : Endpoints::Sdk::RegisterWorkerRequest) : Views::SdkWorkerRegistered
@@ -577,14 +598,26 @@ module JoobQUI::Api::Resources
     # and fail with "no activity registered as <workflow name>".
     private def polyglot_definition(name : String, latest : JoobQPro::Workflows::Definition?) : JoobQPro::Workflows::Definition
       return latest if latest && !legacy_polyglot?(latest)
-      @client.register(JoobQPro::Workflows::Definition.new(
+      @client.register(stand_in(name, {} of String => String))
+    end
+
+    # The next stand-in of `name`, answering `queries` (`${...}` references, resolved by the engine's `Query.run`).
+    private def stand_in(name : String, queries : Hash(String, String)) : JoobQPro::Workflows::Definition
+      latest = @workflows.latest_definition(name)
+      JoobQPro::Workflows::Definition.new(
         name: name,
         steps: [JoobQPro::Workflows::Step.signal(POLYGLOT_STEP, POLYGLOT_SIGNAL)],
         version: latest.try { |old| old.version + 1 } || 1,
-      ))
+        queries: queries,
+      )
     end
 
     private def polyglot?(definition : JoobQPro::Workflows::Definition) : Bool
+      SdkGateway.stand_in?(definition)
+    end
+
+    # The engine definition of a code-first SDK workflow: one step waiting on the reserved signal.
+    def self.stand_in?(definition : JoobQPro::Workflows::Definition) : Bool
       step = definition.steps.first?
       definition.steps.size == 1 && !step.nil? && step.id == POLYGLOT_STEP && step.signal == POLYGLOT_SIGNAL
     end

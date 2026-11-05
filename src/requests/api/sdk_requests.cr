@@ -61,6 +61,23 @@ module JoobQUI::Api::Endpoints::Sdk
     validate name, presence: true, size: 1..200, message: "name is required"
   end
 
+  # A worker's workflow blueprint (`templates/sdks/CONTRACT.md`, "Blueprint registration").
+  struct RegisterBlueprintRequest
+    include Contract
+
+    getter name : String
+    getter sdk_language : String
+    getter worker_id : String? = nil
+    @[URI::Params::Field(ignore: true)]
+    getter blueprint : JSON::Any = JSON::Any.new(nil)
+
+    def initialize(@name, @sdk_language, @blueprint = JSON::Any.new(nil), @worker_id = nil)
+    end
+
+    validate name, presence: true, size: 1..200, message: "name is required (1..200 chars)"
+    validate sdk_language, presence: true, size: 1..32, message: "sdk_language is required"
+  end
+
   struct RegisterWorkerRequest
     include Contract
 
