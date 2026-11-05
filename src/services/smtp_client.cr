@@ -35,7 +35,9 @@ module JoobQUI
       self.class.helo_name(@from)
     end
 
-    def deliver(to : String, subject : String, html_body : String) : Nil
+    # With `text_body` the message is `multipart/alternative` (a plain-text part, then the HTML part); without it,
+    # a single HTML body as before.
+    def deliver(to : String, subject : String, html_body : String, text_body : String? = nil) : Nil
       [to, subject, @from, @from_name].each { |value| raise Error.new("A header value contains a line break", false) if value.includes?('\r') || value.includes?('\n') }
 
       socket = begin
@@ -48,7 +50,7 @@ module JoobQUI
       accepted = Atomic(Int32).new(0)
       outcome = ::Channel(Exception?).new(1)
       spawn do
-        outcome.send(run(socket, to, subject, html_body, accepted))
+        outcome.send(run(socket, to, subject, html_body, text_body, accepted))
       end
       select
       when failure = outcome.receive
@@ -62,8 +64,8 @@ module JoobQUI
 
     # Runs the conversation and hands back what went wrong, if anything. Once the server has accepted the message nothing
     # that happens afterwards (a failing QUIT, a dropped connection) can make the send a failure, or a retry would send it twice.
-    private def run(socket : TCPSocket, to : String, subject : String, html_body : String, accepted : Atomic(Int32)) : Exception?
-      converse(socket, to, subject, html_body, accepted)
+    private def run(socket : TCPSocket, to : String, subject : String, html_body : String, text_body : String?, accepted : Atomic(Int32)) : Exception?
+      converse(socket, to, subject, html_body, text_body, accepted)
       nil
     rescue ex : Error
       ex
@@ -79,7 +81,7 @@ module JoobQUI
       socket.close rescue nil
     end
 
-    private def converse(socket : TCPSocket, to : String, subject : String, html_body : String, accepted : Atomic(Int32)) : Nil
+    private def converse(socket : TCPSocket, to : String, subject : String, html_body : String, text_body : String?, accepted : Atomic(Int32)) : Nil
       io : IO = socket
       expect(read_reply(io), 220)
       command(io, "EHLO #{helo_name}", 250)
@@ -96,7 +98,7 @@ module JoobQUI
       command(io, "MAIL FROM:<#{@from}>", 250)
       command(io, "RCPT TO:<#{to}>", 250, 251)
       command(io, "DATA", 354)
-      io.print(SmtpClient.dot_stuff(SmtpClient.build_message(@from_name, @from, to, subject, html_body)))
+      io.print(SmtpClient.dot_stuff(SmtpClient.build_message(@from_name, @from, to, subject, html_body, text_body)))
       io.print("\r\n.\r\n")
       io.flush
       expect(read_reply(io), 250)
@@ -146,19 +148,40 @@ module JoobQUI
       value.ascii_only? ? value : "=?UTF-8?B?#{Base64.strict_encode(value)}?="
     end
 
-    # Headers, then the body as base64 (so no byte of it can be taken for protocol).
-    def self.build_message(from_name : String, from : String, to : String, subject : String, html_body : String) : String
+    # Headers, then the body as base64 (so no byte of it can be taken for protocol). With `text_body`, the body is
+    # `multipart/alternative`: the text part first and the HTML part last, the one clients prefer.
+    def self.build_message(from_name : String, from : String, to : String, subject : String, html_body : String, text_body : String? = nil) : String
       String.build do |msg|
         msg << "From: " << encode_header(from_name) << " <" << from << ">\r\n"
         msg << "To: " << to << "\r\n"
         msg << "Subject: " << encode_header(subject) << "\r\n"
         msg << "Date: " << Time.utc.to_rfc2822 << "\r\n"
         msg << "MIME-Version: 1.0\r\n"
-        msg << "Content-Type: text/html; charset=UTF-8\r\n"
-        msg << "Content-Transfer-Encoding: base64\r\n"
-        msg << "\r\n"
-        msg << Base64.encode(normalise_newlines(html_body)).gsub("\n", "\r\n").rstrip
+        if text_body
+          # Base64 never writes `-` or `_`, so no encoded line can be taken for this boundary.
+          boundary = "=_joobq_#{Random::Secure.hex(16)}"
+          msg << "Content-Type: multipart/alternative; boundary=\"" << boundary << "\"\r\n"
+          msg << "\r\n"
+          part(msg, boundary, "text/plain", text_body)
+          part(msg, boundary, "text/html", html_body)
+          msg << "--" << boundary << "--"
+        else
+          body(msg, "text/html", html_body)
+        end
       end
+    end
+
+    private def self.part(msg : String::Builder, boundary : String, type : String, content : String) : Nil
+      msg << "--" << boundary << "\r\n"
+      body(msg, type, content)
+      msg << "\r\n"
+    end
+
+    private def self.body(msg : String::Builder, type : String, content : String) : Nil
+      msg << "Content-Type: " << type << "; charset=UTF-8\r\n"
+      msg << "Content-Transfer-Encoding: base64\r\n"
+      msg << "\r\n"
+      msg << Base64.encode(normalise_newlines(content)).gsub("\n", "\r\n").rstrip
     end
   end
 end

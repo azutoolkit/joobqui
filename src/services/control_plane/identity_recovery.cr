@@ -1,16 +1,19 @@
 module JoobQUI::ControlPlane
   class IdentityRecovery
     @mailer : JoobQUI::SmtpClient?
+    @support : String
     getter signup : Bool
 
     # `mailer` replaces the SMTP client built from `SMTP_*` (specs pass one that records what it was asked to send).
     def initialize(@db : DB::Database, @identity : Identity::Runtime, @limits : RateLimiter, env = ENV, mailer : JoobQUI::SmtpClient? = nil)
       @signup = env["JOOBQUI_SIGNUP_POLICY"]? == "open"
       raise ArgumentError.new("JOOBQUI_SIGNUP_POLICY must be closed or open") unless %w[closed open].includes?(env["JOOBQUI_SIGNUP_POLICY"]? || "closed")
+      # The sender is also the address the mails name for support.
+      @support = env["SMTP_FROM"]? || "noreply@joobqui.example"
       if mailer
         @mailer = mailer
       elsif host = env["SMTP_HOST"]?.presence
-        @mailer = JoobQUI::SmtpClient.new(host, (env["SMTP_PORT"]? || "587").to_i, Identity::Settings.secret(env, "SMTP_USERNAME"), Identity::Settings.secret(env, "SMTP_PASSWORD"), env["SMTP_FROM"]? || "noreply@joobqui.example", "JoobQUI")
+        @mailer = JoobQUI::SmtpClient.new(host, (env["SMTP_PORT"]? || "587").to_i, Identity::Settings.secret(env, "SMTP_USERNAME"), Identity::Settings.secret(env, "SMTP_PASSWORD"), @support, "JoobQ")
       end
       raise ArgumentError.new("Open signup requires SMTP") if @signup && !@mailer
     end
@@ -70,7 +73,8 @@ module JoobQUI::ControlPlane
       Records::AuthlyState.insert(@db).values(key_hash: Digest::SHA256.hexdigest(token), payload: JSON.parse(payload.to_json), expires_at: Time.utc + (purpose == "reset" ? 30.minutes : 24.hours)).commit
       # The fragment is not sent to the server or in Referer headers.
       link = "#{@identity.settings.issuer}/ui/?recovery=#{purpose}#token=#{token}"
-      @mailer.not_nil!.deliver(email, purpose == "reset" ? "Reset your JoobQUI password" : "Verify your JoobQUI email", "<p>Use this single-use link to continue:</p><p><a href=\"#{HTML.escape(link)}\">Continue to JoobQUI</a></p><p>If you did not request this, ignore this email.</p>")
+      mail = RecoveryMail.render(purpose, link, email, @support)
+      @mailer.not_nil!.deliver(email, mail.subject, mail.html, mail.text)
     rescue JoobQUI::SmtpClient::Error
       # Preserve an enumeration-resistant response; no addresses or tokens in logs.
       Log.warn { "identity_recovery_delivery_failed" }

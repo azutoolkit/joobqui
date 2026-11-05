@@ -36,7 +36,7 @@ const toggleTheme = () => {
 
     <aside class="console-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border transition-[width] duration-200 md:flex" :class="ui.sidebarCollapsed ? 'w-[4.5rem]' : 'w-[14.75rem]'">
       <div class="flex h-16 shrink-0 items-center gap-2.5 border-b border-border/60" :class="ui.sidebarCollapsed ? 'justify-center' : 'px-5'">
-        <span class="grid size-9 shrink-0 place-items-center"><AzuBrandMark class="size-8" /></span>
+        <span class="grid size-9 shrink-0 place-items-center"><JoobQBrandMark class="size-8" /></span>
         <div v-if="!ui.sidebarCollapsed" class="leading-none">
           <span class="text-[15px] font-semibold tracking-tight text-foreground">JoobQUI</span>
           <span class="mt-1.5 block text-[8px] font-medium tracking-[.14em] text-muted-foreground uppercase">Self-Hosted Console</span>
@@ -72,7 +72,7 @@ const toggleTheme = () => {
           <SheetContent side="left" class="console-sidebar p-0">
             <SheetTitle class="sr-only">Navigation</SheetTitle>
             <div class="flex h-16 items-center gap-2.5 border-b border-border/60 px-5">
-              <span class="grid size-8 shrink-0 place-items-center"><AzuBrandMark class="size-7" /></span>
+              <span class="grid size-8 shrink-0 place-items-center"><JoobQBrandMark class="size-7" /></span>
               <span class="font-semibold tracking-tight">JoobQUI</span>
             </div>
             <NavLinks @navigate="mobileNav = false" />

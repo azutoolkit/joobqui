@@ -96,11 +96,48 @@ describe JoobQUI::SmtpClient do
       smtp.commands.should contain("MAIL FROM:<from@example.com>")
       smtp.commands.should contain("RCPT TO:<to@example.com>")
       smtp.message.should contain("Subject: Hello\r\n")
+      smtp.message.should contain("Content-Type: text/html; charset=UTF-8\r\n")
       smtp.message.should contain("Content-Transfer-Encoding: base64")
+      smtp.message.should_not contain("multipart")
       body_of(smtp.message).should eq("<p>Hi</p>")
     ensure
       smtp.close
     end
+  end
+
+  it "sends a text part and an HTML part as multipart/alternative when given text" do
+    smtp = FakeSmtp.new
+    begin
+      html = "<p>Hi café</p>\n<p>.dot</p>"
+      text = "Hi café\n.dot\nhttps://app.joobq.io/ui/?recovery=verify#token=abc"
+      client(smtp).deliver("to@example.com", "Hello", html, text)
+
+      headers, body = smtp.message.split("\r\n\r\n", 2)
+      boundary = headers.match(/^Content-Type: multipart\/alternative; boundary="([^"]+)"\r?$/m).not_nil![1]
+      boundary.should match(/\A[0-9A-Za-z=_.-]{20,70}\z/)
+      headers.should contain("MIME-Version: 1.0")
+      headers.should_not contain("Content-Transfer-Encoding")
+
+      sections = body.split("--#{boundary}")
+      sections.last.strip.should eq("--") # the closing delimiter
+      parts = sections[1..-2]
+      parts.size.should eq(2)
+      decoded = parts.map do |part|
+        part_headers, part_body = part.lstrip("\r\n").split("\r\n\r\n", 2)
+        part_headers.should contain("Content-Transfer-Encoding: base64")
+        {part_headers.match(/Content-Type: ([^;]+); charset=UTF-8/).not_nil![1], Base64.decode_string(part_body.gsub(/\s+/, ""))}
+      end
+      decoded.should eq([{"text/plain", text.gsub("\n", "\r\n")}, {"text/html", html.gsub("\n", "\r\n")}])
+    ensure
+      smtp.close
+    end
+  end
+
+  it "picks a new boundary for every message" do
+    one = JoobQUI::SmtpClient.build_message("JoobQ", "a@example.com", "b@example.com", "S", "<p>x</p>", "x")
+    two = JoobQUI::SmtpClient.build_message("JoobQ", "a@example.com", "b@example.com", "S", "<p>x</p>", "x")
+    boundary = ->(message : String) { message.match(/boundary="([^"]+)"/).not_nil![1] }
+    boundary.call(one).should_not eq(boundary.call(two))
   end
 
   it "keeps a body that tries to end the message or add headers from doing so" do
