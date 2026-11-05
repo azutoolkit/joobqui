@@ -31,7 +31,6 @@ export interface HeroCopy {
 export interface Product {
   id: 'oss' | 'pro' | 'console';
   name: string;
-  repo: string;
 }
 
 export interface DocsSection {
@@ -51,8 +50,9 @@ export interface SiteConfig {
   name: string;
   title: string;
   description: string;
-  repoUrl: string;
-  docsSourceUrl: string;
+  /** The SaaS control plane's console sign-in page: the navbar's "Control Plane Login" button. */
+  controlPlaneUrl: string;
+  controlPlaneLogin: string;
   /** Where "Contact sales" and Enterprise CTAs point. */
   contactUrl: string;
   versions: { core: string; pro: string; crystal: string };
@@ -77,52 +77,57 @@ export interface SiteConfig {
     previous: string;
     next: string;
     onThisPage: string;
-    edit: string;
   };
   notFound: { title: string; body: string; home: string; docs: string };
 }
 
+// The control plane (Dockerfile, `joobqui-control-plane`) serves its console under /ui/ (NUXT_APP_BASE_URL=/ui/,
+// `/` redirects there: src/handlers/control_plane/http.cr). The console has no separate login route: for a
+// signed-out visitor frontend/console/app.vue renders the sign-in form at the console root.
+const controlPlaneUrl = 'https://joobqui-control-plane.onrender.com/ui/';
+
 export const site: SiteConfig = {
   name: 'JoobQ',
-  title: 'JoobQ: job queues and durable workflows for Crystal',
+  title: 'JoobQ: job queues and durable workflows for 9 languages, first-class in Crystal',
   description:
-    'Open-source Redis job queues for Crystal, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.',
-  // The site's own repository (navbar GitHub link, issues, "Edit this page"). The JoobQ library
-  // keeps its own link in `products` and the footer.
-  repoUrl: 'https://github.com/azutoolkit/joobqui',
-  docsSourceUrl: 'https://github.com/azutoolkit/joobqui/tree/master/website/src/content/docs',
+    'Open-source Redis job queues for Crystal, worker SDKs for 8 more languages, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.',
+  controlPlaneUrl,
+  controlPlaneLogin: 'Control Plane Login',
   // TODO: replace with the real sales / contact address.
   contactUrl: 'mailto:sales@example.com',
   // The versions the docs' examples were checked against (docs/quick-start in this repo).
   versions: { core: '0.5.1', pro: '0.2.2', crystal: '1.22.0' }, // crystal: shard.yml floor
   products: [
-    { id: 'oss', name: 'JoobQ', repo: 'https://github.com/azutoolkit/joobq' },
-    { id: 'pro', name: 'JoobQ Pro', repo: 'https://github.com/azutoolkit/joobq-pro' },
-    { id: 'console', name: 'JoobQUI', repo: 'https://github.com/azutoolkit/joobqui' },
+    { id: 'oss', name: 'JoobQ' },
+    { id: 'pro', name: 'JoobQ Pro' },
+    { id: 'console', name: 'JoobQUI' },
   ],
   nav: [
     { label: 'Features', href: '#features' },
+    { label: 'Languages', href: '#sdks' },
     { label: 'Workflows', href: '#workflows' },
     { label: 'Console', href: '#console' },
     { label: 'Comparison', href: '#comparison' },
     { label: 'Pricing', href: '#pricing' },
     { label: 'Docs', href: '/docs' },
   ],
-  navCta: { label: 'Get Started', href: '/docs/tutorials/first-10-minutes' },
+  navCta: { label: 'Get Started', href: '/docs/tutorials/01-first-10-minutes' },
   announcement: {
     enabled: true,
     text: 'Typed workflow DSL is available in JoobQ Pro v0.2.2 (authoring preview).',
     linkLabel: 'Build your first workflow',
-    href: '/docs/tutorials/first-durable-workflow',
+    href: '/docs/tutorials/02-your-first-durable-workflow',
   },
   hero: {
     eyebrow: 'Open source core · Pro workflows · Self-hosted console',
     // The brief asked for "Sub-Millisecond ..."; the repository's measurements do not back a
     // sub-millisecond claim (design/implementation-validation.md), so the headline names no number.
-    headline: 'Type-Safe Job Queues & Durable Workflows for Crystal.',
+    // 9 languages: Crystal (the joobq / joobq_pro shards) plus the 8 SDKs in joobqui's sdks/ (dotnet, go, java,
+    // php, python, ruby, rust, typescript), which talk to the JoobQUI SDK gateway (/api/v1/sdk).
+    headline: 'Type-safe job queues & durable workflows for 9 languages — first-class in Crystal.',
     subheadline:
-      'Start with open-source Redis queues in 5 minutes. Scale to event-sourced sagas, deterministic replay, and a real-time self-hosted operator console without leaving Crystal.',
-    primary: { label: 'Quickstart Guide', href: '/docs/tutorials/first-10-minutes' },
+      'Start with open-source Redis queues in Crystal in 5 minutes, and run workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through the JoobQUI gateway. Scale to event-sourced sagas, deterministic replay and a real-time self-hosted operator console.',
+    primary: { label: 'Quickstart Guide', href: '/docs/tutorials/01-first-10-minutes' },
     secondary: { label: 'Explore JoobQUI Console', href: '#console' },
   },
   trust: [
@@ -155,19 +160,17 @@ export const site: SiteConfig = {
     {
       heading: 'Docs',
       links: [
-        { label: 'Quickstart', href: '/docs/tutorials/first-10-minutes' },
+        { label: 'Quickstart', href: '/docs/tutorials/01-first-10-minutes' },
         { label: 'Configuration', href: '/docs/reference/configuration-and-env-vars' },
-        { label: 'REST API & metrics', href: '/docs/reference/rest-api-webhooks-and-metrics' },
+        { label: 'REST API & metrics', href: '/docs/reference/api-and-webhooks' },
         { label: 'Architecture', href: '/docs/explanation/architecture-and-deployment-models' },
       ],
     },
     {
-      heading: 'Source',
+      heading: 'Console',
       links: [
-        { label: 'JoobQ on GitHub', href: 'https://github.com/azutoolkit/joobq' },
-        { label: 'Book (docs/)', href: 'https://github.com/azutoolkit/joobq/tree/master/docs' },
-        { label: 'Changelog & releases', href: 'https://github.com/azutoolkit/joobq/releases' },
-        { label: 'Report an issue', href: 'https://github.com/azutoolkit/joobqui/issues' },
+        { label: 'Control Plane Login', href: controlPlaneUrl },
+        { label: 'Worker SDKs', href: '/#sdks' },
       ],
     },
   ],
@@ -180,7 +183,6 @@ export const site: SiteConfig = {
     previous: 'Previous',
     next: 'Next',
     onThisPage: 'On this page',
-    edit: 'Edit this page on GitHub',
   },
   notFound: {
     title: 'Page not found',

@@ -84,6 +84,9 @@ services:
     buildFilter:
       paths:
         - website/**
+        # The docs are generated from the console's documentation catalog at build time.
+        - frontend/utils/documentation.ts
+        - frontend/utils/documentationCatalog.ts
     envVars:
       - key: NODE_VERSION
         value: "22.12.0"

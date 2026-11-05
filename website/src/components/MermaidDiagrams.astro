@@ -1,0 +1,103 @@
+---
+// Renders the page's ```mermaid blocks (<pre data-mermaid>, written by src/lib/gitbook.ts) as diagrams.
+// mermaid is imported only when the page has one, so other pages never download it. Colours come from the
+// theme tokens in global.css; toggling the theme (data-theme on <html>) draws the diagrams again.
+---
+
+<script>
+  type Mermaid = typeof import('mermaid').default;
+
+  const blocks = Array.from(document.querySelectorAll<HTMLElement>('pre[data-mermaid]'));
+  let mermaid: Mermaid | undefined;
+  let run = 0;
+
+  function token(name: string): string {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function themeVariables() {
+    const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+    const [bg, surface, surface2, line, ink, muted, accent, tint] = ['--bg', '--surface', '--surface-2', '--line-strong', '--ink', '--muted', '--accent', '--accent-tint'].map(token);
+    return {
+      darkMode: dark,
+      background: bg,
+      fontFamily: token('--font-sans') || 'Inter, system-ui, sans-serif',
+      fontSize: '14px',
+      primaryColor: tint,
+      primaryBorderColor: accent,
+      primaryTextColor: ink,
+      secondaryColor: surface2,
+      secondaryBorderColor: line,
+      secondaryTextColor: ink,
+      tertiaryColor: surface,
+      tertiaryBorderColor: line,
+      tertiaryTextColor: ink,
+      mainBkg: tint,
+      nodeBorder: accent,
+      nodeTextColor: ink,
+      clusterBkg: surface2,
+      clusterBorder: line,
+      titleColor: ink,
+      lineColor: muted,
+      textColor: ink,
+      edgeLabelBackground: surface,
+      // Sequence diagrams
+      actorBkg: tint,
+      actorBorder: accent,
+      actorTextColor: ink,
+      actorLineColor: line,
+      signalColor: muted,
+      signalTextColor: ink,
+      labelBoxBkgColor: surface2,
+      labelBoxBorderColor: line,
+      labelTextColor: ink,
+      loopTextColor: ink,
+      noteBkgColor: surface2,
+      noteBorderColor: line,
+      noteTextColor: ink,
+      activationBkgColor: surface2,
+      activationBorderColor: accent,
+      sequenceNumberColor: bg,
+      // State diagrams
+      labelColor: ink,
+      altBackground: surface2,
+    };
+  }
+
+  async function render() {
+    const current = ++run;
+    mermaid ??= (await import('mermaid')).default;
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: themeVariables() });
+    for (const [i, block] of blocks.entries()) {
+      const source = block.dataset.source ?? block.textContent ?? '';
+      block.dataset.source = source;
+      try {
+        const { svg } = await mermaid.render(`mermaid-${i}-${current}`, source);
+        if (current !== run) return; // the theme changed meanwhile: a newer pass draws it
+        let target = block.nextElementSibling as HTMLElement | null;
+        if (!target?.classList.contains('mermaid-svg')) {
+          target = document.createElement('div');
+          target.className = 'mermaid-svg';
+          target.setAttribute('role', 'img');
+          target.setAttribute('aria-label', 'Diagram');
+          block.after(target);
+        }
+        target.innerHTML = svg;
+        // Keep text readable on phones: below its natural width (up to 640px) the diagram scrolls instead of shrinking.
+        const drawn = target.querySelector('svg');
+        const natural = drawn?.viewBox.baseVal?.width ?? 0;
+        if (drawn && natural > 0) drawn.style.minWidth = `${Math.min(natural, 640)}px`;
+        block.hidden = true;
+      } catch (error) {
+        // Leave the source visible: a diagram the library cannot parse is still readable as text.
+        console.warn('mermaid: could not render diagram', i, error);
+        document.getElementById(`dmermaid-${i}-${current}`)?.remove();
+      }
+    }
+  }
+
+  if (blocks.length > 0) {
+    void render();
+    new MutationObserver(() => void render()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+</script>

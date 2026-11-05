@@ -10,28 +10,37 @@ pnpm build     # astro check + static build into dist/
 pnpm preview   # serve dist/
 ```
 
-All copy lives in `src/data/` and `src/content/docs/`. Components (`src/components/`) only lay it out.
+Copy lives in `src/data/`; the docs come from the console (below). Components (`src/components/`) only lay it out.
 
-## 1. Add or edit a docs page (30 seconds)
+## 1. Docs: the self-hosted console's documentation, built in
 
-Create `src/content/docs/<section>/<slug>.md`, where `<section>` is `tutorials`, `how-to`, `reference` or `explanation`:
+There are no Markdown files to edit here. `/docs` is the self-hosted console's documentation catalog,
+`frontend/utils/documentationCatalog.ts` (shown in the console by `components/common/DocumentationPortal.vue`),
+read at build time, so the website and the console cannot drift. Edit a page in the catalog and rebuild (restart
+`pnpm dev`: the catalog is read when the content layer loads).
 
-```md
----
-title: Rotate Redis Credentials
-description: One sentence shown under the title and in search results.
-order: 7          # position in the sidebar section (lower first)
-product: oss      # optional badge: oss | pro | console
----
+| What | Where |
+| --- | --- |
+| Which entries are published, and their URLs | `src/lib/catalog.ts`. Left out: the console's "Creator Architecture" section (quadrant `runbooks`: monorepo and local development, SaaS control-plane and tenant operations, the operations agent internals, the licensing engine) and any entry whose only role is `creator` ("Creator / Platform"). URLs: the catalog id below `/docs` (`/docs/how-to/connect-your-environment`), a section's `README.md` at the section (`/docs/how-to`), the top `README.md` at `/docs` |
+| GitBook syntax | `src/lib/gitbook.ts` turns `{% hint %}`, `{% tabs %}` / `{% tab %}`, `{% stepper %}` / `{% step %}`, `{% code title lineNumbers %}`, `<table data-view="cards">` (with the console's `parseCardsTable`) and `<details>` into HTML; the styles are the `.doc-*` rules in `src/styles/global.css`. Fenced ` ```mermaid ` blocks become diagrams in the browser (see "Mermaid" below) |
+| Links between pages | Written as in GitBook (`../how-to/x.md#anchor`), resolved with the console's `resolveRelativeDocLink`. A link to a left-out page becomes plain text, and a table row or list item that only links to left-out pages is dropped |
+| The collection | `src/content.config.ts`: a content loader over `websiteDocs`; Astro's Markdown pipeline (`astro.config.mjs`) renders each page |
+| Sidebar sections | `docsSections` in `src/data/site.config.ts` (the catalog's quadrants); pages follow the catalog's order |
+| Pages of the website's own | `src/pages/docs/...` plus an entry in `extraDocs` (`src/lib/docs.ts`), e.g. `reference/sdk-installation` (from `src/data/sdks.ts`) |
+| Old URLs | `redirects` in `astro.config.mjs` sends the hand-written pages' URLs to their catalog pages |
 
-Body in Markdown. Link other pages as /docs/how-to/seal-sensitive-payloads.
-```
+Every API, flag and variable a page names must exist in the source (`src/` of joobq, joobq-pro, joobqui): check
+the catalog entry before publishing it.
 
-The page is served at `/docs/<section>/<slug>` and appears in the sidebar automatically. Fenced code blocks
-are highlighted by Shiki (`crystal`, `yaml`, `bash`, `dockerfile`, `json`, ...). Sections and their labels are
-`docsSections` in `src/data/site.config.ts`.
+Render (`render.yaml`, service `joobq-website`) rebuilds on changes under `website/**` only; a change to the catalog
+alone does not redeploy the site until the build filter also lists `frontend/utils/documentation*.ts`.
 
-Every API, flag and variable a page names must exist in the source (`src/` of joobq, joobq-pro, joobqui).
+### Mermaid
+
+` ```mermaid ` blocks are rendered in the browser by `mermaid` (exact version in `package.json`), loaded with a
+dynamic `import()` only on pages that have a diagram (`src/components/MermaidDiagrams.astro`, included by the docs
+layout). The diagram colours are read from the theme tokens and the diagrams are drawn again when the theme is
+toggled. Until the script runs (or without JavaScript) the source is shown.
 
 ## 2. Update pricing, comparison or features
 
@@ -41,9 +50,10 @@ Every API, flag and variable a page names must exist in the source (`src/` of jo
 | Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false` or a short string |
 | Feature grid and the three pillars | `src/data/features.ts` (icons: add a lucide name to `IconName` and to `ICONS` in `FeatureGrid.astro`) |
 | Hero code tabs | `src/data/code-examples.ts` |
+| SDK install tabs (landing page and `/docs/reference/sdk-installation`) | `src/data/sdks.ts`: only install methods that work today (path dependencies for the 8 SDKs, none is on a registry) |
 | Console mock-ups | `src/data/console-preview.ts` |
 | FAQ | `src/data/faq.ts` |
-| Hero copy, nav, footer, links, versions | `src/data/site.config.ts` |
+| Hero copy, nav, footer, links, versions, the Control Plane Login URL (`controlPlaneUrl`) | `src/data/site.config.ts` |
 
 ## 3. Toggle or change the release banner
 
@@ -77,7 +87,7 @@ The output is plain files in `dist/`. Two environment variables control URLs at 
 - **Netlify**: base directory `website`, build command `pnpm build`, publish directory `website/dist`,
   `NODE_VERSION=22`, `SITE_URL=https://<your domain>`.
 
-Root-relative links in Markdown (`/docs/...`) get `BASE_PATH` added at build time; in components use `url()` from
+Root-relative links in the docs (`/docs/...`) get `BASE_PATH` added at build time; in components use `url()` from
 `src/lib/url.ts`.
 
 ## 5. Theme tokens

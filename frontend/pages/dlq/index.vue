@@ -3,6 +3,7 @@ import { Inbox, RotateCcw, Trash2 } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { BulkOutcome, DlqEntry } from '~/types/queue'
 import { formatRelative, shortId } from '~/utils/format'
+import { errorTone, traceOf } from '~/utils/stack-trace'
 
 useHead({ title: 'Dead letters · JoobQ Console' })
 const store = useQueueStore()
@@ -36,6 +37,10 @@ async function run(verb: string, action: () => Promise<BulkOutcome>) {
   }
 }
 const purgeOpen = ref(false)
+
+// The exception class of each row (from the stored job's error) and the inspected job's whole trace.
+const errorClass = (e: DlqEntry) => traceOf(e.job)?.errorClass ?? null
+const inspectedTrace = computed(() => (inspected.value ? traceOf(inspected.value.job, inspected.value.error) : null))
 </script>
 
 <template>
@@ -80,7 +85,15 @@ const purgeOpen = ref(false)
           <TableCell><Checkbox :model-value="store.selected.has(e.jid)" :aria-label="`Select ${e.jid}`" @update:model-value="store.toggle(e.jid)" /></TableCell>
           <TableCell><button type="button" class="font-mono text-xs underline-offset-2 hover:underline" @click="inspected = e">{{ shortId(e.jid, 12) }}</button><Badge v-if="!e.redrivable" variant="warning" class="ml-2">unreadable</Badge></TableCell>
           <TableCell>{{ e.queue }}</TableCell>
-          <TableCell class="max-w-md truncate text-muted-foreground" :title="e.error ?? ''">{{ e.error ?? '—' }}</TableCell>
+          <TableCell class="max-w-md">
+            <button v-if="e.error" type="button" class="block max-w-full text-left" :title="e.error" :data-testid="`dlq-error-${e.jid}`" @click="inspected = e">
+              <span v-if="errorClass(e)" class="block truncate font-mono text-[11px] text-muted-foreground">{{ errorClass(e) }}</span>
+              <Badge :variant="errorTone(e.error, e.redrivable)" class="max-w-full justify-start font-mono font-normal">
+                <span class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" /><span class="truncate">{{ e.error }}</span>
+              </Badge>
+            </button>
+            <span v-else class="text-muted-foreground">—</span>
+          </TableCell>
           <TableCell class="text-right text-muted-foreground">{{ formatRelative(e.failed_at, now) }}</TableCell>
         </TableRow>
       </TableBody>
@@ -90,11 +103,14 @@ const purgeOpen = ref(false)
   <div v-if="store.dlqCursor" class="flex justify-center"><Button variant="outline" :disabled="store.dlqLoading" @click="store.loadDlq(false)">Load more</Button></div>
 
   <Sheet :open="inspected !== null" @update:open="(v) => !v && (inspected = null)">
-    <SheetContent>
-      <SheetHeader class="p-4 pr-12"><SheetTitle class="font-mono text-sm">{{ inspected?.jid }}</SheetTitle><SheetDescription>{{ inspected?.queue }}</SheetDescription></SheetHeader>
-      <div v-if="inspected" class="flex-1 space-y-3 overflow-auto px-4 pb-4">
-        <p v-if="inspected.error" class="rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm">{{ inspected.error }}</p>
-        <JsonViewer :value="inspected.job" max-height="60vh" />
+    <SheetContent class="sm:max-w-2xl">
+      <SheetHeader class="p-4 pr-12"><SheetTitle class="font-mono text-sm">{{ inspected?.jid }}</SheetTitle><SheetDescription>{{ inspected?.queue }}<template v-if="inspected"> · failed {{ formatRelative(inspected.failed_at, now) }}</template></SheetDescription></SheetHeader>
+      <div v-if="inspected" class="flex-1 space-y-4 overflow-auto px-4 pb-4">
+        <StackTrace v-if="inspectedTrace" :trace="inspectedTrace" :tone="errorTone(inspected.error, inspected.redrivable)" />
+        <div>
+          <p class="mb-1 text-xs font-medium text-muted-foreground">Stored job (secret-looking values masked)</p>
+          <JsonViewer :value="inspected.job" max-height="40vh" />
+        </div>
         <Button :disabled="!inspected.redrivable || !canOperate" :title="operatorTitle" @click="run('re-driven', () => store.redrive([inspected!.jid])).then(() => (inspected = null))"><RotateCcw /> Re-drive</Button>
       </div>
     </SheetContent>

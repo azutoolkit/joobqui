@@ -7,12 +7,14 @@ import ConsolePreview from '../components/ConsolePreview.astro';
 import EditionComparison from '../components/EditionComparison.astro';
 import PricingCards from '../components/PricingCards.astro';
 import FAQ from '../components/FAQ.astro';
+import SdkInstall from '../components/SdkInstall.astro';
 import { featureSections } from '../data/features';
 ---
 
 <BaseLayout landing>
   <Hero />
   <EcosystemPillars />
+  <SdkInstall />
   {featureSections.map((section) => <FeatureGrid section={section} />)}
   <ConsolePreview />
   <EditionComparison />

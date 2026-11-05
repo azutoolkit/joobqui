@@ -3,10 +3,12 @@ import { Handle, Position } from '@vue-flow/core'
 import { Activity, Clock, GitBranch, Radio, Undo2 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import type { StepDisplayStatus, StepView } from '~/types/workflow'
-import { NODE_HEIGHT, NODE_WIDTH } from '~/utils/dag-layout'
+import { DEFAULT_GRAPH_DIRECTION, NODE_HEIGHT, NODE_WIDTH, type GraphDirection } from '~/utils/dag-layout'
 import { titleCase } from '~/utils/format'
 
-const props = defineProps<{ data: { step: StepView; selected: boolean } }>()
+const props = defineProps<{ data: { step: StepView; selected: boolean; direction?: GraphDirection } }>()
+// Edges enter at the top and leave at the bottom in the default top-to-bottom graph, left/right otherwise.
+const vertical = computed(() => (props.data.direction ?? DEFAULT_GRAPH_DIRECTION) === 'TB')
 
 const ICONS: Record<string, Component> = { activity: Activity, signal: Radio, timer: Clock, child_workflow: GitBranch, compensation: Undo2 }
 // Emerald = done, amber = in flight or waiting, rose = failed or undone, slate = not started.
@@ -39,7 +41,7 @@ const display = computed<StepDisplayStatus>(() => {
     :data-testid="`step-${data.step.id}`"
     :data-status="display"
   >
-    <Handle type="target" :position="Position.Left" class="!size-2 !border-0 !bg-muted-foreground" />
+    <Handle type="target" :position="vertical ? Position.Top : Position.Left" class="!size-2 !border-0 !bg-muted-foreground" />
     <div class="flex items-center gap-2">
       <component :is="ICONS[data.step.kind]" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span class="truncate font-medium">{{ data.step.id }}</span>
@@ -51,6 +53,6 @@ const display = computed<StepDisplayStatus>(() => {
     <p v-if="data.step.activity" class="mt-1 truncate font-mono text-[11px] text-muted-foreground">{{ data.step.activity }}</p>
     <p v-else class="mt-1 text-[11px] text-muted-foreground">{{ titleCase(data.step.kind) }}</p>
     <p v-if="data.step.scope" class="truncate text-[11px] text-muted-foreground" :title="`Cancellation scope ${data.step.scope}`" data-testid="step-scope">scope {{ data.step.scope }}</p>
-    <Handle type="source" :position="Position.Right" class="!size-2 !border-0 !bg-muted-foreground" />
+    <Handle type="source" :position="vertical ? Position.Bottom : Position.Right" class="!size-2 !border-0 !bg-muted-foreground" />
   </div>
 </template>

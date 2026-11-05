@@ -2,26 +2,30 @@
 import type { MarkdownHeading } from 'astro';
 import { ChevronLeft, ChevronRight, Menu } from '@lucide/astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { getSidebar, neighbours } from '../lib/docs';
+import MermaidDiagrams from './MermaidDiagrams.astro';
+import { getSidebar, neighbours, ROLE_LABELS } from '../lib/docs';
 import { site } from '../data/site.config';
-import { editionLabels } from '../data/features';
 import { url } from '../lib/url';
 import { withPeriod } from '../lib/text';
 
 interface Props {
   title: string;
   description: string;
-  /** Collection id, e.g. "tutorials/first-10-minutes"; empty on the docs index. */
+  /** Page path below /docs, e.g. "tutorials/01-first-10-minutes"; empty on the docs index. */
   slug: string;
-  product?: 'oss' | 'pro' | 'console';
+  /** Who the page is for (catalog roles). */
+  roles?: string[];
+  readTimeMinutes?: number;
   headings?: MarkdownHeading[];
+  /** The page has ```mermaid blocks: load the diagram renderer. */
+  diagrams?: boolean;
 }
-const { title, description, slug, product, headings = [] } = Astro.props;
+const { title, description, slug, roles = [], readTimeMinutes, headings = [], diagrams = false } = Astro.props;
+const audience = roles.map((role) => ROLE_LABELS[role]).filter(Boolean);
 const sidebar = await getSidebar();
 const { prev, next } = neighbours(sidebar, slug);
 const section = sidebar.find((s) => s.dir === slug.split('/')[0]);
 const toc = headings.filter((h) => h.depth === 2);
-const productPill = { oss: 'pill-accent', pro: 'pill-pro', console: 'pill-neutral' } as const;
 const heading = withPeriod(title);
 ---
 
@@ -72,7 +76,8 @@ const heading = withPeriod(title);
       <header class="border-b border-line pb-6">
         <div class="flex flex-wrap items-center gap-3">
           {section && <span class="eyebrow">{section.label}</span>}
-          {product && <span class={`pill pill-dot ${productPill[product]}`}>{editionLabels[product]}</span>}
+          {audience.length > 0 && <span class="font-mono text-xs text-faint">{audience.join(' · ')}</span>}
+          {readTimeMinutes && <span class="font-mono text-xs text-faint">{readTimeMinutes} min read</span>}
         </div>
         <h1 class="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
           {heading.text}<span class="text-accent">{heading.period}</span>
@@ -82,9 +87,10 @@ const heading = withPeriod(title);
       <div class="prose-docs mt-8">
         <slot />
       </div>
+      {diagrams && <MermaidDiagrams />}
 
       {
-        slug && (
+        (prev || next) && (
           <footer class="mt-14 border-t border-line pt-6">
             <nav class="grid gap-3 sm:grid-cols-2" aria-label="Previous and next page">
               {prev ? (
@@ -106,9 +112,6 @@ const heading = withPeriod(title);
                 </a>
               )}
             </nav>
-            <p class="mt-6 text-xs text-faint">
-              <a class="hover:text-ink hover:underline" href={`${site.docsSourceUrl}/${slug}.md`}>{site.docsUi.edit}</a>
-            </p>
           </footer>
         )
       }
