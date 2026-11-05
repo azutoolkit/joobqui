@@ -365,9 +365,12 @@ module JoobQUI::ControlPlane
 
     def call : Json(Views::OrganizationList)
       raise ApiFailure.new(403, "csrf_required") unless header["X-Requested-With"]? == "joobqui"
+      service = @service
+      # Closed unless JOOBQUI_SIGNUP_POLICY=open: answered before the body is read.
+      raise ApiFailure.new(403, "sign_up_closed") unless service && service.signup_open?
       peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
       req = CustomerSignUpRequest.from_context(context, pre_read: @params.try(&.json))
-      cookie, response = @service.not_nil!.signup(
+      cookie, response = service.signup(
         email: req.email,
         username: req.username,
         password: req.password,

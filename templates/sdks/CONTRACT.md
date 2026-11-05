@@ -9,6 +9,24 @@ JoobQ and the JoobQ Pro engine directly, and the SDKs must behave the same way.
 Every call carries `Authorization: Bearer $JOOBQUI_SDK_TOKEN` (the server answers 503 `sdk_token_not_configured` when it
 has none, 401 `sdk_token_required` for a wrong one).
 
+## Why the gateway (decided)
+
+The 8 SDKs talk only to `/api/v1/sdk`; Crystal workers use JoobQ and JoobQ Pro against Redis directly, and the
+self-hosted server reads the customer's Redis (`REDIS_URL`). Direct Redis access for the SDKs was considered and
+declined:
+
+- the job and workflow rules (retries, dead letters, leases, delayed jobs, durable waits, checkpoints) have one
+  implementation, the gateway's, checked by one conformance suite;
+- joobq-pro's storage format stays private;
+- SDK workers never hold the Redis credentials or the sealing keys (`JOOBQUI_PAYLOAD_KEYS`);
+- licence and audit control stay possible (enqueues and starts are audited; queue pauses and concurrency limits apply).
+
+More throughput comes from more `joobqui-selfhosted` instances behind a load balancer (every instance runs the
+sweeper; each change is claimed atomically), not from a separate gateway image. One shared `JOOBQUI_SDK_TOKEN`
+(operator role, `/api/v1/sdk/*` only) serves every worker; there are no per-worker tokens. The gateway is checked
+before the licence, so SDK workers keep running when a licence lapses. Customer-facing explanation:
+`docs/explanation/how-workers-run-your-code.md`; measured throughput: `bench/BASELINE.md`.
+
 ## Application context
 
 A worker is built once with the application's own container (database pools, clients, configuration) and hands it to

@@ -1,20 +1,41 @@
+# Licensed self-hosted JoobQUI: docs/how-to/deploy-licensed-self-hosted.md walks through every step.
+#
+#   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env run --rm migrate
+#   docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile https up -d
+#
+# Profiles: https (Caddy in front, certificates from Let's Encrypt), worker (an example Python SDK worker),
+# redis (a Redis for trying it out; in production point secrets/selfhosted_redis_url at your own Redis).
+# More instances behind Caddy: set JOOBQUI_SELF_HOSTED_REPLICAS (all state is in Redis and PostgreSQL).
 name: joobqui-selfhosted
 x-selfhosted: &selfhosted
   image: ${JOOBQUI_SELF_HOSTED_IMAGE:?Set a versioned licensed self-hosted image}
   environment:
     CRYSTAL_ENV: production
+    # All interfaces of the container (Caddy and the workers reach it over the compose network; the host port is loopback).
+    HOST: 0.0.0.0
     PORT: '4000'
     DATABASE_URL_FILE: /run/secrets/database_url
     SESSION_SECRET_FILE: /run/secrets/session_secret
     REDIS_URL_FILE: /run/secrets/redis_url
     JOOBQUI_PUBLIC_ORIGIN: ${JOOBQUI_SELF_HOSTED_PUBLIC_ORIGIN:?Set the HTTPS deployment origin}
-    JOOBQUI_SAAS_ISSUER: ${JOOBQUI_SAAS_ISSUER:?Set the SaaS HTTPS origin}
-    JOOBQUI_SAAS_ORGANIZATION_ID: ${JOOBQUI_SAAS_ORGANIZATION_ID:?Set the licensed organization UUID}
-    JOOBQUI_SAAS_CLIENT_ID: ${JOOBQUI_SAAS_CLIENT_ID:?Set the deployment UUID}
-    JOOBQUI_SAAS_CLIENT_SECRET_FILE: /run/secrets/saas_client_secret
-  secrets: [database_url, session_secret, redis_url, saas_client_secret]
+    # The licence key (jq_lic_...) from app.joobq.io, Self-Hosted License & Deployments.
+    JOOBQUI_LICENSE_FILE: /run/secrets/joobqui_license
+    # The bearer token every SDK worker and producer sends (at least 32 random characters).
+    JOOBQUI_SDK_TOKEN_FILE: /run/secrets/sdk_token
+    # Only if your jobs have sealed fields: id:key entries, the same on every process that seals or opens them.
+    JOOBQUI_PAYLOAD_KEYS: ${JOOBQUI_PAYLOAD_KEYS:-}
+    # Caddy (deploy/Caddyfile.selfhosted) sets X-Real-IP to the caller's address, so rate limits count callers, not Caddy.
+    JOOBQUI_CLIENT_IP_HEADER: X-Real-IP
+    # Older deployments registered for the OAuth licence mode use these instead of JOOBQUI_LICENSE_FILE
+    # (src/services/licensing/client.cr reads them when no licence key is set):
+    # JOOBQUI_SAAS_ISSUER: https://app.joobq.io
+    # JOOBQUI_SAAS_ORGANIZATION_ID: <organization uuid>
+    # JOOBQUI_SAAS_CLIENT_ID: <deployment uuid>
+    # JOOBQUI_SAAS_CLIENT_SECRET_FILE: /run/secrets/saas_client_secret
+  secrets: [database_url, session_secret, redis_url, joobqui_license, sdk_token]
   read_only: true
-  tmpfs: [/tmp:size=16m,noexec,nosuid]
+  # Quoted: in a flow sequence the commas would split the options into separate mounts.
+  tmpfs: ['/tmp:size=16m,noexec,nosuid']
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   init: true
@@ -34,15 +55,25 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
+  redis:
+    image: redis:7.4.8-alpine
+    profiles: [redis]
+    command: [redis-server, --appendonly, 'yes', --maxmemory-policy, noeviction]
+    volumes: [selfhosted_redis:/data]
+    restart: unless-stopped
   migrate:
     <<: *selfhosted
     command: [./joobqui, migrate]
+    healthcheck: {disable: true}
     depends_on:
       postgres: {condition: service_healthy}
   app:
     <<: *selfhosted
     command: [./joobqui]
-    ports: ['127.0.0.1:${JOOBQUI_SELF_HOSTED_PORT:-4100}:4000']
+    # One host port per replica, on loopback only: Caddy is the way in from outside.
+    ports: ['127.0.0.1:${JOOBQUI_SELF_HOSTED_PORTS:-4100-4109}:4000']
+    deploy:
+      replicas: ${JOOBQUI_SELF_HOSTED_REPLICAS:-1}
     depends_on:
       migrate: {condition: service_completed_successfully}
     restart: unless-stopped
@@ -52,16 +83,37 @@ services:
     environment:
       JOOBQUI_DOMAIN: ${JOOBQUI_SELF_HOSTED_DOMAIN:-localhost}
     ports: ['80:80', '443:443']
-    volumes: ['./Caddyfile:/etc/caddy/Caddyfile:ro', 'selfhosted_caddy_data:/data', 'selfhosted_caddy_config:/config']
+    volumes: ['./Caddyfile.selfhosted:/etc/caddy/Caddyfile:ro', 'selfhosted_caddy_data:/data', 'selfhosted_caddy_config:/config']
     depends_on: [app]
+    restart: unless-stopped
+  # An example SDK worker (examples/polyglot-demo/python), as a template for your own: it runs your code in your
+  # process and reaches JoobQUI over HTTP(S) with the SDK token. Scale it with --scale worker=N.
+  worker:
+    image: python:3.13-alpine
+    profiles: [worker]
+    working_dir: /src
+    volumes: ['../examples/polyglot-demo/python:/src/examples/polyglot-demo/python:ro', '../sdks/python:/src/sdks/python:ro']
+    environment:
+      JOOBQ_GATEWAY_URL: http://app:4000
+    secrets: [sdk_token]
+    command: [sh, -c, 'JOOBQUI_SDK_TOKEN="$$(cat /run/secrets/sdk_token)" exec python3 -u examples/polyglot-demo/python/app.py']
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    stop_grace_period: 40s
+    depends_on:
+      app: {condition: service_healthy}
     restart: unless-stopped
 secrets:
   postgres_password: {file: ../secrets/selfhosted_postgres_password}
   database_url: {file: ../secrets/selfhosted_database_url}
   session_secret: {file: ../secrets/selfhosted_session_secret}
   redis_url: {file: ../secrets/selfhosted_redis_url}
-  saas_client_secret: {file: ../secrets/saas_client_secret}
+  joobqui_license: {file: ../secrets/joobqui_license}
+  sdk_token: {file: ../secrets/selfhosted_sdk_token}
 volumes:
   selfhosted_postgres:
+  selfhosted_redis:
   selfhosted_caddy_data:
   selfhosted_caddy_config:

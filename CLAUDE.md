@@ -298,6 +298,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE`, `JOOBQUI_DB_CHECKOUT_TIMEOUT` | 20 (min 2, max 500), `min(pool size, 10)`, 5.0 seconds | PostgreSQL pool. Added to `DATABASE_URL` as `max_pool_size`, `max_idle_pool_size`, `checkout_timeout` (and `initial_pool_size=0`: the first query connects, inside the boot retry) unless its query string already sets them: a value in the URL wins. crystal-db's own default is an unbounded pool |
 | `JOOBQUI_BOOT_WAIT_SECONDS` | 60 (0 to 3600) | How long start-up retries the migrations and the event stream while PostgreSQL or Redis does not answer (pauses grow from 1 to 8 s); after that it prints one line naming what failed and exits 1 |
 | `JOOBQUI_SIGNUP` | closed | `open`, `invite` or `closed` (anything else is `closed`) |
+| `JOOBQUI_SIGNUP_POLICY` | closed | Control plane only: `open` (needs Authly and SMTP) allows `POST /auth/signup` and `/auth/accounts`; `closed` answers 403 |
 | `JOOBQUI_ACCOUNT_PASSWORD` | none | Password for `accounts:create` |
 | `JOOBQUI_CLIENT_IP_HEADER` | none | Header a trusted proxy sets to the caller's address (`Fly-Client-IP`); used by every rate limit. Production warns when unset |
 | `JOOBQUI_PUBLIC_URL` | none | Base of mailed links and the single sign-on redirect URI |
@@ -306,6 +307,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_UI_DIR` | public/ui | Where the built console is served from |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes, each optionally `:viewer`, `:operator` (default) or `:admin` |
 | `JOOBQUI_SDK_TOKEN` | none | Bearer token of the SDK gateway (`/api/v1/sdk/*`, `src/handlers/licensed_gate.cr`) for every SDK worker and producer; unset, it answers `503 sdk_token_not_configured`. Also `JOOBQUI_SDK_TOKEN_FILE` |
+| `JOOBQUI_LICENSE`, `JOOBQUI_LICENSE_FILE`, `JOOBQUI_LICENSE_PATH`, `JOOBQUI_PUBLIC_ORIGIN`, `JOOBQUI_LICENSE_DEV_BYPASS` | none, none, `/app/config/license.key`, the key's origin, false | Self-hosted licence (`src/services/licensing/client.cr`): the `jq_lic_` key as a value or a file (not both), else the baked file; the HTTPS origin override; the development bypass (production refuses it). The older `JOOBQUI_SAAS_*` OAuth settings are read only when no key is found. Guide: `docs/how-to/deploy-licensed-self-hosted.md` |
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | false | An admin env token may create tokens and change or erase users |
 | `JOOBQUI_STREAM_PING_SECONDS` | 25 | Live stream session re-check (1-3600) |
 | `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` | Seals channel secrets and second-factor secrets; changing it makes them unreadable |

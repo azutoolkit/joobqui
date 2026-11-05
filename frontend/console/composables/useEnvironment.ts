@@ -20,7 +20,7 @@ export function useEnvironment() {
   const fleetError = useState('console:fleet-error', () => '')
   const environmentsLoading = useState('console:environments-loading', () => false)
   const mfaChallenge = useState('console:mfa-challenge', () => '')
-  const capabilities = useState('console:capabilities', () => ({ access_credential_login: false, mfa: false, recovery: false, sso: { enabled: false, name: 'Single sign-on', only: false } }))
+  const capabilities = useState('console:capabilities', () => ({ sign_up: 'closed' as 'open' | 'closed', access_credential_login: false, mfa: false, recovery: false, sso: { enabled: false, name: 'Single sign-on', only: false } }))
   const pending = useState('console:pending', () => false)
   const selfHosted = useState('console:self-hosted', () => false)
   function applySelfHostedSession(session: { user: string; role: Identity['role']; mfa_enrolling?: boolean }) {
@@ -105,7 +105,7 @@ export function useEnvironment() {
         identity.value = null
         if (e instanceof IdentityError && (e.code === 'not_found' || e.code === 'request_failed_404')) {
           selfHosted.value = true
-          capabilities.value = { access_credential_login: true, mfa: true, recovery: false, sso: { enabled: false, name: 'Single sign-on', only: false } }
+          capabilities.value = { sign_up: 'closed', access_credential_login: true, mfa: true, recovery: false, sso: { enabled: false, name: 'Single sign-on', only: false } }
           try {
             const session = await api<{ user: string; role: Identity['role']; mfa_enrolling?: boolean }>('/api/v1/session')
             applySelfHostedSession(session)
