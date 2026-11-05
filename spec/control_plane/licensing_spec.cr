@@ -201,6 +201,14 @@ describe "Smart Token specification and offline verification" do
 end
 
 describe "Multi-tier Stripe pricing and checkout" do
+  it "accepts the console's checkout body (the chosen tier) instead of refusing it as an unknown field" do
+    # The console posts {"tier": "..."}; a field-less strict contract made Azu answer 422 bad_request.
+    PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"team"})).tier.should eq("team")
+    PL::CP::LicensingCheckoutRequest.from_json("{}").tier.should be_nil
+    expect_raises(JSON::SerializableError) { PL::CP::LicensingCheckoutRequest.from_json(%({"tier":"team","extra":1})) }
+    expect_raises(JSON::SerializableError) { PL::CP::LicensingRequest.from_json(%({"tier":"team"})) }
+  end
+
   it "maps each tier to its own price and sells only the tiers that have one" do
     http = PL::HTTP.new(PL.subscription)
     gateway = PL::L::StripeGateway.new(http, {"starter" => "price_starter123", "team" => "price_team456"}, "https://console.example", false)
