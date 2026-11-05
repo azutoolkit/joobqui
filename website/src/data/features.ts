@@ -77,7 +77,7 @@ export const pillars: Pillar[] = [
       'AES-256-GCM `encrypted_property` job fields',
       'REST API with an OpenAPI 3.0 description',
     ],
-    cta: { label: 'Quickstart', href: '/docs/tutorials/first-10-minutes' },
+    cta: { label: 'Quickstart', href: '/docs/tutorials/01-first-10-minutes' },
   },
   {
     edition: 'pro',
@@ -91,7 +91,7 @@ export const pillars: Pillar[] = [
       'Deterministic replay, versioning gates and worker build ids',
       'Batches, unique jobs, rate limits, metrics and alerting',
     ],
-    cta: { label: 'First workflow', href: '/docs/tutorials/first-durable-workflow' },
+    cta: { label: 'First workflow', href: '/docs/tutorials/02-your-first-durable-workflow' },
   },
   {
     edition: 'console',

@@ -111,12 +111,12 @@ export const site: SiteConfig = {
     { label: 'Pricing', href: '#pricing' },
     { label: 'Docs', href: '/docs' },
   ],
-  navCta: { label: 'Get Started', href: '/docs/tutorials/first-10-minutes' },
+  navCta: { label: 'Get Started', href: '/docs/tutorials/01-first-10-minutes' },
   announcement: {
     enabled: true,
     text: 'Typed workflow DSL is available in JoobQ Pro v0.2.2 (authoring preview).',
     linkLabel: 'Build your first workflow',
-    href: '/docs/tutorials/first-durable-workflow',
+    href: '/docs/tutorials/02-your-first-durable-workflow',
   },
   hero: {
     eyebrow: 'Open source core · Pro workflows · 9 languages · Self-hosted console',
@@ -127,7 +127,7 @@ export const site: SiteConfig = {
     headline: 'Type-safe job queues & durable workflows for 9 languages — first-class in Crystal.',
     subheadline:
       'Start with open-source Redis queues in Crystal in 5 minutes, and run workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through the JoobQUI gateway. Scale to event-sourced sagas, deterministic replay and a real-time self-hosted operator console.',
-    primary: { label: 'Quickstart Guide', href: '/docs/tutorials/first-10-minutes' },
+    primary: { label: 'Quickstart Guide', href: '/docs/tutorials/01-first-10-minutes' },
     secondary: { label: 'Explore JoobQUI Console', href: '#console' },
   },
   trust: [
@@ -160,9 +160,9 @@ export const site: SiteConfig = {
     {
       heading: 'Docs',
       links: [
-        { label: 'Quickstart', href: '/docs/tutorials/first-10-minutes' },
+        { label: 'Quickstart', href: '/docs/tutorials/01-first-10-minutes' },
         { label: 'Configuration', href: '/docs/reference/configuration-and-env-vars' },
-        { label: 'REST API & metrics', href: '/docs/reference/rest-api-webhooks-and-metrics' },
+        { label: 'REST API & metrics', href: '/docs/reference/api-and-webhooks' },
         { label: 'Architecture', href: '/docs/explanation/architecture-and-deployment-models' },
       ],
     },

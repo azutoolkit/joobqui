@@ -26,6 +26,18 @@ export default defineConfig({
   base,
   output: 'static',
   trailingSlash: 'ignore',
+  // URLs of the hand-written docs that the catalog's pages replaced (see MAINTAINING.md, "Docs").
+  redirects: {
+    '/docs/tutorials/first-10-minutes': '/docs/tutorials/01-first-10-minutes',
+    '/docs/tutorials/first-durable-workflow': '/docs/tutorials/02-your-first-durable-workflow',
+    '/docs/tutorials/schedules-and-alerts': '/docs/tutorials/03-schedules-and-alerts',
+    '/docs/how-to/seal-sensitive-payloads': '/docs/how-to/seal-sensitive-job-payloads',
+    '/docs/reference/cli-and-worker-sdk': '/docs/reference/worker-sdk',
+    '/docs/reference/console-rbac-matrix': '/docs/reference/console-and-rbac-matrix',
+    '/docs/reference/rest-api-webhooks-and-metrics': '/docs/reference/api-and-webhooks',
+    '/docs/explanation/security-audit-and-payload-redaction': '/docs/explanation/security-audit-and-redaction',
+    '/docs/explanation/workflows-event-history-and-sagas': '/docs/explanation/workflow-execution-and-sagas',
+  },
   markdown: {
     rehypePlugins: [rehypeBaseLinks],
     shikiConfig: {

@@ -1,18 +1,29 @@
 ---
+import { getEntry, render } from 'astro:content';
 import DocsLayout from '../../components/DocsLayout.astro';
-import { getSidebar } from '../../lib/docs';
+import { getSidebar, INDEX_ID } from '../../lib/docs';
 import { site } from '../../data/site.config';
 import { url } from '../../lib/url';
 
+// The catalog's introduction (its README.md), then every section with its pages.
+const intro = await getEntry('docs', INDEX_ID);
+const rendered = intro ? await render(intro) : undefined;
 const sidebar = await getSidebar();
 ---
 
-<DocsLayout title={site.docsUi.indexTitle} description={site.docsUi.indexDescription} slug="">
-  <div class="not-prose grid gap-4 sm:grid-cols-2">
+<DocsLayout
+  title={intro?.data.title ?? site.docsUi.indexTitle}
+  description={intro?.data.description ?? site.docsUi.indexDescription}
+  slug=""
+  headings={rendered?.headings}
+>
+  {rendered && <rendered.Content />}
+  <h2 id="all-pages">{site.docsUi.indexTitle}</h2>
+  <div class="grid gap-4 sm:grid-cols-2">
     {
       sidebar.map((section) => (
         <section class="panel p-5">
-          <h2 class="!mt-0 text-lg font-semibold">{section.label}</h2>
+          <h3 class="!mt-0 text-lg font-semibold">{section.label}</h3>
           <p class="mt-1 text-sm text-muted">{section.blurb}</p>
           <ul class="mt-4 space-y-2 text-sm">
             {section.pages.map((page) => (

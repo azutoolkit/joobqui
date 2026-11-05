@@ -276,7 +276,7 @@ function summarizeMermaid(code: string): MermaidSummary {
   }
 }
 
-function parseCardsTable(html: string, currentFile: string): DocCardItem[] {
+export function parseCardsTable(html: string, currentFile: string): DocCardItem[] {
   const cards: DocCardItem[] = []
   const rowRegex = /<tr>([\s\S]*?)<\/tr>/g
   let match: RegExpExecArray | null

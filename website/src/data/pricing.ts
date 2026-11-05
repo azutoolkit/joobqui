@@ -44,7 +44,7 @@ export const pricing: PricingTier[] = [
       'REST API with OpenAPI 3.0',
       'Community support on GitHub',
     ],
-    cta: { label: 'Start the quickstart', href: '/docs/tutorials/first-10-minutes' },
+    cta: { label: 'Start the quickstart', href: '/docs/tutorials/01-first-10-minutes' },
   },
   {
     id: 'starter',

@@ -2,6 +2,7 @@
 import { Code } from 'astro:components';
 import type { CodeExample } from '../data/code-examples';
 import { editionLabels } from '../data/features';
+import { inlineCode } from '../lib/text';
 
 interface Props {
   examples: CodeExample[];
@@ -56,7 +57,7 @@ const tone = { oss: 'pill-accent', pro: 'pill-pro', console: 'pill-neutral' } as
             <Code code={file.code} lang={file.lang} themes={{ light: 'github-light', dark: 'github-dark-dimmed' }} defaultColor={false} />
           </div>
         ))}
-        <p class="border-t border-line bg-surface px-4 py-3 text-xs text-muted">{example.caption}</p>
+        <p class="copy border-t border-line bg-surface px-4 py-3 text-xs text-muted" set:html={inlineCode(example.caption)} />
       </div>
     ))
   }
