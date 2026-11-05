@@ -98,6 +98,12 @@ func main() {
 	value := func(v int) func(map[string]any, *EC) (any, error) {
 		return func(map[string]any, *EC) (any, error) { return map[string]any{"v": v}, nil }
 	}
+	ok := func(map[string]any, *EC) (any, error) { return map[string]any{"ok": true}, nil }
+	branch := func(map[string]any, *EC) (any, error) {
+		start := nowMs()
+		time.Sleep(1500 * time.Millisecond)
+		return map[string]any{"start_ms": start, "end_ms": nowMs()}, nil
+	}
 	workflows := []*joobq.WorkflowBlueprint[*App]{
 		wf("steps").
 			Step("a", func(in map[string]any, ec *EC) (any, error) {
@@ -145,6 +151,21 @@ func main() {
 				}
 				return map[string]any{"attempt": ec.Task.Attempt}, nil
 			}),
+		wf("overlap").Parallel(func(b *joobq.WorkflowBlueprint[*App]) { b.Step("s1", branch).Step("s2", branch) }),
+		wf("query").
+			Step("a", func(in map[string]any, ec *EC) (any, error) {
+				return map[string]any{"doubled": num(in["x"]) * 2}, nil
+			}, joobq.WithInput[*App](map[string]any{"x": joobq.Input("x")})).
+			WaitFor("hold", "release", 60000).
+			Step("b", ok).
+			Query("doubled", joobq.Output("a", "doubled")).
+			Query("who", joobq.Input("who")).
+			Query("released_by", joobq.Output("hold", "by")),
+		wf("blueprint").
+			Step("first", ok, joobq.WithRetry[*App](joobq.RetryPolicy(2, 100, 2, 1000))).
+			Parallel(func(b *joobq.WorkflowBlueprint[*App]) { b.Step("left", ok).Step("right", ok) }).
+			WaitFor("gate", "go", 60000).
+			Step("last", ok),
 	}
 
 	client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQ_SDK_TOKEN"))

@@ -2073,6 +2073,24 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkBlueprintRegistered": {
+            "properties": {
+              "blueprint_hash": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "definition": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkHeartbeatResponse": {
             "properties": {
               "cancel_requested": {
@@ -4773,6 +4791,72 @@
                 "$ref": "string"
               },
               "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/blueprints": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "blueprint": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
                 "$ref": "string"
               },
               "405": {
@@ -7936,6 +8020,24 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkBlueprintRegistered": {
+            "properties": {
+              "blueprint_hash": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "definition": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkHeartbeatResponse": {
             "properties": {
               "cancel_requested": {
@@ -8100,6 +8202,72 @@
       },
       "openapi": "string",
       "paths": {
+        "/api/v1/sdk/blueprints": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "blueprint": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/jobs": {
           "post": {
             "operationId": "string",
@@ -9339,6 +9507,19 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 404
+  },
+  "admin POST /sdk/blueprints": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
   },
   "admin POST /sdk/jobs": {
     "body": {
@@ -11978,6 +12159,24 @@
               },
               "lease_ms_left": {
                 "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkBlueprintRegistered": {
+            "properties": {
+              "blueprint_hash": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "definition": {
+                "type": "string"
+              },
+              "name": {
                 "type": "string"
               }
             },
@@ -14684,6 +14883,72 @@
                 "$ref": "string"
               },
               "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/blueprints": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "blueprint": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
                 "$ref": "string"
               },
               "405": {
@@ -17855,6 +18120,24 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkBlueprintRegistered": {
+            "properties": {
+              "blueprint_hash": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "definition": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkHeartbeatResponse": {
             "properties": {
               "cancel_requested": {
@@ -18019,6 +18302,72 @@
       },
       "openapi": "string",
       "paths": {
+        "/api/v1/sdk/blueprints": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "blueprint": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/jobs": {
           "post": {
             "operationId": "string",
@@ -19255,6 +19604,19 @@
     "status": 401
   },
   "anonymous POST /schedules/:id/run": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/blueprints": {
     "body": {
       "error": {
         "code": "unauthenticated",
@@ -21888,6 +22250,24 @@
               },
               "lease_ms_left": {
                 "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkBlueprintRegistered": {
+            "properties": {
+              "blueprint_hash": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "definition": {
+                "type": "string"
+              },
+              "name": {
                 "type": "string"
               }
             },
@@ -24594,6 +24974,72 @@
                 "$ref": "string"
               },
               "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/blueprints": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "blueprint": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
                 "$ref": "string"
               },
               "405": {
@@ -27757,6 +28203,24 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkBlueprintRegistered": {
+            "properties": {
+              "blueprint_hash": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "definition": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkHeartbeatResponse": {
             "properties": {
               "cancel_requested": {
@@ -27921,6 +28385,72 @@
       },
       "openapi": "string",
       "paths": {
+        "/api/v1/sdk/blueprints": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "blueprint": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "sdk_language": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "worker_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/jobs": {
           "post": {
             "operationId": "string",
@@ -29166,6 +29696,19 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 404
+  },
+  "operator POST /sdk/blueprints": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
   },
   "operator POST /sdk/jobs": {
     "body": {

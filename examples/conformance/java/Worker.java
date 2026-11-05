@@ -60,6 +60,16 @@ public final class Worker {
         return DSL.<App>workflow("conf-" + kind + "-" + LANG).taskQueue(WF_QUEUE);
     }
 
+    static Object ok(Object i, JoobQClient.ExecutionContext<App> ctx) {
+        return map("ok", true);
+    }
+
+    static Object branch(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+        long start = System.currentTimeMillis();
+        Thread.sleep(1500);
+        return map("start_ms", start, "end_ms", System.currentTimeMillis());
+    }
+
     public static void main(String[] args) throws Exception {
         JobDefinition<App> sealed = JobDefinition.<App>of("conf.sealed", QUEUE, 3, (p, ctx) -> {
             byte[] sum = MessageDigest.getInstance("SHA-256").digest(((String) m(p).get("card_number")).getBytes(StandardCharsets.UTF_8));
@@ -122,7 +132,20 @@ public final class Worker {
                 .step("slow", (i, ctx) -> {
                     if (ctx.attempt() == 1) Thread.sleep(60_000);
                     return map("attempt", ctx.attempt());
-                }));
+                }),
+            wf("overlap").parallel(b -> b.step("s1", Worker::branch).step("s2", Worker::branch)),
+            wf("query")
+                .step("a", (i, ctx) -> map("doubled", num(m(i).get("x")) * 2), StepOptions.input(map("x", DSL.input("x"))))
+                .waitFor("hold", "release", 60_000)
+                .step("b", Worker::ok)
+                .query("doubled", DSL.output("a", "doubled"))
+                .query("who", DSL.input("who"))
+                .query("released_by", DSL.output("hold", "by")),
+            wf("blueprint")
+                .step("first", Worker::ok, StepOptions.<App>none().retry(DSL.retryPolicy(2, 100, 2.0, 1000)))
+                .parallel(b -> b.step("left", Worker::ok).step("right", Worker::ok))
+                .waitFor("gate", "go", 60_000)
+                .step("last", Worker::ok));
 
         JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQ_SDK_TOKEN"));
         client.serviceName = "conformance-" + LANG;

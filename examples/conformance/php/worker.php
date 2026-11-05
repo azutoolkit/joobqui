@@ -131,6 +131,14 @@ final class SlowJob extends ConfJob
     }
 }
 
+/** A parallel branch: sleeps 1.5 s and says when it ran, so the harness can see the branches overlap. */
+function branch(mixed $i, ExecutionContext $ctx): array
+{
+    $start = now_ms();
+    sleep_ms(1500);
+    return ['start_ms' => $start, 'end_ms' => now_ms(), 'pid' => getmypid()];
+}
+
 function wf(string $kind): \JoobQ\WorkflowBlueprint
 {
     return DSL::workflow('conf-' . $kind . '-' . LANG, taskQueue: WF_QUEUE);
@@ -167,11 +175,25 @@ $workflows = [
             }
             return ['attempt' => (int)$ctx->task['attempt']];
         }),
+    wf('overlap')->parallel(fn ($b) => $b->step('s1', 'branch')->step('s2', 'branch')),
+    wf('query')
+        ->step('a', fn ($i, $ctx) => ['doubled' => $i['x'] * 2], input: ['x' => DSL::input('x')])
+        ->waitFor('hold', 'release', 60000)
+        ->step('b', fn () => ['ok' => true])
+        ->query('doubled', DSL::output('a', 'doubled'))
+        ->query('who', DSL::input('who'))
+        ->query('released_by', DSL::output('hold', 'by')),
+    wf('blueprint')
+        ->step('first', fn () => ['ok' => true], retry: DSL::retryPolicy(attempts: 2, initialMs: 100))
+        ->parallel(fn ($b) => $b->step('left', fn () => ['ok' => true])->step('right', fn () => ['ok' => true]))
+        ->waitFor('gate', 'go', 60000)
+        ->step('last', fn () => ['ok' => true]),
 ];
 
 $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('JOOBQ_SDK_TOKEN'));
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
-    leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG);
+    leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
+    appFactory: fn () => new App());
 foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, SlowJob::class] as $job) {
     $worker->registerJob($job);
 }

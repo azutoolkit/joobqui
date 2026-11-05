@@ -12,6 +12,7 @@ import os
 import random
 import signal as _signal
 import socket
+import sys
 import threading
 import time
 import traceback
@@ -148,10 +149,32 @@ def _extract_step_dependencies(spec: Any) -> List[str]:
     return deps
 
 
+def _collect_references(spec: Any) -> List[str]:
+    """The `${...}` references a step input makes (what a blueprint sends: never the literal values around them)."""
+    found: List[str] = []
+    if isinstance(spec, DataRef):
+        found.append(spec.expr)
+    elif isinstance(spec, dict):
+        for v in spec.values():
+            found.extend(r for r in _collect_references(v) if r not in found)
+    elif isinstance(spec, (list, tuple)):
+        for v in spec:
+            found.extend(r for r in _collect_references(v) if r not in found)
+    return found
+
+
+def _callable_name(target: Any) -> Optional[str]:
+    if isinstance(target, type):
+        return getattr(target, "job_name", None) or target.__name__
+    name = getattr(target, "__name__", None) or getattr(type(target), "__name__", None)
+    return None if not name or name == "<lambda>" or name == "function" else name
+
+
 @dataclass
 class Compensation:
     handler: Callable[[Any, "ExecutionContext"], Any]
     input: Any = None
+    activity_name: Optional[str] = None
 
 
 def compensation(
@@ -160,7 +183,7 @@ def compensation(
     input: Any = None,
 ) -> Compensation:
     fn = _normalize_callable(handler)
-    return Compensation(handler=fn, input=input)
+    return Compensation(handler=fn, input=input, activity_name=_callable_name(handler))
 
 
 def _normalize_callable(target: Any) -> Callable[[Any, "ExecutionContext"], Any]:
@@ -238,6 +261,7 @@ class WorkflowStepDef:
     timeout_ms: Optional[int] = None
     duration_ms: Optional[int] = None
     children: List["WorkflowStepDef"] = field(default_factory=list)
+    activity_name: Optional[str] = None
 
 
 class WorkflowBlueprint:
@@ -288,6 +312,7 @@ class WorkflowBlueprint:
                 kind="step",
                 name=name,
                 handler=_normalize_callable(activity),
+                activity_name=_callable_name(activity),
                 input_spec=input,
                 retry=retry,
                 compensate=compensate,
@@ -324,22 +349,33 @@ class WorkflowBlueprint:
         return self
 
     def to_blueprint(self) -> Dict[str, Any]:
+        """The workflow's structure as data, as the worker registers it with the gateway (`CONTRACT.md`)."""
+
+        def node(s: WorkflowStepDef) -> Dict[str, Any]:
+            out: Dict[str, Any] = {"name": s.name, "kind": s.kind}
+            if s.kind in ("parallel", "sequence"):
+                out["children"] = [node(c) for c in s.children]
+            elif s.kind == "wait_for":
+                out.update({"signal": s.signal_name, "timeout_ms": s.timeout_ms})
+            elif s.kind == "timer":
+                out["for_ms"] = s.duration_ms
+            else:
+                out["activity"] = s.activity_name
+                out["references"] = _collect_references(s.input_spec) if s.input_spec is not None else ["${input}"]
+                if s.retry is not None:
+                    out["retry"] = {"attempts": s.retry.attempts, "initial_ms": s.retry.initial_ms,
+                                    "backoff": s.retry.backoff, "maximum_ms": s.retry.maximum_ms}
+                if s.compensate is not None:
+                    comp_in = s.compensate.input if s.compensate.input is not None else output(s.name)
+                    out["compensate"] = {"activity": s.compensate.activity_name, "references": _collect_references(comp_in)}
+            return out
+
         return {
             "name": self.name,
             "version": self.version,
-            "timeout_ms": self.timeout_ms,
             "task_queue": self.task_queue,
             "queries": {k: v.to_expr() for k, v in self.queries.items()},
-            "steps": [
-                {
-                    "name": s.name,
-                    "kind": s.kind,
-                    "dependencies": _extract_step_dependencies(s.input_spec),
-                    "has_compensation": s.compensate is not None,
-                    "retry_attempts": s.retry.attempts if s.retry else 1,
-                }
-                for s in self.steps
-            ],
+            "nodes": [node(s) for s in self.steps],
         }
 
     def execute(self, workflow_input: Any, ctx: "ExecutionContext") -> Any:
@@ -629,6 +665,15 @@ class JoobQClient:
             "payload": payload,
         })
 
+    def register_blueprint(self, workflow_def: WorkflowBlueprint, worker_id: Optional[str] = None) -> Dict[str, Any]:
+        """Sends the workflow's blueprint; the gateway keeps each new content hash (`created`) and ignores a known one."""
+        return self._post("/api/v1/sdk/blueprints", {
+            "name": workflow_def.name,
+            "sdk_language": "python",
+            "worker_id": worker_id,
+            "blueprint": workflow_def.to_blueprint(),
+        })
+
     def register_worker(
         self,
         worker_id: str,
@@ -795,6 +840,7 @@ class JoobQWorker:
         self._stopping = threading.Event()
         self._inflight: Dict[str, LeasedTask] = {}
         self._lock = threading.Lock()
+        self._blueprints_sent: set = set()
 
     def use(self, middleware: Callable[[ExecutionContext, Callable[[], Any]], Any]) -> "JoobQWorker":
         self._middlewares.append(middleware)
@@ -877,6 +923,20 @@ class JoobQWorker:
         self.client.register_worker(self.worker_id, self.task_queues, concurrency=self.concurrency,
                                     service_name=self.service_name, team=self.team)
 
+    def _register_blueprints(self) -> None:
+        """Registers every workflow's blueprint once; one the gateway refuses (4xx) is logged and not sent again."""
+        for name, wf in list(self._workflows.items()):
+            if name in self._blueprints_sent:
+                continue
+            try:
+                self.client.register_blueprint(wf, self.worker_id)
+                self._blueprints_sent.add(name)
+            except GatewayError as err:
+                if err.status >= 500:
+                    raise
+                self._blueprints_sent.add(name)
+                print(f"joobq: blueprint of {name!r} refused: {err}", file=sys.stderr)
+
     def _renew_leases(self) -> None:
         every = max(0.5, self.lease_ttl_ms / 3000.0)
         last_reg = time.time()
@@ -896,6 +956,7 @@ class JoobQWorker:
                     pass
             if time.time() - last_reg > 10.0 and not self._stopping.is_set():
                 try:
+                    self._register_blueprints()
                     self._register()
                 except Exception:
                     pass
@@ -916,6 +977,7 @@ class JoobQWorker:
         backoff = poll_interval_sec
         while not self._stopping.is_set():
             try:
+                self._register_blueprints()  # first: a worker that shows up has its blueprints in
                 self._register()
                 break
             except Exception:

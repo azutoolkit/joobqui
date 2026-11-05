@@ -60,6 +60,8 @@ const jobs = [
 
 const wf = (kind: string) => workflow<App>(`conf-${kind}-${LANG}`, { taskQueue: WF_QUEUE })
 const value = (v: number) => async () => ({ v })
+const ok = async () => ({ ok: true })
+const branch = async () => { const start = Date.now(); await sleep(1500); return { start_ms: start, end_ms: Date.now() } }
 const workflows = [
   wf('steps')
     .step('a', async (i: any, ctx: Ctx) => ({ doubled: i.x * 2, marker: ctx.app.marker, tenant: ctx.context.tenant_id }), { input: { x: input('x') } })
@@ -86,6 +88,19 @@ const workflows = [
   wf('resume')
     .step('first', async (_i: any, ctx: Ctx) => ({ attempt: ctx.attempt, pid: process.pid }))
     .step('slow', async (_i: any, ctx: Ctx) => { if (ctx.attempt === 1) await sleep(60000); return { attempt: ctx.attempt } }),
+  wf('overlap').parallel((b) => { b.step('s1', branch).step('s2', branch) }),
+  wf('query')
+    .step('a', async (i: any) => ({ doubled: i.x * 2 }), { input: { x: input('x') } })
+    .waitFor('hold', { signal: 'release', timeoutMs: 60000 })
+    .step('b', ok)
+    .query('doubled', output('a', 'doubled'))
+    .query('who', input('who'))
+    .query('released_by', output('hold', 'by')),
+  wf('blueprint')
+    .step('first', ok, { retry: retryPolicy({ attempts: 2, initialMs: 100 }) })
+    .parallel((b) => { b.step('left', ok).step('right', ok) })
+    .waitFor('gate', { signal: 'go', timeoutMs: 60000 })
+    .step('last', ok),
 ]
 
 const client = new JoobQClient(env('JOOBQ_GATEWAY_URL'), env('JOOBQ_SDK_TOKEN'))

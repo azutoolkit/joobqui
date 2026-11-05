@@ -36,8 +36,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet"]
 SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed",
-    "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_signal", "wf_timer",
-    "wf_resume", "worker_shutdown",
+    "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_parallel_overlap", "wf_signal", "wf_timer",
+    "wf_query", "wf_blueprint", "wf_resume", "worker_shutdown",
 ]
 CONCURRENT = SCENARIOS[:-2]  # the last two kill or stop the worker
 APP_MARKER = "conformance-app"
@@ -102,6 +102,17 @@ class Api:
 
     def signal(self, wf_id: str, name: str, payload: Any) -> None:
         self.call("POST", f"/api/v1/workflows/{wf_id}/signal", {"name": name, "payload": payload})
+
+    def query(self, wf_id: str, name: str) -> Any:
+        return self.call("POST", f"/api/v1/workflows/{wf_id}/query", {"name": name})["result"]
+
+    def query_status(self, wf_id: str, name: str) -> int:
+        try:
+            self.query(wf_id, name)
+            return 200
+        except Fail as err:
+            text = str(err)
+            return int(text.split(" answered ")[1][:3]) if " answered " in text else 0
 
 
 def wait_for(what: str, fn: Callable[[], Any], timeout: float = 30.0, every: float = 0.25) -> Any:
@@ -363,6 +374,59 @@ class Suite:
         for sid in ("p1", "p2", "join"):
             check((step_of(run, sid) or {}).get("status") == "completed", f"step {sid} not completed")
         check((step_of(run, "join").get("output") or {}).get("sum") == 3, f"join: {step_of(run, 'join')!r}")
+
+    def wf_parallel_overlap(self) -> None:
+        # Each branch sleeps 1.5 s and reports when it ran: run one after the other they cannot overlap.
+        wf = self.start_wf("overlap", {"probe": self.nonce})
+        run = self.closed(wf, timeout=60)
+        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        spans = []
+        for sid in ("s1", "s2"):
+            out = (step_of(run, sid) or {}).get("output") or {}
+            check(out.get("start_ms") and out.get("end_ms"), f"step {sid} reported no times: {out!r}")
+            spans.append((out["start_ms"], out["end_ms"]))
+        latest_start = max(a for a, _ in spans)
+        earliest_end = min(b for _, b in spans)
+        check(latest_start < earliest_end,
+              f"the parallel branches ran one after the other: {spans} (the second started {latest_start - earliest_end} ms after the first ended)")
+
+    def wf_query(self) -> None:
+        who = "q-" + self.nonce
+        wf = self.start_wf("query", {"x": 21, "who": who})
+        wait_for("the hold step to wait", lambda: (step_of(self.api.workflow(wf), "hold") or {}).get("status") == "waiting", 30)
+        doubled = self.api.query(wf, "doubled")
+        check(doubled == 42, f"query doubled answered {doubled!r}, expected 42 (from step a's checkpoint)")
+        got = self.api.query(wf, "who")
+        check(got == who, f"query who answered {got!r}, expected the run's input {who!r}")
+        check(self.api.query(wf, "released_by") is None, "query released_by answered before the signal")
+        check(self.api.query_status(wf, "no_such_query") == 404, "an unknown query is not a 404")
+        check("doubled" in (self.api.workflow(wf).get("queries") or []), "the run does not list its query doubled")
+        self.api.signal(wf, "release", {"by": "bob-" + self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        got = self.api.query(wf, "released_by")
+        check(got == "bob-" + self.nonce, f"query released_by answered {got!r} after the run closed")
+
+    def wf_blueprint(self) -> None:
+        # The console shows the whole structure, also the steps that have not run yet.
+        wf = self.start_wf("blueprint", {"probe": self.nonce})
+        wait_for("the gate step to wait", lambda: (step_of(self.api.workflow(wf), "gate") or {}).get("status") == "waiting", 30)
+        run = self.api.workflow(wf)
+        ids = [s.get("id") for s in run.get("steps", [])]
+        check(ids == ["first", "left", "right", "gate", "last"], f"the run shows the steps {ids}, expected the blueprint's")
+        last = step_of(run, "last")
+        check(last.get("status") == "pending", f"step last is {last.get('status')!r} before the signal")
+        check(sorted(step_of(run, "left").get("depends_on") or []) == ["first"], f"left depends on {step_of(run, 'left').get('depends_on')}")
+        check(sorted(step_of(run, "gate").get("depends_on") or []) == ["left", "right"],
+              f"gate depends on {step_of(run, 'gate').get('depends_on')}, expected both parallel branches")
+        check((last.get("depends_on") or []) == ["gate"], f"last depends on {last.get('depends_on')}")
+        gate = step_of(run, "gate")
+        check(gate.get("kind") == "signal" and gate.get("signal") == "go", f"gate: kind {gate.get('kind')!r}, signal {gate.get('signal')!r}")
+        check((step_of(run, "first").get("max_attempts") or 1) == 2, f"first: max_attempts {step_of(run, 'first').get('max_attempts')!r}")
+        check(run.get("steps_total") == 5, f"steps_total is {run.get('steps_total')!r}")
+        self.api.signal(wf, "go", {})
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
 
     def wf_signal(self) -> None:
         wf = self.start_wf("signal", {"probe": self.nonce})

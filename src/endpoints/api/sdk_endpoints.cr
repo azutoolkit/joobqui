@@ -64,6 +64,21 @@ module JoobQUI::Api::Endpoints::Sdk
     end
   end
 
+  struct RegisterBlueprintEndpoint
+    include Azu::Endpoint(RegisterBlueprintRequest, Azu::Response::Json(Views::SdkBlueprintRegistered))
+    include Served
+
+    post "/sdk/blueprints"
+    summary "Register a workflow blueprint, versioned by its content hash"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkBlueprintRegistered)
+      Azu::Response::Json.new(@gateway.register_blueprint(register_blueprint_request, api))
+    end
+  end
+
   struct RegisterWorkerEndpoint
     include Azu::Endpoint(RegisterWorkerRequest, Azu::Response::Json(Views::SdkWorkerRegistered))
     include Served

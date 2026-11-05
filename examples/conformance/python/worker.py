@@ -138,6 +138,20 @@ def slow_step(inp, ctx):
     return {"attempt": ctx.attempt}
 
 
+def branch(inp, ctx):
+    start = now_ms()
+    time.sleep(1.5)
+    return {"start_ms": start, "end_ms": now_ms()}
+
+
+def doubled(inp, ctx):
+    return {"doubled": inp["x"] * 2}
+
+
+def ok(inp, ctx):
+    return {"ok": True}
+
+
 def blueprints():
     def wf(kind):
         return workflow(f"conf-{kind}-{LANG}", task_queue=WF_QUEUE)
@@ -154,6 +168,14 @@ def blueprints():
                     .step("after", approved, input={"by": output("approval", "by")}),
         wf("timer").timer("pause", for_ms=3000).step("after", after_timer),
         wf("resume").step("first", first).step("slow", slow_step),
+        wf("overlap").parallel(lambda b: b.step("s1", branch).step("s2", branch)),
+        wf("query").step("a", doubled, input={"x": input("x")}).wait_for("hold", signal="release", timeout_ms=60000)
+                   .step("b", ok)
+                   .query("doubled", output("a", "doubled")).query("who", input("who"))
+                   .query("released_by", output("hold", "by")),
+        wf("blueprint").step("first", ok, retry=retry_policy(attempts=2, initial_ms=100))
+                       .parallel(lambda b: b.step("left", ok).step("right", ok))
+                       .wait_for("gate", signal="go", timeout_ms=60000).step("last", ok),
     ]
 
 

@@ -96,6 +96,13 @@ end
 
 include JoobQ::DSL
 
+OK = ->(_i, _ctx) { { ok: true } }
+BRANCH = lambda { |_i, _ctx|
+  start = now_ms
+  sleep 1.5
+  { start_ms: start, end_ms: now_ms }
+}
+
 def wf(kind) = JoobQ::WorkflowBlueprint.new("conf-#{kind}-#{LANG}", task_queue: WF_QUEUE)
 
 workflows = [
@@ -126,6 +133,19 @@ workflows = [
       sleep 60 if ctx.attempt == 1
       { attempt: ctx.attempt }
     }),
+  wf("overlap").parallel { step("s1", BRANCH); step("s2", BRANCH) },
+  wf("query")
+    .step("a", ->(i, _ctx) { { doubled: i["x"] * 2 } }, input: { x: input("x") })
+    .wait_for("hold", signal: "release", timeout_ms: 60_000)
+    .step("b", OK)
+    .query("doubled", output("a", "doubled"))
+    .query("who", input("who"))
+    .query("released_by", output("hold", "by")),
+  wf("blueprint")
+    .step("first", OK, retry: retry_policy(attempts: 2, initial_ms: 100))
+    .parallel { step("left", OK); step("right", OK) }
+    .wait_for("gate", signal: "go", timeout_ms: 60_000)
+    .step("last", OK),
 ]
 
 client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQ_SDK_TOKEN"))

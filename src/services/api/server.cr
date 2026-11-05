@@ -92,7 +92,8 @@ module JoobQUI::Api
       @telemetry.routes(router)
       schedule_state = JoobQUI::Schedules::State.new(redis)
       Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
-      presenter = Resources::WorkflowPresenter.new(definitions, @client.builds)
+      blueprints = SdkBlueprints.new(redis)
+      presenter = Resources::WorkflowPresenter.new(definitions, @client.builds, blueprints)
       engine_schedules = JoobQPro::Workflows::Schedules.new(workflows, @client)
       @workflow_scheduler = WorkflowScheduler.new(engine_schedules) if workflow_scheduler
       Resources::Workflows.new(@client, workflows, presenter).routes(router)
@@ -118,7 +119,7 @@ module JoobQUI::Api
       end
 
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
-      @sdk_gateway = Resources::SdkGateway.new(@store, workflows, @client, versions["joobqui"]? || "0.1.0")
+      @sdk_gateway = Resources::SdkGateway.new(@store, workflows, @client, versions["joobqui"]? || "0.1.0", blueprints)
       @sdk_gateway.routes(router)
 
       @hub = Stream::Hub.new(connect, redis)

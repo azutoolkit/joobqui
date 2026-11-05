@@ -59,7 +59,7 @@ flowchart LR
 
 An SDK worker opens every connection itself. It never listens on a port, so it runs behind NAT, in a private subnet or on a laptop without any inbound rule:
 
-1. **Register** (`POST /api/v1/sdk/workers/register`) with its language, queues, concurrency, service and team, and again every 10 seconds: that is its heartbeat on the console's **Workers** page.
+1. **Register** its workflows' blueprints (`POST /api/v1/sdk/blueprints`: each workflow's nodes, references and queries, versioned by content hash; see below), then itself (`POST /api/v1/sdk/workers/register`) with its language, queues, concurrency, service and team, and again every 10 seconds: that is its heartbeat on the console's **Workers** page.
 2. **Long-poll** (`POST /api/v1/sdk/tasks/poll`, `timeout_ms` 5000) for at most as many tasks as it has free slots. The server holds the request until a task is there or 5 seconds pass.
 3. **Run** up to `concurrency` tasks at once, renewing each lease every third of its lifetime (30 seconds by default).
 4. **Report** with `complete` or `fail` (the stack trace goes with it).
@@ -74,7 +74,7 @@ A task is leased to one worker at a time. If that worker stops renewing the leas
 
 So a handler **can run more than once** for the same job: once on the worker that died after doing the work but before reporting it, once on the next one. Write handlers so that running them twice is harmless: use the job's id (on the leased task, `ctx.task`) or a business key as an idempotency key with your payment provider, upsert instead of insert, check before you send the email.
 
-A worker that receives SIGTERM or SIGINT stops polling, lets its running tasks finish (30 seconds by default) and deregisters, so deploys and scale-downs do not cause duplicate runs. The SDKs run `concurrency` tasks concurrently. PHP does so with ext-pcntl and ext-posix, as `concurrency` forked worker processes, and runs one task at a time without them (the forked pool needs #39, `claude/sdk-queries-blueprints`; before it, PHP runs one task at a time).
+A worker that receives SIGTERM or SIGINT stops polling, lets its running tasks finish (30 seconds by default) and deregisters, so deploys and scale-downs do not cause duplicate runs. The SDKs run `concurrency` tasks concurrently; PHP, which has no threads, forks a pool of `concurrency` processes (with ext-pcntl and ext-posix; without them it runs one task at a time) that share no state, so each gets its own app (`appFactory`).
 
 ---
 
@@ -89,6 +89,8 @@ That makes the **names and order of the nodes part of a run's state**:
 - **Adding** a step at the end is safe; the open runs run it when they get there.
 
 To change a workflow's shape while runs are in flight, deploy it under a **new workflow name** (`order-checkout-v2`), start new runs on it, and keep the old definition registered until its runs have finished. Crystal workflows on joobq-pro can use worker **build ids** instead, which pin each run to the build that started it: see [Worker Builds](../how-to/zero-downtime-worker-builds.md). The SDKs have no build ids.
+
+The console shows an SDK run with the structure of the blueprint its worker registered for the version the run started on, also the steps that have not run, and `POST /api/v1/workflows/:id/query` answers the blueprint's queries on the server from the run's input and checkpoints, without asking a worker. A new blueprint is a new version beside the old ones; runs in flight keep theirs.
 
 Durable waits (`wait_for`, `timer`) hold no lease: the worker hands the run back to the gateway, which queues it again when the signal arrives or the timer is due.
 

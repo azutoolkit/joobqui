@@ -14,6 +14,12 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
+  # `created` is false when the gateway knew this version already (a no-op).
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkBlueprintRegistered, name : String, blueprint_hash : String, created : Bool, definition : String? do
+    include JSON::Serializable
+  end
+
   @[JSON::Serializable::Options(emit_nulls: true)]
   record SdkWorkerRegistered, worker_id : String, status : String, ttl_ms : Int64 do
     include JSON::Serializable
