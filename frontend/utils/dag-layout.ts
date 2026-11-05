@@ -15,9 +15,9 @@ export interface LayoutEdge {
 export const NODE_WIDTH = 224
 export const NODE_HEIGHT = 100
 
-/** `TB`: top to bottom (the default, as runs read like a list of steps); `LR`: left to right. */
+/** `LR`: left to right (the default); `TB`: top to bottom. The Steps tab is the vertical list view. */
 export type GraphDirection = 'TB' | 'LR'
-export const DEFAULT_GRAPH_DIRECTION: GraphDirection = 'TB'
+export const DEFAULT_GRAPH_DIRECTION: GraphDirection = 'LR'
 
 /** Layered layout. Only topology matters, so call it when the graph changes shape. */
 export function layoutDag(
