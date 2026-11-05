@@ -10,6 +10,7 @@ use sha2::Sha256;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -276,13 +277,14 @@ pub struct ExecutionContext<TApp> {
     client: Option<JoobQClient>,
     checkpoints: Mutex<Map>,
     lease_ttl_ms: u64,
+    transport: Option<Arc<Transport>>,
 }
 
 impl<TApp> ExecutionContext<TApp> {
     pub fn new(app: Arc<TApp>, task: LeasedTask, worker_id: impl Into<String>, client: Option<JoobQClient>, lease_ttl_ms: u64) -> Self {
         let context = task.context.clone();
         let checkpoints = Mutex::new(task.checkpoints.clone());
-        ExecutionContext { app, task, worker_id: worker_id.into(), context, client, checkpoints, lease_ttl_ms }
+        ExecutionContext { app, task, worker_id: worker_id.into(), context, client, checkpoints, lease_ttl_ms, transport: None }
     }
 
     pub fn attempt(&self) -> i64 {
@@ -304,7 +306,7 @@ impl<TApp> ExecutionContext<TApp> {
     }
 
     /// Runs `f` once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at once
-    /// (with the lease heartbeat) so a worker that takes the run over resumes after it.
+    /// (by the worker's heartbeat thread, not this one) so a worker that takes the run over resumes after it.
     pub fn step<F>(&self, step_id: &str, f: F) -> Result<Value>
     where
         F: FnOnce() -> Result<Value>,
@@ -314,7 +316,9 @@ impl<TApp> ExecutionContext<TApp> {
         }
         let value = f()?;
         self.checkpoints.lock().unwrap().insert(step_id.to_string(), value.clone());
-        if let (Some(client), Some(_)) = (&self.client, &self.task.workflow_id) {
+        if let (Some(transport), Some(_)) = (&self.transport, &self.task.workflow_id) {
+            transport.checkpoint(&self.task.lease_token, step_id, value.clone());
+        } else if let (Some(client), Some(_)) = (&self.client, &self.task.workflow_id) {
             let mut one = Map::new();
             one.insert(step_id.to_string(), value.clone());
             let _ = client.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms, Some(one));
@@ -322,8 +326,12 @@ impl<TApp> ExecutionContext<TApp> {
         Ok(value)
     }
 
-    /// Renews the lease; true when cancellation was requested.
+    /// True when cancellation was requested. In a running worker it answers what the last lease renewal said (and asks
+    /// for one) without waiting for the gateway; the worker renews every lease on its own.
     pub fn heartbeat(&self) -> Result<bool> {
+        if let Some(t) = &self.transport {
+            return Ok(t.cancel_requested(&self.task.lease_token));
+        }
         match &self.client {
             Some(c) => c.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms, None),
             None => Ok(false),
@@ -710,7 +718,13 @@ pub struct JoobQClient {
 
 impl JoobQClient {
     pub fn new(gateway_url: impl Into<String>, token: impl Into<String>) -> Self {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout(Duration::from_secs(60)).build();
+        // Kept-alive connections, enough for a worker's poll, ack and heartbeat threads and its handlers' enqueues.
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            .max_idle_connections(256)
+            .max_idle_connections_per_host(64)
+            .build();
         JoobQClient {
             gateway_url: gateway_url.into().trim_end_matches('/').to_string(),
             token: token.into(),
@@ -752,7 +766,29 @@ impl JoobQClient {
 
     /// Enqueues a defined job now (or after `delay_ms`) with its queue, retries and sealed fields.
     pub fn enqueue<A>(&self, job: &JobDef<A>, payload: Value, options: EnqueueOptions) -> Result<String> {
-        self.enqueue_job(EnqueueJob {
+        self.enqueue_job(Self::job(job, payload, options))
+    }
+
+    /// `enqueue_job` on a thread of its own: `join` the handle for the jid (or the error). `enqueue_job` is the call that
+    /// answers only once the job is stored.
+    pub fn enqueue_async(&self, job: EnqueueJob) -> thread::JoinHandle<Result<String>> {
+        let client = self.clone();
+        thread::spawn(move || client.enqueue_job(job))
+    }
+
+    /// Enqueues many jobs with `POST /sdk/jobs/batch` (500 per call); answers one `{jid, queue, status}` per job, in order.
+    pub fn enqueue_many(&self, jobs: Vec<EnqueueJob>) -> Result<Vec<Value>> {
+        let mut out = Vec::with_capacity(jobs.len());
+        for chunk in jobs.chunks(500) {
+            let res = self.post("/api/v1/sdk/jobs/batch", json!({ "jobs": chunk }))?;
+            out.extend(res["jobs"].as_array().cloned().unwrap_or_default());
+        }
+        Ok(out)
+    }
+
+    /// The enqueue input of a defined job, for `enqueue_many` and `enqueue_async`.
+    pub fn job<A>(job: &JobDef<A>, payload: Value, options: EnqueueOptions) -> EnqueueJob {
+        EnqueueJob {
             queue: job.queue.clone(),
             job_type: job.name.clone(),
             payload,
@@ -763,7 +799,7 @@ impl JoobQClient {
             encrypt_fields: job.encrypted_fields.clone(),
             unique_key: options.unique_key,
             unique_ttl_ms: job.unique_ttl_ms,
-        })
+        }
     }
 
     pub fn start_workflow(&self, name: &str, input: Value, options: StartOptions) -> Result<String> {
@@ -822,12 +858,23 @@ impl JoobQClient {
     }
 
     pub fn fail_task(&self, token: &str, worker_id: &str, error: &Error, checkpoints: Option<Map>) -> Result<()> {
-        self.post(&format!("/api/v1/sdk/tasks/{}/fail", token), json!({
-            "worker_id": worker_id, "error_class": error.class, "error_message": error.message,
-            "retryable": error.retryable, "sdk_language": "rust", "stack_frames": error.frames(),
-            "raw_stacktrace": format!("{}\n{}", error, error.backtrace), "checkpoints": checkpoints,
-        }))?;
+        let mut body = failure(error, checkpoints);
+        body["worker_id"] = json!(worker_id);
+        self.post(&format!("/api/v1/sdk/tasks/{}/fail", token), body)?;
         Ok(())
+    }
+
+    /// Settles up to 100 leases in one call (`POST /sdk/tasks/ack`). An item is `{token, outcome: "complete", output,
+    /// checkpoints, suspend}` or `{token, outcome: "fail", ...failure(error)}`; each gets its own result.
+    pub fn ack_tasks(&self, worker_id: &str, items: &[Value]) -> Result<Vec<Value>> {
+        let res = self.post("/api/v1/sdk/tasks/ack", json!({ "worker_id": worker_id, "items": items }))?;
+        Ok(res["results"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// Renews many leases in one call (`POST /sdk/tasks/heartbeat`); `leases` are `{token, checkpoints?}`.
+    pub fn heartbeat_tasks(&self, worker_id: &str, leases: &[Value], lease_ttl_ms: u64) -> Result<Vec<Value>> {
+        let res = self.post("/api/v1/sdk/tasks/heartbeat", json!({ "worker_id": worker_id, "lease_ttl_ms": lease_ttl_ms, "leases": leases }))?;
+        Ok(res["leases"].as_array().cloned().unwrap_or_default())
     }
 
     /// Checks `X-JoobQ-Signature` (`t=<ms>,v1=<hex hmac-sha256 of "<t>.<body>">`) of a pushed task.
@@ -851,12 +898,174 @@ impl JoobQClient {
     }
 }
 
+/// The fields that report `error` to the gateway (`fail_task`, and a `fail` item of `ack_tasks`).
+pub fn failure(error: &Error, checkpoints: Option<Map>) -> Value {
+    let message = if error.message.is_empty() { error.class.clone() } else { error.message.chars().take(4000).collect() };
+    let raw: String = format!("{}\n{}", error, error.backtrace).chars().take(4000).collect();
+    json!({
+        "error_class": error.class, "error_message": message, "retryable": error.retryable, "sdk_language": "rust",
+        "stack_frames": error.frames(), "raw_stacktrace": raw, "checkpoints": checkpoints,
+    })
+}
+
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// In-app worker: long-polls the gateway, runs up to `concurrency` jobs and workflow tasks at once on threads with the
-/// app's container, renews their leases, and on SIGTERM/SIGINT (or `stop_handle()`) drains them and deregisters.
+/// Every lease a running worker holds (buffered, running, or waiting for its ack), shared by its threads.
+pub struct Transport {
+    state: Mutex<TransportState>,
+    changed: Condvar,
+    beat: Mutex<bool>,
+    beat_wake: Condvar,
+    give_up: AtomicBool,
+    beat_stop: AtomicBool,
+}
+
+#[derive(Default)]
+struct TransportState {
+    held: usize, // buffered + running
+    leased: HashSet<String>,
+    cancelled: HashMap<String, bool>,
+    checkpoints: HashMap<String, Map>,
+}
+
+impl Transport {
+    fn new() -> Self {
+        Transport {
+            state: Mutex::new(TransportState::default()),
+            changed: Condvar::new(),
+            beat: Mutex::new(false),
+            beat_wake: Condvar::new(),
+            give_up: AtomicBool::new(false),
+            beat_stop: AtomicBool::new(false),
+        }
+    }
+
+    fn wake_beat(&self) {
+        *self.beat.lock().unwrap() = true;
+        self.beat_wake.notify_all();
+    }
+
+    fn checkpoint(&self, token: &str, step_id: &str, output: Value) {
+        self.state.lock().unwrap().checkpoints.entry(token.to_string()).or_default().insert(step_id.to_string(), output);
+        self.wake_beat();
+    }
+
+    fn cancel_requested(&self, token: &str) -> bool {
+        self.wake_beat();
+        self.state.lock().unwrap().cancelled.get(token).copied().unwrap_or(false)
+    }
+
+    fn release(&self, token: &str) {
+        let mut st = self.state.lock().unwrap();
+        st.leased.remove(token);
+        st.cancelled.remove(token);
+        st.checkpoints.remove(token);
+    }
+
+    fn send_acks(&self, client: &JoobQClient, worker_id: &str, batch: &[Value]) {
+        let mut delay = 250u64;
+        loop {
+            match client.ack_tasks(worker_id, batch) {
+                Ok(_) => break, // a refused item (its lease is gone) is not sent again either
+                Err(e) if e.status == Some(413) && batch.len() > 1 => {
+                    // too large for one call: in halves
+                    let (first, second) = batch.split_at(batch.len() / 2);
+                    self.send_acks(client, worker_id, first);
+                    self.send_acks(client, worker_id, second);
+                    return;
+                }
+                Err(e) if e.status.map(|s| s < 500 && s != 429).unwrap_or(false) => {
+                    eprintln!("joobq: the gateway refused {} outcomes: {}", batch.len(), e);
+                    break;
+                }
+                Err(_) => {}
+            }
+            if self.give_up.load(Ordering::SeqCst) {
+                break; // shutting down: the leases bring these tasks back
+            }
+            thread::sleep(Duration::from_millis(delay));
+            delay = (delay * 2).min(5000);
+        }
+        for item in batch {
+            self.release(item["token"].as_str().unwrap_or_default());
+        }
+    }
+
+    fn heartbeat(&self, client: &JoobQClient, worker_id: &str, lease_ttl_ms: u64, register: impl Fn()) {
+        let every = Duration::from_millis((lease_ttl_ms / 3).max(500));
+        let mut next_all = Instant::now() + every;
+        let mut last_register = Instant::now();
+        while !self.beat_stop.load(Ordering::SeqCst) {
+            {
+                let woken = self.beat.lock().unwrap();
+                let wait = next_all.saturating_duration_since(Instant::now());
+                let (mut woken, _) = self.beat_wake.wait_timeout_while(woken, wait, |w| !*w).unwrap();
+                *woken = false;
+            }
+            if self.beat_stop.load(Ordering::SeqCst) {
+                return;
+            }
+            let all = Instant::now() >= next_all;
+            let (tokens, sent) = {
+                let mut st = self.state.lock().unwrap();
+                let tokens: Vec<String> = if all {
+                    st.leased.iter().cloned().collect()
+                } else {
+                    st.checkpoints.keys().filter(|t| st.leased.contains(*t)).cloned().collect()
+                };
+                let sent: HashMap<String, Map> = tokens.iter().filter_map(|t| st.checkpoints.remove(t).map(|cp| (t.clone(), cp))).collect();
+                (tokens, sent)
+            };
+            for chunk in tokens.chunks(500) {
+                let leases: Vec<Value> = chunk.iter().map(|t| json!({"token": t, "checkpoints": sent.get(t)})).collect();
+                match client.heartbeat_tasks(worker_id, &leases, lease_ttl_ms) {
+                    Ok(renewed) => {
+                        let mut st = self.state.lock().unwrap();
+                        for lease in renewed {
+                            let token = lease["lease_token"].as_str().unwrap_or_default().to_string();
+                            if !lease["error"].is_null() {
+                                st.leased.remove(&token); // gone: its outcome will be refused, nothing to renew
+                            } else if st.leased.contains(&token) {
+                                st.cancelled.insert(token, lease["cancel_requested"].as_bool().unwrap_or(false));
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        // sent again with the next heartbeat (and with the outcome in any case)
+                        let mut st = self.state.lock().unwrap();
+                        for t in chunk {
+                            if let (Some(old), true) = (sent.get(t), st.leased.contains(t)) {
+                                let mut merged = old.clone();
+                                if let Some(newer) = st.checkpoints.get(t) {
+                                    merged.extend(newer.clone());
+                                }
+                                st.checkpoints.insert(t.clone(), merged);
+                            }
+                        }
+                    }
+                }
+            }
+            if all {
+                next_all = Instant::now() + every;
+            }
+            if last_register.elapsed() > Duration::from_secs(10) {
+                register();
+                last_register = Instant::now();
+            }
+        }
+    }
+}
+
+/// In-app worker: runs up to `concurrency` jobs and workflow tasks at once on threads with the app's container, and on
+/// SIGTERM/SIGINT (or `stop_handle()`) drains them, sends their outcomes and deregisters.
+///
+/// Its gateway calls run on threads of their own, so a handler never waits for HTTP: a poller keeps a small buffer of
+/// leased tasks (free slots plus `prefetch`), an acker sends the outcomes handlers queue (`POST /sdk/tasks/ack`, up to
+/// 100 per call after at most `ack_linger`, retried while the gateway is unavailable; a task stays leased until its
+/// outcome is acknowledged; when `ack_buffer` outcomes wait, handlers wait), and a heartbeater renews every lease the
+/// worker holds in one call (`POST /sdk/tasks/heartbeat`).
 pub struct Worker<TApp> {
     client: JoobQClient,
     pub worker_id: String,
@@ -868,7 +1077,14 @@ pub struct Worker<TApp> {
     pub lease_ttl_ms: u64,
     pub poll_timeout_ms: u64,
     pub drain_timeout: Duration,
+    /// Leases held beyond the free slots (default `concurrency / 2`, at least 1).
+    pub prefetch: Option<usize>,
+    /// Outcomes queued for the acker before handlers wait (default 4 x `concurrency`).
+    pub ack_buffer: Option<usize>,
+    /// How long the acker waits for more outcomes before it sends a batch (default 5 ms).
+    pub ack_linger: Duration,
     stop: Arc<AtomicBool>,
+    transport: Mutex<Option<(Arc<Transport>, SyncSender<Value>)>>,
 }
 
 impl<TApp: Send + Sync + 'static> Worker<TApp> {
@@ -884,7 +1100,11 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
             lease_ttl_ms: 30_000,
             poll_timeout_ms: 5_000,
             drain_timeout: Duration::from_secs(30),
+            prefetch: None,
+            ack_buffer: None,
+            ack_linger: Duration::from_millis(5),
             stop: Arc::new(AtomicBool::new(false)),
+            transport: Mutex::new(None),
         }
     }
 
@@ -918,18 +1138,31 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
         let token = task.lease_token.clone();
         let Some(handler) = self.handlers.get(&task.name).cloned() else {
             let err = Error::non_retryable(format!("No handler registered for {}", task.name));
-            self.report(|| self.client.fail_task(&token, &self.worker_id, &err, None));
+            self.settle(&token, fail_item(&err, None));
             return;
         };
-        let ctx = ExecutionContext::new(self.app.clone(), task, self.worker_id.clone(), Some(self.client.clone()), self.lease_ttl_ms);
+        let mut ctx = ExecutionContext::new(self.app.clone(), task, self.worker_id.clone(), Some(self.client.clone()), self.lease_ttl_ms);
+        ctx.transport = self.transport.lock().unwrap().as_ref().map(|(t, _)| t.clone());
         let payload = ctx.task.payload.clone();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(payload, &ctx)))
             .unwrap_or_else(|p| Err(Error::new(p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into())).with_class("Panic")));
         let cps = Some(ctx.checkpoints());
         match result {
-            Ok(out) => self.report(|| self.client.complete_task(&token, &self.worker_id, out.clone(), cps.clone(), None)),
-            Err(e) if e.is_suspended() => self.report(|| self.client.complete_task(&token, &self.worker_id, Value::Null, cps.clone(), e.suspend.clone())),
-            Err(e) => self.report(|| self.client.fail_task(&token, &self.worker_id, &e, cps.clone())),
+            Ok(out) => self.settle(&token, json!({"outcome": "complete", "output": out, "checkpoints": cps})),
+            Err(e) if e.is_suspended() => self.settle(&token, json!({"outcome": "complete", "output": Value::Null, "checkpoints": cps, "suspend": e.suspend.clone()})),
+            Err(e) => self.settle(&token, fail_item(&e, cps)),
+        }
+    }
+
+    /// Hands the outcome to the acker (waiting while its queue is full); outside `run` it is sent here.
+    fn settle(&self, token: &str, mut item: Value) {
+        item["token"] = json!(token);
+        let sender = self.transport.lock().unwrap().as_ref().map(|(_, tx)| tx.clone());
+        match sender {
+            Some(tx) => {
+                let _ = tx.send(item); // fails only when the worker gave up at shutdown: left to its lease
+            }
+            None => self.report(|| self.client.ack_tasks(&self.worker_id, std::slice::from_ref(&item)).map(|_| ())),
         }
     }
 
@@ -966,13 +1199,14 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
         }
     }
 
-    /// Runs until SIGTERM/SIGINT or the stop handle, then drains the running tasks and deregisters.
+    /// Runs until SIGTERM/SIGINT or the stop handle, then drains the running tasks, sends their outcomes and deregisters.
     pub fn run(self) -> Result<()> {
         for sig in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
             let _ = signal_hook::flag::register(sig, self.stop.clone());
         }
         let me = Arc::new(self);
         let concurrency = me.concurrency.max(1);
+        let capacity = concurrency + me.prefetch.unwrap_or((concurrency / 2).max(1));
         let sent = Arc::new(Mutex::new(HashSet::new()));
         let mut backoff = 250u64;
         while !me.stop.load(Ordering::SeqCst) {
@@ -982,34 +1216,77 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
             thread::sleep(Duration::from_millis(backoff));
             backoff = (backoff * 2).min(5000);
         }
-        let inflight: Arc<(Mutex<HashSet<String>>, Condvar)> = Arc::new((Mutex::new(HashSet::new()), Condvar::new()));
+
+        let t = Arc::new(Transport::new());
+        let (ack_tx, ack_rx) = mpsc::sync_channel::<Value>(me.ack_buffer.unwrap_or(4 * concurrency).max(1));
+        *me.transport.lock().unwrap() = Some((t.clone(), ack_tx));
+        let (ready_tx, ready_rx) = mpsc::channel::<LeasedTask>();
+        let ready_rx = Arc::new(Mutex::new(ready_rx));
+        let handlers: Vec<_> = (0..concurrency)
+            .map(|_| {
+                let (me, t, ready_rx) = (me.clone(), t.clone(), ready_rx.clone());
+                thread::spawn(move || loop {
+                    let next = ready_rx.lock().unwrap().recv();
+                    let Ok(task) = next else { return };
+                    me.process_task(task);
+                    t.state.lock().unwrap().held -= 1;
+                    t.changed.notify_all();
+                })
+            })
+            .collect();
+        let (acked_tx, acked_rx) = mpsc::channel::<()>();
         {
-            let (me, inflight, sent) = (me.clone(), inflight.clone(), sent.clone());
+            let (me, t) = (me.clone(), t.clone());
+            let linger = me.ack_linger;
             thread::spawn(move || {
-                let every = Duration::from_millis((me.lease_ttl_ms / 3).max(500));
-                let mut last_register = Instant::now();
-                loop {
-                    thread::sleep(every);
-                    let tokens: Vec<String> = inflight.0.lock().unwrap().iter().cloned().collect();
-                    for t in &tokens {
-                        let _ = me.client.heartbeat_task(t, &me.worker_id, me.lease_ttl_ms, None);
+                'outer: loop {
+                    let first = match ack_rx.recv_timeout(Duration::from_millis(100)) {
+                        Ok(item) => item,
+                        Err(RecvTimeoutError::Timeout) if t.give_up.load(Ordering::SeqCst) => break,
+                        Err(RecvTimeoutError::Timeout) => continue,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    };
+                    let mut batch = vec![first];
+                    let deadline = Instant::now() + linger;
+                    while batch.len() < 100 {
+                        match ack_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                            Ok(item) => batch.push(item),
+                            Err(RecvTimeoutError::Timeout) => break,
+                            Err(RecvTimeoutError::Disconnected) => {
+                                t.send_acks(&me.client, &me.worker_id, &batch);
+                                break 'outer;
+                            }
+                        }
                     }
-                    if !me.stop.load(Ordering::SeqCst) && last_register.elapsed() > Duration::from_secs(10) {
-                        let _ = me.register(concurrency, &sent);
-                        last_register = Instant::now();
-                    }
+                    t.send_acks(&me.client, &me.worker_id, &batch);
                 }
+                let _ = acked_tx.send(());
             });
         }
+        let beat = {
+            let (me, t, sent) = (me.clone(), t.clone(), sent.clone());
+            thread::spawn(move || {
+                t.heartbeat(&me.client, &me.worker_id, me.lease_ttl_ms, || {
+                    if !me.stop.load(Ordering::SeqCst) {
+                        let _ = me.register(concurrency, &sent);
+                    }
+                })
+            })
+        };
+
         backoff = 250;
         while !me.stop.load(Ordering::SeqCst) {
-            let free = concurrency - inflight.0.lock().unwrap().len();
-            if free == 0 {
-                let guard = inflight.0.lock().unwrap();
-                let _ = inflight.1.wait_timeout(guard, Duration::from_millis(100));
+            let room = {
+                let mut st = t.state.lock().unwrap();
+                while st.held >= capacity && !me.stop.load(Ordering::SeqCst) {
+                    st = t.changed.wait_timeout(st, Duration::from_millis(500)).unwrap().0;
+                }
+                capacity.saturating_sub(st.held)
+            };
+            if me.stop.load(Ordering::SeqCst) || room == 0 {
                 continue;
             }
-            let tasks = match me.client.poll_tasks(&me.worker_id, &me.queues, free, me.poll_timeout_ms, me.lease_ttl_ms) {
+            let tasks = match me.client.poll_tasks(&me.worker_id, &me.queues, room.min(100), me.poll_timeout_ms, me.lease_ttl_ms) {
                 Ok(t) => {
                     backoff = 250;
                     t
@@ -1020,22 +1297,43 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
                     continue;
                 }
             };
+            {
+                let mut st = t.state.lock().unwrap();
+                st.held += tasks.len();
+                for task in &tasks {
+                    st.leased.insert(task.lease_token.clone());
+                }
+            }
             for task in tasks {
-                let token = task.lease_token.clone();
-                inflight.0.lock().unwrap().insert(token.clone());
-                let (me, inflight) = (me.clone(), inflight.clone());
-                thread::spawn(move || {
-                    me.process_task(task);
-                    inflight.0.lock().unwrap().remove(&token);
-                    inflight.1.notify_all();
-                });
+                let _ = ready_tx.send(task);
             }
         }
+
         let deadline = Instant::now() + me.drain_timeout;
-        while !inflight.0.lock().unwrap().is_empty() && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(50));
+        {
+            let mut st = t.state.lock().unwrap();
+            while st.held > 0 && Instant::now() < deadline {
+                st = t.changed.wait_timeout(st, Duration::from_millis(50)).unwrap().0;
+            }
         }
+        drop(ready_tx); // the handlers end once the buffer is empty
+        *me.transport.lock().unwrap() = None; // the acker ends once the outcomes are sent
+        if acked_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).is_err() {
+            t.give_up.store(true, Ordering::SeqCst);
+            let _ = acked_rx.recv_timeout(Duration::from_secs(5));
+        }
+        t.give_up.store(true, Ordering::SeqCst);
+        t.beat_stop.store(true, Ordering::SeqCst);
+        t.wake_beat();
+        let _ = beat.join();
+        drop(handlers);
         me.client.deregister_worker(&me.worker_id)
     }
+}
+
+fn fail_item(error: &Error, checkpoints: Option<Map>) -> Value {
+    let mut item = failure(error, checkpoints);
+    item["outcome"] = json!("fail");
+    item
 }
 {% endraw %}

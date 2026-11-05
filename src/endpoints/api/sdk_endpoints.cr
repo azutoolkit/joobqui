@@ -168,4 +168,51 @@ module JoobQUI::Api::Endpoints::Sdk
       Azu::Response::Json.new(@gateway.fail_task(params["token"], fail_task_request))
     end
   end
+
+  struct EnqueueJobsEndpoint
+    include Azu::Endpoint(EnqueueJobsRequest, Azu::Response::Json(Views::SdkJobsEnqueued))
+    include Served
+
+    post "/sdk/jobs/batch"
+    success_status 201
+    summary "Enqueue up to 500 background jobs in one call"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkJobsEnqueued)
+      status 201
+      Azu::Response::Json.new(@gateway.enqueue_jobs(enqueue_jobs_request, api))
+    end
+  end
+
+  struct HeartbeatTasksEndpoint
+    include Azu::Endpoint(HeartbeatTasksRequest, Azu::Response::Json(Views::SdkHeartbeatsResponse))
+    include Served
+
+    post "/sdk/tasks/heartbeat"
+    summary "Extend every lease a worker holds in one call and check each for cancellation"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkHeartbeatsResponse)
+      Azu::Response::Json.new(@gateway.heartbeat_tasks(heartbeat_tasks_request))
+    end
+  end
+
+  struct AckTasksEndpoint
+    include Azu::Endpoint(AckTasksRequest, Azu::Response::Json(Views::SdkAckResponse))
+    include Served
+
+    post "/sdk/tasks/ack"
+    summary "Settle up to 100 task leases in one call, each completed, suspended or failed"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkAckResponse)
+      Azu::Response::Json.new(@gateway.ack_tasks(ack_tasks_request))
+    end
+  end
 end

@@ -58,4 +58,40 @@ module JoobQUI::Api::Views
   record SdkTaskOutcome, lease_token : String, status : String do
     include JSON::Serializable
   end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkJobsEnqueued, jobs : Array(SdkJobEnqueued) do
+    include JSON::Serializable
+  end
+
+  # Why one item of a batched call failed: the code and message its single-task route would have answered with.
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkItemError, status : Int32, code : String, message : String do
+    include JSON::Serializable
+
+    def self.from(error : Azu::Response::Error) : SdkItemError
+      new(error.http_status, error.code, error.message.to_s)
+    end
+  end
+
+  # `status` is `completed`, `waiting`, `retrying`, `failed` or `dead`, as the single-task route answers, or `error`.
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkAckResult, lease_token : String, status : String, error : SdkItemError? do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkAckResponse, results : Array(SdkAckResult) do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkLeaseRenewal, lease_token : String, cancel_requested : Bool, lease_until_ms : Int64, error : SdkItemError? do
+    include JSON::Serializable
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkHeartbeatsResponse, leases : Array(SdkLeaseRenewal) do
+    include JSON::Serializable
+  end
 end

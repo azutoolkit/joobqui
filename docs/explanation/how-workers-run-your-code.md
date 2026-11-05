@@ -60,9 +60,11 @@ flowchart LR
 An SDK worker opens every connection itself. It never listens on a port, so it runs behind NAT, in a private subnet or on a laptop without any inbound rule:
 
 1. **Register** its workflows' blueprints (`POST /api/v1/sdk/blueprints`: each workflow's nodes, references and queries, versioned by content hash; see below), then itself (`POST /api/v1/sdk/workers/register`) with its language, queues, concurrency, service and team, and again every 10 seconds: that is its heartbeat on the console's **Workers** page.
-2. **Long-poll** (`POST /api/v1/sdk/tasks/poll`, `timeout_ms` 5000) for at most as many tasks as it has free slots. The server holds the request until a task is there or 5 seconds pass.
-3. **Run** up to `concurrency` tasks at once, renewing each lease every third of its lifetime (30 seconds by default).
-4. **Report** with `complete` or `fail` (the stack trace goes with it).
+2. **Long-poll** (`POST /api/v1/sdk/tasks/poll`, `timeout_ms` 5000) for its free slots plus a few more (`prefetch`). The server holds the request until a task is there, and answers the moment one arrives (every server instance is told), or until 5 seconds pass.
+3. **Run** up to `concurrency` tasks at once. All of a worker's leases are renewed together (`POST /api/v1/sdk/tasks/heartbeat`) every third of their lifetime (30 seconds by default).
+4. **Report** the outcomes in batches (`POST /api/v1/sdk/tasks/ack`, up to 100 per call; a failure carries its stack trace). A task stays leased until its outcome is acknowledged.
+
+Your handlers never wait for these calls: they run on threads, goroutines or tasks of the worker's own (in PHP, in the pool's parent process), so a slow network slows the reports, not your code.
 
 Every call carries `Authorization: Bearer $JOOBQUI_SDK_TOKEN`. While the server cannot be reached or answers 5xx, the worker waits 250 ms, doubling up to 5 s, and tries again: restarting or upgrading JoobQUI pauses workers, it does not crash them.
 
@@ -130,7 +132,7 @@ The SDK gateway is checked before the licence. If a self-hosted licence expires 
 | Needs | `REDIS_URL` (or `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASS`) and, for sealed fields, the same `JOOBQUI_PAYLOAD_KEYS` as the server | `JOOBQ_GATEWAY_URL` and `JOOBQUI_SDK_TOKEN` |
 | Seals fields | In the worker (`encrypted_property`) | In the gateway (`JOOBQUI_PAYLOAD_KEYS` on the server) |
 | Workflows | The joobq-pro engine, with build ids | In the worker, checkpointed through the gateway |
-| Speed | Fastest: no HTTP hop | One HTTPS round trip per poll, heartbeat and report |
+| Speed | Fastest: no HTTP hop | HTTPS round trips, batched: one poll, one report and one heartbeat call for many tasks |
 
 The [Self-Hosted Setup](../how-to/deploy-licensed-self-hosted.md) guide has measured numbers for both paths.
 

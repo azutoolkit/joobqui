@@ -24,10 +24,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -520,6 +523,12 @@ public final class JoobQClient {
         private static long num(Object v) { return v instanceof Number n ? n.longValue() : 0; }
     }
 
+    /** What a running worker's transport offers a handler: checkpoints and cancellation, without HTTP. */
+    public interface TaskTransport {
+        void checkpoint(String leaseToken, String stepId, Object output);
+        boolean cancelRequested(String leaseToken);
+    }
+
     /** What a handler gets besides its input: the app's container, the request context, the task, checkpoints. */
     public static final class ExecutionContext<TApp> {
         private final TApp app;
@@ -529,8 +538,14 @@ public final class JoobQClient {
         private final Map<String, Object> checkpoints;
         private final JoobQClient client;
         private final long leaseTtlMs;
+        private final TaskTransport transport;
 
         public ExecutionContext(TApp app, LeasedTask task, String workerId, JoobQClient client, long leaseTtlMs) {
+            this(app, task, workerId, client, leaseTtlMs, null);
+        }
+
+        public ExecutionContext(TApp app, LeasedTask task, String workerId, JoobQClient client, long leaseTtlMs, TaskTransport transport) {
+            this.transport = transport;
             this.app = app;
             this.task = task;
             this.workerId = workerId;
@@ -564,13 +579,15 @@ public final class JoobQClient {
 
         /**
          * Runs the body once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at
-         * once (with the lease heartbeat) so a worker that takes the run over resumes after it.
+         * once (by the worker's heartbeat thread, not this one) so a worker that takes the run over resumes after it.
          */
         public Object step(String stepId, StepBody body) throws Exception {
             if (checkpoints.containsKey(stepId)) return checkpoints.get(stepId);
             Object result = Json.parse(Json.write(body.run()));
             if (result != null) checkpoints.put(stepId, result);
-            if (task.workflowId() != null && client != null) {
+            if (task.workflowId() != null && transport != null) {
+                transport.checkpoint(task.leaseToken(), stepId, result);
+            } else if (task.workflowId() != null && client != null) {
                 Map<String, Object> one = new LinkedHashMap<>();
                 one.put(stepId, result);
                 try {
@@ -582,8 +599,12 @@ public final class JoobQClient {
             return result;
         }
 
-        /** Renews the lease; true when cancellation was requested. */
+        /**
+         * True when cancellation was requested. In a running worker it answers what the last lease renewal said (and
+         * asks for one) without waiting for the gateway; the worker renews every lease on its own.
+         */
         public boolean heartbeat() throws IOException, InterruptedException {
+            if (transport != null) return transport.cancelRequested(task.leaseToken());
             return client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs, null);
         }
 
@@ -623,7 +644,8 @@ public final class JoobQClient {
         this.gatewayUrl = gatewayUrl.replaceAll("/+$", "");
         this.token = token;
         this.contextProvider = contextProvider;
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        // HTTP/1.1 with the client's connection pool: kept-alive connections, no h2c upgrade on every new one.
+        this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(10)).build();
     }
 
     private Map<String, Object> context(Map<String, Object> explicit) {
@@ -634,6 +656,44 @@ public final class JoobQClient {
 
     /** Enqueues a defined job now (or after its delay) with its queue, retries and sealed fields. */
     public String enqueue(JobDefinition<?> job, Object payload, EnqueueOptions o) throws IOException, InterruptedException {
+        return String.valueOf(post("/api/v1/sdk/jobs", jobBody(job, payload, o)).get("jid"));
+    }
+
+    /** {@link #enqueue} without waiting: the future completes with the jid once the gateway stored the job. */
+    public CompletableFuture<String> enqueueAsync(JobDefinition<?> job, Object payload, EnqueueOptions o) {
+        HttpRequest req = request("/api/v1/sdk/jobs", jobBody(job, payload, o));
+        return http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(res -> {
+            if (res.statusCode() >= 300) throw new java.util.concurrent.CompletionException(new GatewayException(res.statusCode(), res.body()));
+            Object parsed = Json.parse(res.body());
+            return parsed instanceof Map<?, ?> m ? String.valueOf(m.get("jid")) : null;
+        });
+    }
+
+    /** One job for {@link #enqueueMany}: a definition, its payload and options. */
+    public record BatchJob(JobDefinition<?> job, Object payload, EnqueueOptions options) {
+        public static BatchJob of(JobDefinition<?> job, Object payload) { return new BatchJob(job, payload, new EnqueueOptions()); }
+    }
+
+    /**
+     * Enqueues many jobs with {@code POST /sdk/jobs/batch} (500 per call); answers one {@code {jid, queue, status}} per
+     * job, in order.
+     */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> enqueueMany(List<BatchJob> jobs) throws IOException, InterruptedException {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int start = 0; start < jobs.size(); start += 500) {
+            List<Object> bodies = new ArrayList<>();
+            for (BatchJob j : jobs.subList(start, Math.min(start + 500, jobs.size()))) {
+                bodies.add(jobBody(j.job(), j.payload(), j.options() == null ? new EnqueueOptions() : j.options()));
+            }
+            if (post("/api/v1/sdk/jobs/batch", Map.of("jobs", bodies)).get("jobs") instanceof List<?> l) {
+                for (Object o : l) out.add((Map<String, Object>) o);
+            }
+        }
+        return out;
+    }
+
+    private Map<String, Object> jobBody(JobDefinition<?> job, Object payload, EnqueueOptions o) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("queue", job.getQueue());
         body.put("job_type", job.getName());
@@ -644,7 +704,7 @@ public final class JoobQClient {
         body.put("delay_ms", o.delayMs);
         body.put("encrypt_fields", job.getEncryptedFields());
         body.put("unique_key", o.uniqueKey);
-        return String.valueOf(post("/api/v1/sdk/jobs", body).get("jid"));
+        return body;
     }
 
     public String enqueueJob(String queue, String jobType, Object payload, Map<String, Object> context, int maxRetries,
@@ -748,6 +808,39 @@ public final class JoobQClient {
 
     public void failTask(String leaseToken, String workerId, Throwable error, boolean retryable, Map<String, Object> checkpoints)
             throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("worker_id", workerId);
+        body.putAll(failure(error, retryable, checkpoints));
+        post("/api/v1/sdk/tasks/" + enc(leaseToken) + "/fail", body);
+    }
+
+    /**
+     * Settles up to 100 leases in one call ({@code POST /sdk/tasks/ack}). An item is {@code {token, outcome: "complete",
+     * output, checkpoints, suspend}} or {@code {token, outcome: "fail", ...failure(error)}}; each gets its own result.
+     */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> ackTasks(String workerId, List<Map<String, Object>> items) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("worker_id", workerId);
+        body.put("items", items);
+        Object results = post("/api/v1/sdk/tasks/ack", body).get("results");
+        return results instanceof List<?> l ? (List<Map<String, Object>>) l : List.of();
+    }
+
+    /** Renews many leases in one call ({@code POST /sdk/tasks/heartbeat}); {@code leases} are {@code {token, checkpoints?}}. */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> heartbeatTasks(String workerId, List<Map<String, Object>> leases, long leaseTtlMs)
+            throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("worker_id", workerId);
+        body.put("lease_ttl_ms", leaseTtlMs);
+        body.put("leases", leases);
+        Object out = post("/api/v1/sdk/tasks/heartbeat", body).get("leases");
+        return out instanceof List<?> l ? (List<Map<String, Object>>) l : List.of();
+    }
+
+    /** The fields that report {@code error} to the gateway ({@code fail}, and a {@code fail} item of {@link #ackTasks}). */
+    public static Map<String, Object> failure(Throwable error, boolean retryable, Map<String, Object> checkpoints) {
         List<Object> frames = new ArrayList<>();
         for (StackTraceElement el : error.getStackTrace()) {
             Map<String, Object> f = new LinkedHashMap<>();
@@ -761,16 +854,17 @@ public final class JoobQClient {
         java.io.StringWriter trace = new java.io.StringWriter();
         error.printStackTrace(new java.io.PrintWriter(trace));
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("worker_id", workerId);
         body.put("error_class", error.getClass().getSimpleName());
         String message = error.getMessage();
-        body.put("error_message", message == null || message.isBlank() ? error.getClass().getName() : message);
+        message = message == null || message.isBlank() ? error.getClass().getName() : message;
+        body.put("error_message", message.length() > 4000 ? message.substring(0, 4000) : message);
         body.put("retryable", retryable);
         body.put("sdk_language", "java");
         body.put("stack_frames", frames);
-        body.put("raw_stacktrace", trace.toString());
+        String raw = trace.toString();
+        body.put("raw_stacktrace", raw.length() > 4000 ? raw.substring(0, 4000) : raw);
         body.put("checkpoints", checkpoints);
-        post("/api/v1/sdk/tasks/" + enc(leaseToken) + "/fail", body);
+        return body;
     }
 
     /** Checks {@code X-JoobQ-Signature} ({@code t=<ms>,v1=<hex hmac-sha256 of "<t>.<body>">}) of a pushed task. */
@@ -804,23 +898,32 @@ public final class JoobQClient {
         return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> post(String path, Map<String, Object> body) throws IOException, InterruptedException {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(gatewayUrl + path))
+    private HttpRequest request(String path, Map<String, Object> body) {
+        return HttpRequest.newBuilder(URI.create(gatewayUrl + path))
             .timeout(Duration.ofSeconds(60))
             .header("Authorization", "Bearer " + token)
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(Json.write(body)))
             .build();
-        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> post(String path, Map<String, Object> body) throws IOException, InterruptedException {
+        HttpResponse<String> res = http.send(request(path, body), HttpResponse.BodyHandlers.ofString());
         if (res.statusCode() >= 300) throw new GatewayException(res.statusCode(), res.body());
         Object parsed = res.body().isBlank() ? null : Json.parse(res.body());
         return parsed instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
     }
 
     /**
-     * In-app worker: long-polls the gateway, runs up to {@code concurrency} jobs and workflow tasks at once with the app's
-     * container, renews their leases, and on SIGTERM/SIGINT (a shutdown hook) or {@link #stop()} drains and deregisters.
+     * In-app worker: runs up to {@code concurrency} jobs and workflow tasks at once with the app's container, and on
+     * SIGTERM/SIGINT (a shutdown hook) or {@link #stop()} drains, sends the outcomes and deregisters.
+     *
+     * <p>Its gateway calls run on threads of their own, so a handler never waits for HTTP: a poller keeps a small buffer
+     * of leased tasks (free slots plus {@code prefetch}), an acker sends the outcomes handlers queue
+     * ({@code POST /sdk/tasks/ack}, up to 100 per call after at most {@code ackLingerMs}, retried while the gateway is
+     * unavailable; a task stays leased until its outcome is acknowledged; when {@code ackBuffer} outcomes wait, handlers
+     * wait), and a heartbeater renews every lease the worker holds in one call ({@code POST /sdk/tasks/heartbeat}).
      */
     public static final class JoobQWorker<TApp> {
         private final JoobQClient client;
@@ -830,13 +933,16 @@ public final class JoobQClient {
         private final Map<String, Handler<TApp>> handlers = new ConcurrentHashMap<>();
         private final Map<String, WorkflowBlueprint<TApp>> workflows = new LinkedHashMap<>();
         private final Set<String> blueprintsSent = ConcurrentHashMap.newKeySet();
-        private final Set<String> inflight = ConcurrentHashMap.newKeySet();
         private final AtomicBoolean stopping = new AtomicBoolean();
         private final java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(1);
         private int concurrency = 4;
+        private int prefetch = -1;
+        private int ackBuffer = -1;
+        private long ackLingerMs = 5;
         private long leaseTtlMs = 30_000;
         private long pollTimeoutMs = 5_000;
         private long drainTimeoutMs = 30_000;
+        private volatile Transport transport;
 
         public JoobQWorker(JoobQClient client, String workerId, List<String> queues, TApp app) {
             this.client = client;
@@ -849,6 +955,12 @@ public final class JoobQClient {
         public JoobQWorker<TApp> leaseTtlMs(long ms) { this.leaseTtlMs = ms; return this; }
         public JoobQWorker<TApp> pollTimeoutMs(long ms) { this.pollTimeoutMs = ms; return this; }
         public JoobQWorker<TApp> drainTimeoutMs(long ms) { this.drainTimeoutMs = ms; return this; }
+        /** Leases held beyond the free slots, so a handler that finishes finds its next task at once (default concurrency / 2). */
+        public JoobQWorker<TApp> prefetch(int n) { this.prefetch = Math.max(0, n); return this; }
+        /** Outcomes queued for the acker before handlers wait for it (default 4 x concurrency). */
+        public JoobQWorker<TApp> ackBuffer(int n) { this.ackBuffer = Math.max(1, n); return this; }
+        /** How long the acker waits for more outcomes before it sends a batch (default 5 ms). */
+        public JoobQWorker<TApp> ackLingerMs(long ms) { this.ackLingerMs = Math.max(0, ms); return this; }
 
         private void addQueue(String q) {
             if (q != null && !q.isEmpty() && !queues.contains(q)) queues.add(q);
@@ -890,31 +1002,60 @@ public final class JoobQClient {
             return this;
         }
 
-        /** Stops polling; {@link #run()} returns after the running tasks finish. */
+        /** Stops polling; {@link #run()} returns after the running tasks finish and their outcomes are acknowledged. */
         public void stop() {
             stopping.set(true);
+            Transport t = transport;
+            if (t != null) t.changed();
         }
 
         public void processTask(LeasedTask task) {
             Handler<TApp> handler = handlers.get(task.name());
             String token = task.leaseToken();
             if (handler == null) {
-                report(() -> client.failTask(token, workerId, new NonRetryableException("No handler registered for " + task.name()), false, null));
+                settle(token, failItem(new NonRetryableException("No handler registered for " + task.name()), false, null));
                 return;
             }
-            ExecutionContext<TApp> ctx = new ExecutionContext<>(app, task, workerId, client, leaseTtlMs);
+            ExecutionContext<TApp> ctx = new ExecutionContext<>(app, task, workerId, client, leaseTtlMs, transport);
             Object output;
             try {
                 output = handler.handle(task.payload(), ctx);
             } catch (WorkflowSuspended e) {
-                report(() -> client.completeTask(token, workerId, null, ctx.getCheckpoints(), e.suspend));
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("outcome", "complete");
+                item.put("output", null);
+                item.put("checkpoints", ctx.getCheckpoints());
+                item.put("suspend", e.suspend);
+                settle(token, item);
                 return;
             } catch (Throwable e) {
                 boolean retryable = !(e instanceof NonRetryableException);
-                report(() -> client.failTask(token, workerId, e, retryable, ctx.getCheckpoints()));
+                settle(token, failItem(e, retryable, ctx.getCheckpoints()));
                 return;
             }
-            report(() -> client.completeTask(token, workerId, output, ctx.getCheckpoints(), null));
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("outcome", "complete");
+            item.put("output", output);
+            item.put("checkpoints", ctx.getCheckpoints());
+            settle(token, item);
+        }
+
+        private static Map<String, Object> failItem(Throwable error, boolean retryable, Map<String, Object> checkpoints) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("outcome", "fail");
+            item.putAll(failure(error, retryable, checkpoints));
+            return item;
+        }
+
+        /** Hands the outcome to the acker (waiting while its queue is full); outside {@link #run()} it is sent here. */
+        private void settle(String token, Map<String, Object> item) {
+            item.put("token", token);
+            Transport t = transport;
+            if (t != null) {
+                t.settle(item);
+                return;
+            }
+            report(() -> client.ackTasks(workerId, List.of(item)));
         }
 
         @FunctionalInterface
@@ -966,7 +1107,219 @@ public final class JoobQClient {
             }
         }
 
-        /** Runs until SIGTERM/SIGINT or {@link #stop()}, then drains the running tasks and deregisters. */
+        /** Every lease the worker holds (buffered, running, or waiting for its ack) and the queues between its threads. */
+        private final class Transport implements TaskTransport {
+            final LinkedBlockingQueue<Object> ready = new LinkedBlockingQueue<>();
+            final ArrayBlockingQueue<Map<String, Object>> acks;
+            final Set<String> leased = ConcurrentHashMap.newKeySet();
+            final Map<String, Boolean> cancelled = new ConcurrentHashMap<>();
+            final Map<String, Map<String, Object>> checkpoints = new LinkedHashMap<>();
+            final Object lock = new Object();
+            final Semaphore beatWake = new Semaphore(0);
+            int held; // buffered + running, guarded by lock
+            volatile boolean ackDone;
+            volatile boolean giveUp;
+            volatile boolean beatStop;
+
+            Transport(int ackCapacity) {
+                acks = new ArrayBlockingQueue<>(ackCapacity);
+            }
+
+            void changed() {
+                synchronized (lock) {
+                    lock.notifyAll();
+                }
+            }
+
+            void settle(Map<String, Object> item) {
+                try {
+                    while (!acks.offer(item, 500, TimeUnit.MILLISECONDS)) {
+                        if (giveUp) return; // left to its lease
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+
+            @Override
+            public void checkpoint(String token, String stepId, Object output) {
+                synchronized (checkpoints) {
+                    checkpoints.computeIfAbsent(token, k -> new LinkedHashMap<>()).put(stepId, output);
+                }
+                beatWake.release();
+            }
+
+            @Override
+            public boolean cancelRequested(String token) {
+                beatWake.release();
+                return Boolean.TRUE.equals(cancelled.get(token));
+            }
+
+            void release(String token) {
+                leased.remove(token);
+                cancelled.remove(token);
+                synchronized (checkpoints) {
+                    checkpoints.remove(token);
+                }
+            }
+
+            void handle() {
+                while (true) {
+                    Object next;
+                    try {
+                        next = ready.take();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (!(next instanceof LeasedTask task)) return;
+                    try {
+                        processTask(task);
+                    } catch (RuntimeException e) {
+                        System.err.println("joobq: task " + task.id() + " could not be settled: " + e);
+                    } finally {
+                        synchronized (lock) {
+                            held--;
+                            lock.notifyAll();
+                        }
+                    }
+                }
+            }
+
+            void ack() {
+                while (true) {
+                    Map<String, Object> first;
+                    try {
+                        first = acks.poll(100, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (first == null) {
+                        if (ackDone) return;
+                        continue;
+                    }
+                    List<Map<String, Object>> batch = new ArrayList<>();
+                    batch.add(first);
+                    long deadline = System.nanoTime() + ackLingerMs * 1_000_000;
+                    while (batch.size() < 100) {
+                        long left = deadline - System.nanoTime();
+                        Map<String, Object> more;
+                        try {
+                            more = left > 0 ? acks.poll(left, TimeUnit.NANOSECONDS) : acks.poll();
+                        } catch (InterruptedException e) {
+                            more = null;
+                        }
+                        if (more == null) break;
+                        batch.add(more);
+                    }
+                    sendAcks(batch);
+                }
+            }
+
+            void sendAcks(List<Map<String, Object>> batch) {
+                long delay = 250;
+                while (true) {
+                    try {
+                        client.ackTasks(workerId, batch);
+                        break; // a refused item (its lease is gone) is not sent again either
+                    } catch (GatewayException e) {
+                        if (e.status == 413 && batch.size() > 1) { // too large for one call: in halves
+                            int half = batch.size() / 2;
+                            sendAcks(new ArrayList<>(batch.subList(0, half)));
+                            sendAcks(new ArrayList<>(batch.subList(half, batch.size())));
+                            return;
+                        }
+                        if (e.status < 500 && e.status != 429) {
+                            System.err.println("joobq: the gateway refused " + batch.size() + " outcomes: " + e.getMessage());
+                            break;
+                        }
+                    } catch (Exception ignored) {
+                        // retried
+                    }
+                    if (giveUp) break; // shutting down: the leases bring these tasks back
+                    sleep(delay);
+                    delay = Math.min(delay * 2, 5000);
+                }
+                for (Map<String, Object> item : batch) release(String.valueOf(item.get("token")));
+            }
+
+            void heartbeat() {
+                long every = Math.max(500, leaseTtlMs / 3);
+                long nextAll = System.currentTimeMillis() + every;
+                long lastRegister = System.currentTimeMillis();
+                while (!beatStop) {
+                    try {
+                        beatWake.tryAcquire(Math.max(0, nextAll - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    beatWake.drainPermits();
+                    if (beatStop) return;
+                    boolean all = System.currentTimeMillis() >= nextAll;
+                    List<String> tokens = new ArrayList<>();
+                    Map<String, Map<String, Object>> sent = new LinkedHashMap<>();
+                    synchronized (checkpoints) {
+                        if (all) {
+                            tokens.addAll(leased);
+                        } else {
+                            for (String t : checkpoints.keySet()) if (leased.contains(t)) tokens.add(t);
+                        }
+                        for (String t : tokens) {
+                            Map<String, Object> cp = checkpoints.remove(t);
+                            if (cp != null) sent.put(t, cp);
+                        }
+                    }
+                    for (int start = 0; start < tokens.size(); start += 500) {
+                        List<String> chunk = tokens.subList(start, Math.min(start + 500, tokens.size()));
+                        List<Map<String, Object>> leases = new ArrayList<>();
+                        for (String t : chunk) {
+                            Map<String, Object> lease = new LinkedHashMap<>();
+                            lease.put("token", t);
+                            if (sent.containsKey(t)) lease.put("checkpoints", sent.get(t));
+                            leases.add(lease);
+                        }
+                        try {
+                            for (Map<String, Object> renewal : client.heartbeatTasks(workerId, leases, leaseTtlMs)) {
+                                String token = String.valueOf(renewal.get("lease_token"));
+                                if (renewal.get("error") != null) {
+                                    leased.remove(token); // gone: its outcome will be refused, nothing to renew
+                                } else if (leased.contains(token)) {
+                                    cancelled.put(token, Boolean.TRUE.equals(renewal.get("cancel_requested")));
+                                }
+                            }
+                        } catch (Exception e) {
+                            synchronized (checkpoints) { // sent again with the next heartbeat (and with the outcome)
+                                for (String t : chunk) {
+                                    Map<String, Object> old = sent.get(t);
+                                    if (old == null || !leased.contains(t)) continue;
+                                    Map<String, Object> merged = new LinkedHashMap<>(old);
+                                    Map<String, Object> newer = checkpoints.get(t);
+                                    if (newer != null) merged.putAll(newer);
+                                    checkpoints.put(t, merged);
+                                }
+                            }
+                        }
+                    }
+                    if (all) nextAll = System.currentTimeMillis() + every;
+                    if (!stopping.get() && System.currentTimeMillis() - lastRegister > 10_000) {
+                        try {
+                            registerAll();
+                        } catch (Exception ignored) {
+                            // retried in 10 s
+                        }
+                        lastRegister = System.currentTimeMillis();
+                    }
+                }
+            }
+        }
+
+        private static Thread daemon(String name, Runnable body) {
+            Thread t = new Thread(body, name);
+            t.setDaemon(true);
+            t.start();
+            return t;
+        }
+
+        /** Runs until SIGTERM/SIGINT or {@link #stop()}, then drains the running tasks, sends their outcomes and deregisters. */
         public void run() throws InterruptedException {
             Thread hook = new Thread(() -> {
                 stop();
@@ -987,63 +1340,55 @@ public final class JoobQClient {
                     backoff = Math.min(backoff * 2, 5000);
                 }
             }
-            ExecutorService pool = Executors.newFixedThreadPool(concurrency);
-            Semaphore slots = new Semaphore(concurrency);
-            Thread renewer = new Thread(() -> {
-                long lastRegister = System.currentTimeMillis();
-                while (!Thread.currentThread().isInterrupted()) {
-                    sleep(Math.max(500, leaseTtlMs / 3));
-                    for (String t : inflight) {
-                        try {
-                            client.heartbeatTask(t, workerId, leaseTtlMs, null);
-                        } catch (Exception ignored) {
-                            // the next beat retries
-                        }
-                    }
-                    if (!stopping.get() && System.currentTimeMillis() - lastRegister > 10_000) {
-                        try {
-                            registerAll();
-                        } catch (Exception ignored) {
-                            // retried in 10 s
-                        }
-                        lastRegister = System.currentTimeMillis();
-                    }
-                }
-            }, "joobq-lease-renewer");
-            renewer.setDaemon(true);
-            renewer.start();
+            int extra = prefetch >= 0 ? prefetch : Math.max(1, concurrency / 2);
+            int capacity = concurrency + extra;
+            Transport t = new Transport(ackBuffer > 0 ? ackBuffer : 4 * concurrency);
+            transport = t;
+            List<Thread> threads = new ArrayList<>();
+            for (int i = 0; i < concurrency; i++) threads.add(daemon("joobq-task-" + i, t::handle));
+            Thread acker = daemon("joobq-acker", t::ack);
+            Thread beat = daemon("joobq-heartbeat", t::heartbeat);
+
             backoff = 250;
             while (!stopping.get()) {
-                int free = slots.availablePermits();
-                if (free == 0) {
-                    if (slots.tryAcquire(100, TimeUnit.MILLISECONDS)) slots.release();
-                    continue;
+                int room;
+                synchronized (t.lock) {
+                    while (t.held >= capacity && !stopping.get()) t.lock.wait(500);
+                    room = capacity - t.held;
                 }
+                if (stopping.get()) break;
                 List<LeasedTask> tasks;
                 try {
-                    tasks = client.pollTasks(workerId, queues, free, pollTimeoutMs, leaseTtlMs);
+                    tasks = client.pollTasks(workerId, queues, Math.min(room, 100), pollTimeoutMs, leaseTtlMs);
                     backoff = 250;
                 } catch (Exception e) {
                     sleep(backoff + (long) (Math.random() * 100));
                     backoff = Math.min(backoff * 2, 5000);
                     continue;
                 }
-                for (LeasedTask task : tasks) {
-                    slots.acquire();
-                    inflight.add(task.leaseToken());
-                    pool.submit(() -> {
-                        try {
-                            processTask(task);
-                        } finally {
-                            inflight.remove(task.leaseToken());
-                            slots.release();
-                        }
-                    });
+                synchronized (t.lock) {
+                    for (LeasedTask task : tasks) t.leased.add(task.leaseToken());
+                    t.held += tasks.size();
                 }
+                t.ready.addAll(tasks);
             }
-            pool.shutdown();
-            pool.awaitTermination(drainTimeoutMs, TimeUnit.MILLISECONDS);
-            renewer.interrupt();
+
+            long deadline = System.currentTimeMillis() + drainTimeoutMs;
+            synchronized (t.lock) {
+                while (t.held > 0 && System.currentTimeMillis() < deadline) t.lock.wait(50);
+            }
+            for (int i = 0; i < threads.size(); i++) t.ready.add(Boolean.FALSE);
+            t.ackDone = true;
+            acker.join(Math.max(1, deadline - System.currentTimeMillis()));
+            if (acker.isAlive()) {
+                t.giveUp = true;
+                acker.join(5_000);
+            }
+            t.giveUp = true;
+            t.beatStop = true;
+            t.beatWake.release();
+            beat.join(5_000);
+            transport = null;
             try {
                 client.deregisterWorker(workerId);
             } catch (Exception ignored) {

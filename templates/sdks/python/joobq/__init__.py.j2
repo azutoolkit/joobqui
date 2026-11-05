@@ -7,8 +7,10 @@
 from __future__ import annotations
 import hashlib
 import hmac
+import http.client
 import json
 import os
+import queue as _queue
 import random
 import signal as _signal
 import socket
@@ -16,9 +18,9 @@ import sys
 import threading
 import time
 import traceback
-import urllib.error
+import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Type, Union
 
@@ -489,12 +491,14 @@ class ExecutionContext:
     """Carries the client application's runtime dependencies (`app`), propagated request `context`,
     memoized workflow `step()` checkpoints, heartbeating, and downstream context-forwarding helpers."""
 
-    def __init__(self, app: Any, task: LeasedTask, worker_id: str, client: "JoobQClient", lease_ttl_ms: int = 30000) -> None:
+    def __init__(self, app: Any, task: LeasedTask, worker_id: str, client: "JoobQClient", lease_ttl_ms: int = 30000,
+                 transport: Optional["_Transport"] = None) -> None:
         self.app = app
         self.task = task
         self.worker_id = worker_id
         self.client = client
         self.lease_ttl_ms = lease_ttl_ms
+        self._transport = transport
         self.checkpoints: Dict[str, Any] = dict(task.checkpoints or {})
         self.context: Dict[str, Any] = dict(task.context or {})
 
@@ -510,19 +514,26 @@ class ExecutionContext:
 
     def step(self, step_id: str, fn: Callable[[], Any]) -> Any:
         """Runs `fn` once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at once
-        (with the lease heartbeat) so a worker that takes the run over resumes after it."""
+        (by the worker's heartbeat thread, not this one) so a worker that takes the run over resumes after it."""
         if step_id in self.checkpoints:
             return self.checkpoints[step_id]
         result = fn()
         self.checkpoints[step_id] = result
         if self.task.workflow_id:
-            try:
-                self.client.heartbeat_task(self.task.lease_token, self.worker_id, self.lease_ttl_ms, {step_id: result})
-            except Exception:
-                pass  # reported again with the outcome
+            if self._transport is not None:
+                self._transport.checkpoint(self.task.lease_token, step_id, result)
+            else:
+                try:
+                    self.client.heartbeat_task(self.task.lease_token, self.worker_id, self.lease_ttl_ms, {step_id: result})
+                except Exception:
+                    pass  # reported again with the outcome
         return result
 
     def heartbeat(self, lease_ttl_ms: Optional[int] = None) -> bool:
+        """True when the run was cancelled. Inside a running worker this asks for a lease renewal and answers what the
+        last one said, without waiting for the gateway; the worker renews every lease on its own anyway."""
+        if self._transport is not None:
+            return self._transport.cancel_requested(self.task.lease_token)
         res = self.client.heartbeat_task(self.task.lease_token, self.worker_id, lease_ttl_ms or self.lease_ttl_ms)
         return bool(res.get("cancel_requested", False))
 
@@ -541,6 +552,23 @@ class ExecutionContext:
     def start_workflow(self, name: str, input_data: Any = None, **kwargs: Any) -> Dict[str, Any]:
         merged_ctx = {**self.context, **(kwargs.pop("context", None) or {})}
         return self.client.start_workflow(name, input_data, context=merged_ctx, **kwargs)
+
+
+def failure(exc: BaseException, retryable: bool = True, checkpoints: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The fields that report `exc` to the gateway (`fail`, and a `fail` item of `ack_tasks`)."""
+    frames = [
+        {"file": f.filename, "line": f.lineno or 0, "function": f.name}
+        for f in traceback.extract_tb(exc.__traceback__)
+    ]
+    return {
+        "error_class": exc.__class__.__name__,
+        "error_message": (str(exc) or exc.__class__.__name__)[:4000],
+        "retryable": retryable,
+        "sdk_language": "python",
+        "stack_frames": frames,
+        "raw_stacktrace": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-4000:],
+        "checkpoints": checkpoints,
+    }
 
 
 class GatewayError(Exception):
@@ -562,6 +590,10 @@ class JoobQClient:
         self.gateway_url = gateway_url.rstrip("/")
         self.token = token
         self.context_provider = context_provider
+        self._url = urllib.parse.urlsplit(self.gateway_url)
+        self._local = threading.local()  # one kept-alive connection per thread
+        self._async: Optional[ThreadPoolExecutor] = None
+        self._async_lock = threading.Lock()
 
     def _resolve_context(self, explicit: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         ambient = self.context_provider() if self.context_provider else {}
@@ -604,7 +636,16 @@ class JoobQClient:
         unique_key: Optional[str] = None,
         unique_ttl_ms: Optional[int] = None,
     ) -> Dict[str, Any]:
-        return self._post("/api/v1/sdk/jobs", {
+        return self._post("/api/v1/sdk/jobs", self._job_body(queue, job_type, payload, context=context, jid=jid,
+                                                             max_retries=max_retries, delay_ms=delay_ms,
+                                                             encrypt_fields=encrypt_fields, unique_key=unique_key,
+                                                             unique_ttl_ms=unique_ttl_ms))
+
+    def _job_body(self, queue: str, job_type: str, payload: Any = None, *, context: Optional[Dict[str, Any]] = None,
+                  jid: Optional[str] = None, max_retries: int = 3, delay_ms: int = 0,
+                  encrypt_fields: Optional[List[str]] = None, unique_key: Optional[str] = None,
+                  unique_ttl_ms: Optional[int] = None) -> Dict[str, Any]:
+        return {
             "queue": queue,
             "job_type": job_type,
             "payload": payload if payload is not None else {},
@@ -615,7 +656,37 @@ class JoobQClient:
             "encrypt_fields": encrypt_fields or [],
             "unique_key": unique_key,
             "unique_ttl_ms": unique_ttl_ms,
-        })
+        }
+
+    def enqueue_many(self, jobs: List[Any], *, context: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Enqueues many jobs with `POST /sdk/jobs/batch` (500 per call). Each item is `(JobClass, payload)`,
+        `(JobClass, payload, {"delay_ms": ..., "jid": ..., "unique_key": ...})` or a dict of `enqueue_job` arguments
+        (`queue`, `job_type`, `payload`, ...). Answers one `{jid, queue, status}` per job, in order."""
+        bodies = []
+        for item in jobs:
+            if isinstance(item, dict):
+                spec = dict(item)
+                spec.setdefault("context", context)
+                bodies.append(self._job_body(spec.pop("queue"), spec.pop("job_type"), spec.pop("payload", None), **spec))
+                continue
+            job_cls, payload, opts = (tuple(item) + ({},))[:3]
+            bodies.append(self._job_body(job_cls.queue, job_cls.resolved_name(), payload,
+                                         context=opts.get("context", context), jid=opts.get("jid"),
+                                         max_retries=job_cls.retries, delay_ms=opts.get("delay_ms", 0),
+                                         encrypt_fields=list(job_cls.encrypted_fields or []),
+                                         unique_key=opts.get("unique_key"), unique_ttl_ms=job_cls.unique_ttl_ms))
+        out: List[Dict[str, Any]] = []
+        for start in range(0, len(bodies), 500):
+            out.extend(self._post("/api/v1/sdk/jobs/batch", {"jobs": bodies[start:start + 500]}).get("jobs", []))
+        return out
+
+    def enqueue_async(self, job_cls: Type[Job], payload: Any = None, **kwargs: Any) -> "Future[Dict[str, Any]]":
+        """`enqueue` on a background thread: the future holds `{jid, queue, status}` once the gateway stored the job
+        (or the error). Use it when the caller must not wait; `enqueue` answers only once the job is stored."""
+        with self._async_lock:
+            if self._async is None:
+                self._async = ThreadPoolExecutor(max_workers=8, thread_name_prefix="joobq-enqueue")
+        return self._async.submit(self.enqueue, job_cls, payload, **kwargs)
 
     def start(
         self,
@@ -757,20 +828,18 @@ class JoobQClient:
         retryable: bool = True,
         checkpoints: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        frames = [
-            {"file": f.filename, "line": f.lineno or 0, "function": f.name}
-            for f in traceback.extract_tb(exc.__traceback__)
-        ]
-        return self._post(f"/api/v1/sdk/tasks/{lease_token}/fail", {
-            "worker_id": worker_id,
-            "error_class": exc.__class__.__name__,
-            "error_message": str(exc),
-            "retryable": retryable,
-            "sdk_language": "python",
-            "stack_frames": frames,
-            "raw_stacktrace": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
-            "checkpoints": checkpoints,
-        })
+        return self._post(f"/api/v1/sdk/tasks/{lease_token}/fail",
+                          {"worker_id": worker_id, **failure(exc, retryable, checkpoints)})
+
+    def ack_tasks(self, worker_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Settles up to 100 leases in one call (`POST /sdk/tasks/ack`): items are `{token, outcome: "complete", output,
+        checkpoints, suspend}` or `{token, outcome: "fail", **failure(exc)}`; each gets its own result."""
+        return self._post("/api/v1/sdk/tasks/ack", {"worker_id": worker_id, "items": items})
+
+    def heartbeat_tasks(self, worker_id: str, leases: List[Dict[str, Any]], lease_ttl_ms: int = 30000) -> Dict[str, Any]:
+        """Renews many leases in one call (`POST /sdk/tasks/heartbeat`): `leases` are `{token, checkpoints?}`."""
+        return self._post("/api/v1/sdk/tasks/heartbeat", {"worker_id": worker_id, "lease_ttl_ms": lease_ttl_ms,
+                                                          "leases": leases})
 
     def verify_signature(self, raw_body: str, signature_header: Optional[str], tolerance_ms: int = 300000) -> bool:
         if not signature_header:
@@ -787,26 +856,274 @@ class JoobQClient:
         expected = hmac.new(self.token.encode("utf-8"), f"{ts}.{raw_body}".encode("utf-8"), hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, v1)
 
+    def _connection(self) -> http.client.HTTPConnection:
+        """This thread's kept-alive connection to the gateway (through the environment's HTTP proxy, if any)."""
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn
+        scheme, host = self._url.scheme or "http", self._url.hostname or "localhost"
+        port = self._url.port or (443 if scheme == "https" else 80)
+        proxy = urllib.request.getproxies().get(scheme)
+        if proxy and urllib.request.proxy_bypass(host):
+            proxy = None
+        self._local.absolute = False
+        if proxy:
+            p = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
+            if scheme == "https":
+                conn = http.client.HTTPSConnection(p.hostname, p.port or 80, timeout=60)
+                conn.set_tunnel(host, port)
+            else:
+                conn = http.client.HTTPConnection(p.hostname, p.port or 80, timeout=60)
+                self._local.absolute = True
+        else:
+            cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+            conn = cls(host, port, timeout=60)
+        self._local.conn = conn
+        self._local.used = False
+        return conn
+
+    def _drop_connection(self) -> None:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            conn.close()
+        self._local.conn = None
+
     def _post(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
-        req = urllib.request.Request(
-            f"{self.gateway_url}{path}",
-            data=json.dumps(body).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {self.token}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as err:
-            raise GatewayError(err.code, err.read().decode("utf-8", "replace")) from None
+        data = json.dumps(body).encode("utf-8")
+        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
+        target = (self._url.path or "") + path
+        while True:
+            conn = self._connection()
+            reused = self._local.used
+            try:
+                conn.request("POST", f"{self.gateway_url}{path}" if self._local.absolute else target, data, headers)
+                resp = conn.getresponse()
+                raw = resp.read()
+            except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError):
+                self._drop_connection()
+                if reused:
+                    continue  # the gateway closed the kept-alive connection while it was idle: once more, on a new one
+                raise
+            except Exception:
+                self._drop_connection()
+                raise
+            self._local.used = True
+            if resp.will_close:
+                self._drop_connection()
+            if resp.status >= 400:
+                raise GatewayError(resp.status, raw.decode("utf-8", "replace"))
+            return json.loads(raw.decode("utf-8")) if raw else {}
+
+
+class _Transport:
+    """Every gateway call a running worker makes, on threads of its own: handler threads never wait for HTTP.
+
+    - the poller long-polls for leases into a small buffer (free slots plus `prefetch`) that handlers take from;
+    - the acker sends the outcomes handlers queue (`POST /sdk/tasks/ack`, up to 100 per call, after at most
+      `ack_linger_ms`), retrying while the gateway is unavailable: a task stays leased (and renewed) until its outcome
+      is acknowledged. The outcome queue holds `ack_buffer` items: when it is full, handlers wait;
+    - the heartbeater renews every lease the worker holds in one call (`POST /sdk/tasks/heartbeat`) every third of the
+      lease, sends new workflow checkpoints at once, and registers the worker every 10 s."""
+
+    def __init__(self, worker: "JoobQWorker") -> None:
+        self.worker = worker
+        self.client = worker.client
+        self.lock = threading.Condition()
+        self.ready: "_queue.Queue[Optional[LeasedTask]]" = _queue.Queue()
+        self.acks: "_queue.Queue[Dict[str, Any]]" = _queue.Queue(maxsize=worker.ack_buffer)
+        self.leased: Dict[str, LeasedTask] = {}  # every lease held: buffered, running, or waiting for its ack
+        self.held = 0  # buffered + running
+        self.cancelled: Dict[str, bool] = {}
+        self.checkpoints: Dict[str, Dict[str, Any]] = {}
+        self.wake_heartbeat = threading.Event()
+        self.acker_done = threading.Event()  # set: the acker exits once the outcome queue is empty
+        self.give_up = threading.Event()  # set: the drain timeout passed, unsent outcomes are left to their leases
+        self.stopped = threading.Event()
+        self.running = False
+
+    # -- handler side ---------------------------------------------------------------------------------------------
+    def settle(self, item: Dict[str, Any]) -> None:
+        """Queues an outcome for the acker; waits while the queue is full (back-pressure)."""
+        while True:
+            try:
+                self.acks.put(item, timeout=0.5)
+                return
+            except _queue.Full:
+                if self.give_up.is_set():
+                    return  # left to its lease
+
+    def checkpoint(self, token: str, step_id: str, output: Any) -> None:
+        with self.lock:
+            self.checkpoints.setdefault(token, {})[step_id] = output
+        self.wake_heartbeat.set()
+
+    def cancel_requested(self, token: str) -> bool:
+        self.wake_heartbeat.set()
+        with self.lock:
+            return self.cancelled.get(token, False)
+
+    def release(self, token: str) -> None:
+        with self.lock:
+            self.leased.pop(token, None)
+            self.cancelled.pop(token, None)
+            self.checkpoints.pop(token, None)
+
+    # -- threads --------------------------------------------------------------------------------------------------
+    def handle(self) -> None:
+        while True:
+            task = self.ready.get()
+            if task is None:
+                return
+            try:
+                self.worker.process_task(task)
+            except Exception as exc:  # process_task reports handler errors itself: this is a bug in the worker
+                print(f"joobq: task {task.id} could not be settled: {exc!r}", file=sys.stderr)
+            finally:
+                with self.lock:
+                    self.held -= 1
+                    self.lock.notify_all()
+
+    def poll(self, poll_interval_sec: float) -> None:
+        w = self.worker
+        capacity = w.concurrency + w.prefetch
+        backoff = poll_interval_sec
+        while not w._stopping.is_set():
+            with self.lock:
+                while self.held >= capacity and not w._stopping.is_set():
+                    self.lock.wait(0.5)
+                room = capacity - self.held
+            if w._stopping.is_set():
+                return
+            try:
+                tasks = self.client.poll_tasks(w.worker_id, w.task_queues, max_tasks=min(room, 100),
+                                               timeout_ms=w.poll_timeout_ms, lease_ttl_ms=w.lease_ttl_ms)
+                backoff = poll_interval_sec
+            except Exception:
+                w._stopping.wait(backoff + random.random() * 0.1)
+                backoff = min(backoff * 2, 5.0)
+                continue
+            with self.lock:
+                for task in tasks:
+                    self.leased[task.lease_token] = task
+                self.held += len(tasks)
+            for task in tasks:
+                self.ready.put(task)
+
+    def ack(self) -> None:
+        linger = self.worker.ack_linger_ms / 1000.0
+        while True:
+            try:
+                first = self.acks.get(timeout=0.1)
+            except _queue.Empty:
+                if self.acker_done.is_set():
+                    return
+                continue
+            batch = [first]
+            deadline = time.monotonic() + linger
+            while len(batch) < 100:
+                left = deadline - time.monotonic()
+                try:
+                    batch.append(self.acks.get(timeout=left) if left > 0 else self.acks.get_nowait())
+                except _queue.Empty:
+                    break
+            self.send_acks(batch)
+
+    def send_acks(self, batch: List[Dict[str, Any]]) -> None:
+        delay = 0.25
+        while True:
+            try:
+                self.client.ack_tasks(self.worker.worker_id, batch)
+                break  # a refused item (its lease is gone) is not sent again either
+            except GatewayError as err:
+                if err.status == 413 and len(batch) > 1:  # too large for one call: in halves
+                    half = len(batch) // 2
+                    self.send_acks(batch[:half])
+                    self.send_acks(batch[half:])
+                    return
+                if err.status < 500 and err.status != 429:
+                    print(f"joobq: the gateway refused {len(batch)} outcomes: {err}", file=sys.stderr)
+                    break
+            except Exception:
+                pass
+            if self.give_up.wait(delay):
+                break  # shutting down: the leases bring these tasks back
+            delay = min(delay * 2, 5.0)
+        for item in batch:
+            self.release(item["token"])
+
+    def heartbeat(self) -> None:
+        w = self.worker
+        every = max(0.5, w.lease_ttl_ms / 3000.0)
+        next_all = time.monotonic() + every
+        last_reg = time.monotonic()
+        while not self.stopped.is_set():
+            self.wake_heartbeat.wait(max(0.0, next_all - time.monotonic()))
+            self.wake_heartbeat.clear()
+            if self.stopped.is_set():
+                return
+            renew_all = time.monotonic() >= next_all
+            with self.lock:
+                tokens = list(self.leased) if renew_all else [t for t in self.checkpoints if t in self.leased]
+                sent = {t: self.checkpoints.pop(t) for t in tokens if t in self.checkpoints}
+            for start in range(0, len(tokens), 500):
+                chunk = tokens[start:start + 500]
+                try:
+                    res = self.client.heartbeat_tasks(w.worker_id, [{"token": t, "checkpoints": sent.get(t)} for t in chunk],
+                                                      w.lease_ttl_ms)
+                except Exception:
+                    with self.lock:  # sent again with the next heartbeat (and with the outcome in any case)
+                        for t in chunk:
+                            if t in sent and t in self.leased:
+                                self.checkpoints.setdefault(t, {}).update({**sent[t], **self.checkpoints.get(t, {})})
+                    continue
+                with self.lock:
+                    for lease in res.get("leases", []):
+                        token = lease.get("lease_token")
+                        if lease.get("error"):
+                            self.leased.pop(token, None)  # gone: its outcome will be refused, nothing to renew
+                        elif token in self.leased:
+                            self.cancelled[token] = bool(lease.get("cancel_requested"))
+            if renew_all:
+                next_all = time.monotonic() + every
+            if time.monotonic() - last_reg > 10.0 and not w._stopping.is_set():
+                try:
+                    w._register_blueprints()
+                    w._register()
+                except Exception:
+                    pass
+                last_reg = time.monotonic()
+
+    def run(self, poll_interval_sec: float) -> None:
+        w = self.worker
+        self.running = True
+        threads = [threading.Thread(target=self.handle, name=f"joobq-task-{i}", daemon=True) for i in range(w.concurrency)]
+        acker = threading.Thread(target=self.ack, name="joobq-acker", daemon=True)
+        beat = threading.Thread(target=self.heartbeat, name="joobq-heartbeat", daemon=True)
+        for t in threads + [acker, beat]:
+            t.start()
+        self.poll(poll_interval_sec)  # until stop()
+        deadline = time.monotonic() + w.drain_timeout_sec
+        with self.lock:
+            while self.held > 0 and time.monotonic() < deadline:
+                self.lock.wait(0.05)
+        for _ in threads:
+            self.ready.put(None)
+        self.acker_done.set()
+        acker.join(max(0.0, deadline - time.monotonic()))
+        if acker.is_alive():
+            self.give_up.set()
+            acker.join(5.0)
+        self.give_up.set()
+        self.stopped.set()
+        self.wake_heartbeat.set()
+        beat.join(5.0)
+        self.running = False
 
 
 class JoobQWorker:
-    """In-app worker: polls the gateway, runs up to `concurrency` jobs and workflow tasks at once with the app's context
-    (`app_context`, or `scope_factory(task)` per task), renews their leases, and drains on SIGTERM/SIGINT."""
+    """In-app worker: runs up to `concurrency` jobs and workflow tasks at once with the app's context (`app_context`, or
+    `scope_factory(task)` per task), and drains on SIGTERM/SIGINT. Its gateway calls (poll, outcomes, heartbeats) run
+    on threads of their own (`_Transport`), so a handler never waits for HTTP."""
 
     def __init__(
         self,
@@ -822,6 +1139,9 @@ class JoobQWorker:
         lease_ttl_ms: int = 30000,
         poll_timeout_ms: int = 5000,
         drain_timeout_sec: float = 30.0,
+        prefetch: Optional[int] = None,
+        ack_buffer: Optional[int] = None,
+        ack_linger_ms: int = 5,
     ) -> None:
         self.client = client
         self.worker_id = worker_id
@@ -834,13 +1154,17 @@ class JoobQWorker:
         self.lease_ttl_ms = lease_ttl_ms
         self.poll_timeout_ms = poll_timeout_ms
         self.drain_timeout_sec = drain_timeout_sec
+        # Leases held beyond the free slots, so a handler that finishes finds its next task at once.
+        self.prefetch = max(0, prefetch if prefetch is not None else max(1, self.concurrency // 2))
+        # Outcomes queued for the acker before handlers wait for it.
+        self.ack_buffer = max(1, ack_buffer if ack_buffer is not None else 4 * self.concurrency)
+        self.ack_linger_ms = max(0, ack_linger_ms)
         self._handlers: Dict[str, Callable[[Any, ExecutionContext], Any]] = {}
         self._workflows: Dict[str, WorkflowBlueprint] = {}
         self._middlewares: List[Callable[[ExecutionContext, Callable[[], Any]], Any]] = []
         self._stopping = threading.Event()
-        self._inflight: Dict[str, LeasedTask] = {}
-        self._lock = threading.Lock()
         self._blueprints_sent: set = set()
+        self._transport = _Transport(self)
 
     def use(self, middleware: Callable[[ExecutionContext, Callable[[], Any]], Any]) -> "JoobQWorker":
         self._middlewares.append(middleware)
@@ -870,11 +1194,11 @@ class JoobQWorker:
     def process_task(self, task: LeasedTask) -> Dict[str, Any]:
         handler = self._handlers.get(task.name)
         if not handler:
-            self._report(lambda: self.client.fail_task(task.lease_token, self.worker_id,
-                                                       NonRetryableError(f"No handler registered for {task.name!r}"), retryable=False))
+            self._settle(task, {"outcome": "fail", **failure(NonRetryableError(f"No handler registered for {task.name!r}"), False)})
             return {"status": "failed"}
         app = self.scope_factory(task) if self.scope_factory else self.app_context
-        ctx = ExecutionContext(app, task, self.worker_id, self.client, self.lease_ttl_ms)
+        transport = self._transport if self._transport.running else None
+        ctx = ExecutionContext(app, task, self.worker_id, self.client, self.lease_ttl_ms, transport)
 
         def invoke(idx: int) -> Any:
             if idx < len(self._middlewares):
@@ -884,15 +1208,22 @@ class JoobQWorker:
         try:
             output = invoke(0)
         except WorkflowSuspended as wait:
-            self._report(lambda: self.client.complete_task(task.lease_token, self.worker_id, None, ctx.checkpoints, wait.suspend))
+            self._settle(task, {"outcome": "complete", "output": None, "checkpoints": ctx.checkpoints, "suspend": wait.suspend})
             return {"status": "waiting"}
         except Exception as exc:
             retryable = not isinstance(exc, NonRetryableError)
-            self._report(lambda: self.client.fail_task(task.lease_token, self.worker_id, exc, retryable=retryable,
-                                                       checkpoints=ctx.checkpoints))
+            self._settle(task, {"outcome": "fail", **failure(exc, retryable, ctx.checkpoints)})
             return {"status": "failed"}
-        self._report(lambda: self.client.complete_task(task.lease_token, self.worker_id, output, ctx.checkpoints))
+        self._settle(task, {"outcome": "complete", "output": output, "checkpoints": ctx.checkpoints})
         return {"status": "completed", "output": output}
+
+    def _settle(self, task: LeasedTask, item: Dict[str, Any]) -> None:
+        """Hands the outcome to the acker; outside a running worker (push delivery) it is sent here."""
+        item = {"token": task.lease_token, **item}
+        if self._transport.running:
+            self._transport.settle(item)
+        else:
+            self._report(lambda: self.client.ack_tasks(self.worker_id, [item]))
 
     def _report(self, call: Callable[[], Any]) -> None:
         """Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease."""
@@ -903,7 +1234,7 @@ class JoobQWorker:
                 return
             except GatewayError as err:
                 if err.status < 500:
-                    return  # the lease is gone (404) or the outcome was refused: nothing to retry
+                    return  # the outcome was refused: nothing to retry
             except Exception:
                 pass
             time.sleep(delay)
@@ -916,8 +1247,11 @@ class JoobQWorker:
         return self.process_task(task)
 
     def stop(self) -> None:
-        """Stops polling; `start` returns once the running tasks have finished (or `drain_timeout_sec` passed)."""
+        """Stops polling; `start` returns once the running tasks have finished and their outcomes are acknowledged
+        (or `drain_timeout_sec` passed)."""
         self._stopping.set()
+        with self._transport.lock:
+            self._transport.lock.notify_all()
 
     def _register(self) -> None:
         self.client.register_worker(self.worker_id, self.task_queues, concurrency=self.concurrency,
@@ -937,40 +1271,9 @@ class JoobQWorker:
                 self._blueprints_sent.add(name)
                 print(f"joobq: blueprint of {name!r} refused: {err}", file=sys.stderr)
 
-    def _renew_leases(self) -> None:
-        every = max(0.5, self.lease_ttl_ms / 3000.0)
-        last_reg = time.time()
-        while True:
-            if self._stopping.is_set():
-                if not self._inflight:
-                    return
-                time.sleep(every)
-            else:
-                self._stopping.wait(every)
-            with self._lock:
-                tokens = list(self._inflight)
-            for token in tokens:
-                try:
-                    self.client.heartbeat_task(token, self.worker_id, self.lease_ttl_ms)
-                except Exception:
-                    pass
-            if time.time() - last_reg > 10.0 and not self._stopping.is_set():
-                try:
-                    self._register_blueprints()
-                    self._register()
-                except Exception:
-                    pass
-                last_reg = time.time()
-
-    def _run_one(self, task: LeasedTask) -> None:
-        try:
-            self.process_task(task)
-        finally:
-            with self._lock:
-                self._inflight.pop(task.lease_token, None)
-
     def start(self, poll_interval_sec: float = 0.25, install_signal_handlers: bool = True) -> None:
-        """Runs the worker until SIGTERM/SIGINT or `stop()`, then drains the running tasks and deregisters."""
+        """Runs the worker until SIGTERM/SIGINT or `stop()`, then drains the running tasks, sends their outcomes and
+        deregisters."""
         if install_signal_handlers and threading.current_thread() is threading.main_thread():
             for sig in (_signal.SIGTERM, _signal.SIGINT):
                 _signal.signal(sig, lambda *_: self.stop())
@@ -983,31 +1286,7 @@ class JoobQWorker:
             except Exception:
                 self._stopping.wait(backoff + random.random() * 0.1)
                 backoff = min(backoff * 2, 5.0)
-        renewer = threading.Thread(target=self._renew_leases, name="joobq-lease-renewer", daemon=True)
-        renewer.start()
-        pool = ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="joobq-task")
-        backoff = poll_interval_sec
-        while not self._stopping.is_set():
-            free = self.concurrency - len(self._inflight)
-            if free <= 0:
-                self._stopping.wait(0.05)
-                continue
-            try:
-                tasks = self.client.poll_tasks(self.worker_id, self.task_queues, max_tasks=free,
-                                               timeout_ms=self.poll_timeout_ms, lease_ttl_ms=self.lease_ttl_ms)
-                backoff = poll_interval_sec
-            except Exception:
-                self._stopping.wait(backoff + random.random() * 0.1)
-                backoff = min(backoff * 2, 5.0)
-                continue
-            for task in tasks:
-                with self._lock:
-                    self._inflight[task.lease_token] = task
-                pool.submit(self._run_one, task)
-        deadline = time.time() + self.drain_timeout_sec
-        while self._inflight and time.time() < deadline:
-            time.sleep(0.05)
-        pool.shutdown(wait=False, cancel_futures=True)
+        self._transport.run(poll_interval_sec)
         try:
             self.client.deregister_worker(self.worker_id)
         except Exception:

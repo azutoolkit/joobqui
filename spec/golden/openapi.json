@@ -428,6 +428,115 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Endpoints.Sdk.AckItem": {
+        "properties": {
+          "checkpoints": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "error_class": {
+            "type": "string"
+          },
+          "error_message": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "output": {},
+          "raw_stacktrace": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "sdk_language": {
+            "type": "string"
+          },
+          "stack_frames": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.PolyglotFrame"
+            },
+            "type": "array"
+          },
+          "suspend": {},
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest": {
+        "properties": {
+          "context": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "delay_ms": {
+            "format": "int64",
+            "maximum": 86400000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "encrypt_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "jid": {
+            "type": "string"
+          },
+          "job_type": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "max_retries": {
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "payload": {},
+          "queue": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "unique_key": {
+            "type": "string"
+          },
+          "unique_ttl_ms": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "queue",
+          "job_type"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
+        "properties": {
+          "checkpoints": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Member": {
         "properties": {
           "active": {
@@ -2189,6 +2298,38 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.SdkAckResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkAckResult"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkAckResult": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkItemError"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease_token",
+          "status"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.SdkBlueprintRegistered": {
         "properties": {
           "blueprint_hash": {
@@ -2227,6 +2368,40 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.SdkHeartbeatsResponse": {
+        "properties": {
+          "leases": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkLeaseRenewal"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "leases"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkItemError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.SdkJobEnqueued": {
         "properties": {
           "jid": {
@@ -2243,6 +2418,43 @@
           "jid",
           "queue",
           "status"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkJobsEnqueued": {
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkJobEnqueued"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkLeaseRenewal": {
+        "properties": {
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "error": {
+            "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkItemError"
+          },
+          "lease_token": {
+            "type": "string"
+          },
+          "lease_until_ms": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lease_token",
+          "cancel_requested",
+          "lease_until_ms"
         ],
         "type": "object"
       },
@@ -5757,6 +5969,71 @@
         "x-required-role": "operator"
       }
     },
+    "/api/v1/sdk/jobs/batch": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.EnqueueJobsEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "jobs": {
+                    "items": {
+                      "$ref": "#/components/schemas/JoobQUI.Api.Endpoints.Sdk.EnqueueJobRequest"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkJobsEnqueued"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Enqueue up to 500 background jobs in one call",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
     "/api/v1/sdk/openapi.json": {
       "get": {
         "operationId": "JoobQUI.Api.Endpoints.Sdk.OpenApiEndpoint",
@@ -5779,6 +6056,158 @@
         "tags": [
           "Sdk"
         ]
+      }
+    },
+    "/api/v1/sdk/tasks/ack": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.AckTasksEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "items": {
+                    "items": {
+                      "$ref": "#/components/schemas/JoobQUI.Api.Endpoints.Sdk.AckItem"
+                    },
+                    "type": "array"
+                  },
+                  "worker_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "worker_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkAckResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Settle up to 100 task leases in one call, each completed, suspended or failed",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/tasks/heartbeat": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.HeartbeatTasksEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "lease_ttl_ms": {
+                    "format": "int64",
+                    "maximum": 300000,
+                    "minimum": 1000,
+                    "type": "integer"
+                  },
+                  "leases": {
+                    "items": {
+                      "$ref": "#/components/schemas/JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat"
+                    },
+                    "type": "array"
+                  },
+                  "worker_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "worker_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkHeartbeatsResponse"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Extend every lease a worker holds in one call and check each for cancellation",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
       }
     },
     "/api/v1/sdk/tasks/poll": {

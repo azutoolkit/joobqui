@@ -17,6 +17,13 @@ module JoobQUI::Api::Resources
     LEASE_EXPIRED  = "LeaseExpired"
     SWEEP_EVERY    = 250.milliseconds
     MAX_WAIT_MS    = 31_536_000_000_i64 # a year
+    # A waiting long poll is woken when a task arrives (`SdkNotify`); it also looks at Redis this often, so a lost
+    # notification (a JoobQ producer that publishes none, a listener reconnecting) delays a task, never strands it.
+    FALLBACK_CHECK = 1.second
+    # The most items one batched call carries (`POST /sdk/tasks/ack`, `POST /sdk/tasks/heartbeat`, `POST /sdk/jobs/batch`).
+    MAX_ACK_BATCH       = 100
+    MAX_HEARTBEAT_BATCH = 500
+    MAX_ENQUEUE_BATCH   = 500
 
     Log = ::Log.for("joobqui.sdk_gateway")
 
@@ -64,11 +71,14 @@ module JoobQUI::Api::Resources
     @sweeper_done = ::Channel(Nil).new(1)
 
     getter blueprints : SdkBlueprints
+    getter notifier : SdkNotify
 
     def initialize(@store : JoobQ::RedisStore, @workflows : JoobQPro::Workflows::Store,
-                   @client : JoobQPro::Workflows::Client, @version : String = "0.1.0", blueprints : SdkBlueprints? = nil)
+                   @client : JoobQPro::Workflows::Client, @version : String = "0.1.0", blueprints : SdkBlueprints? = nil,
+                   notifier : SdkNotify? = nil)
       @redis = @store.redis
       @blueprints = blueprints || SdkBlueprints.new(@redis)
+      @notifier = notifier || SdkNotify.new(@redis, -> { RedisConfig.current.client })
     end
 
     DESCRIPTION = "Producer and Worker Execution API for polyglot JoobQ & JoobQ Pro SDKs. Management operations (pause, resume, redrive, cancel, terminate) are intentionally excluded and performed exclusively in the JoobQUI operator console."
@@ -86,6 +96,7 @@ module JoobQUI::Api::Resources
     def routes(router : Azu::Router) : Nil
       router.endpoint(Endpoints::Sdk::OpenApiEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::EnqueueJobEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::EnqueueJobsEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::StartWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::SignalWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RegisterBlueprintEndpoint.new(self), prefix: Handler::PREFIX)
@@ -93,26 +104,92 @@ module JoobQUI::Api::Resources
       router.endpoint(Endpoints::Sdk::DeregisterWorkerEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::PollTasksEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::HeartbeatTaskEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::HeartbeatTasksEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::CompleteTaskEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::FailTaskEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::AckTasksEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def enqueue_job(req : Endpoints::Sdk::EnqueueJobRequest, api_req : Request) : Views::SdkJobEnqueued
-      jid = req.jid.try(&.strip.presence) || UUID.random.to_s
+      jid = job_id(req)
       api_req.audit("sdk.job.enqueue", "queue #{Api.clean(req.queue, 80)}", "jid #{Api.clean(jid, 64)}")
+      store_jobs([{req, jid}])[0]
+    end
 
-      if unique_key = req.unique_key.try(&.strip.presence)
-        ttl_ms = (req.unique_ttl_ms || 3_600_000_i64).clamp(1_000_i64, 604_800_000_i64)
-        lock_key = "joobq:unique:#{req.queue}:#{Digest::SHA256.hexdigest(unique_key)}"
-        existing = @redis.get(lock_key)
-        return Views::SdkJobEnqueued.new(existing, req.queue, "deduplicated") if existing
-        @redis.set(lock_key, jid, px: ttl_ms)
+    # Enqueues up to MAX_ENQUEUE_BATCH jobs in one call, each as `POST /sdk/jobs` would (sealed fields sealed here, a
+    # delay parks it, a known `unique_key` answers `deduplicated`). One invalid job refuses the whole batch, naming it;
+    # the batch is one audit row.
+    def enqueue_jobs(req : Endpoints::Sdk::EnqueueJobsRequest, api_req : Request) : Views::SdkJobsEnqueued
+      raise Invalid.new("jobs must hold 1 to #{MAX_ENQUEUE_BATCH} jobs") unless 1 <= req.jobs.size <= MAX_ENQUEUE_BATCH
+      req.jobs.each_with_index do |job, index|
+        begin
+          job.errors
+        rescue ex : Invalid
+          raise Invalid.new("jobs[#{index}]: #{ex.message}")
+        end
       end
+      queues = req.jobs.map(&.queue).uniq!
+      api_req.audit("sdk.job.enqueue_batch", "#{req.jobs.size} jobs", "queues #{Api.clean(queues.first(5).join(", "), 200)}#{queues.size > 5 ? ", ..." : ""}")
+      Views::SdkJobsEnqueued.new(store_jobs(req.jobs.map { |job| {job, job_id(job)} }))
+    end
 
+    private def job_id(req : Endpoints::Sdk::EnqueueJobRequest) : String
+      req.jid.try(&.strip.presence) || UUID.random.to_s
+    end
+
+    # Stores the jobs (one pipeline for all of them) and wakes the polls waiting on their queues.
+    private def store_jobs(jobs : Array(Tuple(Endpoints::Sdk::EnqueueJobRequest, String))) : Array(Views::SdkJobEnqueued)
+      now = Time.utc.to_unix_ms
+      views = [] of Views::SdkJobEnqueued
+      ready = [] of Tuple(String, String)
+      delayed = [] of Tuple(Int64, String)
+      keys = nil.as(JoobQ::Encryption::Keys?)
+      jobs.each do |req, jid|
+        if unique_key = req.unique_key.try(&.strip.presence)
+          ttl_ms = (req.unique_ttl_ms || 3_600_000_i64).clamp(1_000_i64, 604_800_000_i64)
+          lock_key = "joobq:unique:#{req.queue}:#{Digest::SHA256.hexdigest(unique_key)}"
+          unless @redis.set(lock_key, jid, px: ttl_ms, nx: true)
+            existing = @redis.get(lock_key)
+            if existing
+              views << Views::SdkJobEnqueued.new(existing, req.queue, "deduplicated")
+              next
+            end
+            @redis.set(lock_key, jid, px: ttl_ms)
+          end
+        end
+        keys ||= payload_keys(req) unless req.encrypt_fields.empty?
+        raw = job_document(req, jid, now, keys)
+        if req.delay_ms > 0
+          delayed << {now + req.delay_ms, raw}
+          views << Views::SdkJobEnqueued.new(jid, req.queue, "scheduled")
+        else
+          ready << {req.queue, raw}
+          views << Views::SdkJobEnqueued.new(jid, req.queue, "enqueued")
+        end
+      end
+      return views if ready.empty? && delayed.empty?
+
+      announced = ready.map(&.[0]).uniq!
+      @redis.pipelined do |pipe|
+        delayed.each { |at, raw| pipe.zadd(JoobQ::RedisStore::DELAYED_SET, at, raw) }
+        ready.each { |queue, raw| pipe.rpush(queue, raw) }
+        announced.each { |queue| @notifier.announce(pipe, queue) }
+      end
+      announced.each do |queue|
+        @notifier.wake(queue)
+        dispatch_push_callbacks(queue)
+      end
+      views
+    end
+
+    private def payload_keys(req : Endpoints::Sdk::EnqueueJobRequest) : JoobQ::Encryption::Keys
+      PayloadKeys.from_env || JoobQ.config.payload_keys || JoobQ::Encryption::Keys.from_env ||
+        raise Invalid.new("encrypt_fields requested, but JOOBQUI_PAYLOAD_KEYS is not configured")
+    end
+
+    private def job_document(req : Endpoints::Sdk::EnqueueJobRequest, jid : String, now : Int64, keys : JoobQ::Encryption::Keys?) : String
       payload_hash = req.payload.as_h?.try(&.dup) || {"value" => req.payload}
-      unless req.encrypt_fields.empty?
-        keys = PayloadKeys.from_env || JoobQ.config.payload_keys || JoobQ::Encryption::Keys.from_env
-        raise Invalid.new("encrypt_fields requested, but JOOBQUI_PAYLOAD_KEYS is not configured") unless keys
+      if keys
         req.encrypt_fields.each do |field|
           if val = payload_hash[field]?
             # The JSON text, so the handler gets back the value's type: a string of digits stays a string.
@@ -120,8 +197,6 @@ module JoobQUI::Api::Resources
           end
         end
       end
-
-      now = Time.utc.to_unix_ms
       job_doc = {
         "jid"            => JSON::Any.new(jid),
         "queue"          => JSON::Any.new(req.queue),
@@ -135,16 +210,7 @@ module JoobQUI::Api::Resources
         "enqueued_at"    => JSON::Any.new(now),
         "expires"        => JSON::Any.new(JoobQ.config.expires.from_now.to_unix_ms),
       }
-      raw = JSON::Any.new(job_doc).to_json
-
-      if req.delay_ms > 0
-        @redis.zadd(JoobQ::RedisStore::DELAYED_SET, now + req.delay_ms, raw)
-        Views::SdkJobEnqueued.new(jid, req.queue, "scheduled")
-      else
-        @redis.rpush(req.queue, raw)
-        dispatch_push_callbacks(req.queue)
-        Views::SdkJobEnqueued.new(jid, req.queue, "enqueued")
-      end
+      JSON::Any.new(job_doc).to_json
     end
 
     def start_workflow(req : Endpoints::Sdk::StartWorkflowRequest, api_req : Request) : Views::SdkWorkflowStarted
@@ -172,6 +238,7 @@ module JoobQUI::Api::Resources
           "expires"     => JSON::Any.new(JoobQ.config.expires.from_now.to_unix_ms),
         }
         @redis.rpush(req.task_queue, JSON::Any.new(task_doc).to_json)
+        @notifier.notify(req.task_queue)
         dispatch_push_callbacks(req.task_queue)
       end
 
@@ -262,32 +329,63 @@ module JoobQUI::Api::Resources
     def poll_tasks(req : Endpoints::Sdk::PollTasksRequest) : Views::SdkPollResponse
       raise Invalid.new("task_queues must not be empty") if req.task_queues.empty?
 
-      touch_worker(req.worker_id)
-      tasks = claim_tasks(req.worker_id, req.task_queues, req.max_tasks, req.lease_ttl_ms)
-      if tasks.empty? && req.timeout_ms > 0
-        deadline = Time.instant + req.timeout_ms.milliseconds
-        while tasks.empty? && Time.instant < deadline
-          sleep 50.milliseconds
+      return Views::SdkPollResponse.new(claim_or_wait(req)).tap { |res| touch_worker(req.worker_id, res.tasks.size) }
+    end
+
+    # Claims what is there; with none and a `timeout_ms`, waits until a task arrives on one of the queues (the notifier
+    # wakes it) or the time is up, looking at Redis every FALLBACK_CHECK as well. The waiter is registered before the
+    # first claim, so a task that arrives between the claim and the wait is not missed.
+    private def claim_or_wait(req : Endpoints::Sdk::PollTasksRequest) : Array(Views::SdkLeasedTask)
+      return claim_tasks(req.worker_id, req.task_queues, req.max_tasks, req.lease_ttl_ms) unless req.timeout_ms > 0
+
+      deadline = Time.instant + req.timeout_ms.milliseconds
+      waiter = @notifier.register(req.task_queues)
+      begin
+        loop do
           tasks = claim_tasks(req.worker_id, req.task_queues, req.max_tasks, req.lease_ttl_ms)
+          left = deadline - Time.instant
+          return tasks unless tasks.empty? && left > Time::Span.zero
+          waiter.wait({left, FALLBACK_CHECK}.min)
         end
+      ensure
+        @notifier.unregister(waiter)
       end
-      touch_worker(req.worker_id, tasks.size) unless tasks.empty?
-      Views::SdkPollResponse.new(tasks)
     end
 
     def heartbeat_task(token : String, req : Endpoints::Sdk::HeartbeatTaskRequest) : Views::SdkHeartbeatResponse
-      lease = load_lease(token, req.worker_id)
+      renew_lease(token, req.worker_id, req.lease_ttl_ms, req.checkpoints).tap { touch_worker(req.worker_id) }
+    end
+
+    # Renews every lease a worker names in one call (each as `POST /sdk/tasks/:token/heartbeat` would). A lease that is
+    # gone or someone else's is reported in its own item; the others are renewed.
+    def heartbeat_tasks(req : Endpoints::Sdk::HeartbeatTasksRequest) : Views::SdkHeartbeatsResponse
+      raise Invalid.new("leases must hold at most #{MAX_HEARTBEAT_BATCH} leases") if req.leases.size > MAX_HEARTBEAT_BATCH
+      answers = req.leases.map do |item|
+        begin
+          renewed = renew_lease(item.token, req.worker_id, req.lease_ttl_ms, item.checkpoints)
+          Views::SdkLeaseRenewal.new(item.token, renewed.cancel_requested, renewed.lease_until_ms, nil)
+        rescue ex : Error
+          Views::SdkLeaseRenewal.new(item.token, false, 0_i64, Views::SdkItemError.from(ex))
+        end
+      end
       touch_worker(req.worker_id)
+      Views::SdkHeartbeatsResponse.new(answers)
+    end
+
+    private def renew_lease(token : String, worker_id : String, lease_ttl_ms : Int64, checkpoints : Hash(String, JSON::Any)?) : Views::SdkHeartbeatResponse
+      lease = load_lease(token, worker_id)
       now = Time.utc.to_unix_ms
-      until_ms = now + req.lease_ttl_ms
+      until_ms = now + lease_ttl_ms
       updated = StoredLease.new(
         lease.lease_token, lease.worker_id, lease.kind, lease.id, lease.queue, lease.name,
         lease.attempt, lease.max_retries, lease.raw_job, lease.workflow_id, lease.step_id,
         lease.started_at, until_ms
       )
-      @redis.set(LEASE_PREFIX + token, updated.to_json, px: req.lease_ttl_ms + LEASE_GRACE_MS)
-      @redis.zadd(LEASES, until_ms, token, xx: true)
-      lease.workflow_id.try { |wf_id| record_checkpoints(wf_id, req.checkpoints, now) }
+      @redis.pipelined do |pipe|
+        pipe.set(LEASE_PREFIX + token, updated.to_json, px: lease_ttl_ms + LEASE_GRACE_MS)
+        pipe.zadd(LEASES, until_ms, token, xx: true)
+      end
+      lease.workflow_id.try { |wf_id| record_checkpoints(wf_id, checkpoints, now) }
 
       cancel_requested = false
       if wf_id = lease.workflow_id
@@ -307,7 +405,37 @@ module JoobQUI::Api::Resources
       Views::SdkHeartbeatResponse.new(cancel_requested, until_ms)
     end
 
-    def complete_task(token : String, req : Endpoints::Sdk::CompleteTaskRequest) : Views::SdkTaskOutcome
+    # Settles up to MAX_ACK_BATCH leases of one worker in one call. Each item is settled as its single-task route would
+    # settle it (`complete`, with `suspend` for a durable wait, or `fail`) and gets its own answer: a lease that is gone,
+    # someone else's or an item that does not fit fails that item only.
+    def ack_tasks(req : Endpoints::Sdk::AckTasksRequest) : Views::SdkAckResponse
+      raise Invalid.new("items must hold 1 to #{MAX_ACK_BATCH} outcomes") unless 1 <= req.items.size <= MAX_ACK_BATCH
+      settled = 0
+      results = req.items.map do |item|
+        begin
+          outcome = settle(item, req.worker_id)
+          settled += 1
+          Views::SdkAckResult.new(item.token, outcome.status, nil)
+        rescue ex : Error
+          Views::SdkAckResult.new(item.token, "error", Views::SdkItemError.from(ex))
+        end
+      end
+      touch_worker(req.worker_id, -settled) if settled > 0
+      Views::SdkAckResponse.new(results)
+    end
+
+    private def settle(item : Endpoints::Sdk::AckItem, worker_id : String) : Views::SdkTaskOutcome
+      case item.outcome
+      when "complete"
+        complete_task(item.token, item.complete_request(worker_id), touch: false)
+      when "fail"
+        fail_task(item.token, item.fail_request(worker_id), touch: false)
+      else
+        raise Invalid.new("outcome must be 'complete' or 'fail'")
+      end
+    end
+
+    def complete_task(token : String, req : Endpoints::Sdk::CompleteTaskRequest, touch : Bool = true) : Views::SdkTaskOutcome
       lease = load_lease(token, req.worker_id)
       now = Time.utc.to_unix_ms
       wait = req.suspend.try { |spec| parse_wait(lease, spec, now) }
@@ -317,7 +445,7 @@ module JoobQUI::Api::Resources
         record_checkpoints(wf_id, req.checkpoints, now)
         begin_wait(wf_id, wait, lease.attempt, now)
         release_lease(lease)
-        touch_worker(lease.worker_id, -1)
+        touch_worker(lease.worker_id, -1) if touch
         try_resume(wf_id)
         return Views::SdkTaskOutcome.new(token, "waiting")
       end
@@ -347,12 +475,12 @@ module JoobQUI::Api::Resources
         pipe.hincrby(JoobQ::Latency::KEY, "#{lease.queue}|#{JoobQ::Latency.bucket(duration_sec)}", 1)
       end
       release_lease(lease)
-      touch_worker(lease.worker_id, -1)
+      touch_worker(lease.worker_id, -1) if touch
       JoobQ::Events.emit("job.completed") { {jid: lease.id, queue: lease.queue, type: lease.name, duration_ms: now - lease.started_at, worker_id: lease.worker_id} }
       Views::SdkTaskOutcome.new(token, "completed")
     end
 
-    def fail_task(token : String, req : Endpoints::Sdk::FailTaskRequest) : Views::SdkTaskOutcome
+    def fail_task(token : String, req : Endpoints::Sdk::FailTaskRequest, touch : Bool = true) : Views::SdkTaskOutcome
       lease = load_lease(token, req.worker_id)
       claim_lease!(lease)
       now = Time.utc.to_unix_ms
@@ -393,6 +521,7 @@ module JoobQUI::Api::Resources
           parsed["status"] = JSON::Any.new("retrying")
           parsed["error"] = error_any
           @redis.rpush(lease.queue, JSON::Any.new(parsed).to_json)
+          @notifier.notify(lease.queue)
           outcome_status = "retrying"
         else
           parsed["retries"] = JSON::Any.new(0_i64)
@@ -404,7 +533,7 @@ module JoobQUI::Api::Resources
       end
 
       release_lease(lease)
-      touch_worker(lease.worker_id, -1)
+      touch_worker(lease.worker_id, -1) if touch
       JoobQ::Events.emit(outcome_status == "dead" ? "job.dead" : "job.failed") { {jid: lease.id, queue: lease.queue, type: lease.name, error: req.error_message, worker_id: lease.worker_id} }
       Views::SdkTaskOutcome.new(token, outcome_status)
     end
@@ -414,6 +543,7 @@ module JoobQUI::Api::Resources
     def start : self
       return self if @sweeper_running
       @sweeper_running = true
+      @notifier.start
       spawn(name: "sdk-gateway-sweeper") do
         tick = 0_i64
         while @sweeper_running
@@ -433,6 +563,7 @@ module JoobQUI::Api::Resources
     def stop : Nil
       return unless @sweeper_running
       @sweeper_running = false
+      @notifier.stop
       select
       when @sweeper_done.receive
       when timeout(5.seconds)
@@ -440,7 +571,8 @@ module JoobQUI::Api::Resources
     end
 
     def sweep(tick : Int64 = 0_i64, now : Int64 = Time.utc.to_unix_ms) : Nil
-      @store.promote_due_jobs(Time.unix_ms(now), limit: 100)
+      promoted = @store.promote_due_jobs(Time.unix_ms(now), limit: 100)
+      @notifier.notify(promoted.compact_map { |raw| JoobQ::SerializedJob.queue_name(raw) rescue nil }) unless promoted.empty?
       reap_expired_leases(now)
       @redis.zrangebyscore(WAIT_DEADLINES, "-inf", now.to_s, limit: [0, 100]).each { |wf_id| try_resume(wf_id.to_s, now) }
       # A signal can also come from the console (`POST /workflows/:id/signal`): look at every signal wait once a second.
@@ -471,6 +603,7 @@ module JoobQUI::Api::Resources
 
       drop_wait(wf_id)
       @redis.rpush(wait.queue, wait.raw_task)
+      @notifier.notify(wait.queue)
       dispatch_push_callbacks(wait.queue)
       true
     end
@@ -584,6 +717,7 @@ module JoobQUI::Api::Resources
         doc["retries"] = JSON::Any.new(remaining.to_i64)
         doc["status"] = JSON::Any.new("retrying")
         @redis.rpush(lease.queue, JSON::Any.new(doc).to_json)
+        @notifier.notify(lease.queue)
         dispatch_push_callbacks(lease.queue)
       else
         doc["retries"] = JSON::Any.new(0_i64)

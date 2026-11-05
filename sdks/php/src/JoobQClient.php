@@ -3,7 +3,10 @@
 // Supported Gateway Operations:
 //   - POST /api/v1/sdk/blueprints: Register a workflow blueprint, versioned by its content hash
 //   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
+//   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+//   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
+//   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
 //   - POST /api/v1/sdk/tasks/poll: Claim due job, activity, or workflow tasks from unpaused queues
 //   - POST /api/v1/sdk/tasks/{token}/complete: Commit task completion, checkpoints, and output
 //   - POST /api/v1/sdk/tasks/{token}/fail: Record structured polyglot task failure and stack frames
@@ -567,6 +570,13 @@ final class ExecutionContext
     public array $checkpoints;
     public array $context;
 
+    /**
+     * Set by a pool process: hands a new checkpoint to the worker's parent process, which reports it with its next lease
+     * renewal (at once), so this process does not wait for the gateway.
+     * @var (\Closure(string, string, mixed): void)|null
+     */
+    public ?\Closure $reportCheckpoint = null;
+
     public function __construct(
         public readonly mixed $app,
         public readonly array $task,
@@ -596,8 +606,10 @@ final class ExecutionContext
         }
         $result = $fn();
         $this->checkpoints[$stepId] = $result;
-        if (!empty($this->task['workflow_id'])) {
+        if (!empty($this->task['workflow_id']) && $this->reportCheckpoint !== null) {
             // Durable progress: a worker that takes the run over resumes after this node.
+            ($this->reportCheckpoint)((string)$this->task['lease_token'], $stepId, $result);
+        } elseif (!empty($this->task['workflow_id'])) {
             try {
                 $this->client->heartbeatTask((string)$this->task['lease_token'], $this->workerId, $this->leaseTtlMs, [$stepId => $result]);
             } catch (\Throwable) {
@@ -641,11 +653,45 @@ final class JoobQClient
     /** @var (callable(): array)|null */
     private $contextProvider;
 
+    /** This process's kept-alive curl handle (a forked process makes its own: `$curlPid`). */
+    private ?\CurlHandle $curl = null;
+    private int $curlPid = 0;
+
     public function __construct(string $gatewayUrl, string $token, ?callable $contextProvider = null)
     {
         $this->gatewayUrl = rtrim($gatewayUrl, '/');
         $this->token = $token;
         $this->contextProvider = $contextProvider;
+    }
+
+    /**
+     * Enqueues many jobs with `POST /sdk/jobs/batch` (500 per call). Each item is `[JobClass::class, $payload]`,
+     * `[JobClass::class, $payload, $options]` or `['queue' => ..., 'job_type' => ..., 'payload' => ..., ...options]`.
+     * Answers one `['jid', 'queue', 'status']` per job, in order. (PHP has no threads: there is no enqueueAsync.)
+     */
+    public function enqueueMany(array $jobs, array $context = []): array
+    {
+        $bodies = [];
+        foreach ($jobs as $item) {
+            if (isset($item['queue'])) {
+                $item['context'] = array_merge($context, (array)($item['context'] ?? []));
+                $bodies[] = $this->jobBody((string)$item['queue'], (string)$item['job_type'], (array)($item['payload'] ?? []), $item);
+                continue;
+            }
+            [$jobClass, $payload] = $item;
+            $options = (array)($item[2] ?? []);
+            $options['context'] = array_merge($context, (array)($options['context'] ?? []));
+            $bodies[] = $this->jobBody($jobClass::$queue, $jobClass::jobName(), (array)$payload, $options + [
+                'max_retries' => $jobClass::$retries,
+                'encrypt_fields' => $jobClass::$encryptedFields,
+                'unique_ttl_ms' => $jobClass::$uniqueTtlMs,
+            ]);
+        }
+        $out = [];
+        foreach (array_chunk($bodies, 500) as $chunk) {
+            $out = array_merge($out, $this->post('/api/v1/sdk/jobs/batch', ['jobs' => $chunk])['jobs'] ?? []);
+        }
+        return $out;
     }
 
     /**
@@ -667,7 +713,12 @@ final class JoobQClient
         array $payload = [],
         array $options = []
     ): array {
-        return $this->post('/api/v1/sdk/jobs', [
+        return $this->post('/api/v1/sdk/jobs', $this->jobBody($queue, $jobType, $payload, $options));
+    }
+
+    private function jobBody(string $queue, string $jobType, array $payload, array $options): array
+    {
+        return [
             'queue' => $queue,
             'job_type' => $jobType,
             'payload' => (object)$payload,
@@ -678,7 +729,7 @@ final class JoobQClient
             'encrypt_fields' => $options['encrypt_fields'] ?? [],
             'unique_key' => $options['unique_key'] ?? null,
             'unique_ttl_ms' => $options['unique_ttl_ms'] ?? null,
-        ]);
+        ];
     }
 
     public function startWorkflow(string $name, mixed $input = null, array $options = []): array
@@ -780,6 +831,28 @@ final class JoobQClient
         bool $retryable = true,
         ?array $checkpoints = null
     ): array {
+        return $this->post('/api/v1/sdk/tasks/' . rawurlencode($leaseToken) . '/fail',
+            ['worker_id' => $workerId] + self::failure($error, $retryable, $checkpoints));
+    }
+
+    /**
+     * Settles up to 100 leases in one call (`POST /sdk/tasks/ack`): items are `['token', 'outcome' => 'complete', 'output',
+     * 'checkpoints', 'suspend']` or `['token', 'outcome' => 'fail'] + JoobQClient::failure($e)`; each gets its own result.
+     */
+    public function ackTasks(string $workerId, array $items): array
+    {
+        return $this->post('/api/v1/sdk/tasks/ack', ['worker_id' => $workerId, 'items' => array_values($items)]);
+    }
+
+    /** Renews many leases in one call (`POST /sdk/tasks/heartbeat`): `$leases` are `['token', 'checkpoints' => ...]`. */
+    public function heartbeatTasks(string $workerId, array $leases, int $leaseTtlMs = 30000): array
+    {
+        return $this->post('/api/v1/sdk/tasks/heartbeat', ['worker_id' => $workerId, 'lease_ttl_ms' => $leaseTtlMs, 'leases' => array_values($leases)]);
+    }
+
+    /** The fields that report `$error` to the gateway (`failTask`, and a `fail` item of `ackTasks`). */
+    public static function failure(\Throwable $error, bool $retryable = true, ?array $checkpoints = null): array
+    {
         $shouldRetry = $retryable && !($error instanceof NonRetryableException) && !($error instanceof BranchException && !$error->retryable);
         $frames = [];
         foreach ($error->getTrace() as $frame) {
@@ -789,16 +862,18 @@ final class JoobQClient
                 'function' => ($frame['class'] ?? '') . ($frame['type'] ?? '') . ($frame['function'] ?? 'unknown'),
             ];
         }
-        return $this->post('/api/v1/sdk/tasks/' . rawurlencode($leaseToken) . '/fail', [
-            'worker_id' => $workerId,
-            'error_class' => $error instanceof BranchException ? $error->errorClass : get_class($error),
-            'error_message' => $error->getMessage(),
+        $class = $error instanceof BranchException ? $error->errorClass : get_class($error);
+        $message = $error->getMessage() !== '' ? $error->getMessage() : $class;
+        $raw = $error instanceof BranchException ? $error->rawTrace : $class . ': ' . $error->getMessage() . "\n" . $error->getTraceAsString();
+        return [
+            'error_class' => $class,
+            'error_message' => mb_substr($message, 0, 4000),
             'retryable' => $shouldRetry,
             'sdk_language' => 'php',
             'stack_frames' => $frames,
-            'raw_stacktrace' => $error instanceof BranchException ? $error->rawTrace : get_class($error) . ': ' . $error->getMessage() . "\n" . $error->getTraceAsString(),
+            'raw_stacktrace' => mb_substr($raw, 0, 4000),
             'checkpoints' => $checkpoints === null ? null : (object)$checkpoints,
-        ]);
+        ];
     }
 
     public function verifySignature(string $rawBody, ?string $signatureHeader, int $toleranceMs = 300000): bool
@@ -829,8 +904,49 @@ final class JoobQClient
         return array_merge($ambient, $explicit);
     }
 
+    /** A curl handle for one call (`GatewayCalls` runs several at once); null without ext-curl. */
+    public function prepare(string $path, array $body, ?\CurlHandle $handle = null): ?\CurlHandle
+    {
+        if (!function_exists('curl_init')) {
+            return null;
+        }
+        $ch = $handle ?? curl_init();
+        curl_setopt_array($ch, [
+            CURLOPT_URL => $this->gatewayUrl . $path,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode((object)$body, JSON_THROW_ON_ERROR),
+            CURLOPT_HTTPHEADER => ["Authorization: Bearer {$this->token}", 'Content-Type: application/json', 'Expect:'],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => 60,
+        ]);
+        return $ch;
+    }
+
+    /** The gateway's answer to a curl call: its JSON, or a GatewayException / RuntimeException. */
+    public static function answer(\CurlHandle $ch, string|false|null $raw, string $path): array
+    {
+        if ($raw === false || $raw === null || curl_errno($ch) !== 0) {
+            throw new \RuntimeException("JoobQ Gateway request failed: {$path}: " . curl_error($ch));
+        }
+        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        if ($status >= 300) {
+            throw new GatewayException($status, $raw);
+        }
+        return $raw === '' ? [] : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+    }
+
     private function post(string $path, array $body): array
     {
+        if (function_exists('curl_init')) {
+            // One kept-alive connection per process: a forked process (pool, branch) must not share its parent's.
+            if ($this->curl === null || $this->curlPid !== getmypid()) {
+                $this->curl = curl_init();
+                $this->curlPid = (int)getmypid();
+            }
+            $ch = $this->prepare($path, $body, $this->curl);
+            return self::answer($ch, curl_exec($ch), $path);
+        }
         $ctx = stream_context_create([
             'http' => [
                 'method' => 'POST',
@@ -858,15 +974,82 @@ final class JoobQClient
 }
 
 /**
- * In-app worker. `run()` registers the worker and its workflows' blueprints, then long-polls the gateway.
+ * Several gateway calls at once, for the pool's parent process: `curl_multi` with ext-curl; without it each call is made
+ * when it is started (the parent then waits for it, the pool processes still do not).
+ */
+final class GatewayCalls
+{
+    private ?\CurlMultiHandle $multi;
+    /** @var array<int, array{\CurlHandle, string, \Closure}> */
+    private array $running = [];
+
+    public function __construct(private readonly JoobQClient $client)
+    {
+        $this->multi = function_exists('curl_multi_init') ? curl_multi_init() : null;
+    }
+
+    /** Starts a call; `$done(?array $answer, ?\Throwable $error)` runs from `pump` when it ends. */
+    public function start(string $path, array $body, \Closure $done): void
+    {
+        $ch = $this->multi === null ? null : $this->client->prepare($path, $body);
+        if ($ch === null) {
+            try {
+                $answer = (fn () => $this->post($path, $body))->call($this->client);
+                $done($answer, null);
+            } catch (\Throwable $e) {
+                $done(null, $e);
+            }
+            return;
+        }
+        curl_multi_add_handle($this->multi, $ch);
+        $this->running[spl_object_id($ch)] = [$ch, $path, $done];
+    }
+
+    public function active(): bool
+    {
+        return $this->running !== [];
+    }
+
+    /** Moves the running calls on, waiting up to `$wait` seconds for one of them, and finishes the ones that ended. */
+    public function pump(float $wait): void
+    {
+        if ($this->multi === null || $this->running === []) {
+            return;
+        }
+        curl_multi_exec($this->multi, $still);
+        if ($wait > 0 && curl_multi_select($this->multi, $wait) > 0) {
+            curl_multi_exec($this->multi, $still);
+        }
+        while ($info = curl_multi_info_read($this->multi)) {
+            $ch = $info['handle'];
+            [, $path, $done] = $this->running[spl_object_id($ch)];
+            unset($this->running[spl_object_id($ch)]);
+            curl_multi_remove_handle($this->multi, $ch);
+            try {
+                $answer = JoobQClient::answer($ch, curl_multi_getcontent($ch), $path);
+            } catch (\Throwable $e) {
+                $done(null, $e);
+                continue;
+            }
+            $done($answer, null);
+        }
+    }
+}
+
+/**
+ * In-app worker. `run()` registers the worker and its workflows' blueprints, then runs tasks.
  *
- * With ext-pcntl and `concurrency` > 1 it forks a pool of `concurrency` worker processes, each running the poll loop one
- * task at a time, while the parent re-registers every 10 s, replaces a process that died and, on SIGTERM/SIGINT (or
- * `stop()`), forwards the signal, waits for the running tasks (`drainTimeoutMs`) and deregisters. Processes share
- * nothing: each has its own copy of the app (from `appFactory` when given, called in every process, else a copy of
- * `$app` made at the fork). State one task changes is not seen by another, and a connection opened before the fork is
- * shared by every process: open connections lazily, or in `appFactory`. Without ext-pcntl it runs one task at a time
- * (said once in the log). Each running task's lease is renewed from a forked child.
+ * With ext-pcntl it is a parent and a pool of `concurrency` worker processes that run the tasks, one at a time each. The
+ * parent makes every gateway call, so a pool process never waits for HTTP: it long-polls into a small buffer (free
+ * processes plus `prefetch`), hands each task to a free process over a pipe, sends the outcomes they hand back in
+ * batches (`POST /sdk/tasks/ack`, after at most `ackLingerMs`, retried while the gateway is unavailable; a task stays
+ * leased until its outcome is acknowledged; when `ackBuffer` outcomes wait, no new task is handed out), renews every
+ * lease in one call (`POST /sdk/tasks/heartbeat`) and re-registers every 10 s, all at once with curl_multi. It replaces a
+ * process that died and, on SIGTERM/SIGINT (or `stop()`), stops polling, lets the processes finish what they hold
+ * (`drainTimeoutMs`), sends the outcomes and deregisters. Processes share nothing: each has its own copy of the app (from
+ * `appFactory` when given, called in every process, else a copy of `$app` made at the fork). State one task changes is
+ * not seen by another, and a connection opened before the fork is shared by every process: open connections lazily, or
+ * in `appFactory`. Without ext-pcntl it runs one task at a time and makes its calls itself (said once in the log).
  */
 final class JoobQWorker
 {
@@ -878,6 +1061,10 @@ final class JoobQWorker
     private array $blueprintsSent = [];
     private bool $stopping = false;
     private mixed $app;
+    /** In a pool process: the pipe to the parent (checkpoints go up it). */
+    private mixed $parentPipe = null;
+    private readonly int $prefetch;
+    private readonly int $ackBuffer;
 
     public function __construct(
         private readonly JoobQClient $client,
@@ -889,10 +1076,15 @@ final class JoobQWorker
         private readonly int $pollTimeoutMs = 5000,
         private readonly int $concurrency = 1,
         private readonly ?\Closure $appFactory = null,
-        private readonly int $drainTimeoutMs = 30000
+        private readonly int $drainTimeoutMs = 30000,
+        ?int $prefetch = null,
+        ?int $ackBuffer = null,
+        private readonly int $ackLingerMs = 5
     ) {
         $this->taskQueues = array_values($taskQueues);
         $this->app = $appContext;
+        $this->prefetch = max(0, $prefetch ?? max(1, intdiv(max(1, $concurrency), 2)));
+        $this->ackBuffer = max(1, $ackBuffer ?? 4 * max(1, $concurrency));
     }
 
     public function use(callable $middleware): self
@@ -934,33 +1126,46 @@ final class JoobQWorker
         return $this;
     }
 
+    /** Runs a task and sends its outcome (`POST /sdk/tasks/ack`). A pool process hands the outcome to its parent instead. */
     public function processTask(array $task): array
+    {
+        [$status, $item] = $this->runTask($task);
+        $this->report(fn () => $this->client->ackTasks($this->workerId, [$item]));
+        return $status;
+    }
+
+    /** @return array{array, array} the status for the caller and the outcome item for `ackTasks` */
+    private function runTask(array $task): array
     {
         $name = (string)($task['name'] ?? '');
         $token = (string)($task['lease_token'] ?? '');
         if (!isset($this->handlers[$name])) {
-            $this->report(fn () => $this->client->failTask($token, $this->workerId, new NonRetryableException("No handler registered for {$name}"), false));
-            return ['status' => 'failed'];
+            $item = ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure(new NonRetryableException("No handler registered for {$name}"), false);
+            return [['status' => 'failed'], $item];
         }
         $ctx = new ExecutionContext($this->app, $task, $this->workerId, $this->client, $this->leaseTtlMs, $this->appFactory);
+        if ($this->parentPipe !== null) {
+            $pipe = $this->parentPipe;
+            $ctx->reportCheckpoint = static function (string $token, string $stepId, mixed $output) use ($pipe): void {
+                self::send($pipe, ['checkpoint' => ['token' => $token, 'step' => $stepId, 'output' => $output]]);
+            };
+        }
         $handler = $this->handlers[$name];
         $runner = fn () => $handler($task['payload'] ?? null, $ctx);
         foreach (array_reverse($this->middlewares) as $mw) {
             $next = $runner;
             $runner = fn () => $mw($ctx, $next);
         }
+        $checkpoints = fn () => $ctx->checkpoints === [] ? null : (object)$ctx->checkpoints;
         try {
             $output = $runner();
         } catch (WorkflowSuspended $e) {
-            $this->report(fn () => $this->client->completeTask($token, $this->workerId, null, $ctx->checkpoints, $e->suspend));
-            return ['status' => 'waiting'];
+            return [['status' => 'waiting'], ['token' => $token, 'outcome' => 'complete', 'output' => null, 'checkpoints' => $checkpoints(), 'suspend' => $e->suspend]];
         } catch (\Throwable $e) {
             $retryable = !($e instanceof NonRetryableException) && !($e instanceof BranchException && !$e->retryable);
-            $this->report(fn () => $this->client->failTask($token, $this->workerId, $e, $retryable, $ctx->checkpoints));
-            return ['status' => 'failed'];
+            return [['status' => 'failed'], ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure($e, $retryable, $ctx->checkpoints)];
         }
-        $this->report(fn () => $this->client->completeTask($token, $this->workerId, $output, $ctx->checkpoints));
-        return ['status' => 'completed', 'output' => $output];
+        return [['status' => 'completed', 'output' => $output], ['token' => $token, 'outcome' => 'complete', 'output' => $output, 'checkpoints' => $checkpoints()]];
     }
 
     /** Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease. */
@@ -991,7 +1196,7 @@ final class JoobQWorker
         return $this->processTask($task);
     }
 
-    /** Stops polling; `run()` returns once the running tasks have finished. */
+    /** Stops polling; `run()` returns once the running tasks have finished and their outcomes are acknowledged. */
     public function stop(): void
     {
         $this->stopping = true;
@@ -999,7 +1204,7 @@ final class JoobQWorker
 
     private function pooled(): bool
     {
-        return $this->concurrency > 1 && WorkflowBlueprint::canFork();
+        return WorkflowBlueprint::canFork();
     }
 
     private function register(): void
@@ -1051,7 +1256,7 @@ final class JoobQWorker
             if ($this->concurrency > 1) {
                 WorkflowBlueprint::warnSequential();
             }
-            $this->pollLoop(true);
+            $this->pollLoop();
         }
         try {
             $this->client->deregisterWorker($this->workerId);
@@ -1059,73 +1264,325 @@ final class JoobQWorker
         }
     }
 
-    /** The parent of the pool: keeps `concurrency` worker processes running and the worker registered. */
-    private function runPool(): void
+    /** One JSON line down a pipe (blocking: the other end reads whole lines). */
+    private static function send(mixed $pipe, array $message): bool
     {
-        $children = [];
-        $lastRegister = microtime(true);
-        while (!$this->stopping) {
-            while (count($children) < $this->concurrency && !$this->stopping) {
-                $pid = pcntl_fork();
-                if ($pid === 0) {
-                    $this->runChild();
+        $line = json_encode($message, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION) . "\n";
+        while ($line !== '') {
+            $written = @fwrite($pipe, $line);
+            if ($written === false) {
+                return false;
+            }
+            if ($written === 0) {
+                $r = null;
+                $w = [$pipe];
+                $e = null;
+                if (@stream_select($r, $w, $e, 1) === false) {
+                    return false;
                 }
-                if ($pid < 0) {
-                    break;
-                }
-                $children[$pid] = true;
+                continue;
             }
-            while (($pid = pcntl_waitpid(-1, $status, WNOHANG)) > 0) {
-                unset($children[$pid]); // replaced on the next turn
-            }
-            if (microtime(true) - $lastRegister > 10) {
-                try {
-                    $this->register();
-                } catch (\Throwable) {
-                }
-                $lastRegister = microtime(true);
-            }
-            usleep(100_000);
+            $line = substr($line, $written);
         }
-        foreach (array_keys($children) as $pid) {
-            posix_kill($pid, SIGTERM);
-        }
-        $deadline = microtime(true) + $this->drainTimeoutMs / 1000;
-        while ($children && microtime(true) < $deadline) {
-            $pid = pcntl_waitpid(-1, $status, WNOHANG);
-            if ($pid > 0) {
-                unset($children[$pid]);
-            } else {
-                usleep(50_000);
-            }
-        }
-        foreach (array_keys($children) as $pid) {
-            posix_kill($pid, SIGKILL); // a task given up on is left to its lease
-            pcntl_waitpid($pid, $status);
-        }
+        return true;
     }
 
-    /** A pool process: its own app, the poll loop, then gone (without the parent's destructors). */
-    private function runChild(): never
+    /** Forks a pool process with a pipe to it; null when the fork failed. */
+    private function spawnChild(): ?array
     {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        if ($pair === false) {
+            return null;
+        }
+        $pid = pcntl_fork();
+        if ($pid === 0) {
+            fclose($pair[0]);
+            $this->runChild($pair[1]);
+        }
+        fclose($pair[1]);
+        if ($pid < 0) {
+            fclose($pair[0]);
+            return null;
+        }
+        stream_set_blocking($pair[0], false);
+        return ['pid' => $pid, 'pipe' => $pair[0], 'buffer' => '', 'task' => null];
+    }
+
+    /** A pool process: reads a task, runs it, hands the outcome back; until its pipe closes. */
+    private function runChild(mixed $pipe): never
+    {
+        pcntl_signal(SIGTERM, SIG_IGN); // the parent drains: it closes the pipe once the work is done
+        pcntl_signal(SIGINT, SIG_IGN);
         if ($this->appFactory !== null) {
             $this->app = ($this->appFactory)();
         }
+        $this->parentPipe = $pipe;
         try {
-            $this->pollLoop(false);
+            while (($line = fgets($pipe)) !== false) {
+                $message = json_decode($line, true);
+                if (!is_array($message) || !isset($message['task'])) {
+                    continue;
+                }
+                [, $item] = $this->runTask($message['task']);
+                if (!self::send($pipe, ['outcome' => $item])) {
+                    break;
+                }
+            }
         } finally {
-            posix_kill(getmypid(), SIGKILL);
+            posix_kill(getmypid(), SIGKILL); // gone without the parent's destructors
         }
         exit(0);
     }
 
-    private function pollLoop(bool $registers): void
+    /** The pool's parent: the event loop that runs the transport (see the class comment). */
+    private function runPool(): void
+    {
+        $calls = new GatewayCalls($this->client);
+        $children = [];
+        $ready = [];       // leased tasks waiting for a free process
+        $leased = [];      // every lease held: token => true
+        $acks = [];        // outcomes waiting to be sent
+        $ackSince = null;  // when the oldest waiting outcome arrived
+        $checkpoints = []; // token => [step => output], to send with the next renewal
+        $polling = $acking = $beating = false;
+        $ackRetryAt = 0.0;
+        $ackMax = 100; // halved while the gateway answers 413 (a batch too large for one call)
+        $ackDelay = 0.25;
+        $pollRetryAt = 0.0;
+        $pollDelay = 0.25;
+        $every = max(0.5, $this->leaseTtlMs / 3000);
+        $nextBeat = microtime(true) + $every;
+        $lastRegister = microtime(true);
+        $capacity = $this->concurrency + $this->prefetch;
+        $deadline = null;
+
+        $release = function (string $token) use (&$leased, &$checkpoints): void {
+            unset($leased[$token], $checkpoints[$token]);
+        };
+
+        while (true) {
+            $now = microtime(true);
+            if ($this->stopping && $deadline === null) {
+                $deadline = $now + $this->drainTimeoutMs / 1000;
+            }
+            if (!$this->stopping) {
+                while (count($children) < $this->concurrency) {
+                    $child = $this->spawnChild();
+                    if ($child === null) {
+                        break;
+                    }
+                    $children[$child['pid']] = $child;
+                }
+            }
+            $busy = count(array_filter($children, fn ($c) => $c['task'] !== null));
+
+            // Hand buffered tasks to free processes, unless the outcome queue is full (back-pressure).
+            foreach ($children as $pid => $child) {
+                if ($ready === [] || count($acks) >= $this->ackBuffer) {
+                    break;
+                }
+                if ($child['task'] !== null) {
+                    continue;
+                }
+                $task = array_shift($ready);
+                if (!self::send($child['pipe'], ['task' => $task])) {
+                    array_unshift($ready, $task);
+                    continue;
+                }
+                $children[$pid]['task'] = $task;
+                $busy++;
+            }
+
+            // Poll for more while there is room.
+            $held = $busy + count($ready);
+            if (!$this->stopping && !$polling && $held < $capacity && $now >= $pollRetryAt) {
+                $polling = true;
+                $calls->start('/api/v1/sdk/tasks/poll', [
+                    'worker_id' => $this->workerId, 'task_queues' => array_values($this->taskQueues),
+                    'max_tasks' => min($capacity - $held, 100), 'timeout_ms' => $this->pollTimeoutMs, 'lease_ttl_ms' => $this->leaseTtlMs,
+                ], function (?array $answer, ?\Throwable $error) use (&$polling, &$ready, &$leased, &$pollRetryAt, &$pollDelay): void {
+                    $polling = false;
+                    if ($error !== null) {
+                        $pollRetryAt = microtime(true) + $pollDelay + random_int(0, 100) / 1000;
+                        $pollDelay = min($pollDelay * 2, 5.0);
+                        return;
+                    }
+                    $pollDelay = 0.25;
+                    foreach ($answer['tasks'] ?? [] as $task) {
+                        $leased[(string)$task['lease_token']] = true;
+                        $ready[] = $task;
+                    }
+                });
+            }
+
+            // Send the outcomes: 100 at once, or what waited `ackLingerMs`, or everything when stopping.
+            if (!$acking && $acks !== [] && $now >= $ackRetryAt
+                && (count($acks) >= $ackMax || $this->stopping || $now - $ackSince >= $this->ackLingerMs / 1000)) {
+                $batch = array_splice($acks, 0, $ackMax);
+                $ackSince = $acks === [] ? null : $now;
+                $acking = true;
+                $calls->start('/api/v1/sdk/tasks/ack', ['worker_id' => $this->workerId, 'items' => $batch],
+                    function (?array $answer, ?\Throwable $error) use (&$acking, &$acks, &$ackSince, &$ackRetryAt, &$ackDelay, &$ackMax, $batch, $release, &$deadline): void {
+                        $acking = false;
+                        if ($error instanceof GatewayException && $error->status === 413 && count($batch) > 1) {
+                            array_unshift($acks, ...$batch); // too large for one call: smaller batches
+                            $ackSince ??= microtime(true);
+                            $ackMax = max(1, intdiv(count($batch), 2));
+                            return;
+                        }
+                        if ($error === null) {
+                            $ackMax = 100;
+                        }
+                        $retry = $error !== null && !($error instanceof GatewayException && $error->status < 500 && $error->status !== 429);
+                        if ($retry && ($deadline === null || microtime(true) < $deadline)) {
+                            array_unshift($acks, ...$batch); // still leased: renewed until it is acknowledged
+                            $ackSince ??= microtime(true);
+                            $ackRetryAt = microtime(true) + $ackDelay;
+                            $ackDelay = min($ackDelay * 2, 5.0);
+                            return;
+                        }
+                        if ($error !== null && !$retry) {
+                            error_log('joobq: the gateway refused ' . count($batch) . " outcomes: {$error->getMessage()}");
+                        }
+                        $ackDelay = 0.25;
+                        foreach ($batch as $item) {
+                            $release((string)$item['token']);
+                        }
+                    });
+            }
+
+            // Renew every lease every third of its time, and new checkpoints at once.
+            if (!$beating && $leased !== [] && ($now >= $nextBeat || $checkpoints !== [])) {
+                $all = $now >= $nextBeat;
+                $tokens = $all ? array_keys($leased) : array_keys(array_intersect_key($checkpoints, $leased));
+                $leases = [];
+                foreach (array_slice($tokens, 0, 500) as $token) {
+                    $leases[] = ['token' => $token, 'checkpoints' => isset($checkpoints[$token]) ? (object)$checkpoints[$token] : null];
+                    unset($checkpoints[$token]);
+                }
+                if ($all) {
+                    $nextBeat = $now + $every;
+                }
+                if ($leases !== []) {
+                    $beating = true;
+                    $calls->start('/api/v1/sdk/tasks/heartbeat', ['worker_id' => $this->workerId, 'lease_ttl_ms' => $this->leaseTtlMs, 'leases' => $leases],
+                        function (?array $answer, ?\Throwable $error) use (&$beating, &$leased, &$checkpoints, $leases): void {
+                            $beating = false;
+                            if ($error !== null) {
+                                foreach ($leases as $lease) { // sent again with the next renewal (and with the outcome in any case)
+                                    if ($lease['checkpoints'] !== null && isset($leased[$lease['token']])) {
+                                        $checkpoints[$lease['token']] = (array)$lease['checkpoints'] + ($checkpoints[$lease['token']] ?? []);
+                                    }
+                                }
+                                return;
+                            }
+                            foreach ($answer['leases'] ?? [] as $lease) {
+                                if (!empty($lease['error'])) {
+                                    unset($leased[(string)$lease['lease_token']]); // gone: its outcome will be refused
+                                }
+                            }
+                        });
+                }
+            }
+            if (!$this->stopping && $now - $lastRegister > 10) {
+                $lastRegister = $now;
+                $calls->start('/api/v1/sdk/workers/register', [
+                    'worker_id' => $this->workerId, 'sdk_language' => 'php', 'sdk_version' => JoobQClient::SDK_VERSION,
+                    'service_name' => $this->serviceName, 'team' => getenv('JOOBQ_TEAM') ?: null, 'host' => gethostname() ?: 'php-worker',
+                    'pid' => getmypid() ?: 1, 'task_queues' => array_values($this->taskQueues), 'concurrency' => $this->concurrency,
+                    'delivery_mode' => 'poll',
+                ], function (): void {
+                });
+            }
+
+            // Done: stopping, nothing held or the drain time is up, and the outcomes sent (or given up on).
+            if ($this->stopping) {
+                $drained = $busy === 0 && $ready === [];
+                $late = microtime(true) >= $deadline;
+                if (($drained || $late) && (($acks === [] && !$acking && !$polling) || microtime(true) >= $deadline + 5)) {
+                    break;
+                }
+            }
+
+            // Wait for a pool process or a gateway call, briefly.
+            $pipes = array_map(fn ($c) => $c['pipe'], $children);
+            $working = $busy > 0 || $acks !== [] || $ready !== [];
+            $wait = $working ? 0.001 : 0.01; // the long poll is nearly always running: look at it often
+            if ($pipes !== []) {
+                $r = array_values($pipes);
+                $w = null;
+                $e = null;
+                if (@stream_select($r, $w, $e, 0, (int)($wait * 1_000_000)) > 0) {
+                    foreach ($r as $pipe) {
+                        foreach ($children as $pid => $child) {
+                            if ($child['pipe'] !== $pipe) {
+                                continue;
+                            }
+                            $chunk = fread($pipe, 65536);
+                            if ($chunk === '' || $chunk === false) {
+                                if (feof($pipe)) { // died: what it held is left to its lease
+                                    if ($child['task'] !== null) {
+                                        $release((string)$child['task']['lease_token']);
+                                    }
+                                    fclose($pipe);
+                                    pcntl_waitpid($pid, $status, WNOHANG);
+                                    unset($children[$pid]);
+                                }
+                                break;
+                            }
+                            $children[$pid]['buffer'] .= $chunk;
+                            while (($nl = strpos($children[$pid]['buffer'], "\n")) !== false) {
+                                $line = substr($children[$pid]['buffer'], 0, $nl);
+                                $children[$pid]['buffer'] = substr($children[$pid]['buffer'], $nl + 1);
+                                $message = json_decode($line, true);
+                                if (isset($message['checkpoint'])) {
+                                    $cp = $message['checkpoint'];
+                                    $checkpoints[(string)$cp['token']][(string)$cp['step']] = $cp['output'];
+                                } elseif (isset($message['outcome'])) {
+                                    $item = $message['outcome'];
+                                    foreach (['checkpoints', 'suspend'] as $key) { // JSON objects again, also when empty
+                                        if (isset($item[$key]) && is_array($item[$key])) {
+                                            $item[$key] = (object)$item[$key];
+                                        }
+                                    }
+                                    $acks[] = $item;
+                                    $ackSince ??= microtime(true);
+                                    $children[$pid]['task'] = null;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+                $calls->pump(0);
+            } else {
+                $calls->pump($wait);
+            }
+            while (($pid = pcntl_waitpid(-1, $status, WNOHANG)) > 0) {
+                if (isset($children[$pid])) {
+                    if ($children[$pid]['task'] !== null) {
+                        $release((string)$children[$pid]['task']['lease_token']);
+                    }
+                    fclose($children[$pid]['pipe']);
+                    unset($children[$pid]); // replaced on the next turn
+                }
+            }
+        }
+        foreach ($children as $pid => $child) {
+            fclose($child['pipe']); // it reads end of file and exits
+            posix_kill($pid, SIGKILL); // one still running a task gives it up: left to its lease
+            pcntl_waitpid($pid, $status);
+        }
+    }
+
+    /** Without ext-pcntl: one task at a time, the calls made here. */
+    private function pollLoop(): void
     {
         $lastRegister = microtime(true);
         $backoff = 250;
         while (!$this->stopping) {
             try {
-                if ($registers && microtime(true) - $lastRegister > 10) {
+                if (microtime(true) - $lastRegister > 10) {
                     $this->register();
                     $lastRegister = microtime(true);
                 }
@@ -1137,37 +1594,7 @@ final class JoobQWorker
                 continue;
             }
             foreach ($tasks as $task) {
-                $renewer = $this->renewInChild((string)$task['lease_token']);
-                try {
-                    $this->processTask($task);
-                } finally {
-                    if ($renewer > 0) {
-                        posix_kill($renewer, SIGKILL);
-                        pcntl_waitpid($renewer, $status);
-                    }
-                }
-            }
-        }
-    }
-
-    /** Forks a child that renews the lease every third of its TTL while the parent runs the task (0 without pcntl). */
-    private function renewInChild(string $token): int
-    {
-        if (!WorkflowBlueprint::canFork()) {
-            return 0;
-        }
-        $pid = pcntl_fork();
-        if ($pid !== 0) {
-            return max($pid, 0);
-        }
-        pcntl_signal(SIGTERM, SIG_DFL);
-        pcntl_signal(SIGINT, SIG_IGN);
-        $every = max(500, intdiv($this->leaseTtlMs, 3));
-        while (true) {
-            usleep($every * 1000);
-            try {
-                $this->client->heartbeatTask($token, $this->workerId, $this->leaseTtlMs);
-            } catch (\Throwable) {
+                $this->processTask($task);
             }
         }
     }
