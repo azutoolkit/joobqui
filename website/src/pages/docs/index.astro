@@ -16,6 +16,7 @@ const sidebar = await getSidebar();
   description={intro?.data.description ?? site.docsUi.indexDescription}
   slug=""
   headings={rendered?.headings}
+  diagrams={intro?.body?.includes('data-mermaid')}
 >
   {rendered && <rendered.Content />}
   <h2 id="all-pages">{site.docsUi.indexTitle}</h2>

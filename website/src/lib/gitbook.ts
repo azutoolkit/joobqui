@@ -124,7 +124,8 @@ export function gitbookToMarkdown(markdown: string, file: string): string {
       if (lang === 'mermaid') {
         const source = body.map((l) => l.slice(Math.min(indent.length, l.length - l.trimStart().length))).join('\n');
         const caption = code?.title ? `<figcaption class="doc-code-title">${escapeHtml(code.title)}</figcaption>` : '';
-        emit('', `${indent}<figure class="doc-mermaid">${caption}<pre class="mermaid-source" data-mermaid>${escapeHtml(source)}</pre></figure>`, '');
+        // <pre> starts an HTML block that only </pre> ends, so blank lines in the source stay inside it.
+        emit('', `${indent}<figure class="doc-mermaid">${caption}`, '', `<pre class="mermaid-source" data-mermaid>${escapeHtml(source)}</pre>`, '', `${indent}</figure>`, '');
       } else {
         if (code) {
           const numbers = code.lineNumbers ? ' data-line-numbers' : '';

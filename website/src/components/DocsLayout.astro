@@ -2,6 +2,7 @@
 import type { MarkdownHeading } from 'astro';
 import { ChevronLeft, ChevronRight, Menu } from '@lucide/astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import MermaidDiagrams from './MermaidDiagrams.astro';
 import { getSidebar, neighbours, ROLE_LABELS } from '../lib/docs';
 import { site } from '../data/site.config';
 import { url } from '../lib/url';
@@ -16,8 +17,10 @@ interface Props {
   roles?: string[];
   readTimeMinutes?: number;
   headings?: MarkdownHeading[];
+  /** The page has ```mermaid blocks: load the diagram renderer. */
+  diagrams?: boolean;
 }
-const { title, description, slug, roles = [], readTimeMinutes, headings = [] } = Astro.props;
+const { title, description, slug, roles = [], readTimeMinutes, headings = [], diagrams = false } = Astro.props;
 const audience = roles.map((role) => ROLE_LABELS[role]).filter(Boolean);
 const sidebar = await getSidebar();
 const { prev, next } = neighbours(sidebar, slug);
@@ -84,6 +87,7 @@ const heading = withPeriod(title);
       <div class="prose-docs mt-8">
         <slot />
       </div>
+      {diagrams && <MermaidDiagrams />}
 
       {
         (prev || next) && (
