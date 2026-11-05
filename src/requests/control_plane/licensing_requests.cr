@@ -43,6 +43,18 @@ module JoobQUI::ControlPlane
     end
   end
 
+  # `POST /v1/licensing/checkout` body: the plan to buy (`starter` when omitted). The tier itself is checked by
+  # `Billing#checkout` (unknown, or not self-serve, answers 422 with its own code).
+  struct LicensingCheckoutRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+
+    getter tier : String? = nil
+
+    def initialize(@tier : String? = nil)
+    end
+  end
+
   struct LicensingRegisterDeploymentRequest
     include Azu::Request
     include JSON::Serializable::Strict

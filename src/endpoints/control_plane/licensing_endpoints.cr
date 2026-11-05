@@ -218,7 +218,7 @@ module JoobQUI::ControlPlane
   end
 
   struct LicensingCheckoutEndpoint
-    include Azu::Endpoint(LicensingRequest, Json(Views::LicensingUrl))
+    include Azu::Endpoint(LicensingCheckoutRequest, Json(Views::LicensingUrl))
     include LicensingEndpointAction
 
     post "/v1/licensing/checkout"

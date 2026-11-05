@@ -29,15 +29,42 @@ module JoobQUI::ControlPlane
     end
   end
 
+  # One JSON line per request, only when it is worth reading. `JOOBQUI_REQUEST_LOG` picks the lowest level printed:
+  # `warn` (the default) prints 5xx answers (`error`), and 4xx answers other than 404 or a request slower than
+  # `JOOBQUI_SLOW_REQUEST_MS` (default 2000) (`warn`); `info` prints every request; `error` only 5xx; `off` nothing.
+  # Render's own request log still has every request with its path and status.
   class RequestLog
     include HTTP::Handler
+
+    LEVELS = {"info" => 0, "warn" => 1, "error" => 2, "off" => 3}
+
+    getter threshold : Int32
+    getter slow_ms : Float64
+
+    def initialize(env = ENV)
+      @threshold = LEVELS[env["JOOBQUI_REQUEST_LOG"]?.to_s.strip.downcase]? || LEVELS["warn"]
+      @slow_ms = (env["JOOBQUI_SLOW_REQUEST_MS"]?.try(&.to_f?) || 2000.0).clamp(1.0, 600_000.0)
+    end
+
+    def self.level(status : Int32, duration_ms : Float64, slow_ms : Float64) : String
+      return "error" if status >= 500
+      return "warn" if (status >= 400 && status != 404) || duration_ms >= slow_ms
+      "info"
+    end
 
     def call(context : HTTP::Server::Context) : Nil
       started = Time.instant
       call_next(context)
     ensure
-      # Do not log URL paths, queries, bodies or exception messages.
-      STDOUT.puts({time: Time.utc.to_rfc3339, event: "http_request", request_id: context.response.headers["X-Request-ID"]?, status: context.response.status_code, duration_ms: (Time.instant - (started || Time.instant)).total_milliseconds.round(2)}.to_json)
+      if @threshold < LEVELS["off"]
+        duration = (Time.instant - (started || Time.instant)).total_milliseconds.round(2)
+        status = context.response.status_code
+        level = self.class.level(status, duration, @slow_ms)
+        # Do not log URL paths, queries, bodies or exception messages.
+        if LEVELS[level] >= @threshold
+          STDOUT.puts({time: Time.utc.to_rfc3339, level: level, event: "http_request", request_id: context.response.headers["X-Request-ID"]?, status: status, duration_ms: duration}.to_json)
+        end
+      end
     end
   end
 
