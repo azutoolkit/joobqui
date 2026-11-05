@@ -32,7 +32,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     // Server only: where /api/v1 is proxied to in live mode.
     ...(controlPlane ? {} : { joobqUpstream: 'http://localhost:8080' }),
-    public: controlPlane ? { controlPlane: true, mockMode: false, apiBase: '' } : {
+    // salesUrl: the console's "Contact sales" link for tiers without a Stripe price (NUXT_PUBLIC_SALES_URL).
+    public: controlPlane ? { controlPlane: true, mockMode: false, apiBase: '', salesUrl: 'mailto:sales@joobq.io' } : {
       controlPlane: false,
       // true = built-in synthetic data, no backend needed (NUXT_PUBLIC_MOCK_MODE)
       mockMode: true,

@@ -2,6 +2,7 @@
 import { useEnvironment } from '../composables/useEnvironment'
 import { consoleError } from '../utils/errors'
 const scope = useEnvironment()
+const emit = defineEmits<{ verified: [] }>()
 const mode = ref('forgot'), token = ref(''), email = ref(''), password = ref(''), message = ref(''), error = ref(''), busy = ref(false)
 onMounted(() => {
   const url = new URL(window.location.href)
@@ -15,6 +16,8 @@ async function submit() {
     if (!path) return
     await scope.api(path, { method: 'POST', body: JSON.stringify(mode.value === 'forgot' || mode.value === 'resend' ? { email: email.value } : { token: token.value, password: password.value }) })
     message.value = mode.value === 'forgot' || mode.value === 'resend' ? 'If this account is eligible, a link has been sent.' : 'Saved. You can now sign in.'
+    // A verified email goes straight back to the sign-in form above (the form shows the confirmation).
+    if (mode.value === 'verify') { mode.value = 'forgot'; message.value = ''; emit('verified') }
     password.value = ''; token.value = ''
   } catch (e) { error.value = consoleError(e) } finally { busy.value = false }
 }

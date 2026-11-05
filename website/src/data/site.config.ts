@@ -84,7 +84,10 @@ export interface SiteConfig {
 // The control plane (Dockerfile, `joobqui-control-plane`) serves its console under /ui/ (NUXT_APP_BASE_URL=/ui/,
 // `/` redirects there: src/handlers/control_plane/http.cr). The console has no separate login route: for a
 // signed-out visitor frontend/console/app.vue renders the sign-in form at the console root.
-const controlPlaneUrl = 'https://joobqui-control-plane.onrender.com/ui/';
+// Its final address is app.joobq.io (render.yaml `domains`), also the Authly issuer in every licence key.
+const controlPlaneUrl = 'https://app.joobq.io/ui/';
+/** Opens the portal's sign-up form with a plan chosen (frontend/console/app.vue reads `signup` and `plan`). */
+export const signUpUrl = (plan: 'starter' | 'team'): string => `${controlPlaneUrl}?signup=1&plan=${plan}`;
 
 export const site: SiteConfig = {
   name: 'JoobQ',
@@ -93,8 +96,8 @@ export const site: SiteConfig = {
     'Open-source Redis job queues for Crystal, worker SDKs for 8 more languages, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.',
   controlPlaneUrl,
   controlPlaneLogin: 'Control Plane Login',
-  // TODO: replace with the real sales / contact address.
-  contactUrl: 'mailto:sales@example.com',
+  // TODO: confirm this mailbox exists before launch (the console's NUXT_PUBLIC_SALES_URL uses the same address).
+  contactUrl: 'mailto:sales@joobq.io',
   // The versions the docs' examples were checked against (docs/quick-start in this repo).
   versions: { core: '0.5.1', pro: '0.2.2', crystal: '1.22.0' }, // crystal: shard.yml floor
   products: [
@@ -171,6 +174,13 @@ export const site: SiteConfig = {
       links: [
         { label: 'Control Plane Login', href: controlPlaneUrl },
         { label: 'Worker SDKs', href: '/#sdks' },
+      ],
+    },
+    {
+      heading: 'Legal',
+      links: [
+        { label: 'Terms of Service', href: '/terms' },
+        { label: 'Privacy Policy', href: '/privacy' },
       ],
     },
   ],

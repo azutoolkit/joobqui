@@ -22,6 +22,8 @@ export function useEnvironment() {
   const mfaChallenge = useState('console:mfa-challenge', () => '')
   const capabilities = useState('console:capabilities', () => ({ sign_up: 'closed' as 'open' | 'closed', access_credential_login: false, mfa: false, recovery: false, sso: { enabled: false, name: 'Single sign-on', only: false } }))
   const pending = useState('console:pending', () => false)
+  // The address a sign-up mailed its verification link to; set until the visitor goes back to sign in.
+  const signupSent = useState('console:signup-sent', () => '')
   const selfHosted = useState('console:self-hosted', () => false)
   function applySelfHostedSession(session: { user: string; role: Identity['role']; mfa_enrolling?: boolean }) {
     const nowIso = new Date().toISOString()
@@ -73,10 +75,11 @@ export function useEnvironment() {
     environmentsLoading.value = false
   }
   function resetScope() { gate.reset(); lastFleet.value = null; fleetError.value = ''; environment.value = ''; environments.value = []; offset.value = 0; nextOffset.value = null }
+  // The control plane answers 202 {verification: "sent"}: no session until the mailed link is followed.
   async function signup(email: string, username: string, password: string, organizationName: string) {
-    pending.value = true; error.value = ''; resetScope()
+    pending.value = true; error.value = ''; signupSent.value = ''; resetScope()
     try {
-      identity.value = await api<Identity>('/auth/signup', {
+      await api<{ verification: string }>('/auth/signup', {
         method: 'POST',
         body: JSON.stringify({
           email: email.trim(),
@@ -85,8 +88,7 @@ export function useEnvironment() {
           organization_name: organizationName.trim(),
         }),
       })
-      organization.value = identity.value.organization_id
-      sessionStorage.setItem('joobqui.organization', organization.value)
+      signupSent.value = email.trim()
     } catch (e) {
       if ((e as Error).name !== 'AbortError') error.value = consoleError(e)
     } finally {
@@ -202,5 +204,5 @@ export function useEnvironment() {
     }
     resetScope(); identity.value = null; error.value = ''; sessionStorage.removeItem('joobqui.organization'); return true
   }
-  return { selfHosted, mfaChallenge, capabilities, loginMfa, lastFleet, fleetError, environmentsLoading, identity, organization, environment, environments, demo, ready, error, pending, offset, nextOffset, api, initialize, login, loginPassword, signup, logout, switchOrganization, switchEnvironment, page, loadEnvironments, generation: () => gate.generation }
+  return { signupSent, selfHosted, mfaChallenge, capabilities, loginMfa, lastFleet, fleetError, environmentsLoading, identity, organization, environment, environments, demo, ready, error, pending, offset, nextOffset, api, initialize, login, loginPassword, signup, logout, switchOrganization, switchEnvironment, page, loadEnvironments, generation: () => gate.generation }
 }
