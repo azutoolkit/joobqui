@@ -41,6 +41,10 @@ SCENARIOS = [
 ]
 CONCURRENT = SCENARIOS[:-2]  # the last two kill or stop the worker
 APP_MARKER = "conformance-app"
+# Cells that fail for a reason outside this repository, named with that reason (examples/conformance/known-gaps.json).
+# They are reported as KNOWN, never as passes, and one that starts passing fails the run until it is removed from the file.
+with open(os.path.join(ROOT, "examples", "conformance", "known-gaps.json")) as _f:
+    KNOWN_GAPS: Dict[str, str] = json.load(_f)
 LEASE_TTL_MS = 4000
 
 
@@ -302,8 +306,10 @@ class Suite:
               f"the sealed field is not sealed at rest: {raw_card}")
         done = self.result("sealed", probe, timeout=40)["payload"]
         check(done.get("card_sha256") == hashlib.sha256(card.encode()).hexdigest(), "the handler did not see the opened value")
-        check(done.get("now_ms", 0) - produced.get("now_ms", 0) >= 1400,
-              f"ran {done.get('now_ms', 0) - produced.get('now_ms', 0)} ms after enqueue, delay was 1500 ms")
+        # Delivery is at least once: under load a lease can expire and the producer run twice. Compare the first of each.
+        first = lambda scenario: min(((i.get("job") or {}).get("payload") or {}).get("now_ms", 0) for i in self.results_for(scenario, probe))
+        waited = first("sealed") - first("produce")
+        check(waited >= 1400, f"ran {waited} ms after enqueue, delay was 1500 ms")
 
     def results_for(self, scenario: str, probe: str) -> List[dict]:
         page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")
@@ -510,14 +516,16 @@ def print_matrix(results: Dict[str, Dict[str, Any]], languages: List[str]) -> No
         row = []
         for lang in languages:
             cell = results.get(lang, {}).get(s)
-            row.append(("PASS" if cell and cell["pass"] else "FAIL" if cell else "-").ljust(10))
+            label = "PASS" if cell and cell["pass"] else ("KNOWN" if f"{lang}/{s}" in KNOWN_GAPS else "FAIL") if cell else "-"
+            row.append(label.ljust(10))
         print(s.ljust(width) + "  " + "  ".join(row))
     print()
     for lang in languages:
         for s in SCENARIOS:
             cell = results.get(lang, {}).get(s)
             if cell and not cell["pass"]:
-                print(f"  {lang}/{s}: {cell.get('error')}")
+                known = KNOWN_GAPS.get(f"{lang}/{s}")
+                print(f"  {lang}/{s}: {cell.get('error')}" + (f"\n      known gap: {known}" if known else ""))
 
 
 def main() -> int:
@@ -592,7 +600,11 @@ def main() -> int:
     with open(args.json, "w") as f:
         json.dump({"scenarios": SCENARIOS, "languages": languages, "results": results}, f, indent=2)
     print(f"matrix written to {args.json}")
-    return 0 if all(c["pass"] for r in results.values() for c in r.values()) and len(results) == len(languages) else 1
+    unexpected = [f"{l}/{s}" for l, r in results.items() for s, c in r.items() if not c["pass"] and f"{l}/{s}" not in KNOWN_GAPS]
+    fixed = [f"{l}/{s}" for l, r in results.items() for s, c in r.items() if c["pass"] and f"{l}/{s}" in KNOWN_GAPS]
+    for cell in fixed:
+        print(f"{cell} passes now: remove it from examples/conformance/known-gaps.json")
+    return 0 if not unexpected and not fixed and len(results) == len(languages) else 1
 
 
 if __name__ == "__main__":

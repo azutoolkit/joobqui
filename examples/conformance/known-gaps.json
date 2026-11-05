@@ -1,0 +1,5 @@
+{
+  "crystal/job_retry": "JoobQ bug (middlewares/retry.cr): the retry lock joobq:retry_lock:<jid> outlives the retry it guards, so a job's second failure is skipped ('Job retry already in progress') and the job is lost. Needs a fix in azutoolkit/joobq.",
+  "crystal/job_dead": "JoobQ jobs have no non-retryable error: every error is retried until the retries run out (and then the retry-lock bug drops the job).",
+  "crystal/job_retry_exhausted": "JoobQ's dead letter keeps \"error\": null, so the DLQ view has no message or backtrace for a Crystal job."
+}
