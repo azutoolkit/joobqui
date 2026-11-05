@@ -1,0 +1,79 @@
+require "spec"
+require "html"
+require "../../src/services/control_plane/recovery_mail"
+
+private alias Mail = JoobQUI::ControlPlane::RecoveryMail
+
+private TOKEN = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+private def link(purpose : String) : String
+  "https://app.joobq.io/ui/?recovery=#{purpose}#token=#{TOKEN}"
+end
+
+describe JoobQUI::ControlPlane::RecoveryMail do
+  it "words the verification email" do
+    mail = Mail.render("verify", link("verify"), "ada@example.com", "support@joobq.io")
+    mail.subject.should eq("Confirm your JoobQ email address")
+    mail.html.should contain("Email verification")
+    mail.html.should contain("Confirm your email address</h1>")
+    mail.html.should contain("Verify email address")
+    mail.html.should contain("<strong>24 hours</strong>")
+    mail.html.should contain("Confirm your email to finish setting up JoobQ.")
+    mail.html.should contain("No account is activated without this link.")
+    mail.text.should contain("This link expires in 24 hours and can be used once.")
+  end
+
+  it "words the password reset email" do
+    mail = Mail.render("reset", link("reset"), "ada@example.com", "support@joobq.io")
+    mail.subject.should eq("Reset your JoobQ password")
+    mail.html.should contain("Password reset")
+    mail.html.should contain("Reset your password</h1>")
+    mail.html.should contain(">Reset password</a>")
+    mail.html.should contain("<strong>30 minutes</strong>")
+    mail.html.should contain("Changing your password signs you out of every other session.")
+    mail.html.should contain("Never share this link with anyone.")
+    mail.text.should contain("This link expires in 30 minutes and can be used once.")
+  end
+
+  it "puts the link in the button, the Outlook button, the fallback and the text part" do
+    {"verify", "reset"}.each do |purpose|
+      mail = Mail.render(purpose, link(purpose), "ada@example.com", "support@joobq.io")
+      escaped = HTML.escape(link(purpose))
+      mail.html.scan(%(href="#{escaped}")).size.should eq(3) # VML roundrect, button, fallback
+      mail.html.should contain(">#{escaped}</a>")
+      mail.html.should contain("v:roundrect")
+      mail.text.should contain("\n#{link(purpose)}\n")
+    end
+  end
+
+  it "names the account and the support address" do
+    mail = Mail.render("verify", link("verify"), "ada@example.com", "help@example.org")
+    mail.html.should contain("<strong style=\"color:#171717\">ada@example.com</strong>")
+    mail.html.should contain(%(href="mailto:help@example.org"))
+    mail.text.should contain("ada@example.com")
+    mail.text.should contain("help@example.org")
+  end
+
+  it "escapes everything it interpolates" do
+    hostile = %("><script>alert(1)</script>@example.com)
+    mail = Mail.render("reset", %(https://app.joobq.io/ui/?a="><img src=x>), hostile, %(x"><b>@example.com))
+    mail.html.should_not contain("<script>")
+    mail.html.should_not contain("<img")
+    mail.html.should_not contain("<b>")
+    mail.html.should contain("&lt;script&gt;")
+  end
+
+  it "has a text part without markup" do
+    {"verify", "reset"}.each do |purpose|
+      text = Mail.render(purpose, link(purpose), "ada@example.com", "support@joobq.io").text
+      text.should_not match(/<[a-z\/!]/i)
+      text.should_not contain("&amp;")
+      text.should contain("Didn't request this?")
+      text.should contain("JoobQ · Type-safe job queues & durable workflows")
+    end
+  end
+
+  it "refuses an unknown purpose" do
+    expect_raises(ArgumentError) { Mail.render("delete", link("x"), "ada@example.com", "support@joobq.io") }
+  end
+end

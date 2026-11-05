@@ -75,13 +75,15 @@ module PaidLicenseSpec
 
   class CapturingMailer < JoobQUI::SmtpClient
     getter sent = [] of {String, String, String}
+    getter texts = [] of String?
 
     def initialize
       super("localhost", 25, "", "", "noreply@example.test", "Test")
     end
 
-    def deliver(to : String, subject : String, html_body : String) : Nil
+    def deliver(to : String, subject : String, html_body : String, text_body : String? = nil) : Nil
       sent << {to, subject, html_body}
+      texts << text_body
     end
   end
 
@@ -671,8 +673,10 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       mailer.sent.size.should eq(1)
       to, subject, html = mailer.sent.first
       to.should eq(new_email)
-      subject.should contain("Verify")
+      subject.should eq("Confirm your JoobQ email address")
       html.should contain("/ui/?recovery=verify#token=")
+      html.should contain("Verify email address")
+      mailer.texts.first.not_nil!.should contain("/ui/?recovery=verify#token=#{PL.token_in(html)}")
       recovery.verify(PL.token_in(html))
       cookie, body = login.call(new_email, new_password, nil, "127.0.0.1")
       JSON.parse(body)["organization_id"].as_s.should eq(new_org.to_s)
