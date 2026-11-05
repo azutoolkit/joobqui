@@ -349,7 +349,7 @@ Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (
 7. **Shared mutable state needs a lock**: use `Sync::Mutex` (not `Mutex`) as `Api::LoginThrottle` does, and `Time.instant` for durations (CI runs the specs with `CRYSTAL_WORKERS` 1 and 4 to catch races)
 8. **Generic `HTTP::Handler` subclasses must be wrapped in a concrete class** (see `src/handlers/session_handlers.cr`): the generic `Session::AuthenticationHandler(T)` in the chain crashes with SIGTRAP on the first request
 9. **Do not name an exception property `status`**: Azu's error logger treats it as an HTTP error (`Api::Error` uses `http_status`)
-10. **`crystal spec` flushes Redis**: run it only with `JOOBQ_ENV=test` against a throwaway Redis and database
+10. **`crystal spec` flushes Redis**: run it only with `JOOBQ_ENV=test` against a throwaway Redis and database, one run per Redis: `ApiSpec.reset` holds the key `joobqui:spec:run` for its run, and a second run on the same Redis stops (exit 2) instead of flushing under the first
 11. **Sign-up is closed by default**: a new deployment has no way in until an account is made with `bin/joobqui accounts:create` or `JOOBQUI_SIGNUP` is opened
 12. **Public paths** are in `SESSION_WHITELIST_REGEX` (`src/joobqui.cr`): `/`, `/accounts/new`, `/joobq/health/check*` (the only `/joobq` path served; `JoobQGuard` answers 404 to the rest), `/metrics`, `/api/v1/*`, `/ui/*`. Anything else sends a signed-out visitor to `/ui/login`. `/metrics` and `/api/v1` check credentials themselves
 13. **A new route's role is operator unless it is a `get`**: say `require_role` when that is not what you mean, and give it a `summary`, or the OpenAPI spec fails
