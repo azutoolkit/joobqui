@@ -390,10 +390,12 @@ module JoobQUI::ControlPlane
       ControlPlane.register_management(app, TenantManagement.new(PostgresManagement.new(db), limits))
       ControlPlane.register_console(app, directory, sessions)
       mfa = identity && identity.settings.issue? ? IdentityMfa.new(db, limits, Api::Notifications::SecretBox.new(Identity::Settings.secret(ENV, "JOOBQUI_SECRETS_KEY"))) : nil
-      login = PasswordLogin.new(db, limits, directory, sessions, mfa)
+      recovery = identity ? IdentityRecovery.new(db, identity, limits) : nil
+      # Self-service sign-up follows JOOBQUI_SIGNUP_POLICY (closed unless `open`); without Authly it is closed.
+      login = PasswordLogin.new(db, limits, directory, sessions, mfa, signup_open: recovery.try(&.signup) || false)
       if identity
         federation = mfa ? IdentityFederation.new(db, identity, limits, login, mfa) : nil
-        ControlPlane.register_identity(app, db, identity, limits, mfa, login, federation, IdentityRecovery.new(db, identity, limits))
+        ControlPlane.register_identity(app, db, identity, limits, mfa, login, federation, recovery)
       else
         app.routes do
           endpoint LegacyCapabilitiesEndpoint.new(false)

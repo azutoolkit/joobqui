@@ -298,6 +298,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE`, `JOOBQUI_DB_CHECKOUT_TIMEOUT` | 20 (min 2, max 500), `min(pool size, 10)`, 5.0 seconds | PostgreSQL pool. Added to `DATABASE_URL` as `max_pool_size`, `max_idle_pool_size`, `checkout_timeout` (and `initial_pool_size=0`: the first query connects, inside the boot retry) unless its query string already sets them: a value in the URL wins. crystal-db's own default is an unbounded pool |
 | `JOOBQUI_BOOT_WAIT_SECONDS` | 60 (0 to 3600) | How long start-up retries the migrations and the event stream while PostgreSQL or Redis does not answer (pauses grow from 1 to 8 s); after that it prints one line naming what failed and exits 1 |
 | `JOOBQUI_SIGNUP` | closed | `open`, `invite` or `closed` (anything else is `closed`) |
+| `JOOBQUI_SIGNUP_POLICY` | closed | Control plane only: `open` (needs Authly and SMTP) allows `POST /auth/signup` and `/auth/accounts`; `closed` answers 403 |
 | `JOOBQUI_ACCOUNT_PASSWORD` | none | Password for `accounts:create` |
 | `JOOBQUI_CLIENT_IP_HEADER` | none | Header a trusted proxy sets to the caller's address (`Fly-Client-IP`); used by every rate limit. Production warns when unset |
 | `JOOBQUI_PUBLIC_URL` | none | Base of mailed links and the single sign-on redirect URI |

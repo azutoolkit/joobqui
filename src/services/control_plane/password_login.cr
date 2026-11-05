@@ -4,7 +4,12 @@ module JoobQUI::ControlPlane
     DUMMY                     = Crypto::Bcrypt::Password.create("dummy-account-never-authenticated").to_s
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
 
-    def initialize(@db : DB::Database, @limiter : RateLimiter, @directory : ConsoleDirectory, @sessions : BrowserSessions, @mfa : IdentityMfa? = nil); end
+    # `signup_open` is `JOOBQUI_SIGNUP_POLICY=open`, read by `IdentityRecovery`; without Authly it is always false.
+    def initialize(@db : DB::Database, @limiter : RateLimiter, @directory : ConsoleDirectory, @sessions : BrowserSessions, @mfa : IdentityMfa? = nil, @signup_open : Bool = false); end
+
+    def signup_open? : Bool
+      @signup_open
+    end
 
     def call(email : String, password : String, organization : String?, peer : String) : {String, String}
       email = email.strip.downcase
@@ -36,6 +41,7 @@ module JoobQUI::ControlPlane
       organization_slug : String?,
       peer : String,
     ) : {String, String}
+      raise ApiFailure.new(403, "sign_up_closed") unless @signup_open
       email = email.strip.downcase
       username = username.strip
       org_name = organization_name.strip
