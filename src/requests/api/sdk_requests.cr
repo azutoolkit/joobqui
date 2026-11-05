@@ -184,4 +184,89 @@ module JoobQUI::Api::Endpoints::Sdk
     validate error_class, presence: true, size: 1..200, message: "error_class is required"
     validate error_message, presence: true, size: 1..4000, message: "error_message is required"
   end
+
+  # `POST /sdk/jobs/batch`: up to `SdkGateway::MAX_ENQUEUE_BATCH` jobs, each what `POST /sdk/jobs` takes.
+  struct EnqueueJobsRequest
+    include Contract
+
+    @[URI::Params::Field(ignore: true)]
+    getter jobs : Array(EnqueueJobRequest) = [] of EnqueueJobRequest
+
+    def initialize(@jobs = [] of EnqueueJobRequest)
+    end
+  end
+
+  # One lease in `POST /sdk/tasks/heartbeat`: its token and the workflow nodes finished since the last report.
+  struct LeaseHeartbeat
+    include JSON::Serializable
+
+    getter token : String
+    getter checkpoints : Hash(String, JSON::Any)? = nil
+
+    def initialize(@token, @checkpoints = nil)
+    end
+  end
+
+  # `POST /sdk/tasks/heartbeat`: renews every lease a worker holds in one call.
+  struct HeartbeatTasksRequest
+    include Contract
+
+    getter worker_id : String
+    getter lease_ttl_ms : Int64 = 30_000_i64
+    @[URI::Params::Field(ignore: true)]
+    getter leases : Array(LeaseHeartbeat) = [] of LeaseHeartbeat
+
+    def initialize(@worker_id, @leases = [] of LeaseHeartbeat, @lease_ttl_ms = 30_000_i64)
+    end
+
+    validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
+    validate lease_ttl_ms, gte: 1_000_i64, lte: 300_000_i64, message: "lease_ttl_ms must be between 1000 and 300000"
+  end
+
+  # One outcome in `POST /sdk/tasks/ack`: `complete` carries what `POST /sdk/tasks/:token/complete` takes, `fail` what
+  # `POST /sdk/tasks/:token/fail` takes.
+  struct AckItem
+    include JSON::Serializable
+
+    getter token : String
+    getter outcome : String
+    getter output : JSON::Any = JSON::Any.new(nil)
+    getter checkpoints : Hash(String, JSON::Any)? = nil
+    getter suspend : JSON::Any? = nil
+    getter error_class : String? = nil
+    getter error_message : String? = nil
+    getter retryable : Bool = true
+    getter sdk_language : String = "unknown"
+    getter stack_frames : Array(Views::PolyglotFrame) = [] of Views::PolyglotFrame
+    getter raw_stacktrace : String? = nil
+
+    def initialize(@token, @outcome, @output = JSON::Any.new(nil), @checkpoints = nil, @suspend = nil, @error_class = nil,
+                   @error_message = nil, @retryable = true, @sdk_language = "unknown",
+                   @stack_frames = [] of Views::PolyglotFrame, @raw_stacktrace = nil)
+    end
+
+    def complete_request(worker_id : String) : CompleteTaskRequest
+      CompleteTaskRequest.new(worker_id, output, checkpoints, suspend).tap(&.errors)
+    end
+
+    # Checked as the fail route checks its body: an item without an error class or message is refused.
+    def fail_request(worker_id : String) : FailTaskRequest
+      FailTaskRequest.new(worker_id, error_class.to_s, error_message.to_s, retryable, sdk_language, stack_frames,
+        raw_stacktrace, checkpoints).tap(&.errors)
+    end
+  end
+
+  # `POST /sdk/tasks/ack`: settles up to `SdkGateway::MAX_ACK_BATCH` leases of one worker.
+  struct AckTasksRequest
+    include Contract
+
+    getter worker_id : String
+    @[URI::Params::Field(ignore: true)]
+    getter items : Array(AckItem) = [] of AckItem
+
+    def initialize(@worker_id, @items = [] of AckItem)
+    end
+
+    validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
+  end
 end

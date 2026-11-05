@@ -17,7 +17,10 @@ describe JoobQUI::Api::Resources::SdkGateway do
     paths.should eq([
       "/api/v1/sdk/blueprints",
       "/api/v1/sdk/jobs",
+      "/api/v1/sdk/jobs/batch",
       "/api/v1/sdk/openapi.json",
+      "/api/v1/sdk/tasks/ack",
+      "/api/v1/sdk/tasks/heartbeat",
       "/api/v1/sdk/tasks/poll",
       "/api/v1/sdk/tasks/{token}/complete",
       "/api/v1/sdk/tasks/{token}/fail",
