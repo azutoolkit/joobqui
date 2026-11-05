@@ -106,7 +106,8 @@ impl Error {
                 }
             }
         }
-        frames.retain(|f| !f.function.starts_with("std::backtrace") && !f.function.starts_with("joobq::Error::"));
+        // Drop the capture itself (std::backtrace, joobq::Error's constructors): the first frame is where the error was made.
+        frames.retain(|f| !f.function.contains("std::backtrace") && !f.function.contains("joobq::Error>::") && !f.function.contains("joobq::Error::"));
         frames
     }
 }

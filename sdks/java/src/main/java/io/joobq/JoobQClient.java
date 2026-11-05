@@ -682,7 +682,9 @@ public final class JoobQClient {
         List<Object> frames = new ArrayList<>();
         for (StackTraceElement el : error.getStackTrace()) {
             Map<String, Object> f = new LinkedHashMap<>();
-            f.put("file", el.getFileName() != null ? el.getClassName().replace('.', '/').replaceAll("/[^/]*$", "/") + el.getFileName() : el.getClassName());
+            String cls = el.getClassName();
+            String pkg = cls.lastIndexOf('.') < 0 ? "" : cls.substring(0, cls.lastIndexOf('.')).replace('.', '/') + "/";
+            f.put("file", el.getFileName() != null ? pkg + el.getFileName() : cls);
             f.put("line", Math.max(0, el.getLineNumber()));
             f.put("function", el.getClassName() + "." + el.getMethodName());
             frames.add(f);
