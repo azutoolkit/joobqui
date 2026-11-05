@@ -16,10 +16,33 @@ module JoobQUI::Licensing
       @ledger.eligible?(org)
     end
 
+    # The tiers sold through Checkout; the others are sold by contact (Enterprise by default).
+    def tiers : Array(String)
+      @gateway.tiers
+    end
+
+    # Re-reads the Stripe evidence of subscriptions not verified for `age` (run by `Maintenance` every minute), so a
+    # missed webhook cannot leave a cancelled or unpaid subscription active. Returns how many were read.
+    def reconcile_stale(age : Time::Span = 6.hours, limit : Int32 = 20) : Int32
+      ledger = @ledger.as?(Ledger) || return 0
+      count = 0
+      ledger.stale_subscriptions(age, limit).each do |org|
+        begin
+          refresh(org)
+          count += 1
+        rescue Failure
+          # Stripe unavailable for this one: the next pass retries it. Codes only, never ids or amounts.
+          Log.warn { "billing_reconcile_unavailable" }
+        end
+      end
+      count
+    end
+
     def checkout(actor : Actor, key : String, tier : String = "starter") : String
       @ledger.admin(actor)
       raise Failure.new(422, "invalid_idempotency_key") unless /\A[A-Za-z0-9_.:-]{1,100}\z/.matches?(key)
       raise Failure.new(422, "invalid_license_tier") unless %w[starter team enterprise].includes?(tier.downcase)
+      raise Failure.new(422, "tier_not_self_serve") unless tiers.includes?(tier.downcase)
       raise Failure.new(409, "manual_override_active") if @ledger.manual_override?(actor.organization_id)
       raise Failure.new(409, "subscription_already_active") if refresh(actor.organization_id)
       customer = @ledger.customer(actor.organization_id) || @ledger.attach_customer(actor.organization_id, @gateway.customer(actor.organization_id))

@@ -7,17 +7,34 @@ module JoobQUI::Licensing
     getter db : DB::Database
     getter identity_runtime : JoobQUI::Identity::Runtime
 
-    def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil)
+    # A billing row made by hand (bootstrap, platform:grant-license, a platform override) has no Stripe customer yet.
+    MANUAL_CUSTOMER_PREFIX = "manual:"
+
+    getter grace_days : Int32
+
+    def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil, @grace_days : Int32 = 7)
       raise Failure.new(503, "invalid_deployment_limit") unless (1..100).includes?(@max_deployments)
+      raise Failure.new(503, "invalid_grace_period") unless (0..30).includes?(@grace_days)
       @identity_runtime = identity || JoobQUI::Identity::Runtime.default(@db)
     end
 
-    def customer(org : UUID) : String?
-      Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.customer_id)
+    def self.manual_customer(org : UUID) : String
+      "#{MANUAL_CUSTOMER_PREFIX}#{org}"
     end
 
+    # The organization's Stripe customer; a hand-made row's placeholder is not one.
+    def customer(org : UUID) : String?
+      Records::BillingAccount.on(@db).where(organization_id: org.to_s).first.try(&.customer_id).try { |id| id.starts_with?("cus_") ? id : nil }
+    end
+
+    # Records the Stripe customer of an organization. A placeholder left by a manual grant is replaced; a Stripe
+    # customer already recorded is kept (the first one wins, so a retried Checkout does not make a second customer).
     def attach_customer(org : UUID, customer : String) : String
-      Records::BillingAccount.insert(@db).values(organization_id: org.to_s, customer_id: customer).on_conflict(:organization_id).do_nothing.commit
+      @db.exec(
+        "INSERT INTO billing_accounts(organization_id,customer_id) VALUES ($1,$2) " \
+        "ON CONFLICT(organization_id) DO UPDATE SET customer_id=EXCLUDED.customer_id WHERE billing_accounts.customer_id NOT LIKE 'cus\\_%'",
+        org, customer
+      )
       self.customer(org).not_nil!
     end
 
@@ -55,6 +72,17 @@ module JoobQUI::Licensing
 
       return unless row[1].nil? || row[1] == evidence.subscription_id || evidence.eligible
       state = evidence.eligible ? "active" : "unverified"
+      paid_until = evidence.paid_until
+      # Grace: a renewal that failed keeps an active subscription active until the unpaid period started plus
+      # grace_days. Counting from the period start (not from the stored paid_until) means repeated events never
+      # extend it. A refund or dispute has no grace (`arrears_since` is nil then).
+      if !evidence.eligible && row[2] == "active" && row[1] == evidence.subscription_id && (since = evidence.arrears_since) && @grace_days > 0
+        grace_end = since + @grace_days.days
+        if grace_end > Time.utc
+          state = "active"
+          paid_until = grace_end
+        end
+      end
       tier = evidence.tier
       tier_limits = Tier.limits_for(tier)
 
@@ -63,14 +91,15 @@ module JoobQUI::Licensing
         evidence.customer_id,
         evidence.subscription_id,
         state,
-        evidence.paid_until,
+        paid_until,
         tier,
         tier_limits[:max_users],
         tier_limits[:max_deployments],
         tier_limits[:sso_allowed]
       )
-      if row[1] != evidence.subscription_id || row[2] != state || row[3] != evidence.paid_until
-        sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", state)
+      if row[1] != evidence.subscription_id || row[2] != state || row[3] != paid_until
+        outcome = state == "active" && !evidence.eligible ? "grace" : state
+        sql.exec("INSERT INTO control_audit(organization_id,actor,action,outcome) VALUES ($1,'stripe',$2,$3)", row[0], "billing.subscription:#{evidence.subscription_id}", outcome)
       end
     end
 
@@ -407,7 +436,7 @@ module JoobQUI::Licensing
       sql = <<-SQL
         SELECT o.id, o.name, o.slug,
                COALESCE(b.tier, 'starter'),
-               COALESCE(b.state, 'active'),
+               COALESCE(b.state, 'unlicensed'),
                COALESCE(b.max_users, 5),
                COALESCE(b.max_deployments, 1),
                COALESCE(b.sso_allowed, false),
@@ -453,17 +482,66 @@ module JoobQUI::Licensing
       sso_allowed : Bool,
       paid_until : Time?,
     ) : Nil
+      Tier.parse(tier)
+      raise Failure.new(422, "invalid_license_state") unless %w[active unverified].includes?(state)
       @db.transaction do |tx|
         c = tx.connection
+        # An organization that never had a billing row (signed up, never paid) gets one: an upsert, not an update.
         c.exec(
-          "UPDATE billing_accounts SET tier=$1, state=$2, max_users=$3, max_deployments=$4, sso_allowed=$5, paid_until=$6, manual_override=true, verified_at=now() WHERE organization_id=$7",
-          tier, state, max_users, max_deployments, sso_allowed, paid_until, org_id
+          "INSERT INTO billing_accounts(organization_id, customer_id, tier, state, max_users, max_deployments, sso_allowed, paid_until, manual_override, verified_at) " \
+          "VALUES ($7, $8, $1, $2, $3, $4, $5, $6, true, now()) " \
+          "ON CONFLICT(organization_id) DO UPDATE SET tier=EXCLUDED.tier, state=EXCLUDED.state, max_users=EXCLUDED.max_users, max_deployments=EXCLUDED.max_deployments, " \
+          "sso_allowed=EXCLUDED.sso_allowed, paid_until=EXCLUDED.paid_until, manual_override=true, verified_at=now()",
+          tier, state, max_users, max_deployments, sso_allowed, paid_until, org_id, Ledger.manual_customer(org_id)
         )
         c.exec(
           "INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, 'platform-admin', 'platform.license.override', 'success')",
           org_id
         )
       end
+    end
+
+    # Ends a manual grant: Stripe evidence decides again. Without a subscription the organization has no licence.
+    def platform_clear_override(org_id : UUID, actor : String = "platform-admin") : Bool
+      changed = false
+      @db.transaction do |tx|
+        c = tx.connection
+        changed = c.exec(
+          "UPDATE billing_accounts SET manual_override=false, state='unverified', verified_at=NULL, " \
+          "paid_until=CASE WHEN subscription_id IS NULL THEN NULL ELSE paid_until END WHERE organization_id=$1 AND manual_override=true",
+          org_id
+        ).rows_affected == 1
+        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'platform.license.clear_override', $3)", org_id, actor, changed ? "success" : "unchanged")
+      end
+      changed
+    end
+
+    # Attaches an existing Stripe customer (for example one invoiced by hand) to an organization, replacing a
+    # placeholder; refuses when another organization already holds it or a different Stripe customer is recorded.
+    def platform_attach_customer(org_id : UUID, customer : String, actor : String = "platform-admin") : Nil
+      raise Failure.new(422, "invalid_billing_reference") unless /\Acus_[A-Za-z0-9]{1,200}\z/.matches?(customer)
+      @db.transaction do |tx|
+        c = tx.connection
+        raise Failure.new(404, "organization_not_found") unless c.query_one?("SELECT id FROM organizations WHERE id=$1", org_id, as: UUID)
+        holder = c.query_one?("SELECT organization_id FROM billing_accounts WHERE customer_id=$1", customer, as: UUID)
+        raise Failure.new(409, "customer_already_attached") if holder && holder != org_id
+        current = c.query_one?("SELECT customer_id FROM billing_accounts WHERE organization_id=$1 FOR UPDATE", org_id, as: String)
+        raise Failure.new(409, "customer_already_attached") if current && current.starts_with?("cus_") && current != customer
+        c.exec(
+          "INSERT INTO billing_accounts(organization_id,customer_id) VALUES ($1,$2) ON CONFLICT(organization_id) DO UPDATE SET customer_id=EXCLUDED.customer_id, verified_at=NULL",
+          org_id, customer
+        )
+        c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'billing.customer.attach', 'success')", org_id, actor)
+      end
+    end
+
+    # Organizations with a Stripe subscription whose evidence was last read more than `age` ago (oldest first).
+    def stale_subscriptions(age : Time::Span = 6.hours, limit : Int32 = 20) : Array(UUID)
+      @db.query_all(
+        "SELECT organization_id FROM billing_accounts WHERE subscription_id IS NOT NULL AND manual_override=false " \
+        "AND (verified_at IS NULL OR verified_at < now() - make_interval(secs => $1)) ORDER BY verified_at NULLS FIRST LIMIT $2",
+        age.total_seconds, limit, as: UUID
+      )
     end
 
     def platform_override_license(org_id : UUID, req : JoobQUI::ControlPlane::PlatformLicenseOverrideRequest) : Nil

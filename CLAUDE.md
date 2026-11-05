@@ -298,9 +298,11 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_DB_POOL_SIZE`, `JOOBQUI_DB_IDLE_POOL_SIZE`, `JOOBQUI_DB_CHECKOUT_TIMEOUT` | 20 (min 2, max 500), `min(pool size, 10)`, 5.0 seconds | PostgreSQL pool. Added to `DATABASE_URL` as `max_pool_size`, `max_idle_pool_size`, `checkout_timeout` (and `initial_pool_size=1`) unless its query string already sets them: a value in the URL wins. crystal-db's own default is an unbounded pool |
 | `JOOBQUI_BOOT_WAIT_SECONDS` | 60 (0 to 3600) | How long start-up retries the migrations and the event stream while PostgreSQL or Redis does not answer (pauses grow from 1 to 8 s); after that it prints one line naming what failed and exits 1 |
 | `JOOBQUI_SIGNUP` | closed | `open`, `invite` or `closed` (anything else is `closed`) |
-| `JOOBQUI_SIGNUP_POLICY` | closed | Control plane only: `open` (needs Authly and SMTP) allows `POST /auth/signup` and `/auth/accounts`; `closed` answers 403 |
+| `JOOBQUI_SIGNUP_POLICY` | closed | Control plane only: `open` (needs Authly and SMTP) allows `POST /auth/signup` (unverified account, no billing row, 202, verification mailed) and `/auth/accounts`; `closed` answers 403 |
+| `JOOBQUI_STRIPE_STARTER_PRICE`, `_TEAM_PRICE`, `_ENTERPRISE_PRICE`, `_LIVE_MODE` | none, none, none, true | Control plane only: `Licensing::BillingConfiguration` refuses Stripe without Authly, a key mode that disagrees with `_LIVE_MODE`, an issuer other than `JOOBQUI_PUBLIC_ORIGIN` and equal prices; unpriced tiers answer `422 tier_not_self_serve` |
+| `JOOBQUI_BILLING_GRACE_DAYS` | 7 | Control plane only, 0-30: a past_due renewal stays active this long from the unpaid period's start (`Ledger#update`) |
 | `JOOBQUI_ACCOUNT_PASSWORD` | none | Password for `accounts:create` |
-| `JOOBQUI_CLIENT_IP_HEADER` | none | Header a trusted proxy sets to the caller's address (`Fly-Client-IP`); used by every rate limit. Production warns when unset |
+| `JOOBQUI_CLIENT_IP_HEADER` | none | Header a trusted proxy sets to the caller's address (`Fly-Client-IP`); used by every rate limit (the control plane's too: `ControlPlane::ClientAddress`). Production warns when unset |
 | `JOOBQUI_PUBLIC_URL` | none | Base of mailed links and the single sign-on redirect URI |
 | `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | false | Open sign-ups stay inactive until the mailed link is followed; production refuses to start with it on unless mail is ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL` is set |
 | `JOOBQUI_SESSION_TTL_MINUTES` | 60 | Session lifetime, 5 to 1440 (`JOOBQUI_SESSION_IDLE` is not supported and only warns) |

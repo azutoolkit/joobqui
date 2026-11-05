@@ -4,11 +4,12 @@ module JoobQUI::ControlPlane
     DUMMY                     = Crypto::Bcrypt::Password.create("dummy-account-never-authenticated").to_s
     ACCOUNT_PROVISIONING_LOCK = 7_426_121_001_i64
 
-    # `signup_open` is `JOOBQUI_SIGNUP_POLICY=open`, read by `IdentityRecovery`; without Authly it is always false.
-    def initialize(@db : DB::Database, @limiter : RateLimiter, @directory : ConsoleDirectory, @sessions : BrowserSessions, @mfa : IdentityMfa? = nil, @signup_open : Bool = false); end
+    # Sign-up is open only with `JOOBQUI_SIGNUP_POLICY=open`, which `recovery` reads (it also mails the verification
+    # link). Without Authly there is no `IdentityRecovery`, so sign-up is closed.
+    def initialize(@db : DB::Database, @limiter : RateLimiter, @directory : ConsoleDirectory, @sessions : BrowserSessions, @mfa : IdentityMfa? = nil, @recovery : IdentityRecovery? = nil); end
 
     def signup_open? : Bool
-      @signup_open
+      @recovery.try(&.signup) || false
     end
 
     def call(email : String, password : String, organization : String?, peer : String) : {String, String}
@@ -40,15 +41,16 @@ module JoobQUI::ControlPlane
       organization_name : String,
       organization_slug : String?,
       peer : String,
-    ) : {String, String}
-      raise ApiFailure.new(403, "sign_up_closed") unless @signup_open
+    ) : Nil
+      recovery = @recovery
+      raise ApiFailure.new(403, "sign_up_closed") unless recovery && recovery.signup
       email = email.strip.downcase
       username = username.strip
       org_name = organization_name.strip
 
-      raise ApiFailure.new(422, "invalid_signup_request") unless (1..254).includes?(email.bytesize) && email.includes?('@')
-      raise ApiFailure.new(422, "invalid_signup_request") unless (1..100).includes?(username.bytesize)
-      raise ApiFailure.new(422, "invalid_signup_request") unless (8..72).includes?(password.bytesize)
+      IdentityRecovery.valid_email!(email)
+      IdentityRecovery.valid_password!(password)
+      raise ApiFailure.new(422, "invalid_signup_request") unless (3..100).includes?(username.bytesize)
       raise ApiFailure.new(422, "invalid_signup_request") unless (1..200).includes?(org_name.bytesize)
 
       raise ApiFailure.new(429, "rate_limited") unless @limiter.allow?("signup:peer:#{Digest::SHA256.hexdigest(peer)}", 10, 600) &&
@@ -78,8 +80,10 @@ module JoobQUI::ControlPlane
         end
 
         password_hash = Crypto::Bcrypt::Password.create(password).to_s
+        # Unverified until the mailed link is followed: login (`call`, `finish`) refuses it until then. No billing
+        # row: the organization has no licence until Checkout (or a platform grant) gives it one.
         account_id = c.query_one(
-          "INSERT INTO accounts(email, username, password_hash, active, email_verified, role, platform_admin) VALUES ($1, $2, $3, true, true, 'admin', false) RETURNING id",
+          "INSERT INTO accounts(email, username, password_hash, active, email_verified, role, platform_admin) VALUES ($1, $2, $3, true, false, 'admin', false) RETURNING id",
           email, username, password_hash, as: Int64
         )
 
@@ -87,17 +91,10 @@ module JoobQUI::ControlPlane
         c.exec("INSERT INTO organizations(id, slug, name) VALUES ($1, $2, $3)", org_id, slug, org_name)
         c.exec("INSERT INTO organization_memberships(organization_id, account_id, role, role_locked) VALUES ($1, $2, 'admin', true)", org_id, account_id)
 
-        customer_id = "cus_#{Random::Secure.hex(12)}"
-        c.exec(
-          "INSERT INTO billing_accounts(organization_id, customer_id, state, tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, verified_at) " \
-          "VALUES ($1, $2, 'active', 'starter', 5, 1, false, false, now() + interval '14 days', now())",
-          org_id, customer_id
-        )
-
         c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'account.signup', 'success')", org_id, "account:#{account_id}")
       end
 
-      finish(account_id, org_id.to_s)
+      recovery.request_link(email, "verify")
     end
 
     def finish(account : Int64, organization : String?, mfa_verified : Bool = false) : {String, String}

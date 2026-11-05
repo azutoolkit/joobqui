@@ -1,8 +1,26 @@
 <script setup lang="ts">
 import type { LicenseStatus, InstanceCredential } from '../composables/useLicensing'
-const props = defineProps<{ data: LicenseStatus | null; credential: InstanceCredential | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean }>()
+const props = withDefaults(defineProps<{ data: LicenseStatus | null; credential: InstanceCredential | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io' })
 const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; register: [origin: string, name: string]; rotate: [id: string]; disable: [id: string]; copy: [] }>()
 const origin = ref(''), deploymentName = ref(''), selectedTier = ref('starter')
+const tierOptions = [
+  { id: 'starter', name: 'Starter', seats: '5 active users · 1 deployment', sso: 'Local auth + 2FA' },
+  { id: 'team', name: 'Team', seats: '25 active users · 3 deployments', sso: 'OIDC SSO included' },
+  { id: 'enterprise', name: 'Enterprise', seats: 'Unlimited users · 10+ deployments', sso: 'OIDC SSO + priority support' },
+]
+// Only tiers with a Stripe price can be bought here; the others (Enterprise) are sold by contact.
+const sold = computed(() => props.data?.self_serve_tiers ?? [])
+const selfServe = (tier: string) => sold.value.includes(tier)
+const tierName = (tier: string) => tierOptions.find(option => option.id === tier)?.name ?? tier
+watch([sold, () => props.preferredPlan], ([tiers, preferred]) => {
+  if (preferred && tiers.includes(preferred)) selectedTier.value = preferred
+  else if (!tiers.includes(selectedTier.value) && tiers.length) selectedTier.value = tiers[0]!
+}, { immediate: true })
+// An active subscription changes plan in the Stripe portal (Checkout would refuse a second subscription).
+function purchase() {
+  if (props.data?.eligible && props.data.billing_portal) emit('portal')
+  else emit('checkout', selectedTier.value)
+}
 const smartToken = computed(() => props.credential?.license_key || props.credential?.client_secret || '')
 const dockerfileSnippet = computed(() => {
   if (!smartToken.value) return ''
@@ -56,17 +74,30 @@ async function copyDockerfile() {
         </div>
         <span v-if="data?.paid_until" class="console-muted font-mono text-xs">Valid until {{ new Date(data.paid_until).toLocaleDateString() }}</span>
       </div>
-      <div v-if="canAdmin" class="grid gap-3 pt-2 sm:grid-cols-3">
-        <label v-for="tierOption in [{ id: 'starter', name: 'Starter', seats: '5 active users · 1 deployment', sso: 'Local auth + 2FA' }, { id: 'team', name: 'Team', seats: '25 active users · 3 deployments', sso: 'OIDC SSO included' }, { id: 'enterprise', name: 'Enterprise', seats: 'Unlimited users · 10+ deployments', sso: 'OIDC SSO + priority support' }]" :key="tierOption.id" class="cursor-pointer rounded-lg border p-3 transition-colors" :class="selectedTier === tierOption.id ? 'border-primary bg-primary/5' : 'border-base-300 hover:border-base-content/30'">
-          <div class="flex items-center justify-between"><span class="text-xs font-semibold">{{ tierOption.name }}</span><input v-model="selectedTier" type="radio" :value="tierOption.id" class="radio radio-primary radio-xs" /></div>
-          <p class="mt-1 text-[11px] font-medium">{{ tierOption.seats }}</p>
-          <p class="console-muted mt-0.5 text-[10px]">{{ tierOption.sso }}</p>
-        </label>
-      </div>
-      <div v-if="canAdmin" class="flex flex-wrap gap-3 pt-1">
-        <button class="btn btn-primary btn-sm" :disabled="pending" @click="emit('checkout', selectedTier)">{{ data?.eligible ? `Switch / Upgrade to ${selectedTier}` : `Purchase ${selectedTier} license` }}</button>
-        <button class="btn btn-sm" :disabled="pending" @click="emit('portal')">Manage Stripe billing & renewals</button>
-      </div>
+      <p v-if="confirming" role="status" class="flex items-center gap-2 text-xs"><span class="loading loading-spinner loading-xs" /> Confirming your payment with Stripe…</p>
+      <p v-if="data?.manual_override" class="console-muted text-xs">This licence was granted by the JoobQ team. <a class="link" :href="salesUrl">Contact sales</a> to change it.</p>
+      <template v-else-if="canAdmin">
+        <div class="grid gap-3 pt-2 sm:grid-cols-3">
+          <template v-for="tierOption in tierOptions" :key="tierOption.id">
+            <label v-if="selfServe(tierOption.id)" class="cursor-pointer rounded-lg border p-3 transition-colors" :class="selectedTier === tierOption.id ? 'border-primary bg-primary/5' : 'border-base-300 hover:border-base-content/30'">
+              <div class="flex items-center justify-between"><span class="text-xs font-semibold">{{ tierOption.name }}</span><input v-model="selectedTier" type="radio" :value="tierOption.id" class="radio radio-primary radio-xs" :aria-label="`${tierOption.name} plan`" /></div>
+              <p class="mt-1 text-[11px] font-medium">{{ tierOption.seats }}</p>
+              <p class="console-muted mt-0.5 text-[10px]">{{ tierOption.sso }}</p>
+            </label>
+            <div v-else class="rounded-lg border border-base-300 p-3" :data-tier="tierOption.id">
+              <span class="text-xs font-semibold">{{ tierOption.name }}</span>
+              <p class="mt-1 text-[11px] font-medium">{{ tierOption.seats }}</p>
+              <p class="console-muted mt-0.5 text-[10px]">{{ tierOption.sso }}</p>
+              <a class="btn btn-outline btn-xs mt-2" :href="salesUrl">Contact sales</a>
+            </div>
+          </template>
+        </div>
+        <div class="flex flex-wrap gap-3 pt-1">
+          <button v-if="sold.length" class="btn btn-primary btn-sm" :disabled="pending || confirming" @click="purchase">{{ data?.eligible ? (data?.billing_portal ? `Upgrade or change plan` : `Switch to ${tierName(selectedTier)}`) : `Purchase ${tierName(selectedTier)} license` }}</button>
+          <p v-else class="console-muted text-xs">Online purchase is not available here. <a class="link" :href="salesUrl">Contact sales</a>.</p>
+          <button v-if="data?.billing_portal" class="btn btn-sm" :disabled="pending" @click="emit('portal')">Manage Stripe billing & renewals</button>
+        </div>
+      </template>
     </div>
     <form v-if="canAdmin && data?.eligible" class="rounded-xl border border-base-300 bg-base-100 p-5" @submit.prevent="emit('register', origin, deploymentName)">
       <h2 class="text-sm font-semibold">Register a self-hosted deployment</h2>

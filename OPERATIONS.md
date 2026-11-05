@@ -282,9 +282,62 @@ static site is free.
 6. **Custom domains.** Add them under each service's Settings > Custom Domains, then update `SITE_URL` (website) and,
    once set, `JOOBQUI_PUBLIC_ORIGIN` (portal).
 
-Not configured in the first deploy, each a set of dashboard secrets (the list is commented in `render.yaml`):
-Authly sign-in (`JOOBQUI_AUTH_*`, `JOOBQUI_SECRETS_KEY`; keys from `scripts/init-authly-signing.py`, issuer = the
-portal's public HTTPS origin), Stripe billing (`JOOBQUI_STRIPE_*`, see `deploy/compose.billing.yml`) and mail (`SMTP_*`).
+### Portal domain, identity, mail and Stripe (app.joobq.io)
+
+`render.yaml` sets the non-secret values: the custom domain `app.joobq.io`, `JOOBQUI_PUBLIC_ORIGIN` and
+`JOOBQUI_AUTH_ISSUER` (both `https://app.joobq.io`), `JOOBQUI_AUTH_MODE=authly`, `JOOBQUI_AUTH_KEY_ID=identity-v1`, the
+Secret File paths, `SMTP_PORT=587`, `JOOBQUI_SIGNUP_POLICY=closed`, `JOOBQUI_STRIPE_LIVE_MODE=false` and
+`JOOBQUI_BILLING_GRACE_DAYS=7`. The issuer is written into every licence key sold: set it before identity is switched
+on and never change it. Do these steps in order, **before** the Blueprint change reaches the service (with Authly on,
+`serve` stops at start until the key files and `JOOBQUI_SECRETS_KEY` exist; Render then keeps the previous version):
+
+1. **DNS.** At the `joobq.io` DNS host, a CNAME `app` -> `joobqui-control-plane.onrender.com`. In Render > the service
+   > Settings > Custom Domains, check `app.joobq.io` is listed and verified (Render issues its certificate).
+2. **Authly keys.** On a trusted machine: `python3 scripts/init-authly-signing.py --directory secrets/authly-app --key-id identity-v1`.
+   Upload two Secret Files (service > Environment > Secret Files): `signing_key.pem` as `authly_signing_key.pem` and
+   `public_keys.json` as `authly_public_keys.json` (Render mounts them under `/etc/secrets/`).
+3. **Secrets** (service > Environment): `JOOBQUI_SECRETS_KEY` (`openssl rand -hex 32`) and the SMTP credentials
+   `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` from a mail provider (Postmark, SES, Resend...; STARTTLS on
+   587). **Back up** `JOOBQUI_SECRETS_KEY`, `JOOBQUI_ENCRYPTION_KEYS` and the signing PEM outside Render: losing the PEM
+   invalidates every licence key sold, losing the other two makes sealed values unreadable.
+4. **Client address header.** Look at a request's headers (a temporary log or `curl -v` through Render) and set
+   `JOOBQUI_CLIENT_IP_HEADER` to the header Render's proxy sets to the visitor's address (and that a client cannot set
+   itself). Until then every visitor shares the sign-up and login rate limits.
+5. **Check:** `joobqui-control-plane doctor` in the Shell prints `"identity":"configured"`, the issuer, and `billing`;
+   `https://app.joobq.io/auth/capabilities` answers `"recovery":true`; the bootstrap admin can sign in.
+
+### Stripe
+
+Test mode first (`JOOBQUI_STRIPE_LIVE_MODE=false` with an `sk_test_`/`rk_test_` key; `serve` refuses a mismatch).
+In the Stripe dashboard:
+
+- **Products and prices:** Starter ($49/month) and Team ($199/month), monthly recurring, no trial (a $0 invoice is not
+  paid evidence). Enterprise has no price: the portal shows "Contact sales" for it.
+- **Webhook endpoint** `https://app.joobq.io/billing/stripe/webhook`, API version `2024-06-20`, events
+  `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`,
+  `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`.
+- **Customer portal:** cancellation at period end only; plan switching only between the Starter and Team prices, no
+  quantity change; prorations "create prorations"; links to the website's `/terms` and `/privacy` pages (placeholders
+  pending legal review).
+- **Restricted key** (`rk_test_`): write on Customers, Checkout Sessions and Customer portal; read on Subscriptions,
+  Invoices, Charges and Disputes.
+- **Stripe Tax** on (Checkout sends `automatic_tax`, collects the billing address and tax ids).
+
+Then on Render: `JOOBQUI_STRIPE_SECRET_KEY`, `JOOBQUI_STRIPE_WEBHOOK_SECRET`, `JOOBQUI_STRIPE_STARTER_PRICE`,
+`JOOBQUI_STRIPE_TEAM_PRICE`. Billing stays off while they are empty. Test with card 4242 4242 4242 4242 (licence
+issued), a failed renewal with card ...0341 on a test clock (active for 7 days, then not), a cancellation (access to the
+period end) and a refund and a dispute (card ...0259: access ends at once). When it works, set
+`JOOBQUI_SIGNUP_POLICY=open` (in `render.yaml`).
+
+**Going live:** repeat the dashboard steps in live mode, replace the four Stripe values with live ones and set
+`JOOBQUI_STRIPE_LIVE_MODE=true`, remove test-mode customers from the database (their `cus_` ids do not exist in live
+mode: `platform:clear-override` / `billing:attach-customer`, or delete the test organizations), then make one real
+purchase and refund it.
+
+Maintenance re-reads every subscription whose Stripe evidence is older than 6 hours, so a missed webhook cannot keep
+a cancelled licence active. Manual grants (`bootstrap`, `platform:grant-license`, the platform console) carry a
+`manual:<organization>` placeholder instead of a Stripe customer; `platform:clear-override ORG` ends one and
+`billing:attach-customer ORG cus_...` attaches a customer billed outside Checkout.
 Pushes to the Blueprint branch redeploy each service only when its `buildFilter` paths change.
 
 ## Commands

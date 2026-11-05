@@ -78,7 +78,7 @@ module JoobQUI::Identity
             Authly::IssuanceOptions.new(audience(purpose), Time.utc + 5.minutes, claims)
           when "authorization_code"
             dep = @clients.deployment(client_id) || raise Authly::Error.unauthorized_client
-            paid_until = @db.query_one?("SELECT paid_until FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND verified_at>now()-interval '90 seconds'", dep[2], as: Time) || raise Authly::Error.access_denied
+            paid_until = @db.query_one?("SELECT paid_until FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND (manual_override=true OR verified_at>now()-interval '90 seconds')", dep[2], as: Time) || raise Authly::Error.access_denied
             expires = {paid_until, Time.utc + 1.hour}.min
             purpose = "deployments/#{client_id}"
             claims = {"kind" => "human", "purpose" => purpose} of String => Authly::AdditionalClaim
@@ -265,7 +265,7 @@ module JoobQUI::Identity
       if refresh = @billing_refresh
         return refresh.call(org)
       end
-      @db.query_one?("SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND verified_at>now()-interval '90 seconds'", org, as: Bool) == true
+      @db.query_one?("SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until>now() AND financial_hold=false AND (manual_override=true OR verified_at>now()-interval '90 seconds')", org, as: Bool) == true
     end
 
     private def sha(value : String) : String

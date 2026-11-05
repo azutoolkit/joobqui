@@ -33,6 +33,10 @@ services:
     preDeployCommand: joobqui-control-plane migrate
     healthCheckPath: /health/ready
     autoDeploy: true
+    # The portal's final address. It is also the Authly issuer baked into every licence key: never change it once
+    # keys are sold. DNS: a CNAME `app` -> joobqui-control-plane.onrender.com (OPERATIONS.md, "Deploying to Render").
+    domains:
+      - app.joobq.io
     buildFilter:
       paths:
         - src/**
@@ -65,13 +69,63 @@ services:
       # Read-only GitHub token for azutoolkit/joobq-pro, used by the Docker build only (see above).
       - key: GITHUB_TOKEN
         sync: false
-      # Later, when they are ready (all secrets: set them in the dashboard, never here):
-      #   JOOBQUI_PUBLIC_ORIGIN                         the portal's public HTTPS origin
-      #   JOOBQUI_AUTH_MODE=authly, JOOBQUI_AUTH_ISSUER, JOOBQUI_AUTH_KEY_ID,
-      #   JOOBQUI_AUTH_SIGNING_KEY, JOOBQUI_AUTH_PUBLIC_KEYS, JOOBQUI_SECRETS_KEY   (scripts/init-authly-signing.py)
-      #   JOOBQUI_STRIPE_SECRET_KEY, JOOBQUI_STRIPE_WEBHOOK_SECRET, JOOBQUI_STRIPE_SELF_HOSTED_PRICE,
-      #   JOOBQUI_STRIPE_LIVE_MODE, JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS              (deploy/compose.billing.yml)
-      #   SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM
+
+      # Identity (Authly). Issuer = public origin = the custom domain above; `serve` refuses Stripe otherwise.
+      - key: JOOBQUI_PUBLIC_ORIGIN
+        value: https://app.joobq.io
+      - key: JOOBQUI_AUTH_MODE
+        value: authly
+      - key: JOOBQUI_AUTH_ISSUER
+        value: https://app.joobq.io
+      - key: JOOBQUI_AUTH_KEY_ID
+        value: identity-v1
+      # Render Secret Files (dashboard > Environment > Secret Files), made by
+      # `scripts/init-authly-signing.py --key-id identity-v1`. Keep an offline copy of the PEM: licence keys sold are
+      # verified with it.
+      - key: JOOBQUI_AUTH_SIGNING_KEY_FILE
+        value: /etc/secrets/authly_signing_key.pem
+      - key: JOOBQUI_AUTH_PUBLIC_KEYS_FILE
+        value: /etc/secrets/authly_public_keys.json
+      # Seals second-factor and channel secrets (`openssl rand -hex 32`). Back it up; changing it makes them unreadable.
+      - key: JOOBQUI_SECRETS_KEY
+        sync: false
+      # The header Render's proxy sets to the visitor's address, for sign-up/login/recovery rate limits. Confirm the
+      # header name in a request log before setting it; leave it unset rather than guess (a header a client can set
+      # itself would let it pick its own rate-limit bucket).
+      - key: JOOBQUI_CLIENT_IP_HEADER
+        sync: false
+
+      # Customer self-service sign-up: `closed` until SMTP and Stripe are configured and tested, then `open`.
+      - key: JOOBQUI_SIGNUP_POLICY
+        value: closed
+
+      # Mail (verification and password-reset links), from a provider such as Postmark, SES or Resend. STARTTLS.
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+
+      # Stripe (OPERATIONS.md, "Stripe"). Test mode first: an sk_test_/rk_test_ key with LIVE_MODE=false; `serve`
+      # refuses a key whose mode disagrees. Starter and Team prices are monthly recurring prices and must differ;
+      # Enterprise has no price (contact sales). Billing stays off until the secret key and a price are filled in.
+      - key: JOOBQUI_STRIPE_LIVE_MODE
+        value: "false"
+      - key: JOOBQUI_BILLING_GRACE_DAYS
+        value: "7"
+      - key: JOOBQUI_STRIPE_SECRET_KEY
+        sync: false
+      - key: JOOBQUI_STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: JOOBQUI_STRIPE_STARTER_PRICE
+        sync: false
+      - key: JOOBQUI_STRIPE_TEAM_PRICE
+        sync: false
 
   # The marketing and documentation website (website/, Astro, fully static, served at the domain root).
   - type: web

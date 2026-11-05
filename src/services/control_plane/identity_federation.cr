@@ -26,7 +26,7 @@ module JoobQUI::ControlPlane
 
     def call(context : HTTP::Server::Context) : JsonResponse
       raise ApiFailure.new(405, "method_not_allowed") unless context.request.method == "GET"
-      peer = context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
+      peer = ClientAddress.of(context)
       raise ApiFailure.new(429, "rate_limited") unless @limits.allow?("sso:#{Digest::SHA256.hexdigest(peer)}", 30, 300)
       params = context.request.query_params
       if context.request.path == "/auth/oidc/start"

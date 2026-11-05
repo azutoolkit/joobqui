@@ -59,12 +59,15 @@ Every secret variable supports reading from a file via `<NAME>_FILE` (e.g., `DAT
 
 | Variable | Description / Example |
 | :--- | :--- |
-| `JOOBQUI_STRIPE_SECRET_KEY` (or `_FILE`) | Stripe secret API key (`sk_live_...` or `sk_test_...`) |
+| `JOOBQUI_STRIPE_SECRET_KEY` (or `_FILE`) | Stripe secret or restricted API key (`sk_`/`rk_live_...` or `sk_`/`rk_test_...`); its mode must match `JOOBQUI_STRIPE_LIVE_MODE` |
 | `JOOBQUI_STRIPE_WEBHOOK_SECRET` (or `_FILE`) | Stripe webhook signing secret (`whsec_...`) for `POST /billing/stripe/webhook` |
 | `JOOBQUI_STRIPE_STARTER_PRICE` | Stripe Price ID for the **Starter** tier (5 active users, 1 deployment, no SSO) |
-| `JOOBQUI_STRIPE_TEAM_PRICE` | Stripe Price ID for the **Team** tier (25 active users, 3 deployments, OIDC SSO) |
-| `JOOBQUI_STRIPE_ENTERPRISE_PRICE` | Stripe Price ID for the **Enterprise** tier (unlimited users, 10+ deployments, OIDC SSO) |
-| `JOOBQUI_STRIPE_LIVE_MODE` | `true` (default in production) or `false` (when using `sk_test_` keys) |
+| `JOOBQUI_STRIPE_TEAM_PRICE` | Stripe Price ID for the **Team** tier (25 active users, 3 deployments, OIDC SSO); must differ from Starter. Unset: Team is not sold online |
+| `JOOBQUI_STRIPE_ENTERPRISE_PRICE` | Optional. Unset (the default): Enterprise is contact-sales and Checkout answers `422 tier_not_self_serve` for it |
+| `JOOBQUI_STRIPE_LIVE_MODE` | `true` (default) or `false` (with `sk_test_`/`rk_test_` keys) |
+| `JOOBQUI_BILLING_GRACE_DAYS` | `7` (0 to 30): a renewal that failed keeps the licence active this many days from the unpaid period's start |
+
+`serve` and `doctor` refuse to start when Stripe is configured without Authly, when the key's mode disagrees with `JOOBQUI_STRIPE_LIVE_MODE`, when `JOOBQUI_AUTH_ISSUER` is not `JOOBQUI_PUBLIC_ORIGIN` (normalized), or when the Team price equals the Starter price. A tier without a price is never sold at another tier's price.
 
 ### Optional Runtime Variables
 
@@ -75,6 +78,8 @@ Every secret variable supports reading from a file via `<NAME>_FILE` (e.g., `DAT
 | `JOOBQUI_DB_POOL_SIZE` | `20` | PostgreSQL connection pool size (`2..100`) |
 | `JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS` | `1` | Default fallback deployment limit |
 | `JOOBQUI_MFA_REQUIRED_ROLES` | *(empty)* | Comma-separated roles requiring TOTP 2FA (e.g. `admin`) |
+| `JOOBQUI_SIGNUP_POLICY` | `closed` | `open` lets customers sign up at `POST /auth/signup` (needs Authly and SMTP): the account stays unverified, with no licence, until the mailed link is followed; the answer is `202 {"verification":"sent"}` and no session |
+| `JOOBQUI_CLIENT_IP_HEADER` | *(unset)* | Header the reverse proxy sets to the caller's address; sign-up, login and recovery rate limits key on it. Unset: the socket peer |
 
 ---
 
@@ -211,8 +216,8 @@ Configure a Stripe webhook endpoint pointing to:
 https://portal.joobqui.com/billing/stripe/webhook
 ```
 
-Subscribe to the following events:
-- `checkout.session.completed`
+Pin the endpoint to API version `2024-06-20` (`StripeHTTP::API_VERSION`) and subscribe to these 7 events
+(`checkout.session.completed` is not read: the subscription events carry the evidence):
 - `customer.subscription.created`
 - `customer.subscription.updated`
 - `customer.subscription.deleted`
@@ -230,10 +235,12 @@ All commands run via `joobqui-control-plane <command>`:
 | Command | Purpose |
 | :--- | :--- |
 | `joobqui-control-plane migrate` | Apply pending Control Plane PostgreSQL migrations |
-| `joobqui-control-plane doctor` | Check config, PostgreSQL connectivity, schema version, and Stripe setup |
+| `joobqui-control-plane doctor` | Check config, PostgreSQL connectivity, schema version, identity (Authly) and Stripe setup (mode and tiers sold) |
 | `joobqui-control-plane healthcheck` | Probe `GET http://127.0.0.1:$PORT/health/live` (used by container `HEALTHCHECK`) |
 | `joobqui-control-plane bootstrap SLUG NAME EMAIL USERNAME` | Provision the Platform Creator organization and `platform_admin` account (reads `JOOBQUI_BOOTSTRAP_PASSWORD`) |
 | `joobqui-control-plane platform:grant-license ORG_UUID TIER [DAYS]` | Grant or override a customer organization's license (`starter`, `team`, or `enterprise`, default `365` days) with `manual_override = true` |
+| `joobqui-control-plane platform:clear-override ORG_UUID` | End a manual grant: Stripe evidence decides again (no subscription means no licence) |
+| `joobqui-control-plane billing:attach-customer ORG_UUID cus_...` | Attach an existing Stripe customer (for example one invoiced by hand) to an organization, replacing the manual placeholder |
 | `joobqui-control-plane member-add ORG_UUID EMAIL USERNAME admin` | Add an administrator to an organization (reads `JOOBQUI_BOOTSTRAP_PASSWORD`) |
 | `joobqui-control-plane account-password ACCOUNT_ID` | Reset an account's password and revoke its active sessions/tokens (reads `JOOBQUI_RESET_PASSWORD`) |
 | `joobqui-control-plane account-mfa-reset ACCOUNT_ID` | Remove an account's 2FA factor and revoke its active sessions/tokens |

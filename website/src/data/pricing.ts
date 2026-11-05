@@ -1,7 +1,10 @@
+import { signUpUrl } from './site.config';
+
 // Pricing cards. Seat, deployment and SSO limits come from the license tiers in joobqui
 // (src/services/licensing/contracts.cr: Starter 5 seats / 1 deployment / no SSO, Team 25 / 3 / SSO,
-// Enterprise unlimited / 10 / SSO). Prices are placeholders.
-// TODO: set real prices (and the billing period) before publishing.
+// Enterprise unlimited / 10 / SSO). Starter and Team are the monthly Stripe prices the portal sells
+// (JOOBQUI_STRIPE_STARTER_PRICE / JOOBQUI_STRIPE_TEAM_PRICE: keep the amounts here equal to them); Enterprise is
+// sold by contact. Their buttons open the portal's sign-up with the plan chosen.
 // TODO: confirm how JoobQ Pro (JOOBQ_PRO_LICENSE) is packaged with these tiers and what support each includes;
 //       the cards below only state what the license tiers enforce.
 
@@ -28,7 +31,7 @@ export const pricingHeading = {
 };
 
 export const pricingNote =
-  'Paid tiers are licenses for the self-hosted JoobQUI console (a jq_lic_… key). Seat, deployment and SSO limits are the ones the license enforces; prices are placeholders.';
+  'Paid tiers are monthly licenses for the self-hosted JoobQUI console (a jq_lic_… key), billed through Stripe; taxes are added at checkout where they apply. Seat, deployment and SSO limits are the ones the license enforces. Cancel at any time: the license runs to the end of the paid month.';
 
 export const pricing: PricingTier[] = [
   {
@@ -49,9 +52,9 @@ export const pricing: PricingTier[] = [
   {
     id: 'starter',
     name: 'Starter',
-    price: '$49', // TODO: set real prices
+    price: '$49',
     period: '/ month',
-    placeholder: true,
+    placeholder: false,
     blurb: 'One self-hosted console for a small team.',
     features: [
       'Everything in Free',
@@ -60,14 +63,14 @@ export const pricing: PricingTier[] = [
       'Roles, API tokens, audit log, TOTP',
       'Alerts to email, Slack, PagerDuty, webhooks',
     ],
-    cta: { label: 'Get Starter', href: '/docs/how-to/deploy-licensed-self-hosted' },
+    cta: { label: 'Get Starter', href: signUpUrl('starter') },
   },
   {
     id: 'team',
     name: 'Team',
-    price: '$199', // TODO: set real prices
+    price: '$199',
     period: '/ month',
-    placeholder: true,
+    placeholder: false,
     blurb: 'Several environments and single sign-on.',
     features: [
       'Everything in Starter',
@@ -75,7 +78,7 @@ export const pricing: PricingTier[] = [
       'OpenID Connect single sign-on (PKCE)',
       'SSO group-to-role mapping',
     ],
-    cta: { label: 'Get Team', href: '/docs/how-to/deploy-licensed-self-hosted' },
+    cta: { label: 'Get Team', href: signUpUrl('team') },
     highlighted: true,
   },
   {
