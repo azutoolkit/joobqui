@@ -3,7 +3,7 @@ import { Prng } from '~/utils/prng'
 import { diff } from '~/utils/diff'
 import { withOptimistic } from '~/utils/optimistic'
 import { deriveStateAt } from '~/utils/derive-state'
-import { layoutDag, topologyKey, NODE_WIDTH } from '~/utils/dag-layout'
+import { DEFAULT_GRAPH_DIRECTION, layoutDag, topologyKey, NODE_HEIGHT, NODE_WIDTH } from '~/utils/dag-layout'
 import { formatBytes, formatDuration, formatRelative, shortId } from '~/utils/format'
 import type { HistoryEvent, StepView, WorkflowDetail } from '~/types/workflow'
 
@@ -151,13 +151,23 @@ describe('deriveStateAt', () => {
 describe('layoutDag', () => {
   const steps = [{ id: 'a', depends_on: [] }, { id: 'b', depends_on: ['a'] }, { id: 'c', depends_on: ['a'] }, { id: 'd', depends_on: ['b', 'c'] }]
 
-  it('lays dependencies out left to right without overlap', () => {
+  it('lays dependencies out top to bottom by default, without overlap', () => {
+    expect(DEFAULT_GRAPH_DIRECTION).toBe('TB')
     const { nodes, edges } = layoutDag(steps)
+    const at = Object.fromEntries(nodes.map((n) => [n.id, n]))
+    expect(at.a!.y + NODE_HEIGHT).toBeLessThan(at.b!.y)
+    expect(at.b!.y + NODE_HEIGHT).toBeLessThan(at.d!.y)
+    expect(at.b!.y).toBe(at.c!.y)
+    expect(Math.abs(at.b!.x - at.c!.x)).toBeGreaterThanOrEqual(NODE_WIDTH)
+    expect(edges.map((e) => e.id).sort()).toEqual(['a->b', 'a->c', 'b->d', 'c->d'])
+  })
+
+  it('still lays them out left to right when asked', () => {
+    const { nodes } = layoutDag(steps, 'LR')
     const at = Object.fromEntries(nodes.map((n) => [n.id, n]))
     expect(at.a!.x + NODE_WIDTH).toBeLessThan(at.b!.x)
     expect(at.b!.x + NODE_WIDTH).toBeLessThan(at.d!.x)
     expect(at.b!.y).not.toBe(at.c!.y)
-    expect(edges.map((e) => e.id).sort()).toEqual(['a->b', 'a->c', 'b->d', 'c->d'])
   })
 
   it('keys topology only, not status', () => {

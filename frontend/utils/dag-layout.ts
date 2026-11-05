@@ -15,10 +15,17 @@ export interface LayoutEdge {
 export const NODE_WIDTH = 224
 export const NODE_HEIGHT = 100
 
-/** Left-to-right layered layout. Only topology matters, so call it when the graph changes shape. */
-export function layoutDag(steps: { id: string; depends_on: string[] }[]): { nodes: LayoutNode[]; edges: LayoutEdge[] } {
+/** `TB`: top to bottom (the default, as runs read like a list of steps); `LR`: left to right. */
+export type GraphDirection = 'TB' | 'LR'
+export const DEFAULT_GRAPH_DIRECTION: GraphDirection = 'TB'
+
+/** Layered layout. Only topology matters, so call it when the graph changes shape. */
+export function layoutDag(
+  steps: { id: string; depends_on: string[] }[],
+  direction: GraphDirection = DEFAULT_GRAPH_DIRECTION,
+): { nodes: LayoutNode[]; edges: LayoutEdge[] } {
   const graph = new dagre.graphlib.Graph()
-  graph.setGraph({ rankdir: 'LR', nodesep: 28, ranksep: 72, marginx: 16, marginy: 16 })
+  graph.setGraph(direction === 'TB' ? { rankdir: 'TB', nodesep: 40, ranksep: 56, marginx: 16, marginy: 16 } : { rankdir: 'LR', nodesep: 28, ranksep: 72, marginx: 16, marginy: 16 })
   graph.setDefaultEdgeLabel(() => ({}))
 
   const edges: LayoutEdge[] = []
