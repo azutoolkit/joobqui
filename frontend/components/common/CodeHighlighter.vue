@@ -118,7 +118,7 @@ const TOKEN_CLASSES: Record<CodeTokenType, string> = {
         class="table-row transition-colors hover:bg-slate-200/55 dark:hover:bg-slate-800/45"
       ><span
         v-if="showLineNumbers"
-        class="table-cell w-11 border-r border-slate-200/70 bg-slate-100/50 pr-3 pl-3 text-right font-mono text-[11px] text-slate-400 select-none dark:border-slate-800/70 dark:bg-slate-900/35 dark:text-slate-600"
+        class="table-cell w-11 border-r border-slate-200/70 bg-slate-100/50 pr-3 pl-3 text-right font-mono text-[11px] text-muted-foreground select-none dark:border-slate-800/70 dark:bg-slate-900/35"
       >{{ line.lineNumber }}</span><span class="table-cell pr-4 pl-4 whitespace-pre"><template
         v-for="(token, tIdx) in line.tokens"
         :key="tIdx"

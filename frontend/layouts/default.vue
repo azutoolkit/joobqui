@@ -53,7 +53,7 @@ const toggleTheme = () => {
         <Button variant="ghost" size="sm" class="w-full text-[11px] text-muted-foreground hover:text-foreground" :class="ui.sidebarCollapsed ? 'justify-center px-0' : 'justify-start'" :aria-label="ui.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'" @click="ui.sidebarCollapsed = !ui.sidebarCollapsed">
           <component :is="ui.sidebarCollapsed ? ChevronsRight : ChevronsLeft" class="size-4" />
           <span v-if="!ui.sidebarCollapsed">Collapse</span>
-          <kbd v-if="!ui.sidebarCollapsed" class="ml-auto font-mono text-[10px] opacity-70">⌘\</kbd>
+          <kbd v-if="!ui.sidebarCollapsed" class="ml-auto font-mono text-[10px] text-muted-foreground">⌘\</kbd>
         </Button>
       </div>
     </aside>
