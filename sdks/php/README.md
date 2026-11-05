@@ -12,7 +12,7 @@ handlers run in your own process, with your application's objects in `ctx.app`.
 composer require joobq/sdk
 ```
 
-PHP 8.1+ (`pcntl` for the SIGTERM drain). This package is published from the `sdks/php` folder of the JoobQUI repository to `github.com/azutoolkit/joobq-sdk-php`, which Packagist reads.
+PHP 8.1+. With ext-pcntl and ext-posix the worker runs `concurrency` forked worker processes; without them it runs one task at a time (the forked pool needs #39). This package is published from the `sdks/php` folder of the JoobQUI repository to `github.com/azutoolkit/joobq-sdk-php`, which Packagist reads.
 
 ## A worker
 
@@ -45,7 +45,7 @@ final class WelcomeEmailJob extends Job
 $client = new JoobQClient((string) getenv('JOOBQ_GATEWAY_URL'), (string) getenv('JOOBQUI_SDK_TOKEN'));
 $worker = new JoobQWorker($client, 'emails-worker-1', []);
 $worker->registerJob(WelcomeEmailJob::class);
-$worker->run(); // registers, polls and runs tasks (one at a time) until SIGTERM/SIGINT
+$worker->run(); // registers, polls and runs tasks until SIGTERM/SIGINT
 ```
 
 Enqueue a job from any service with the same token, or from the console. Retries, dead letters, delayed and sealed

@@ -244,9 +244,11 @@ cargo run --release
 {% code title="terminal" %}
 ```sh
 composer require joobq/sdk    # then require 'vendor/autoload.php'
-php worker.php                # PHP 8.1+; runs one task at a time
+php worker.php                # PHP 8.1+
 ```
 {% endcode %}
+
+With ext-pcntl and ext-posix, PHP runs `concurrency` forked worker processes; without them it runs one task at a time. (The forked pool needs #39, `claude/sdk-queries-blueprints`; before it, PHP runs one task at a time.)
 {% endtab %}
 
 {% tab title="🟣 .NET" %}
