@@ -6,6 +6,19 @@ module JoobQUI::Api::Resources
     LEASE_PREFIX   = "joobqui:sdk:lease:"
     ACTIVE_PREFIX  = "joobqui:sdk:active:"
     PUSH_CB_PREFIX = "joobqui:sdk:callbacks"
+    # Open leases by deadline (token => lease_until_ms): the sweeper queues a task again once its lease has passed.
+    LEASES = "joobqui:sdk:leases"
+    # Workflow runs waiting durably (wf id => Wait) and their deadlines (wf id => deadline ms).
+    WAITS          = "joobqui:sdk:waits"
+    WAIT_DEADLINES = "joobqui:sdk:wait_deadlines"
+    # How long a lease's record outlives its deadline, so the sweeper can still read it.
+    LEASE_GRACE_MS = 600_000_i64
+    SIGNAL_TIMEOUT = "SignalTimeout"
+    LEASE_EXPIRED  = "LeaseExpired"
+    SWEEP_EVERY    = 250.milliseconds
+    MAX_WAIT_MS    = 31_536_000_000_i64 # a year
+
+    Log = ::Log.for("joobqui.sdk_gateway")
 
     SUPPORTED_LANGUAGES = %w[go ruby python java rust typescript php dotnet crystal]
 
@@ -35,6 +48,20 @@ module JoobQUI::Api::Resources
       lease_until_ms : Int64 do
       include JSON::Serializable
     end
+
+    # A workflow run whose SDK worker reached a `wait_for` or a `timer`: the task waits here, not in a worker.
+    record Wait,
+      step_id : String,
+      kind : String,
+      signal : String?,
+      deadline_ms : Int64,
+      queue : String,
+      raw_task : String do
+      include JSON::Serializable
+    end
+
+    @sweeper_running = false
+    @sweeper_done = ::Channel(Nil).new(1)
 
     def initialize(@store : JoobQ::RedisStore, @workflows : JoobQPro::Workflows::Store,
                    @client : JoobQPro::Workflows::Client, @version : String = "0.1.0")
@@ -84,8 +111,8 @@ module JoobQUI::Api::Resources
         raise Invalid.new("encrypt_fields requested, but JOOBQUI_PAYLOAD_KEYS is not configured") unless keys
         req.encrypt_fields.each do |field|
           if val = payload_hash[field]?
-            plaintext = val.as_s? || val.to_json
-            payload_hash[field] = JSON::Any.new(JoobQ::Encryption.seal(plaintext, req.job_type, field, keys))
+            # The JSON text, so the handler gets back the value's type: a string of digits stays a string.
+            payload_hash[field] = JSON::Any.new(JoobQ::Encryption.seal(val.to_json, req.job_type, field, keys))
           end
         end
       end
@@ -153,6 +180,7 @@ module JoobQUI::Api::Resources
       api_req.audit("sdk.workflow.signal", "workflow #{Api.clean(id, 80)}", "signal #{Api.clean(req.name, 64)}")
       SdkGateway.refuse_reserved_signal!(req.name)
       accepted = @client.signal(id, req.name, req.payload)
+      try_resume(id) if accepted
       Views::SdkWorkflowSignaled.new(id, accepted)
     rescue JoobQPro::Workflows::WorkflowNotFound
       raise NotFound.new("Workflow #{id.inspect} was not found")
@@ -236,7 +264,9 @@ module JoobQUI::Api::Resources
         lease.attempt, lease.max_retries, lease.raw_job, lease.workflow_id, lease.step_id,
         lease.started_at, until_ms
       )
-      @redis.set(LEASE_PREFIX + token, updated.to_json, px: req.lease_ttl_ms)
+      @redis.set(LEASE_PREFIX + token, updated.to_json, px: req.lease_ttl_ms + LEASE_GRACE_MS)
+      @redis.zadd(LEASES, until_ms, token, xx: true)
+      lease.workflow_id.try { |wf_id| record_checkpoints(wf_id, req.checkpoints, now) }
 
       cancel_requested = false
       if wf_id = lease.workflow_id
@@ -259,6 +289,17 @@ module JoobQUI::Api::Resources
     def complete_task(token : String, req : Endpoints::Sdk::CompleteTaskRequest) : Views::SdkTaskOutcome
       lease = load_lease(token, req.worker_id)
       now = Time.utc.to_unix_ms
+      wait = req.suspend.try { |spec| parse_wait(lease, spec, now) }
+      claim_lease!(lease)
+
+      if wait && (wf_id = lease.workflow_id)
+        record_checkpoints(wf_id, req.checkpoints, now)
+        begin_wait(wf_id, wait, lease.attempt, now)
+        release_lease(lease)
+        touch_worker(lease.worker_id, -1)
+        try_resume(wf_id)
+        return Views::SdkTaskOutcome.new(token, "waiting")
+      end
 
       if wf_id = lease.workflow_id
         record_checkpoints(wf_id, req.checkpoints, now)
@@ -292,6 +333,7 @@ module JoobQUI::Api::Resources
 
     def fail_task(token : String, req : Endpoints::Sdk::FailTaskRequest) : Views::SdkTaskOutcome
       lease = load_lease(token, req.worker_id)
+      claim_lease!(lease)
       now = Time.utc.to_unix_ms
       error_obj = {
         "type"           => JSON::Any.new(Api.clean(req.error_class, 200)),
@@ -344,6 +386,190 @@ module JoobQUI::Api::Resources
       touch_worker(lease.worker_id, -1)
       JoobQ::Events.emit(outcome_status == "dead" ? "job.dead" : "job.failed") { {jid: lease.id, queue: lease.queue, type: lease.name, error: req.error_message, worker_id: lease.worker_id} }
       Views::SdkTaskOutcome.new(token, outcome_status)
+    end
+
+    # Starts the fiber that promotes due delayed jobs, queues again the tasks whose lease passed and ends durable waits
+    # (timers, signals, signal timeouts). Every instance runs one: each change is claimed atomically.
+    def start : self
+      return self if @sweeper_running
+      @sweeper_running = true
+      spawn(name: "sdk-gateway-sweeper") do
+        tick = 0_i64
+        while @sweeper_running
+          begin
+            sweep(tick)
+          rescue ex
+            Log.warn(exception: ex) { "SDK gateway sweep failed" }
+          end
+          tick += 1
+          sleep SWEEP_EVERY
+        end
+        @sweeper_done.send(nil)
+      end
+      self
+    end
+
+    def stop : Nil
+      return unless @sweeper_running
+      @sweeper_running = false
+      select
+      when @sweeper_done.receive
+      when timeout(5.seconds)
+      end
+    end
+
+    def sweep(tick : Int64 = 0_i64, now : Int64 = Time.utc.to_unix_ms) : Nil
+      @store.promote_due_jobs(Time.unix_ms(now), limit: 100)
+      reap_expired_leases(now)
+      @redis.zrangebyscore(WAIT_DEADLINES, "-inf", now.to_s, limit: [0, 100]).each { |wf_id| try_resume(wf_id.to_s, now) }
+      # A signal can also come from the console (`POST /workflows/:id/signal`): look at every signal wait once a second.
+      if tick % 4 == 0
+        @redis.hkeys(WAITS).first(1000).each { |wf_id| try_resume(wf_id.to_s, now) }
+      end
+    end
+
+    # Ends the wait of a run when its signal is there or its deadline passed, and queues its task again. False when the
+    # run still waits (or another instance ended the wait first).
+    def try_resume(wf_id : String, now : Int64 = Time.utc.to_unix_ms) : Bool
+      raw = @redis.hget(WAITS, wf_id) || return false
+      wait = Wait.from_json(raw)
+      loaded = @workflows.load(wf_id)
+      if loaded.nil? || loaded[0].closed?
+        drop_wait(wf_id)
+        return false
+      end
+
+      result = @workflows.modify(wf_id) do |state, _|
+        next if state.closed?
+        step = state.step(wait.step_id)
+        next unless step.status.waiting? || step.status.scheduled?
+        event = wait_outcome(state, wait, now)
+        event ? JoobQPro::Workflows::Store::Change.new([event], wake: false) : nil
+      end
+      return false unless result.try(&.ok?)
+
+      drop_wait(wf_id)
+      @redis.rpush(wait.queue, wait.raw_task)
+      dispatch_push_callbacks(wait.queue)
+      true
+    end
+
+    private def wait_outcome(state : JoobQPro::Workflows::State, wait : Wait, now : Int64) : JoobQPro::Workflows::HistoryEvent?
+      if wait.kind == "signal" && (signal = wait.signal) && (payload = state.signals[signal]?.try(&.first?))
+        return JoobQPro::Workflows::HistoryEvent.build(JoobQPro::Workflows::EventType::StepCompleted, step_id: wait.step_id, attempt: 1, ts: now, output: payload)
+      end
+      return if now < wait.deadline_ms
+      if wait.kind == "timer"
+        JoobQPro::Workflows::HistoryEvent.build(JoobQPro::Workflows::EventType::StepCompleted, step_id: wait.step_id, attempt: 1, ts: now,
+          output: {timer: wait.step_id, fired_at: now})
+      else
+        error = JSON.parse({type: SIGNAL_TIMEOUT, message: "No #{wait.signal.inspect} signal arrived in time", retryable: false}.to_json)
+        JoobQPro::Workflows::HistoryEvent.new(JoobQPro::Workflows::EventType::StepFailed, error, step_id: wait.step_id, attempt: 1, ts: now)
+      end
+    end
+
+    private def parse_wait(lease : StoredLease, spec : JSON::Any, now : Int64) : Wait
+      raise Invalid.new("suspend is only for workflow tasks") unless lease.kind == "workflow" && lease.workflow_id
+      step_id = spec["step_id"]?.try(&.as_s?).try(&.strip.presence) || raise Invalid.new("suspend.step_id is required")
+      raise Invalid.new("suspend.step_id #{step_id.inspect} is reserved") if step_id == POLYGLOT_STEP || step_id.starts_with?(JoobQPro::Workflows::State::COMPENSATION_PREFIX)
+      raise Invalid.new("suspend.step_id is too long") if step_id.bytesize > 200
+      case spec["kind"]?.try(&.as_s?)
+      when "signal"
+        signal = spec["signal"]?.try(&.as_s?).try(&.strip.presence) || raise Invalid.new("suspend.signal is required for a signal wait")
+        SdkGateway.refuse_reserved_signal!(signal)
+        timeout = wait_ms(spec["timeout_ms"]?, "suspend.timeout_ms", 600_000_i64)
+        Wait.new(step_id, "signal", signal, now + timeout, lease.queue, lease.raw_job)
+      when "timer"
+        duration = wait_ms(spec["duration_ms"]?, "suspend.duration_ms", nil)
+        Wait.new(step_id, "timer", nil, now + duration, lease.queue, lease.raw_job)
+      else
+        raise Invalid.new("suspend.kind must be 'signal' or 'timer'")
+      end
+    end
+
+    private def wait_ms(value : JSON::Any?, field : String, default : Int64?) : Int64
+      ms = value.try { |v| v.as_i64? || v.as_f?.try(&.to_i64) }
+      ms ||= default || raise Invalid.new("#{field} is required")
+      raise Invalid.new("#{field} must be between 0 and #{MAX_WAIT_MS}") unless 0 <= ms <= MAX_WAIT_MS
+      ms
+    end
+
+    # Records the waiting step (a signal step shows as waiting for its signal in the console) and parks the task.
+    private def begin_wait(wf_id : String, wait : Wait, attempt : Int32, now : Int64) : Nil
+      @workflows.modify(wf_id) do |state, _|
+        next if state.closed? || state.step(wait.step_id).status != JoobQPro::Workflows::StepStatus::Pending
+        detail = wait.kind == "signal" ? {timeout_ms: wait.deadline_ms - now} : {duration_ms: wait.deadline_ms - now}
+        JoobQPro::Workflows::Store::Change.new([
+          JoobQPro::Workflows::HistoryEvent.build(JoobQPro::Workflows::EventType::StepScheduled, step_id: wait.step_id, attempt: 1, ts: now,
+            kind: wait.kind, signal: wait.signal, input: detail),
+        ], wake: false)
+      end
+      @redis.pipelined do |pipe|
+        pipe.hset(WAITS, wf_id, wait.to_json)
+        pipe.zadd(WAIT_DEADLINES, wait.deadline_ms, wf_id)
+      end
+    end
+
+    private def drop_wait(wf_id : String) : Nil
+      @redis.pipelined do |pipe|
+        pipe.hdel(WAITS, wf_id)
+        pipe.zrem(WAIT_DEADLINES, wf_id)
+      end
+    end
+
+    # Queues again (one retry used, attempt + 1) every task whose lease passed: its worker died or stopped renewing it.
+    # A job with no retry left goes to the dead letter queue; a workflow task with none left fails its run.
+    def reap_expired_leases(now : Int64 = Time.utc.to_unix_ms) : Int32
+      reaped = 0
+      @redis.zrangebyscore(LEASES, "-inf", now.to_s, limit: [0, 100]).each do |member|
+        token = member.to_s
+        next unless @redis.zrem(LEASES, token) == 1
+        raw = @redis.get(LEASE_PREFIX + token)
+        next unless raw
+        lease = StoredLease.from_json(raw)
+        requeue_expired(lease, now)
+        release_lease(lease)
+        touch_worker(lease.worker_id, -1)
+        reaped += 1
+      end
+      reaped
+    end
+
+    private def requeue_expired(lease : StoredLease, now : Int64) : Nil
+      doc = JSON.parse(lease.raw_job).as_h? || return
+      remaining = (doc["retries"]?.try(&.as_i?) || 0) - 1
+      error = {
+        "type"         => JSON::Any.new(LEASE_EXPIRED),
+        "message"      => JSON::Any.new("The lease of worker #{Api.clean(lease.worker_id, 200)} expired before the task finished"),
+        "retryable"    => JSON::Any.new(remaining >= 0),
+        "sdk_language" => JSON::Any.new("gateway"),
+      }
+      if wf_id = lease.workflow_id
+        return unless lease.kind == "workflow" || lease.step_id
+        loaded = @workflows.load(wf_id)
+        return if loaded.nil? || loaded[0].closed?
+        if remaining < 0
+          @workflows.modify(wf_id) do |state, _|
+            next if state.closed?
+            JoobQPro::Workflows::Store::Change.new([
+              JoobQPro::Workflows::HistoryEvent.build(JoobQPro::Workflows::EventType::WorkflowFailed, ts: now, error: JSON::Any.new(error)),
+            ])
+          end
+          return
+        end
+      end
+      doc["error"] = JSON::Any.new(error)
+      if remaining >= 0
+        doc["retries"] = JSON::Any.new(remaining.to_i64)
+        doc["status"] = JSON::Any.new("retrying")
+        @redis.rpush(lease.queue, JSON::Any.new(doc).to_json)
+        dispatch_push_callbacks(lease.queue)
+      else
+        doc["retries"] = JSON::Any.new(0_i64)
+        doc["status"] = JSON::Any.new("dead")
+        JoobQ::DeadLetterQueue.add(@redis, now, [JSON::Any.new(doc).to_json])
+      end
+      Log.info { "Requeued task #{lease.id} of queue #{lease.queue}: lease of worker #{lease.worker_id} expired" }
     end
 
     # The engine only waits on the stand-in step (a signal no one sends): the SDK task closes the run with
@@ -418,10 +644,15 @@ module JoobQUI::Api::Resources
       context_map = doc["context"]?.try(&.as_h?) || {} of String => JSON::Any
 
       checkpoints = {} of String => JSON::Any
+      timed_out = [] of String
       if wf_id
         if loaded = @workflows.load(wf_id)
           state = loaded[0]
           state.steps.each do |sid, sstate|
+            checkpoints[sid] = sstate.output if sstate.status.completed?
+            timed_out << sid if sstate.status.failed? && sstate.error_type == SIGNAL_TIMEOUT
+          end
+          state.compensations.each do |sid, sstate|
             checkpoints[sid] = sstate.output if sstate.status.completed?
           end
           if step_id
@@ -440,13 +671,14 @@ module JoobQUI::Api::Resources
 
       stored = StoredLease.new(token, worker_id, kind, id, queue, name, attempt, max_retries, raw, wf_id, step_id, now, until_ms)
       @redis.pipelined do |pipe|
-        pipe.set(LEASE_PREFIX + token, stored.to_json, px: lease_ttl_ms)
+        pipe.set(LEASE_PREFIX + token, stored.to_json, px: lease_ttl_ms + LEASE_GRACE_MS)
+        pipe.zadd(LEASES, until_ms, token)
         pipe.incr(ACTIVE_PREFIX + queue)
         pipe.expire(ACTIVE_PREFIX + queue, 300)
         pipe.lpush("joobq:processing:#{queue}", raw)
       end
 
-      Views::SdkLeasedTask.new(token, kind, id, queue, name, attempt, max_retries, payload, context_map, wf_id, step_id, checkpoints, until_ms)
+      Views::SdkLeasedTask.new(token, kind, id, queue, name, attempt, max_retries, payload, context_map, wf_id, step_id, checkpoints, until_ms, timed_out)
     rescue JSON::ParseException
       nil
     end
@@ -488,8 +720,11 @@ module JoobQUI::Api::Resources
       end
     end
 
+    # A lease the sweeper has taken back (its deadline passed) is gone, even while its record is still readable.
     private def load_lease(token : String, worker_id : String) : StoredLease
-      raw = @redis.get(LEASE_PREFIX + token) || raise NotFound.new("Task lease #{token.inspect} has expired or does not exist")
+      gone = NotFound.new("Task lease #{token.inspect} has expired or does not exist")
+      raw = @redis.get(LEASE_PREFIX + token) || raise gone
+      raise gone unless @redis.zscore(LEASES, token)
       lease = StoredLease.from_json(raw)
       if lease.worker_id != worker_id
         raise Forbidden.new("Task lease belongs to another worker", "lease_owner_mismatch")
@@ -497,9 +732,17 @@ module JoobQUI::Api::Resources
       lease
     end
 
+    # Takes the lease out of the open set before its outcome is applied: of a late `complete` and the sweeper, only one
+    # wins, so a task is never both finished and queued again.
+    private def claim_lease!(lease : StoredLease) : Nil
+      return if @redis.zrem(LEASES, lease.lease_token) == 1
+      raise NotFound.new("Task lease #{lease.lease_token.inspect} has expired or does not exist")
+    end
+
     private def release_lease(lease : StoredLease) : Nil
       @redis.pipelined do |pipe|
         pipe.del(LEASE_PREFIX + lease.lease_token)
+        pipe.zrem(LEASES, lease.lease_token)
         pipe.lrem("joobq:processing:#{lease.queue}", 1, lease.raw_job)
       end
       remaining = @redis.decr(ACTIVE_PREFIX + lease.queue)

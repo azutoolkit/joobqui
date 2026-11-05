@@ -179,6 +179,7 @@ module JoobQUI::Api
       @retention.try(&.start)
       register_workflow_attributes
       @workflow_scheduler.try(&.start)
+      @sdk_gateway.start
       self
     end
 
@@ -186,6 +187,7 @@ module JoobQUI::Api
     def stop : Nil
       @retention.try(&.stop)
       @workflow_scheduler.try(&.stop)
+      @sdk_gateway.stop
     end
 
     # Registers the search attribute names the deployment declared. Registering needs Redis: a failure is logged, and
