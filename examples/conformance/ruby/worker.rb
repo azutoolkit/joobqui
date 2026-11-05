@@ -1,0 +1,134 @@
+# Ruby conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
+require "digest"
+require_relative "../../../sdks/ruby/lib/joobq"
+
+LANG = ENV.fetch("CONF_LANG")
+QUEUE = ENV.fetch("CONF_QUEUE")
+WF_QUEUE = ENV.fetch("CONF_WF_QUEUE")
+RESULTS = ENV.fetch("CONF_RESULTS_QUEUE")
+
+# The application's container: what every handler must receive.
+class App
+  attr_reader :marker
+
+  def initialize
+    @marker = ENV.fetch("CONF_APP_MARKER")
+    @calls = Hash.new(0)
+    @lock = Mutex.new
+  end
+
+  def count(key)
+    @lock.synchronize { @calls[key] += 1 }
+  end
+end
+
+def now_ms = (Time.now.to_f * 1000).to_i
+
+def report(ctx, scenario, payload, **values)
+  ctx.enqueue_job(queue: RESULTS, job_type: "conf.result",
+                  payload: { scenario: scenario, probe: payload["probe"], now_ms: now_ms, **values })
+end
+
+class ContextJob
+  include JoobQ::Job
+  job_name "conf.context"
+  queue QUEUE
+  def self.perform(p, ctx) = report(ctx, "context", p, app_marker: ctx.app.marker, tenant: ctx.context["tenant_id"], x: p["x"])
+end
+
+class RetryJob
+  include JoobQ::Job
+  job_name "conf.retry"
+  queue QUEUE
+  retries 3
+  def self.perform(p, ctx)
+    raise "transient failure on attempt #{ctx.attempt}" if ctx.attempt < 3
+
+    report(ctx, "retry", p, attempt: ctx.attempt)
+  end
+end
+
+class DeadJob
+  include JoobQ::Job
+  job_name "conf.dead"
+  queue QUEUE
+  def self.perform(p, _ctx) = raise(JoobQ::NonRetryableError, "permanent failure #{p['probe']}")
+end
+
+class ExhaustJob
+  include JoobQ::Job
+  job_name "conf.exhaust"
+  queue QUEUE
+  retries 1
+  def self.perform(p, _ctx) = raise("always failing #{p['probe']}")
+end
+
+class SealedJob
+  include JoobQ::Job
+  job_name "conf.sealed"
+  queue QUEUE
+  encrypted_fields "card_number"
+  def self.perform(p, ctx) = report(ctx, "sealed", p, card_sha256: Digest::SHA256.hexdigest(p["card_number"]))
+end
+
+class ProduceJob
+  include JoobQ::Job
+  job_name "conf.produce"
+  queue QUEUE
+  def self.perform(p, ctx)
+    res = ctx.enqueue(SealedJob, { probe: p["probe"], card_number: p["card_number"] }, delay_ms: 1500)
+    report(ctx, "produce", p, jid: res["jid"])
+  end
+end
+
+class SlowJob
+  include JoobQ::Job
+  job_name "conf.slow"
+  queue QUEUE
+  def self.perform(p, ctx)
+    sleep((p["ms"] || 2500) / 1000.0)
+    report(ctx, "slow", p)
+  end
+end
+
+include JoobQ::DSL
+
+def wf(kind) = JoobQ::WorkflowBlueprint.new("conf.#{kind}.#{LANG}", task_queue: WF_QUEUE)
+
+workflows = [
+  wf("steps")
+    .step("a", ->(i, ctx) { { doubled: i["x"] * 2, marker: ctx.app.marker, tenant: ctx.context["tenant_id"] } }, input: { x: input("x") })
+    .step("b", ->(i, _ctx) { { plus_one: i["v"] + 1 } }, input: { v: output("a", "doubled") }),
+  wf("retry").step("flaky", lambda { |_i, ctx|
+    calls = ctx.app.count("flaky:#{ctx.task['workflow_id']}")
+    raise "flaky call #{calls}" if calls < 3
+
+    { calls: calls }
+  }, retry: retry_policy(attempts: 3, initial_ms: 100)),
+  wf("saga")
+    .step("reserve", ->(i, _ctx) { { reservation: "res-#{i['probe']}" } }, input: { probe: input("probe") },
+                                                                           compensate: compensation(->(i, _ctx) { { released: i } }, input: output("reserve", "reservation")))
+    .step("charge", ->(_i, _ctx) { raise JoobQ::NonRetryableError, "card declined" }),
+  wf("parallel")
+    .parallel { step("p1", ->(_i, _c) { { v: 1 } }); step("p2", ->(_i, _c) { { v: 2 } }) }
+    .step("join", ->(i, _ctx) { { sum: i["a"] + i["b"] } }, input: { a: output("p1", "v"), b: output("p2", "v") }),
+  wf("signal")
+    .step("before", ->(_i, _ctx) { { ok: true } })
+    .wait_for("approval", signal: "approve", timeout_ms: 60_000)
+    .step("after", ->(i, _ctx) { { approved_by: i["by"] } }, input: { by: output("approval", "by") }),
+  wf("timer").timer("pause", for_ms: 3000).step("after", ->(_i, _ctx) { { now_ms: now_ms } }),
+  wf("resume")
+    .step("first", ->(_i, ctx) { { attempt: ctx.attempt, pid: Process.pid } })
+    .step("slow", lambda { |_i, ctx|
+      sleep 60 if ctx.attempt == 1
+      { attempt: ctx.attempt }
+    }),
+]
+
+client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQ_SDK_TOKEN"))
+worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"), task_queues: [QUEUE, WF_QUEUE],
+                           app: App.new, concurrency: 8, service_name: "conformance-#{LANG}",
+                           lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
+[ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, SlowJob].each { |j| worker.register_job(j) }
+workflows.each { |w| worker.register_workflow(w) }
+worker.start
