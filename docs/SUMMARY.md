@@ -26,6 +26,7 @@
 * [Architecture & Topologies](explanation/architecture-and-deployment-models.md)
 * [Workflows & Sagas](explanation/workflow-execution-and-sagas.md)
 * [Security & Grants](explanation/security-audit-and-redaction.md)
+* [How Workers Run Your Code](explanation/how-workers-run-your-code.md)
 
 ## Reference
 

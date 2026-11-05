@@ -50,6 +50,8 @@ export JOOBQ_GATEWAY_URL=http://127.0.0.1:8080   # the JoobQUI server
 export JOOBQUI_SDK_TOKEN=...                       # the server's JOOBQUI_SDK_TOKEN
 ```
 
+Setting up the server and a first worker end to end: [Self-Hosted Setup](../how-to/deploy-licensed-self-hosted.md). Where your handlers run, at-least-once delivery, checkpoints and why the SDKs use the gateway: [How Workers Run Your Code](../explanation/how-workers-run-your-code.md).
+
 ---
 
 ## 1. Job Definition & Sealed Fields

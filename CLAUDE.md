@@ -307,6 +307,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_UI_DIR` | public/ui | Where the built console is served from |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes, each optionally `:viewer`, `:operator` (default) or `:admin` |
 | `JOOBQUI_SDK_TOKEN` | none | Bearer token of the SDK gateway (`/api/v1/sdk/*`, `src/handlers/licensed_gate.cr`) for every SDK worker and producer; unset, it answers `503 sdk_token_not_configured`. Also `JOOBQUI_SDK_TOKEN_FILE` |
+| `JOOBQUI_LICENSE`, `JOOBQUI_LICENSE_FILE`, `JOOBQUI_LICENSE_PATH`, `JOOBQUI_PUBLIC_ORIGIN`, `JOOBQUI_LICENSE_DEV_BYPASS` | none, none, `/app/config/license.key`, the key's origin, false | Self-hosted licence (`src/services/licensing/client.cr`): the `jq_lic_` key as a value or a file (not both), else the baked file; the HTTPS origin override; the development bypass (production refuses it). The older `JOOBQUI_SAAS_*` OAuth settings are read only when no key is found. Guide: `docs/how-to/deploy-licensed-self-hosted.md` |
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | false | An admin env token may create tokens and change or erase users |
 | `JOOBQUI_STREAM_PING_SECONDS` | 25 | Live stream session re-check (1-3600) |
 | `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` | Seals channel secrets and second-factor secrets; changing it makes them unreadable |
