@@ -5,8 +5,8 @@ import {
   DOCUMENTATION_CATALOG,
   type DocQuadrant,
   type RawDocEntry,
-} from '../../../frontend/utils/documentationCatalog';
-import { resolveRelativeDocLink } from '../../../frontend/utils/documentation';
+} from '../generated/documentationCatalog';
+import { resolveRelativeDocLink } from '../generated/documentation';
 
 /**
  * Left out of the website: the console's "Creator Architecture" section (quadrant `runbooks`, the pages for the

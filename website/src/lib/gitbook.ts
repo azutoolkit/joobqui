@@ -15,7 +15,7 @@
 //
 // Links between pages are resolved with the console's resolver (see linkTarget in ./catalog.ts); links to pages
 // the website leaves out become plain text, and a table row or list item whose only links are such is dropped.
-import { parseCardsTable } from '../../../frontend/utils/documentation';
+import { parseCardsTable } from '../generated/documentation';
 import { linkTarget, plainTitle } from './catalog';
 
 const escapeHtml = (text: string) =>

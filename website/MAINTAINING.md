@@ -17,7 +17,10 @@ Copy lives in `src/data/`; the docs come from the console (below). Components (`
 There are no Markdown files to edit here. `/docs` is the self-hosted console's documentation catalog,
 `frontend/utils/documentationCatalog.ts` (shown in the console by `components/common/DocumentationPortal.vue`),
 read at build time, so the website and the console cannot drift. Edit a page in the catalog and rebuild (restart
-`pnpm dev`: the catalog is read when the content layer loads).
+`pnpm dev`: the catalog is read when the content layer loads). `pnpm dev`, `pnpm check` and `pnpm build` first run
+`scripts/sync-catalog.mjs`, which copies `documentationCatalog.ts` and `documentation.ts` into `src/generated/`
+(git-ignored); the website imports those copies, never files under `frontend/`, because compiling a file there makes
+Vite read `frontend/tsconfig.json`, which needs Nuxt's generated `.nuxt/` and so fails in a clean checkout.
 
 | What | Where |
 | --- | --- |
