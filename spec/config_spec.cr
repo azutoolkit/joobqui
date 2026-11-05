@@ -102,6 +102,7 @@ describe "database pool settings" do
     url.query_params["max_pool_size"].should eq("20")
     url.query_params["max_idle_pool_size"].should eq("10")
     url.query_params["checkout_timeout"].should eq("5.0")
+    url.query_params["initial_pool_size"].should eq("0") # connect on first use, inside the boot retry, not at load
 
     own = URI.parse(JoobQUI.database_url({"DATABASE_URL" => "postgres://u@db/app?max_pool_size=7&sslmode=require", "JOOBQUI_DB_POOL_SIZE" => "50"}))
     own.query_params["max_pool_size"].should eq("7") # the URL wins

@@ -26,7 +26,7 @@ What to back up, what to do when something is lost, which secrets can be rotated
 | `notification_channels` | alert channels; webhook URLs and keys are sealed (AES-256-GCM) with `JOOBQUI_SECRETS_KEY` |
 | `cql_schema_migrations` | CQL migration history (version, name, timestamps) |
 
-The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_idle_pool_size=10` (or the pool size when smaller), `initial_pool_size=1` and `checkout_timeout=5` seconds unless its query string already sets them (a value in the URL wins). `JOOBQUI_DB_POOL_SIZE` (minimum 2, maximum 500), `JOOBQUI_DB_IDLE_POOL_SIZE` and `JOOBQUI_DB_CHECKOUT_TIMEOUT` (seconds) change the defaults. Size it for the instances you run: each holds up to that many connections, and the server's `max_connections` must cover all of them.
+The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_idle_pool_size=10` (or the pool size when smaller), `initial_pool_size=0` (the first query connects, so the start waits for PostgreSQL) and `checkout_timeout=5` seconds unless its query string already sets them (a value in the URL wins). `JOOBQUI_DB_POOL_SIZE` (minimum 2, maximum 500), `JOOBQUI_DB_IDLE_POOL_SIZE` and `JOOBQUI_DB_CHECKOUT_TIMEOUT` (seconds) change the defaults. Size it for the instances you run: each holds up to that many connections, and the server's `max_connections` must cover all of them.
 
 **Redis** (`REDIS_HOST`, `REDIS_PORT`) holds working state. Nothing in it is the only copy of an account, a token, or the audit trail:
 
