@@ -66,6 +66,8 @@ function blocksContainSdkTabs(blocks: DocBlock[]): boolean {
       if (b.tabs.length >= 2 && matched.length >= Math.min(2, b.tabs.length)) {
         return true
       }
+      // A language group may sit inside another tab group (connect-your-environment's Option B)
+      if (b.tabs.some((t) => blocksContainSdkTabs(t.blocks))) return true
     } else if (b.type === 'stepper') {
       for (const s of b.steps) {
         if (blocksContainSdkTabs(s.blocks)) return true

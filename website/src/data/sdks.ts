@@ -21,7 +21,7 @@ export const sdkHeading = {
 
 /** Where every non-Crystal tab expects the copied SDK; the paths in the samples below use it. */
 const vendor = 'vendor/joobq-sdk';
-const gateway = 'export JOOBQ_GATEWAY_URL=http://127.0.0.1:8080   # the JoobQUI server\nexport JOOBQUI_SDK_TOKEN=...                       # an operator API token';
+const gateway = 'export JOOBQ_GATEWAY_URL=http://127.0.0.1:8080   # the JoobQUI server\nexport JOOBQUI_SDK_TOKEN=...                       # JOOBQUI_SDK_TOKEN set on the server';
 
 export const sdkInstall: CodeExample[] = [
   {

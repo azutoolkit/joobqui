@@ -482,7 +482,13 @@ export function parseMarkdownBlocks(
           const tabTitle = titleMatch ? titleMatch[1]! : `Tab ${tabs.length + 1}`
           tIdx++
           const tabBody: string[] = []
-          while (tIdx < tabsLines.length && !tabsLines[tIdx]!.trim().startsWith('{% endtab %}')) {
+          // A tab may hold a tab group of its own: its {% endtab %} lines belong to the inner group.
+          let nested = 0
+          while (tIdx < tabsLines.length) {
+            const bt = tabsLines[tIdx]!.trim()
+            if (bt.startsWith('{% tabs %}')) nested++
+            else if (bt.startsWith('{% endtabs %}')) nested--
+            else if (nested === 0 && bt.startsWith('{% endtab %}')) break
             tabBody.push(tabsLines[tIdx]!)
             tIdx++
           }

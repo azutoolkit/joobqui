@@ -83,8 +83,10 @@ When an alert fires and delivers to a **Webhook** notification channel, JoobQUI 
 | `X-JoobQUI-Timestamp` | `1730658000` | Unix epoch timestamp (seconds) when signed. |
 | `X-JoobQUI-Signature` | `sha256=6f4e...` | Present when a webhook secret is configured: `HMAC-SHA-256(secret, "<timestamp>.<raw_body>")`. |
 
+Verify the signature over the raw request body, before you parse it. Each tab uses only the language's standard library (Rust: the `hmac`, `sha2` and `hex` crates):
+
 {% tabs %}
-{% tab title="💎 Crystal Verification" %}
+{% tab title="💎 Crystal" %}
 {% code title="verify_webhook.cr" lineNumbers="true" %}
 ```crystal
 require "openssl/hmac"
@@ -103,31 +105,215 @@ end
 {% endcode %}
 {% endtab %}
 
-{% tab title="🟦 Node.js / TypeScript Verification" %}
+{% tab title="🐍 Python" %}
+{% code title="verify_webhook.py" lineNumbers="true" %}
+```python
+import hashlib
+import hmac
+import time
+
+
+def valid_joobqui_webhook(raw_body: bytes, timestamp: str, signature_header: str, secret: str) -> bool:
+    # 1. Reject replays older than 5 minutes
+    try:
+        ts = int(timestamp)
+    except ValueError:
+        return False
+    if abs(time.time() - ts) > 300:
+        return False
+
+    # 2. Compute expected HMAC-SHA256 over "<timestamp>.<raw_body>"
+    mac = hmac.new(secret.encode(), timestamp.encode() + b"." + raw_body, hashlib.sha256)
+    return hmac.compare_digest("sha256=" + mac.hexdigest(), signature_header)
+```
+{% endcode %}
+{% endtab %}
+
+{% tab title="🟦 TypeScript" %}
 {% code title="verifyWebhook.ts" lineNumbers="true" %}
-```ts
-import crypto from "node:crypto";
+```typescript
+import crypto from 'node:crypto'
 
-export function verifyJoobquiWebhook(
-  rawBody: string,
-  timestamp: string,
-  signatureHeader: string,
-  secret: string
-): boolean {
-  const ts = Number(timestamp);
+export function verifyJoobquiWebhook(rawBody: string, timestamp: string, signatureHeader: string, secret: string): boolean {
+  // 1. Reject replays older than 5 minutes
+  const ts = Number(timestamp)
   if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) {
-    return false;
+    return false
   }
-  const expected =
-    "sha256=" +
-    crypto
-      .createHmac("sha256", secret)
-      .update(`${timestamp}.${rawBody}`)
-      .digest("hex");
 
-  const a = Buffer.from(expected);
-  const b = Buffer.from(signatureHeader);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  // 2. Compute expected HMAC-SHA256 over "<timestamp>.<raw_body>"
+  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex')
+  const a = Buffer.from(expected)
+  const b = Buffer.from(signatureHeader)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+```
+{% endcode %}
+{% endtab %}
+
+{% tab title="💎 Ruby" %}
+{% code title="verify_webhook.rb" lineNumbers="true" %}
+```ruby
+require "openssl"
+
+def valid_joobqui_webhook?(raw_body, timestamp, signature_header, secret)
+  # 1. Reject replays older than 5 minutes
+  ts = Integer(timestamp, exception: false) or return false
+  return false if (Time.now.to_i - ts).abs > 300
+
+  # 2. Compute expected HMAC-SHA256 over "<timestamp>.<raw_body>"
+  expected = "sha256=" + OpenSSL::HMAC.hexdigest("SHA256", secret, "#{timestamp}.#{raw_body}")
+  OpenSSL.secure_compare(expected, signature_header)
+end
+```
+{% endcode %}
+{% endtab %}
+
+{% tab title="🐹 Go" %}
+{% code title="verify_webhook.go" lineNumbers="true" %}
+```go
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"strconv"
+	"time"
+)
+
+func ValidJoobquiWebhook(rawBody []byte, timestamp, signatureHeader, secret string) bool {
+	// 1. Reject replays older than 5 minutes
+	ts, err := strconv.ParseInt(timestamp, 10, 64)
+	if err != nil {
+		return false
+	}
+	if age := time.Now().Unix() - ts; age > 300 || age < -300 {
+		return false
+	}
+
+	// 2. Compute expected HMAC-SHA256 over "<timestamp>.<raw_body>"
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(timestamp + "."))
+	mac.Write(rawBody)
+	expected := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(expected), []byte(signatureHeader))
+}
+```
+{% endcode %}
+{% endtab %}
+
+{% tab title="🦀 Rust" %}
+{% code title="src/verify_webhook.rs" lineNumbers="true" %}
+```rust
+// Cargo.toml: hmac = "0.12", sha2 = "0.10", hex = "0.4"
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn valid_joobqui_webhook(raw_body: &[u8], timestamp: &str, signature_header: &str, secret: &str) -> bool {
+    // 1. Reject replays older than 5 minutes
+    let Ok(ts) = timestamp.parse::<i64>() else { return false };
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    if (now - ts).abs() > 300 {
+        return false;
+    }
+
+    // 2. Check HMAC-SHA256 over "<timestamp>.<raw_body>" (verify_slice compares in constant time)
+    let Some(hex_sig) = signature_header.strip_prefix("sha256=") else { return false };
+    let Ok(signature) = hex::decode(hex_sig) else { return false };
+    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else { return false };
+    mac.update(timestamp.as_bytes());
+    mac.update(b".");
+    mac.update(raw_body);
+    mac.verify_slice(&signature).is_ok()
+}
+```
+{% endcode %}
+{% endtab %}
+
+{% tab title="☕ Java" %}
+{% code title="src/main/java/com/acme/WebhookVerifier.java" lineNumbers="true" %}
+```java
+package com.acme;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+public final class WebhookVerifier {
+    public static boolean validJoobquiWebhook(String rawBody, String timestamp, String signatureHeader, String secret)
+            throws Exception {
+        // 1. Reject replays older than 5 minutes
+        long ts;
+        try {
+            ts = Long.parseLong(timestamp);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        if (Math.abs(System.currentTimeMillis() / 1000 - ts) > 300) {
+            return false;
+        }
+
+        // 2. Compute expected HMAC-SHA256 over "<timestamp>.<raw_body>"
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] digest = mac.doFinal((timestamp + "." + rawBody).getBytes(StandardCharsets.UTF_8));
+        String expected = "sha256=" + HexFormat.of().formatHex(digest);
+        return MessageDigest.isEqual(
+            expected.getBytes(StandardCharsets.UTF_8), signatureHeader.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private WebhookVerifier() {}
+}
+```
+{% endcode %}
+{% endtab %}
+
+{% tab title="🐘 PHP" %}
+{% code title="verify_webhook.php" lineNumbers="true" %}
+```php
+<?php
+
+declare(strict_types=1);
+
+function valid_joobqui_webhook(string $rawBody, string $timestamp, string $signatureHeader, string $secret): bool
+{
+    // 1. Reject replays older than 5 minutes
+    if (!ctype_digit($timestamp) || abs(time() - (int) $timestamp) > 300) {
+        return false;
+    }
+
+    // 2. Compute expected HMAC-SHA256 over "<timestamp>.<raw_body>"
+    $expected = 'sha256=' . hash_hmac('sha256', "{$timestamp}.{$rawBody}", $secret);
+    return hash_equals($expected, $signatureHeader);
+}
+```
+{% endcode %}
+{% endtab %}
+
+{% tab title="🟣 .NET" %}
+{% code title="WebhookVerifier.cs" lineNumbers="true" %}
+```csharp
+using System;
+using System.Security.Cryptography;
+using System.Text;
+
+public static class WebhookVerifier
+{
+    public static bool ValidJoobquiWebhook(string rawBody, string timestamp, string signatureHeader, string secret)
+    {
+        // 1. Reject replays older than 5 minutes
+        if (!long.TryParse(timestamp, out var ts) || Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - ts) > 300)
+            return false;
+
+        // 2. Compute expected HMAC-SHA256 over "<timestamp>.<raw_body>"
+        var digest = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes($"{timestamp}.{rawBody}"));
+        var expected = "sha256=" + Convert.ToHexString(digest).ToLowerInvariant();
+        return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(signatureHeader));
+    }
 }
 ```
 {% endcode %}

@@ -3,6 +3,7 @@ import type { MarkdownHeading } from 'astro';
 import { ChevronLeft, ChevronRight, Menu } from '@lucide/astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import MermaidDiagrams from './MermaidDiagrams.astro';
+import DocsLanguageTabs from './DocsLanguageTabs.astro';
 import { getSidebar, neighbours, ROLE_LABELS } from '../lib/docs';
 import { site } from '../data/site.config';
 import { url } from '../lib/url';
@@ -88,6 +89,7 @@ const heading = withPeriod(title);
         <slot />
       </div>
       {diagrams && <MermaidDiagrams />}
+      <DocsLanguageTabs />
 
       {
         (prev || next) && (
