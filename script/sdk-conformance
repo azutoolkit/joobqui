@@ -1,0 +1,588 @@
+#!/usr/bin/env python3
+"""Runs the SDK conformance suite (templates/sdks/CONTRACT.md) against a real self-hosted stack.
+
+For every language it builds `examples/conformance/<lang>/` (`run.sh build`), starts the worker (`run.sh start`) and runs
+the same scenarios through it. Every assertion asks the console API (`/api/v1/...` with an admin token): workflow runs,
+step states and outputs, dead letters, queues, jobs and workers. Handlers report what they saw by enqueueing a result
+job onto a sink queue (`conf-results-<lang>`) that no worker drains, which the harness reads back through the API.
+
+Usage:
+  script/sdk-conformance [--languages python,go,...] [--json tmp/conformance.json] [--no-boot] [--skip-build]
+
+Needs DATABASE_URL (an empty database) and Redis (REDIS_HOST, REDIS_PORT) unless --no-boot; then GATEWAY_URL,
+JOOBQUI_SDK_TOKEN and CONFORMANCE_ADMIN_TOKEN must name a running server. The server binary is $JOOBQUI_BIN
+(default bin/joobqui-selfhosted). Exit status: 0 when every cell passes, 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as futures
+import hashlib
+import json
+import os
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Callable, Dict, List, Optional
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet"]
+SCENARIOS = [
+    "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed",
+    "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_signal", "wf_timer",
+    "wf_resume", "worker_shutdown",
+]
+CONCURRENT = SCENARIOS[:-2]  # the last two kill or stop the worker
+APP_MARKER = "conformance-app"
+LEASE_TTL_MS = 4000
+
+
+class Fail(Exception):
+    pass
+
+
+def check(cond: bool, message: str) -> None:
+    if not cond:
+        raise Fail(message)
+
+
+class Api:
+    def __init__(self, base: str, admin_token: str, sdk_token: str) -> None:
+        self.base = base.rstrip("/")
+        self.admin_token = admin_token
+        self.sdk_token = sdk_token
+
+    def call(self, method: str, path: str, body: Any = None, sdk: bool = False) -> Any:
+        data = None if body is None else json.dumps(body).encode()
+        headers = {"Authorization": f"Bearer {self.sdk_token if sdk else self.admin_token}"}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as res:
+                raw = res.read().decode()
+                return json.loads(raw) if raw else None
+        except urllib.error.HTTPError as err:
+            raise Fail(f"{method} {path} answered {err.code}: {err.read().decode()[:300]}") from None
+
+    def get(self, path: str) -> Any:
+        return self.call("GET", path)
+
+    def enqueue(self, queue: str, job_type: str, payload: Any, *, context: Optional[dict] = None, jid: Optional[str] = None,
+                max_retries: int = 3) -> str:
+        res = self.call("POST", "/api/v1/sdk/jobs", {"queue": queue, "job_type": job_type, "payload": payload,
+                                                    "context": context or {}, "jid": jid, "max_retries": max_retries}, sdk=True)
+        return res["jid"]
+
+    def start(self, name: str, wf_id: str, payload: Any, task_queue: str, context: Optional[dict] = None) -> None:
+        self.call("POST", "/api/v1/sdk/workflows", {"name": name, "id": wf_id, "input": payload, "task_queue": task_queue,
+                                                   "context": context or {}}, sdk=True)
+
+    def start_native(self, name: str, wf_id: str, payload: Any) -> None:
+        self.call("POST", "/api/v1/workflows", {"name": name, "id": wf_id, "input": payload})
+
+    def register_sink(self, worker_id: str, queue: str) -> None:
+        self.call("POST", "/api/v1/sdk/workers/register", {"worker_id": worker_id, "sdk_language": "python",
+                                                           "service_name": "conformance-results", "task_queues": [queue],
+                                                           "concurrency": 1}, sdk=True)
+
+    def workflow(self, wf_id: str) -> dict:
+        return self.get(f"/api/v1/workflows/{wf_id}")
+
+    def signal(self, wf_id: str, name: str, payload: Any) -> None:
+        self.call("POST", f"/api/v1/workflows/{wf_id}/signal", {"name": name, "payload": payload})
+
+
+def wait_for(what: str, fn: Callable[[], Any], timeout: float = 30.0, every: float = 0.25) -> Any:
+    deadline = time.time() + timeout
+    last_err = None
+    while time.time() < deadline:
+        try:
+            value = fn()
+            if value:
+                return value
+        except Fail as err:
+            last_err = err
+        time.sleep(every)
+    raise Fail(f"timed out after {timeout:.0f}s waiting for {what}" + (f" ({last_err})" if last_err else ""))
+
+
+def step_of(run: dict, step_id: str) -> Optional[dict]:
+    for s in run.get("steps", []) + run.get("compensations", []):
+        if s.get("id") == step_id:
+            return s
+    return None
+
+
+class Worker:
+    """One language's conformance worker process."""
+
+    def __init__(self, lang: str, env: Dict[str, str], log_dir: str) -> None:
+        self.lang = lang
+        self.dir = os.path.join(ROOT, "examples", "conformance", lang)
+        self.env = env
+        self.log_dir = log_dir
+        self.proc: Optional[subprocess.Popen] = None
+        self.generation = 0
+
+    def build(self) -> None:
+        log = os.path.join(self.log_dir, f"{self.lang}-build.log")
+        with open(log, "wb") as out:
+            code = subprocess.call([os.path.join(self.dir, "run.sh"), "build"], cwd=ROOT, env=self.env, stdout=out,
+                                   stderr=subprocess.STDOUT)
+        if code != 0:
+            raise Fail(f"build failed (exit {code}), see {log}: {tail(log)}")
+
+    def start(self) -> str:
+        self.generation += 1
+        worker_id = f"conf-{self.lang}-{self.generation}-{secrets.token_hex(3)}"
+        env = dict(self.env, CONF_WORKER_ID=worker_id)
+        log = open(os.path.join(self.log_dir, f"{self.lang}-worker-{self.generation}.log"), "wb")
+        self.proc = subprocess.Popen([os.path.join(self.dir, "run.sh"), "start"], cwd=ROOT, env=env, stdout=log,
+                                     stderr=subprocess.STDOUT, start_new_session=True)
+        self.worker_id = worker_id
+        return worker_id
+
+    def alive(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def signal(self, sig: int) -> None:
+        if self.proc and self.proc.poll() is None:
+            os.killpg(self.proc.pid, sig)
+
+    def stop(self) -> None:
+        if self.alive():
+            self.signal(signal.SIGKILL)
+            self.proc.wait(10)
+
+
+def tail(path: str, lines: int = 6) -> str:
+    try:
+        with open(path, "r", errors="replace") as f:
+            return " | ".join(l.strip() for l in f.read().splitlines()[-lines:])
+    except OSError:
+        return ""
+
+
+class Suite:
+    def __init__(self, api: Api, lang: str, worker: Worker) -> None:
+        self.api = api
+        self.lang = lang
+        self.worker = worker
+        self.queue = f"conf-{lang}"
+        self.wf_queue = f"conf-wf-{lang}"
+        self.results = f"conf-results-{lang}"
+        self.nonce = secrets.token_hex(4)
+        self.native = lang == "crystal"
+
+    # -- helpers -------------------------------------------------------------------------------------------
+    def probe(self, scenario: str) -> str:
+        return f"{scenario}-{self.nonce}"
+
+    def wf_name(self, kind: str) -> str:
+        return f"conf.{kind}.{self.lang}"
+
+    def result(self, scenario: str, probe: str, timeout: float = 30.0) -> dict:
+        def find() -> Optional[dict]:
+            page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")
+            for item in page.get("items", []):
+                job = item.get("job") or {}
+                payload = job.get("payload") or {}
+                if payload.get("scenario") == scenario and payload.get("probe") == probe:
+                    return job
+            return None
+        return wait_for(f"the {scenario} result job", find, timeout)
+
+    def enqueue(self, job_type: str, payload: dict, *, max_retries: int = 3, context: Optional[dict] = None) -> str:
+        if self.native:
+            return self.produce_native(job_type, payload, max_retries)
+        return self.api.enqueue(self.queue, job_type, payload, context=context, max_retries=max_retries)
+
+    def produce_native(self, job_type: str, payload: dict, max_retries: int) -> str:
+        cmd = [os.path.join(self.worker.dir, "run.sh"), "produce", job_type, json.dumps(payload), str(max_retries)]
+        out = subprocess.run(cmd, cwd=ROOT, env=self.worker.env, capture_output=True, text=True, timeout=60)
+        if out.returncode != 0:
+            raise Fail(f"crystal producer failed: {out.stderr.strip()[-300:]}")
+        return out.stdout.strip().splitlines()[-1]
+
+    def start_wf(self, kind: str, payload: dict, context: Optional[dict] = None) -> str:
+        wf_id = f"conf-{kind}-{self.lang}-{self.nonce}"
+        if self.native:
+            self.api.start_native(self.wf_name(kind), wf_id, payload)
+        else:
+            self.api.start(self.wf_name(kind), wf_id, payload, self.wf_queue, context)
+        return wf_id
+
+    def closed(self, wf_id: str, timeout: float = 40.0) -> dict:
+        def done() -> Optional[dict]:
+            run = self.api.workflow(wf_id)
+            return run if run.get("status") not in ("running", "pending") else None
+        return wait_for(f"workflow {wf_id} to close", done, timeout)
+
+    def dead(self, jid: str, timeout: float = 30.0) -> dict:
+        def find() -> Optional[dict]:
+            page = self.api.get(f"/api/v1/dlq?limit=100&queue={self.queue}")
+            for item in page.get("items", []):
+                if item.get("jid") == jid or (item.get("job") or {}).get("jid") == jid:
+                    return item
+            return None
+        return wait_for(f"dead letter {jid}", find, timeout)
+
+    def error_of(self, entry: dict) -> dict:
+        job = entry.get("job") or entry
+        return job.get("error") or entry.get("error") or {}
+
+    # -- jobs ----------------------------------------------------------------------------------------------
+    def job_context(self) -> None:
+        probe = self.probe("job_context")
+        self.enqueue("conf.context", {"probe": probe, "x": 21}, context={"tenant_id": "tenant-" + self.nonce, "request_id": probe})
+        job = self.result("context", probe)
+        p = job["payload"]
+        check(p.get("app_marker") == APP_MARKER, f"ctx.app did not reach the handler: {p.get('app_marker')!r}")
+        check(p.get("x") == 21, f"payload did not reach the handler: {p.get('x')!r}")
+        if not self.native:
+            check(p.get("tenant") == "tenant-" + self.nonce, f"ctx.context did not reach the handler: {p.get('tenant')!r}")
+            check((job.get("context") or {}).get("tenant_id") == "tenant-" + self.nonce,
+                  f"work started from a handler did not carry the context on: {job.get('context')!r}")
+
+    def job_retry(self) -> None:
+        probe = self.probe("job_retry")
+        self.enqueue("conf.retry", {"probe": probe}, max_retries=3)
+        p = self.result("retry", probe, timeout=60)["payload"]
+        check(p.get("attempt") == 3, f"expected success on attempt 3, got {p.get('attempt')!r}")
+
+    def job_dead(self) -> None:
+        probe = self.probe("job_dead")
+        jid = self.enqueue("conf.dead", {"probe": probe}, max_retries=3)
+        err = self.error_of(self.dead(jid))
+        text = json.dumps(err)
+        check(probe in text, f"the dead letter does not carry the handler's message: {text[:300]}")
+        check("NonRetryable" in text or "nonretryable" in text.lower(), f"error class missing: {text[:300]}")
+        if not self.native:
+            check(err.get("sdk_language") == self.lang, f"sdk_language is {err.get('sdk_language')!r}")
+            check(len(err.get("stack_frames") or []) > 0, "no stack_frames in the dead letter")
+            check(bool(err.get("raw_stacktrace")), "no raw_stacktrace in the dead letter")
+        else:
+            check(bool(err.get("backtrace")), "no backtrace in the dead letter")
+        # A non-retryable error is not retried: the run is attempt 1, so no retry result exists.
+
+    def job_retry_exhausted(self) -> None:
+        probe = self.probe("job_retry_exhausted")
+        jid = self.enqueue("conf.exhaust", {"probe": probe}, max_retries=1)
+        err = self.error_of(self.dead(jid, timeout=60))
+        check(probe in json.dumps(err), "the dead letter does not carry the handler's message")
+
+    def job_delayed_sealed(self) -> None:
+        probe = self.probe("job_delayed_sealed")
+        card = "4111111111111111"
+        self.enqueue("conf.produce", {"probe": probe, "card_number": card})
+        produced = self.result("produce", probe)["payload"]
+        jid = produced.get("jid")
+        check(bool(jid), f"the producer reported no jid: {produced!r}")
+        page = self.api.get("/api/v1/jobs?state=delayed&limit=100")
+        stored = next((i for i in page.get("items", []) if i.get("jid") == jid), None)
+        sealed = self.result_now("sealed", probe)
+        if stored is None:
+            check(sealed is None, "the delayed job ran before its delay")
+            raise Fail(f"the delayed job {jid} is not in the scheduled set")
+        raw_card = json.dumps((stored.get("job") or {}).get("payload", {}).get("card_number"))
+        check(card not in raw_card, "the sealed field is stored in plain text")
+        check("jqe1:" in raw_card or "redacted" in raw_card.lower() or raw_card != "null",
+              f"the sealed field is not sealed at rest: {raw_card}")
+        done = self.result("sealed", probe, timeout=40)["payload"]
+        check(done.get("card_sha256") == hashlib.sha256(card.encode()).hexdigest(), "the handler did not see the opened value")
+        check(done.get("now_ms", 0) - produced.get("now_ms", 0) >= 1400,
+              f"ran {done.get('now_ms', 0) - produced.get('now_ms', 0)} ms after enqueue, delay was 1500 ms")
+
+    def result_now(self, scenario: str, probe: str) -> Optional[dict]:
+        page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")
+        for item in page.get("items", []):
+            payload = (item.get("job") or {}).get("payload") or {}
+            if payload.get("scenario") == scenario and payload.get("probe") == probe:
+                return item
+        return None
+
+    # -- workflows -----------------------------------------------------------------------------------------
+    def wf_steps(self) -> None:
+        wf = self.start_wf("steps", {"x": 21, "probe": self.nonce}, {"tenant_id": "tenant-" + self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        a, b = step_of(run, "a"), step_of(run, "b")
+        check(a is not None and b is not None, "steps a and b are not recorded")
+        check(a["status"] == "completed" and b["status"] == "completed", "steps not completed")
+        check((a.get("output") or {}).get("doubled") == 42, f"step a output: {a.get('output')!r}")
+        check((a.get("output") or {}).get("marker") == APP_MARKER, "ctx.app did not reach the activity")
+        if not self.native:
+            check((a.get("output") or {}).get("tenant") == "tenant-" + self.nonce, "ctx.context did not reach the activity")
+        check((b.get("output") or {}).get("plus_one") == 43, f"step b did not get a's output by reference: {b.get('output')!r}")
+
+    def wf_step_retry(self) -> None:
+        wf = self.start_wf("retry", {"probe": self.nonce})
+        run = self.closed(wf, timeout=60)
+        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        flaky = step_of(run, "flaky")
+        check(flaky is not None and (flaky.get("output") or {}).get("calls") == 3, f"flaky: {flaky!r}")
+
+    def wf_compensation(self) -> None:
+        wf = self.start_wf("saga", {"probe": self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "failed", f"run is {run['status']}, expected failed")
+        comp = step_of(run, "compensate:reserve")
+        check(comp is not None and comp.get("status") == "completed",
+              f"no compensation recorded: {[s.get('id') for s in run.get('steps', []) + run.get('compensations', [])]}")
+        out = comp.get("output")
+        check(json.dumps(out).find("res-" + self.nonce) >= 0, f"compensation did not get the reserve output: {out!r}")
+        check(step_of(run, "charge") is None or step_of(run, "charge")["status"] != "completed", "charge completed")
+
+    def wf_parallel(self) -> None:
+        wf = self.start_wf("parallel", {"probe": self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        for sid in ("p1", "p2", "join"):
+            check((step_of(run, sid) or {}).get("status") == "completed", f"step {sid} not completed")
+        check((step_of(run, "join").get("output") or {}).get("sum") == 3, f"join: {step_of(run, 'join')!r}")
+
+    def wf_signal(self) -> None:
+        wf = self.start_wf("signal", {"probe": self.nonce})
+        wait_for("the approval step to wait", lambda: (step_of(self.api.workflow(wf), "approval") or {}).get("status") == "waiting", 30)
+        time.sleep(1.0)
+        run = self.api.workflow(wf)
+        check(run["status"] == "running", f"run is {run['status']} before the signal")
+        check((step_of(run, "after") or {}).get("status") != "completed", "the step after the wait ran before the signal")
+        self.api.signal(wf, "approve", {"by": "alice-" + self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        after = step_of(run, "after")
+        check((after.get("output") or {}).get("approved_by") == "alice-" + self.nonce, f"after: {after!r}")
+
+    def wf_timer(self) -> None:
+        started = int(time.time() * 1000)
+        wf = self.start_wf("timer", {"probe": self.nonce})
+        time.sleep(1.0)
+        run = self.api.workflow(wf)
+        check(run["status"] == "running", f"run is {run['status']} 1 s into a 3 s timer")
+        check((step_of(run, "after") or {}).get("status") != "completed", "the step after the timer ran early")
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        after = (step_of(run, "after") or {}).get("output") or {}
+        check(after.get("now_ms", 0) - started >= 2800, f"the timer fired after {after.get('now_ms', 0) - started} ms, wanted 3000")
+
+    def wf_resume(self) -> None:
+        wf = self.start_wf("resume", {"probe": self.nonce})
+        first = wait_for("step first to be checkpointed",
+                         lambda: (s := step_of(self.api.workflow(wf), "first")) and s.get("status") == "completed" and s, 30)
+        time.sleep(0.5)
+        self.worker.signal(signal.SIGKILL)
+        self.worker.proc.wait(10)
+        self.worker.start()
+        wait_registered(self.api, self.worker)
+        run = self.closed(wf, timeout=60)
+        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(step_of(run, "first").get("output") == first.get("output"), "step first ran again after the restart")
+        slow = (step_of(run, "slow") or {}).get("output") or {}
+        check((slow.get("attempt") or 0) >= 2, f"slow finished on attempt {slow.get('attempt')!r}")
+
+    def worker_shutdown(self) -> None:
+        probe = self.probe("worker_shutdown")
+        self.enqueue("conf.slow", {"probe": probe, "ms": 2500})
+        wait_for("the slow job to be leased", lambda: not any(
+            (i.get("job") or {}).get("payload", {}).get("probe") == probe
+            for i in self.api.get(f"/api/v1/queues/{self.queue}/jobs?limit=100").get("items", [])
+            if i.get("state") == "waiting"), 20)
+        time.sleep(0.5)
+        self.worker.signal(signal.SIGTERM)
+        try:
+            code = self.worker.proc.wait(30)
+        except subprocess.TimeoutExpired:
+            raise Fail("the worker did not exit within 30 s of SIGTERM")
+        self.result("slow", probe, timeout=5)  # finished, not abandoned
+        check(code == 0, f"the worker exited with {code} after SIGTERM")
+        ids = [w.get("id") for w in self.api.get("/api/v1/workers").get("items", [])]
+        check(self.worker.worker_id not in ids, "the worker is still registered after shutdown")
+
+
+def wait_registered(api: Api, worker: Worker, timeout: float = 120.0) -> None:
+    def registered() -> bool:
+        if not worker.alive():
+            raise Fail(f"the worker exited ({worker.proc.returncode}): {tail(os.path.join(worker.log_dir, f'{worker.lang}-worker-{worker.generation}.log'))}")
+        return any(w.get("id") == worker.worker_id for w in api.get("/api/v1/workers").get("items", []))
+    try:
+        wait_for(f"{worker.lang} worker {worker.worker_id} to register", registered, timeout, 0.5)
+    except Fail:
+        raise
+
+
+def run_language(api: Api, lang: str, env: Dict[str, str], log_dir: str, skip_build: bool) -> Dict[str, Any]:
+    cells: Dict[str, Any] = {}
+    worker = Worker(lang, env, log_dir)
+    suite = Suite(api, lang, worker)
+    stop_sink = threading.Event()
+
+    def sink() -> None:
+        while not stop_sink.is_set():
+            try:
+                api.register_sink(f"conf-results-sink-{lang}", suite.results)
+            except Exception:
+                pass
+            stop_sink.wait(8)
+
+    threading.Thread(target=sink, daemon=True).start()
+    try:
+        if not skip_build:
+            worker.build()
+        worker.start()
+        wait_registered(api, worker)
+    except Fail as err:
+        stop_sink.set()
+        worker.stop()
+        return {s: {"pass": False, "error": f"worker: {err}"} for s in SCENARIOS}
+
+    def run(name: str) -> None:
+        started = time.time()
+        try:
+            getattr(suite, name)()
+            cells[name] = {"pass": True, "seconds": round(time.time() - started, 1)}
+        except Exception as err:  # Fail, or a harness error: both fail the cell
+            cells[name] = {"pass": False, "error": str(err)[:500], "seconds": round(time.time() - started, 1)}
+
+    with futures.ThreadPoolExecutor(max_workers=len(CONCURRENT)) as pool:
+        list(pool.map(run, CONCURRENT))
+    for name in SCENARIOS[len(CONCURRENT):]:
+        if not worker.alive():
+            worker.start()
+            try:
+                wait_registered(api, worker)
+            except Fail as err:
+                cells[name] = {"pass": False, "error": f"worker: {err}"}
+                continue
+        run(name)
+    stop_sink.set()
+    worker.stop()
+    return cells
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def boot_server(env: Dict[str, str], log_dir: str) -> subprocess.Popen:
+    binary = env.get("JOOBQUI_BIN") or os.path.join(ROOT, "bin", "joobqui-selfhosted")
+    log = open(os.path.join(log_dir, "server.log"), "wb")
+    proc = subprocess.Popen([binary], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    base = env["GATEWAY_URL"]
+
+    def up() -> bool:
+        if proc.poll() is not None:
+            raise Fail(f"the server exited ({proc.returncode}): {tail(os.path.join(log_dir, 'server.log'))}")
+        try:
+            urllib.request.urlopen(base + "/api/v1/capabilities", timeout=2).read()
+            return True
+        except (urllib.error.URLError, OSError):
+            return False
+    wait_for("the server to answer", up, 120, 0.5)
+    return proc
+
+
+def print_matrix(results: Dict[str, Dict[str, Any]], languages: List[str]) -> None:
+    width = max(len(s) for s in SCENARIOS)
+    print("\n" + "scenario".ljust(width) + "  " + "  ".join(l[:10].ljust(10) for l in languages))
+    for s in SCENARIOS:
+        row = []
+        for lang in languages:
+            cell = results.get(lang, {}).get(s)
+            row.append(("PASS" if cell and cell["pass"] else "FAIL" if cell else "-").ljust(10))
+        print(s.ljust(width) + "  " + "  ".join(row))
+    print()
+    for lang in languages:
+        for s in SCENARIOS:
+            cell = results.get(lang, {}).get(s)
+            if cell and not cell["pass"]:
+                print(f"  {lang}/{s}: {cell.get('error')}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--languages", default=",".join(LANGUAGES))
+    parser.add_argument("--json", default=os.path.join(ROOT, "tmp", "conformance", "matrix.json"))
+    parser.add_argument("--no-boot", action="store_true")
+    parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--serial", action="store_true", help="run one language at a time")
+    args = parser.parse_args()
+    languages = [l.strip() for l in args.languages.split(",") if l.strip()]
+    unknown = set(languages) - set(LANGUAGES)
+    if unknown:
+        print(f"unknown languages: {', '.join(sorted(unknown))}", file=sys.stderr)
+        return 2
+
+    log_dir = os.path.join(ROOT, "tmp", "conformance")
+    os.makedirs(log_dir, exist_ok=True)
+    env = dict(os.environ)
+    server = None
+    if not args.no_boot:
+        port = free_port()
+        env.setdefault("JOOBQUI_SDK_TOKEN", "conformance-sdk-" + secrets.token_hex(8))
+        env.setdefault("CONFORMANCE_ADMIN_TOKEN", "conformance-admin-" + secrets.token_hex(8))
+        env.update({
+            "HOST": "127.0.0.1", "PORT": str(port), "GATEWAY_URL": f"http://127.0.0.1:{port}",
+            "JOOBQUI_API_TOKEN": env["CONFORMANCE_ADMIN_TOKEN"], "JOOBQUI_API_TOKEN_ROLE": "admin",
+            "JOOBQUI_LICENSE_DEV_BYPASS": env.get("JOOBQUI_LICENSE_DEV_BYPASS", "true"),
+        })
+        env.setdefault("SESSION_SECRET", secrets.token_hex(32))
+        env.setdefault("JOOBQUI_PAYLOAD_KEYS", "conf1:" + secrets.token_hex(32))
+        for name in ("DATABASE_URL",):
+            if not env.get(name):
+                print(f"{name} is required (an empty database)", file=sys.stderr)
+                return 2
+    for name in ("GATEWAY_URL", "JOOBQUI_SDK_TOKEN", "CONFORMANCE_ADMIN_TOKEN"):
+        if not env.get(name):
+            print(f"{name} is required with --no-boot", file=sys.stderr)
+            return 2
+    env.update({"JOOBQ_GATEWAY_URL": env["GATEWAY_URL"], "JOOBQ_SDK_TOKEN": env["JOOBQUI_SDK_TOKEN"],
+                "CONF_APP_MARKER": APP_MARKER, "CONF_LEASE_TTL_MS": str(LEASE_TTL_MS)})
+
+    api = Api(env["GATEWAY_URL"], env["CONFORMANCE_ADMIN_TOKEN"], env["JOOBQUI_SDK_TOKEN"])
+    results: Dict[str, Dict[str, Any]] = {}
+    try:
+        if not args.no_boot:
+            server = boot_server(env, log_dir)
+
+        def one(lang: str) -> None:
+            lang_env = dict(env, CONF_LANG=lang, CONF_QUEUE=f"conf-{lang}", CONF_WF_QUEUE=f"conf-wf-{lang}",
+                            CONF_RESULTS_QUEUE=f"conf-results-{lang}")
+            results[lang] = run_language(api, lang, lang_env, log_dir, args.skip_build)
+            passed = sum(1 for c in results[lang].values() if c["pass"])
+            print(f"[{lang}] {passed}/{len(SCENARIOS)} passed", flush=True)
+
+        if args.serial:
+            for lang in languages:
+                one(lang)
+        else:
+            with futures.ThreadPoolExecutor(max_workers=len(languages)) as pool:
+                list(pool.map(one, languages))
+    finally:
+        if server and server.poll() is None:
+            os.killpg(server.pid, signal.SIGTERM)
+            try:
+                server.wait(30)
+            except subprocess.TimeoutExpired:
+                os.killpg(server.pid, signal.SIGKILL)
+
+    print_matrix(results, languages)
+    os.makedirs(os.path.dirname(args.json), exist_ok=True)
+    with open(args.json, "w") as f:
+        json.dump({"scenarios": SCENARIOS, "languages": languages, "results": results}, f, indent=2)
+    print(f"matrix written to {args.json}")
+    return 0 if all(c["pass"] for r in results.values() for c in r.values()) and len(results) == len(languages) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
