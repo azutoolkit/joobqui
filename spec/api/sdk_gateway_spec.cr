@@ -308,6 +308,13 @@ describe JoobQUI::Api::Resources::SdkGateway do
       latest.version.should eq(2)
       latest.steps.map(&.id).should eq(["execute"]) # the engine still only waits: the SDK worker runs the nodes
       latest.queries.has_key?("receipt").should be_true
+
+      # Another structure with the same queries is another version, with a definition of its own.
+      extra = blueprint.call(true).as_h.dup
+      extra["nodes"] = JSON::Any.new(extra["nodes"].as_a + [JSON.parse(%({"name": "archive", "kind": "step"}))])
+      third = register.call(JSON::Any.new(extra))
+      third.json["created"].as_bool.should be_true
+      third.json["definition"].as_s.should_not eq(changed.json["definition"].as_s)
     end
 
     it "shows an SDK run with its blueprint's structure and answers its queries from the input and checkpoints" do

@@ -201,7 +201,7 @@ module JoobQUI::Api::Resources
       end
 
       record, created = @blueprints.register(name, req.sdk_language, req.blueprint,
-        ->(wf_name : String, queries : Hash(String, String)) { stand_in(wf_name, queries) },
+        ->(wf_name : String, queries : Hash(String, String), blueprint : String) { stand_in(wf_name, queries, blueprint) },
         ->(definition : JoobQPro::Workflows::Definition) { @client.register(definition); nil })
       note.detail = "blueprint #{record.blueprint_hash} #{created ? "registered" : "already known"}"
       Views::SdkBlueprintRegistered.new(name, record.blueprint_hash, created, record.def_hash)
@@ -598,15 +598,17 @@ module JoobQUI::Api::Resources
     # and fail with "no activity registered as <workflow name>".
     private def polyglot_definition(name : String, latest : JoobQPro::Workflows::Definition?) : JoobQPro::Workflows::Definition
       return latest if latest && !legacy_polyglot?(latest)
-      @client.register(stand_in(name, {} of String => String))
+      @client.register(stand_in(name, {} of String => String, nil))
     end
 
-    # The next stand-in of `name`, answering `queries` (`${...}` references, resolved by the engine's `Query.run`).
-    private def stand_in(name : String, queries : Hash(String, String)) : JoobQPro::Workflows::Definition
+    # The next stand-in of `name`, answering `queries` (`${...}` references, resolved by the engine's `Query.run`). The
+    # blueprint's hash rides in the step's input, so two versions registered at once never share a definition hash.
+    private def stand_in(name : String, queries : Hash(String, String), blueprint : String?) : JoobQPro::Workflows::Definition
       latest = @workflows.latest_definition(name)
+      input = blueprint ? JSON::Any.new({"blueprint" => JSON::Any.new(blueprint)}) : JSON::Any.new(nil)
       JoobQPro::Workflows::Definition.new(
         name: name,
-        steps: [JoobQPro::Workflows::Step.signal(POLYGLOT_STEP, POLYGLOT_SIGNAL)],
+        steps: [JoobQPro::Workflows::Step.signal(POLYGLOT_STEP, POLYGLOT_SIGNAL, input: input)],
         version: latest.try { |old| old.version + 1 } || 1,
         queries: queries,
       )

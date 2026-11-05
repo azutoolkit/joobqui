@@ -34,8 +34,9 @@ module JoobQUI::Api
       include JSON::Serializable
     end
 
-    # How the stand-in definition of a new version is made (the gateway's: it knows what a stand-in is).
-    alias StandIn = Proc(String, Hash(String, String), JoobQPro::Workflows::Definition)
+    # How the stand-in definition of a new version is made (the gateway's: it knows what a stand-in is), from the
+    # workflow's name, the version's queries and its blueprint hash (which makes each version's definition hash its own).
+    alias StandIn = Proc(String, Hash(String, String), String, JoobQPro::Workflows::Definition)
 
     def initialize(@redis : ::Redis::PooledClient)
       @cache = {} of String => JoobQPro::Workflows::Definition?
@@ -62,7 +63,7 @@ module JoobQUI::Api
       end
 
       queries = normal["queries"].as_h.transform_values(&.as_s)
-      definition = stand_in.call(name, queries)
+      definition = stand_in.call(name, queries, hash)
       done = Record.new(hash, name, claim.sdk_language, now, definition.hash_id, normal)
       @redis.pipelined do |pipe|
         pipe.hset(BY_DEF + name, definition.hash_id, hash)
