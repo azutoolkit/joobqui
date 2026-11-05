@@ -67,7 +67,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: System libraries
-        run: apt-get update -qq && apt-get install -y -qq libxml2-dev
+        run: apt-get update -qq && apt-get install -y -qq libxml2-dev postgresql-client
+      - name: Control-plane database
+        # The control-plane specs (spec/control_plane, spec/identity) need a database of their own: they run its
+        # migrations and empty its tables, which must not touch the self-hosted schema in joobqui_ci.
+        run: createdb -h postgres -U postgres control_ci
       - name: Access to the private joobq-pro repository
         env:
           TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
@@ -77,6 +81,8 @@ jobs:
       - name: Format
         run: crystal tool format --check src spec
       - name: Specs
+        env:
+          CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
         # One binary for the whole suite needs more memory than the runner has (the compiler was killed, exit 137):
         # four binaries, each compiled without debug info, run one after the other.
         run: |
