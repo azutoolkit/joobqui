@@ -122,7 +122,7 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS` | `false` | Boolean | Allow HTTP and private/loopback IP addresses for webhook and Slack channels (dev only). |
 | `SMTP_HOST`, `SMTP_PORT` | `smtp.example.com`, `587` | Host, Port | SMTP server (STARTTLS required; inactive while set to `smtp.example.com`). |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | *empty* | Credentials | SMTP login credentials (mail is disabled when `SMTP_USERNAME` is empty). |
-| `SMTP_FROM`, `SMTP_FROM_NAME` | `noreply@joobq.dev`, `JoobQ` | Email, Name | Sender address and display name for transactional and alert emails. |
+| `SMTP_FROM`, `SMTP_FROM_NAME` | `noreply@joobq.io`, `JoobQ` | Email, Name | Sender address and display name for transactional and alert emails. |
 
 ---
 

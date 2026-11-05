@@ -366,7 +366,7 @@ fly secrets set SMTP_HOST=smtp.example.com SMTP_PORT=587 SMTP_USERNAME=... SMTP_
 
 `SMTP_USERNAME` must not be empty and `SMTP_HOST` must not be `smtp.example.com`, or the mailer treats mail as not configured (anonymous relays are not supported). Without them the console starts, logs a warning, and the reset and verification pages say that mail cannot be sent.
 
-Order matters: web refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and `SMTP_HOST`, `SMTP_USERNAME` and `JOOBQUI_PUBLIC_URL` are not all set, and `fly secrets set` redeploys, so uncomment and set `JOOBQUI_PUBLIC_URL` before (or in the same deploy as) the SMTP secrets and the verification flag. Without `JOOBQUI_PUBLIC_URL` mail counts as not ready even when SMTP is configured. `SMTP_FROM` and `SMTP_FROM_NAME` default to `noreply@joobq.dev` and `JoobQ`.
+Order matters: web refuses to start when `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` is on and `SMTP_HOST`, `SMTP_USERNAME` and `JOOBQUI_PUBLIC_URL` are not all set, and `fly secrets set` redeploys, so uncomment and set `JOOBQUI_PUBLIC_URL` before (or in the same deploy as) the SMTP secrets and the verification flag. Without `JOOBQUI_PUBLIC_URL` mail counts as not ready even when SMTP is configured. `SMTP_FROM` and `SMTP_FROM_NAME` default to `noreply@joobq.io` and `JoobQ`.
 
 ## Worker on Fly
 

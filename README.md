@@ -521,7 +521,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | Search attribute names to register at start, `name:type,name:type` (keyword, int, float, bool, time) |
 | `LOG_LEVEL` | `INFO` (control plane: `warn`) | Read through Crystal's `Log.setup_from_env`, which JoobQ calls. The control plane (`joobqui-control-plane serve`) reads it too and defaults to `warn` |
 | `JOOBQUI_REQUEST_LOG`, `JOOBQUI_SLOW_REQUEST_MS` | `warn`, `2000` | Control plane only: the lowest request-log level printed. `error` lines are 5xx answers; `warn` lines are 4xx other than 404, and requests slower than the slow threshold; `info` is everything; `off` prints none |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | `smtp.example.com`, `587`, empty, empty, `noreply@joobq.dev`, `JoobQ` | Mail. It is configured only when the host is not `smtp.example.com` and the user name is not empty; STARTTLS only |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | `smtp.example.com`, `587`, empty, empty, `noreply@joobq.io`, `JoobQ` | Mail. It is configured only when the host is not `smtp.example.com` and the user name is not empty; STARTTLS only |
 | `CRYSTAL_WORKERS` | | Read by the Crystal runtime (worker thread count); CI runs the specs with 1 and 4 |
 | `JOOBQ_PRO_LICENSE` | | Read by joobq-pro (`JoobQPro::License`) |
 | `JOOBQ_PRO_BUILD_ID` | | The build id of a joobq-pro workflow worker (read by the worker): runs are pinned to a build set when they start; see "Worker build ids" in `OPERATIONS.md` |

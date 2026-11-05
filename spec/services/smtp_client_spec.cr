@@ -71,6 +71,23 @@ private def body_of(message : String) : String
 end
 
 describe JoobQUI::SmtpClient do
+  it "greets the server with the domain of its From address" do
+    JoobQUI::SmtpClient.helo_name("support@joobq.io").should eq("joobq.io")
+    JoobQUI::SmtpClient.helo_name("Ops@Mail.Example.COM").should eq("mail.example.com")
+    JoobQUI::SmtpClient.helo_name("no-at-sign").should eq("no-at-sign")
+    JoobQUI::SmtpClient.helo_name("x@").should eq("localhost")
+    JoobQUI::SmtpClient.helo_name("x@bad_domain.example").should eq("localhost")
+    JoobQUI::SmtpClient.helo_name("x@-dash.example").should eq("localhost")
+
+    smtp = FakeSmtp.new
+    begin
+      client(smtp).deliver("to@example.com", "Hello", "<p>Hi</p>")
+      smtp.commands.first.should eq("EHLO example.com")
+    ensure
+      smtp.close
+    end
+  end
+
   it "sends a message after every step is accepted" do
     smtp = FakeSmtp.new
     begin
