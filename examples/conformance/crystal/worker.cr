@@ -44,9 +44,6 @@ module Conf
     JSON.parse(v.to_json)
   end
 
-  class NonRetryableError < Exception
-  end
-
   # One job class dispatching on `kind`: a JoobQ queue runs a single job class.
   struct ConfJob
     include JoobQ::Job
@@ -82,7 +79,7 @@ module Conf
         Conf.report("retry", probe, {"attempt" => Conf.any(attempt)})
       when "conf.dead"
         Conf.report("dead_attempt", probe)
-        raise NonRetryableError.new("permanent failure #{probe}")
+        raise JoobQ::NonRetryableError.new("permanent failure #{probe}")
       when "conf.exhaust" then raise "always failing #{probe}"
       when "conf.produce"
         jid = SealedJob.delay(for: 1.5.seconds, probe: probe, card_number: card_number)
