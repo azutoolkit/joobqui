@@ -31,8 +31,8 @@ Selected upstream stable Git tags, including the verified releases on 2026-10-30
 | CQL | 1.0.2 | Latest stable tag; existing self-hosted account models |
 | Crystal | 1.22.2 | Latest stable tag; build image and local tool version |
 | Session | 1.0.32 | Stable tag has an upstream manifest reporting 1.0.31 |
-| JoobQ Pro | 0.2.1 | Requires engine commit 2e5be17d145ead36d2d419c8ba4e4029837dd9c5 |
-| JoobQ | pinned commit above | Required by Pro; newer engine tag 0.5.4 is not substituted |
+| JoobQ Pro | 0.2.4 | Requires JoobQ 0.5.6 |
+| JoobQ | 0.5.6 | Required by Pro |
 | PostgreSQL driver | 0.31.0 | Locked with crystal-db 0.15.0 |
 
 Version discovery used `git ls-remote --tags` against the official repositories,
