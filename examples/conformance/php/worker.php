@@ -122,6 +122,26 @@ final class ProduceJob extends ConfJob
     }
 }
 
+final class RunAtJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.runat'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        return report($ctx, 'runat', $p, ['enqueued_before_ms' => $p['enqueued_before_ms'] ?? null]);
+    }
+}
+
+final class ProduceRunAtJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.produce_runat'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $before = now_ms(); // absolute schedule: the gateway honours run_at_ms as a wall-clock instant
+        $res = $ctx->enqueue(RunAtJob::class, ['probe' => $p['probe'], 'enqueued_before_ms' => $before], ['run_at_ms' => $before + 1500]);
+        return report($ctx, 'produce_runat', $p, ['jid' => $res['jid']]);
+    }
+}
+
 final class SlowJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.slow'; }
@@ -195,7 +215,7 @@ $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('J
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
     appFactory: fn () => new App());
-foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, SlowJob::class] as $job) {
+foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, SlowJob::class] as $job) {
     $worker->registerJob($job);
 }
 foreach ($workflows as $w) {

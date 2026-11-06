@@ -38,7 +38,7 @@ from typing import Any, Callable, Dict, List, Optional
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet"]
 SCENARIOS = [
-    "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed",
+    "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_parallel_overlap", "wf_signal", "wf_timer",
     "wf_query", "wf_blueprint", "wf_resume", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
@@ -415,6 +415,28 @@ class Suite:
             check(isinstance(before, int) and before > 0, f"the sealed job did not carry the producer's enqueued_before_ms: {before!r}")
             waited = ran.get("now_ms", 0) - before
             check(waited >= 1500, f"ran {waited} ms after the enqueue call, delay was 1500 ms")
+
+    def job_run_at(self) -> None:
+        probe = self.probe("job_run_at")
+        self.enqueue("conf.produce_runat", {"probe": probe})
+        produced = self.result("produce_runat", probe)["payload"]
+        jid = produced.get("jid")
+        check(bool(jid), f"the producer reported no jid: {produced!r}")
+        page = self.api.get("/api/v1/jobs?state=delayed&limit=100")
+        stored = next((i for i in page.get("items", []) if i.get("jid") == jid), None)
+        ran_now = self.result_now("runat", probe)
+        if stored is None:
+            check(ran_now is None, "the run_at job ran before its scheduled time")
+            raise Fail(f"the run_at job {jid} is not in the scheduled set")
+        # The producer reads its clock just before the enqueue call and sets run_at to that clock + 1500 ms (absolute),
+        # so no run may come sooner than 1500 ms after it. Delivery is at least once; every run is checked.
+        self.result("runat", probe, timeout=40)
+        for item in self.results_for("runat", probe):
+            ran = (item.get("job") or {}).get("payload") or {}
+            before = ran.get("enqueued_before_ms")
+            check(isinstance(before, int) and before > 0, f"the run_at job did not carry enqueued_before_ms: {before!r}")
+            waited = ran.get("now_ms", 0) - before
+            check(waited >= 1500, f"ran {waited} ms after the enqueue call, run_at was +1500 ms")
 
     def results_for(self, scenario: str, probe: str) -> List[dict]:
         page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")

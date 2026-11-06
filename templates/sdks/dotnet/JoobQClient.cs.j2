@@ -213,7 +213,7 @@ namespace JoobQ
     }
 
     /// <summary>Per-call options of an enqueue; the queue, retries and sealed fields come from the definition.</summary>
-    public sealed record EnqueueOptions(long DelayMs = 0, string? Jid = null, string? UniqueKey = null, Dictionary<string, object?>? Context = null);
+    public sealed record EnqueueOptions(long DelayMs = 0, string? Jid = null, string? UniqueKey = null, Dictionary<string, object?>? Context = null, long? RunAtMs = null);
 
     /// <summary>A code-first workflow, the same DSL as <c>JoobQPro::Workflows::DSL</c>.</summary>
     public sealed class WorkflowBlueprint<TApp>
@@ -576,7 +576,7 @@ namespace JoobQ
             return new Dictionary<string, object?>
             {
                 ["queue"] = job.Queue, ["job_type"] = job.Name, ["payload"] = payload ?? new Dictionary<string, object?>(),
-                ["context"] = ContextOf(o.Context), ["jid"] = o.Jid, ["max_retries"] = job.Retries, ["delay_ms"] = o.DelayMs,
+                ["context"] = ContextOf(o.Context), ["jid"] = o.Jid, ["max_retries"] = job.Retries, ["delay_ms"] = o.DelayMs, ["run_at_ms"] = o.RunAtMs,
                 ["encrypt_fields"] = job.EncryptedFields, ["unique_key"] = o.UniqueKey, ["unique_ttl_ms"] = job.UniqueTtlMs,
             };
         }

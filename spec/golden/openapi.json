@@ -512,6 +512,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "run_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
           "timeout_ms": {
             "format": "int64",
             "type": "integer"
@@ -5941,6 +5945,10 @@
                     "maxLength": 128,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "run_at_ms": {
+                    "format": "int64",
+                    "type": "integer"
                   },
                   "timeout_ms": {
                     "format": "int64",

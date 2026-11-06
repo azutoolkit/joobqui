@@ -84,6 +84,18 @@ def slow_job(payload, ctx):
     report(ctx, "slow", payload)
 
 
+@job("conf.runat", queue=QUEUE)
+def runat_job(payload, ctx):
+    report(ctx, "runat", payload, enqueued_before_ms=payload.get("enqueued_before_ms"))
+
+
+@job("conf.produce_runat", queue=QUEUE)
+def produce_runat_job(payload, ctx):
+    before = now_ms()  # before the call: the gateway schedules at the absolute run_at_ms
+    res = ctx.enqueue(runat_job, {"probe": payload["probe"], "enqueued_before_ms": before}, run_at_ms=before + 1500)
+    report(ctx, "produce_runat", payload, jid=res["jid"])
+
+
 def step_a(inp, ctx):
     return {"doubled": inp["x"] * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")}
 
@@ -188,7 +200,7 @@ def main():
     if "lease_ttl_ms" in inspect.signature(JoobQWorker.__init__).parameters:
         options["lease_ttl_ms"] = int(os.environ.get("CONF_LEASE_TTL_MS", "30000"))
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
-    for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job):
+    for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job, produce_runat_job):
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)

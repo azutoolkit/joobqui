@@ -51,6 +51,9 @@ starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context o
 - **Define** a job with its name, queue, retries and sealed fields once; enqueueing it sends all of them.
 - **Enqueue** now or later: `delay_ms` > 0 parks the job in JoobQ's delayed set. The gateway promotes due jobs itself, so
   a deployment without a Crystal `--worker` process still runs them.
+- **Run at an absolute time:** `run_at_ms` (unix epoch milliseconds) schedules the job for a specific instant. It wins
+  over `delay_ms`; a time at or before now runs immediately, and it is clamped to at most a year out. Every SDK exposes
+  it in its enqueue options beside `delay_ms`, named the same way (`run_at_ms`, `runAtMs`, `RunAtMs`).
 - **Sealed fields** (`encrypt_fields`) are sealed by the gateway with `JOOBQUI_PAYLOAD_KEYS` before the job is stored and
   opened again when it is leased. The handler sees plain values; Redis never holds them.
 - **Outcome:** a returned value completes the job. An exception is reported with `fail`: retried while retries remain,

@@ -55,6 +55,11 @@ namespace Conformance
                     ["enqueued_before_ms"] = p?["enqueued_before_ms"] == null ? null : Num(p["enqueued_before_ms"]),
                 }),
                 encryptedFields: new[] { "card_number" });
+            var runatJob = JobDefinition<App>.Define("conf.runat", Queue, 3, (p, ctx) =>
+                Report(ctx, "runat", p, new()
+                {
+                    ["enqueued_before_ms"] = p?["enqueued_before_ms"] == null ? null : Num(p["enqueued_before_ms"]),
+                }));
             var jobs = new List<JobDefinition<App>>
             {
                 JobDefinition<App>.Define("conf.context", Queue, 3, (p, ctx) =>
@@ -76,6 +81,13 @@ namespace Conformance
                     var before = NowMs(); // before the call: the gateway counts the delay from when it receives it
                     var jid = await ctx.EnqueueAsync(sealedJob, new { probe = p?["probe"]?.GetValue<string>(), card_number = p?["card_number"]?.GetValue<string>(), enqueued_before_ms = before }, new EnqueueOptions(DelayMs: 1500));
                     return await Report(ctx, "produce", p, new() { ["jid"] = jid });
+                }),
+                runatJob,
+                JobDefinition<App>.Define("conf.produce_runat", Queue, 3, async (p, ctx) =>
+                {
+                    var before = NowMs(); // read before the enqueue call; the job runs at this absolute time + 1500ms
+                    var jid = await ctx.EnqueueAsync(runatJob, new { probe = p?["probe"]?.GetValue<string>(), enqueued_before_ms = before }, new EnqueueOptions(RunAtMs: before + 1500));
+                    return await Report(ctx, "produce_runat", p, new() { ["jid"] = jid });
                 }),
                 JobDefinition<App>.Define("conf.slow", Queue, 3, async (p, ctx) =>
                 {

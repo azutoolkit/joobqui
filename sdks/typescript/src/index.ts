@@ -581,7 +581,7 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   async enqueue<TPayload>(
     jobDef: JobDefinition<any, TPayload, any>,
     payload: TPayload,
-    options?: { jid?: string; delayMs?: number; uniqueKey?: string; context?: RequestContext },
+    options?: { jid?: string; delayMs?: number; runAtMs?: number; uniqueKey?: string; context?: RequestContext },
   ): Promise<{ jid: string; queue: string; status: string }> {
     return this.client.enqueue(jobDef, payload, {
       ...options,
@@ -631,6 +631,7 @@ export interface EnqueueJobOptions {
   jid?: string
   maxRetries?: number
   delayMs?: number
+  runAtMs?: number
   encryptFields?: string[]
   uniqueKey?: string
   uniqueTtlMs?: number
@@ -676,7 +677,7 @@ export class JoobQClient {
   async enqueue<TPayload>(
     jobDef: JobDefinition<any, TPayload, any>,
     payload: TPayload,
-    options?: { jid?: string; delayMs?: number; uniqueKey?: string; context?: RequestContext },
+    options?: { jid?: string; delayMs?: number; runAtMs?: number; uniqueKey?: string; context?: RequestContext },
   ): Promise<{ jid: string; queue: string; status: string }> {
     return this.enqueueJob({
       queue: jobDef.queue,
@@ -686,6 +687,7 @@ export class JoobQClient {
       jid: options?.jid,
       maxRetries: jobDef.retries,
       delayMs: options?.delayMs,
+      runAtMs: options?.runAtMs,
       encryptFields: jobDef.encryptedFields,
       uniqueKey: options?.uniqueKey,
       uniqueTtlMs: jobDef.uniqueTtlMs,
@@ -705,6 +707,7 @@ export class JoobQClient {
       jid: options.jid,
       max_retries: options.maxRetries ?? 3,
       delay_ms: options.delayMs ?? 0,
+      run_at_ms: options.runAtMs,
       encrypt_fields: options.encryptFields ?? [],
       unique_key: options.uniqueKey,
       unique_ttl_ms: options.uniqueTtlMs,
@@ -713,17 +716,17 @@ export class JoobQClient {
 
   /**
    * Enqueues many jobs with `POST /sdk/jobs/batch` (500 per call); answers one `{jid, queue, status}` per job, in
-   * order. An item is `{ job, payload, jid?, delayMs?, uniqueKey?, context? }` or what `enqueueJob` takes.
+   * order. An item is `{ job, payload, jid?, delayMs?, runAtMs?, uniqueKey?, context? }` or what `enqueueJob` takes.
    */
   async enqueueMany(
-    jobs: Array<EnqueueJobOptions | { job: JobDefinition<any, any, any>; payload: unknown; jid?: string; delayMs?: number; uniqueKey?: string; context?: RequestContext }>,
+    jobs: Array<EnqueueJobOptions | { job: JobDefinition<any, any, any>; payload: unknown; jid?: string; delayMs?: number; runAtMs?: number; uniqueKey?: string; context?: RequestContext }>,
   ): Promise<Array<{ jid: string; queue: string; status: string }>> {
     const bodies = jobs.map((item) => {
       if ('job' in item) {
         const def = item.job
         return this.jobBody({
           queue: def.queue, jobType: def.name, payload: item.payload, context: item.context, jid: item.jid,
-          maxRetries: def.retries, delayMs: item.delayMs, encryptFields: def.encryptedFields, uniqueKey: item.uniqueKey,
+          maxRetries: def.retries, delayMs: item.delayMs, runAtMs: item.runAtMs, encryptFields: def.encryptedFields, uniqueKey: item.uniqueKey,
           uniqueTtlMs: def.uniqueTtlMs,
         })
       }

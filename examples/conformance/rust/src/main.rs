@@ -46,6 +46,12 @@ fn main() {
     }).encrypted_fields(vec!["card_number".into()]));
 
     let producer_sealed = sealed.clone();
+
+    let runat = Arc::new(JobDef::new("conf.runat", queue.clone(), |p: Value, ctx: &Ctx| {
+        report(ctx, "runat", &p, json!({"enqueued_before_ms": p["enqueued_before_ms"]}))
+    }));
+    let producer_runat = runat.clone();
+
     let jobs: Vec<JobDef<App>> = vec![
         JobDef::new("conf.context", queue.clone(), |p: Value, ctx: &Ctx| {
             report(ctx, "context", &p, json!({"app_marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id"), "x": p["x"]}))
@@ -63,6 +69,12 @@ fn main() {
             let before = now_ms(); // before the call: the gateway counts the delay from when it receives it
             let jid = ctx.enqueue(&producer_sealed, json!({"probe": p["probe"], "card_number": p["card_number"], "enqueued_before_ms": before}), EnqueueOptions { delay_ms: 1500, ..Default::default() })?;
             report(ctx, "produce", &p, json!({"jid": jid}))
+        }),
+        JobDef::new("conf.runat", queue.clone(), move |p: Value, ctx: &Ctx| (runat.handler)(p, ctx)),
+        JobDef::new("conf.produce_runat", queue.clone(), move |p: Value, ctx: &Ctx| {
+            let before = now_ms(); // before the call: the run_at is an absolute time the gateway schedules to
+            let jid = ctx.enqueue(&producer_runat, json!({"probe": p["probe"], "enqueued_before_ms": before}), EnqueueOptions { run_at_ms: Some(before + 1500), ..Default::default() })?;
+            report(ctx, "produce_runat", &p, json!({"jid": jid}))
         }),
         JobDef::new("conf.slow", queue.clone(), |p: Value, ctx: &Ctx| {
             std::thread::sleep(std::time::Duration::from_millis(p["ms"].as_u64().unwrap_or(2500)));

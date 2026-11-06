@@ -58,11 +58,12 @@ module Conf
     property x : Int64 = 0
     property ms : Int64 = 2500
     property card_number : String = ""
+    property enqueued_before_ms : Int64 = 0_i64
 
     def initialize
     end
 
-    def initialize(@kind, @probe, @x = 0_i64, @ms = 2500_i64, @card_number = "", retries : Int32 = 3)
+    def initialize(@kind, @probe, @x = 0_i64, @ms = 2500_i64, @card_number = "", @enqueued_before_ms = 0_i64, retries : Int32 = 3)
       @retries = retries
       @max_retries = retries
     end
@@ -88,6 +89,12 @@ module Conf
       when "conf.slow"
         sleep ms.milliseconds
         Conf.report("slow", probe)
+      when "conf.produce_runat"
+        before = Conf.now_ms # before the call: the job is scheduled at the absolute run_at (now + 1500 ms)
+        jid = ConfJob.delay(for: 1.5.seconds, kind: "conf.runat", probe: probe, enqueued_before_ms: before)
+        Conf.report("produce_runat", probe, {"jid" => Conf.any(jid.to_s)})
+      when "conf.runat"
+        Conf.report("runat", probe, {"enqueued_before_ms" => Conf.any(enqueued_before_ms)})
       else raise "unknown kind #{kind}"
       end
     end

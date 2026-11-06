@@ -11,6 +11,9 @@ module JoobQUI::Api::Endpoints::Sdk
     getter jid : String? = nil
     getter max_retries : Int32 = 3
     getter delay_ms : Int64 = 0_i64
+    # Absolute time to run the job, in unix epoch milliseconds. When set it wins over `delay_ms`; a value at or before
+    # "now" runs immediately, and it is clamped to at most a year out. Nil leaves `delay_ms` in charge.
+    getter run_at_ms : Int64? = nil
     getter encrypt_fields : Array(String) = [] of String
     getter unique_key : String? = nil
     getter unique_ttl_ms : Int64? = nil
@@ -23,14 +26,27 @@ module JoobQUI::Api::Endpoints::Sdk
     def initialize(@queue, @job_type, @payload = JSON::Any.new({} of String => JSON::Any),
                    @context = {} of String => JSON::Any, @jid = nil, @max_retries = 3, @delay_ms = 0_i64,
                    @encrypt_fields = [] of String, @unique_key = nil, @unique_ttl_ms = nil,
-                   @expires_ms = nil, @timeout_ms = nil)
+                   @expires_ms = nil, @timeout_ms = nil, @run_at_ms = nil)
     end
 
     validate queue, presence: true, size: 1..128, message: "queue is required (1..128 chars)"
     validate job_type, presence: true, size: 1..200, message: "job_type is required (1..200 chars)"
     validate max_retries, gte: 0, lte: 100, message: "max_retries must be between 0 and 100"
     validate delay_ms, gte: 0, lte: 86_400_000_i64, message: "delay_ms must be between 0 and 86400000"
-    # expires_ms and timeout_ms are nilable, so they are range-checked in SdkJobWriter rather than by the schema macro.
+
+    # expires_ms, timeout_ms and run_at_ms are nilable, so they are range-checked in SdkJobWriter rather than by the
+    # schema macro.
+
+    # Delay in ms from `now` (unix ms) before the job becomes ready: an absolute `run_at_ms` wins over the relative
+    # `delay_ms`; a run_at at or before now yields 0, and it is clamped to at most a year out so a bad clock cannot
+    # park a job indefinitely.
+    def effective_delay_ms(now : Int64) : Int64
+      if at = run_at_ms
+        (at - now).clamp(0_i64, 31_536_000_000_i64)
+      else
+        delay_ms
+      end
+    end
   end
 
   # `POST /sdk/schedules`: a code-declared cron/recurring job or workflow schedule, registered idempotently by name.

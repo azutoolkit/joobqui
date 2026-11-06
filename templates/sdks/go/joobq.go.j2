@@ -245,6 +245,7 @@ type EnqueueJobInput struct {
 	JID           string         `json:"jid,omitempty"`
 	MaxRetries    int            `json:"max_retries,omitempty"`
 	DelayMs       int64          `json:"delay_ms,omitempty"`
+	RunAtMs       int64          `json:"run_at_ms,omitempty"`
 	EncryptFields []string       `json:"encrypt_fields,omitempty"`
 	UniqueKey     string         `json:"unique_key,omitempty"`
 	UniqueTTLMs   int64          `json:"unique_ttl_ms,omitempty"`
@@ -415,12 +416,13 @@ type EnqueueOptions struct {
 	Context   map[string]any
 	JID       string
 	DelayMs   int64
+	RunAtMs   int64
 	UniqueKey string
 }
 
 func (j *JobDefinition[TApp]) input(payload any, o EnqueueOptions) EnqueueJobInput {
 	return EnqueueJobInput{Queue: j.Queue, JobType: j.Name, Payload: payload, Context: o.Context, JID: o.JID,
-		MaxRetries: j.Retries, DelayMs: o.DelayMs, EncryptFields: j.EncryptedFields, UniqueKey: o.UniqueKey, UniqueTTLMs: j.UniqueTTLMs}
+		MaxRetries: j.Retries, DelayMs: o.DelayMs, RunAtMs: o.RunAtMs, EncryptFields: j.EncryptedFields, UniqueKey: o.UniqueKey, UniqueTTLMs: j.UniqueTTLMs}
 }
 
 // Job is the enqueue input for this definition, for Client.EnqueueMany.

@@ -57,6 +57,9 @@ func main() {
 			sum := sha256.Sum256([]byte(p["card_number"].(string)))
 			return report(ec, "sealed", p, map[string]any{"card_sha256": hex.EncodeToString(sum[:]), "enqueued_before_ms": p["enqueued_before_ms"]})
 		})
+	runat := joobq.DefineJob[*App]("conf.runat", opts, func(p map[string]any, ec *EC) (any, error) {
+		return report(ec, "runat", p, map[string]any{"enqueued_before_ms": p["enqueued_before_ms"]})
+	})
 	jobs := []*joobq.JobDefinition[*App]{
 		joobq.DefineJob[*App]("conf.context", opts, func(p map[string]any, ec *EC) (any, error) {
 			return report(ec, "context", p, map[string]any{"app_marker": ec.App.Marker, "tenant": ec.Meta["tenant_id"], "x": p["x"]})
@@ -82,6 +85,15 @@ func main() {
 				return nil, err
 			}
 			return report(ec, "produce", p, map[string]any{"jid": jid})
+		}),
+		runat,
+		joobq.DefineJob[*App]("conf.produce_runat", opts, func(p map[string]any, ec *EC) (any, error) {
+			before := nowMs() // before the call: run_at_ms is an absolute instant the gateway honours
+			jid, err := runat.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "enqueued_before_ms": before}, joobq.EnqueueOptions{RunAtMs: before + 1500})
+			if err != nil {
+				return nil, err
+			}
+			return report(ec, "produce_runat", p, map[string]any{"jid": jid})
 		}),
 		joobq.DefineJob[*App]("conf.slow", opts, func(p map[string]any, ec *EC) (any, error) {
 			ms := num(p["ms"])

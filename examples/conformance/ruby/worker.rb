@@ -87,6 +87,24 @@ class ProduceJob
   end
 end
 
+class RunatJob
+  include JoobQ::Job
+  job_name "conf.runat"
+  queue QUEUE
+  def self.perform(p, ctx) = report(ctx, "runat", p, enqueued_before_ms: p["enqueued_before_ms"])
+end
+
+class ProduceRunatJob
+  include JoobQ::Job
+  job_name "conf.produce_runat"
+  queue QUEUE
+  def self.perform(p, ctx)
+    before = now_ms # before the call: the gateway schedules the job to run at run_at_ms
+    res = ctx.enqueue(RunatJob, { probe: p["probe"], enqueued_before_ms: before }, run_at_ms: before + 1500)
+    report(ctx, "produce_runat", p, jid: res["jid"])
+  end
+end
+
 class SlowJob
   include JoobQ::Job
   job_name "conf.slow"
@@ -155,6 +173,6 @@ client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: E
 worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"), task_queues: [QUEUE, WF_QUEUE],
                            app: App.new, concurrency: 8, service_name: "conformance-#{LANG}",
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
-[ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, SlowJob].each { |j| worker.register_job(j) }
+[ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob, SlowJob].each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
 worker.start

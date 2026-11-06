@@ -691,6 +691,10 @@
                 "minLength": "integer",
                 "type": "string"
               },
+              "run_at_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "timeout_ms": {
                 "format": "string",
                 "type": "string"
@@ -5135,6 +5139,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "run_at_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "timeout_ms": {
@@ -8596,6 +8604,10 @@
                 "minLength": "integer",
                 "type": "string"
               },
+              "run_at_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "timeout_ms": {
                 "format": "string",
                 "type": "string"
@@ -9038,6 +9050,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "run_at_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "timeout_ms": {
@@ -11854,6 +11870,10 @@
               "queue": {
                 "maxLength": "integer",
                 "minLength": "integer",
+                "type": "string"
+              },
+              "run_at_ms": {
+                "format": "string",
                 "type": "string"
               },
               "timeout_ms": {
@@ -16300,6 +16320,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "run_at_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "timeout_ms": {
@@ -19769,6 +19793,10 @@
                 "minLength": "integer",
                 "type": "string"
               },
+              "run_at_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "timeout_ms": {
                 "format": "string",
                 "type": "string"
@@ -20211,6 +20239,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "run_at_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "timeout_ms": {
@@ -23018,6 +23050,10 @@
               "queue": {
                 "maxLength": "integer",
                 "minLength": "integer",
+                "type": "string"
+              },
+              "run_at_ms": {
+                "format": "string",
                 "type": "string"
               },
               "timeout_ms": {
@@ -27466,6 +27502,10 @@
                         "minLength": "integer",
                         "type": "string"
                       },
+                      "run_at_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
                       "timeout_ms": {
                         "format": "string",
                         "type": "string"
@@ -30925,6 +30965,10 @@
                 "minLength": "integer",
                 "type": "string"
               },
+              "run_at_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "timeout_ms": {
                 "format": "string",
                 "type": "string"
@@ -31367,6 +31411,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "run_at_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "timeout_ms": {

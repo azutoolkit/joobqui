@@ -77,6 +77,8 @@ public final class Worker {
             for (byte b : sum) hex.append(String.format("%02x", b));
             return report(ctx, "sealed", p, map("card_sha256", hex.toString(), "enqueued_before_ms", m(p).get("enqueued_before_ms")));
         }).encryptedFields("card_number");
+        JobDefinition<App> runat = JobDefinition.<App>of("conf.runat", QUEUE, 3, (p, ctx) ->
+            report(ctx, "runat", p, map("enqueued_before_ms", m(p).get("enqueued_before_ms"))));
         List<JobDefinition<App>> jobs = List.of(
             JobDefinition.<App>of("conf.context", QUEUE, 3, (p, ctx) ->
                 report(ctx, "context", p, map("app_marker", ctx.app().marker, "tenant", ctx.context().get("tenant_id"), "x", m(p).get("x")))),
@@ -96,6 +98,12 @@ public final class Worker {
                 long before = System.currentTimeMillis(); // before the call: the gateway counts the delay from when it receives it
                 String jid = ctx.enqueue(sealed, map("probe", m(p).get("probe"), "card_number", m(p).get("card_number"), "enqueued_before_ms", before), EnqueueOptions.delay(1500));
                 return report(ctx, "produce", p, map("jid", jid));
+            }),
+            runat,
+            JobDefinition.<App>of("conf.produce_runat", QUEUE, 3, (p, ctx) -> {
+                long before = System.currentTimeMillis(); // before the call: the gateway schedules at the absolute run_at_ms
+                String jid = ctx.enqueue(runat, map("probe", m(p).get("probe"), "enqueued_before_ms", before), new EnqueueOptions().runAtMs(before + 1500));
+                return report(ctx, "produce_runat", p, map("jid", jid));
             }),
             JobDefinition.<App>of("conf.slow", QUEUE, 3, (p, ctx) -> {
                 Thread.sleep(m(p).get("ms") == null ? 2500 : num(m(p).get("ms")));

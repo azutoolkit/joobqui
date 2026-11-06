@@ -621,6 +621,7 @@ class JoobQClient:
         context: Optional[Dict[str, Any]] = None,
         jid: Optional[str] = None,
         delay_ms: int = 0,
+        run_at_ms: Optional[int] = None,
         unique_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         return self.enqueue_job(
@@ -631,6 +632,7 @@ class JoobQClient:
             jid=jid,
             max_retries=job_cls.retries,
             delay_ms=delay_ms,
+            run_at_ms=run_at_ms,
             encrypt_fields=list(job_cls.encrypted_fields or []),
             unique_key=unique_key,
             unique_ttl_ms=job_cls.unique_ttl_ms,
@@ -646,17 +648,20 @@ class JoobQClient:
         jid: Optional[str] = None,
         max_retries: int = 3,
         delay_ms: int = 0,
+        run_at_ms: Optional[int] = None,
         encrypt_fields: Optional[List[str]] = None,
         unique_key: Optional[str] = None,
         unique_ttl_ms: Optional[int] = None,
     ) -> Dict[str, Any]:
         return self._post("/api/v1/sdk/jobs", self._job_body(queue, job_type, payload, context=context, jid=jid,
                                                              max_retries=max_retries, delay_ms=delay_ms,
+                                                             run_at_ms=run_at_ms,
                                                              encrypt_fields=encrypt_fields, unique_key=unique_key,
                                                              unique_ttl_ms=unique_ttl_ms))
 
     def _job_body(self, queue: str, job_type: str, payload: Any = None, *, context: Optional[Dict[str, Any]] = None,
                   jid: Optional[str] = None, max_retries: int = 3, delay_ms: int = 0,
+                  run_at_ms: Optional[int] = None,
                   encrypt_fields: Optional[List[str]] = None, unique_key: Optional[str] = None,
                   unique_ttl_ms: Optional[int] = None) -> Dict[str, Any]:
         return {
@@ -667,6 +672,7 @@ class JoobQClient:
             "jid": jid,
             "max_retries": max_retries,
             "delay_ms": delay_ms,
+            "run_at_ms": run_at_ms,
             "encrypt_fields": encrypt_fields or [],
             "unique_key": unique_key,
             "unique_ttl_ms": unique_ttl_ms,
@@ -687,6 +693,7 @@ class JoobQClient:
             bodies.append(self._job_body(job_cls.queue, job_cls.resolved_name(), payload,
                                          context=opts.get("context", context), jid=opts.get("jid"),
                                          max_retries=job_cls.retries, delay_ms=opts.get("delay_ms", 0),
+                                         run_at_ms=opts.get("run_at_ms"),
                                          encrypt_fields=list(job_cls.encrypted_fields or []),
                                          unique_key=opts.get("unique_key"), unique_ttl_ms=job_cls.unique_ttl_ms))
         out: List[Dict[str, Any]] = []

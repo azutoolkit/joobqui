@@ -243,6 +243,7 @@ public final class JoobQClient {
     /** Per-call options of an enqueue; the queue, retries and sealed fields come from the definition. */
     public static final class EnqueueOptions {
         long delayMs;
+        Long runAtMs;
         String jid;
         String uniqueKey;
         Map<String, Object> context = new LinkedHashMap<>();
@@ -254,6 +255,7 @@ public final class JoobQClient {
         }
 
         public EnqueueOptions jid(String jid) { this.jid = jid; return this; }
+        public EnqueueOptions runAtMs(long runAtMs) { this.runAtMs = runAtMs; return this; }
         public EnqueueOptions uniqueKey(String key) { this.uniqueKey = key; return this; }
         public EnqueueOptions context(Map<String, Object> context) { this.context.putAll(context); return this; }
     }
@@ -716,6 +718,7 @@ public final class JoobQClient {
         body.put("jid", o.jid);
         body.put("max_retries", job.getRetries());
         body.put("delay_ms", o.delayMs);
+        if (o.runAtMs != null) body.put("run_at_ms", o.runAtMs);
         body.put("encrypt_fields", job.getEncryptedFields());
         body.put("unique_key", o.uniqueKey);
         return body;

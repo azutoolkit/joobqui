@@ -436,6 +436,7 @@ impl<TApp> JobDef<TApp> {
 #[derive(Debug, Clone, Default)]
 pub struct EnqueueOptions {
     pub delay_ms: i64,
+    pub run_at_ms: Option<i64>,
     pub jid: Option<String>,
     pub unique_key: Option<String>,
     pub context: Map,
@@ -451,6 +452,8 @@ pub struct EnqueueJob {
     pub jid: Option<String>,
     pub max_retries: i32,
     pub delay_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_at_ms: Option<i64>,
     pub encrypt_fields: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unique_key: Option<String>,
@@ -810,6 +813,7 @@ impl JoobQClient {
             jid: options.jid,
             max_retries: job.retries,
             delay_ms: options.delay_ms,
+            run_at_ms: options.run_at_ms,
             encrypt_fields: job.encrypted_fields.clone(),
             unique_key: options.unique_key,
             unique_ttl_ms: job.unique_ttl_ms,

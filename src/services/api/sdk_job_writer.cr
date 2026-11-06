@@ -42,8 +42,9 @@ module JoobQUI::Api
         end
         keys ||= payload_keys(req) unless req.encrypt_fields.empty?
         raw = job_document(req, jid, now, keys)
-        if req.delay_ms > 0
-          delayed << {now + req.delay_ms, raw}
+        delay = req.effective_delay_ms(now)
+        if delay > 0
+          delayed << {now + delay, raw}
           views << Views::SdkJobEnqueued.new(jid, req.queue, "scheduled")
         else
           ready << {req.queue, raw}
@@ -89,7 +90,7 @@ module JoobQUI::Api
         "payload"        => JSON::Any.new(payload_hash),
         "context"        => JSON::Any.new(req.context),
         "encrypt_fields" => JSON::Any.new(req.encrypt_fields.map { |f| JSON::Any.new(f) }),
-        "status"         => JSON::Any.new(req.delay_ms > 0 ? "scheduled" : "enqueued"),
+        "status"         => JSON::Any.new(req.effective_delay_ms(now) > 0 ? "scheduled" : "enqueued"),
         "retries"        => JSON::Any.new(req.max_retries.to_i64),
         "max_retries"    => JSON::Any.new(req.max_retries.to_i64),
         "enqueued_at"    => JSON::Any.new(now),

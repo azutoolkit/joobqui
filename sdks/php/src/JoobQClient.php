@@ -727,6 +727,7 @@ final class JoobQClient
             'jid' => $options['jid'] ?? null,
             'max_retries' => $options['max_retries'] ?? 3,
             'delay_ms' => $options['delay_ms'] ?? 0,
+            'run_at_ms' => $options['run_at_ms'] ?? null,
             'encrypt_fields' => $options['encrypt_fields'] ?? [],
             'unique_key' => $options['unique_key'] ?? null,
             'unique_ttl_ms' => $options['unique_ttl_ms'] ?? null,
