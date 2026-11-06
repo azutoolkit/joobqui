@@ -21,7 +21,10 @@ layout:
 JoobQUI reads server configuration from environment variables and JoobQ queue/schedule settings from `config/joobq.production.yml` (when `CRYSTAL_ENV=production`).
 
 {% hint style="info" %}
-**Secret File Support (`_FILE`)**: In the SaaS Control Plane, Private Operations Service (`joobqui-agent`), and Licensed Self-Hosted entrypoints, sensitive variables (`DATABASE_URL`, `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `REDIS_URL`, `JOOBQUI_ENCRYPTION_KEYS`, `JOOBQUI_METRICS_TOKEN`, `JOOBQUI_OPERATIONS_SECRET`) also accept a `<NAME>_FILE` path pointing to a secret file. Never set both the direct variable and `<NAME>_FILE` at the same time—ambiguous settings are rejected at startup.
+**Secret File Support (`_FILE`)**: A `<NAME>_FILE` variable holds the path of a file whose trimmed text becomes `<NAME>`. Setting both `<NAME>` and `<NAME>_FILE` stops the start (`Set either NAME or NAME_FILE.`), and so does an unreadable file. The list is fixed per entry point:
+
+- **Licensed self-hosted (`joobqui-selfhosted`)**: `DATABASE_URL`, `SESSION_SECRET`, `REDIS_URL`, `JOOBQUI_LICENSE`, `JOOBQUI_SAAS_CLIENT_SECRET`, `JOOBQUI_SDK_TOKEN`. `JOOBQUI_SECRETS_KEY` has no `_FILE` form.
+- **SaaS control plane (`joobqui-control-plane`)**: `DATABASE_URL`, `JOOBQUI_ENCRYPTION_KEYS`, and `JOOBQUI_METRICS_TOKEN` (not read when `JOOBQUI_AUTH_MODE=authly`).
 {% endhint %}
 
 ---
@@ -73,7 +76,10 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | `false` | Boolean | Require email confirmation for open sign-ups (requires SMTP and `JOOBQUI_PUBLIC_URL`). |
 | `JOOBQUI_ACCOUNT_PASSWORD` | *none* | 8..72 bytes | Password read by `accounts:create` CLI task when run non-interactively. |
 | `JOOBQUI_API_TOKENS` | *none* | `sha256[:role],...` | Comma-separated SHA-256 token hashes with optional `:viewer`, `:operator` (default), or `:admin`. |
+| `JOOBQUI_API_TOKEN` | *none* | String | One plain bearer token for scripts. It is hashed at start and added to the `JOOBQUI_API_TOKENS` entries. |
+| `JOOBQUI_API_TOKEN_ROLE` | `admin` | `viewer` \| `operator` \| `admin` | Role of `JOOBQUI_API_TOKEN`. Without this variable the token is an **admin**; set it to the least role the script needs. |
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | `false` | Boolean | Allow an `:admin` token from `JOOBQUI_API_TOKENS` to manage users and tokens. |
+| `JOOBQUI_SESSION_IDLE` | *none* | n/a | Not supported. When set, the server logs a warning and ignores it; sessions end `JOOBQUI_SESSION_TTL_MINUTES` after sign-in. |
 | `JOOBQUI_SDK_TOKEN` | *none* | String | Bearer token of the SDK gateway (`/api/v1/sdk/*`) for every SDK worker and producer; unset, the gateway answers `503 sdk_token_not_configured`. Also `JOOBQUI_SDK_TOKEN_FILE`. |
 | `JOOBQUI_MFA_REQUIRED_ROLES` | *none* | `admin,operator` | Comma-separated roles that must enrol TOTP 2FA at sign-in. |
 | `JOOBQUI_MFA_SSO_EXEMPT` | `false` | Boolean | Exempt OIDC single sign-on sessions from local TOTP enrollment. |
@@ -139,6 +145,13 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | `JOOBQUI_SAAS_ISSUER` | Self-Hosted (`joobqui-selfhosted`) | HTTPS origin of the SaaS control plane (`https://console.example.com`). |
 | `JOOBQUI_SAAS_ORGANIZATION_ID` | Self-Hosted (`joobqui-selfhosted`) | Organization UUID that owns the self-hosted deployment license. |
 | `JOOBQUI_SAAS_CLIENT_ID` | Self-Hosted (`joobqui-selfhosted`) | Registered deployment UUID issued by SaaS. |
+| `JOOBQUI_LICENSE` | Self-Hosted (`joobqui-selfhosted`) | The licence key (a `jq_lic_` token). Wins over the baked-in file. Set it or `JOOBQUI_LICENSE_FILE`, not both. |
+| `JOOBQUI_LICENSE_FILE` | Self-Hosted (`joobqui-selfhosted`) | Path of a file holding the licence key. |
+| `JOOBQUI_LICENSE_PATH` | Self-Hosted (`joobqui-selfhosted`) | Path of the baked-in licence file when neither variable above is set. Default `/app/config/license.key`. |
+| `JOOBQUI_PUBLIC_ORIGIN` | Self-Hosted (`joobqui-selfhosted`) | Overrides the origin the licence key carries (an HTTPS origin). |
+| `JOOBQUI_LICENSE_DEV_BYPASS` | Self-Hosted (`joobqui-selfhosted`) | `1`, `true`, `yes` or `on` skips the licence check, for local development only. With `CRYSTAL_ENV=production` the server refuses to start while it is on. |
+
+The licence is looked up in this order: a renewed token the server stored in Redis, then `JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`, then the baked-in file, then the development bypass, then the older `JOOBQUI_SAAS_*` settings.
 
 ---
 

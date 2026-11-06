@@ -153,7 +153,7 @@ client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK
     id: 'rust',
     label: 'Rust',
     badge: 'Via JoobQUI gateway',
-    caption: 'Crate `joobq` 0.1.0 (edition 2021, no dependencies). Not on crates.io: add it as a path dependency.',
+    caption: 'Crate `joobq` 0.1.0 (edition 2021; pinned dependencies serde, serde_json, ureq with rustls, hmac, sha2 and signal-hook). Not on crates.io: add it as a path dependency.',
     files: [
       {
         filename: 'Cargo.toml',
