@@ -4,6 +4,7 @@
 //   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
 //   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+//   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 //   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
 //   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
 //   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
@@ -293,6 +294,11 @@ public final class JoobQClient {
         public ScheduleOptions maxRetries(int maxRetries) { this.maxRetries = maxRetries; return this; }
         public ScheduleOptions encryptFields(String... fields) { this.encryptFields = List.of(fields); return this; }
         public ScheduleOptions uniqueKey(String key) { this.uniqueKey = key; return this; }
+    }
+
+    /** One slot of a sliding-window rate limit (Pro): {@code allowed} false means throttled, {@code retryAfterMs}
+     *  the wait before the next slot frees. */
+    public record RateLimitResult(boolean allowed, long retryAfterMs) {
     }
 
     /** Options of a workflow step: its input (references or values), retry policy and compensation. */
@@ -682,6 +688,10 @@ public final class JoobQClient {
         public Map<String, Object> registerSchedule(String name, String jobType, String queue, ScheduleOptions options) throws IOException, InterruptedException {
             return client.registerSchedule(name, jobType, queue, options);
         }
+
+        public RateLimitResult rateLimit(String key, int limit, long periodMs) throws IOException, InterruptedException {
+            return client.rateLimit(key, limit, periodMs);
+        }
     }
 
     private final String gatewayUrl;
@@ -804,6 +814,18 @@ public final class JoobQClient {
         body.put("encrypt_fields", o.encryptFields);
         body.put("unique_key", o.uniqueKey);
         return post("/api/v1/sdk/schedules", body);
+    }
+
+    /** Reserves one slot of a sliding-window rate limit (Pro), returning {@code {allowed, retry_after_ms}}. */
+    public RateLimitResult rateLimit(String key, int limit, long periodMs) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("key", key);
+        body.put("limit", limit);
+        body.put("period_ms", periodMs);
+        Map<String, Object> res = post("/api/v1/sdk/rate-limit", body);
+        Object retry = res.get("retry_after_ms");
+        return new RateLimitResult(Boolean.TRUE.equals(res.get("allowed")),
+            retry instanceof Number n ? n.longValue() : 0);
     }
 
     public boolean signalWorkflow(String workflowId, String signalName, Object payload) throws IOException, InterruptedException {

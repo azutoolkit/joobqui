@@ -5,6 +5,7 @@
 //   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
 //   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+//   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 //   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
 //   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
 //   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
@@ -767,6 +768,16 @@ final class JoobQClient
             'max_retries' => $options['max_retries'] ?? 3,
             'encrypt_fields' => $options['encrypt_fields'] ?? [],
             'unique_key' => $options['unique_key'] ?? null,
+        ]);
+    }
+
+    /** Consumes one token from the `$key` bucket (`$limit` per `$periodMs`). Answers `['allowed', 'retry_after_ms']`. */
+    public function rateLimit(string $key, int $limit, int $periodMs): array
+    {
+        return $this->post('/api/v1/sdk/rate-limit', [
+            'key' => $key,
+            'limit' => $limit,
+            'period_ms' => $periodMs,
         ]);
     }
 

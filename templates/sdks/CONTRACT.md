@@ -66,6 +66,15 @@ starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context o
   otherwise it goes to the dead letter queue. A non-retryable error (`NonRetryableError`, `NonRetryableException`,
   `joobq.NewNonRetryableError`, `Error::NonRetryable`) goes to the dead letter queue at once.
 
+## Rate limiting (Pro)
+
+- **Reserve** a slot of a sliding-window limit with `POST /sdk/rate-limit` (`rate_limit` / `rateLimit` / `RateLimit`):
+  send `{key, limit, period_ms}` and the gateway answers `{allowed, retry_after_ms}` — `allowed=true` means a slot was
+  granted (consumed), `allowed=false` gives the milliseconds until one frees up. `key` is caller-owned (a tenant, a job
+  class, anything). The call is atomic (check + consume in one step). It is a Pro feature: a deployment without a valid
+  Pro licence answers `402 pro_required`. Developers call it to pace their own enqueues; it does not itself enqueue or
+  block.
+
 ## Schedules
 
 - **Register** a cron or recurring job schedule with `POST /sdk/schedules` (`register_schedule` / `registerSchedule` /

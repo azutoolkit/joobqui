@@ -14,6 +14,13 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
+  # The verdict of a rate-limit reservation (`POST /sdk/rate-limit`): whether a slot was granted and, if not, how long
+  # until one frees up.
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkRateLimit, allowed : Bool, retry_after_ms : Int64 do
+    include JSON::Serializable
+  end
+
   # The result of registering a code-declared schedule: its id, kind ("job"/"workflow") and whether it was new.
   @[JSON::Serializable::Options(emit_nulls: true)]
   record SdkScheduleRegistered, id : String, name : String, kind : String, created : Bool do

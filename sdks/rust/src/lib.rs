@@ -4,6 +4,7 @@
 //   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
 //   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+//   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 //   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
 //   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
 //   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
@@ -508,6 +509,13 @@ struct ScheduleBody {
     unique_key: Option<String>,
 }
 
+/// The verdict of a `rate_limit` call: whether a token was granted, and when to retry if not.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RateLimitResult {
+    pub allowed: bool,
+    pub retry_after_ms: i64,
+}
+
 /// Options of a workflow step.
 pub struct StepOptions<TApp> {
     pub input: Value,
@@ -906,6 +914,12 @@ impl JoobQClient {
             unique_key: options.unique_key,
         };
         self.post("/api/v1/sdk/schedules", serde_json::to_value(body)?)
+    }
+
+    /// Consumes one token for `key` from a `limit`-per-`period_ms` window; `allowed` is false when the window is spent.
+    pub fn rate_limit(&self, key: &str, limit: i32, period_ms: i64) -> Result<RateLimitResult> {
+        let res = self.post("/api/v1/sdk/rate-limit", json!({"key": key, "limit": limit, "period_ms": period_ms}))?;
+        Ok(serde_json::from_value(res)?)
     }
 
     pub fn deregister_worker(&self, worker_id: &str) -> Result<()> {

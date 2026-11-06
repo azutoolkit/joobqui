@@ -144,6 +144,20 @@ class RegisterSchedJob
   end
 end
 
+class RateLimitJob
+  include JoobQ::Job
+  job_name "conf.ratelimit"
+  queue QUEUE
+  def self.perform(p, ctx)
+    key = "rl-#{p['probe']}"
+    r1 = ctx.rate_limit(key, 2, 60_000)
+    r2 = ctx.rate_limit(key, 2, 60_000)
+    r3 = ctx.rate_limit(key, 2, 60_000)
+    report(ctx, "ratelimit", p, allowed1: r1["allowed"], allowed2: r2["allowed"],
+                                allowed3: r3["allowed"], retry3: r3["retry_after_ms"])
+  end
+end
+
 class SlowJob
   include JoobQ::Job
   job_name "conf.slow"
@@ -213,6 +227,6 @@ worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"
                            app: App.new, concurrency: 8, service_name: "conformance-#{LANG}",
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
 [ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
- OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, SlowJob].each { |j| worker.register_job(j) }
+ OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob, SlowJob].each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
 worker.start

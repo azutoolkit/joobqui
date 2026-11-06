@@ -163,6 +163,7 @@ module JoobQUI::Api::Resources
       router.endpoint(Endpoints::Sdk::EnqueueJobsEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::StartWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RegisterScheduleEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::RateLimitEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::SignalWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RegisterBlueprintEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RegisterWorkerEndpoint.new(self), prefix: Handler::PREFIX)
@@ -173,6 +174,20 @@ module JoobQUI::Api::Resources
       router.endpoint(Endpoints::Sdk::CompleteTaskEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::FailTaskEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::AckTasksEndpoint.new(self), prefix: Handler::PREFIX)
+    end
+
+    # Reserves one slot of a sliding-window rate limit (Pro). Answers whether the slot was granted and, if not, how
+    # long until one frees up, so the caller can pace its own enqueues. 402 pro_required without a valid licence.
+    def rate_limit(req : Endpoints::Sdk::RateLimitRequest, api_req : Request) : Views::SdkRateLimit
+      Pro.require!
+      permit = begin
+        JoobQPro::RateLimiter.reserve(req.key, JoobQPro::RateLimit.new(req.limit, req.period_ms.milliseconds), @redis)
+      rescue ex : JoobQPro::LicenseError
+        raise ProRequired.new
+      rescue ex : ArgumentError
+        raise Invalid.new(ex.message.to_s)
+      end
+      Views::SdkRateLimit.new(permit.allowed, permit.retry_after_ms)
     end
 
     def enqueue_job(req : Endpoints::Sdk::EnqueueJobRequest, api_req : Request) : Views::SdkJobEnqueued

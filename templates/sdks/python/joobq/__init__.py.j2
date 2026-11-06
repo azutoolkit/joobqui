@@ -556,6 +556,9 @@ class ExecutionContext:
     def register_schedule(self, name: str, job_type: str, queue: str, **kwargs: Any) -> Dict[str, Any]:
         return self.client.register_schedule(name, job_type, queue, **kwargs)
 
+    def rate_limit(self, key: str, limit: int, period_ms: int) -> Dict[str, Any]:
+        return self.client.rate_limit(key, limit, period_ms)
+
 
 def failure(exc: BaseException, retryable: bool = True, checkpoints: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The fields that report `exc` to the gateway (`fail`, and a `fail` item of `ack_tasks`)."""
@@ -786,6 +789,11 @@ class JoobQClient:
             "encrypt_fields": encrypt_fields or [],
             "unique_key": unique_key,
         })
+
+    def rate_limit(self, key: str, limit: int, period_ms: int) -> Dict[str, Any]:
+        """Reserves one slot of a sliding-window rate limit (Pro), returning {allowed, retry_after_ms}. `allowed` false
+        gives the ms until a slot frees up. 402 pro_required without a Pro licence."""
+        return self._post("/api/v1/sdk/rate-limit", {"key": key, "limit": limit, "period_ms": period_ms})
 
     def register_blueprint(self, workflow_def: WorkflowBlueprint, worker_id: Optional[str] = None) -> Dict[str, Any]:
         """Sends the workflow's blueprint; the gateway keeps each new content hash (`created`) and ignores a known one."""

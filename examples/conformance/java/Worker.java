@@ -6,6 +6,7 @@ import io.joobq.JoobQClient.ExecutionContext;
 import io.joobq.JoobQClient.JobDefinition;
 import io.joobq.JoobQClient.JoobQWorker;
 import io.joobq.JoobQClient.NonRetryableException;
+import io.joobq.JoobQClient.RateLimitResult;
 import io.joobq.JoobQClient.ScheduleOptions;
 import io.joobq.JoobQClient.StepOptions;
 import io.joobq.JoobQClient.WorkflowBlueprint;
@@ -123,6 +124,14 @@ public final class Worker {
                 Map<String, Object> res = ctx.registerSchedule("conf-sched-" + LANG + "-" + probe, "conf.sched", QUEUE,
                     ScheduleOptions.every("3 seconds").payload(map("probe", probe)));
                 return report(ctx, "register_sched", p, map("id", res.get("id")));
+            }),
+            JobDefinition.<App>of("conf.ratelimit", QUEUE, 3, (p, ctx) -> {
+                String key = "rl-" + m(p).get("probe");
+                RateLimitResult r1 = ctx.rateLimit(key, 2, 60000);
+                RateLimitResult r2 = ctx.rateLimit(key, 2, 60000);
+                RateLimitResult r3 = ctx.rateLimit(key, 2, 60000);
+                return report(ctx, "ratelimit", p, map("allowed1", r1.allowed(), "allowed2", r2.allowed(),
+                    "allowed3", r3.allowed(), "retry3", r3.retryAfterMs()));
             }),
             JobDefinition.<App>of("conf.slow", QUEUE, 3, (p, ctx) -> {
                 Thread.sleep(m(p).get("ms") == null ? 2500 : num(m(p).get("ms")));

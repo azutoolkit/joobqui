@@ -2551,6 +2551,22 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.SdkRateLimit": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "retry_after_ms": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "allowed",
+          "retry_after_ms"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.SdkScheduleRegistered": {
         "properties": {
           "created": {
@@ -6103,6 +6119,87 @@
         "tags": [
           "Sdk"
         ]
+      }
+    },
+    "/api/v1/sdk/rate-limit": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.RateLimitEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "key": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "limit": {
+                    "format": "int32",
+                    "maximum": 10000000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "period_ms": {
+                    "format": "int64",
+                    "maximum": 86400000,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "key",
+                  "limit",
+                  "period_ms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkRateLimit"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Reserve one slot of a sliding-window rate limit (Pro)",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
       }
     },
     "/api/v1/sdk/schedules": {

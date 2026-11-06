@@ -108,6 +108,18 @@ namespace Conformance
                     var res = await ctx.RegisterScheduleAsync(name: "conf-sched-" + Lang + "-" + probe, queue: Queue, jobType: "conf.sched", every: "3 seconds", payload: new { probe });
                     return await Report(ctx, "register_sched", p, new() { ["id"] = res?["id"]?.GetValue<string>() });
                 }),
+                JobDefinition<App>.Define("conf.ratelimit", Queue, 3, async (p, ctx) =>
+                {
+                    var probe = p?["probe"]?.GetValue<string>();
+                    var key = "rl-" + probe;
+                    var r1 = await ctx.RateLimitAsync(key, 2, 60000);
+                    var r2 = await ctx.RateLimitAsync(key, 2, 60000);
+                    var r3 = await ctx.RateLimitAsync(key, 2, 60000);
+                    return await Report(ctx, "ratelimit", p, new()
+                    {
+                        ["allowed1"] = r1.Allowed, ["allowed2"] = r2.Allowed, ["allowed3"] = r3.Allowed, ["retry3"] = r3.RetryAfterMs,
+                    });
+                }),
                 JobDefinition<App>.Define("conf.slow", Queue, 3, async (p, ctx) =>
                 {
                     await Task.Delay((int)(p?["ms"] == null ? 2500 : Num(p["ms"])));

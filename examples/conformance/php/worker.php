@@ -183,6 +183,24 @@ final class RegisterSchedJob extends ConfJob
     }
 }
 
+final class RateLimitJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.ratelimit'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $key = 'rl-' . $p['probe'];
+        $r1 = $ctx->client->rateLimit($key, 2, 60000);
+        $r2 = $ctx->client->rateLimit($key, 2, 60000);
+        $r3 = $ctx->client->rateLimit($key, 2, 60000);
+        return report($ctx, 'ratelimit', $p, [
+            'allowed1' => $r1['allowed'] ?? null,
+            'allowed2' => $r2['allowed'] ?? null,
+            'allowed3' => $r3['allowed'] ?? null,
+            'retry3' => $r3['retry_after_ms'] ?? null,
+        ]);
+    }
+}
+
 final class SlowJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.slow'; }
@@ -256,7 +274,7 @@ $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('J
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
     appFactory: fn () => new App());
-foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, SlowJob::class] as $job) {
+foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, SlowJob::class] as $job) {
     $worker->registerJob($job);
 }
 foreach ($workflows as $w) {

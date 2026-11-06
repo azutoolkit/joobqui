@@ -85,6 +85,13 @@ const jobs = [
     const res = await ctx.registerSchedule(`conf-sched-${LANG}-${probe}`, 'conf.sched', QUEUE, { every: '3 seconds', payload: { probe } })
     return report(ctx, 'register_sched', p, { id: res.id })
   } }),
+  defineJob<App>({ name: 'conf.ratelimit', queue: QUEUE, perform: async (p, ctx) => {
+    const key = `rl-${p.probe}` // limit 2 per 60s: first two allowed, third denied with a retry-after
+    const r1 = await ctx.rateLimit(key, 2, 60000)
+    const r2 = await ctx.rateLimit(key, 2, 60000)
+    const r3 = await ctx.rateLimit(key, 2, 60000)
+    return report(ctx, 'ratelimit', p, { allowed1: r1.allowed, allowed2: r2.allowed, allowed3: r3.allowed, retry3: r3.retryAfterMs })
+  } }),
   defineJob<App>({ name: 'conf.slow', queue: QUEUE, perform: async (p, ctx) => { await sleep(p.ms ?? 2500); return report(ctx, 'slow', p) } }),
 ]
 

@@ -5,6 +5,7 @@
 #   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
 #   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 #   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+#   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 #   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
 #   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
 #   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
@@ -506,6 +507,10 @@ module JoobQ
     def register_schedule(name, job_type, queue, **opts)
       @client.register_schedule(name, job_type, queue, **opts)
     end
+
+    def rate_limit(key, limit, period_ms)
+      @client.rate_limit(key, limit, period_ms)
+    end
   end
 
   # The fields that report `error` to the gateway (`fail_task`, and a "fail" item of `ack_tasks`).
@@ -649,6 +654,12 @@ module JoobQ
         encrypt_fields: encrypt_fields,
         unique_key: unique_key
       })
+    end
+
+    # Consumes one unit of a Pro rate-limit window with POST /sdk/rate-limit. Answers
+    # `{"allowed" => Bool, "retry_after_ms" => Int}`.
+    def rate_limit(key, limit, period_ms)
+      post("/api/v1/sdk/rate-limit", { key: key, limit: limit, period_ms: period_ms })
     end
 
     def signal_workflow(id:, name:, payload: nil)

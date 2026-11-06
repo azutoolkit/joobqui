@@ -129,6 +129,24 @@ func main() {
 			}
 			return report(ec, "register_sched", p, map[string]any{"id": res.ID})
 		}),
+		joobq.DefineJob[*App]("conf.ratelimit", opts, func(p map[string]any, ec *EC) (any, error) {
+			key := fmt.Sprintf("rl-%v", p["probe"])
+			r1, err := ec.Client.RateLimit(ec.Ctx, key, 2, 60000)
+			if err != nil {
+				return nil, err
+			}
+			r2, err := ec.Client.RateLimit(ec.Ctx, key, 2, 60000)
+			if err != nil {
+				return nil, err
+			}
+			r3, err := ec.Client.RateLimit(ec.Ctx, key, 2, 60000)
+			if err != nil {
+				return nil, err
+			}
+			return report(ec, "ratelimit", p, map[string]any{
+				"allowed1": r1.Allowed, "allowed2": r2.Allowed, "allowed3": r3.Allowed, "retry3": r3.RetryAfterMs,
+			})
+		}),
 		joobq.DefineJob[*App]("conf.slow", opts, func(p map[string]any, ec *EC) (any, error) {
 			ms := num(p["ms"])
 			if ms == 0 {

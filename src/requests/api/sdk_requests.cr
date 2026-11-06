@@ -49,6 +49,23 @@ module JoobQUI::Api::Endpoints::Sdk
     end
   end
 
+  # `POST /sdk/rate-limit`: reserve one slot of a sliding-window rate limit (Pro). `key` is the caller-owned bucket
+  # (e.g. a tenant or job class); `limit` requests per `period_ms`. Answers whether the slot was granted.
+  struct RateLimitRequest
+    include Contract
+
+    getter key : String
+    getter limit : Int32
+    getter period_ms : Int64
+
+    def initialize(@key, @limit, @period_ms)
+    end
+
+    validate key, presence: true, size: 1..200, message: "key is required (1..200 chars)"
+    validate limit, gte: 1, lte: 10_000_000, message: "limit must be between 1 and 10000000"
+    validate period_ms, gte: 1_i64, lte: 86_400_000_i64, message: "period_ms must be between 1 and 86400000 (24h)"
+  end
+
   # `POST /sdk/schedules`: a code-declared cron/recurring job or workflow schedule, registered idempotently by name.
   struct RegisterScheduleRequest
     include Contract

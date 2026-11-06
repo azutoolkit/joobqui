@@ -4,6 +4,7 @@
 //   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
 //   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+//   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 //   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
 //   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
 //   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
@@ -1058,6 +1059,20 @@ func (c *Client) RegisterSchedule(ctx context.Context, in ScheduleInput) (Schedu
 	}
 	var out ScheduleRegistered
 	err := c.post(ctx, "/api/v1/sdk/schedules", body, &out)
+	return out, err
+}
+
+// RateLimitResult is the gateway's answer to RateLimit: Allowed is false when the key is over its limit, and
+// RetryAfterMs is how long to wait before the next attempt may be allowed.
+type RateLimitResult struct {
+	Allowed      bool  `json:"allowed"`
+	RetryAfterMs int64 `json:"retry_after_ms"`
+}
+
+// RateLimit consumes one token for key against a limit per periodMs window via POST /api/v1/sdk/rate-limit.
+func (c *Client) RateLimit(ctx context.Context, key string, limit int, periodMs int64) (RateLimitResult, error) {
+	var out RateLimitResult
+	err := c.post(ctx, "/api/v1/sdk/rate-limit", map[string]any{"key": key, "limit": limit, "period_ms": periodMs}, &out)
 	return out, err
 }
 

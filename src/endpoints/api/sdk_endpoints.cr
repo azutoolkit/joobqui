@@ -65,6 +65,22 @@ module JoobQUI::Api::Endpoints::Sdk
     end
   end
 
+  struct RateLimitEndpoint
+    include Azu::Endpoint(RateLimitRequest, Azu::Response::Json(Views::SdkRateLimit))
+    include Served
+
+    post "/sdk/rate-limit"
+    require_role :operator
+    summary "Reserve one slot of a sliding-window rate limit (Pro)"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkRateLimit)
+      Azu::Response::Json.new(@gateway.rate_limit(rate_limit_request, api))
+    end
+  end
+
   struct SignalWorkflowEndpoint
     include Azu::Endpoint(SignalWorkflowRequest, Azu::Response::Json(Views::SdkWorkflowSignaled))
     include Served

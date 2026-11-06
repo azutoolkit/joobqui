@@ -4,6 +4,7 @@
 //   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
 //   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+//   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 //   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
 //   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
 //   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
@@ -630,6 +631,10 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   ): Promise<{ id: string; name: string; kind: string; created: boolean }> {
     return this.client.registerSchedule(name, jobType, queue, options)
   }
+
+  async rateLimit(key: string, limit: number, periodMs: number): Promise<{ allowed: boolean; retryAfterMs: number }> {
+    return this.client.rateLimit(key, limit, periodMs)
+  }
 }
 
 export interface EnqueueJobOptions {
@@ -795,6 +800,17 @@ export class JoobQClient {
 
   async signalWorkflow(id: string, name: string, payload: unknown = null): Promise<{ id: string; accepted: boolean }> {
     return this.post(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/signal`, { name, payload })
+  }
+
+  /** Consumes one token from the distributed rate limiter `key` (at most `limit` per `periodMs`). `allowed` is false
+   * when the window is exhausted; `retryAfterMs` says how long until a token frees up. */
+  async rateLimit(key: string, limit: number, periodMs: number): Promise<{ allowed: boolean; retryAfterMs: number }> {
+    const res = await this.post<{ allowed: boolean; retry_after_ms: number }>('/api/v1/sdk/rate-limit', {
+      key,
+      limit,
+      period_ms: periodMs,
+    })
+    return { allowed: res.allowed, retryAfterMs: res.retry_after_ms }
   }
 
   /** Registers a recurring job schedule. Pass exactly one of `cron` or `every` (`every` is `"<count> <unit>"`, e.g.

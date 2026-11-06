@@ -756,6 +756,16 @@ final class JoobQClient
         ]);
     }
 
+    /** Consumes one token from the `$key` bucket (`$limit` per `$periodMs`). Answers `['allowed', 'retry_after_ms']`. */
+    public function rateLimit(string $key, int $limit, int $periodMs): array
+    {
+        return $this->post('/api/v1/sdk/rate-limit', [
+            'key' => $key,
+            'limit' => $limit,
+            'period_ms' => $periodMs,
+        ]);
+    }
+
     public function signalWorkflow(string $id, string $name, mixed $payload = null): array
     {
         return $this->post('/api/v1/sdk/workflows/' . rawurlencode($id) . '/signal', [

@@ -1047,6 +1047,20 @@ func (c *Client) RegisterSchedule(ctx context.Context, in ScheduleInput) (Schedu
 	return out, err
 }
 
+// RateLimitResult is the gateway's answer to RateLimit: Allowed is false when the key is over its limit, and
+// RetryAfterMs is how long to wait before the next attempt may be allowed.
+type RateLimitResult struct {
+	Allowed      bool  `json:"allowed"`
+	RetryAfterMs int64 `json:"retry_after_ms"`
+}
+
+// RateLimit consumes one token for key against a limit per periodMs window via POST /api/v1/sdk/rate-limit.
+func (c *Client) RateLimit(ctx context.Context, key string, limit int, periodMs int64) (RateLimitResult, error) {
+	var out RateLimitResult
+	err := c.post(ctx, "/api/v1/sdk/rate-limit", map[string]any{"key": key, "limit": limit, "period_ms": periodMs}, &out)
+	return out, err
+}
+
 func (c *Client) RegisterWorker(ctx context.Context, workerID string, queues []string, concurrency int) error {
 	host, _ := os.Hostname()
 	body := map[string]any{

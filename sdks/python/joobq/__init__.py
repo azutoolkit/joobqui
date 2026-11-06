@@ -4,6 +4,7 @@
 #   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
 #   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 #   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+#   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 #   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
 #   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
 #   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
@@ -570,6 +571,9 @@ class ExecutionContext:
     def register_schedule(self, name: str, job_type: str, queue: str, **kwargs: Any) -> Dict[str, Any]:
         return self.client.register_schedule(name, job_type, queue, **kwargs)
 
+    def rate_limit(self, key: str, limit: int, period_ms: int) -> Dict[str, Any]:
+        return self.client.rate_limit(key, limit, period_ms)
+
 
 def failure(exc: BaseException, retryable: bool = True, checkpoints: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The fields that report `exc` to the gateway (`fail`, and a `fail` item of `ack_tasks`)."""
@@ -800,6 +804,11 @@ class JoobQClient:
             "encrypt_fields": encrypt_fields or [],
             "unique_key": unique_key,
         })
+
+    def rate_limit(self, key: str, limit: int, period_ms: int) -> Dict[str, Any]:
+        """Reserves one slot of a sliding-window rate limit (Pro), returning {allowed, retry_after_ms}. `allowed` false
+        gives the ms until a slot frees up. 402 pro_required without a Pro licence."""
+        return self._post("/api/v1/sdk/rate-limit", {"key": key, "limit": limit, "period_ms": period_ms})
 
     def register_blueprint(self, workflow_def: WorkflowBlueprint, worker_id: Optional[str] = None) -> Dict[str, Any]:
         """Sends the workflow's blueprint; the gateway keeps each new content hash (`created`) and ignores a known one."""

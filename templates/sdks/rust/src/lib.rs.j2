@@ -494,6 +494,13 @@ struct ScheduleBody {
     unique_key: Option<String>,
 }
 
+/// The verdict of a `rate_limit` call: whether a token was granted, and when to retry if not.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RateLimitResult {
+    pub allowed: bool,
+    pub retry_after_ms: i64,
+}
+
 /// Options of a workflow step.
 pub struct StepOptions<TApp> {
     pub input: Value,
@@ -892,6 +899,12 @@ impl JoobQClient {
             unique_key: options.unique_key,
         };
         self.post("/api/v1/sdk/schedules", serde_json::to_value(body)?)
+    }
+
+    /// Consumes one token for `key` from a `limit`-per-`period_ms` window; `allowed` is false when the window is spent.
+    pub fn rate_limit(&self, key: &str, limit: i32, period_ms: i64) -> Result<RateLimitResult> {
+        let res = self.post("/api/v1/sdk/rate-limit", json!({"key": key, "limit": limit, "period_ms": period_ms}))?;
+        Ok(serde_json::from_value(res)?)
     }
 
     pub fn deregister_worker(&self, worker_id: &str) -> Result<()> {

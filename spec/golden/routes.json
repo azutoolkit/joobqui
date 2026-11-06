@@ -2385,6 +2385,19 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkRateLimit": {
+            "properties": {
+              "allowed": {
+                "type": "string"
+              },
+              "retry_after_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkScheduleRegistered": {
             "properties": {
               "created": {
@@ -5277,6 +5290,75 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/rate-limit": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "key": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "limit": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "period_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/schedules": {
@@ -8850,6 +8932,19 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkRateLimit": {
+            "properties": {
+              "allowed": {
+                "type": "string"
+              },
+              "retry_after_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkScheduleRegistered": {
             "properties": {
               "created": {
@@ -9188,6 +9283,75 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/rate-limit": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "key": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "limit": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "period_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/schedules": {
@@ -10577,6 +10741,19 @@
         "code": "invalid_request",
         "details": null,
         "message": "jobs must hold 1 to 500 jobs"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/rate-limit": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "key is required"
       }
     },
     "cache-control": "no-store",
@@ -13566,6 +13743,19 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkRateLimit": {
+            "properties": {
+              "allowed": {
+                "type": "string"
+              },
+              "retry_after_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkScheduleRegistered": {
             "properties": {
               "created": {
@@ -16458,6 +16648,75 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/rate-limit": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "key": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "limit": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "period_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/schedules": {
@@ -20039,6 +20298,19 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkRateLimit": {
+            "properties": {
+              "allowed": {
+                "type": "string"
+              },
+              "retry_after_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkScheduleRegistered": {
             "properties": {
               "created": {
@@ -20377,6 +20649,75 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/rate-limit": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "key": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "limit": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "period_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/schedules": {
@@ -21769,6 +22110,19 @@
     "status": 401
   },
   "anonymous POST /sdk/jobs/batch": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/rate-limit": {
     "body": {
       "error": {
         "code": "unauthenticated",
@@ -24746,6 +25100,19 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkRateLimit": {
+            "properties": {
+              "allowed": {
+                "type": "string"
+              },
+              "retry_after_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkScheduleRegistered": {
             "properties": {
               "created": {
@@ -27638,6 +28005,75 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/rate-limit": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "key": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "limit": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "period_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/schedules": {
@@ -31211,6 +31647,19 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkRateLimit": {
+            "properties": {
+              "allowed": {
+                "type": "string"
+              },
+              "retry_after_ms": {
+                "format": "string",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkScheduleRegistered": {
             "properties": {
               "created": {
@@ -31549,6 +31998,75 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/rate-limit": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "key": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "limit": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "period_ms": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/schedules": {
@@ -32944,6 +33462,19 @@
         "code": "invalid_request",
         "details": null,
         "message": "jobs must hold 1 to 500 jobs"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/rate-limit": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "key is required"
       }
     },
     "cache-control": "no-store",

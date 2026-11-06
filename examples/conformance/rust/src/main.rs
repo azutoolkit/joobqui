@@ -109,6 +109,15 @@ fn main() {
             })?;
             report(ctx, "register_sched", &p, json!({"id": res["id"]}))
         }),
+        JobDef::new("conf.ratelimit", queue.clone(), |p: Value, ctx: &Ctx| {
+            let probe = p["probe"].as_str().unwrap_or("");
+            let key = format!("rl-{}", probe);
+            let client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));
+            let r1 = client.rate_limit(&key, 2, 60000)?;
+            let r2 = client.rate_limit(&key, 2, 60000)?;
+            let r3 = client.rate_limit(&key, 2, 60000)?;
+            report(ctx, "ratelimit", &p, json!({"allowed1": r1.allowed, "allowed2": r2.allowed, "allowed3": r3.allowed, "retry3": r3.retry_after_ms}))
+        }),
         JobDef::new("conf.slow", queue.clone(), |p: Value, ctx: &Ctx| {
             std::thread::sleep(std::time::Duration::from_millis(p["ms"].as_u64().unwrap_or(2500)));
             report(ctx, "slow", &p, json!({}))

@@ -106,6 +106,14 @@ def sched_job(payload, ctx):
     report(ctx, "sched", payload)
 
 
+@job("conf.ratelimit", queue=QUEUE)
+def ratelimit_job(payload, ctx):
+    key = "rl-" + payload["probe"]
+    r = [ctx.rate_limit(key, 2, 60000) for _ in range(3)]
+    report(ctx, "ratelimit", payload, allowed1=r[0].get("allowed"), allowed2=r[1].get("allowed"),
+           allowed3=r[2].get("allowed"), retry3=r[2].get("retry_after_ms"))
+
+
 @job("conf.register_sched", queue=QUEUE)
 def register_sched_job(payload, ctx):
     probe = payload["probe"]
@@ -230,7 +238,7 @@ def main():
         options["lease_ttl_ms"] = int(os.environ.get("CONF_LEASE_TTL_MS", "30000"))
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
     for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
-              produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job):
+              produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job, ratelimit_job):
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)

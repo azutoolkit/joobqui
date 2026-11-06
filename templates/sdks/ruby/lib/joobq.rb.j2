@@ -492,6 +492,10 @@ module JoobQ
     def register_schedule(name, job_type, queue, **opts)
       @client.register_schedule(name, job_type, queue, **opts)
     end
+
+    def rate_limit(key, limit, period_ms)
+      @client.rate_limit(key, limit, period_ms)
+    end
   end
 
   # The fields that report `error` to the gateway (`fail_task`, and a "fail" item of `ack_tasks`).
@@ -635,6 +639,12 @@ module JoobQ
         encrypt_fields: encrypt_fields,
         unique_key: unique_key
       })
+    end
+
+    # Consumes one unit of a Pro rate-limit window with POST /sdk/rate-limit. Answers
+    # `{"allowed" => Bool, "retry_after_ms" => Int}`.
+    def rate_limit(key, limit, period_ms)
+      post("/api/v1/sdk/rate-limit", { key: key, limit: limit, period_ms: period_ms })
     end
 
     def signal_workflow(id:, name:, payload: nil)

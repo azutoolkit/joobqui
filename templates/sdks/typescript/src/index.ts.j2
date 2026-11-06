@@ -616,6 +616,10 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   ): Promise<{ id: string; name: string; kind: string; created: boolean }> {
     return this.client.registerSchedule(name, jobType, queue, options)
   }
+
+  async rateLimit(key: string, limit: number, periodMs: number): Promise<{ allowed: boolean; retryAfterMs: number }> {
+    return this.client.rateLimit(key, limit, periodMs)
+  }
 }
 
 export interface EnqueueJobOptions {
@@ -781,6 +785,17 @@ export class JoobQClient {
 
   async signalWorkflow(id: string, name: string, payload: unknown = null): Promise<{ id: string; accepted: boolean }> {
     return this.post(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/signal`, { name, payload })
+  }
+
+  /** Consumes one token from the distributed rate limiter `key` (at most `limit` per `periodMs`). `allowed` is false
+   * when the window is exhausted; `retryAfterMs` says how long until a token frees up. */
+  async rateLimit(key: string, limit: number, periodMs: number): Promise<{ allowed: boolean; retryAfterMs: number }> {
+    const res = await this.post<{ allowed: boolean; retry_after_ms: number }>('/api/v1/sdk/rate-limit', {
+      key,
+      limit,
+      period_ms: periodMs,
+    })
+    return { allowed: res.allowed, retryAfterMs: res.retry_after_ms }
   }
 
   /** Registers a recurring job schedule. Pass exactly one of `cron` or `every` (`every` is `"<count> <unit>"`, e.g.

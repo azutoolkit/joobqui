@@ -4,6 +4,7 @@
 //   - POST /api/v1/sdk/jobs: Enqueue a background job onto a queue
 //   - POST /api/v1/sdk/jobs/batch: Enqueue up to 500 background jobs in one call
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
+//   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 //   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
 //   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
 //   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
@@ -228,6 +229,9 @@ namespace JoobQ
 
     /// <summary>Per-call options of an enqueue; the queue, retries and sealed fields come from the definition.</summary>
     public sealed record EnqueueOptions(long DelayMs = 0, string? Jid = null, string? UniqueKey = null, Dictionary<string, object?>? Context = null, long? RunAtMs = null, long? ExpiresMs = null, long? TimeoutMs = null);
+
+    /// <summary>The gateway's Pro rate-limiter verdict (wire keys <c>allowed</c>, <c>retry_after_ms</c>).</summary>
+    public sealed record RateLimitResult(bool Allowed, long RetryAfterMs);
 
     /// <summary>A code-first workflow, the same DSL as <c>JoobQPro::Workflows::DSL</c>.</summary>
     public sealed class WorkflowBlueprint<TApp>
@@ -553,6 +557,9 @@ namespace JoobQ
         public Task<JsonNode?> RegisterScheduleAsync(string name, string queue, string jobType, string? cron = null, string? every = null,
             string timezone = "UTC", object? payload = null, int maxRetries = 3, string[]? encryptFields = null, string? uniqueKey = null, CancellationToken ct = default)
             => Client.RegisterScheduleAsync(name, queue, jobType, cron, every, timezone, payload, maxRetries, encryptFields, uniqueKey, ct);
+
+        public Task<RateLimitResult> RateLimitAsync(string key, int limit, long periodMs, CancellationToken ct = default)
+            => Client.RateLimitAsync(key, limit, periodMs, ct);
     }
 
     /// <summary>The gateway's HTTP client (<c>/api/v1/sdk/*</c>, bearer <c>JOOBQUI_SDK_TOKEN</c>).</summary>
@@ -632,6 +639,13 @@ namespace JoobQ
                 ["name"] = name, ["input"] = input, ["task_queue"] = taskQueue, ["context"] = ContextOf(context),
             }, ct);
             return res?["id"]?.GetValue<string>() ?? "";
+        }
+
+        /// <summary>Asks the gateway's Pro rate limiter whether <paramref name="key"/> may proceed (<c>limit</c> hits per <c>periodMs</c>).</summary>
+        public async Task<RateLimitResult> RateLimitAsync(string key, int limit, long periodMs, CancellationToken ct = default)
+        {
+            var res = await PostAsync("/api/v1/sdk/rate-limit", new Dictionary<string, object?> { ["key"] = key, ["limit"] = limit, ["period_ms"] = periodMs }, ct);
+            return new RateLimitResult(res?["allowed"]?.GetValue<bool>() ?? false, (long)(res?["retry_after_ms"]?.GetValue<double>() ?? 0));
         }
 
         /// <summary>Registers a job schedule (pass exactly one of <paramref name="cron"/> or <paramref name="every"/>, e.g. "3 seconds"); the gateway keeps it by name.</summary>
