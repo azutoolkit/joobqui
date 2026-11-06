@@ -22,18 +22,23 @@ module JoobQUI::Schedules
 
     @quit : ::Channel(Nil)?
     @fibers = [] of ::Channel(Nil)
+    @running_ids = Set(String).new
+    @lock = Sync::Mutex.new
 
     # Waits between attempts to enqueue a tick's job (the claim is held meanwhile).
     ENQUEUE_WAITS = [0.2.seconds, 1.second, 3.seconds]
+    # How often the runner looks for code-declared SDK schedules registered since it started, so a new one fires
+    # without a restart. 0 disables it (specs with a fixed catalog).
+    RECONCILE_EVERY = 15.seconds
 
     def initialize(@catalog : Catalog, @state : State, @store : JoobQ::RedisStore, @clock : -> Time = -> { Time.utc },
-                   @enqueue_waits : Array(Time::Span) = ENQUEUE_WAITS)
+                   @enqueue_waits : Array(Time::Span) = ENQUEUE_WAITS, @reconcile_every : Time::Span = RECONCILE_EVERY)
     end
 
-    # The runner for this deployment's configuration and Redis.
+    # The runner for this deployment's configuration and Redis (including code-declared SDK schedules).
     def self.default : Runner
       store = JoobQ::RedisStore.instance
-      new(Catalog.from_config, State.new(store.redis), store)
+      new(Catalog.from_config(dynamic: SdkStore.new(store.redis)), State.new(store.redis), store)
     end
 
     # One fiber per schedule that can run; the ones that cannot are logged and left to the console to show. Starting a
@@ -47,20 +52,45 @@ module JoobQUI::Schedules
         Log.warn(exception: ex) { "Could not trim old schedule runs; starting anyway" } # housekeeping must not stop the schedules
       end
       quit = @quit = ::Channel(Nil).new
-      @catalog.all.each do |definition|
-        if problem = @catalog.problem(definition)
-          Log.warn { "Schedule #{definition.id} (#{definition.name}) is not running: #{problem}" }
-          next
-        end
-        done = ::Channel(Nil).new
-        @fibers << done
-        spawn(name: "schedule-#{definition.id}") do
-          run_forever(definition, quit)
-        ensure
-          done.close
+      @catalog.all.each { |definition| spawn_schedule(definition, quit) }
+      spawn(name: "schedule-reconcile") { reconcile_forever(quit) } if @reconcile_every > Time::Span.zero
+      self
+    end
+
+    # Spawns one schedule's loop, unless it cannot run or is already running. Guarded, so the reconcile fiber and the
+    # initial start never start the same schedule twice.
+    private def spawn_schedule(definition : Definition, quit : ::Channel(Nil)) : Nil
+      if problem = @catalog.problem(definition)
+        Log.warn { "Schedule #{definition.id} (#{definition.name}) is not running: #{problem}" }
+        return
+      end
+      done = @lock.synchronize do
+        next nil unless @running_ids.add?(definition.id)
+        channel = ::Channel(Nil).new
+        @fibers << channel
+        channel
+      end
+      return unless done
+
+      spawn(name: "schedule-#{definition.id}") do
+        run_forever(definition, quit)
+      ensure
+        done.close
+        @lock.synchronize { @running_ids.delete(definition.id) }
+      end
+    end
+
+    # Looks for schedules registered since the runner started (code-declared SDK schedules), and starts their loops.
+    # A removed schedule's fiber is left to the console's pause to stop; this only adds.
+    private def reconcile_forever(quit : ::Channel(Nil)) : Nil
+      loop do
+        break if nap(@reconcile_every, quit)
+        begin
+          @catalog.refresh.each { |definition| spawn_schedule(definition, quit) }
+        rescue ex
+          Log.warn(exception: ex) { "Could not reconcile code-declared schedules; will look again later" }
         end
       end
-      self
     end
 
     # Wakes every fiber from its wait and returns once they have all ended. A fiber in the middle of a tick finishes it.
@@ -82,21 +112,21 @@ module JoobQUI::Schedules
       end
       return Outcome::Taken unless @state.claim(definition.id, tick)
 
-      job = enqueue(definition) || begin
+      result = enqueue(definition) || begin
         release(definition, tick) # only now, so no other worker can fire a tick this one may still have queued
         return Outcome::Failed
       end
 
       begin
-        @state.record_run(definition.id, job.jid.to_s, "schedule")
+        @state.record_run(definition.id, result.jid, "schedule")
       rescue ex
-        Log.warn(exception: ex) { "Schedule #{definition.id} enqueued #{job.jid} but could not record the run" }
+        Log.warn(exception: ex) { "Schedule #{definition.id} enqueued #{result.jid} but could not record the run" }
       end
       Outcome::Fired
     end
 
     # Tries a few times, keeping the claim; nil when it gave up.
-    private def enqueue(definition : Definition) : JoobQ::Job?
+    private def enqueue(definition : Definition) : Enqueuer::Enqueued?
       attempt = 0
       loop do
         return Enqueuer.new(@store).enqueue(definition)
@@ -152,15 +182,38 @@ module JoobQUI::Schedules
     end
   end
 
-  # Builds a schedule's job and puts it on its queue.
+  # Builds a schedule's job and puts it on its queue. For a compiled-in Crystal job it builds the class through
+  # `JobTypes` and enqueues it with JoobQ; for an SDK schedule it writes an SDK job document through `SdkJobWriter`
+  # (the same path `POST /sdk/jobs` takes), so any SDK worker on the queue claims it.
   class Enqueuer
+    # The small result the runner and the "run now" route report: the job id and the queue it landed on.
+    record Enqueued, jid : String, queue : String
+
     def initialize(@store : JoobQ::RedisStore)
     end
 
-    def enqueue(definition : Definition) : JoobQ::Job
-      job = JobTypes.build(definition.job_class, definition.args)
-      @store.enqueue(job)
-      job
+    def enqueue(definition : Definition) : Enqueued
+      if spec = definition.sdk
+        enqueue_sdk(definition, spec)
+      else
+        job = JobTypes.build(definition.job_class, definition.args)
+        @store.enqueue(job)
+        Enqueued.new(job.jid.to_s, job.queue)
+      end
+    end
+
+    private def enqueue_sdk(definition : Definition, spec : Definition::SdkSpec) : Enqueued
+      jid = UUID.random.to_s
+      req = JoobQUI::Api::Endpoints::Sdk::EnqueueJobRequest.new(
+        queue: spec.queue, job_type: spec.job_type, payload: spec.payload, jid: jid,
+        max_retries: spec.max_retries, encrypt_fields: spec.encrypt_fields, unique_key: spec.unique_key)
+      # A fresh notifier publishes `joobqui:sdk:notify:<queue>` so waiting SDK polls in any process wake at once; it
+      # starts no listener, so it is cheap to build per enqueue. (Push-delivery workers pick a scheduled job up on
+      # their next poll, as they do a promoted delayed job: the runner does not call the gateway's push dispatch.)
+      notifier = JoobQUI::Api::SdkNotify.new(@store.redis, -> { JoobQUI::RedisConfig.current.client })
+      written = JoobQUI::Api::SdkJobWriter.new(@store.redis, notifier).store_jobs([{req, jid}])
+      view = written.views.first
+      Enqueued.new(view.jid, view.queue)
     end
   end
 end

@@ -39,6 +39,10 @@ JoobQUI::Licensing::DeploymentVerifier.current = license_verifier
 license_verifier.start_background_heartbeat!
 
 api = JoobQUI.api_server.start
+# Fire the configured schedules from the web process too, so the shipped deploy/selfhosted.compose.yml (app plus an
+# SDK worker, no `--worker`) still runs `schedulers:` and `sdk_schedules:` entries. The Redis tick claim means running
+# a runner here as well as in any `--worker` process never doubles a job.
+schedule_runner = JoobQUI::Schedules::Runner.default.start
 licensed_stack = JoobQUI.handler_stack(api,
   request_log: JoobQUI::Licensing::SafeRequestLog.new,
   before_console: JoobQUI::Licensing::LicensedGate.new(license_settings, license_verifier))
@@ -47,4 +51,4 @@ JoobQUI.start licensed_stack
 # The server has stopped (SIGINT or SIGTERM): stop the API's background work, the workflow workers, JoobQ's schedulers and
 # queues, then give the leases back so another instance takes over (see JoobQUI::Shutdown). Exit 3 when a step failed or
 # ran out of time, like a `--worker` process that had to abandon jobs.
-exit 3 unless JoobQUI::Shutdown.run(JoobQUI::Shutdown.steps(-> { license_verifier.stop_background_heartbeat!; api.stop }))
+exit 3 unless JoobQUI::Shutdown.run(JoobQUI::Shutdown.steps(-> { license_verifier.stop_background_heartbeat!; schedule_runner.stop; api.stop }))

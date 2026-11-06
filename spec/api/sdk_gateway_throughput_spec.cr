@@ -122,6 +122,10 @@ describe "SDK gateway batched calls" do
     results[2]["error"]["code"].as_s.should eq("not_found")
     results.values_at(0, 1, 3).each { |r| r["error"].raw.should be_nil }
 
+    # A retryable failure is re-enqueued through the delayed set with exponential backoff, not straight onto the
+    # queue, so it is not claimable until the sweeper promotes it.
+    SdkThroughputSpec.poll("tp-ack").should be_empty
+    AccessSpec.api.sdk_gateway.sweep(0_i64, Time.utc.to_unix_ms + 5_000)
     again = SdkThroughputSpec.poll("tp-ack")
     again.map { |t| t["id"].as_s }.should eq([retried])
     again[0]["attempt"].as_i.should eq(2)

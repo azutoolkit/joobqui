@@ -91,6 +91,16 @@ module JoobQUI::Api
       @redis.hget(PREFIX + name, hash).try { |json| Record.from_json(json) }
     end
 
+    # The `task_queue` a run of workflow `name` pinned to the engine definition `def_hash` should be orchestrated on,
+    # read from the blueprint that definition stands for; nil when there is no blueprint (a legacy or Crystal run).
+    def task_queue(name : String, def_hash : String) : String?
+      hash = @redis.hget(BY_DEF + name, def_hash) || return
+      record = find(name, hash) || return
+      record.blueprint["task_queue"]?.try(&.as_s?)
+    rescue JSON::ParseException | KeyError | TypeCastError
+      nil
+    end
+
     private def lookup(name : String, def_hash : String) : JoobQPro::Workflows::Definition?
       hash = @redis.hget(BY_DEF + name, def_hash) || return
       record = find(name, hash) || return
@@ -177,13 +187,19 @@ module JoobQUI::Api
 
       version = body["version"]?.try(&.as_i?) || 1
       raise Invalid.new("blueprint.version must be between 1 and 1000000") unless 1 <= version <= 1_000_000
-      object({
+      normal = {
         "name"       => JSON::Any.new(name),
         "version"    => JSON::Any.new(version.to_i64),
         "task_queue" => JSON::Any.new(Api.clean(body["task_queue"]?.try(&.as_s?) || "workflows", 128)),
         "queries"    => JSON::Any.new(normal_queries),
         "nodes"      => JSON::Any.new(normal_nodes),
-      })
+      }
+      # The workflow-level timeout (the whole run's deadline), kept so it survives normalization and is versioned by
+      # the blueprint hash instead of being dropped. The engine mapping of it lands with the SDK Pro waves.
+      if timeout = milliseconds(body["timeout_ms"]?, "timeout_ms")
+        normal["timeout_ms"] = JSON::Any.new(timeout)
+      end
+      object(normal)
     end
 
     private def normal_node(raw : JSON::Any, depth : Int32, seen : Set(String)) : JSON::Any

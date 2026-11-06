@@ -14,6 +14,12 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
+  # The result of registering a code-declared schedule: its id, kind ("job"/"workflow") and whether it was new.
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkScheduleRegistered, id : String, name : String, kind : String, created : Bool do
+    include JSON::Serializable
+  end
+
   # `created` is false when the gateway knew this version already (a no-op).
   @[JSON::Serializable::Options(emit_nulls: true)]
   record SdkBlueprintRegistered, name : String, blueprint_hash : String, created : Bool, definition : String? do

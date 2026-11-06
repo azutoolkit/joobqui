@@ -49,6 +49,22 @@ module JoobQUI::Api::Endpoints::Sdk
     end
   end
 
+  struct RegisterScheduleEndpoint
+    include Azu::Endpoint(RegisterScheduleRequest, Azu::Response::Json(Views::SdkScheduleRegistered))
+    include Served
+
+    post "/sdk/schedules"
+    require_role :operator
+    summary "Register a code-declared cron/recurring job or workflow schedule, idempotent by name"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkScheduleRegistered)
+      Azu::Response::Json.new(@gateway.register_schedule(register_schedule_request, api))
+    end
+  end
+
   struct SignalWorkflowEndpoint
     include Azu::Endpoint(SignalWorkflowRequest, Azu::Response::Json(Views::SdkWorkflowSignaled))
     include Served

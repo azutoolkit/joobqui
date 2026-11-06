@@ -41,7 +41,8 @@ module JoobQUI::Api
                    store : JoobQ::RedisStore = JoobQ::RedisStore.instance,
                    workflows : JoobQPro::Workflows::Store? = nil, connect : (-> ::Redis)? = nil,
                    ping_every : Time::Span = Stream::Gate::PING_EVERY, max_streams : Int32 = Stream::Gate::MAX_CLIENTS,
-                   sign_up : SignUp = SignUp.from_env, schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config,
+                   sign_up : SignUp = SignUp.from_env,
+                   schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config(dynamic: JoobQUI::Schedules::SdkStore.new(JoobQ::RedisStore.instance.redis)),
                    alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
                    channels : Notifications::ChannelStore = Notifications::MemoryChannelStore.new,
                    mailer : Notifications::Dispatcher::Mailer = Notifications::Dispatcher.no_mailer,
@@ -94,7 +95,14 @@ module JoobQUI::Api
       Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
       blueprints = SdkBlueprints.new(redis)
       presenter = Resources::WorkflowPresenter.new(definitions, @client.builds, blueprints)
-      engine_schedules = JoobQPro::Workflows::Schedules.new(workflows, @client)
+      # One notifier shared by the gateway and the schedule client, so a scheduled SDK workflow run's task wakes the
+      # gateway's waiting polls in this process at once (and over pub/sub in the others).
+      sdk_notifier = SdkNotify.new(redis, connect)
+      sdk_tasks = SdkWorkflowTasks.new(redis, sdk_notifier, blueprints)
+      # The scheduler (and operator trigger/backfill) start scheduled runs through this client, which hands a code-first
+      # SDK workflow run to an SDK worker; the gateway keeps starting its own `POST /sdk/workflows` runs directly.
+      schedule_client = SdkScheduleClient.new(workflows, sdk_tasks, definitions, archive.try(&.archive))
+      engine_schedules = JoobQPro::Workflows::Schedules.new(workflows, schedule_client)
       @workflow_scheduler = WorkflowScheduler.new(engine_schedules) if workflow_scheduler
       Resources::Workflows.new(@client, workflows, presenter).routes(router)
       Resources::WorkflowDefinitions.new(workflows, redis).routes(router)
@@ -119,7 +127,8 @@ module JoobQUI::Api
       end
 
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
-      @sdk_gateway = Resources::SdkGateway.new(@store, workflows, @client, versions["joobqui"]? || "0.1.0", blueprints)
+      @sdk_gateway = Resources::SdkGateway.new(@store, workflows, @client, versions["joobqui"]? || "0.1.0", blueprints,
+        sdk_notifier, JoobQUI::Schedules::SdkStore.new(redis), engine_schedules)
       @sdk_gateway.routes(router)
 
       @hub = Stream::Hub.new(connect, redis)

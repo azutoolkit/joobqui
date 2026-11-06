@@ -362,6 +362,80 @@ describe JoobQUI::Api::Resources::SchedulePresenter do
   end
 end
 
+# An SDK schedule enqueues a job onto a queue any polyglot worker can claim, without the job class being compiled in.
+describe "SDK (sdk_schedules) scheduling" do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    ApiSpec.reset
+  end
+
+  it "reads sdk_schedules from the YAML file as SDK definitions that need no JobTypes registration" do
+    file = File.tempname("sdk_sched", ".yml")
+    File.write(file, <<-YAML)
+      joobq:
+        settings:
+          default_queue: "default"
+      sdk_schedules:
+        - name: "nightly-report"
+          every: "5 minutes"
+          queue: "reports"
+          job_type: "GenerateReportJob"
+          payload: {kind: "daily"}
+          max_retries: 2
+        - name: "cron-digest"
+          cron: "0 9 * * *"
+          timezone: "America/New_York"
+          queue: "mailers"
+          job_type: "DigestJob"
+      YAML
+    begin
+      defs = JoobQUI::Schedules::Catalog.sdk_from_file(file)
+      defs.size.should eq(2)
+      nightly = defs[0]
+      nightly.sdk?.should be_true
+      nightly.name.should eq("nightly-report")
+      nightly.job_class.should eq("GenerateReportJob")
+      nightly.seconds.should eq(300)
+      nightly.queue.should eq("reports") # never asks JobTypes whether GenerateReportJob is registered
+      nightly.problem.should be_nil
+      nightly.sdk.not_nil!.max_retries.should eq(2)
+
+      digest = defs[1]
+      digest.kind.cron?.should be_true
+      digest.zone_name.should eq("America/New_York")
+      digest.queue.should eq("mailers")
+      # The catalog does not demand an SDK queue be one of JoobQ's configured queues.
+      JoobQUI::Schedules::Catalog.new(-> { defs }, -> { ["default"] }).problem(nightly).should be_nil
+    ensure
+      File.delete(file) if File.exists?(file)
+    end
+  end
+
+  it "fires an SDK schedule into a job document any SDK worker can claim" do
+    spec = JoobQUI::Schedules::Definition::SdkSpec.new(
+      job_type: "GenerateReportJob", queue: "sdk-sched-q", payload: JSON.parse(%({"kind":"daily"})), max_retries: 4)
+    definition = JoobQUI::Schedules::Definition.new(
+      JoobQUI::Schedules::Kind::Interval, "every 5 minutes", "GenerateReportJob", {} of String => JSON::Any,
+      300_i64, "UTC", 1, spec, "nightly-report")
+
+    tick = Time.utc(2026, 5, 1, 12, 5, 0)
+    runner(-> { tick }).fire(definition, tick).should eq(JoobQUI::Schedules::Runner::Outcome::Fired)
+    ApiSpec.store.queue_size("sdk-sched-q").should eq(1)
+
+    # A gateway poll claims the scheduled job with its SDK job type and payload.
+    workflows = JoobQPro::Workflows::Store.new(ApiSpec.store.redis)
+    gateway = JoobQUI::Api::Resources::SdkGateway.new(ApiSpec.store, workflows, JoobQPro::Workflows::Client.new(workflows))
+    poll = gateway.poll_tasks(JoobQUI::Api::Endpoints::Sdk::PollTasksRequest.new(
+      worker_id: "py-1", task_queues: ["sdk-sched-q"], max_tasks: 1))
+    poll.tasks.size.should eq(1)
+    task = poll.tasks.first
+    task.name.should eq("GenerateReportJob")
+    task.queue.should eq("sdk-sched-q")
+    task.max_retries.should eq(4)
+    task.payload["kind"].as_s.should eq("daily")
+  end
+end
+
 describe JoobQUI::Schedules::Catalog do
   it "reads the schedulers section of JoobQ's configuration" do
     yaml = <<-YAML
@@ -423,6 +497,13 @@ describe JoobQUI::Schedules::Definition do
     JoobQUI::Schedules::Catalog.new(-> { [aimed] }, -> { ["default"] }).problem(aimed).should eq(%(Queue "nowhere" is not one of the configured queues))
     JoobQUI::Schedules::Catalog.new(-> { [aimed] }, -> { [] of String }).problem(aimed).should be_nil
     JoobQUI::Schedules::Catalog.new(-> { [aimed] }, -> { ["nowhere"] }).problem(aimed).should be_nil
+  end
+
+  it "keeps a compiled-in schedule's id stable across the addition of SDK schedules (paused state survives upgrades)" do
+    # Pinned so a change to the id-derivation formula for Crystal schedules fails here: the pause hash in Redis is
+    # keyed by this id, so a new id would silently un-pause every schedule on deploy.
+    definitions[0].id.should eq("apispecjob-bb5be5e4")
+    definitions[0].sdk?.should be_false
   end
 
   it "gives the same id to the same schedule and another to an edited one" do
