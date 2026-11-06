@@ -49,7 +49,7 @@ html.light,
   --card-foreground: #171717;
   --popover: #ffffff;
   --popover-foreground: #171717;
-  --primary: #4a5cc6;
+  --primary: #3e4da6;
   --primary-foreground: #ffffff;
   --secondary: #f2effd;
   --secondary-foreground: #7c3aed;
@@ -62,10 +62,10 @@ html.light,
   --ring: #4a5cc6;
 
   --success: #064b34;
-  --warning: #7d6700;
-  --danger: #c01d27;
-  --active: #4a5cc6;
-  --compensated: #7c3aed;
+  --warning: #6b5900;
+  --danger: #af1a23;
+  --active: #3e4da6;
+  --compensated: #6d33d1;
 
   --azu-code-bg: #f8fafc;
   --azu-code-key: #0067d1;

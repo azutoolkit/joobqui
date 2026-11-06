@@ -70,8 +70,8 @@ try:
     assert request(4001,'/v1/organizations',cookie=cookie)[0]==401
     assert request(4001,'/v1/organizations',token)[0]==200
     cookie=browser_session(email,password,bootstrap['organization_id'])
-    # Shared PostgreSQL throttle, even when alternating between replicas.
-    statuses=[request(4000+i%2,'/v1/fleet',token)[0] for i in range(32)]
+    # Shared PostgreSQL throttle (license status: 30 a minute per account), even when alternating between replicas.
+    statuses=[request(4000+i%2,'/v1/licensing',token)[0] for i in range(32)]
     assert statuses.count(200)==30 and statuses.count(429)==2, statuses
     exists=run('exec','-T','postgres','psql','-U','joobqui','-d','joobqui','-Atc',"SELECT 1 FROM pg_database WHERE datname='joobqui_integration'",capture=True).strip()
     if not exists:run('exec','-T','postgres','createdb','-U','joobqui','joobqui_integration')
