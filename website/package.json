@@ -9,10 +9,11 @@
   },
   "scripts": {
     "sync-catalog": "node scripts/sync-catalog.mjs",
-    "dev": "node scripts/sync-catalog.mjs && astro dev",
-    "build": "node scripts/sync-catalog.mjs && astro check && astro build",
+    "sync-core-docs": "node scripts/sync-core-docs.mjs",
+    "dev": "node scripts/sync-catalog.mjs && node scripts/sync-core-docs.mjs && astro dev",
+    "build": "node scripts/sync-catalog.mjs && node scripts/sync-core-docs.mjs && astro check && astro build",
     "preview": "astro preview",
-    "check": "node scripts/sync-catalog.mjs && astro check"
+    "check": "node scripts/sync-catalog.mjs && node scripts/sync-core-docs.mjs && astro check"
   },
   "dependencies": {
     "@astrojs/markdown-remark": "7.3.3",

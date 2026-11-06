@@ -21,7 +21,7 @@ layout:
 JoobQUI reads server configuration from environment variables and JoobQ queue/schedule settings from `config/joobq.production.yml` (when `CRYSTAL_ENV=production`).
 
 {% hint style="info" %}
-**Secret File Support (`_FILE`)**: In the SaaS Control Plane, Private Operations Service (`joobqui-agent`), and Licensed Self-Hosted entrypoints, sensitive variables (`DATABASE_URL`, `SESSION_SECRET`, `JOOBQUI_SECRETS_KEY`, `REDIS_URL`, `JOOBQUI_ENCRYPTION_KEYS`, `JOOBQUI_METRICS_TOKEN`, `JOOBQUI_OPERATIONS_SECRET`) also accept a `<NAME>_FILE` path pointing to a secret file. Never set both the direct variable and `<NAME>_FILE` at the same time—ambiguous settings are rejected at startup.
+**Secret files (`_FILE`)**: in `joobqui-selfhosted`, `DATABASE_URL`, `SESSION_SECRET`, `REDIS_URL`, `JOOBQUI_LICENSE`, `JOOBQUI_SAAS_CLIENT_SECRET` and `JOOBQUI_SDK_TOKEN` also accept `<NAME>_FILE`, a path whose trimmed contents become the value. Setting both `<NAME>` and `<NAME>_FILE` stops the server at start (`Set either NAME or NAME_FILE.`).
 {% endhint %}
 
 ---
@@ -34,7 +34,7 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | `PORT` | `4000` | `1..65535` | HTTP port (`fly.toml` sets `8080`). |
 | `CRYSTAL_ENV` | `development` | `development` \| `production` | `production` loads `config/joobq.production.yml`, enables HSTS, and enforces startup secret checks. |
 | `JOOBQUI_PUBLIC_URL` | *none* | `https://...` | Base URL for password-reset/verification links and OIDC callback (`JOOBQUI_PUBLIC_URL/api/v1/auth/oidc/callback`). |
-| `JOOBQUI_CLIENT_IP_HEADER` | *none* | Header name | Trusted reverse-proxy client IP header (e.g., `Fly-Client-IP` or `X-Forwarded-For`) for rate limiting. |
+| `JOOBQUI_CLIENT_IP_HEADER` | *none* | Header name | The header a trusted reverse proxy sets to the caller's address, for rate limits: `CF-Connecting-IP` behind Cloudflare (or Render), `X-Real-IP` behind nginx, `Fly-Client-IP` on Fly. Leave it unset when clients connect directly. Only an IP-shaped value is used (the first entry of a list); otherwise the socket's peer address is. |
 | `JOOBQUI_UI_DIR` | `public/ui` | Directory path | Directory from which the static Nuxt console is served under `/ui/`. |
 | `JOOBQUI_BOOT_WAIT_SECONDS` | `60` | `0..3600` | Seconds to retry PostgreSQL/Redis connections at startup before exiting with status `1`. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` \| `INFO` \| `WARN` \| `ERROR` | Standard Crystal log level. |
@@ -47,8 +47,8 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | Variable | Default | Bounds / Format | Description |
 | :--- | :--- | :--- | :--- |
 | `DATABASE_URL` | **Required** | `postgresql://...` | PostgreSQL connection URL for accounts, tokens, audit log, notification channels, and migrations. |
-| `JOOBQUI_DB_POOL_SIZE` | `20` | `2..500` (`2..100` on SaaS) | Max PostgreSQL connections per instance (`max_pool_size`). |
-| `JOOBQUI_DB_IDLE_POOL_SIZE` | `10` | `1..pool_size` | Max idle PostgreSQL connections (`max_idle_pool_size`). |
+| `JOOBQUI_DB_POOL_SIZE` | `20` | `2..500` | Max PostgreSQL connections per instance (`max_pool_size`). |
+| `JOOBQUI_DB_IDLE_POOL_SIZE` | `min(pool size, 10)` | `1..500` | Max idle PostgreSQL connections (`max_idle_pool_size`). |
 | `JOOBQUI_DB_CHECKOUT_TIMEOUT` | `5.0` | Seconds | Timeout waiting for a pooled PostgreSQL connection. |
 | `REDIS_URL` | *none* | `redis://`, `rediss://`, `unix://` | Full Redis URL (applied to both JoobQUI and JoobQ's internal store). |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Host, Port | Redis host and port when `REDIS_URL` is not used. |
@@ -66,13 +66,15 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | Variable | Default | Bounds / Format | Description |
 | :--- | :--- | :--- | :--- |
 | `SESSION_SECRET` | **Required** | 32+ chars in prod | Signs and encrypts session cookies (cannot be a single repeated character in production). |
-| `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` | 32+ chars | Seals notification channel URLs/keys and TOTP 2FA secrets (AES-256-GCM). **Required in production before enabling 2FA.** |
+| `JOOBQUI_SECRETS_KEY` | `SESSION_SECRET` | random string | Seals notification channel URLs/keys and TOTP 2FA secrets (AES-256-GCM). **Required in production before enabling 2FA.** |
 | `JOOBQUI_SESSION_TTL_MINUTES` | `60` | `5..1440` | Session cookie lifetime from sign-in (minutes; no idle timeout). |
 | `JOOBQUI_STREAM_PING_SECONDS` | `25` | `1..3600` | How often WebSocket streams re-verify session validity. |
 | `JOOBQUI_SIGNUP` | `closed` | `closed` \| `invite` \| `open` | Controls `POST /api/v1/accounts` sign-up policy. |
 | `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | `false` | Boolean | Require email confirmation for open sign-ups (requires SMTP and `JOOBQUI_PUBLIC_URL`). |
 | `JOOBQUI_ACCOUNT_PASSWORD` | *none* | 8..72 bytes | Password read by `accounts:create` CLI task when run non-interactively. |
-| `JOOBQUI_API_TOKENS` | *none* | `sha256[:role],...` | Comma-separated SHA-256 token hashes with optional `:viewer`, `:operator` (default), or `:admin`. |
+| `JOOBQUI_API_TOKEN` | *none* | Plain token | One plaintext API token, added to `JOOBQUI_API_TOKENS` with the role in `JOOBQUI_API_TOKEN_ROLE`. |
+| `JOOBQUI_API_TOKEN_ROLE` | `admin` | `viewer`, `operator`, `admin` | Role of `JOOBQUI_API_TOKEN`. |
+| `JOOBQUI_API_TOKENS` | *none* | `sha256[:role],...` | Comma-separated SHA-256 token hashes with optional `:viewer`, `:operator` (default), or `:admin`; an unknown role name means viewer. |
 | `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` | `false` | Boolean | Allow an `:admin` token from `JOOBQUI_API_TOKENS` to manage users and tokens. |
 | `JOOBQUI_SDK_TOKEN` | *none* | String | Bearer token of the SDK gateway (`/api/v1/sdk/*`) for every SDK worker and producer; unset, the gateway answers `503 sdk_token_not_configured`. Also `JOOBQUI_SDK_TOKEN_FILE`. |
 | `JOOBQUI_MFA_REQUIRED_ROLES` | *none* | `admin,operator` | Comma-separated roles that must enrol TOTP 2FA at sign-in. |
@@ -126,27 +128,24 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 
 ---
 
-## 6. SaaS Control Plane, Private Agent & Licensing Variables
+## 6. Licensing (self-hosted)
 
-| Variable | Product | Description |
+| Variable | Default | Description |
 | :--- | :--- | :--- |
-| `JOOBQUI_ENCRYPTION_KEYS` | SaaS (`joobqui`) | Ordered `id:base64` (32-byte) key ring for sealing tenant environment credentials. |
-| `JOOBQUI_METRICS_TOKEN` | SaaS (`joobqui`) | 32+ character bearer token required to scrape `/metrics` on SaaS. |
-| `JOOBQUI_OPERATIONS_SERVICES_FILE` | SaaS (`joobqui`) | Path to JSON file mapping `(organization_id, environment_id)` to private `joobqui-agent` origins and secret files. |
-| `JOOBQUI_OPERATIONS_ORGANIZATION_ID` | Agent (`joobqui-agent`) | UUID of the organization this private operations service belongs to. |
-| `JOOBQUI_OPERATIONS_ENVIRONMENT_ID` | Agent (`joobqui-agent`) | UUID of the environment this private operations service serves. |
-| `JOOBQUI_OPERATIONS_SECRET_FILE` | Agent (`joobqui-agent`) | Path to the shared 32-byte HMAC secret verifying SaaS operations grants. |
-| `JOOBQUI_SAAS_ISSUER` | Self-Hosted (`joobqui-selfhosted`) | HTTPS origin of the SaaS control plane (`https://console.example.com`). |
-| `JOOBQUI_SAAS_ORGANIZATION_ID` | Self-Hosted (`joobqui-selfhosted`) | Organization UUID that owns the self-hosted deployment license. |
-| `JOOBQUI_SAAS_CLIENT_ID` | Self-Hosted (`joobqui-selfhosted`) | Registered deployment UUID issued by SaaS. |
+| `JOOBQUI_LICENSE` | *none* | The Smart License Key (`jq_lic_...`) from the portal. Do not set it together with `JOOBQUI_LICENSE_FILE`: the server stops at start with `Set either JOOBQUI_LICENSE or JOOBQUI_LICENSE_FILE.` |
+| `JOOBQUI_LICENSE_FILE` | *none* | Path of a file holding the key (the Compose file uses `/run/secrets/joobqui_license`). An unreadable file stops the server with `Cannot read JOOBQUI_LICENSE_FILE.` |
+| `JOOBQUI_LICENSE_PATH` | `/app/config/license.key` | A key baked into the image, read when neither variable above is set. |
+| `JOOBQUI_PUBLIC_ORIGIN` | the origin in the licence key | Overrides the deployment origin the licence was issued for. |
+| `JOOBQUI_LICENSE_DEV_BYPASS` | off | `1`, `true`, `yes` or `on` skips the licence check for local development; with `CRYSTAL_ENV=production` the server refuses to start. |
+| `JOOBQUI_SAAS_ISSUER`, `JOOBQUI_SAAS_ORGANIZATION_ID`, `JOOBQUI_SAAS_CLIENT_ID` | *none* | Older OAuth licence mode, read only when no licence key is found. |
 
 ---
 
-## 7. JoobQ YAML Configuration (`config/joobq.production.yml`)
+## 7. JoobQ YAML configuration (example)
 
 When `CRYSTAL_ENV=production` (or when `JOOBQ_CONFIG_FILE` points to a YAML file), JoobQ loads queues, middlewares, Redis pool defaults, and schedulers:
 
-{% code title="config/joobq.production.yml" lineNumbers="true" %}
+{% code title="joobq.yml (an example; the shipped config/joobq.production.yml differs)" lineNumbers="true" %}
 ```yaml
 joobq:
   settings:

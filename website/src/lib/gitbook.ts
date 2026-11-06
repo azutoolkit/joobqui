@@ -16,7 +16,10 @@
 // Links between pages are resolved with the console's resolver (see linkTarget in ./catalog.ts); links to pages
 // the website leaves out become plain text, and a table row or list item whose only links are such is dropped.
 import { parseCardsTable } from '../generated/documentation';
-import { linkTarget, plainTitle } from './catalog';
+import { linkTarget, plainTitle, type LinkTarget } from './catalog';
+
+/** Where a link of a page goes: the catalog's resolver, or the JoobQ book's (src/lib/core-docs.ts). */
+export type LinkResolver = (href: string, file: string) => LinkTarget;
 
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -30,11 +33,11 @@ const MD_LINK = /\[([^\]]*)\]\(([^)\s]+)\)/g;
 const HTML_LINK = /<a\s+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/g;
 
 /** Rewrites the links of one line. `null` means: drop the line (every link in it went to a left-out page). */
-function rewriteLinks(line: string, file: string): string | null {
+function rewriteLinks(line: string, file: string, resolve: LinkResolver): string | null {
   let links = 0;
   let dropped = 0;
   const md = line.replace(MD_LINK, (whole, text: string, href: string) => {
-    const target = linkTarget(href, file);
+    const target = resolve(href, file);
     links++;
     if (target.kind === 'page') return `[${text}](${target.href})`;
     if (target.kind === 'excluded') {
@@ -44,7 +47,7 @@ function rewriteLinks(line: string, file: string): string | null {
     return target.kind === 'keep' ? whole : text;
   });
   const html = md.replace(HTML_LINK, (whole, href: string, text: string) => {
-    const target = linkTarget(href, file);
+    const target = resolve(href, file);
     links++;
     if (target.kind === 'page') return whole.replace(href, target.href);
     if (target.kind === 'excluded') {
@@ -57,9 +60,9 @@ function rewriteLinks(line: string, file: string): string | null {
   return row && links > 0 && dropped === links ? null : html;
 }
 
-function cardsHtml(tableHtml: string, file: string): string {
+function cardsHtml(tableHtml: string, file: string, resolve: LinkResolver): string {
   const cards = parseCardsTable(tableHtml, file).flatMap((card) => {
-    const target = card.href ? linkTarget(card.href, file) : { kind: 'unknown' as const };
+    const target = card.href ? resolve(card.href, file) : { kind: 'unknown' as const };
     if (target.kind === 'excluded') return [];
     const href = target.kind === 'page' ? target.href : target.kind === 'keep' ? card.href : null;
     const inner =
@@ -73,6 +76,7 @@ function cardsHtml(tableHtml: string, file: string): string {
 
 interface Context {
   file: string;
+  resolve: LinkResolver;
   /** Numbers tab groups so their ids are unique on the page. */
   tabGroups: number;
   /** Stack of open tab groups: the index of the next tab in each. */
@@ -95,15 +99,15 @@ function tabTitles(lines: string[], start: number): string[] {
 }
 
 /** GitBook Markdown -> Markdown with HTML wrappers. `file` is the entry's path in the catalog (for links). */
-export function gitbookToMarkdown(markdown: string, file: string): string {
+export function gitbookToMarkdown(markdown: string, file: string, resolve: LinkResolver = linkTarget): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const out: string[] = [];
-  const ctx: Context = { file, tabGroups: 0, tabs: [] };
+  const ctx: Context = { file, resolve, tabGroups: 0, tabs: [] };
   let code: { title?: string; lineNumbers: boolean } | null = null;
   let i = 0;
 
-  // The page title is the layout's <h1>.
-  while (i < lines.length && lines[i]!.trim() === '') i++;
+  // The page title is the layout's <h1> (the book puts a <!-- diataxis: ... --> note above some titles).
+  while (i < lines.length && (lines[i]!.trim() === '' || /^<!--.*-->$/.test(lines[i]!.trim()))) i++;
   if (/^#\s+/.test(lines[i] ?? '')) i++;
 
   const emit = (...chunk: string[]) => out.push(...chunk);
@@ -204,7 +208,7 @@ export function gitbookToMarkdown(markdown: string, file: string): string {
     if (t.startsWith('<table') && t.includes('data-view="cards"')) {
       const table = [line];
       while (i + 1 < lines.length && !lines[i]!.includes('</table>')) table.push(lines[++i]!);
-      emit('', cardsHtml(table.join('\n'), file), '');
+      emit('', cardsHtml(table.join('\n'), file, resolve), '');
       continue;
     }
 
@@ -221,7 +225,7 @@ export function gitbookToMarkdown(markdown: string, file: string): string {
       continue;
     }
 
-    const rewritten = rewriteLinks(line, file);
+    const rewritten = rewriteLinks(line, file, resolve);
     if (rewritten !== null) emit(rewritten);
   }
 

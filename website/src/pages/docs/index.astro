@@ -5,7 +5,7 @@ import { getSidebar, INDEX_ID } from '../../lib/docs';
 import { site } from '../../data/site.config';
 import { url } from '../../lib/url';
 
-// The catalog's introduction (its README.md), then every section with its pages.
+// The JoobQ book's introduction (its README.md), then the four sections with their areas.
 const intro = await getEntry('docs', INDEX_ID);
 const rendered = intro ? await render(intro) : undefined;
 const sidebar = await getSidebar();
@@ -15,7 +15,7 @@ const sidebar = await getSidebar();
   title={intro?.data.title ?? site.docsUi.indexTitle}
   description={intro?.data.description ?? site.docsUi.indexDescription}
   slug=""
-  headings={rendered?.headings}
+  headings={[...(rendered?.headings ?? []), { depth: 2, slug: 'all-pages', text: site.docsUi.indexTitle }]}
   diagrams={intro?.body?.includes('data-mermaid')}
 >
   {rendered && <rendered.Content />}
@@ -24,15 +24,22 @@ const sidebar = await getSidebar();
     {
       sidebar.map((section) => (
         <section class="panel p-5">
-          <h3 class="!mt-0 text-lg font-semibold">{section.label}</h3>
+          <h3 class="!mt-0 text-lg font-semibold">
+            <a class="hover:text-accent" href={url(`/docs/${section.dir}`)}>{section.label}</a>
+          </h3>
           <p class="mt-1 text-sm text-muted">{section.blurb}</p>
-          <ul class="mt-4 space-y-2 text-sm">
-            {section.pages.map((page) => (
-              <li>
-                <a class="text-accent hover:underline" href={url(`/docs/${page.slug}`)}>{page.title}</a>
-              </li>
-            ))}
-          </ul>
+          {section.areas.map((area) => (
+            <div class="mt-4">
+              <p class="label">{area.area}</p>
+              <ul class="mt-1.5 space-y-1.5 text-sm">
+                {area.pages.map((page) => (
+                  <li>
+                    <a class="text-accent hover:underline" href={url(`/docs/${page.slug}`)}>{page.navLabel}</a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </section>
       ))
     }

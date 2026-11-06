@@ -16,7 +16,7 @@ export const sdkHeading = {
   title: 'Workers in the language your service is written in',
   intro:
     'Crystal jobs and workflows run natively on the JoobQ shards. Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET workers use thin SDKs that talk to the JoobQUI SDK gateway (`/api/v1/sdk`) with an API token: poll tasks, heartbeat, complete or fail them with a stack trace.',
-  note: 'The 8 SDKs are not published to package registries yet. Copy `sdks/<language>` from the joobqui repository into your project (or render it with `joobqui-selfhosted sdk:generate --lang <language>`) and reference it by path, as `examples/polyglot-demo` does.',
+  note: 'Registry packages: Roadmap (joobqui #40). The 8 SDKs are not published to package registries yet. Copy `sdks/<language>` from the joobqui repository into your project (or render it with `joobqui-selfhosted sdk:generate --lang <language>`) and reference it by path, as `examples/polyglot-demo` does.',
 };
 
 /** Where every non-Crystal tab expects the copied SDK; the paths in the samples below use it. */
@@ -82,7 +82,7 @@ client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQUI_SDK_TO
     id: 'typescript',
     label: 'TypeScript',
     badge: 'Via JoobQUI gateway',
-    caption: 'One file, `index.ts`, on Node built-ins (`fetch`, `node:crypto`). Not on npm: import it by path; Node 22.18+ runs `.ts` files directly.',
+    caption: 'One file, `index.ts`, on Node built-ins (`fetch`, `node:crypto`). Not on npm: import it by path.',
     files: [
       {
         filename: 'terminal',
@@ -153,7 +153,7 @@ client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK
     id: 'rust',
     label: 'Rust',
     badge: 'Via JoobQUI gateway',
-    caption: 'Crate `joobq` 0.1.0 (edition 2021, no dependencies). Not on crates.io: add it as a path dependency.',
+    caption: 'Crate `joobq` 0.1.0 (edition 2021; pinned dependencies: serde, serde_json, ureq with rustls, hmac, sha2, signal-hook). Not on crates.io: add it as a path dependency.',
     files: [
       {
         filename: 'Cargo.toml',
@@ -175,7 +175,7 @@ let client = JoobQClient::new(env::var("JOOBQ_GATEWAY_URL")?, env::var("JOOBQUI_
     id: 'java',
     label: 'Java',
     badge: 'Via JoobQUI gateway',
-    caption: 'One source file, `io/joobq/JoobQClient.java`, on the JDK only (`java.net.http`, records: JDK 16+). Not on Maven Central: compile it with your sources.',
+    caption: 'One source file, `io/joobq/JoobQClient.java`, on the JDK only (`java.net.http`, records). Not on Maven Central: compile it with your sources.',
     files: [
       {
         filename: 'terminal',
@@ -200,7 +200,7 @@ JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.
     id: 'php',
     label: 'PHP',
     badge: 'Via JoobQUI gateway',
-    caption: 'One file, `src/JoobQClient.php`, namespace `JoobQ` (PHP 8.1+, readonly properties). Not on Packagist: require it by path.',
+    caption: 'One file, `src/JoobQClient.php`, namespace `JoobQ` (readonly properties). Not on Packagist: require it by path.',
     files: [
       {
         filename: 'terminal',

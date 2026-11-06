@@ -28,6 +28,12 @@ export interface WebsiteDoc {
   section: string;
   /** Position in the catalog, which is the console's reading order. */
   order: number;
+  /**
+   * The catalog's introduction and section READMEs: navigation pages of the console. On the website /docs and
+   * /docs/<section> are the JoobQ book's introduction and section landings (src/lib/docs-tree.ts) instead, so these
+   * are not published; links to them still resolve to those URLs.
+   */
+  landing: boolean;
 }
 
 function slugFor(entry: RawDocEntry): string {
@@ -37,7 +43,7 @@ function slugFor(entry: RawDocEntry): string {
 }
 
 export const websiteDocs: WebsiteDoc[] = DOCUMENTATION_CATALOG.flatMap((entry, order) =>
-  platformOnly(entry) ? [] : [{ entry, slug: slugFor(entry), section: entry.quadrant, order }],
+  platformOnly(entry) ? [] : [{ entry, slug: slugFor(entry), section: entry.quadrant, order, landing: entry.file.endsWith('README.md') }],
 );
 
 const byId = new Map(websiteDocs.map((doc) => [doc.entry.id, doc]));

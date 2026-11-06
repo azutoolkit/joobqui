@@ -18,42 +18,16 @@ layout:
 
 # Configure RBAC, API Tokens, 2FA & OIDC SSO
 
-JoobQUI is built for real engineering teams where some teammates only need visibility (`viewer`), on-call engineers need operational controls (`operator`), and platform leads manage access and security (`admin`).
+*How-to · JoobQUI*
 
-This guide walks through configuring role-based access control, issuing API tokens for scripts, requiring TOTP two-factor authentication, and connecting an OpenID Connect (OIDC) identity provider.
+Give people the right role, issue API tokens for scripts, require two-factor authentication, and connect single sign-on.
 
----
 
-## 1. Understand the Three Roles
+Roles and what each may do are listed in [Console pages and role permissions](../reference/console-and-rbac-matrix.md).
 
-Every route in JoobQUI enforces a strict role hierarchy (`viewer` < `operator` < `admin`):
-
-| Role | What They Can Do |
-| :--- | :--- |
-| **`viewer`** | Read queues, jobs (with secret keys masked), dead letters, workers, workflows, schedules, alerts, exports, and Prometheus `/metrics`; manage their own 2FA. |
-| **`operator`** | Everything a `viewer` can do, **plus**: pause/resume/clear/resize queues; retry/delete jobs; redrive/purge dead letters; start, signal, update, cancel, terminate, and bulk-manage workflows; pause/resume/trigger schedules; create/delete alert rules and acknowledge alerts. |
-| **`admin`** | Everything an `operator` can do, **plus**: manage users and roles, issue and revoke API tokens, promote/retire/re-pin worker builds, configure notification channels, and read/export the audit log. |
-
----
-
-## 2. Manage Accounts & Members
+## 1. Manage Accounts & Members
 
 {% tabs %}
-{% tab title="☁️ SaaS Control Plane CLI" %}
-In the SaaS Console, organization administrators manage members from the **Access** page (`/ui/access`), or deployment operators can provision accounts via `bin/joobqui`:
-
-{% code title="SaaS Account & Member Provisioning" %}
-```sh
-# Bootstrap the first organization and admin account
-JOOBQUI_BOOTSTRAP_PASSWORD_FILE=/run/secrets/bootstrap_pw \
-  ./bin/joobqui bootstrap acme "Acme Corp" ada@example.com ada
-
-# Add or update a member's role (viewer, operator, or admin)
-JOOBQUI_BOOTSTRAP_PASSWORD_FILE=/run/secrets/member_pw \
-  ./bin/joobqui member-add ORGANIZATION_UUID grace@example.com grace operator
-```
-{% endcode %}
-{% endtab %}
 
 {% tab title="🏠 Self-Hosted Standalone CLI" %}
 On standalone self-hosted deployments (`bin/joobqui-selfhosted`), manage accounts and one-use invite codes with:
@@ -70,15 +44,15 @@ On standalone self-hosted deployments (`bin/joobqui-selfhosted`), manage account
 
 ---
 
-## 3. Issue API Tokens for Scripts and Prometheus
+## 2. Issue API Tokens for Scripts and Prometheus
 
 Never use a browser session cookie in automation scripts or monitoring scrapers. JoobQUI supports two kinds of bearer tokens:
 
 {% tabs %}
 {% tab title="🔑 Option A: Console-Managed Tokens (Recommended)" %}
 1. Sign in as an **`admin`** in the browser console.
-2. Open **Access** (`/ui/access`) or **Security** (`/ui/security`).
-3. Create a token with a descriptive name (e.g., `prometheus-scraper` or `ci-deploy-bot`), select its role (`viewer` or `operator`), and set an expiration date.
+2. Open **Access** (`/ui/access`).
+3. Create a token with a descriptive name (e.g., `prometheus-scraper` or `ci-deploy-bot`), select its role (`viewer`, `operator` or `admin`), and optionally set **Expires in (days)**; left empty, it never expires.
 4. Copy the plaintext token immediately—JoobQUI only stores its **SHA-256 hash** in PostgreSQL and never displays the secret again.
 
 {% code title="Using a Bearer Token" %}
@@ -111,7 +85,7 @@ export JOOBQUI_API_TOKENS="${HASH}:viewer"
 
 ---
 
-## 4. Enable and Require TOTP Two-Factor Authentication (2FA)
+## 3. Enable and Require TOTP Two-Factor Authentication (2FA)
 
 1. **Set a dedicated secrets key**: In production, set `JOOBQUI_SECRETS_KEY` (32+ random characters) before anyone enrolls in 2FA:
    {% code title="Environment Variable" %}
@@ -133,10 +107,6 @@ export JOOBQUI_API_TOKENS="${HASH}:viewer"
 An admin can click **Reset 2FA** on the **Access** page, or run the CLI task:
 
 ```sh
-# SaaS Control Plane
-./bin/joobqui account-mfa-reset ACCOUNT_ID
-
-# Self-Hosted
 ./bin/joobqui-selfhosted accounts:mfa:reset user@example.com
 ```
 
@@ -146,7 +116,7 @@ Resetting 2FA automatically ends all active sessions and revokes every API token
 
 ---
 
-## 5. Connect OpenID Connect (OIDC) Single Sign-On
+## 4. Connect OpenID Connect (OIDC) Single Sign-On
 
 JoobQUI supports standard OIDC Authorization Code flow with PKCE (`RS256` or `ES256` ID tokens with `email_verified: true`).
 
@@ -178,23 +148,5 @@ export JOOBQUI_OIDC_ONLY="true"
 ```
 {% endcode %}
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User as Engineer
-    participant Console as JoobQUI (/api/v1/auth/oidc/*)
-    participant IdP as OIDC Provider (Okta / Auth0)
 
-    User->>Console: Click "Sign in with Acme SSO"
-    Console-->>User: 302 Redirect to IdP (with PKCE code_challenge & state)
-    User->>IdP: Authenticate & Consent
-    IdP-->>Console: GET /api/v1/auth/oidc/callback?code=...&state=...
-    Console->>IdP: Exchange code + PKCE code_verifier for ID Token
-    IdP-->>Console: Signed ID Token (RS256/ES256, email_verified: true, groups: ["sre-oncall"])
-    Console->>Console: Map group "sre-oncall" -> role "operator" · (unless admin manually locked role)
-    Console-->>User: Set encrypted session cookie & redirect to /ui/
-```
-
-{% hint style="info" %}
-**Locking a Role**: Normally, JoobQUI updates a user's role from their OIDC `groups` claim at each sign-in. If an admin manually assigns a user's role in the console (`PUT /users/:id`), JoobQUI sets `role_locked = true` on that account so OIDC group changes will not overwrite the admin's decision.
-{% endhint %}
+To keep a user's role fixed whatever their identity provider's groups say, set it on the **Access** page (`PUT /users/:id`): that locks the role, and later sign-ins no longer change it from the `groups` claim.

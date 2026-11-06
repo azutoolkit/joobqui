@@ -1,7 +1,7 @@
 ---
 description: >-
-  Command-line syntax for joobqui, joobqui-selfhosted, and joobqui-worker,
-  including account provisioning, invite generation, and SDK generation tasks.
+  The joobqui-selfhosted binary: how it runs (server, --worker) and every
+  command-line task it accepts.
 icon: terminal
 layout:
   title:
@@ -16,94 +16,39 @@ layout:
     visible: true
 ---
 
-# CLI Commands & Host Binaries
+# CLI commands and host binaries
 
-This reference covers the command-line interfaces for all JoobQUI binaries (`joobqui`, `joobqui-selfhosted`, `joobqui-worker`, and `joobqui-demo-worker`). Looking for Job and Workflow SDK syntax across Crystal, Python, TypeScript, Ruby, Go, Rust, Java, PHP, and .NET? See [Worker SDKs & Unified DSL](worker-sdk.md).
+*Reference · JoobQUI*
 
----
+Self-hosted JoobQUI is one binary, `joobqui-selfhosted` (built from `src/self_hosted.cr`; in the container image `./joobqui` is the same file). JoobQ itself ships no CLI; the Azu CLI's `azu jobs:*` commands are in [Azu CLI and terminal dashboard](https://joobq-website.onrender.com/docs/reference/azu-cli-and-terminal).
 
-## 1. Binaries Overview
+## How it runs
 
-| Binary | Entrypoint | Purpose |
-| :--- | :--- | :--- |
-| `bin/joobqui` | `src/control.cr` | SaaS Control Plane HTTP server and administrative CLI (`ControlPlane::CLI`). |
-| `bin/joobqui-selfhosted` | `src/self_hosted.cr` | Licensed Self-Hosted console server (`/api/v1`), Polyglot SDK Gateway (`/api/v1/sdk`), and account/SDK CLI (`JoobQUI::Cli`). |
-| `bin/joobqui-worker` | `src/queue_worker.cr` | Runs JoobQ queues and YAML schedules (`--worker`); serves no HTTP. |
-| `bin/joobqui-demo-worker` | `src/demo_worker.cr` | Runs sample `joobq-pro` workflows (`smoke-test`, `order-fulfilment`, `ledger-close`). |
+| Invocation | What it does |
+| --- | --- |
+| `joobqui-selfhosted` | Web server: console under `/ui/`, `/api/v1`, `/metrics`, the SDK gateway `/api/v1/sdk/*`, `/joobq/health/check` |
+| `joobqui-selfhosted --worker` | Starts the configured JoobQ queues and the YAML schedules; serves no HTTP |
+| `joobqui-selfhosted migrate` | Applies the database migrations |
+| `joobqui-selfhosted doctor` | Prints JSON with `status`, `database`, `redis`, `session`, `license` |
+| `joobqui-selfhosted version` | Prints JSON with the JoobQUI and Crystal versions and the mode |
 
----
+## Tasks
 
-## 2. Command-Line Tasks Reference
+Run instead of the server, with the server's environment. Any first argument shaped like `task:name` that is not below is refused.
 
-{% tabs %}
-{% tab title="🏠 Self-Hosted CLI (bin/joobqui-selfhosted)" %}
-Any first argument containing a colon (`task:name`) runs as a one-off CLI task instead of starting the HTTP server, applies pending migrations first, and writes an audit row with actor `cli:<os-user>`:
+| Task | Effect |
+| --- | --- |
+| `accounts:create EMAIL USERNAME [--role ROLE]` | Creates an account; the password comes from `JOOBQUI_ACCOUNT_PASSWORD` or is asked for. Default role: admin for the first account, operator after |
+| `accounts:role EMAIL ROLE` | Changes a role; the account's sessions end |
+| `accounts:erase EMAIL --yes` | Erases an account for good: deactivates it, ends its sessions, revokes its tokens, replaces its email and username with `erased-<id>@invalid`; refused for the last active admin |
+| `accounts:mfa:reset EMAIL` | Removes two-factor authentication, ends the account's sessions and revokes its tokens |
+| `invites:create [DAYS] [--role ROLE]` | Prints a one-use sign-up invite code valid for DAYS (1 to 365, default 7); role default viewer |
+| `license:status` | The active licence tier, seat usage and expiry |
+| `license:refresh` | An immediate licence heartbeat; stores the renewed licence |
+| `sdk:openapi [OUTPUT_PATH]` | Writes the SDK gateway's OpenAPI 3.1 document (default `openapi/joobq-sdk.openapi.json`) |
+| `sdk:generate [--lang LANG]` | Renders the eight SDKs from `templates/sdks` into `sdks/` |
 
-{% code title="bin/joobqui-selfhosted Commands" lineNumbers="true" %}
-```sh
-# Create an account (reads JOOBQUI_ACCOUNT_PASSWORD or prompts twice; first account is admin, later ones operator)
-bin/joobqui-selfhosted accounts:create <EMAIL> <USERNAME> [--role viewer|operator|admin]
+## See also
 
-# Change an existing account's role and immediately end its active sessions
-bin/joobqui-selfhosted accounts:role <EMAIL> <viewer|operator|admin>
-
-# Permanently erase an account (deactivates, ends sessions, revokes tokens, rewrites PII to erased-<id>@invalid)
-bin/joobqui-selfhosted accounts:erase <EMAIL> --yes
-
-# Remove an account's TOTP 2FA, end its sessions, and revoke all API tokens it created
-bin/joobqui-selfhosted accounts:mfa:reset <EMAIL>
-
-# Generate a single-use sign-up invite code valid for DAYS (1..365, default 7)
-bin/joobqui-selfhosted invites:create [DAYS] [--role viewer|operator|admin]
-
-# Export the Polyglot SDK Gateway OpenAPI 3.1 contract to openapi/joobq-sdk.openapi.json
-bin/joobqui-selfhosted sdk:openapi
-
-# Generate all 8 polyglot worker SDKs from templates/sdks/ into sdks/
-bin/joobqui-selfhosted sdk:generate
-```
-{% endcode %}
-
-{% hint style="info" %}
-Any unknown `task:name` argument prints the usage message and exits with status `1`—it never accidentally starts the HTTP server.
-{% endhint %}
-{% endtab %}
-
-{% tab title="☁️ SaaS Control Plane CLI (bin/joobqui)" %}
-All commands (except `version` and `healthcheck`) require `DATABASE_URL`, `JOOBQUI_ENCRYPTION_KEYS`, and `JOOBQUI_METRICS_TOKEN` (or their `_FILE` equivalents).
-
-{% code title="bin/joobqui Commands" lineNumbers="true" %}
-```sh
-# Start the SaaS Control Plane HTTP server (default when no argument is given)
-bin/joobqui serve
-
-# Run pending CQL control-plane database migrations
-bin/joobqui migrate
-
-# Verify configuration, PostgreSQL connectivity, and migration readiness (JSON output)
-bin/joobqui doctor
-
-# Print JoobQUI, Azu, and Crystal versions as JSON
-bin/joobqui version
-
-# Probe local HTTP health (/health/live on 127.0.0.1:$PORT)
-bin/joobqui healthcheck
-
-# Create the initial organization and admin user (reads JOOBQUI_BOOTSTRAP_PASSWORD[_FILE], 12..72 bytes)
-bin/joobqui bootstrap <ORG_SLUG> <ORG_NAME> <ADMIN_EMAIL> <ADMIN_USERNAME>
-
-# Add or update an organization member's role (reads JOOBQUI_BOOTSTRAP_PASSWORD[_FILE] if creating account)
-bin/joobqui member-add <ORGANIZATION_UUID> <EMAIL> <USERNAME> <viewer|operator|admin>
-
-# Reset an account's password and revoke all its sessions and tokens (reads JOOBQUI_RESET_PASSWORD[_FILE])
-bin/joobqui account-password <ACCOUNT_ID>
-
-# Remove an account's MFA factors/recovery codes and revoke its credentials (requires Authly)
-bin/joobqui account-mfa-reset <ACCOUNT_ID>
-
-# Emergency: revoke ALL browser sessions, API tokens, and licensed tokens across all organizations
-bin/joobqui sessions-revoke-all
-```
-{% endcode %}
-{% endtab %}
-{% endtabs %}
+- [Deploy self-hosted JoobQUI](../how-to/deploy-licensed-self-hosted.md)
+- [Configuration and environment variables](configuration-and-env-vars.md)

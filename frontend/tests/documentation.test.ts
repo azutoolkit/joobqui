@@ -26,9 +26,9 @@ function collectMermaidBlocks(blocks: DocBlock[]): { code: string }[] {
 }
 
 describe('documentation catalog and parser', () => {
-  it('loads all 29 Diátaxis and runbook documentation guides', () => {
+  it('loads all 28 Diátaxis and runbook documentation guides', () => {
     const docs = getAllDocumentation()
-    expect(docs.length).toBe(29)
+    expect(docs.length).toBe(28)
     expect(docs[0]?.id).toBe('welcome')
 
     for (const doc of docs) {
@@ -48,7 +48,7 @@ describe('documentation catalog and parser', () => {
     expect(welcome.blocks.some((b) => b.type === 'table')).toBe(true)
 
     const tutorial1 = getDocById('tutorials/01-first-10-minutes')
-    expect(tutorial1.blocks.some((b) => b.type === 'tabs' || (b.type === 'stepper' && b.steps.some((s) => s.blocks.some((sb) => sb.type === 'tabs'))))).toBe(true)
+    expect(tutorial1.blocks.some((b) => b.type === 'stepper' && b.steps.length > 0)).toBe(true)
     const stepper = tutorial1.blocks.find((b) => b.type === 'stepper')
     expect(stepper).toBeDefined()
     if (stepper && stepper.type === 'stepper') {
@@ -56,7 +56,7 @@ describe('documentation catalog and parser', () => {
     }
 
     // Verify all <table data-view="cards"> blocks parse blurbs into card.body (never overflowing card.badge)
-    for (const docId of ['welcome', 'tutorials/overview', 'how-to/overview', 'reference/overview', 'explanation/overview']) {
+    for (const docId of ['welcome', 'reference/overview']) {
       const doc = getDocById(docId)
       const cardsBlock = doc.blocks.find((b) => b.type === 'cards')
       expect(cardsBlock, `cards block in ${docId}`).toBeDefined()
@@ -72,12 +72,12 @@ describe('documentation catalog and parser', () => {
     }
   })
 
-  it('lays out all 23 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {
+  it('lays out all 6 Mermaid diagrams into valid SVG flow, state, and sequence coordinates', () => {
     const docs = getAllDocumentation()
     const mermaidBlocks = docs.flatMap((d) =>
       collectMermaidBlocks(d.blocks).map((m) => ({ docId: d.id, code: m.code })),
     )
-    expect(mermaidBlocks.length).toBe(23)
+    expect(mermaidBlocks.length).toBe(6)
 
     for (const item of mermaidBlocks) {
       const layout = buildMermaidLayout(item.code)

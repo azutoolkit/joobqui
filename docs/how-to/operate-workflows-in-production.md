@@ -19,17 +19,15 @@ layout:
 
 # Signal, Cancel, Replay & Bulk-Manage Workflows
 
-Running durable `joobq-pro` workflows in production means handling real-world edge cases: a customer asks to cancel just the gift-wrapping portion of an order, 150 runs are waiting on a partner webhook that missed a delivery, or you need to replay an archived workflow run against a newly deployed fix.
+*How-to · Pro · JoobQUI*
 
-This guide shows you how to perform day-2 workflow operations from the console and the API.
+Find workflow runs, signal or update them, stop them, act on many at once, and replay archived runs, from the console or `/api/v1`.
 
 {% hint style="info" %}
 **Prerequisites**:
 - **Role**: `operator` (or `admin` for registering search attributes and managing schedules/builds).
-- **Environment**: Connected via `joobqui-agent` (Private Operations Service) or running Self-Hosted (`/api/v1`). Set `BASE_URL` to `https://your-saas.example.com/v1/environments/$ENV_ID/console/api/v1` (or `https://queues.example.com/api/v1`).
+- **Environment**: a self-hosted JoobQUI. Set `BASE_URL` to `https://queues.example.com/api/v1`.
 {% endhint %}
-
----
 
 ## 1. Search Workflows by Custom Search Attributes
 
@@ -72,12 +70,7 @@ curl -G "$BASE_URL/workflows" \
 
 ## 2. Send a Signal vs. a Validated Update
 
-`joobq-pro` gives you two ways to send data into a running workflow:
-
-| Mechanism | Behavior | When to Use |
-| :--- | :--- | :--- |
-| **Signal** (`POST /workflows/:id/signal`) | Fire-and-forget event appended to the workflow history; unblocks `wait_for ..., signal: "name"`. | Human approvals, webhook callbacks, external notifications. |
-| **Update** (`POST /workflows/:id/updates/:name`) | Validated synchronously against the workflow's registered validator and returns an outcome. | Changing an order's shipping address or line items only if the order hasn't shipped yet. |
+Send a signal to unblock a `wait_for` step, or an update when the workflow must validate the change and answer:
 
 {% tabs %}
 {% tab title="📨 Send a Signal" %}
@@ -87,7 +80,7 @@ curl -X POST "$BASE_URL/workflows/ord-42/signal" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "signal": "approve",
+    "name": "approve",
     "payload": {"approved_by": "ops@example.com"}
   }'
 ```
@@ -102,7 +95,7 @@ curl -X POST "$BASE_URL/workflows/ord-42/updates/change_address" \
   -H "Content-Type: application/json" \
   -d '{
     "input": {"city": "Madrid", "postal_code": "28001"},
-    "idempotency_key": "addr-change-ord-42-v1"
+    "update_id": "addr-change-ord-42-v1"
   }'
 ```
 {% endcode %}
@@ -113,16 +106,7 @@ curl -X POST "$BASE_URL/workflows/ord-42/updates/change_address" \
 
 ## 3. Cancel vs. Terminate vs. Cancel a Single Scope
 
-When you need to stop work in progress, choose the right level of surgical precision:
-
-```mermaid
-flowchart TD
-    Stop["Need to stop a running workflow?"] --> Q1{"Only want to stop a sub-group of steps?"}
-    Q1 -->|"Yes"| Scope["✂️ Cancel Scope · POST /workflows/:id/scopes/:scope/cancel · (Compensates just that scope; workflow continues)"]
-    Q1 -->|"No, stop the whole run"| Q2{"Should completed steps undo their work (Saga)?"}
-    Q2 -->|"Yes (Graceful)"| Cancel["🔄 Cancel Workflow · POST /workflows/:id/cancel · (Runs compensations newest-first, then closes Cancelled)"]
-    Q2 -->|"No (Immediate kill)"| Terminate["🛑 Terminate Workflow · POST /workflows/:id/terminate · (Stops immediately; NO compensations run)"]
-```
+Cancel runs compensations, newest first, before the run ends; terminate ends it at once and runs none; cancelling a scope unwinds only that scope ([Workflows and sagas](https://joobq-website.onrender.com/docs/explanation/durable-workflows)):
 
 {% tabs %}
 {% tab title="✂️ Cancel a Single Scope" %}
@@ -165,19 +149,19 @@ curl -X POST "$BASE_URL/workflows/ord-42/terminate" \
 
 ## 4. Bulk Workflow Operations (with Dry Run!)
 
-Need to signal, cancel, terminate, or re-drive up to **200 workflows at once**? Always run with `"dry_run": true` first to preview exactly which runs match your filter and which ones are eligible:
+To signal, cancel, terminate or re-drive many runs, call `POST /workflows/bulk` with an `action`. Select the runs by `ids` (at most 200), or with `"all_matching": true`, a `limit` of 1 to 500 and at least one of `status`, `name` or `search`. Run it with `"dry_run": true` first to see which runs it selects:
 
 {% code title="Bulk Signal Preview (dry_run: true)" lineNumbers="true" %}
 ```sh
-curl -X POST "$BASE_URL/workflows/bulk/signal" \
+curl -X POST "$BASE_URL/workflows/bulk" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "filter": {
-      "name": "order-fulfilment",
-      "status": "running",
-      "eq": ["customer:acme"]
-    },
+    "action": "signal",
+    "all_matching": true,
+    "name": "order-fulfilment",
+    "status": "running",
+    "limit": 200,
     "signal": "approve",
     "payload": {"batch_approved": true},
     "dry_run": true
@@ -185,7 +169,7 @@ curl -X POST "$BASE_URL/workflows/bulk/signal" \
 ```
 {% endcode %}
 
-Once you've verified the matched run IDs in the response (or in the console's **Bulk Action Bar** preview), execute with `"dry_run": false`.
+Check the `ids` in the answer, then send the same call with `"dry_run": false`.
 
 ---
 

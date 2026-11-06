@@ -1,13 +1,13 @@
 ---
 import DocsLayout from '../../../components/DocsLayout.astro';
 import SdkInstall from '../../../components/SdkInstall.astro';
-import { extraDocs } from '../../../lib/docs';
+import { extraDocs, treePage } from '../../../lib/docs-tree';
 import { sdkHeading } from '../../../data/sdks';
 import { inlineCode } from '../../../lib/text';
 import { url } from '../../../lib/url';
 
 // Not in the console's catalog: the install steps come from src/data/sdks.ts, shared with the landing page.
-const page = extraDocs.find((e) => e.page.slug === 'reference/sdk-installation')!.page;
+const page = extraDocs.find((e) => e.slug === 'reference/sdk-installation')!;
 const headings = [
   { depth: 2, slug: 'crystal-and-the-sdks', text: 'Crystal and the SDKs' },
   { depth: 2, slug: 'install', text: 'Install' },
@@ -15,14 +15,21 @@ const headings = [
 ];
 ---
 
-<DocsLayout title={page.title} description={page.description} slug={page.slug} roles={['developer']} headings={headings}>
+<DocsLayout
+  title={page.title}
+  description={page.description}
+  slug={page.slug}
+  roles={['developer']}
+  scopes={treePage(page.slug)?.scopes}
+  headings={headings}
+>
   <h2 id="crystal-and-the-sdks">Crystal and the SDKs</h2>
   <p set:html={inlineCode(sdkHeading.intro)} />
   <p set:html={inlineCode(sdkHeading.note)} />
   <h2 id="install">Install</h2>
   <SdkInstall variant="docs" />
   <h2 id="connect">Connect a worker</h2>
-  <p set:html={inlineCode('Every SDK takes the JoobQUI server origin (the paths below `/api/v1/sdk` are added for you) and an API token. The gateway routes are operator-only, like every other write route of `/api/v1`, so create an operator token on the Access page or with `JOOBQUI_API_TOKENS`.')} />
+  <p set:html={inlineCode('Every SDK takes the JoobQUI server origin (the paths below `/api/v1/sdk` are added for you) and the server\'s `JOOBQUI_SDK_TOKEN`: the gateway accepts no other token, and acts with the operator role.')} />
   <p>
     The job and workflow DSL of each SDK, with side-by-side examples, is in
     <a href={url('/docs/reference/worker-sdk')}>Worker SDKs</a>; the gateway's routes are described by

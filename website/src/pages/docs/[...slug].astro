@@ -1,7 +1,9 @@
 ---
 import { getCollection, render } from 'astro:content';
 import DocsLayout from '../../components/DocsLayout.astro';
+import DocsLanding from '../../components/DocsLanding.astro';
 import { INDEX_ID } from '../../lib/docs';
+import { docsTree } from '../../lib/docs-tree';
 
 export async function getStaticPaths() {
   const docs = await getCollection('docs');
@@ -10,6 +12,8 @@ export async function getStaticPaths() {
 
 const { entry } = Astro.props;
 const { Content, headings } = await render(entry);
+// A section landing: its intro from the JoobQ book, then its pages by area (planned pages included).
+const section = entry.data.kind === 'landing' ? docsTree.find((s) => s.dir === entry.id) : undefined;
 ---
 
 <DocsLayout
@@ -17,9 +21,12 @@ const { Content, headings } = await render(entry);
   description={entry.data.description}
   slug={entry.id}
   roles={entry.data.roles}
+  scopes={entry.data.scopes}
+  status={entry.data.status}
   readTimeMinutes={entry.data.readTimeMinutes}
-  headings={headings}
+  headings={section ? section.areas.map((a) => ({ depth: 2, slug: a.area.toLowerCase().replace(/\s+/g, '-'), text: a.area })) : headings}
   diagrams={entry.body?.includes('data-mermaid')}
 >
   <Content />
+  {section && <DocsLanding section={section} />}
 </DocsLayout>
