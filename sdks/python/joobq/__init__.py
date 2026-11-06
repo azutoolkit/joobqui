@@ -567,6 +567,9 @@ class ExecutionContext:
         merged_ctx = {**self.context, **(kwargs.pop("context", None) or {})}
         return self.client.start_workflow(name, input_data, context=merged_ctx, **kwargs)
 
+    def register_schedule(self, name: str, job_type: str, queue: str, **kwargs: Any) -> Dict[str, Any]:
+        return self.client.register_schedule(name, job_type, queue, **kwargs)
+
 
 def failure(exc: BaseException, retryable: bool = True, checkpoints: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The fields that report `exc` to the gateway (`fail`, and a `fail` item of `ack_tasks`)."""
@@ -766,6 +769,36 @@ class JoobQClient:
         return self._post(f"/api/v1/sdk/workflows/{workflow_id}/signal", {
             "name": name,
             "payload": payload,
+        })
+
+    def register_schedule(
+        self,
+        name: str,
+        job_type: str,
+        queue: str,
+        *,
+        cron: Optional[str] = None,
+        every: Optional[str] = None,
+        timezone: str = "UTC",
+        payload: Any = None,
+        max_retries: int = 3,
+        encrypt_fields: Optional[List[str]] = None,
+        unique_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Registers a cron/recurring job schedule, idempotent by `name`. Pass exactly one of `cron` or `every`
+        (`every` is "<count> <unit>", e.g. "30 seconds", "5 minutes"). Returns {id, name, kind, created}."""
+        return self._post("/api/v1/sdk/schedules", {
+            "name": name,
+            "kind": "job",
+            "cron": cron,
+            "every": every,
+            "timezone": timezone,
+            "queue": queue,
+            "job_type": job_type,
+            "payload": payload if payload is not None else {},
+            "max_retries": max_retries,
+            "encrypt_fields": encrypt_fields or [],
+            "unique_key": unique_key,
         })
 
     def register_blueprint(self, workflow_def: WorkflowBlueprint, worker_id: Optional[str] = None) -> Dict[str, Any]:

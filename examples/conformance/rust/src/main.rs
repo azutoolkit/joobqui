@@ -1,5 +1,5 @@
 // Rust conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
-use joobq::{input, json, now_ms, output, retry_policy, Compensation, EnqueueOptions, Error, ExecutionContext, JobDef, JoobQClient, StepOptions, Value, Worker, Workflow};
+use joobq::{input, json, now_ms, output, retry_policy, Compensation, EnqueueOptions, Error, ExecutionContext, JobDef, JoobQClient, ScheduleOptions, StepOptions, Value, Worker, Workflow};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::env;
@@ -59,6 +59,9 @@ fn main() {
     let opt = Arc::new(opt_def);
     let producer_opt = opt.clone();
 
+    let sched_lang = lang.clone();
+    let sched_queue = queue.clone();
+
     let jobs: Vec<JobDef<App>> = vec![
         JobDef::new("conf.context", queue.clone(), |p: Value, ctx: &Ctx| {
             report(ctx, "context", &p, json!({"app_marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id"), "x": p["x"]}))
@@ -89,6 +92,22 @@ fn main() {
             ctx.enqueue(&producer_opt, json!({"probe": p["probe"], "tag": "first"}), EnqueueOptions { expires_ms: Some(3600000), timeout_ms: Some(60000), unique_key: Some(key.clone()), ..Default::default() })?;
             ctx.enqueue(&producer_opt, json!({"probe": p["probe"], "tag": "second"}), EnqueueOptions { unique_key: Some(key.clone()), ..Default::default() })?;
             report(ctx, "produce_options", &p, json!({}))
+        }),
+        JobDef::new("conf.sched", queue.clone(), |p: Value, ctx: &Ctx| {
+            report(ctx, "sched", &p, json!({}))
+        }),
+        JobDef::new("conf.register_sched", queue.clone(), move |p: Value, ctx: &Ctx| {
+            let probe = p["probe"].as_str().unwrap_or("").to_string();
+            let client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));
+            let res = client.register_schedule(ScheduleOptions {
+                name: format!("conf-sched-{}-{}", sched_lang, probe),
+                job_type: "conf.sched".into(),
+                queue: sched_queue.clone(),
+                every: Some("3 seconds".into()),
+                payload: Some(json!({"probe": probe})),
+                ..Default::default()
+            })?;
+            report(ctx, "register_sched", &p, json!({"id": res["id"]}))
         }),
         JobDef::new("conf.slow", queue.clone(), |p: Value, ctx: &Ctx| {
             std::thread::sleep(std::time::Duration::from_millis(p["ms"].as_u64().unwrap_or(2500)));

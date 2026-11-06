@@ -112,6 +112,23 @@ func main() {
 			}
 			return report(ec, "produce_options", p, nil)
 		}),
+		joobq.DefineJob[*App]("conf.sched", opts, func(p map[string]any, ec *EC) (any, error) {
+			return report(ec, "sched", p, nil)
+		}),
+		joobq.DefineJob[*App]("conf.register_sched", opts, func(p map[string]any, ec *EC) (any, error) {
+			probe := p["probe"]
+			res, err := ec.Client.RegisterSchedule(ec.Ctx, joobq.ScheduleInput{
+				Name:    fmt.Sprintf("conf-sched-%s-%v", lang, probe),
+				JobType: "conf.sched",
+				Queue:   queue,
+				Every:   "3 seconds",
+				Payload: map[string]any{"probe": probe},
+			})
+			if err != nil {
+				return nil, err
+			}
+			return report(ec, "register_sched", p, map[string]any{"id": res.ID})
+		}),
 		joobq.DefineJob[*App]("conf.slow", opts, func(p map[string]any, ec *EC) (any, error) {
 			ms := num(p["ms"])
 			if ms == 0 {

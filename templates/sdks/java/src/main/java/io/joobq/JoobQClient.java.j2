@@ -252,6 +252,35 @@ public final class JoobQClient {
         public EnqueueOptions context(Map<String, Object> context) { this.context.putAll(context); return this; }
     }
 
+    /** Options of a schedule registration; pass exactly one of {@code cron} or {@code every}. */
+    public static final class ScheduleOptions {
+        String cron;
+        String every;
+        String timezone = "UTC";
+        Object payload;
+        int maxRetries = 3;
+        List<String> encryptFields = List.of();
+        String uniqueKey;
+
+        public static ScheduleOptions cron(String cron) {
+            ScheduleOptions o = new ScheduleOptions();
+            o.cron = cron;
+            return o;
+        }
+
+        public static ScheduleOptions every(String every) {
+            ScheduleOptions o = new ScheduleOptions();
+            o.every = every;
+            return o;
+        }
+
+        public ScheduleOptions timezone(String timezone) { this.timezone = timezone; return this; }
+        public ScheduleOptions payload(Object payload) { this.payload = payload; return this; }
+        public ScheduleOptions maxRetries(int maxRetries) { this.maxRetries = maxRetries; return this; }
+        public ScheduleOptions encryptFields(String... fields) { this.encryptFields = List.of(fields); return this; }
+        public ScheduleOptions uniqueKey(String key) { this.uniqueKey = key; return this; }
+    }
+
     /** Options of a workflow step: its input (references or values), retry policy and compensation. */
     public static final class StepOptions<TApp> {
         Object input;
@@ -635,6 +664,10 @@ public final class JoobQClient {
         public String startWorkflow(String name, Object input, String taskQueue) throws IOException, InterruptedException {
             return client.startWorkflow(name, input, taskQueue, merged(Map.of()));
         }
+
+        public Map<String, Object> registerSchedule(String name, String jobType, String queue, ScheduleOptions options) throws IOException, InterruptedException {
+            return client.registerSchedule(name, jobType, queue, options);
+        }
     }
 
     private final String gatewayUrl;
@@ -739,6 +772,24 @@ public final class JoobQClient {
         body.put("task_queue", taskQueue);
         body.put("context", context(context));
         return String.valueOf(post("/api/v1/sdk/workflows", body).get("id"));
+    }
+
+    /** Registers a cron/recurring job schedule, idempotent by {@code name}. Pass exactly one of cron or every
+     *  ({@code every} is "&lt;count&gt; &lt;unit&gt;", e.g. "30 seconds"). Returns {@code {id, name, kind, created}}. */
+    public Map<String, Object> registerSchedule(String name, String jobType, String queue, ScheduleOptions o) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        body.put("kind", "job");
+        body.put("cron", o.cron);
+        body.put("every", o.every);
+        body.put("timezone", o.timezone);
+        body.put("queue", queue);
+        body.put("job_type", jobType);
+        body.put("payload", o.payload == null ? Map.of() : o.payload);
+        body.put("max_retries", o.maxRetries);
+        body.put("encrypt_fields", o.encryptFields);
+        body.put("unique_key", o.uniqueKey);
+        return post("/api/v1/sdk/schedules", body);
     }
 
     public boolean signalWorkflow(String workflowId, String signalName, Object payload) throws IOException, InterruptedException {

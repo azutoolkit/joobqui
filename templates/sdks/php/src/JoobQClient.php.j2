@@ -735,6 +735,27 @@ final class JoobQClient
         ]);
     }
 
+    /**
+     * Registers a recurring job schedule with `POST /sdk/schedules`. Pass exactly one of
+     * `cron` or `every` ("<count> <unit>", e.g. "3 seconds") in $options. Answers `['id', 'name', 'kind', 'created']`.
+     */
+    public function registerSchedule(string $name, string $jobType, string $queue, array $options = []): array
+    {
+        return $this->post('/api/v1/sdk/schedules', [
+            'name' => $name,
+            'kind' => 'job',
+            'cron' => $options['cron'] ?? null,
+            'every' => $options['every'] ?? null,
+            'timezone' => $options['timezone'] ?? 'UTC',
+            'queue' => $queue,
+            'job_type' => $jobType,
+            'payload' => (object)($options['payload'] ?? []),
+            'max_retries' => $options['max_retries'] ?? 3,
+            'encrypt_fields' => $options['encrypt_fields'] ?? [],
+            'unique_key' => $options['unique_key'] ?? null,
+        ]);
+    }
+
     public function signalWorkflow(string $id, string $name, mixed $payload = null): array
     {
         return $this->post('/api/v1/sdk/workflows/' . rawurlencode($id) . '/signal', [

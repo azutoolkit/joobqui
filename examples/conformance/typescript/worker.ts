@@ -79,6 +79,12 @@ const jobs = [
     await ctx.enqueue(opt, { probe: p.probe, tag: 'second' }, { uniqueKey: key, uniqueTtlMs: 60000 })
     return report(ctx, 'produce_options', p)
   } }),
+  defineJob<App>({ name: 'conf.sched', queue: QUEUE, perform: async (p, ctx) => report(ctx, 'sched', p) }),
+  defineJob<App>({ name: 'conf.register_sched', queue: QUEUE, perform: async (p, ctx) => {
+    const probe = p.probe
+    const res = await ctx.registerSchedule(`conf-sched-${LANG}-${probe}`, 'conf.sched', QUEUE, { every: '3 seconds', payload: { probe } })
+    return report(ctx, 'register_sched', p, { id: res.id })
+  } }),
   defineJob<App>({ name: 'conf.slow', queue: QUEUE, perform: async (p, ctx) => { await sleep(p.ms ?? 2500); return report(ctx, 'slow', p) } }),
 ]
 

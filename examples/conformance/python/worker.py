@@ -101,6 +101,19 @@ def opt_job(payload, ctx):
     report(ctx, "opt", payload, tag=payload.get("tag"))
 
 
+@job("conf.sched", queue=QUEUE)
+def sched_job(payload, ctx):
+    report(ctx, "sched", payload)
+
+
+@job("conf.register_sched", queue=QUEUE)
+def register_sched_job(payload, ctx):
+    probe = payload["probe"]
+    res = ctx.register_schedule("conf-sched-" + LANG + "-" + probe, "conf.sched", QUEUE,
+                                every="3 seconds", payload={"probe": probe})
+    report(ctx, "register_sched", payload, id=res.get("id"))
+
+
 @job("conf.produce_options", queue=QUEUE)
 def produce_options_job(payload, ctx):
     probe = payload["probe"]
@@ -217,7 +230,7 @@ def main():
         options["lease_ttl_ms"] = int(os.environ.get("CONF_LEASE_TTL_MS", "30000"))
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
     for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
-              produce_runat_job, opt_job, produce_options_job):
+              produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job):
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)

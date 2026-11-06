@@ -549,6 +549,10 @@ namespace JoobQ
 
         public Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", CancellationToken ct = default)
             => Client.StartWorkflowAsync(name, input, taskQueue, Merged(null), ct);
+
+        public Task<JsonNode?> RegisterScheduleAsync(string name, string queue, string jobType, string? cron = null, string? every = null,
+            string timezone = "UTC", object? payload = null, int maxRetries = 3, string[]? encryptFields = null, string? uniqueKey = null, CancellationToken ct = default)
+            => Client.RegisterScheduleAsync(name, queue, jobType, cron, every, timezone, payload, maxRetries, encryptFields, uniqueKey, ct);
     }
 
     /// <summary>The gateway's HTTP client (<c>/api/v1/sdk/*</c>, bearer <c>JOOBQUI_SDK_TOKEN</c>).</summary>
@@ -629,6 +633,16 @@ namespace JoobQ
             }, ct);
             return res?["id"]?.GetValue<string>() ?? "";
         }
+
+        /// <summary>Registers a job schedule (pass exactly one of <paramref name="cron"/> or <paramref name="every"/>, e.g. "3 seconds"); the gateway keeps it by name.</summary>
+        public Task<JsonNode?> RegisterScheduleAsync(string name, string queue, string jobType, string? cron = null, string? every = null,
+            string timezone = "UTC", object? payload = null, int maxRetries = 3, string[]? encryptFields = null, string? uniqueKey = null, CancellationToken ct = default)
+            => PostAsync("/api/v1/sdk/schedules", new Dictionary<string, object?>
+            {
+                ["name"] = name, ["kind"] = "job", ["cron"] = cron, ["every"] = every, ["timezone"] = timezone,
+                ["queue"] = queue, ["job_type"] = jobType, ["payload"] = payload ?? new Dictionary<string, object?>(),
+                ["max_retries"] = maxRetries, ["encrypt_fields"] = encryptFields ?? Array.Empty<string>(), ["unique_key"] = uniqueKey,
+            }, ct);
 
         public async Task<bool> SignalWorkflowAsync(string id, string name, object? payload = null, CancellationToken ct = default)
         {

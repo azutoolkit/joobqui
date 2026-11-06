@@ -6,6 +6,7 @@ import io.joobq.JoobQClient.ExecutionContext;
 import io.joobq.JoobQClient.JobDefinition;
 import io.joobq.JoobQClient.JoobQWorker;
 import io.joobq.JoobQClient.NonRetryableException;
+import io.joobq.JoobQClient.ScheduleOptions;
 import io.joobq.JoobQClient.StepOptions;
 import io.joobq.JoobQClient.WorkflowBlueprint;
 import java.nio.charset.StandardCharsets;
@@ -81,6 +82,8 @@ public final class Worker {
             report(ctx, "runat", p, map("enqueued_before_ms", m(p).get("enqueued_before_ms"))));
         JobDefinition<App> opt = JobDefinition.<App>of("conf.opt", QUEUE, 3, (p, ctx) ->
             report(ctx, "opt", p, map("tag", m(p).get("tag"))));
+        JobDefinition<App> sched = JobDefinition.<App>of("conf.sched", QUEUE, 3, (p, ctx) ->
+            report(ctx, "sched", p, Map.of()));
         List<JobDefinition<App>> jobs = List.of(
             JobDefinition.<App>of("conf.context", QUEUE, 3, (p, ctx) ->
                 report(ctx, "context", p, map("app_marker", ctx.app().marker, "tenant", ctx.context().get("tenant_id"), "x", m(p).get("x")))),
@@ -113,6 +116,13 @@ public final class Worker {
                 ctx.enqueue(opt, map("probe", m(p).get("probe"), "tag", "first"), new EnqueueOptions().expiresMs(3600000).timeoutMs(60000).uniqueKey(key).uniqueTtlMs(60000));
                 ctx.enqueue(opt, map("probe", m(p).get("probe"), "tag", "second"), new EnqueueOptions().uniqueKey(key).uniqueTtlMs(60000));
                 return report(ctx, "produce_options", p, Map.of());
+            }),
+            sched,
+            JobDefinition.<App>of("conf.register_sched", QUEUE, 3, (p, ctx) -> {
+                String probe = (String) m(p).get("probe");
+                Map<String, Object> res = ctx.registerSchedule("conf-sched-" + LANG + "-" + probe, "conf.sched", QUEUE,
+                    ScheduleOptions.every("3 seconds").payload(map("probe", probe)));
+                return report(ctx, "register_sched", p, map("id", res.get("id")));
             }),
             JobDefinition.<App>of("conf.slow", QUEUE, 3, (p, ctx) -> {
                 Thread.sleep(m(p).get("ms") == null ? 2500 : num(m(p).get("ms")));

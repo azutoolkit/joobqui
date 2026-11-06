@@ -101,6 +101,13 @@ namespace Conformance
                     await ctx.EnqueueAsync(optJob, new { probe, tag = "second" }, new EnqueueOptions(UniqueKey: key)); // same key -> deduplicated
                     return await Report(ctx, "produce_options", p);
                 }),
+                JobDefinition<App>.Define("conf.sched", Queue, 3, (p, ctx) => Report(ctx, "sched", p)),
+                JobDefinition<App>.Define("conf.register_sched", Queue, 3, async (p, ctx) =>
+                {
+                    var probe = p?["probe"]?.GetValue<string>();
+                    var res = await ctx.RegisterScheduleAsync(name: "conf-sched-" + Lang + "-" + probe, queue: Queue, jobType: "conf.sched", every: "3 seconds", payload: new { probe });
+                    return await Report(ctx, "register_sched", p, new() { ["id"] = res?["id"]?.GetValue<string>() });
+                }),
                 JobDefinition<App>.Define("conf.slow", Queue, 3, async (p, ctx) =>
                 {
                     await Task.Delay((int)(p?["ms"] == null ? 2500 : Num(p["ms"])));

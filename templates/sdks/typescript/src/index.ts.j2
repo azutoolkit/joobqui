@@ -607,6 +607,15 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
       context: { ...this.context, ...(options.context ?? {}) },
     })
   }
+
+  async registerSchedule(
+    name: string,
+    jobType: string,
+    queue: string,
+    options?: { cron?: string; every?: string; timezone?: string; payload?: unknown; maxRetries?: number; encryptFields?: string[]; uniqueKey?: string },
+  ): Promise<{ id: string; name: string; kind: string; created: boolean }> {
+    return this.client.registerSchedule(name, jobType, queue, options)
+  }
 }
 
 export interface EnqueueJobOptions {
@@ -772,6 +781,29 @@ export class JoobQClient {
 
   async signalWorkflow(id: string, name: string, payload: unknown = null): Promise<{ id: string; accepted: boolean }> {
     return this.post(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/signal`, { name, payload })
+  }
+
+  /** Registers a recurring job schedule. Pass exactly one of `cron` or `every` (`every` is `"<count> <unit>"`, e.g.
+   * `"3 seconds"`). The gateway keeps one schedule per `name`. */
+  async registerSchedule(
+    name: string,
+    jobType: string,
+    queue: string,
+    options?: { cron?: string; every?: string; timezone?: string; payload?: unknown; maxRetries?: number; encryptFields?: string[]; uniqueKey?: string },
+  ): Promise<{ id: string; name: string; kind: string; created: boolean }> {
+    return this.post('/api/v1/sdk/schedules', {
+      name,
+      kind: 'job',
+      cron: options?.cron,
+      every: options?.every,
+      timezone: options?.timezone ?? 'UTC',
+      queue,
+      job_type: jobType,
+      payload: options?.payload ?? {},
+      max_retries: options?.maxRetries ?? 3,
+      encrypt_fields: options?.encryptFields ?? [],
+      unique_key: options?.uniqueKey,
+    })
   }
 
   /** Sends a workflow's blueprint; the gateway keeps each new content hash (`created`) and ignores a known one. */

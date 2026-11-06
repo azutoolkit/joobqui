@@ -502,6 +502,10 @@ module JoobQ
     def start_workflow(name:, input: nil, context: {}, **opts)
       @client.start_workflow(name: name, input: input, context: @context.merge(context), **opts)
     end
+
+    def register_schedule(name, job_type, queue, **opts)
+      @client.register_schedule(name, job_type, queue, **opts)
+    end
   end
 
   # The fields that report `error` to the gateway (`fail_task`, and a "fail" item of `ack_tasks`).
@@ -626,6 +630,24 @@ module JoobQ
         task_queue: task_queue,
         search_attributes: search_attributes,
         build: build
+      })
+    end
+
+    # Registers a recurring schedule with POST /sdk/schedules. Pass exactly one of `cron:` or `every:`
+    # (`every` is "<count> <unit>", e.g. "3 seconds"). Answers `{"id", "name", "kind", "created"}`.
+    def register_schedule(name, job_type, queue, cron: nil, every: nil, timezone: "UTC", payload: nil, max_retries: 3, encrypt_fields: [], unique_key: nil)
+      post("/api/v1/sdk/schedules", {
+        name: name,
+        kind: "job",
+        cron: cron,
+        every: every,
+        timezone: timezone,
+        queue: queue,
+        job_type: job_type,
+        payload: payload || {},
+        max_retries: max_retries,
+        encrypt_fields: encrypt_fields,
+        unique_key: unique_key
       })
     end
 

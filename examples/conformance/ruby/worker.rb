@@ -125,6 +125,25 @@ class ProduceOptionsJob
   end
 end
 
+class SchedJob
+  include JoobQ::Job
+  job_name "conf.sched"
+  queue QUEUE
+  def self.perform(p, ctx) = report(ctx, "sched", p)
+end
+
+class RegisterSchedJob
+  include JoobQ::Job
+  job_name "conf.register_sched"
+  queue QUEUE
+  def self.perform(p, ctx)
+    probe = p["probe"]
+    res = ctx.register_schedule("conf-sched-#{LANG}-#{probe}", "conf.sched", QUEUE,
+                                every: "3 seconds", payload: { probe: probe })
+    report(ctx, "register_sched", p, id: res["id"])
+  end
+end
+
 class SlowJob
   include JoobQ::Job
   job_name "conf.slow"
@@ -194,6 +213,6 @@ worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"
                            app: App.new, concurrency: 8, service_name: "conformance-#{LANG}",
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
 [ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
- OptJob, ProduceOptionsJob, SlowJob].each { |j| worker.register_job(j) }
+ OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, SlowJob].each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
 worker.start

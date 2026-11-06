@@ -66,6 +66,17 @@ starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context o
   otherwise it goes to the dead letter queue. A non-retryable error (`NonRetryableError`, `NonRetryableException`,
   `joobq.NewNonRetryableError`, `Error::NonRetryable`) goes to the dead letter queue at once.
 
+## Schedules
+
+- **Register** a cron or recurring job schedule with `POST /sdk/schedules` (`register_schedule` / `registerSchedule` /
+  `RegisterSchedule`), idempotent by `name`: re-registering the same name updates it in place. Pass exactly one of
+  `cron` (a 5- or 6-field expression) or `every` (a `"<count> <unit>"` interval, e.g. `"30 seconds"`, `"5 minutes"`),
+  plus `queue`, `job_type`, and optionally `timezone`, `payload`, `max_retries`, `encrypt_fields`, `unique_key`. The
+  gateway answers `{id, name, kind, created}`.
+- The schedule fires server-side (the web process runs the runner), enqueuing the job onto `queue` on each tick; a
+  worker subscribed to that queue runs it. Editing, pausing and deleting schedules are console/admin operations and are
+  **not** part of the SDKs. Workflow schedules (`kind: "workflow"`) are a Pro feature and not exposed by the SDK clients.
+
 ## Workflows
 
 A workflow is code: a blueprint of nodes the worker runs in order, each recorded as a checkpoint. Node kinds:

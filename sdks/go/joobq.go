@@ -996,6 +996,71 @@ func (c *Client) RegisterBlueprint(ctx context.Context, name string, blueprint m
 	return out, err
 }
 
+// ScheduleInput registers a recurring job schedule with RegisterSchedule. Set exactly one of Cron or Every
+// ("<count> <unit>", e.g. "3 seconds"). Timezone defaults to "UTC" and MaxRetries to 3.
+type ScheduleInput struct {
+	Name          string
+	Cron          string
+	Every         string
+	Timezone      string
+	Queue         string
+	JobType       string
+	Payload       any
+	MaxRetries    int
+	EncryptFields []string
+	UniqueKey     string
+}
+
+// ScheduleRegistered is the gateway's answer to RegisterSchedule.
+type ScheduleRegistered struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Created bool   `json:"created"`
+}
+
+// RegisterSchedule registers a cron/recurring job schedule via POST /api/v1/sdk/schedules. Idempotent by name.
+func (c *Client) RegisterSchedule(ctx context.Context, in ScheduleInput) (ScheduleRegistered, error) {
+	tz := in.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	retries := in.MaxRetries
+	if retries <= 0 {
+		retries = 3
+	}
+	fields := in.EncryptFields
+	if fields == nil {
+		fields = []string{}
+	}
+	var cron, every, uniqueKey any // nil serializes to JSON null when the caller left it unset
+	if in.Cron != "" {
+		cron = in.Cron
+	}
+	if in.Every != "" {
+		every = in.Every
+	}
+	if in.UniqueKey != "" {
+		uniqueKey = in.UniqueKey
+	}
+	body := map[string]any{
+		"name":           in.Name,
+		"kind":           "job",
+		"cron":           cron,
+		"every":          every,
+		"timezone":       tz,
+		"queue":          in.Queue,
+		"job_type":       in.JobType,
+		"payload":        in.Payload,
+		"max_retries":    retries,
+		"encrypt_fields": fields,
+		"unique_key":     uniqueKey,
+	}
+	var out ScheduleRegistered
+	err := c.post(ctx, "/api/v1/sdk/schedules", body, &out)
+	return out, err
+}
+
 func (c *Client) RegisterWorker(ctx context.Context, workerID string, queues []string, concurrency int) error {
 	host, _ := os.Hostname()
 	body := map[string]any{

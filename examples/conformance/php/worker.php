@@ -163,6 +163,26 @@ final class ProduceOptionsJob extends ConfJob
     }
 }
 
+final class SchedJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.sched'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        return report($ctx, 'sched', $p);
+    }
+}
+
+final class RegisterSchedJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.register_sched'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $probe = $p['probe'];
+        $res = $ctx->client->registerSchedule('conf-sched-' . LANG . '-' . $probe, 'conf.sched', QUEUE, ['every' => '3 seconds', 'payload' => ['probe' => $probe]]);
+        return report($ctx, 'register_sched', $p, ['id' => $res['id'] ?? null]);
+    }
+}
+
 final class SlowJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.slow'; }
@@ -236,7 +256,7 @@ $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('J
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
     appFactory: fn () => new App());
-foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SlowJob::class] as $job) {
+foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, SlowJob::class] as $job) {
     $worker->registerJob($job);
 }
 foreach ($workflows as $w) {

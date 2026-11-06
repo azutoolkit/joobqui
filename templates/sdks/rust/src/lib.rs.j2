@@ -460,6 +460,40 @@ pub struct StartOptions {
     pub context: Map,
 }
 
+/// The definition of a job schedule: its job, queue and when it runs. Pass exactly one of `cron`/`every`
+/// (`every` = "<count> <unit>", e.g. "3 seconds").
+#[derive(Debug, Clone, Default)]
+pub struct ScheduleOptions {
+    pub name: String,
+    pub job_type: String,
+    pub queue: String,
+    pub cron: Option<String>,
+    pub every: Option<String>,
+    pub timezone: Option<String>,
+    pub payload: Option<Value>,
+    pub max_retries: Option<i32>,
+    pub encrypt_fields: Option<Vec<String>>,
+    pub unique_key: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct ScheduleBody {
+    name: String,
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cron: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    every: Option<String>,
+    timezone: String,
+    queue: String,
+    job_type: String,
+    payload: Value,
+    max_retries: i32,
+    encrypt_fields: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unique_key: Option<String>,
+}
+
 /// Options of a workflow step.
 pub struct StepOptions<TApp> {
     pub input: Value,
@@ -840,6 +874,24 @@ impl JoobQClient {
     /// Sends a workflow's blueprint (`Workflow::to_blueprint`); the gateway keeps each new content hash (`created`).
     pub fn register_blueprint(&self, name: &str, blueprint: &Value, worker_id: &str) -> Result<Value> {
         self.post("/api/v1/sdk/blueprints", json!({"name": name, "sdk_language": "rust", "worker_id": worker_id, "blueprint": blueprint}))
+    }
+
+    /// Registers a recurring job schedule (`kind: "job"`); pass exactly one of `cron`/`every`. Answers `{id, name, kind, created}`.
+    pub fn register_schedule(&self, options: ScheduleOptions) -> Result<Value> {
+        let body = ScheduleBody {
+            name: options.name,
+            kind: "job",
+            cron: options.cron,
+            every: options.every,
+            timezone: options.timezone.unwrap_or_else(|| "UTC".into()),
+            queue: options.queue,
+            job_type: options.job_type,
+            payload: options.payload.unwrap_or_else(|| json!({})),
+            max_retries: options.max_retries.unwrap_or(3),
+            encrypt_fields: options.encrypt_fields.unwrap_or_default(),
+            unique_key: options.unique_key,
+        };
+        self.post("/api/v1/sdk/schedules", serde_json::to_value(body)?)
     }
 
     pub fn deregister_worker(&self, worker_id: &str) -> Result<()> {
