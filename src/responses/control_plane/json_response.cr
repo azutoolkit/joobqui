@@ -153,6 +153,12 @@ module JoobQUI::ControlPlane
       getter self_serve_tiers : Array(String)
       # Whether a Stripe customer is recorded, so the billing portal can be opened.
       getter billing_portal : Bool
+      # Per-customer Pro key lifetime in days (null ⇒ platform default). Platform-admin only to change.
+      getter pro_key_ttl_days : Int32?
+      # The Pro entitlement the next renewal would issue: "paid", "trial", "developer" or "none".
+      getter pro_key_type : String
+      # Preview of the Pro key's expiry (never stored; recomputed each renewal). Null when Pro is off.
+      getter pro_key_expires_at : Time?
 
       def initialize(
         @eligible : Bool,
@@ -166,6 +172,9 @@ module JoobQUI::ControlPlane
         @paid_until : Time? = nil,
         @self_serve_tiers : Array(String) = [] of String,
         @billing_portal : Bool = false,
+        @pro_key_ttl_days : Int32? = nil,
+        @pro_key_type : String = "none",
+        @pro_key_expires_at : Time? = nil,
       )
       end
     end
@@ -186,6 +195,19 @@ module JoobQUI::ControlPlane
       getter url : String
 
       def initialize(@url : String)
+      end
+    end
+
+    # A freshly minted free Pro key (trial or developer), shown once for the operator to set as JOOBQ_PRO_LICENSE.
+    struct LicensingProToken
+      include JSON::Serializable
+
+      getter token : String
+      getter type : String
+      getter tier : String
+      getter expires_at : Time
+
+      def initialize(@token : String, @type : String, @tier : String, @expires_at : Time)
       end
     end
 
@@ -221,6 +243,7 @@ module JoobQUI::ControlPlane
       getter organization_id : UUID?
       getter deployment_id : UUID?
       getter license_key : String?
+      getter pro_license_key : String?
 
       def initialize(entitlement : JoobQUI::Licensing::Entitlement)
         @eligible = entitlement.eligible
@@ -233,6 +256,7 @@ module JoobQUI::ControlPlane
         @organization_id = entitlement.organization_id
         @deployment_id = entitlement.deployment_id
         @license_key = entitlement.license_key
+        @pro_license_key = entitlement.pro_license_key
       end
     end
 

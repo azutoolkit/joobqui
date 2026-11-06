@@ -39,9 +39,9 @@ module JoobQUI::ControlPlane
           )
         end
         billing_row = ledger.is_a?(JoobQUI::Licensing::Ledger) ? ledger.as(JoobQUI::Licensing::Ledger).db.query_one?(
-          "SELECT tier, max_users, max_deployments, sso_allowed, manual_override, paid_until FROM billing_accounts WHERE organization_id=$1",
+          "SELECT tier, max_users, max_deployments, sso_allowed, manual_override, paid_until, pro_key_ttl_days FROM billing_accounts WHERE organization_id=$1",
           actor.organization_id,
-          as: {String, Int32, Int32, Bool, Bool, Time?}
+          as: {String, Int32, Int32, Bool, Bool, Time?, Int32?}
         ) : nil
         tier = billing_row ? billing_row[0] : "starter"
         max_users = billing_row ? billing_row[1] : 5
@@ -49,6 +49,21 @@ module JoobQUI::ControlPlane
         sso_allowed = billing_row ? billing_row[3] : false
         manual_override = billing_row ? billing_row[4] : false
         paid_until = billing_row ? billing_row[5] : nil
+        pro_key_ttl_days = billing_row ? billing_row[6] : nil
+
+        # Pro key preview: what the next renewal would issue for this organisation. The portal never stores the
+        # minted Pro token (it is stateless and distributed to deployments); this previews its type and expiry.
+        pro_key_type = "none"
+        pro_key_expires_at = nil.as(Time?)
+        if active && ledger.is_a?(JoobQUI::Licensing::Ledger)
+          led = ledger.as(JoobQUI::Licensing::Ledger)
+          if led.pro_issuer && (pu = paid_until)
+            effective_ttl = pro_key_ttl_days || led.pro_ttl_default
+            now = Time.utc
+            pro_key_expires_at = {now + effective_ttl.days, pu + led.grace_days.days}.min
+            pro_key_type = "paid"
+          end
+        end
 
         JsonResponse.new(
           Views::LicensingStatus.new(
@@ -63,6 +78,9 @@ module JoobQUI::ControlPlane
             paid_until: paid_until,
             self_serve_tiers: billing ? billing.tiers : [] of String,
             billing_portal: !billing.nil? && !ledger.customer(actor.organization_id).nil?,
+            pro_key_ttl_days: pro_key_ttl_days,
+            pro_key_type: pro_key_type,
+            pro_key_expires_at: pro_key_expires_at,
           )
         )
       when "checkout"
@@ -147,7 +165,17 @@ module JoobQUI::ControlPlane
 
       raise ApiFailure.new(429, "rate_limited") unless limiter.allow?("license:heartbeat:#{deployment_id}", 60)
 
-      raw_json = @params.try(&.json) || context.request.body.try(&.gets_to_end) || "{}"
+      # Bound the heartbeat body: a deployment is authenticated but still untrusted, and the body now carries an
+      # array (pro_features). Cap it at 64 KiB so a large payload cannot amplify memory/CPU.
+      raw_json = @params.try(&.json)
+      if raw_json
+        raise ApiFailure.new(413, "request_too_large") if raw_json.bytesize > 65536
+      else
+        buffer = IO::Memory.new
+        context.request.body.try { |io| IO.copy(io, buffer, 65537) }
+        raise ApiFailure.new(413, "request_too_large") if buffer.size > 65536
+        raw_json = buffer.to_s
+      end
       body = JSON.parse(raw_json.empty? ? "{}" : raw_json)
       hb_req = LicensingHeartbeatRequest.from_payload(body)
 
@@ -156,7 +184,11 @@ module JoobQUI::ControlPlane
         secret: secret,
         origin: hb_req.origin,
         active_users: hb_req.active_users,
-        version: hb_req.version
+        version: hb_req.version,
+        instance_id: hb_req.clean_instance_id,
+        worker_count: hb_req.worker_count,
+        pro_features: hb_req.clean_features,
+        source_ip: ClientAddress.of(context),
       )
 
       JsonResponse.new(Views::LicensingHeartbeat.new(entitlement))
@@ -485,6 +517,127 @@ module JoobQUI::ControlPlane
     end
   end
 
+  struct LicensingProTokenEndpoint
+    include Azu::Endpoint(LicensingProTokenRequest, Json(Views::LicensingProToken))
+
+    post "/v1/licensing/pro-token"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Mint a free Pro key (trial, once per organization, or developer) to set as JOOBQ_PRO_LICENSE"
+
+    def initialize(@ledger : JoobQUI::Licensing::Ledger?)
+    end
+
+    def call : Json(Views::LicensingProToken)
+      header "Cache-Control", "no-store"
+      header "Pragma", "no-cache"
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
+      raise ApiFailure.new(403, "organization_credential_required") unless user.environment_id.nil?
+      req = LicensingProTokenRequest.from_context(context, pre_read: @params.try(&.json))
+      begin
+        result = @ledger.not_nil!.issue_account_pro_token(user.organization_id, req.type, "account:#{user.account_id}")
+        Json(Views::LicensingProToken).new(Views::LicensingProToken.new(token: result[:token], type: result[:type], tier: result[:tier], expires_at: result[:expires_at]))
+      rescue ex : JoobQUI::Licensing::Failure
+        raise ApiFailure.new(ex.http_status, ex.code)
+      end
+    end
+  end
+
+  struct PlatformProKeyTtlEndpoint
+    include Azu::Endpoint(PlatformProKeyTtlRequest, Json(Views::EmptyObject))
+
+    patch "/v1/platform/organizations/:id/pro-key-ttl"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Set a customer organization's per-customer Pro key lifetime (platform admin only)"
+
+    def initialize(@ledger : JoobQUI::Licensing::Ledger?)
+    end
+
+    def call : Json(Views::EmptyObject)
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
+      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      org_id = UUID.new(params.path["id"])
+      req = PlatformProKeyTtlRequest.from_context(context, pre_read: @params.try(&.json))
+      begin
+        @ledger.not_nil!.platform_set_pro_key_ttl(org_id, req.pro_key_ttl_days, "account:#{user.account_id}")
+      rescue ex : JoobQUI::Licensing::Failure
+        raise ApiFailure.new(ex.http_status, ex.code)
+      end
+      Json(Views::EmptyObject).empty
+    end
+  end
+
+  struct PlatformProRevokeEndpoint
+    include Azu::Endpoint(Azu::Request, Json(Views::EmptyObject))
+
+    post "/v1/platform/deployments/:id/pro/revoke"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Revoke a deployment's Pro entitlement (platform admin only; takes effect next renewal)"
+
+    def initialize(@ledger : JoobQUI::Licensing::Ledger?)
+    end
+
+    def call : Json(Views::EmptyObject)
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
+      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      id = UUID.new(params.path["id"])
+      begin
+        @ledger.not_nil!.platform_set_pro_revoked(id, true, "account:#{user.account_id}")
+      rescue ex : JoobQUI::Licensing::Failure
+        raise ApiFailure.new(ex.http_status, ex.code)
+      end
+      Json(Views::EmptyObject).empty
+    end
+  end
+
+  struct PlatformProRestoreEndpoint
+    include Azu::Endpoint(Azu::Request, Json(Views::EmptyObject))
+
+    post "/v1/platform/deployments/:id/pro/restore"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Restore a deployment's Pro entitlement (platform admin only)"
+
+    def initialize(@ledger : JoobQUI::Licensing::Ledger?)
+    end
+
+    def call : Json(Views::EmptyObject)
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
+      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      id = UUID.new(params.path["id"])
+      begin
+        @ledger.not_nil!.platform_set_pro_revoked(id, false, "account:#{user.account_id}")
+      rescue ex : JoobQUI::Licensing::Failure
+        raise ApiFailure.new(ex.http_status, ex.code)
+      end
+      Json(Views::EmptyObject).empty
+    end
+  end
+
+  struct PlatformProUsageEndpoint
+    include Azu::Endpoint(Azu::Request, Json(Array(Records::ProUsageReport)))
+
+    get "/v1/platform/pro-usage"
+    require_role :admin
+    require_scopes "console:read"
+    summary "Recent Pro usage reports and anomaly flags across all deployments (platform admin only)"
+
+    def initialize(@ledger : JoobQUI::Licensing::Ledger?)
+    end
+
+    def call : Json(Array(Records::ProUsageReport))
+      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
+      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      Json(Array(Records::ProUsageReport)).new(@ledger.not_nil!.pro_usage_reports)
+    end
+  end
+
   class LicensingUnavailable
     include Azu::Endpoint(Azu::Request, JsonResponse)
 
@@ -554,6 +707,11 @@ module JoobQUI::ControlPlane
         endpoint PlatformDeploymentsEndpoint.new(ledger)
         endpoint PlatformDeploymentDisableEndpoint.new(ledger)
         endpoint PlatformDeploymentEnableEndpoint.new(ledger)
+        endpoint LicensingProTokenEndpoint.new(ledger)
+        endpoint PlatformProKeyTtlEndpoint.new(ledger)
+        endpoint PlatformProRevokeEndpoint.new(ledger)
+        endpoint PlatformProRestoreEndpoint.new(ledger)
+        endpoint PlatformProUsageEndpoint.new(ledger)
       end
     elsif identity
       ledger = JoobQUI::Licensing::Ledger.new(db, (env["JOOBQUI_SELF_HOSTED_MAX_DEPLOYMENTS"]? || "1").to_i, identity)
@@ -574,6 +732,11 @@ module JoobQUI::ControlPlane
         endpoint PlatformDeploymentsEndpoint.new(ledger)
         endpoint PlatformDeploymentDisableEndpoint.new(ledger)
         endpoint PlatformDeploymentEnableEndpoint.new(ledger)
+        endpoint LicensingProTokenEndpoint.new(ledger)
+        endpoint PlatformProKeyTtlEndpoint.new(ledger)
+        endpoint PlatformProRevokeEndpoint.new(ledger)
+        endpoint PlatformProRestoreEndpoint.new(ledger)
+        endpoint PlatformProUsageEndpoint.new(ledger)
       end
     else
       ledger = JoobQUI::Licensing::Ledger.new(db)
@@ -584,6 +747,11 @@ module JoobQUI::ControlPlane
         endpoint PlatformDeploymentsEndpoint.new(ledger)
         endpoint PlatformDeploymentDisableEndpoint.new(ledger)
         endpoint PlatformDeploymentEnableEndpoint.new(ledger)
+        endpoint LicensingProTokenEndpoint.new(ledger)
+        endpoint PlatformProKeyTtlEndpoint.new(ledger)
+        endpoint PlatformProRevokeEndpoint.new(ledger)
+        endpoint PlatformProRestoreEndpoint.new(ledger)
+        endpoint PlatformProUsageEndpoint.new(ledger)
         endpoint LicensingUnavailable.new("billing_not_configured")
       end
     end

@@ -89,13 +89,43 @@ module JoobQUI::ControlPlane
     getter origin : String = ""
     getter active_users : Int32 = 0
     getter version : String = ""
+    # Pro usage telemetry (optional; older clients omit these). Advisory only — surfaced to the platform admin.
+    getter instance_id : String? = nil
+    getter worker_count : Int32 = 0
+    getter pro_features : Array(String) = [] of String
 
-    def initialize(@origin : String = "", @active_users : Int32 = 0, @version : String = "")
+    def initialize(
+      @origin : String = "",
+      @active_users : Int32 = 0,
+      @version : String = "",
+      @instance_id : String? = nil,
+      @worker_count : Int32 = 0,
+      @pro_features : Array(String) = [] of String,
+    )
     end
 
     validate origin, required: true, message: "invalid_license_request"
     validate active_users, gte: 0, message: "invalid_license_request"
     validate version, required: true, message: "invalid_license_request"
+
+    # A bounded, cleaned instance id for storage (NULL when absent/degenerate).
+    def clean_instance_id : String?
+      value = @instance_id.try(&.strip.presence) || return nil
+      return nil unless /\A[A-Za-z0-9._:-]{1,128}\z/.matches?(value)
+      value
+    end
+
+    # Cleaned, bounded, de-duplicated Pro feature names (comma-joined for storage). The incoming list is truncated
+    # before any work is done, so a large array cannot amplify CPU/memory.
+    def clean_features : String
+      @pro_features
+        .first(64)
+        .map(&.strip)
+        .select { |f| /\A[A-Za-z0-9_.-]{1,64}\z/.matches?(f) }
+        .uniq
+        .first(32)
+        .join(",")
+    end
 
     def self.from_payload(body : JSON::Any) : self
       hash = body.as_h? || raise ApiFailure.new(422, "invalid_heartbeat_request")
@@ -142,6 +172,49 @@ module JoobQUI::ControlPlane
       req
     rescue JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_license_override")
+    end
+  end
+
+  # `PATCH /v1/platform/organizations/:id/pro-key-ttl` body: the per-customer Pro key lifetime in days, or null to
+  # clear the override (fall back to the platform default `JOOBQUI_PRO_KEY_TTL_DAYS`).
+  struct PlatformProKeyTtlRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+
+    getter pro_key_ttl_days : Int32? = nil
+
+    def initialize(@pro_key_ttl_days : Int32? = nil)
+    end
+
+    def self.from_context(context : HTTP::Server::Context, pre_read : String? = nil) : self
+      raw = RequestBoundedBody.read(context, "application/json", 1024, pre_read)
+      req = from_json(raw)
+      if days = req.pro_key_ttl_days
+        raise ApiFailure.new(422, "invalid_pro_key_ttl") unless (1..3650).includes?(days)
+      end
+      req
+    rescue JSON::ParseException | TypeCastError | KeyError
+      raise ApiFailure.new(422, "invalid_pro_key_ttl")
+    end
+  end
+
+  # `POST /v1/licensing/pro-token` body: which free Pro key to mint (`trial` once per org, or `developer`).
+  struct LicensingProTokenRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+
+    getter type : String = "developer"
+
+    def initialize(@type : String = "developer")
+    end
+
+    def self.from_context(context : HTTP::Server::Context, pre_read : String? = nil) : self
+      raw = RequestBoundedBody.read(context, "application/json", 1024, pre_read)
+      req = from_json(raw.presence || "{}")
+      raise ApiFailure.new(422, "invalid_pro_key_type") unless %w[trial developer].includes?(req.type)
+      req
+    rescue JSON::ParseException | TypeCastError | KeyError
+      raise ApiFailure.new(422, "invalid_pro_key_type")
     end
   end
 

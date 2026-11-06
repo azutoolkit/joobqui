@@ -394,23 +394,36 @@ module JoobQUI::Licensing
   # 4. Grants a 24-hour grace window if the Control Plane is temporarily unreachable while `paid_until > Time.utc`
   class DeploymentVerifier
     REDIS_PREFIX = "joobqui:license:active_token:"
-    GRACE_WINDOW = 24.hours
+    # Where the renewed Pro token is published for in-process joobq-pro and local Crystal workers to read.
+    PRO_REDIS_PREFIX = "joobqui:license:pro_token:"
+    # Pro features keep working for 7 days after a deployment last reached the portal; after that Pro switches off
+    # while Core keeps running. (Governs the licence entitlement's offline grace; the in-process Pro token carries
+    # its own `exp`, re-checked offline by joobq-pro.)
+    GRACE_WINDOW = 7.days
 
     class_property current : DeploymentVerifier?
+    # Telemetry the next renewal reports to the portal (advisory; surfaced on the platform admin pages). Other
+    # subsystems (joobq-pro worker accounting) set these; they default to this process reporting itself.
+    class_property reported_worker_count : Int32 = 0
+    class_property reported_pro_features : Array(String) = [] of String
 
     getter settings : Settings
     getter source : String
     getter active_token : SmartToken?
     getter last_successful_heartbeat : Time?
+    # The claims of the Pro token currently distributed (nil when the deployment has no Pro entitlement).
+    @active_pro_token : ProToken::Claims?
     @entitlement : Entitlement
     @lock = Mutex.new
     @public_keys : Hash(String, String) | String?
+    @pro_public_keys : Hash(String, Bytes)
     @running = Atomic(Bool).new(false)
 
     def initialize(
       @settings : Settings,
       @http : LicenseHTTP = SaaSHTTP.new(settings),
       @public_keys : Hash(String, String) | String? = TrustedKeys.resolve,
+      @pro_public_keys : Hash(String, Bytes) = ProTrustedKeys.resolve,
     )
       @source = @settings.source
       # Only ever trust a token that verifies against the baked keys; a token that cannot be verified (forged, or no
@@ -418,10 +431,81 @@ module JoobQUI::Licensing
       @active_token = verify_token(@settings.smart_token.try(&.raw))
       @entitlement = initial_entitlement
       load_from_redis!
+      load_pro_from_redis!
     end
 
     def redis_key : String
       "#{REDIS_PREFIX}#{@settings.client_id}"
+    end
+
+    def pro_redis_key : String
+      "#{PRO_REDIS_PREFIX}#{@settings.client_id}"
+    end
+
+    # The claims of the Pro token currently distributed (nil when there is no Pro entitlement), read under the lock.
+    def active_pro_token : ProToken::Claims?
+      @lock.synchronize { @active_pro_token }
+    end
+
+    # A stable per-process instance id for usage telemetry: the host name and pid, cleaned.
+    def instance_id : String
+      base = "#{System.hostname}:#{Process.pid}"
+      cleaned = base.gsub(/[^A-Za-z0-9._:-]/, "-")
+      cleaned.byte_slice(0, Math.min(cleaned.bytesize, 128))
+    rescue
+      "pid:#{Process.pid}"
+    end
+
+    def self.production?(env = ENV) : Bool
+      {env["CRYSTAL_ENV"]?, env["JOOBQ_ENV"]?}.any? { |v| v.try(&.strip.downcase) == "production" }
+    end
+
+    # Verifies a raw Pro token against the embedded Ed25519 keys and, when valid, publishes it to Redis and sets
+    # `JOOBQ_PRO_LICENSE` in-process so the local joobq-pro engine and Crystal workers can read it. A token that does
+    # not verify, is expired, or is a developer key in production is NOT trusted — and when the portal returns no
+    # usable Pro token (ineligible/revoked) the previously distributed token is CLEARED from Redis and the
+    # environment, so a revocation takes effect at the next renewal. Returns the verified claims, or nil.
+    private def adopt_pro_token(raw : String?) : ProToken::Claims?
+      claims = ProToken.verify?(raw, @pro_public_keys)
+      # A developer key must never grant Pro in production; joobq-pro's own verifier refuses it, and so do we before
+      # distributing it (defence in depth, matching `JoobQPro::LicenseValidator.check`).
+      claims = nil if claims && claims.type.developer? && DeploymentVerifier.production?
+      if claims.nil? || claims.expired?(Time.utc)
+        clear_pro_token!
+        return nil
+      end
+      token = raw.not_nil!.strip
+      begin
+        JoobQ::RedisStore.instance.redis.set(pro_redis_key, token)
+      rescue
+        # Non-fatal: Redis may be briefly unavailable.
+      end
+      # In-process: joobq-pro reads JOOBQ_PRO_LICENSE (lazily, re-checked). Harmless on older joobq-pro.
+      ENV["JOOBQ_PRO_LICENSE"] = token
+      @lock.synchronize { @active_pro_token = claims }
+      claims
+    end
+
+    # Forgets the distributed Pro token: removes it from Redis and the environment and clears the cached claims, so
+    # Pro switches off locally once any in-process joobq-pro re-check lapses. Core keeps working.
+    private def clear_pro_token! : Nil
+      begin
+        JoobQ::RedisStore.instance.redis.del(pro_redis_key)
+      rescue
+        # Non-fatal.
+      end
+      ENV.delete("JOOBQ_PRO_LICENSE")
+      @lock.synchronize { @active_pro_token = nil }
+    end
+
+    # On boot, adopt any Pro token a previous run persisted to Redis (verified first), so Pro survives a restart
+    # until the next heartbeat.
+    def load_pro_from_redis! : ProToken::Claims?
+      raw = JoobQ::RedisStore.instance.redis.get(pro_redis_key)
+      return nil unless raw && !raw.empty?
+      adopt_pro_token(raw)
+    rescue
+      nil
     end
 
     # Parses and cryptographically verifies a raw smart token against the baked key ring. Returns nil when there is no
@@ -554,6 +638,9 @@ module JoobQUI::Licensing
         origin:       @settings.origin,
         active_users: active_users,
         version:      version,
+        instance_id:  instance_id,
+        worker_count: DeploymentVerifier.reported_worker_count,
+        pro_features: DeploymentVerifier.reported_pro_features,
       }.to_json
 
       response = @http.post_json("/v1/licensing/heartbeat", payload)
@@ -563,6 +650,10 @@ module JoobQUI::Licensing
       new_key = response["license_key"]?.try(&.as_s?)
       verified = verify_token(new_key)
       raise Failure.new(503, "invalid_license_response") if verified.nil?
+
+      # Adopt the Pro token if present and verifiable; a revoked/ineligible deployment gets none and Pro switches
+      # off locally once the in-process token's own grace lapses. An unverifiable Pro token is never written.
+      adopt_pro_token(response["pro_license_key"]?.try(&.as_s?))
 
       expired = verified.expired?(Time.utc)
       updated = Entitlement.from_claims(

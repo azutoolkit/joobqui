@@ -24,6 +24,12 @@ export interface LicenseStatus {
   self_serve_tiers?: string[]
   /** A Stripe customer exists, so the billing portal can open. */
   billing_portal?: boolean
+  /** Per-customer Pro key lifetime in days (null ⇒ platform default). Set by the platform team only. */
+  pro_key_ttl_days?: number | null
+  /** The Pro entitlement the next renewal would issue: "paid", "trial", "developer" or "none". */
+  pro_key_type?: string
+  /** Preview of the Pro key's expiry; recomputed each renewal, never stored. */
+  pro_key_expires_at?: string | null
 }
 /** After Stripe Checkout returns (`?checkout=complete`), how often and how long the status is re-read. */
 export const CHECKOUT_POLL_MS = 2000
@@ -35,8 +41,15 @@ export interface InstanceCredential {
   callback_uri: string
   license_key?: string
 }
+export interface ProKey {
+  token: string
+  type: string
+  tier: string
+  expires_at: string
+}
 export function useLicensing() {
   const scope = useEnvironment(), data = ref<LicenseStatus | null>(null), credential = ref<InstanceCredential | null>(null)
+  const proKey = ref<ProKey | null>(null)
   const error = ref(''), pending = ref(false), notice = ref(''), confirming = ref(false)
   // The plan picked on the website before sign-up, offered first at checkout until one starts.
   const preferredPlan = ref<SelfServePlan | null>(import.meta.client ? readPlan() : null)
@@ -53,6 +66,9 @@ export function useLicensing() {
         max_deployments: 3,
         sso_allowed: true,
         paid_until: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
+        pro_key_ttl_days: 30,
+        pro_key_type: 'paid',
+        pro_key_expires_at: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
         deployments: [{ id: 'demo-dep-1', origin: 'https://joobqui.internal.example', disabled: false, name: 'Production VPC', reported_users: 8, reported_version: '0.1.0', last_heartbeat_at: new Date().toISOString() }],
       }
       pending.value = false
@@ -62,8 +78,17 @@ export function useLicensing() {
     catch (e) { if (id === request && generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { if (id === request) pending.value = false }
   }
-  async function command(action: 'checkout' | 'portal' | 'register' | 'disable' | 'rotate', value = '', extra = '') {
+  async function command(action: 'checkout' | 'portal' | 'register' | 'disable' | 'rotate' | 'pro-key', value = '', extra = '') {
     if (!canAdmin.value || pending.value) return
+    if (action === 'pro-key') {
+      const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
+      try {
+        const result = await scope.api<ProKey>('/v1/licensing/pro-token', { method: 'POST', body: JSON.stringify({ type: value || 'developer' }) })
+        if (generation === scope.generation()) { proKey.value = result; notice.value = `A ${result.type} Pro key was issued. Copy it now and set it as JOOBQ_PRO_LICENSE on your deployment or in development.` }
+      } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
+      finally { if (generation === scope.generation()) pending.value = false }
+      return
+    }
     const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
     try {
       if (action === 'checkout') {
@@ -93,6 +118,12 @@ export function useLicensing() {
       notice.value = 'Smart License Key copied. Embed it in /app/config/license.key or set JOOBQUI_LICENSE.'
     }
   }
+  async function copyProKey() {
+    if (proKey.value) {
+      await navigator.clipboard.writeText(proKey.value.token)
+      notice.value = 'Pro key copied. Set it as JOOBQ_PRO_LICENSE on your deployment or in development.'
+    }
+  }
   // Stripe sends the customer back before its webhook may have arrived: re-read the status every 2 seconds for up to
   // a minute, until the licence is active. The session id Stripe appends is only removed from the address bar.
   async function confirmCheckout() {
@@ -111,8 +142,8 @@ export function useLicensing() {
     }
     await tick()
   }
-  watch([scope.organization, scope.identity, scope.demo], () => { ++request; credential.value = null; data.value = null; notice.value = ''; void refresh() })
+  watch([scope.organization, scope.identity, scope.demo], () => { ++request; credential.value = null; proKey.value = null; data.value = null; notice.value = ''; void refresh() })
   onMounted(() => { if (!scope.demo.value && new URLSearchParams(window.location.search).get('checkout') === 'complete') void confirmCheckout(); else void refresh() })
   onScopeDispose(() => { ++request; credential.value = null; clearTimeout(poll) })
-  return { scope, data, credential, error, pending, notice, confirming, preferredPlan, canAdmin, refresh, command, copy }
+  return { scope, data, credential, proKey, error, pending, notice, confirming, preferredPlan, canAdmin, refresh, command, copy, copyProKey }
 }

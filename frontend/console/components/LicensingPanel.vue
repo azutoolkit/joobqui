@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { LicenseStatus, InstanceCredential } from '../composables/useLicensing'
-const props = withDefaults(defineProps<{ data: LicenseStatus | null; credential: InstanceCredential | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io' })
-const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; register: [origin: string, name: string]; rotate: [id: string]; disable: [id: string]; copy: [] }>()
+import type { LicenseStatus, InstanceCredential, ProKey } from '../composables/useLicensing'
+const props = withDefaults(defineProps<{ data: LicenseStatus | null; credential: InstanceCredential | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null })
+const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; register: [origin: string, name: string]; rotate: [id: string]; disable: [id: string]; copy: []; mintProKey: [type: string]; copyProKey: [] }>()
 const origin = ref(''), deploymentName = ref(''), selectedTier = ref('starter')
 const tierOptions = [
   { id: 'starter', name: 'Starter', seats: '5 active users · 1 deployment', sso: 'Local auth + 2FA' },
@@ -22,6 +22,12 @@ function purchase() {
   else emit('checkout', selectedTier.value)
 }
 const smartToken = computed(() => props.credential?.license_key || props.credential?.client_secret || '')
+const proKeyType = computed(() => props.data?.pro_key_type ?? 'none')
+const proActive = computed(() => proKeyType.value !== 'none')
+const proKeyTtl = computed(() => {
+  const days = props.data?.pro_key_ttl_days
+  return days ? `${days} days (set by the JoobQ team)` : 'platform default'
+})
 const dockerfileSnippet = computed(() => {
   if (!smartToken.value) return ''
   return [
@@ -98,6 +104,28 @@ async function copyDockerfile() {
           <button v-if="data?.billing_portal" class="btn btn-sm" :disabled="pending" @click="emit('portal')">Manage Stripe billing & renewals</button>
         </div>
       </template>
+    </div>
+    <div v-if="data" class="rounded-xl border border-base-300 bg-base-100 p-5 space-y-3" data-testid="pro-key-card">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold">Pro entitlement key</h2>
+        <span class="badge badge-sm" :class="proActive ? 'badge-success' : 'badge-ghost'">{{ proActive ? 'Active' : 'Off' }}</span>
+      </div>
+      <p class="console-muted text-xs">Each connected deployment is issued a signed Pro entitlement token (EdDSA / Ed25519) on every licence renewal. It is verified offline inside your deployment and never leaves it — the portal never stores it.</p>
+      <dl class="grid gap-3 text-xs sm:grid-cols-3">
+        <div><dt class="console-muted">Type</dt><dd class="font-mono">{{ proKeyType }}</dd></div>
+        <div><dt class="console-muted">Tier</dt><dd class="font-mono uppercase">{{ data.tier ?? 'starter' }}</dd></div>
+        <div><dt class="console-muted">Next-renewal expiry</dt><dd class="font-mono">{{ data.pro_key_expires_at ? new Date(data.pro_key_expires_at).toLocaleString() : '—' }}</dd></div>
+      </dl>
+      <p class="console-muted text-[11px]">Key lifetime: {{ proKeyTtl }}. Use “Rotate key” on a deployment below to force a fresh Pro token on its next renewal.</p>
+      <div v-if="canAdmin" class="flex flex-wrap gap-2 pt-1">
+        <button class="btn btn-outline btn-xs" type="button" :disabled="pending" @click="emit('mintProKey', 'trial')">Start 14-day trial</button>
+        <button class="btn btn-ghost btn-xs" type="button" :disabled="pending" @click="emit('mintProKey', 'developer')">Get developer key</button>
+      </div>
+      <div v-if="proKey" class="rounded-lg border border-warning/30 bg-base-200/60 p-3 space-y-2" data-testid="pro-key-minted">
+        <p class="text-[11px] font-medium">Your {{ proKey.type }} Pro key (`JOOBQ_PRO_LICENSE`) · shown once · expires {{ new Date(proKey.expires_at).toLocaleString() }}</p>
+        <input class="input input-sm w-full font-mono text-[11px]" type="text" :value="proKey.token" readonly autocomplete="off" />
+        <button class="btn btn-primary btn-xs" type="button" @click="emit('copyProKey')">Copy Pro key</button>
+      </div>
     </div>
     <form v-if="canAdmin && data?.eligible" class="rounded-xl border border-base-300 bg-base-100 p-5" @submit.prevent="emit('register', origin, deploymentName)">
       <h2 class="text-sm font-semibold">Register a self-hosted deployment</h2>

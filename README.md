@@ -524,7 +524,11 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_REQUEST_LOG`, `JOOBQUI_SLOW_REQUEST_MS` | `warn`, `2000` | Control plane only: the lowest request-log level printed. `error` lines are 5xx answers; `warn` lines are 4xx other than 404, and requests slower than the slow threshold; `info` is everything; `off` prints none |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | `smtp.example.com`, `587`, empty, empty, `noreply@joobq.io`, `JoobQ` | Mail. It is configured only when the host is not `smtp.example.com` and the user name is not empty; STARTTLS only |
 | `CRYSTAL_WORKERS` | | Read by the Crystal runtime (worker thread count); CI runs the specs with 1 and 4 |
-| `JOOBQ_PRO_LICENSE` | | Read by joobq-pro (`JoobQPro::License`) |
+| `JOOBQ_PRO_LICENSE` | | Read by joobq-pro (`JoobQPro::License`). On a self-hosted deployment connected to the portal this is set in-process from the renewed Pro token; set it by hand only when running joobq-pro without the portal |
+| `JOOBQ_PRO_LICENSE_SIGNING_KEY`, `JOOBQ_PRO_LICENSE_SIGNING_KEY_FILE` | none | Control plane only: the Ed25519 PKCS#8 private key (PEM) the portal signs Pro entitlement tokens with. Absent ⇒ no Pro token is issued (deployments run Core only); an invalid key is refused and no token is minted. `generate: openssl genpkey -algorithm ed25519`. Never commit it |
+| `JOOBQ_PRO_LICENSE_SIGNING_KID` | `joobq-pro-2026-11` | Control plane only: the `kid` naming the public half of the Pro signing key (must match an embedded `ProTrustedKeys`/joobq-pro public key) |
+| `JOOBQ_PRO_PUBLIC_KEYS` | none (baked) | Self-hosted/control plane: JSON `{kid => base64url}` of Ed25519 Pro verification keys, overriding the baked set for rotation/staging only |
+| `JOOBQUI_PRO_KEY_TTL_DAYS` | `30` | Control plane only: the platform-wide default Pro key lifetime in days (1–3650). A customer organization overrides it with its own `pro_key_ttl_days` (platform admin: `platform:pro-key-ttl ORG DAYS` or the platform console). A paid key's `exp` = issue time + the TTL, capped at `paid_until` + grace |
 | `JOOBQ_PRO_BUILD_ID` | | The build id of a joobq-pro workflow worker (read by the worker): runs are pinned to a build set when they start; see "Worker build ids" in `OPERATIONS.md` |
 | `JOOBQ_CONFIG_FILE` | | Read by JoobQ: names another YAML file |
 | `JOOBQ_ENV` | | Set to `test` to let the specs run (and flush Redis) |

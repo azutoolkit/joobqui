@@ -1,8 +1,12 @@
+require "./pro_issuer"
+
 module JoobQUI::Licensing
   # One bounded control-plane pool. All ownership predicates are explicit;
   # the customer Redis connection never participates in identity or billing.
   class Ledger < LicenseStore
     alias Records = JoobQUI::ControlPlane::Records
+
+    Log = ::Log.for("joobqui.licensing.ledger")
 
     getter db : DB::Database
     getter identity_runtime : JoobQUI::Identity::Runtime
@@ -11,11 +15,27 @@ module JoobQUI::Licensing
     MANUAL_CUSTOMER_PREFIX = "manual:"
 
     getter grace_days : Int32
+    # The portal's Pro token minter, or nil when no Ed25519 signing key is configured (then deployments run Core
+    # only). An invalid key never produces a token — it is logged and treated as absent, so an otherwise-working
+    # control plane still boots, but it never mints an unsigned or forged Pro token.
+    getter pro_issuer : ProIssuer?
+    getter pro_ttl_default : Int32
 
-    def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil, @grace_days : Int32 = 7)
+    def initialize(@db : DB::Database, @max_deployments : Int32 = 1, identity : JoobQUI::Identity::Runtime? = nil, @grace_days : Int32 = 7, pro_issuer : ProIssuer? = nil, env = ENV)
       raise Failure.new(503, "invalid_deployment_limit") unless (1..100).includes?(@max_deployments)
       raise Failure.new(503, "invalid_grace_period") unless (0..30).includes?(@grace_days)
       @identity_runtime = identity || JoobQUI::Identity::Runtime.default(@db)
+      @pro_ttl_default = ProIssuer.default_ttl_days(env)
+      @pro_issuer = pro_issuer || build_pro_issuer(env)
+    end
+
+    private def build_pro_issuer(env) : ProIssuer?
+      ProIssuer.from_env(env)
+    rescue ex : ProToken::Error
+      # Fail closed for minting without failing the boot: a misconfigured signing key disables Pro issuance
+      # entirely (no token), rather than producing an unsigned or forged one.
+      Log.error { "Pro signing key unusable (#{ex.message}); Pro tokens will not be issued" }
+      nil
     end
 
     def self.manual_customer(org : UUID) : String
@@ -311,11 +331,15 @@ module JoobQUI::Licensing
       origin : String,
       active_users : Int32,
       version : String,
+      instance_id : String? = nil,
+      worker_count : Int32 = 0,
+      pro_features : String = "",
+      source_ip : String? = nil,
     ) : Entitlement
       dep_row = @db.query_one?(
-        "SELECT organization_id, origin, secret_hash, disabled_at, name FROM licensed_deployments WHERE id=$1",
+        "SELECT organization_id, origin, secret_hash, disabled_at, name, pro_revoked_at FROM licensed_deployments WHERE id=$1",
         deployment_id,
-        as: {UUID, String, String, Time?, String}
+        as: {UUID, String, String, Time?, String, Time?}
       )
       raise Failure.new(401, "unauthorized") if dep_row.nil?
 
@@ -325,6 +349,7 @@ module JoobQUI::Licensing
 
       org_id = dep_row[0]
       dep_origin = dep_row[1]
+      pro_revoked = !dep_row[5].nil?
       now = Time.utc
 
       # Update deployment telemetry
@@ -335,9 +360,9 @@ module JoobQUI::Licensing
 
       # Check billing account state & subscription
       billing_row = @db.query_one?(
-        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed FROM billing_accounts WHERE organization_id=$1",
+        "SELECT state, paid_until, financial_hold, tier, max_users, max_deployments, sso_allowed, pro_key_ttl_days FROM billing_accounts WHERE organization_id=$1",
         org_id,
-        as: {String, Time?, Bool, String, Int32, Int32, Bool}
+        as: {String, Time?, Bool, String, Int32, Int32, Bool, Int32?}
       )
       raise Failure.new(402, "subscription_unpaid") if billing_row.nil?
 
@@ -348,6 +373,7 @@ module JoobQUI::Licensing
       max_users = billing_row[4]
       max_deployments = billing_row[5] > 0 ? billing_row[5] : @max_deployments
       sso_allowed = billing_row[6]
+      pro_ttl_days = billing_row[7] || @pro_ttl_default
 
       if financial_hold || paid_until.nil? || paid_until <= now || state != "active"
         raise Failure.new(402, "subscription_unpaid")
@@ -369,6 +395,24 @@ module JoobQUI::Licensing
       )
       smart_token = SmartToken.mint(claims, secret, @identity_runtime.settings.signing_key, @identity_runtime.settings.key_id)
 
+      # Mint the Pro token for an eligible, non-revoked deployment. `servers` is the licensed deployment count;
+      # `exp` follows the org's TTL, capped at paid_until + grace. A revoked deployment, or a portal with no
+      # signing key, gets no Pro token (Core keeps working).
+      pro_token = nil.as(String?)
+      if !pro_revoked && (issuer = @pro_issuer)
+        pro_token = issuer.mint_paid(
+          subject: org_id.to_s,
+          tier: tier,
+          servers: max_deployments,
+          paid_until: effective_paid_until,
+          ttl_days: pro_ttl_days,
+          grace_days: @grace_days,
+          now: now,
+        )
+      end
+
+      record_pro_usage(org_id, deployment_id, instance_id, worker_count, pro_features, source_ip, pro_active: !pro_token.nil?)
+
       Entitlement.new(
         eligible: true,
         status: "active",
@@ -380,7 +424,22 @@ module JoobQUI::Licensing
         organization_id: org_id,
         deployment_id: deployment_id,
         license_key: smart_token,
+        pro_license_key: pro_token,
       )
+    end
+
+    # Records one Pro usage report (best effort; telemetry must never fail a heartbeat). Only recorded when the
+    # client sent an instance id.
+    private def record_pro_usage(org_id : UUID, deployment_id : UUID, instance_id : String?, worker_count : Int32, features : String, source_ip : String?, pro_active : Bool) : Nil
+      id = instance_id.try(&.strip.presence) || return
+      return unless /\A[A-Za-z0-9._:-]{1,128}\z/.matches?(id)
+      ip = source_ip.try(&.strip.presence).try { |v| v.bytesize <= 64 ? v : nil }
+      @db.exec(
+        "INSERT INTO pro_usage_reports(organization_id, deployment_id, instance_id, worker_count, features, source_ip, pro_active) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        org_id, deployment_id, id, worker_count.clamp(0, Int32::MAX), features.byte_slice(0, Math.min(features.bytesize, 2048)), ip, pro_active
+      )
+    rescue
+      # Non-fatal: a telemetry write must not break a licence renewal.
     end
 
     def deployments(org : UUID) : Array(Deployment)
@@ -443,7 +502,8 @@ module JoobQUI::Licensing
                COALESCE(b.manual_override, false),
                b.paid_until,
                COALESCE(d.count, 0)::int4,
-               o.created_at
+               o.created_at,
+               b.pro_key_ttl_days
         FROM organizations o
         LEFT JOIN billing_accounts b ON b.organization_id = o.id
         LEFT JOIN (
@@ -469,6 +529,7 @@ module JoobQUI::Licensing
           paid_until: rs.read(Time?),
           deployments_count: rs.read(Int32),
           created_at: rs.read(Time),
+          pro_key_ttl_days: rs.read(Int32?),
         )
       end
     end
@@ -562,7 +623,7 @@ module JoobQUI::Licensing
                COALESCE(ld.name, ''), ld.origin,
                ld.reported_version, COALESCE(ld.reported_users, 0),
                ld.last_heartbeat_at, (ld.disabled_at IS NOT NULL),
-               ld.created_at
+               ld.created_at, (ld.pro_revoked_at IS NOT NULL)
         FROM licensed_deployments ld
         JOIN organizations o ON o.id = ld.organization_id
         ORDER BY ld.created_at DESC
@@ -580,6 +641,7 @@ module JoobQUI::Licensing
           last_heartbeat_at: rs.read(Time?),
           disabled: rs.read(Bool),
           created_at: rs.read(Time),
+          pro_revoked: rs.read(Bool),
         )
       end
     end
@@ -596,6 +658,138 @@ module JoobQUI::Licensing
         c.exec(
           "INSERT INTO control_audit(organization_id, actor, action, outcome) SELECT organization_id, 'platform-admin', $1, 'success' FROM licensed_deployments WHERE id=$2",
           disabled ? "platform.deployment.disable" : "platform.deployment.enable", id
+        )
+      end
+    end
+
+    # Sets (or clears, with nil) an organization's per-customer Pro key lifetime. Platform-admin only; audited. Only
+    # newly issued keys use the new value — keys already in a deployment's hands keep their `exp`.
+    def platform_set_pro_key_ttl(org_id : UUID, days : Int32?, actor : String = "platform-admin") : Nil
+      raise Failure.new(422, "invalid_pro_key_ttl") if days && !(1..3650).includes?(days)
+      @db.transaction do |tx|
+        c = tx.connection
+        changed = c.exec("UPDATE billing_accounts SET pro_key_ttl_days=$2 WHERE organization_id=$1", org_id, days).rows_affected
+        raise Failure.new(404, "organization_not_found") if changed.zero?
+        c.exec(
+          "INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'platform.pro_key_ttl', $3)",
+          org_id, actor, days.nil? ? "cleared" : days.to_s
+        )
+      end
+    end
+
+    # Revokes (or restores) a deployment's Pro entitlement. Platform-admin only; audited. Takes effect at the next
+    # renewal: the heartbeat then returns no Pro token, so Pro features switch off after the in-process token's
+    # grace; Core keeps working.
+    def platform_set_pro_revoked(deployment_id : UUID, revoked : Bool, actor : String = "platform-admin") : Nil
+      @db.transaction do |tx|
+        c = tx.connection
+        changed = c.exec(
+          "UPDATE licensed_deployments SET pro_revoked_at=#{revoked ? "now()" : "NULL"} WHERE id=$1",
+          deployment_id
+        ).rows_affected
+        raise Failure.new(404, "deployment_not_found") if changed.zero?
+        c.exec(
+          "INSERT INTO control_audit(organization_id, actor, action, outcome) SELECT organization_id, $1, $2, 'success' FROM licensed_deployments WHERE id=$3",
+          actor, revoked ? "platform.pro.revoke:#{deployment_id}" : "platform.pro.restore:#{deployment_id}", deployment_id
+        )
+      end
+    end
+
+    # Issues a trial or developer Pro token for a signed-in account's organization, to set as `JOOBQ_PRO_LICENSE` in
+    # a deployment or dev environment. A trial is 14 days and allowed once per organisation (`pro_trial_issued_at`);
+    # a developer key is free and issued any time (joobq-pro and self-hosted refuse it in production). Audited.
+    # Raises when the portal has no signing key, or when the trial was already used.
+    def issue_account_pro_token(org_id : UUID, kind : String, actor : String, now : Time = Time.utc) : NamedTuple(token: String, type: String, tier: String, expires_at: Time)
+      issuer = @pro_issuer || raise Failure.new(503, "pro_signing_unavailable")
+      case kind
+      when "developer"
+        token = issuer.mint_developer(org_id.to_s, ttl_days: @pro_ttl_default, now: now)
+        expires = now + @pro_ttl_default.clamp(ProIssuer::MIN_TTL_DAYS, ProIssuer::MAX_TTL_DAYS).days
+        audit_actor(actor, org_id, "pro.key.developer")
+        {token: token, type: "developer", tier: "developer", expires_at: expires}
+      when "trial"
+        token = nil.as(String?)
+        @db.transaction do |tx|
+          c = tx.connection
+          c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,74823))", org_id.to_s)
+          # Upsert the billing row if absent (an org that never paid can still start one trial), then claim it once.
+          c.exec("INSERT INTO billing_accounts(organization_id, customer_id) VALUES ($1,$2) ON CONFLICT(organization_id) DO NOTHING", org_id, Ledger.manual_customer(org_id))
+          used = c.query_one?("SELECT pro_trial_issued_at IS NOT NULL FROM billing_accounts WHERE organization_id=$1 FOR UPDATE", org_id, as: Bool)
+          raise Failure.new(409, "pro_trial_already_used") if used
+          c.exec("UPDATE billing_accounts SET pro_trial_issued_at=$2 WHERE organization_id=$1", org_id, now)
+          token = issuer.mint_trial(org_id.to_s, now: now)
+          c.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, 'pro.key.trial', 'success')", org_id, actor)
+        end
+        {token: token.not_nil!, type: "trial", tier: "trial", expires_at: now + ProToken::TRIAL_LIFETIME}
+      else
+        raise Failure.new(422, "invalid_pro_key_type")
+      end
+    end
+
+    private def audit_actor(actor : String, org_id : UUID, action : String)
+      @db.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, $3, 'success')", org_id, actor, action)
+    end
+
+    # Recent Pro usage reports across all deployments, with anomaly flags computed on read (advisory only).
+    def pro_usage_reports(limit : Int32 = 200) : Array(Records::ProUsageReport)
+      limit = limit.clamp(1, 1000)
+      # The most recent report per instance, so the platform admin sees one row per instance.
+      sql = <<-SQL
+        SELECT DISTINCT ON (r.deployment_id, r.instance_id)
+               r.id, r.organization_id, o.name, r.deployment_id, COALESCE(d.name, ''),
+               r.instance_id, r.worker_count, r.features, r.source_ip, r.pro_active, r.reported_at,
+               COALESCE(d.max_deployments_hint, 0)
+        FROM pro_usage_reports r
+        JOIN organizations o ON o.id = r.organization_id
+        LEFT JOIN (
+          SELECT ld.id, ld.name, COALESCE(b.max_deployments, 1) AS max_deployments_hint
+          FROM licensed_deployments ld
+          LEFT JOIN billing_accounts b ON b.organization_id = ld.organization_id
+        ) d ON d.id = r.deployment_id
+        ORDER BY r.deployment_id, r.instance_id, r.reported_at DESC
+        LIMIT $1
+      SQL
+      rows = @db.query_all(sql, limit) do |rs|
+        {
+          id:              rs.read(Int64),
+          organization_id: rs.read(UUID),
+          organization:    rs.read(String),
+          deployment_id:   rs.read(UUID),
+          deployment_name: rs.read(String),
+          instance_id:     rs.read(String),
+          worker_count:    rs.read(Int32),
+          features:        rs.read(String),
+          source_ip:       rs.read(String?),
+          pro_active:      rs.read(Bool),
+          reported_at:     rs.read(Time),
+          servers:         rs.read(Int32),
+        }
+      end
+
+      # Per-deployment anomaly inputs: distinct instance count and distinct source networks.
+      by_dep = rows.group_by { |r| r[:deployment_id] }
+      rows.map do |r|
+        dep_rows = by_dep[r[:deployment_id]]
+        instance_count = dep_rows.map { |x| x[:instance_id] }.uniq.size
+        network_count = dep_rows.compact_map { |x| x[:source_ip] }.uniq.size
+        flags = [] of String
+        flags << "instances_exceed_servers" if r[:servers] > 0 && instance_count > r[:servers]
+        flags << "multiple_networks" if network_count > 1
+        # The deployment reported Pro feature usage although the portal issued no Pro token (revoked / lapsed).
+        flags << "pro_without_entitlement" if !r[:pro_active] && !r[:features].split(',').reject(&.empty?).empty?
+        Records::ProUsageReport.new(
+          organization_id: r[:organization_id],
+          organization: r[:organization],
+          deployment_id: r[:deployment_id],
+          deployment_name: r[:deployment_name],
+          instance_id: r[:instance_id],
+          worker_count: r[:worker_count],
+          features: r[:features].split(',').reject(&.empty?),
+          pro_active: r[:pro_active],
+          reported_at: r[:reported_at],
+          servers: r[:servers],
+          instance_count: instance_count,
+          flags: flags,
         )
       end
     end
