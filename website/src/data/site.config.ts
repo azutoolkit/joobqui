@@ -98,8 +98,9 @@ export const site: SiteConfig = {
   controlPlaneLogin: 'Control Plane Login',
   // TODO: confirm this mailbox exists before launch (the console's NUXT_PUBLIC_SALES_URL uses the same address).
   contactUrl: 'mailto:sales@joobq.io',
-  // The versions the docs' examples were checked against (docs/quick-start in this repo).
-  versions: { core: '0.5.1', pro: '0.2.2', crystal: '1.22.0' }, // crystal: shard.yml floor
+  // The current releases, from each repository's shard.yml: joobq `version: 0.5.6` (`crystal: ">= 1.22.0"`) and
+  // joobq-pro `version: 0.2.4` (`crystal: ">= 1.22.0"`, needs joobq ">= 0.5.6, < 0.6.0"). crystal is that floor.
+  versions: { core: '0.5.6', pro: '0.2.4', crystal: '1.22.0' },
   products: [
     { id: 'oss', name: 'JoobQ' },
     { id: 'pro', name: 'JoobQ Pro' },
@@ -117,7 +118,8 @@ export const site: SiteConfig = {
   navCta: { label: 'Get Started', href: '/docs/tutorials/01-first-10-minutes' },
   announcement: {
     enabled: true,
-    text: 'Typed workflow DSL is available in JoobQ Pro v0.2.2 (authoring preview).',
+    // joobq-pro v0.2.4 (shard.yml); the workflow DSL has been in Pro since v0.2.2 and is still an authoring preview.
+    text: 'JoobQ Pro v0.2.4 runs on JoobQ 0.5.6. Typed workflow DSL: authoring preview.',
     linkLabel: 'Build your first workflow',
     href: '/docs/tutorials/02-your-first-durable-workflow',
   },

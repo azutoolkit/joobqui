@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Menu } from '@lucide/astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import MermaidDiagrams from './MermaidDiagrams.astro';
 import DocsLanguageTabs from './DocsLanguageTabs.astro';
-import { getSidebar, neighbours, ROLE_LABELS } from '../lib/docs';
+import { getSidebar, LABEL_PILLS, neighbours, ROLE_LABELS } from '../lib/docs';
 import { site } from '../data/site.config';
 import { url } from '../lib/url';
 import { withPeriod } from '../lib/text';
@@ -16,15 +16,19 @@ interface Props {
   slug: string;
   /** Who the page is for (catalog roles). */
   roles?: string[];
+  /** Which products the page covers (Core, Pro, JoobQUI), from its section landing. */
+  scopes?: string[];
+  /** Preview, from its section landing. */
+  status?: string;
   readTimeMinutes?: number;
   headings?: MarkdownHeading[];
   /** The page has ```mermaid blocks: load the diagram renderer. */
   diagrams?: boolean;
 }
-const { title, description, slug, roles = [], readTimeMinutes, headings = [], diagrams = false } = Astro.props;
+const { title, description, slug, roles = [], scopes = [], status, readTimeMinutes, headings = [], diagrams = false } = Astro.props;
 const audience = roles.map((role) => ROLE_LABELS[role]).filter(Boolean);
 const sidebar = await getSidebar();
-const { prev, next } = neighbours(sidebar, slug);
+const { prev, next } = neighbours(slug);
 const section = sidebar.find((s) => s.dir === slug.split('/')[0]);
 const toc = headings.filter((h) => h.depth === 2);
 const heading = withPeriod(title);
@@ -42,26 +46,39 @@ const heading = withPeriod(title);
           {
             sidebar.map((group) => (
               <div>
-                <h2 class="label">{group.label}</h2>
-                <ul class="mt-2 space-y-0.5">
-                  {group.pages.map((page) => {
-                    const active = page.slug === slug;
-                    return (
-                      <li>
-                        <a
-                          href={url(`/docs/${page.slug}`)}
-                          aria-current={active ? 'page' : undefined}
-                          class:list={[
-                            'block rounded-[0.4rem] border-l-2 px-3 py-1.5 text-sm',
-                            active ? 'border-accent bg-accent-tint font-medium text-accent' : 'border-transparent text-muted hover:bg-hover hover:text-ink',
-                          ]}
-                        >
-                          {page.title}
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <a
+                  href={url(`/docs/${group.dir}`)}
+                  aria-current={group.dir === slug ? 'page' : undefined}
+                  class:list={['label block hover:text-ink', group.dir === slug && '!text-accent']}
+                >
+                  {group.label}
+                </a>
+                {group.areas
+                  .filter((area) => area.pages.length > 0)
+                  .map((area) => (
+                    <div class="mt-3">
+                      <h2 class="px-3 text-xs font-medium text-faint">{area.area}</h2>
+                      <ul class="mt-1 space-y-0.5">
+                        {area.pages.map((page) => {
+                          const active = page.slug === slug;
+                          return (
+                            <li>
+                              <a
+                                href={url(`/docs/${page.slug}`)}
+                                aria-current={active ? 'page' : undefined}
+                                class:list={[
+                                  'block rounded-[0.4rem] border-l-2 px-3 py-1.5 text-sm',
+                                  active ? 'border-accent bg-accent-tint font-medium text-accent' : 'border-transparent text-muted hover:bg-hover hover:text-ink',
+                                ]}
+                              >
+                                {page.navLabel}
+                              </a>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
               </div>
             ))
           }
@@ -77,6 +94,8 @@ const heading = withPeriod(title);
       <header class="border-b border-line pb-6">
         <div class="flex flex-wrap items-center gap-3">
           {section && <span class="eyebrow">{section.label}</span>}
+          {scopes.map((scope) => <span class:list={['pill', LABEL_PILLS[scope]]}>{scope}</span>)}
+          {status && <span class:list={['pill', LABEL_PILLS[status]]}>{status}</span>}
           {audience.length > 0 && <span class="font-mono text-xs text-faint">{audience.join(' · ')}</span>}
           {readTimeMinutes && <span class="font-mono text-xs text-faint">{readTimeMinutes} min read</span>}
         </div>
@@ -100,7 +119,7 @@ const heading = withPeriod(title);
                   <span class="flex items-center gap-1 font-mono text-xs text-faint">
                     <ChevronLeft size={14} aria-hidden="true" /> {site.docsUi.previous}
                   </span>
-                  <span class="mt-1 block text-sm font-medium">{prev.title}</span>
+                  <span class="mt-1 block text-sm font-medium">{prev.navLabel}</span>
                 </a>
               ) : (
                 <span />
@@ -110,7 +129,7 @@ const heading = withPeriod(title);
                   <span class="flex items-center justify-end gap-1 font-mono text-xs text-faint">
                     {site.docsUi.next} <ChevronRight size={14} aria-hidden="true" />
                   </span>
-                  <span class="mt-1 block text-sm font-medium">{next.title}</span>
+                  <span class="mt-1 block text-sm font-medium">{next.navLabel}</span>
                 </a>
               )}
             </nav>

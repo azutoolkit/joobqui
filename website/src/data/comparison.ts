@@ -45,8 +45,13 @@ export const comparison: ComparisonGroup[] = [
       { feature: 'Delayed, recurring and cron jobs', oss: true, pro: true, console: 'Pause, resume, run now' },
       { feature: 'Queue throttling', oss: true, pro: true, console: false },
       { feature: 'Encrypted job properties (AES-256-GCM)', oss: true, pro: true, console: 'Shown as [encrypted]' },
-      { feature: 'REST API with OpenAPI description', oss: 'OpenAPI 3.0', pro: 'OpenAPI 3.0', console: 'OpenAPI 3.1, /api/v1' },
-      { feature: 'Batches, unique jobs, rate limiting, job timeouts', oss: false, pro: true, console: false },
+      // joobq ships no OpenAPI file (docs/openapi.yaml does not exist); its management API is off by default and
+      // needs the JOOBQ_API_*_TOKEN bearer tokens. JoobQUI serves Azu::OpenAPI.document at /api/v1/openapi.json.
+      { feature: 'HTTP management API', oss: 'Bearer tokens, no OpenAPI file', pro: 'Same as JoobQ', console: 'OpenAPI 3.1, /api/v1' },
+      // joobq src/joobq/middlewares/timeout.cr: a job past `expires` is dead-lettered before it runs.
+      { feature: 'Job expiry', oss: true, pro: true, console: false },
+      // joobq-pro: Batch / Batches, unique jobs, RateLimiter (cross-process), Timeout / with_timeout.
+      { feature: 'Batches, unique jobs, cross-process rate limits, run timeouts', oss: false, pro: true, console: false },
     ],
   },
   {
@@ -65,7 +70,9 @@ export const comparison: ComparisonGroup[] = [
   {
     group: 'Operations and security',
     rows: [
-      { feature: 'Latency percentiles (p50 / p95 / p99)', oss: false, pro: true, console: 'Live charts, 1 min to 7 days' },
+      // joobq src/joobq/latency.cr records the run-time histogram (joobq:stats:latency); JoobQUI's
+      // src/services/api/latency_sampler.cr reads it for the charts.
+      { feature: 'Latency percentiles (p50 / p95 / p99)', oss: 'Histogram in Redis', pro: true, console: 'Live charts, 1 min to 7 days' },
       { feature: 'Alert rules', oss: false, pro: true, console: 'Rules, acknowledgement' },
       { feature: 'Email, Slack, PagerDuty and signed webhook channels', oss: false, pro: false, console: true },
       { feature: 'Prometheus metrics endpoint', oss: false, pro: false, console: '/metrics' },

@@ -137,8 +137,10 @@ services:
     autoDeploy: true
     buildFilter:
       paths:
+        # Includes website/scripts/sync-core-docs.mjs, whose JOOBQ_REF pins the JoobQ book (azutoolkit/joobq docs/):
+        # a change to the book redeploys the site when that pin moves (another repository cannot trigger this build).
         - website/**
-        # The docs are generated from the console's documentation catalog at build time.
+        # The JoobQUI docs are generated from the console's documentation catalog at build time.
         - frontend/utils/documentation.ts
         - frontend/utils/documentationCatalog.ts
     envVars:

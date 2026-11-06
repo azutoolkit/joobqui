@@ -12,31 +12,59 @@ pnpm preview   # serve dist/
 
 Copy lives in `src/data/`; the docs come from the console (below). Components (`src/components/`) only lay it out.
 
-## 1. Docs: the self-hosted console's documentation, built in
+## 1. Docs: the JoobQ book and the console's catalog, built in
 
-There are no Markdown files to edit here. `/docs` is the self-hosted console's documentation catalog,
-`frontend/utils/documentationCatalog.ts` (shown in the console by `components/common/DocumentationPortal.vue`),
-read at build time, so the website and the console cannot drift. Edit a page in the catalog and rebuild (restart
-`pnpm dev`: the catalog is read when the content layer loads). `pnpm dev`, `pnpm check` and `pnpm build` first run
-`scripts/sync-catalog.mjs`, which copies `documentationCatalog.ts` and `documentation.ts` into `src/generated/`
-(git-ignored); the website imports those copies, never files under `frontend/`, because compiling a file there makes
-Vite read `frontend/tsconfig.json`, which needs Nuxt's generated `.nuxt/` and so fails in a clean checkout.
+There are no Markdown files to edit here. `/docs` is one set of docs from two sources, read at build time:
+
+- **The JoobQ book** (Core and Pro): `docs/` of [azutoolkit/joobq](https://github.com/azutoolkit/joobq), also its
+  GitBook. `scripts/sync-core-docs.mjs` downloads it at the commit pinned in `JOOBQ_REF` (the public codeload
+  tarball over HTTPS, no token) into `src/generated/core-docs/` and `src/generated/coreDocs.ts`. To publish a change
+  to the book, merge it in joobq, then move `JOOBQ_REF` to that commit here. To preview an unpushed change, run
+  `JOOBQ_DOCS_DIR=/path/to/joobq/docs pnpm dev`.
+- **The console's catalog** (JoobQUI): `frontend/utils/documentationCatalog.ts` (shown in the console by
+  `components/common/DocumentationPortal.vue`), so the website and the console cannot drift.
+  `scripts/sync-catalog.mjs` copies it and `documentation.ts` into `src/generated/`; the website imports those
+  copies, never files under `frontend/`, because compiling a file there makes Vite read `frontend/tsconfig.json`,
+  which needs Nuxt's generated `.nuxt/` and so fails in a clean checkout.
+
+`pnpm dev`, `pnpm check` and `pnpm build` run both scripts first; `src/generated/` is git-ignored. Restart `pnpm dev`
+after a change: the sources are read when the content layer loads.
+
+**Navigation.** The book's `README.md` is the Introduction (`/docs`). Its four sections (`tutorials`, `how-to`,
+`reference`, `explanation`) each have a landing `README.md` that lists the section's pages by area (Getting Started,
+Core, Advanced, Production Ops) with scope labels, the book's own pages and the catalog's side by side:
+
+```md
+## Production Ops
+
+* [Deploy workers](deploy-workers.md) · Core · Pro
+* [Triage, redrive and export dead letters](https://joobq-website.onrender.com/docs/how-to/triage-and-redrive-dead-letters) · JoobQUI
+* Pause queues during an outage · Core · JoobQUI · coming soon
+```
+
+A relative link is a page of the book, a link to `https://joobq-website.onrender.com/docs/...` is a catalog page (or
+a page of the website's own), and an entry without a link is planned (shown on the landing as "Coming soon", not in
+the sidebar). `· Preview` marks a preview feature. So a new catalog page is published only once a landing in the
+book lists it: the build fails when a published page is listed nowhere or twice, or a listed page does not exist.
 
 | What | Where |
 | --- | --- |
-| Which entries are published, and their URLs | `src/lib/catalog.ts`. Left out: the console's "Creator Architecture" section (quadrant `runbooks`: monorepo and local development, SaaS control-plane and tenant operations, the operations agent internals, the licensing engine) and any entry whose only role is `creator` ("Creator / Platform"). URLs: the catalog id below `/docs` (`/docs/how-to/connect-your-environment`), a section's `README.md` at the section (`/docs/how-to`), the top `README.md` at `/docs` |
+| The tree: sections, areas, order, scope labels | `src/lib/docs-tree.ts`, from the landings (`src/lib/core-docs.ts` parses the book) |
+| Which catalog entries are published, and their URLs | `src/lib/catalog.ts`. Left out: the console's "Creator Architecture" section (quadrant `runbooks`: monorepo and local development, SaaS control-plane and tenant operations, the operations agent internals, the licensing engine), any entry whose only role is `creator` ("Creator / Platform"), and the catalog's own introduction and section READMEs (the book's take their URLs). URLs: the catalog id below `/docs` (`/docs/how-to/connect-your-environment`) |
+| URLs of the book's pages | The file without `.md` below `/docs` (`docs/how-to/deploy-workers.md` is `/docs/how-to/deploy-workers`); a section's `README.md` is the section (`/docs/how-to`). The book's maintainer pages (`validation.md`, `releasing.md`) stay in the GitBook only |
 | GitBook syntax | `src/lib/gitbook.ts` turns `{% hint %}`, `{% tabs %}` / `{% tab %}`, `{% stepper %}` / `{% step %}`, `{% code title lineNumbers %}`, `<table data-view="cards">` (with the console's `parseCardsTable`) and `<details>` into HTML; the styles are the `.doc-*` rules in `src/styles/global.css`. Fenced ` ```mermaid ` blocks become diagrams in the browser (see "Mermaid" below). Language tab groups (two or more tabs named Crystal, Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET) follow one choice per page, saved in `localStorage` key `joobq-docs-language` (`src/components/DocsLanguageTabs.astro`) |
-| Links between pages | Written as in GitBook (`../how-to/x.md#anchor`), resolved with the console's `resolveRelativeDocLink`. A link to a left-out page becomes plain text, and a table row or list item that only links to left-out pages is dropped |
-| The collection | `src/content.config.ts`: a content loader over `websiteDocs`; Astro's Markdown pipeline (`astro.config.mjs`) renders each page |
-| Sidebar sections | `docsSections` in `src/data/site.config.ts` (the catalog's quadrants); pages follow the catalog's order |
-| Pages of the website's own | `src/pages/docs/...` plus an entry in `extraDocs` (`src/lib/docs.ts`), e.g. `reference/sdk-installation` (from `src/data/sdks.ts`) |
-| Old URLs | `redirects` in `astro.config.mjs` sends the hand-written pages' URLs to their catalog pages |
+| Links between pages | Written as in GitBook (`../how-to/x.md#anchor`). Catalog pages: resolved with the console's `resolveRelativeDocLink`; a link to a left-out page becomes plain text, and a table row or list item that only links to left-out pages is dropped. Book pages: `coreLinkTarget` in `src/lib/core-docs.ts`; a link out of `docs/` (an example program) goes to the file on GitHub at the pinned commit |
+| The collection | `src/content.config.ts`: a content loader over both sources; Astro's Markdown pipeline (`astro.config.mjs`) renders each page |
+| Sidebar sections | `docsSections` in `src/data/site.config.ts` (labels and blurbs); areas and pages follow the landings |
+| Pages of the website's own | `src/pages/docs/...` plus an entry in `extraDocs` (`src/lib/docs-tree.ts`), e.g. `reference/sdk-installation` (from `src/data/sdks.ts`), listed in a landing like any page |
+| Old URLs | `redirects` in `astro.config.mjs`: the hand-written pages' URLs to their catalog pages, and the book's paths before its Diátaxis sections (`/docs/guides/jobs`, ...) to their new pages |
 
 Every API, flag and variable a page names must exist in the source (`src/` of joobq, joobq-pro, joobqui): check
-the catalog entry before publishing it.
+the page before publishing it.
 
-Render (`render.yaml`, service `joobq-website`) rebuilds on changes under `website/**` only; a change to the catalog
-alone does not redeploy the site until the build filter also lists `frontend/utils/documentation*.ts`.
+Render (`render.yaml`, service `joobq-website`) rebuilds on changes under `website/**` and to
+`frontend/utils/documentation*.ts`. A change to the book in joobq cannot trigger it: moving `JOOBQ_REF` (under
+`website/`) is what redeploys the site with it.
 
 ### Mermaid
 

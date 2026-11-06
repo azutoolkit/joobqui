@@ -636,6 +636,41 @@
   color: var(--muted);
 }
 
+/* A section landing (DocsLanding.astro): one row per page, with its scope labels. */
+.prose-docs ul.doc-landing {
+  list-style: none;
+  padding-left: 0;
+  border-top: 1px solid var(--line);
+}
+.prose-docs .doc-landing-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 0.7rem 0;
+}
+.prose-docs .doc-landing-title {
+  font-weight: 600;
+}
+.prose-docs .doc-landing-planned .doc-landing-title {
+  font-weight: 500;
+  color: var(--muted);
+}
+.prose-docs .doc-landing-labels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.prose-docs .doc-landing-description {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
 .prose-docs details {
   border: 1px solid var(--line);
   border-radius: 0.55rem;
