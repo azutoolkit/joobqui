@@ -6,6 +6,10 @@ on:
     tags: ['v*']
 permissions:
   contents: read
+# Cancel superseded runs on a branch/PR; never on master.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 jobs:
   foundation:
     runs-on: ubuntu-latest
@@ -80,6 +84,8 @@ jobs:
       - run: pnpm exec playwright test -c playwright.console.config.ts
   image:
     needs: [foundation, console]
+    # Heavy job (builds images + boots the integration smoke): skip on draft PRs; always run on master/tags.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     permissions:
       contents: read
