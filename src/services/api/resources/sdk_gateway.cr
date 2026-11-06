@@ -44,9 +44,9 @@ module JoobQUI::Api::Resources
     # derived here, once, so the Crystal view and the workflow events read them back from the one stored lease.
     CLAIM = <<-LUA
       local raw = redis.call('LMOVE', KEYS[1], KEYS[2], 'LEFT', 'LEFT')
-      if not raw then return false end
+      if not raw then return {} end
       local ok, doc = pcall(cjson.decode, raw)
-      if not ok or type(doc) ~= 'table' then return {raw, ''} end
+      if not ok or type(doc) ~= 'table' then return {raw} end
       local token, worker_id = ARGV[1], ARGV[2]
       local now, until_ms, grace, poly = tonumber(ARGV[3]), tonumber(ARGV[4]), tonumber(ARGV[5]), ARGV[6]
       local wf = doc.workflow_id
@@ -878,17 +878,19 @@ module JoobQUI::Api::Resources
       now = Time.utc.to_unix_ms
       until_ms = now + lease_ttl_ms
       token = Random::Secure.urlsafe_base64(24)
+      # The script always returns an array (never a Redis nil reply, which JoobQ::RedisPool#eval cannot cast): `[]`
+      # for an empty queue, `[raw]` for a malformed task (left in processing), `[raw, lease_json]` for a claim.
       result = @redis.eval(CLAIM,
         [queue, "joobq:processing:#{queue}", LEASE_PREFIX + token, LEASES, ACTIVE_PREFIX + queue],
         [token, worker_id, now.to_s, until_ms.to_s, (lease_ttl_ms + LEASE_GRACE_MS).to_s, POLYGLOT_STEP])
       return nil unless result.is_a?(Array)
-      raw = result[0]?.to_s
-      lease_json = result[1]?.to_s
+      return nil if result.empty? # empty queue
+      lease_json = result[1]?.try(&.to_s)
       if lease_json.nil? || lease_json.empty?
         Log.warn { "Skipped a malformed task on queue #{queue}; it was left in processing for inspection" }
         return nil
       end
-      build_leased_task(StoredLease.from_json(lease_json), raw, now)
+      build_leased_task(StoredLease.from_json(lease_json), result[0].to_s, now)
     rescue ex : JSON::ParseException
       Log.warn(exception: ex) { "Could not read a claimed lease on queue #{queue}" }
       nil
@@ -911,7 +913,6 @@ module JoobQUI::Api::Resources
                 end
 
       context_map = doc["context"]?.try(&.as_h?) || {} of String => JSON::Any
-      timeout_ms = doc["timeout_ms"]?.try { |v| v.as_i64? || v.as_i?.try(&.to_i64) }
 
       checkpoints = {} of String => JSON::Any
       timed_out = [] of String
@@ -940,7 +941,7 @@ module JoobQUI::Api::Resources
       end
 
       Views::SdkLeasedTask.new(lease.lease_token, lease.kind, lease.id, queue, name, attempt, lease.max_retries,
-        payload, context_map, wf_id, step_id, checkpoints, lease.lease_until_ms, timed_out, timeout_ms)
+        payload, context_map, wf_id, step_id, checkpoints, lease.lease_until_ms, timed_out)
     rescue JSON::ParseException
       nil
     end

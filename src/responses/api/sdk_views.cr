@@ -46,9 +46,7 @@ module JoobQUI::Api::Views
     step_id : String?,
     checkpoints : Hash(String, JSON::Any),
     lease_until_ms : Int64,
-    timed_out : Array(String),
-    # The per-job execution deadline (ms) the producer set, for the worker to enforce; null when none was set.
-    timeout_ms : Int64? = nil do
+    timed_out : Array(String) do
     include JSON::Serializable
   end
 

@@ -2513,10 +2513,6 @@
             },
             "type": "array"
           },
-          "timeout_ms": {
-            "format": "int64",
-            "type": "integer"
-          },
           "workflow_id": {
             "type": "string"
           }

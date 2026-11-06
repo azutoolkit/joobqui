@@ -81,7 +81,7 @@ describe "SDK gateway D1 correctness" do
     end
   end
 
-  it "stores per-job expires and timeout_ms and hands timeout_ms to the worker" do
+  it "stores per-job expires_ms and timeout_ms on the job document" do
     now = Time.utc.to_unix_ms
     enqueue_http(queue: "exp-q", job_type: "T", payload: {a: 1}, expires_ms: 5_000, timeout_ms: 1_234)
 
@@ -89,9 +89,12 @@ describe "SDK gateway D1 correctness" do
     doc = JSON.parse(raw)
     doc["expires"].as_i64.should be_close(now + 5_000, 2_000)
     doc["timeout_ms"].as_i64.should eq(1_234)
+  end
 
-    task = new_gateway.poll_tasks(Sdk::PollTasksRequest.new(worker_id: "w1", task_queues: ["exp-q"], max_tasks: 1)).tasks.first
-    task.timeout_ms.should eq(1_234)
+  it "polls an empty queue without error (the atomic claim returns no task, never a nil reply)" do
+    gateway = new_gateway
+    reply = gateway.poll_tasks(Sdk::PollTasksRequest.new(worker_id: "w1", task_queues: ["nothing-here-q"], max_tasks: 5))
+    reply.tasks.should be_empty
   end
 
   it "registers a code-declared job schedule through POST /sdk/schedules, idempotent by name" do

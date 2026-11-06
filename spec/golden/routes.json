@@ -2361,10 +2361,6 @@
                 },
                 "type": "string"
               },
-              "timeout_ms": {
-                "format": "string",
-                "type": "string"
-              },
               "workflow_id": {
                 "type": "string"
               }
@@ -8822,10 +8818,6 @@
                 },
                 "type": "string"
               },
-              "timeout_ms": {
-                "format": "string",
-                "type": "string"
-              },
               "workflow_id": {
                 "type": "string"
               }
@@ -13531,10 +13523,6 @@
                 "items": {
                   "type": "string"
                 },
-                "type": "string"
-              },
-              "timeout_ms": {
-                "format": "string",
                 "type": "string"
               },
               "workflow_id": {
@@ -20002,10 +19990,6 @@
                 },
                 "type": "string"
               },
-              "timeout_ms": {
-                "format": "string",
-                "type": "string"
-              },
               "workflow_id": {
                 "type": "string"
               }
@@ -24702,10 +24686,6 @@
                 "items": {
                   "type": "string"
                 },
-                "type": "string"
-              },
-              "timeout_ms": {
-                "format": "string",
                 "type": "string"
               },
               "workflow_id": {
@@ -31163,10 +31143,6 @@
                 "items": {
                   "type": "string"
                 },
-                "type": "string"
-              },
-              "timeout_ms": {
-                "format": "string",
                 "type": "string"
               },
               "workflow_id": {
