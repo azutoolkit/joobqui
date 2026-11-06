@@ -36,7 +36,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const sealed = defineJob<App>({
   name: 'conf.sealed', queue: QUEUE, encryptedFields: ['card_number'],
-  perform: async (p, ctx) => report(ctx, 'sealed', p, { card_sha256: createHash('sha256').update(p.card_number).digest('hex') }),
+  perform: async (p, ctx) => report(ctx, 'sealed', p, {
+    card_sha256: createHash('sha256').update(p.card_number).digest('hex'), enqueued_before_ms: p.enqueued_before_ms,
+  }),
 })
 const jobs = [
   defineJob<App>({ name: 'conf.context', queue: QUEUE, perform: async (p, ctx) =>
@@ -52,7 +54,8 @@ const jobs = [
   defineJob<App>({ name: 'conf.exhaust', queue: QUEUE, retries: 1, perform: async (p) => { throw new Error(`always failing ${p.probe}`) } }),
   sealed,
   defineJob<App>({ name: 'conf.produce', queue: QUEUE, perform: async (p, ctx) => {
-    const res = await ctx.enqueue(sealed, { probe: p.probe, card_number: p.card_number }, { delayMs: 1500 })
+    const before = Date.now() // before the call: the gateway counts the delay from when it receives it
+    const res = await ctx.enqueue(sealed, { probe: p.probe, card_number: p.card_number, enqueued_before_ms: before }, { delayMs: 1500 })
     return report(ctx, 'produce', p, { jid: res.jid })
   } }),
   defineJob<App>({ name: 'conf.slow', queue: QUEUE, perform: async (p, ctx) => { await sleep(p.ms ?? 2500); return report(ctx, 'slow', p) } }),

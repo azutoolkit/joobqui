@@ -82,7 +82,8 @@ module Conf
         raise JoobQ::NonRetryableError.new("permanent failure #{probe}")
       when "conf.exhaust" then raise "always failing #{probe}"
       when "conf.produce"
-        jid = SealedJob.delay(for: 1.5.seconds, probe: probe, card_number: card_number)
+        before = Conf.now_ms # before the call: the delay counts from when the job is stored
+        jid = SealedJob.delay(for: 1.5.seconds, probe: probe, card_number: card_number, enqueued_before_ms: before)
         Conf.report("produce", probe, {"jid" => Conf.any(jid.to_s)})
       when "conf.slow"
         sleep ms.milliseconds
@@ -101,21 +102,21 @@ module Conf
     @expires = 1.day.from_now.to_unix_ms
 
     property probe : String = ""
+    property enqueued_before_ms : Int64 = 0_i64
     encrypted_property card_number : String = "", job_name: "Conf::SealedJob"
 
     def initialize
     end
 
-    def initialize(@probe : String, @card_number : String)
+    def initialize(@probe : String, @card_number : String, @enqueued_before_ms : Int64 = 0_i64)
     end
 
     def perform
-      Conf.report("sealed", probe, {"card_sha256" => Conf.any(Digest::SHA256.hexdigest(card_number))})
+      Conf.report("sealed", probe, {"card_sha256" => Conf.any(Digest::SHA256.hexdigest(card_number)), "enqueued_before_ms" => Conf.any(enqueued_before_ms)})
     end
   end
 
   extend JoobQPro::Workflows::DSL
-
 
   class StepA
     def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any

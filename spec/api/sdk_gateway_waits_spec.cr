@@ -182,6 +182,33 @@ describe "SDK gateway lease expiry and delayed jobs" do
     SdkWaitsSpec.poll("sdk-delay").size.should eq(1)
   end
 
+  # script/sdk-conformance's job_delayed_sealed: the delay counts from no earlier than the enqueue call, to the
+  # millisecond, for one job and for a batch, and a sweep a millisecond before the due time leaves the job parked.
+  it "never makes a delayed SDK job due before the enqueue call plus its delay" do
+    redis = ApiSpec.store.redis
+    before = SdkWaitsSpec.now
+    SdkWaitsSpec.post("/api/v1/sdk/jobs", {queue: "sdk-due", job_type: "One", delay_ms: 1_500}).status.should eq(201)
+    SdkWaitsSpec.post("/api/v1/sdk/jobs/batch", {jobs: [{queue: "sdk-due", job_type: "Two", delay_ms: 1_500},
+                                                        {queue: "sdk-due", job_type: "Three", delay_ms: 1_501}]}).status.should eq(201)
+    parked = redis.zrange(JoobQ::RedisStore::DELAYED_SET, 0, -1, with_scores: true).map(&.to_s).each_slice(2).map do |pair|
+      {JSON.parse(pair[0]), pair[1].to_f.to_i64}
+    end.to_a
+    parked.size.should eq(3)
+    parked.each do |job, due|
+      enqueued_at = job["enqueued_at"].as_i64
+      enqueued_at.should be >= before
+      delay = job["type"].as_s == "Three" ? 1_501_i64 : 1_500_i64
+      due.should eq(enqueued_at + delay)
+    end
+
+    first_due = parked.min_of(&.[1])
+    SdkWaitsSpec.gateway.sweep(now: first_due - 1)
+    SdkWaitsSpec.poll("sdk-due").should be_empty
+    redis.zcard(JoobQ::RedisStore::DELAYED_SET).should eq(3)
+    SdkWaitsSpec.gateway.sweep(now: first_due)
+    SdkWaitsSpec.poll("sdk-due").map(&.["name"].as_s).sort!.should eq(parked.select { |_, due| due == first_due }.map(&.[0]["type"].as_s).sort!)
+  end
+
   it "gives a sealed field back with its type: a string of digits stays a string" do
     key_b64 = Base64.strict_encode(Bytes.new(32, 7_u8))
     JoobQ.config.payload_keys = JoobQ::Encryption::Keys.parse("k1:#{key_b64}", "JOOBQUI_PAYLOAD_KEYS")
