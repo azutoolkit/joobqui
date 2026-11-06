@@ -1,0 +1,104 @@
+module JoobQUI::Api
+  # Writes SDK jobs onto their queues (or the delayed set), sealing `encrypt_fields`, honouring `unique_key`
+  # deduplication and per-job `expires_ms` / `timeout_ms`, and waking the polls waiting on those queues.
+  #
+  # The gateway (`POST /sdk/jobs`, `POST /sdk/jobs/batch`) and the schedule runner (an `sdk_schedules:` entry) both
+  # write through this one class, so a scheduled SDK job is byte-for-byte what an enqueued one is. The gateway keeps
+  # its own audit row and push-callback dispatch; `store_jobs` returns the queues it announced so the caller can
+  # dispatch those.
+  class SdkJobWriter
+    MIN_EXPIRES_MS =          1_000_i64
+    MAX_EXPIRES_MS = 31_536_000_000_i64 # a year
+    MIN_TIMEOUT_MS =              1_i64
+    MAX_TIMEOUT_MS =     86_400_000_i64 # a day
+
+    # The views one `store_jobs` produced and the distinct queues it pushed ready jobs onto (and announced). The
+    # caller wakes nothing extra; it only needs `announced` to run its own push-callback dispatch.
+    record Written, views : Array(Views::SdkJobEnqueued), announced : Array(String)
+
+    def initialize(@redis : ::Redis::PooledClient, @notifier : SdkNotify)
+    end
+
+    # Stores every job in one pipeline and wakes the polls waiting on their queues. Returns the per-job views and the
+    # queues that received a ready (non-delayed) job.
+    def store_jobs(jobs : Array(Tuple(Endpoints::Sdk::EnqueueJobRequest, String))) : Written
+      now = Time.utc.to_unix_ms
+      views = [] of Views::SdkJobEnqueued
+      ready = [] of Tuple(String, String)
+      delayed = [] of Tuple(Int64, String)
+      keys = nil.as(JoobQ::Encryption::Keys?)
+      jobs.each do |req, jid|
+        if unique_key = req.unique_key.try(&.strip.presence)
+          ttl_ms = (req.unique_ttl_ms || 3_600_000_i64).clamp(1_000_i64, 604_800_000_i64)
+          lock_key = "joobq:unique:#{req.queue}:#{Digest::SHA256.hexdigest(unique_key)}"
+          unless @redis.set(lock_key, jid, px: ttl_ms, nx: true)
+            existing = @redis.get(lock_key)
+            if existing
+              views << Views::SdkJobEnqueued.new(existing, req.queue, "deduplicated")
+              next
+            end
+            @redis.set(lock_key, jid, px: ttl_ms)
+          end
+        end
+        keys ||= payload_keys(req) unless req.encrypt_fields.empty?
+        raw = job_document(req, jid, now, keys)
+        if req.delay_ms > 0
+          delayed << {now + req.delay_ms, raw}
+          views << Views::SdkJobEnqueued.new(jid, req.queue, "scheduled")
+        else
+          ready << {req.queue, raw}
+          views << Views::SdkJobEnqueued.new(jid, req.queue, "enqueued")
+        end
+      end
+      return Written.new(views, [] of String) if ready.empty? && delayed.empty?
+
+      announced = ready.map(&.[0]).uniq!
+      @redis.pipelined do |pipe|
+        delayed.each { |at, raw| pipe.zadd(JoobQ::RedisStore::DELAYED_SET, at, raw) }
+        ready.each { |queue, raw| pipe.rpush(queue, raw) }
+        announced.each { |queue| @notifier.announce(pipe, queue) }
+      end
+      announced.each { |queue| @notifier.wake(queue) }
+      Written.new(views, announced)
+    end
+
+    def payload_keys(req : Endpoints::Sdk::EnqueueJobRequest) : JoobQ::Encryption::Keys
+      PayloadKeys.from_env || JoobQ.config.payload_keys || JoobQ::Encryption::Keys.from_env ||
+        raise Invalid.new("encrypt_fields requested, but JOOBQUI_PAYLOAD_KEYS is not configured")
+    end
+
+    def job_document(req : Endpoints::Sdk::EnqueueJobRequest, jid : String, now : Int64, keys : JoobQ::Encryption::Keys?) : String
+      payload_hash = req.payload.as_h?.try(&.dup) || {"value" => req.payload}
+      if keys
+        req.encrypt_fields.each do |field|
+          if val = payload_hash[field]?
+            # The JSON text, so the handler gets back the value's type: a string of digits stays a string.
+            payload_hash[field] = JSON::Any.new(JoobQ::Encryption.seal(val.to_json, req.job_type, field, keys))
+          end
+        end
+      end
+      expires_at = if ms = req.expires_ms
+                     now + ms.clamp(MIN_EXPIRES_MS, MAX_EXPIRES_MS)
+                   else
+                     JoobQ.config.expires.from_now.to_unix_ms
+                   end
+      job_doc = {
+        "jid"            => JSON::Any.new(jid),
+        "queue"          => JSON::Any.new(req.queue),
+        "type"           => JSON::Any.new(req.job_type),
+        "payload"        => JSON::Any.new(payload_hash),
+        "context"        => JSON::Any.new(req.context),
+        "encrypt_fields" => JSON::Any.new(req.encrypt_fields.map { |f| JSON::Any.new(f) }),
+        "status"         => JSON::Any.new(req.delay_ms > 0 ? "scheduled" : "enqueued"),
+        "retries"        => JSON::Any.new(req.max_retries.to_i64),
+        "max_retries"    => JSON::Any.new(req.max_retries.to_i64),
+        "enqueued_at"    => JSON::Any.new(now),
+        "expires"        => JSON::Any.new(expires_at),
+      }
+      if timeout = req.timeout_ms
+        job_doc["timeout_ms"] = JSON::Any.new(timeout.clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS))
+      end
+      JSON::Any.new(job_doc).to_json
+    end
+  end
+end

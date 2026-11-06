@@ -488,6 +488,10 @@
             },
             "type": "array"
           },
+          "expires_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
           "jid": {
             "type": "string"
           },
@@ -507,6 +511,10 @@
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
+          },
+          "timeout_ms": {
+            "format": "int64",
+            "type": "integer"
           },
           "unique_key": {
             "type": "string"
@@ -2505,6 +2513,10 @@
             },
             "type": "array"
           },
+          "timeout_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
           "workflow_id": {
             "type": "string"
           }
@@ -2536,6 +2548,29 @@
         },
         "required": [
           "tasks"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SdkScheduleRegistered": {
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "created"
         ],
         "type": "object"
       },
@@ -5887,6 +5922,10 @@
                     },
                     "type": "array"
                   },
+                  "expires_ms": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
                   "jid": {
                     "type": "string"
                   },
@@ -5906,6 +5945,10 @@
                     "maxLength": 128,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "timeout_ms": {
+                    "format": "int64",
+                    "type": "integer"
                   },
                   "unique_key": {
                     "type": "string"
@@ -6056,6 +6099,117 @@
         "tags": [
           "Sdk"
         ]
+      }
+    },
+    "/api/v1/sdk/schedules": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.RegisterScheduleEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "cron": {
+                    "type": "string"
+                  },
+                  "encrypt_fields": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "every": {
+                    "type": "string"
+                  },
+                  "input": {},
+                  "job_type": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "max_retries": {
+                    "format": "int32",
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "name": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "payload": {},
+                  "queue": {
+                    "type": "string"
+                  },
+                  "task_queue": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  },
+                  "unique_key": {
+                    "type": "string"
+                  },
+                  "workflow": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "kind"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkScheduleRegistered"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Register a code-declared cron/recurring job or workflow schedule, idempotent by name",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
       }
     },
     "/api/v1/sdk/tasks/ack": {

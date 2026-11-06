@@ -666,6 +666,10 @@
                 },
                 "type": "string"
               },
+              "expires_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "jid": {
                 "type": "string"
               },
@@ -684,6 +688,10 @@
               "queue": {
                 "maxLength": "integer",
                 "minLength": "integer",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "format": "string",
                 "type": "string"
               },
               "unique_key": {
@@ -2353,6 +2361,10 @@
                 },
                 "type": "string"
               },
+              "timeout_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -2366,6 +2378,24 @@
                 "items": {
                   "$ref": "string"
                 },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkScheduleRegistered": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
                 "type": "string"
               }
             },
@@ -5086,6 +5116,10 @@
                         },
                         "type": "string"
                       },
+                      "expires_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
                       "jid": {
                         "type": "string"
                       },
@@ -5104,6 +5138,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "unique_key": {
@@ -5234,6 +5272,106 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/schedules": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "cron": {
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "every": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "job_type": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "type": "string"
+                      },
+                      "timezone": {
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "workflow": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/ack": {
@@ -8437,6 +8575,10 @@
                 },
                 "type": "string"
               },
+              "expires_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "jid": {
                 "type": "string"
               },
@@ -8455,6 +8597,10 @@
               "queue": {
                 "maxLength": "integer",
                 "minLength": "integer",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "format": "string",
                 "type": "string"
               },
               "unique_key": {
@@ -8676,6 +8822,10 @@
                 },
                 "type": "string"
               },
+              "timeout_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -8689,6 +8839,24 @@
                 "items": {
                   "$ref": "string"
                 },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkScheduleRegistered": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
                 "type": "string"
               }
             },
@@ -8855,6 +9023,10 @@
                         },
                         "type": "string"
                       },
+                      "expires_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
                       "jid": {
                         "type": "string"
                       },
@@ -8873,6 +9045,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "unique_key": {
@@ -9003,6 +9179,106 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/schedules": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "cron": {
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "every": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "job_type": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "type": "string"
+                      },
+                      "timezone": {
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "workflow": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/ack": {
@@ -10299,6 +10575,19 @@
     "request_id": true,
     "status": 422
   },
+  "admin POST /sdk/schedules": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
   "admin POST /sdk/tasks/:token/complete": {
     "body": {
       "error": {
@@ -11549,6 +11838,10 @@
                 },
                 "type": "string"
               },
+              "expires_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "jid": {
                 "type": "string"
               },
@@ -11567,6 +11860,10 @@
               "queue": {
                 "maxLength": "integer",
                 "minLength": "integer",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "format": "string",
                 "type": "string"
               },
               "unique_key": {
@@ -13236,6 +13533,10 @@
                 },
                 "type": "string"
               },
+              "timeout_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -13249,6 +13550,24 @@
                 "items": {
                   "$ref": "string"
                 },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkScheduleRegistered": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
                 "type": "string"
               }
             },
@@ -15969,6 +16288,10 @@
                         },
                         "type": "string"
                       },
+                      "expires_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
                       "jid": {
                         "type": "string"
                       },
@@ -15987,6 +16310,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "unique_key": {
@@ -16117,6 +16444,106 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/schedules": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "cron": {
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "every": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "job_type": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "type": "string"
+                      },
+                      "timezone": {
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "workflow": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/ack": {
@@ -19328,6 +19755,10 @@
                 },
                 "type": "string"
               },
+              "expires_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "jid": {
                 "type": "string"
               },
@@ -19346,6 +19777,10 @@
               "queue": {
                 "maxLength": "integer",
                 "minLength": "integer",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "format": "string",
                 "type": "string"
               },
               "unique_key": {
@@ -19567,6 +20002,10 @@
                 },
                 "type": "string"
               },
+              "timeout_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -19580,6 +20019,24 @@
                 "items": {
                   "$ref": "string"
                 },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkScheduleRegistered": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
                 "type": "string"
               }
             },
@@ -19746,6 +20203,10 @@
                         },
                         "type": "string"
                       },
+                      "expires_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
                       "jid": {
                         "type": "string"
                       },
@@ -19764,6 +20225,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "unique_key": {
@@ -19894,6 +20359,106 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/schedules": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "cron": {
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "every": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "job_type": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "type": "string"
+                      },
+                      "timezone": {
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "workflow": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/ack": {
@@ -21198,6 +21763,19 @@
     "request_id": true,
     "status": 401
   },
+  "anonymous POST /sdk/schedules": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
   "anonymous POST /sdk/tasks/:token/complete": {
     "body": {
       "error": {
@@ -22431,6 +23009,10 @@
                 },
                 "type": "string"
               },
+              "expires_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "jid": {
                 "type": "string"
               },
@@ -22449,6 +23031,10 @@
               "queue": {
                 "maxLength": "integer",
                 "minLength": "integer",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "format": "string",
                 "type": "string"
               },
               "unique_key": {
@@ -24118,6 +24704,10 @@
                 },
                 "type": "string"
               },
+              "timeout_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -24131,6 +24721,24 @@
                 "items": {
                   "$ref": "string"
                 },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkScheduleRegistered": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
                 "type": "string"
               }
             },
@@ -26851,6 +27459,10 @@
                         },
                         "type": "string"
                       },
+                      "expires_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
                       "jid": {
                         "type": "string"
                       },
@@ -26869,6 +27481,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "unique_key": {
@@ -26999,6 +27615,106 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/schedules": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "cron": {
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "every": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "job_type": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "type": "string"
+                      },
+                      "timezone": {
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "workflow": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/ack": {
@@ -30202,6 +30918,10 @@
                 },
                 "type": "string"
               },
+              "expires_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "jid": {
                 "type": "string"
               },
@@ -30220,6 +30940,10 @@
               "queue": {
                 "maxLength": "integer",
                 "minLength": "integer",
+                "type": "string"
+              },
+              "timeout_ms": {
+                "format": "string",
                 "type": "string"
               },
               "unique_key": {
@@ -30441,6 +31165,10 @@
                 },
                 "type": "string"
               },
+              "timeout_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "workflow_id": {
                 "type": "string"
               }
@@ -30454,6 +31182,24 @@
                 "items": {
                   "$ref": "string"
                 },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.SdkScheduleRegistered": {
+            "properties": {
+              "created": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
                 "type": "string"
               }
             },
@@ -30620,6 +31366,10 @@
                         },
                         "type": "string"
                       },
+                      "expires_ms": {
+                        "format": "string",
+                        "type": "string"
+                      },
                       "jid": {
                         "type": "string"
                       },
@@ -30638,6 +31388,10 @@
                       "queue": {
                         "maxLength": "integer",
                         "minLength": "integer",
+                        "type": "string"
+                      },
+                      "timeout_ms": {
+                        "format": "string",
                         "type": "string"
                       },
                       "unique_key": {
@@ -30768,6 +31522,106 @@
             "security": "array",
             "summary": "string",
             "tags": "array"
+          }
+        },
+        "/api/v1/sdk/schedules": {
+          "post": {
+            "operationId": "string",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "cron": {
+                        "type": "string"
+                      },
+                      "encrypt_fields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "string"
+                      },
+                      "every": {
+                        "type": "string"
+                      },
+                      "input": {},
+                      "job_type": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "max_retries": {
+                        "format": "string",
+                        "maximum": "integer",
+                        "minimum": "integer",
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "payload": {},
+                      "queue": {
+                        "type": "string"
+                      },
+                      "task_queue": {
+                        "type": "string"
+                      },
+                      "timezone": {
+                        "type": "string"
+                      },
+                      "unique_key": {
+                        "type": "string"
+                      },
+                      "workflow": {
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
           }
         },
         "/api/v1/sdk/tasks/ack": {
@@ -32063,6 +32917,19 @@
         "code": "invalid_request",
         "details": null,
         "message": "jobs must hold 1 to 500 jobs"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/schedules": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
       }
     },
     "cache-control": "no-store",

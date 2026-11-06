@@ -10,21 +10,36 @@ module JoobQUI::Schedules
     def initialize(@source : -> Array(Definition), @queues : -> Array(String) = -> { JoobQ.config.queues.keys })
     end
 
-    def self.from_config(config : JoobQ::Configure = JoobQ.config) : Catalog
-      new(-> { from_scheduler_configs(config) })
+    # The deployment's schedules: JoobQ's own `schedulers:` entries (compiled-in Crystal jobs), JoobQUI's own
+    # `sdk_schedules:` entries (read from the YAML file JoobQ loaded, or `sdk_file`), and the code-declared SDK job
+    # schedules in `dynamic` (registered through `POST /sdk/schedules`), if given.
+    def self.from_config(config : JoobQ::Configure = JoobQ.config, sdk_file : String? = nil, dynamic : SdkStore? = nil) : Catalog
+      file = sdk_file || default_config_file
+      # The YAML-backed schedules are read once at boot; only the code-declared ones (Redis) are re-read on refresh.
+      static = from_scheduler_configs(config) + sdk_from_file(file)
+      new(-> { static + (dynamic.try(&.definitions) || [] of Definition) })
     end
 
     def all : Array(Definition)
       @all ||= @source.call
     end
 
+    # Re-reads the source, discarding the memoized list (used by the runner to pick up code-declared schedules).
+    def refresh : Array(Definition)
+      @all = @source.call
+    end
+
     # Why a schedule cannot run, or nil.
     def problem(definition : Definition) : String?
-      definition.problem || begin
-        queue = definition.queue
-        known = @queues.call
-        "Queue #{queue.inspect} is not one of the configured queues" if queue && !known.empty? && !known.includes?(queue)
+      if own = definition.problem
+        return own
       end
+      # An SDK schedule's queue is not one of JoobQ's configured queues (SDK workers own their queues), so the
+      # "configured queue" check is only for compiled-in Crystal jobs.
+      return nil if definition.sdk?
+      queue = definition.queue
+      known = @queues.call
+      "Queue #{queue.inspect} is not one of the configured queues" if queue && !known.empty? && !known.includes?(queue)
     end
 
     def find?(id : String) : Definition?
@@ -43,6 +58,79 @@ module JoobQUI::Schedules
         end
       end
       found
+    end
+
+    # The YAML file JoobQ loads its configuration from (so `sdk_schedules:` can live beside `joobq:`), discovered the
+    # same way JoobQ discovers it, falling back to the shipped production file.
+    def self.default_config_file : String
+      ENV["JOOBQ_CONFIG_FILE"]?.try(&.strip.presence) ||
+        ENV["JOOBQ_CONFIG_PATH"]?.try(&.strip.presence) ||
+        "config/joobq.production.yml"
+    end
+
+    # The `sdk_schedules:` entries from `file`, or none when the file or the section is absent (or malformed: a bad
+    # entry is logged and skipped so one typo does not take out every schedule).
+    def self.sdk_from_file(file : String) : Array(Definition)
+      return [] of Definition unless File.file?(file)
+      root = YAML.parse(File.read(file))
+      list = root["sdk_schedules"]?.try(&.as_a?) || return [] of Definition
+      found = [] of Definition
+      list.each do |entry|
+        begin
+          sdk_entry(found, entry)
+        rescue ex
+          Log.warn(exception: ex) { "Skipped an sdk_schedules entry: #{ex.message}" }
+        end
+      end
+      found
+    rescue ex
+      Log.warn(exception: ex) { "Could not read sdk_schedules from #{file}" }
+      [] of Definition
+    end
+
+    Log = ::Log.for("joobqui.schedules")
+
+    private def self.sdk_entry(found : Array(Definition), entry : YAML::Any) : Nil
+      map = entry.as_h? || raise "entry must be a mapping"
+      name = str(map, "name") || raise "entry needs a name"
+      job_type = str(map, "job_type") || raise "entry #{name.inspect} needs a job_type"
+      queue = str(map, "queue") || raise "entry #{name.inspect} needs a queue"
+      cron = str(map, "cron")
+      every = str(map, "every")
+      raise "entry #{name.inspect} needs exactly one of cron or every" unless (cron.nil? ^ every.nil?)
+      zone = str(map, "timezone") || "UTC"
+      payload = map["payload"]?.try { |p| json(p.raw) } || JSON::Any.new({} of String => JSON::Any)
+      max_retries = map["max_retries"]?.try(&.as_i?) || 3
+      encrypt_fields = map["encrypt_fields"]?.try(&.as_a?.try(&.compact_map(&.as_s?))) || [] of String
+      unique_key = str(map, "unique_key")
+      spec = Definition::SdkSpec.new(job_type, queue, payload, max_retries, encrypt_fields, unique_key)
+
+      if cron
+        add(found) { |ordinal| Definition.new(Kind::Cron, cron.strip, job_type, {} of String => JSON::Any, nil, zone, ordinal, spec, name) }
+      else
+        seconds = interval_seconds(every.not_nil!)
+        add(found) { |ordinal| Definition.new(Kind::Interval, Definition.interval_text(seconds), job_type, {} of String => JSON::Any, seconds, zone, ordinal, spec, name) }
+      end
+    end
+
+    private def self.str(map : Hash(YAML::Any, YAML::Any), key : String) : String?
+      map[key]?.try(&.as_s?).try(&.strip.presence)
+    end
+
+    # Parses an interval such as "90 seconds", "5 minutes", "1 hour", "2 days" (the same words JoobQ accepts).
+    def self.interval_seconds(text : String) : Int64
+      parts = text.strip.split
+      raise "interval #{text.inspect} must be '<count> <unit>'" unless parts.size == 2
+      count = parts[0].to_i64? || raise "interval #{text.inspect} must start with a number"
+      unit = parts[1].downcase.rstrip('s')
+      per = case unit
+            when "second" then 1_i64
+            when "minute" then 60_i64
+            when "hour"   then 3600_i64
+            when "day"    then 86_400_i64
+            else               raise "interval #{text.inspect} has an unknown unit #{parts[1].inspect}"
+            end
+      count * per
     end
 
     # Identical entries get different ids, so each can be paused on its own.

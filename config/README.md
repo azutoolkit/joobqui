@@ -101,7 +101,26 @@ The console's Schedules page lists the `schedulers:` section of this file (the f
 - `args` become the job's JSON, so any field of the job, `queue` included, can be set. `jid`, `status` and `error` cannot. An argument the job does not have, or one that does not fit, makes the schedule show a `problem` and not run.
 - Cron patterns are read as wall-clock time in the entry's zone. At a daylight-saving change a time that does not exist fires shifted forward by the gap, and a time that happens twice fires once, except that a pattern whose hour field is `*` or `*/1` (`*/30 * * * *`, `0 * * * *`) is read as elapsed time and fires at both occurrences.
 - An entry's id is derived from its class, pattern or interval, zone and arguments (`emailjob-3f9a1c20`): editing it gives it a new id and starts it unpaused. Identical entries get separate ids.
-- **Who fires them**: worker processes. A process started with `--worker` runs `JoobQUI::Schedules::Runner`, which fires each schedule and skips a paused one; with several workers the first to claim a tick in Redis enqueues it. The web process only lists them (so it must load the same YAML to show them). JoobQ's own YAML schedulers merely log what they would enqueue, and schedules registered in code with `JoobQ.config.scheduler { ... }` live inside their process and are not listed.
+- **Who fires them**: the web process and any `--worker` process both run `JoobQUI::Schedules::Runner`, which fires each schedule and skips a paused one; whichever process claims a tick in Redis first enqueues it, so running a runner in several processes never doubles a job. This is what lets the shipped `deploy/selfhosted.compose.yml` (app plus an SDK worker, no `--worker`) fire schedules. JoobQ's own YAML schedulers merely log what they would enqueue, and schedules registered in code with `JoobQ.config.scheduler { ... }` live inside their process and are not listed.
+
+### SDK schedules (`sdk_schedules:`, any job type)
+
+A top-level `sdk_schedules:` section (a sibling of `joobq:` in the same file) schedules jobs an SDK worker runs. Unlike `schedulers:`, the job class need **not** be compiled into JoobQUI (no `JobTypes.register`): the entry names the queue and the SDK job type directly, and the runner writes the job through the same path `POST /api/v1/sdk/jobs` takes, onto a queue any polyglot worker claims.
+
+```yaml
+sdk_schedules:
+  - name: "nightly-report"
+    every: "5 minutes"           # or: cron: "0 9 * * *"
+    timezone: "UTC"
+    queue: "reports"
+    job_type: "GenerateReportJob"
+    payload: { kind: "daily" }
+    max_retries: 2
+    encrypt_fields: []           # sealed with JOOBQUI_PAYLOAD_KEYS, as POST /sdk/jobs seals them
+    unique_key: null             # optional dedup key
+```
+
+Each entry needs `name`, `queue`, `job_type` and exactly one of `cron` or `every`. An SDK schedule's queue is not required to be one of JoobQ's configured queues. Schedules can also be declared from SDK code at run time with `POST /api/v1/sdk/schedules` (idempotent by name; the runner picks them up without a restart); editing, pausing and deleting any schedule stay in JoobQUI's own API (`/api/v1/schedules`).
 
 ## Usage
 

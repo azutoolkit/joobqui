@@ -19,6 +19,7 @@ describe JoobQUI::Api::Resources::SdkGateway do
       "/api/v1/sdk/jobs",
       "/api/v1/sdk/jobs/batch",
       "/api/v1/sdk/openapi.json",
+      "/api/v1/sdk/schedules",
       "/api/v1/sdk/tasks/ack",
       "/api/v1/sdk/tasks/heartbeat",
       "/api/v1/sdk/tasks/poll",

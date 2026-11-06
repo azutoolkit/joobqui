@@ -14,16 +14,56 @@ module JoobQUI::Api::Endpoints::Sdk
     getter encrypt_fields : Array(String) = [] of String
     getter unique_key : String? = nil
     getter unique_ttl_ms : Int64? = nil
+    # Absolute lifetime of the job, in ms from the moment it is stored; the worker may drop it once past. Nil uses
+    # JoobQ's configured `expires`.
+    getter expires_ms : Int64? = nil
+    # The per-job execution deadline handed to the worker (it enforces it; the gateway only carries it). Nil means none.
+    getter timeout_ms : Int64? = nil
 
     def initialize(@queue, @job_type, @payload = JSON::Any.new({} of String => JSON::Any),
                    @context = {} of String => JSON::Any, @jid = nil, @max_retries = 3, @delay_ms = 0_i64,
-                   @encrypt_fields = [] of String, @unique_key = nil, @unique_ttl_ms = nil)
+                   @encrypt_fields = [] of String, @unique_key = nil, @unique_ttl_ms = nil,
+                   @expires_ms = nil, @timeout_ms = nil)
     end
 
     validate queue, presence: true, size: 1..128, message: "queue is required (1..128 chars)"
     validate job_type, presence: true, size: 1..200, message: "job_type is required (1..200 chars)"
     validate max_retries, gte: 0, lte: 100, message: "max_retries must be between 0 and 100"
     validate delay_ms, gte: 0, lte: 86_400_000_i64, message: "delay_ms must be between 0 and 86400000"
+    # expires_ms and timeout_ms are nilable, so they are range-checked in SdkJobWriter rather than by the schema macro.
+  end
+
+  # `POST /sdk/schedules`: a code-declared cron/recurring job or workflow schedule, registered idempotently by name.
+  struct RegisterScheduleRequest
+    include Contract
+
+    getter name : String
+    getter kind : String = "job" # "job" or "workflow"
+    getter cron : String? = nil
+    getter every : String? = nil
+    getter timezone : String = "UTC"
+    # job schedules
+    getter queue : String? = nil
+    getter job_type : String? = nil
+    @[URI::Params::Field(ignore: true)]
+    getter payload : JSON::Any = JSON::Any.new({} of String => JSON::Any)
+    getter max_retries : Int32 = 3
+    getter encrypt_fields : Array(String) = [] of String
+    getter unique_key : String? = nil
+    # workflow schedules
+    getter workflow : String? = nil
+    getter task_queue : String = "workflows"
+    @[URI::Params::Field(ignore: true)]
+    getter input : JSON::Any = JSON::Any.new(nil)
+
+    def initialize(@name, @kind = "job", @cron = nil, @every = nil, @timezone = "UTC", @queue = nil, @job_type = nil,
+                   @payload = JSON::Any.new({} of String => JSON::Any), @max_retries = 3, @encrypt_fields = [] of String,
+                   @unique_key = nil, @workflow = nil, @task_queue = "workflows", @input = JSON::Any.new(nil))
+    end
+
+    validate name, presence: true, size: 1..200, message: "name is required (1..200 chars)"
+    validate kind, presence: true, size: 1..32, message: "kind is required"
+    validate max_retries, gte: 0, lte: 100, message: "max_retries must be between 0 and 100"
   end
 
   struct StartWorkflowRequest
