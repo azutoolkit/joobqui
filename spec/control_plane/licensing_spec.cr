@@ -687,6 +687,28 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       end
     end
 
+    it "mails a reset link to an unverified account, and using it sets the password and verifies the email" do
+      mailer = PL::CapturingMailer.new
+      recovery = PL::CP::IdentityRecovery.new(db, ledger.identity_runtime, limiter, {"JOOBQUI_SIGNUP_POLICY" => "open"}, mailer: mailer)
+      login = PL::CP::PasswordLogin.new(db, limiter, directory, PL::CP::PostgresBrowserSessions.new(db), nil, recovery)
+      unverified = "unverified-#{UUID.random}@example.test"
+      login.signup(unverified, "unverifieduser", "StrongSecretPassw0rd!", "Unverified Company", nil, "127.0.0.1")
+      db.query_one("SELECT email_verified FROM accounts WHERE email=$1", unverified, as: Bool).should be_false
+
+      recovery.request_link(unverified, "reset")
+      mailer.sent.size.should eq(2) # the sign-up's verify link, then the reset link
+      to, subject, html = mailer.sent.last
+      to.should eq(unverified)
+      subject.should eq("Reset your JoobQ password")
+      html.should contain("/ui/?recovery=reset#token=")
+
+      recovery.reset(PL.token_in(html), "a-new-long-password")
+      db.query_one("SELECT email_verified FROM accounts WHERE email=$1", unverified, as: Bool).should be_true
+      cookie, body = login.call(unverified, "a-new-long-password", nil, "127.0.0.1")
+      JSON.parse(body)["organization_id"].as_s.should_not be_empty
+      expect_raises(PL::CP::ApiFailure, "invalid_recovery_token") { recovery.reset(PL.token_in(html), "another-long-password") }
+    end
+
     it "keeps a hand-granted licence usable after its verification is more than 90 seconds old" do
       granted = state.organizations.create("granted-#{UUID.random}", "Granted organization")
       state.organizations.grant(granted.id, account, PL::T::Role::Admin)

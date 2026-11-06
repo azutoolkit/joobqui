@@ -66,8 +66,8 @@ module JoobQUI::ControlPlane
       valid_email!(email)
       return unless @limits.allow?("recovery:email:#{Digest::SHA256.hexdigest(email)}", 3, 900)
       acc = Records::Account.on(@db).where(active: true).where { CQL.raw("lower(email) = ?", email) }.first || return
+      # A reset link also reaches unverified accounts: following it proves the inbox, so `reset` verifies the email too.
       return if purpose == "verify" && acc.email_verified
-      return if purpose == "reset" && !acc.email_verified
       token = Random::Secure.hex(32)
       payload = {purpose: purpose, account_id: acc.id!, email: email, fingerprint: Digest::SHA256.hexdigest(acc.password_hash)}
       Records::AuthlyState.insert(@db).values(key_hash: Digest::SHA256.hexdigest(token), payload: JSON.parse(payload.to_json), expires_at: Time.utc + (purpose == "reset" ? 30.minutes : 24.hours)).commit
@@ -83,7 +83,8 @@ module JoobQUI::ControlPlane
     def reset(token : String, password : String) : Nil
       valid_password!(password)
       complete(token, "reset") do |c, state|
-        changed = c.exec("UPDATE accounts SET password_hash=$2 WHERE id=$1 AND active=true AND email_verified=true AND lower(email)=$3 AND encode(sha256(convert_to(password_hash,'UTF8')),'hex')=$4", state["account_id"].as_i64, Crypto::Bcrypt::Password.create(password).to_s, state["email"].as_s, state["fingerprint"].as_s)
+        # The link was mailed to this address, so using it verifies the address as well.
+        changed = c.exec("UPDATE accounts SET password_hash=$2, email_verified=true WHERE id=$1 AND active=true AND lower(email)=$3 AND encode(sha256(convert_to(password_hash,'UTF8')),'hex')=$4", state["account_id"].as_i64, Crypto::Bcrypt::Password.create(password).to_s, state["email"].as_s, state["fingerprint"].as_s)
         raise ApiFailure.new(422, "invalid_recovery_token") unless changed.rows_affected == 1
         # Account trigger revokes both generations, children and pending challenges.
       end
