@@ -20,7 +20,9 @@ Usage:
                            [--rate 100] [--seconds 10] [--repeats 3] [--json tmp/sdk-gateway-bench.json] [--skip-build]
 
 Needs DATABASE_URL (an empty database), Redis (REDIS_HOST, REDIS_PORT; a throwaway one) and the server binary
-($JOOBQUI_BIN, default bin/joobqui-selfhosted; build it with --release for numbers worth comparing).
+($JOOBQUI_BIN, default bin/joobqui-selfhosted; build it with --release for numbers worth comparing). This bench
+boots a licence-free server via JOOBQUI_LICENSE_DEV_BYPASS, so build that binary with -Ddev_bypass
+(crystal build --release -Ddev_bypass src/self_hosted.cr -o bin/joobqui-selfhosted); the shipped image omits the flag.
 """
 
 from __future__ import annotations
