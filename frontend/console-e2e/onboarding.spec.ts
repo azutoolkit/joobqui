@@ -35,7 +35,7 @@ test('sign-up from a pricing button, check your email, verify, sign in, and find
 
   const token = 'a'.repeat(64)
   await page.goto(`${base}?recovery=verify#token=${token}`)
-  await page.getByRole('button', { name: 'Continue' }).click()
+  // Opening the verify link verifies at once: no form, no choice of action.
   await expect(page.getByText('Email verified. Sign in to continue.')).toBeVisible()
   expect(verified).toMatchObject({ token })
   await page.getByLabel('Email', { exact: true }).fill('ada@example.test')
@@ -87,4 +87,39 @@ test('an active subscription upgrades through the Stripe portal, and Enterprise 
   await expect(page.getByText('Stripe portal')).toBeVisible()
   expect(portal).toBe(1)
   expect(checkout).toBe(0)
+})
+
+test('a reset link offers only a new password, and the reset says the email is verified too', async ({ page }) => {
+  let reset: unknown
+  await shell(page, () => false)
+  await page.route('**/auth/password/reset', async r => { reset = r.request().postDataJSON(); await r.fulfill({ json: {} }) })
+  const token = 'b'.repeat(64)
+  await page.goto(`${base}?recovery=reset#token=${token}`)
+  await expect(page.getByLabel('Recovery action')).toHaveCount(0)
+  await page.getByLabel('New password').fill('a-new-long-password')
+  await page.getByRole('button', { name: 'Set new password' }).click()
+  await expect(page.getByText('Your password is changed and your email is verified. Sign in with the new password.')).toBeVisible()
+  expect(reset).toEqual({ token, password: 'a-new-long-password' })
+})
+
+test('a used verify link says so and offers to request a new one', async ({ page }) => {
+  await shell(page, () => false)
+  await page.route('**/auth/email/verify', r => r.fulfill({ status: 422, json: { error: { code: 'invalid_recovery_token' } } }))
+  await page.goto(`${base}?recovery=verify#token=${'c'.repeat(64)}`)
+  await expect(page.getByText('This link expired or was used. Request a new link.')).toBeVisible()
+  await page.getByRole('button', { name: 'Request a new link' }).click()
+  await expect(page.getByLabel('Recovery action')).toHaveValue('forgot')
+})
+
+test('forgot password says what happens when no account uses the address', async ({ page }) => {
+  let asked: unknown
+  await shell(page, () => false)
+  await page.route('**/auth/password/forgot', async r => { asked = r.request().postDataJSON(); await r.fulfill({ json: {} }) })
+  await page.goto(base)
+  await page.getByText('Password and email recovery').click()
+  await page.getByLabel('Account email').fill('ada@example.test')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText('If ada@example.test belongs to an account, a password reset link is on its way.', { exact: false })).toBeVisible()
+  await expect(page.getByText('or the address has no account here', { exact: false })).toBeVisible()
+  expect(asked).toEqual({ email: 'ada@example.test' })
 })
