@@ -21,28 +21,13 @@ layout:
 
 *How-to · JoobQUI*
 
-When a background job fails repeatedly and exhausts its `@max_retries`, JoobQ moves it into the **Dead Letter Queue (`joobq:dead_letter`)**. This keeps broken payloads or downstream outages from blocking healthy work—while preserving the failed job so you can inspect, export, or re-run it once the underlying issue is fixed.
-
-This guide shows you how to handle a dead-letter incident step by step, both in the Console UI and via the HTTP API.
-
-```mermaid
-flowchart TD
-    Incident["🚨 Dead Letters Spiking!"] --> Step1["1. Pause the Affected Queue · (Stop creating more dead letters)"]
-    Step1 --> Step2["2. Inspect Error & Masked Payload · (Identify root cause)"]
-    Step2 --> Step3{"What caused the failure?"}
-    Step3 -->|"Downstream outage · (Now recovered)"| Redrive["3a. Redrive Single or Bulk Jobs · (Resets retries & re-enqueues)"]
-    Step3 -->|"Poison / invalid payload · (Should never run)"| Purge["3b. Purge Bad Dead Letters · (Export CSV/JSON first!)"]
-    Redrive --> Step4["4. Resume the Queue & Monitor"]
-    Purge --> Step4
-```
+Stop a failing queue, look at its dead letters, export a snapshot, then re-drive or purge them.
 
 {% hint style="info" %}
 **Prerequisites**:
 - At least the **`operator`** role in the target environment (`viewer` can inspect and export dead letters, but cannot pause queues, redrive, or purge).
 - For API commands, set `BASE_URL` to `https://queues.example.com/api/v1`, and `TOKEN` to an operator or admin bearer token.
 {% endhint %}
-
----
 
 ## Incident Response Playbook
 

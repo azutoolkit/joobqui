@@ -20,39 +20,12 @@ layout:
 
 *How-to · Pro · JoobQUI*
 
-Deploying new code to standard background job workers is easy: a job is short-lived, so you restart the worker and move on.
+Start a new build of your workflow workers next to the old one, promote it, drain the old build and retire it.
 
-Durable workflows are different. An `order-fulfilment` run might stay open for three days waiting for a shipment. If you deploy new worker code that changes step order or activity signatures while that run is mid-flight, replaying its history against incompatible code can stall or fail the run.
 
-JoobQUI and `joobq-pro` solve this with **Worker Build IDs (`JOOBQ_PRO_BUILD_ID`)** and **Compatibility Sets**.
+## Prerequisites
 
-```mermaid
-flowchart LR
-    subgraph OldSet["Build Set: v1.0"]
-        W1["Workers (v1.0)"]
-        RunA["In-Flight Run #101 · (Pinned to v1.0)"]
-        RunA --> W1
-    end
-
-    subgraph NewSet["Build Set: v2.0 (Promoted Default 🌟)"]
-        W2["Workers (v2.0)"]
-        RunB["New Run #102 · (Pinned to v2.0 at start)"]
-        RunB --> W2
-    end
-
-    Drain["Once Run #101 finishes · (pinned = 0)"] -.->|"Stop v1.0 workers & · POST /workflow-builds/v1.0/retire"| OldSet
-```
-
----
-
-## How Build Pinning Works
-
-1. Every workflow worker process announces its build ID (`JOOBQ_PRO_BUILD_ID`, e.g., `2026.11.03.1`) and heartbeats every 3 seconds.
-2. When a workflow run **starts**, it is pinned to the workflow's current **promoted default build set** (or an explicit `build` passed in the start request).
-3. Only workers belonging to that compatibility set will execute the run's activities.
-4. If all workers for a pinned build stop before its open runs finish, the console marks that build set **`stalled: true`** (`build_status.waiting` on the run) so you know to start a worker for that build or re-pin the run.
-
----
+- Pro workflow workers you can start with `JOOBQ_PRO_BUILD_ID`, and an admin account in JoobQUI for promote, re-pin and retire.
 
 ## Step-by-Step Zero-Downtime Rollout
 
@@ -141,3 +114,7 @@ curl -X POST "$BASE_URL/workflow-builds/2026.10.01/retire" \
 {% endhint %}
 {% endstep %}
 {% endstepper %}
+
+## See also
+
+- [Workflows and sagas](https://joobq-website.onrender.com/docs/explanation/durable-workflows): how runs are pinned to a build.

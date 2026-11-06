@@ -20,27 +20,8 @@ layout:
 
 *How-to · Core · JoobQUI*
 
-By default, JoobQUI masks any job argument whose name looks like a secret (`password`, `token`, `secret`, `api_key`, `auth`, etc.) before displaying it in the console or returning it from the API. However, masking happens at read time—the underlying JSON in Redis, dead letters, and Redis backups is still plain text unless you seal it.
+Encrypt chosen job fields before they reach Redis, configure the keys on every process, and rotate them.
 
-When a job carries sensitive personal data (such as a customer's email address, phone number, or private note), you can encrypt specific fields at rest using JoobQ's **`encrypted_property`** (Crystal) or the SDKs' **`encrypted_fields`**, and **`JOOBQUI_PAYLOAD_KEYS`**.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant App as Enqueuer / API
-    participant Redis as Redis (Queues & DLQ)
-    participant Console as JoobQUI Console
-    participant Worker as Queue Worker
-
-    App->>App: Seal @email & @note with AES-256-GCM · (First key in JOOBQUI_PAYLOAD_KEYS)
-    App->>Redis: Store ciphertext (bound to job_name + field)
-    Redis-->>Console: Inspect Job / Dead Letter
-    Console-->>Console: Displays "[encrypted]" 🔒
-    Redis->>Worker: Claim Job
-    Worker->>Worker: Decrypt @email & @note in memory · before calling #perform
-```
-
----
 
 ## Step-by-Step Setup & Key Rotation
 

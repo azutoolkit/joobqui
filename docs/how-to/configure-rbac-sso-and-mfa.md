@@ -20,25 +20,12 @@ layout:
 
 *How-to · JoobQUI*
 
-JoobQUI is built for real engineering teams where some teammates only need visibility (`viewer`), on-call engineers need operational controls (`operator`), and platform leads manage access and security (`admin`).
+Give people the right role, issue API tokens for scripts, require two-factor authentication, and connect single sign-on.
 
-This guide walks through configuring role-based access control, issuing API tokens for scripts, requiring TOTP two-factor authentication, and connecting an OpenID Connect (OIDC) identity provider.
 
----
+Roles and what each may do are listed in [Console pages and role permissions](../reference/console-and-rbac-matrix.md).
 
-## 1. Understand the Three Roles
-
-Every route in JoobQUI enforces a strict role hierarchy (`viewer` < `operator` < `admin`):
-
-| Role | What They Can Do |
-| :--- | :--- |
-| **`viewer`** | Read queues, jobs (with secret keys masked), dead letters, workers, workflows, schedules, alerts, exports, and Prometheus `/metrics`; manage their own 2FA. |
-| **`operator`** | Everything a `viewer` can do, **plus**: pause/resume/clear/resize queues; retry/delete jobs; redrive/purge dead letters; start, signal, update, cancel, terminate, and bulk-manage workflows; pause/resume/trigger schedules; create/delete alert rules and acknowledge alerts. |
-| **`admin`** | Everything an `operator` can do, **plus**: manage users and roles, issue and revoke API tokens, promote/retire/re-pin worker builds, configure notification channels, and read/export the audit log. |
-
----
-
-## 2. Manage Accounts & Members
+## 1. Manage Accounts & Members
 
 {% tabs %}
 
@@ -57,7 +44,7 @@ On standalone self-hosted deployments (`bin/joobqui-selfhosted`), manage account
 
 ---
 
-## 3. Issue API Tokens for Scripts and Prometheus
+## 2. Issue API Tokens for Scripts and Prometheus
 
 Never use a browser session cookie in automation scripts or monitoring scrapers. JoobQUI supports two kinds of bearer tokens:
 
@@ -98,7 +85,7 @@ export JOOBQUI_API_TOKENS="${HASH}:viewer"
 
 ---
 
-## 4. Enable and Require TOTP Two-Factor Authentication (2FA)
+## 3. Enable and Require TOTP Two-Factor Authentication (2FA)
 
 1. **Set a dedicated secrets key**: In production, set `JOOBQUI_SECRETS_KEY` (32+ random characters) before anyone enrolls in 2FA:
    {% code title="Environment Variable" %}
@@ -129,7 +116,7 @@ Resetting 2FA automatically ends all active sessions and revokes every API token
 
 ---
 
-## 5. Connect OpenID Connect (OIDC) Single Sign-On
+## 4. Connect OpenID Connect (OIDC) Single Sign-On
 
 JoobQUI supports standard OIDC Authorization Code flow with PKCE (`RS256` or `ES256` ID tokens with `email_verified: true`).
 
@@ -161,23 +148,5 @@ export JOOBQUI_OIDC_ONLY="true"
 ```
 {% endcode %}
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User as Engineer
-    participant Console as JoobQUI (/api/v1/auth/oidc/*)
-    participant IdP as OIDC Provider (Okta / Auth0)
 
-    User->>Console: Click "Sign in with Acme SSO"
-    Console-->>User: 302 Redirect to IdP (with PKCE code_challenge & state)
-    User->>IdP: Authenticate & Consent
-    IdP-->>Console: GET /api/v1/auth/oidc/callback?code=...&state=...
-    Console->>IdP: Exchange code + PKCE code_verifier for ID Token
-    IdP-->>Console: Signed ID Token (RS256/ES256, email_verified: true, groups: ["sre-oncall"])
-    Console->>Console: Map group "sre-oncall" -> role "operator" · (unless admin manually locked role)
-    Console-->>User: Set encrypted session cookie & redirect to /ui/
-```
-
-{% hint style="info" %}
-**Locking a Role**: Normally, JoobQUI updates a user's role from their OIDC `groups` claim at each sign-in. If an admin manually assigns a user's role in the console (`PUT /users/:id`), JoobQUI sets `role_locked = true` on that account so OIDC group changes will not overwrite the admin's decision.
-{% endhint %}
+To keep a user's role fixed whatever their identity provider's groups say, set it on the **Access** page (`PUT /users/:id`): that locks the role, and later sign-ins no longer change it from the `groups` claim.

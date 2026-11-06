@@ -21,17 +21,13 @@ layout:
 
 *How-to · Pro · JoobQUI*
 
-Running durable `joobq-pro` workflows in production means handling real-world edge cases: a customer asks to cancel just the gift-wrapping portion of an order, 150 runs are waiting on a partner webhook that missed a delivery, or you need to replay an archived workflow run against a newly deployed fix.
-
-This guide shows you how to perform day-2 workflow operations from the console and the API.
+Find workflow runs, signal or update them, stop them, act on many at once, and replay archived runs, from the console or `/api/v1`.
 
 {% hint style="info" %}
 **Prerequisites**:
 - **Role**: `operator` (or `admin` for registering search attributes and managing schedules/builds).
 - **Environment**: a self-hosted JoobQUI. Set `BASE_URL` to `https://queues.example.com/api/v1`.
 {% endhint %}
-
----
 
 ## 1. Search Workflows by Custom Search Attributes
 
@@ -74,12 +70,7 @@ curl -G "$BASE_URL/workflows" \
 
 ## 2. Send a Signal vs. a Validated Update
 
-`joobq-pro` gives you two ways to send data into a running workflow:
-
-| Mechanism | Behavior | When to Use |
-| :--- | :--- | :--- |
-| **Signal** (`POST /workflows/:id/signal`) | Fire-and-forget event appended to the workflow history; unblocks `wait_for ..., signal: "name"`. | Human approvals, webhook callbacks, external notifications. |
-| **Update** (`POST /workflows/:id/updates/:name`) | Validated synchronously against the workflow's registered validator and returns an outcome. | Changing an order's shipping address or line items only if the order hasn't shipped yet. |
+Send a signal to unblock a `wait_for` step, or an update when the workflow must validate the change and answer:
 
 {% tabs %}
 {% tab title="📨 Send a Signal" %}
@@ -115,16 +106,7 @@ curl -X POST "$BASE_URL/workflows/ord-42/updates/change_address" \
 
 ## 3. Cancel vs. Terminate vs. Cancel a Single Scope
 
-When you need to stop work in progress, choose the right level of surgical precision:
-
-```mermaid
-flowchart TD
-    Stop["Need to stop a running workflow?"] --> Q1{"Only want to stop a sub-group of steps?"}
-    Q1 -->|"Yes"| Scope["✂️ Cancel Scope · POST /workflows/:id/scopes/:scope/cancel · (Compensates just that scope; workflow continues)"]
-    Q1 -->|"No, stop the whole run"| Q2{"Should completed steps undo their work (Saga)?"}
-    Q2 -->|"Yes (Graceful)"| Cancel["🔄 Cancel Workflow · POST /workflows/:id/cancel · (Runs compensations newest-first, then closes Cancelled)"]
-    Q2 -->|"No (Immediate kill)"| Terminate["🛑 Terminate Workflow · POST /workflows/:id/terminate · (Stops immediately; NO compensations run)"]
-```
+Cancel runs compensations, newest first, before the run ends; terminate ends it at once and runs none; cancelling a scope unwinds only that scope ([Workflows and sagas](https://joobq-website.onrender.com/docs/explanation/durable-workflows)):
 
 {% tabs %}
 {% tab title="✂️ Cancel a Single Scope" %}

@@ -21,27 +21,10 @@ layout:
 
 *How-to · JoobQUI*
 
-This guide takes you from buying a licence to a job completed by a worker of your own. You run three things: the JoobQUI server (`joobqui-selfhosted`), its PostgreSQL database, and your workers. Your Redis holds the queues and workflow runs; JoobQUI reads it, and so do your Crystal workers.
+Run the JoobQUI server, its PostgreSQL and your first worker on your own infrastructure.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Admin as Your admin
-    participant Portal as app.joobq.io
-    participant Server as joobqui-selfhosted (your network)
-    participant Worker as Your worker (your code)
 
-    Admin->>Portal: Purchase a licence, register the HTTPS origin
-    Portal-->>Admin: Smart License Key (jq_lic_...), shown once
-    Admin->>Server: Secrets (licence key, SDK token, database, Redis), migrate, start
-    Admin->>Server: accounts:create (first admin), sign in at /ui/
-    Server->>Portal: Licence heartbeat every 15 minutes
-    Worker->>Server: HTTPS long-poll /api/v1/sdk with the SDK token
-    Server-->>Worker: Task (job name + JSON payload)
-    Worker->>Server: complete / fail
-```
-
-## What you need
+## Prerequisites
 
 - An organization **admin** account on the portal, **https://app.joobq.io/ui/**.
 - A host with Docker Engine and Docker Compose v2, and a domain name pointing at it (`queues.example.com` below).
