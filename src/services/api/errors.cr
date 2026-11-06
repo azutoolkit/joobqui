@@ -116,4 +116,17 @@ module JoobQUI::Api
       super(message, code: "unavailable")
     end
   end
+
+  # 402 Payment Required: the call drives a JoobQ Pro feature (the workflow engine, workflow schedules, ...) but the
+  # deployment has no valid Pro licence. Core keeps working; only the Pro-backed routes answer this. A key is set on
+  # the deployment (`JOOBQ_PRO_LICENSE`, or minted by the portal); see the SDKs "Pro features" docs.
+  class ProRequired < Azu::Response::Error
+    include ClientMessage
+
+    DEFAULT = "This feature needs a JoobQ Pro licence. This deployment has no valid Pro key, so Pro features are unavailable. Get a key at https://app.joobq.io"
+
+    def initialize(message : String = DEFAULT)
+      super("Payment Required", HTTP::Status::PAYMENT_REQUIRED, [] of String, code: "pro_required", detail: message)
+    end
+  end
 end

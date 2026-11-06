@@ -79,12 +79,21 @@ module JoobQUI::DemoWorker
     JoobQ::Events.subscribe(JoobQ::RedisEventSink.new)
     seed_sample_archive
 
-    worker = JoobQPro::Workflows::Worker.new(activity_workers: 8)
-      .register(JoobQUI::Workflows.smoke_test)
-      .register(JoobQUI::Workflows.frontend_e2e)
-      .register(JoobQUI::Demo.order_fulfilment)
-      .register(JoobQUI::Demo.ledger_close)
-      .start
+    # The demo workflow worker drives the joobq-pro engine, which needs a Pro licence. Without one there is nothing to
+    # run, so exit cleanly instead of crashing (the demo worker is a developer convenience, not a shipped product).
+    worker = JoobQUI::Pro.try do
+      JoobQPro::Workflows::Worker.new(activity_workers: 8)
+        .register(JoobQUI::Workflows.smoke_test)
+        .register(JoobQUI::Workflows.frontend_e2e)
+        .register(JoobQUI::Demo.order_fulfilment)
+        .register(JoobQUI::Demo.ledger_close)
+        .start
+    end
+
+    unless worker
+      Log.for("demo-worker").warn { "No JoobQ Pro licence (set JOOBQ_PRO_LICENSE); the demo workflow worker needs Pro and will not start." }
+      return
+    end
 
     registry = JoobQ::WorkerRegistry.new
     registry.start

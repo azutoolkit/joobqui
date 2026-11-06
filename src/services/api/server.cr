@@ -24,17 +24,31 @@ module JoobQUI::Api
     getter hub : Stream::Hub
     getter sampler : Telemetry::Sampler
     getter latency : Telemetry::LatencySampler
-    getter client : JoobQPro::Workflows::Client
+    # The workflow engine client, built only with a valid Pro licence (nil otherwise; the Pro routes answer 402).
+    @pro_client : JoobQPro::Workflows::Client?
     getter metrics : Metrics::Handler
     # The calls counted so far (a scrape reads them).
     getter requests : Metrics::Requests
     @retention : Retention?
     @workflow_scheduler : WorkflowScheduler?
+    # Alerting is a Pro feature; these are nil without a valid Pro licence.
+    @alerts : JoobQPro::Alerting::AlertManager?
+    @alert_rules : Resources::Alerts?
     getter router : Azu::Router
     # The API's private Azu configuration and app: the resources' endpoints are routed on them.
     getter config : Azu::Configuration
     getter app : Azu::App
     getter sdk_gateway : Resources::SdkGateway
+
+    # The workflow engine client, present only with a valid Pro licence.
+    def pro_client? : JoobQPro::Workflows::Client?
+      @pro_client
+    end
+
+    # The workflow engine client for a Pro-backed path; raises `402 pro_required` when the deployment is unlicensed.
+    def client : JoobQPro::Workflows::Client
+      @pro_client || raise ProRequired.new
+    end
 
     def initialize(authenticator : Authenticator, versions : Hash(String, String),
                    credentials : Credentials = NoCredentials.new, catalog : QueueCatalog = ConfiguredQueues.new,
@@ -43,7 +57,7 @@ module JoobQUI::Api
                    ping_every : Time::Span = Stream::Gate::PING_EVERY, max_streams : Int32 = Stream::Gate::MAX_CLIENTS,
                    sign_up : SignUp = SignUp.from_env,
                    schedules : JoobQUI::Schedules::Catalog = JoobQUI::Schedules::Catalog.from_config(dynamic: JoobQUI::Schedules::SdkStore.new(JoobQ::RedisStore.instance.redis)),
-                   alerts : JoobQPro::Alerting::AlertManager = JoobQPro::Alerting::AlertManager.instance,
+                   alerts : JoobQPro::Alerting::AlertManager? = nil,
                    channels : Notifications::ChannelStore = Notifications::MemoryChannelStore.new,
                    mailer : Notifications::Dispatcher::Mailer = Notifications::Dispatcher.no_mailer,
                    egress : Notifications::Egress = Notifications::Egress.new,
@@ -63,11 +77,13 @@ module JoobQUI::Api
       catalog = ObservedQueues.new(configured, redis, workers)
       @sampler = Telemetry::Sampler.new(-> { Server.processed(redis) })
       @latency = Telemetry::LatencySampler.new(-> { JoobQ::Latency.read(redis) })
-      @client = JoobQPro::Workflows::Client.new(workflows, archive: archive.try(&.archive))
+      # Pro-backed objects are built only with a valid Pro licence; without one, Core still boots and the Pro routes
+      # answer 402 (see JoobQUI::Pro). The workflow Store and DefinitionCache do not need a licence to construct.
+      @pro_client = pro_client = Pro.try { JoobQPro::Workflows::Client.new(workflows, archive: archive.try(&.archive)) }
       definitions = JoobQPro::Workflows::DefinitionCache.new(workflows)
       @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
-      @alerts = alerts
-      @alert_rules = Resources::Alerts.new(alerts, redis)
+      @alerts = alerting = alerts || Pro.try { JoobQPro::Alerting::AlertManager.instance }
+      @alert_rules = alert_rules = alerting.try { |manager| Resources::Alerts.new(manager, redis) }
       @dispatcher = Notifications::Dispatcher.new(channels, egress, mailer, redis: redis, leader: -> { Leaders.leader?("alerts") })
 
       config = AzuAuth.configure(Azu::Configuration.new)
@@ -77,7 +93,10 @@ module JoobQUI::Api
       router = config.router
       @router = router
       retention_settings = retention || Retention::Settings.new
-      features = FEATURES.merge({"workflow_retention" => !retention_settings.workflows_after.nil?, "workflow_archive" => !archive.nil?})
+      # Whether this deployment has a valid JoobQ Pro licence. The console reads `pro` and the Pro-family feature flags
+      # to hide (or explain) Pro features instead of calling a route that answers 402.
+      pro = Pro.available?
+      features = Server.features(pro, archive, retention_settings)
       Resources::Capabilities.new(features, versions, sign_up, identity_info || sso.try(&.config.info) || Sso::Info.off).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
@@ -94,40 +113,53 @@ module JoobQUI::Api
       schedule_state = JoobQUI::Schedules::State.new(redis)
       Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
       blueprints = SdkBlueprints.new(redis)
-      presenter = Resources::WorkflowPresenter.new(definitions, @client.builds, blueprints)
       # One notifier shared by the gateway and the schedule client, so a scheduled SDK workflow run's task wakes the
       # gateway's waiting polls in this process at once (and over pub/sub in the others).
       sdk_notifier = SdkNotify.new(redis, connect)
       sdk_tasks = SdkWorkflowTasks.new(redis, sdk_notifier, blueprints)
       # The scheduler (and operator trigger/backfill) start scheduled runs through this client, which hands a code-first
       # SDK workflow run to an SDK worker; the gateway keeps starting its own `POST /sdk/workflows` runs directly.
-      schedule_client = SdkScheduleClient.new(workflows, sdk_tasks, definitions, archive.try(&.archive))
-      engine_schedules = JoobQPro::Workflows::Schedules.new(workflows, schedule_client)
-      @workflow_scheduler = WorkflowScheduler.new(engine_schedules) if workflow_scheduler
-      Resources::Workflows.new(@client, workflows, presenter).routes(router)
-      Resources::WorkflowDefinitions.new(workflows, redis).routes(router)
-      Resources::SearchAttributeRoutes.new(@client, presenter).routes(router)
-      Resources::WorkflowLifecycle.new(@client, workflows, presenter).routes(router)
-      Resources::WorkflowSchedules.new(engine_schedules, workflows, presenter, workflow_scheduler, retention_settings.workflows_after.try(&.total_days.to_i)).routes(router)
-      Resources::WorkflowRetention.new(retention_settings, redis, archive).routes(router)
-      Resources::WorkflowBuilds.new(@client, workflows, presenter).routes(router)
-      Resources::WorkflowScopes.new(@client, presenter).routes(router)
-      Resources::WorkflowArchiveRoutes.new(archive.try(&.archive), workflows, presenter).routes(router)
-      @alert_rules.routes(router)
+      # It subclasses the Pro workflow client, so it needs a Pro licence; nil (with its schedules) without one.
+      engine_schedules = Pro.try do
+        schedule_client = SdkScheduleClient.new(workflows, sdk_tasks, definitions, archive.try(&.archive))
+        JoobQPro::Workflows::Schedules.new(workflows, schedule_client)
+      end
+      @workflow_scheduler = engine_schedules.try { |es| WorkflowScheduler.new(es) } if workflow_scheduler
+      # The console's workflow routes drive the joobq-pro engine; they exist only with a Pro licence. Without one the
+      # console hides them (capabilities `pro` is false) and the SDK gateway's workflow routes answer 402.
+      if pro_client
+        presenter = Resources::WorkflowPresenter.new(definitions, pro_client.builds, blueprints)
+        Resources::Workflows.new(pro_client, workflows, presenter).routes(router)
+        Resources::WorkflowDefinitions.new(workflows, redis).routes(router)
+        Resources::SearchAttributeRoutes.new(pro_client, presenter).routes(router)
+        Resources::WorkflowLifecycle.new(pro_client, workflows, presenter).routes(router)
+        engine_schedules.try do |es|
+          Resources::WorkflowSchedules.new(es, workflows, presenter, workflow_scheduler, retention_settings.workflows_after.try(&.total_days.to_i)).routes(router)
+        end
+        Resources::WorkflowRetention.new(retention_settings, redis, archive).routes(router)
+        Resources::WorkflowBuilds.new(pro_client, workflows, presenter).routes(router)
+        Resources::WorkflowScopes.new(pro_client, presenter).routes(router)
+        Resources::WorkflowArchiveRoutes.new(archive.try(&.archive), workflows, presenter).routes(router)
+        Resources::WorkflowBulk.new(pro_client, workflows).routes(router)
+      end
+      alert_rules.try(&.routes(router))
       Resources::NotificationChannels.new(channels, @dispatcher, redis).routes(router)
-      Resources::WorkflowBulk.new(@client, workflows).routes(router)
 
       Resources::AuditTrail.new(@audit).routes(router)
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
       @retention = retention.try do |settings|
-        Retention.new(redis, @audit, settings, prune: ->(before : Time, limit : Int32) { @client.prune(before, limit) }, archive: !archive.nil?,
-          archive_failures: -> { @client.archive_failures }, exists: ->(id : String) { workflows.exists?(id) }, archive_dir: archive.try(&.dir))
+        # Workflow pruning/archiving needs the engine client; the retention of audit and dead letters does not, so
+        # retention still runs with no Pro licence, just without the workflow lambdas (nil is accepted).
+        prune = pro_client.try { |c| ->(before : Time, limit : Int32) { c.prune(before, limit) } }
+        archive_failures = pro_client.try { |c| -> { c.archive_failures } }
+        Retention.new(redis, @audit, settings, prune: prune, archive: !archive.nil?,
+          archive_failures: archive_failures, exists: ->(id : String) { workflows.exists?(id) }, archive_dir: archive.try(&.dir))
       end
 
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
-      @sdk_gateway = Resources::SdkGateway.new(@store, workflows, @client, versions["joobqui"]? || "0.1.0", blueprints,
+      @sdk_gateway = Resources::SdkGateway.new(@store, workflows, pro_client, versions["joobqui"]? || "0.1.0", blueprints,
         sdk_notifier, JoobQUI::Schedules::SdkStore.new(redis), engine_schedules)
       @sdk_gateway.routes(router)
 
@@ -147,11 +179,29 @@ module JoobQUI::Api
         workflow_skipped: -> { Retention.archive_pass(redis).skipped }))
     end
 
-    # Makes a workflow startable from the API (workers run it, wherever they are).
+    # Makes a workflow startable from the API (workers run it, wherever they are). A no-op without a Pro licence:
+    # there is no engine to register it with, and the Pro routes answer 402.
     def register(definition : JoobQPro::Workflows::Definition | JoobQPro::Workflows::Blueprint) : self
-      @client.register(definition)
+      @pro_client.try(&.register(definition))
       self
     end
+
+    # The console capability flags. The workflow-engine and Pro-metrics features are reported on only when this
+    # deployment has a valid Pro licence, so the console hides them rather than calling a route that answers 402.
+    # `workflow_retention`/`workflow_archive` also depend on their settings being on.
+    def self.features(pro : Bool, archive : WorkflowArchive?, retention_settings : Retention::Settings) : Hash(String, Bool)
+      FEATURES.dup.tap do |map|
+        map["workflow_retention"] = pro && !retention_settings.workflows_after.nil?
+        map["workflow_archive"] = pro && !archive.nil?
+        map["pro"] = pro
+        PRO_FEATURES.each { |feature| map[feature] = pro && (map[feature]? != false) }
+      end
+    end
+
+    # The capability flags that require a Pro licence; reported off when there is none (the others are Core).
+    PRO_FEATURES = %w[workflows signals queries time_travel latency_percentiles latency_by_queue search_attributes
+      workflow_schedules workflow_versioning continue_as_new workflow_updates workflow_replay workflow_build_ids
+      workflow_scopes]
 
     # Builds the canonical OpenAPI 3.1 document for the Console API (`/api/v1`) from an in-memory server instance.
     def self.openapi_document(version : String = "spec") : Azu::OpenAPI::Document
@@ -176,13 +226,16 @@ module JoobQUI::Api
       JoobQ::Events.subscribe(JoobQ::RedisEventSink.new(@store.redis)) # events this process emits reach the stream too
       ::JoobQUI::Boot.retry("reading the event stream") { @hub.start }
       spawn(name: "api-sampler") { sample_forever }
-      # The alert manager calls its handlers when an alert fires or resolves, so notifications need no polling fiber.
-      @alert_rules.sync
-      @alert_rules.watch
-      unless Server.notifications_off?
-        # Every instance evaluates the rules, but only the holder of the "alerts" lease sends (the dispatcher asks).
-        Leaders.start("alerts", @store.redis)
-        @alerts.add_handler(Notifications::AlertNotifier.new(@dispatcher))
+      # Alerting is a Pro feature; without a licence there is no alert manager, so nothing to sync, watch or wire.
+      if alert_rules = @alert_rules
+        # The alert manager calls its handlers when an alert fires or resolves, so notifications need no polling fiber.
+        alert_rules.sync
+        alert_rules.watch
+        unless Server.notifications_off?
+          # Every instance evaluates the rules, but only the holder of the "alerts" lease sends (the dispatcher asks).
+          Leaders.start("alerts", @store.redis)
+          @alerts.try(&.add_handler(Notifications::AlertNotifier.new(@dispatcher)))
+        end
       end
       # Every instance has the retention, but one purges: the holder of the "retention" lease.
       @audit_retention.try { |keep| spawn(name: "audit-retention") { purge_audit_forever(keep, Leaders.start("retention", @store.redis)) } }
@@ -204,10 +257,11 @@ module JoobQUI::Api
     # the server goes on (the same names are tried again at the next start, or by an admin through the API).
     def register_workflow_attributes : Nil
       return if @workflow_attributes.empty?
+      client = @pro_client || return # search attributes live in the engine, a Pro feature
 
-      known = @client.visibility.schema
-      DeclaredAttributes.register(@client.visibility, @workflow_attributes)
-      now = @client.visibility.schema
+      known = client.visibility.schema
+      DeclaredAttributes.register(client.visibility, @workflow_attributes)
+      now = client.visibility.schema
       # Names this start added, as the system did them (the audit log should show who made the schema grow).
       (now.keys - known.keys).sort!.each { |name| @audit.record("system", "", "local", "workflow.attribute_register", name, "#{now[name].wire} (JOOBQUI_WORKFLOW_ATTRIBUTES)") }
     rescue ex : ::Redis::Error

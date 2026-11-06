@@ -25,6 +25,10 @@ JoobQ workers run in 9 languages: **Crystal**, **Python**, **TypeScript** (Node.
 
 The SDKs share one vocabulary (a job's `queue` and `retries`, sealed fields, `NonRetryableError` / `NonRetryableException`, `workflow`, `step`, `compensation`, `retry_policy`, `input` / `output` / `ref`) and one contract (`templates/sdks/CONTRACT.md`). `script/sdk-conformance` runs the same 19 scenarios through each language (a scenario a language cannot take part in is reported as not applicable) against a real server and checks the outcome through the console API.
 
+### Pro features and licensing
+
+The SDKs carry no licence check: every feature runs on the server. **Jobs are Core** — enqueue, delayed enqueue, poll, heartbeat, complete and fail work on any deployment, with no licence. **Workflows are JoobQ Pro** — starting a run, registering a blueprint, signalling, and registering or triggering a workflow schedule all drive the joobq-pro engine, so they need a valid Pro licence on the deployment (`JOOBQ_PRO_LICENSE`, or a key minted by the portal). Without one those routes answer **`402 pro_required`** and `GET /api/v1/capabilities` reports `features.pro: false`; your job workers keep running. A developer key is free but refused in production; paid and trial keys run anywhere. See the licensing guide and `JOOBQ_PRO_LICENSE` in the configuration reference.
+
 | | Crystal | Python | TypeScript | Ruby | Go | Rust | Java | PHP | .NET |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Define and enqueue jobs, delayed enqueue | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |

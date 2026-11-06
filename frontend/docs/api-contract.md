@@ -104,7 +104,9 @@ from the command line (`accounts:create --role`) or by single sign-on (the role 
 `401 unauthenticated` · `401 mfa_required` (right password, second factor needed; `details.challenge`) · `401 mfa_challenge_invalid` · `401 mfa_code_invalid` ·
 `403 forbidden` (`csrf` for the missing header, `origin` for a cross-origin socket) · `403 forbidden_role` (the role is too low for the route; the console disables those controls and, if one is still refused, toasts "You need the operator role for that") ·
 `403 env_token_admin` · `403 mfa_enrolment_required` (the account must set up a second factor first) · `403 mfa_needs_session` (a token called `/mfa`) · `403 mfa_required_for_role` (the role must keep its second factor) ·
-`403 sign_up_closed` · `403 invite_required` · `404 not_found` (including a step that is not in the workflow) · `405 method_not_allowed`
+`403 sign_up_closed` · `403 invite_required` ·
+`402 pro_required` (the call drives a JoobQ Pro feature — the workflow engine or workflow schedules — but this deployment has no valid Pro licence; Core keeps working, only the Pro-backed routes answer this; `GET /capabilities` reports `features.pro: false` so the console hides them) ·
+`404 not_found` (including a step that is not in the workflow) · `405 method_not_allowed`
 (`Allow` lists the methods) · `409 conflict` (a command that no longer applies: the run already finished, the step is
 not failed, the run cannot be re-driven; starting an id that belongs to another workflow; the last active admin; a token name that exists) · `405 method_not_allowed` (`/stream` without a WebSocket handshake: it is a WebSocket route only; a handshake from another origin gets Azu's plain `403`, and a wrong version `426` with `Sec-WebSocket-Version`) ·
 `429 rate_limited` (sign-in, sign-up, recovery, two-factor, single sign-on, run-now, channel test; always with `Retry-After`) · `503 unavailable` (too many live connections, Redis or the audit log not answering, single sign-on's provider not answering) ·
@@ -310,7 +312,9 @@ A leader that loses Redis stops acting as leader no later than its lease can hav
 These need the joobq-pro workflow engine with search attributes, schedules, versioning, continue-as-new, updates and replay. Each part has
 its own flag in `GET /capabilities` `features`: `search_attributes`, `workflow_schedules`, `workflow_versioning` (migrate), `continue_as_new`,
 `workflow_updates`, `workflow_replay`, and `workflow_retention` (true only while `JOOBQUI_WORKFLOW_RETENTION_DAYS` is set on the server
-that answers). The other flags are decided when the server is built, from whether the library it was built with has the feature: they say what *this* server can do, not what every worker in a rolling deploy runs, so an older worker may still lack a feature a newer server offers. A page whose flag is `false` shows an explanation. Times are Unix ms. Roles are in each heading; `403 forbidden_role` otherwise.
+that answers). They also need a valid **JoobQ Pro licence**: `GET /capabilities` `features.pro` is `true` only then, and when it is `false`
+every Pro flag above is `false` too and the Pro-backed routes answer `402 pro_required` (Core — queues, jobs, dead letters, workers,
+schedules of plain jobs — keeps working). Set a Pro key on the deployment (`JOOBQ_PRO_LICENSE`, or one minted by the portal). The other flags are decided when the server is built, from whether the library it was built with has the feature: they say what *this* server can do, not what every worker in a rolling deploy runs, so an older worker may still lack a feature a newer server offers. A page whose flag is `false` shows an explanation. Times are Unix ms. Roles are in each heading; `403 forbidden_role` otherwise.
 Library errors become: a bad value, name, type, cron or limit `422 invalid`; an unknown run, schedule or update `404 not_found`; a run that
 has already finished, a name or id taken, or a type that does not match the registered one `409 conflict`.
 

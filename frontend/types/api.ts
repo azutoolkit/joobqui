@@ -56,6 +56,9 @@ export interface Capabilities {
   /** Single sign-on through OpenID Connect: whether to show the button, what to call it, and whether passwords are closed to non-admins. */
   sso?: { enabled: boolean; name: string; only: boolean }
   features: {
+    /** Whether this deployment holds a valid JoobQ Pro licence. When false, every Pro feature below is also false and
+     * the console hides or explains Pro pages rather than calling a route that answers 402 pro_required. */
+    pro?: boolean
     workflows: boolean
     signals: boolean
     queries: boolean
@@ -99,6 +102,7 @@ export interface SessionInfo {
 }
 
 export const ALL_FEATURES_ON: Capabilities['features'] = {
+  pro: true,
   workflows: true,
   signals: true,
   queries: true,

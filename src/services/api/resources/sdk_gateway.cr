@@ -124,8 +124,11 @@ module JoobQUI::Api::Resources
     getter workflow_tasks : SdkWorkflowTasks
     getter schedule_store : JoobQUI::Schedules::SdkStore
 
+    # `client` and `workflow_schedules` are present only with a valid Pro licence; without one the gateway still serves
+    # the Core job routes (enqueue, poll, ack of non-workflow jobs) and answers `402 pro_required` on the workflow and
+    # workflow-schedule routes (see `client!`).
     def initialize(@store : JoobQ::RedisStore, @workflows : JoobQPro::Workflows::Store,
-                   @client : JoobQPro::Workflows::Client, @version : String = "0.1.0", blueprints : SdkBlueprints? = nil,
+                   @client : JoobQPro::Workflows::Client?, @version : String = "0.1.0", blueprints : SdkBlueprints? = nil,
                    notifier : SdkNotify? = nil, schedule_store : JoobQUI::Schedules::SdkStore? = nil,
                    @workflow_schedules : JoobQPro::Workflows::Schedules? = nil)
       @redis = @store.redis
@@ -134,6 +137,12 @@ module JoobQUI::Api::Resources
       @writer = SdkJobWriter.new(@redis, @notifier)
       @workflow_tasks = SdkWorkflowTasks.new(@redis, @notifier, @blueprints)
       @schedule_store = schedule_store || JoobQUI::Schedules::SdkStore.new(@redis)
+    end
+
+    # The workflow engine client for a Pro-backed path; raises `402 pro_required` when the deployment has no valid Pro
+    # licence. Core job routes never call this.
+    private def client! : JoobQPro::Workflows::Client
+      @client || raise ProRequired.new
     end
 
     DESCRIPTION = "Producer and Worker Execution API for polyglot JoobQ & JoobQ Pro SDKs. Management operations (pause, resume, redrive, cancel, terminate) are intentionally excluded and performed exclusively in the JoobQUI operator console."
@@ -198,14 +207,16 @@ module JoobQUI::Api::Resources
     end
 
     def start_workflow(req : Endpoints::Sdk::StartWorkflowRequest, api_req : Request) : Views::SdkWorkflowStarted
+      # Starting a workflow run drives the joobq-pro engine, a Pro feature: fail closed (402) before auditing a start
+      # that cannot happen.
+      engine = client!
       wf_id = req.id.try(&.strip.presence) || UUID.random.to_s
       raise Invalid.new("Invalid workflow id") unless JoobQPro::Workflows::Definition.valid_id?(wf_id)
       api_req.audit("sdk.workflow.start", "workflow #{Api.clean(req.name, 80)}", "id #{Api.clean(wf_id, 64)}")
 
       definition = polyglot_definition(req.name, @workflows.latest_definition(req.name))
 
-      # TODO(workstream-D2): gate behind Pro licence — starting a workflow run drives the joobq-pro engine.
-      id, created = @client.try_start(req.name, req.input, id: wf_id, search_attributes: req.search_attributes, build: req.build)
+      id, created = engine.try_start(req.name, req.input, id: wf_id, search_attributes: req.search_attributes, build: req.build)
       if created && polyglot?(definition)
         # Polyglot code-first workflow: hand the orchestration task to an SDK worker on `req.task_queue`.
         @workflow_tasks.push(id, req.name, req.input, req.context, req.task_queue)
@@ -269,12 +280,14 @@ module JoobQUI::Api::Resources
     # Creates or updates the engine workflow schedule; true when it was new. The task_queue is remembered in the SDK
     # store so the console can show it; at fire time the schedule client resolves it from the blueprint.
     private def register_workflow_schedule(name : String, workflow : String, cron : String?, seconds : Int64?, req : Endpoints::Sdk::RegisterScheduleRequest) : Bool
+      # Workflow schedules run on the joobq-pro engine, a Pro feature: a deployment with no valid Pro licence has no
+      # engine schedule store, so answer 402 before writing anything.
+      Pro.require!
       schedules = @workflow_schedules || raise Unavailable.new("Workflow schedules are not available on this deployment")
       @schedule_store.register(JoobQUI::Schedules::SdkStore::Entry.new(
         name: name, kind: "workflow", cron: cron, interval_seconds: seconds, timezone: req.timezone,
         workflow: workflow, task_queue: req.task_queue))
       interval_ms = seconds.try { |s| s * 1_000_i64 }
-      # TODO(workstream-D2): gate behind Pro licence — workflow schedules run on the joobq-pro engine.
       begin
         if existing = schedules.get(name)
           existing.workflow = workflow
@@ -295,9 +308,10 @@ module JoobQUI::Api::Resources
     end
 
     def signal_workflow(id : String, req : Endpoints::Sdk::SignalWorkflowRequest, api_req : Request) : Views::SdkWorkflowSignaled
+      engine = client! # signalling a run drives the engine (Pro); fail closed before auditing
       api_req.audit("sdk.workflow.signal", "workflow #{Api.clean(id, 80)}", "signal #{Api.clean(req.name, 64)}")
       SdkGateway.refuse_reserved_signal!(req.name)
-      accepted = @client.signal(id, req.name, req.payload)
+      accepted = engine.signal(id, req.name, req.payload)
       try_resume(id) if accepted
       Views::SdkWorkflowSignaled.new(id, accepted)
     rescue JoobQPro::Workflows::WorkflowNotFound
@@ -307,6 +321,7 @@ module JoobQUI::Api::Resources
     # A worker's blueprint (its workflow's structure and queries). A new content hash gets a stand-in definition of its own
     # (with the blueprint's queries), so the runs started from then on are pinned to it; a known one changes nothing.
     def register_blueprint(req : Endpoints::Sdk::RegisterBlueprintRequest, api_req : Request) : Views::SdkBlueprintRegistered
+      client! # a blueprint registers a workflow definition with the engine (Pro); fail closed before auditing
       name = req.name.strip
       note = api_req.audit("sdk.blueprint.register", "workflow #{Api.clean(name, 80)}")
       latest = @workflows.latest_definition(name)
@@ -316,7 +331,7 @@ module JoobQUI::Api::Resources
 
       record, created = @blueprints.register(name, req.sdk_language, req.blueprint,
         ->(wf_name : String, queries : Hash(String, String), blueprint : String) { stand_in(wf_name, queries, blueprint) },
-        ->(definition : JoobQPro::Workflows::Definition) { @client.register(definition); nil })
+        ->(definition : JoobQPro::Workflows::Definition) { client!.register(definition); nil })
       note.detail = "blueprint #{record.blueprint_hash} #{created ? "registered" : "already known"}"
       Views::SdkBlueprintRegistered.new(name, record.blueprint_hash, created, record.def_hash)
     end
@@ -795,7 +810,7 @@ module JoobQUI::Api::Resources
     # and fail with "no activity registered as <workflow name>".
     private def polyglot_definition(name : String, latest : JoobQPro::Workflows::Definition?) : JoobQPro::Workflows::Definition
       return latest if latest && !legacy_polyglot?(latest)
-      @client.register(stand_in(name, {} of String => String, nil))
+      client!.register(stand_in(name, {} of String => String, nil))
     end
 
     # The next stand-in of `name`, answering `queries` (`${...}` references, resolved by the engine's `Query.run`). The
