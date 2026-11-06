@@ -25,12 +25,12 @@
 
 * [Concepts Overview](explanation/README.md)
 * [Security Model](explanation/security-audit-and-redaction.md)
-* [Polyglot SDKs & the Gateway](explanation/how-workers-run-your-code.md)
+* [SDKs & the Gateway](explanation/how-workers-run-your-code.md)
 
 ## Reference
 
 * [Reference Overview](reference/README.md)
-* [Worker SDKs (9 Languages)](reference/worker-sdk.md)
+* [Worker SDKs (9 Langs)](reference/worker-sdk.md)
 * [CLI Commands](reference/cli-commands.md)
 * [REST API & Webhooks](reference/api-and-webhooks.md)
 * [Configuration](reference/configuration-and-env-vars.md)

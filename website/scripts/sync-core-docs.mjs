@@ -11,8 +11,8 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
-// TODO: move the pin to the merge (or release) commit of azutoolkit/joobq#30 once it is on master.
-export const JOOBQ_REF = '820d7d25de38d12375050803b5d3649f51b3faf6';
+// TODO: move the pin to the merge commit of azutoolkit/joobq#30 once it is on master (this is its branch head).
+export const JOOBQ_REF = 'ec3c7b9e9d07a85d41a73ad7851f9c4c455f48ca';
 const TARBALL = `https://codeload.github.com/azutoolkit/joobq/tar.gz/${JOOBQ_REF}`;
 
 const website = join(dirname(fileURLToPath(import.meta.url)), '..');

@@ -26,6 +26,8 @@ There are no Markdown files to edit here. `/docs` is one set of docs from two so
   `scripts/sync-catalog.mjs` copies it and `documentation.ts` into `src/generated/`; the website imports those
   copies, never files under `frontend/`, because compiling a file there makes Vite read `frontend/tsconfig.json`,
   which needs Nuxt's generated `.nuxt/` and so fails in a clean checkout.
+  The catalog is generated from `docs/*.md` (order and labels from `docs/SUMMARY.md`): after changing a page, run
+  `pnpm docs:catalog` in `frontend/` (`scripts/generate-documentation-catalog.mjs`) and commit the result.
 
 `pnpm dev`, `pnpm check` and `pnpm build` run both scripts first; `src/generated/` is git-ignored. Restart `pnpm dev`
 after a change: the sources are read when the content layer loads.

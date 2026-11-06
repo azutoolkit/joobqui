@@ -29,7 +29,7 @@ const headings = [
   <h2 id="install">Install</h2>
   <SdkInstall variant="docs" />
   <h2 id="connect">Connect a worker</h2>
-  <p set:html={inlineCode('Every SDK takes the JoobQUI server origin (the paths below `/api/v1/sdk` are added for you) and an API token. The gateway routes are operator-only, like every other write route of `/api/v1`, so create an operator token on the Access page or with `JOOBQUI_API_TOKENS`.')} />
+  <p set:html={inlineCode('Every SDK takes the JoobQUI server origin (the paths below `/api/v1/sdk` are added for you) and the server\'s `JOOBQUI_SDK_TOKEN`: the gateway accepts no other token, and acts with the operator role.')} />
   <p>
     The job and workflow DSL of each SDK, with side-by-side examples, is in
     <a href={url('/docs/reference/worker-sdk')}>Worker SDKs</a>; the gateway's routes are described by

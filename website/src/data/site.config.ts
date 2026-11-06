@@ -95,7 +95,7 @@ export const site: SiteConfig = {
   description:
     'Open-source Redis job queues for Crystal, worker SDKs for 8 more languages, durable workflows and sagas with JoobQ Pro, and JoobQUI, a self-hosted operator console.',
   controlPlaneUrl,
-  controlPlaneLogin: 'Control Plane Login',
+  controlPlaneLogin: 'Licence portal',
   // TODO: confirm this mailbox exists before launch (the console's NUXT_PUBLIC_SALES_URL uses the same address).
   contactUrl: 'mailto:sales@joobq.io',
   // The current releases, from each repository's shard.yml: joobq `version: 0.5.6` (`crystal: ">= 1.22.0"`) and
@@ -168,13 +168,13 @@ export const site: SiteConfig = {
         { label: 'Quickstart', href: '/docs/tutorials/01-first-10-minutes' },
         { label: 'Configuration', href: '/docs/reference/configuration-and-env-vars' },
         { label: 'REST API & metrics', href: '/docs/reference/api-and-webhooks' },
-        { label: 'Architecture', href: '/docs/explanation/architecture-and-deployment-models' },
+        { label: 'Architecture', href: '/docs/explanation/application-architecture' },
       ],
     },
     {
       heading: 'Console',
       links: [
-        { label: 'Control Plane Login', href: controlPlaneUrl },
+        { label: 'Licence portal', href: controlPlaneUrl },
         { label: 'Worker SDKs', href: '/#sdks' },
       ],
     },

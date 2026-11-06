@@ -1,7 +1,7 @@
 ---
 description: >-
-  Complete reference matrix of all 15 console pages (/ui/*), required RBAC
-  roles (viewer, operator, admin), public routes, and session-only protections.
+  Every page of the self-hosted JoobQUI console, the role each needs, the
+  public routes and the operations that need a console session.
 icon: table-cells
 layout:
   title:
@@ -16,73 +16,63 @@ layout:
     visible: true
 ---
 
-# Console Pages & Role Permissions Matrix
+# Console pages and role permissions
 
-This reference documents every page in the JoobQUI console (`/ui/*`), the minimum role required (`viewer`, `operator`, or `admin`), and how capabilities compare across connection modes.
+*Reference · JoobQUI*
 
----
+Roles, lowest to highest: `viewer`, `operator`, `admin`. By default a `GET` needs `viewer` and other methods need `operator`; the routes that need more or less say so in `GET /api/v1/openapi.json` (`x-required-role`). The console hides or disables what the caller's role cannot do; the server enforces it either way (`403 forbidden_role`).
 
-## 1. Role Hierarchy
+## Console pages
 
-JoobQUI enforces a linear role hierarchy on every route:
+The 16 entries of the console's navigation (`/ui/...`), with the roles of the API routes behind them:
 
-```mermaid
-flowchart LR
-    Viewer["👁️ viewer · (Read-only + Exports + Own 2FA)"] --> Operator["🛠️ operator · (All viewer + Queue/Job/DLQ/Workflow/Schedule/Alert actions)"]
-    Operator --> Admin["🔐 admin · (All operator + Users/Tokens/Builds/Channels/Audit)"]
-```
+| Page | Path | To view | To change | What changes |
+| :--- | :--- | :--- | :--- | :--- |
+| Overview | `/` | viewer | | |
+| Queues | `/queues` | viewer | operator | pause, resume, clear, concurrency |
+| Jobs | `/jobs` | viewer | operator | retry, delete |
+| Dead letters | `/dlq` | viewer | operator | redrive, purge; export is viewer |
+| Workers | `/workers` | viewer | | |
+| Schedules | `/schedules` | viewer | operator | pause, resume, run now |
+| Alerts | `/alerts` | viewer | operator (rules, acknowledge); admin (notification channels) | |
+| Workflows | `/workflows` | viewer | operator; admin to re-pin a run | signal, query, update, cancel, terminate, cancel scope, retry step, redrive, bulk |
+| Workflow schedules | `/workflow-schedules` | viewer | operator (pause, resume, trigger, backfill); admin (create, update, delete) | |
+| Worker builds | `/workflow-builds` | viewer | admin | promote, re-pin, retire |
+| Workflow archive | `/workflow-archive` | viewer | operator | replay |
+| Access | `/access` | admin | admin | users, roles, API tokens |
+| Audit | `/audit` | admin | | |
+| Security | `/security` | viewer | viewer | the caller's own two-factor authentication |
+| Settings | `/settings` | viewer | | |
+| Documentation | `/documentation` | viewer | | |
 
-- Default required role by HTTP verb:
-  - **`GET`**: `viewer` (except `/users`, `/tokens`, `/audit`, and `/alerts/channels`, which require `admin`).
-  - **`POST` / `PUT` / `DELETE`**: `operator` (unless explicitly elevated to `admin` or lowered to `viewer` for the caller's own session/2FA).
+Registering workflow search attributes (`POST /api/v1/workflow-attributes`) also needs admin.
 
----
+## Public routes
 
-## 2. Console Pages Matrix (All 15 Destinations)
+No credentials needed:
 
-| Sidebar Destination | Path (under `/ui`) | Minimum Role to View | Minimum Role to Mutate | SaaS + Private Agent (`joobqui-agent`) / Self-Hosted | SaaS Direct-Redis Mode |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Overview** | `/` | `viewer` | — | Live WebSocket stream, throughput, queue depth, p50/p95/p99 latency (1m–7d) | Fleet & environment telemetry |
-| **Workflows** | `/workflows` | `viewer` | `operator` | List/search, DAG graph, time-travel history, start, signal, query, update, cancel, terminate, cancel scope, retry step, redrive, bulk actions (up to 200) | Read-only run metadata + first 25 history events |
-| **Worker builds** | `/workflow-builds` | `viewer` | `admin` | List compatibility sets, live workers & backlog; promote default, re-pin runs, retire build | Read-only compatibility sets, pinned runs, live workers & backlog |
-| **Workflow archive** | `/workflow-archive` | `viewer` | `operator` | Browse archived runs on disk (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`) and replay non-redacted runs | Read-only published archive metadata (`joobqui:archive:v1`) |
-| **Queues** | `/queues` | `viewer` | `operator` | Depth, throughput, pause, resume, clear, change concurrency, CSV/JSON export | Waiting/processing/processed counts; pause & resume |
-| **Jobs** | `/jobs`, `/jobs/:jid` | `viewer` | `operator` | Browse waiting/delayed/retrying/running jobs, masked payloads, retry ("run now"), delete | Inspect redacted JSON; enqueue published job types with JSON Schema validation |
-| **Dead letters** | `/dlq` | `viewer` | `operator` | Browse, single & bulk redrive/purge, CSV/JSON export (up to 10,000 rows) | Inspect failed jobs; single compare-and-set redrive with `Idempotency-Key` |
-| **Workers** | `/workers` | `viewer` | — | Registered worker processes and liveness status | Registered worker metadata (read-only) |
-| **Alerts** | `/alerts` | `viewer` | `operator` (rules/ack)<br/>`admin` (channels) | Firing alerts, threshold rules, acknowledge; Email, Slack, PagerDuty & Webhook channels | In-console threshold rules (up to 32/env), 1-minute evaluation, observations |
-| **Schedules** | `/schedules` | `viewer` | `operator` | YAML cron & interval schedules, next 5 runs, pause, resume, "run now" | Published definitions, last-run metadata; pause/resume when `schedule_controls: true` |
-| **Workflow schedules** | `/workflow-schedules` | `viewer` | `operator` (pause/trigger)<br/>`admin` (CRUD/backfill) | Create, update, delete, pause, resume, trigger now, backfill | Read-only native definitions, pause status & last/next-run metadata |
-| **Access** | `/access` | `admin` | `admin` | Manage accounts, roles, activation, erasure, 2FA reset, and API tokens | Manage organization members & roles (serializable & audited) |
-| **Audit** | `/audit` | `admin` (`operator` in SaaS org view) | — | Search audit trail by actor/action/outcome/target; export up to 10,000 rows (CSV/JSON) | Paginated organization operation & security audit records |
-| **Security** | `/security` | `viewer` | `viewer` (own 2FA)<br/>`admin` (org tokens) | Enrol/disable own TOTP 2FA & recovery codes | Inspect shared-login policy; admins issue/revoke 30-day org/env tokens |
-| **Settings** | `/settings` | `viewer` | `admin` | Instance capabilities, retention status, and configuration summary | Edit workspace/environment display names; enable/disable environments |
-
----
-
-## 3. Public Routes (No Authentication Required)
-
-| Path | Purpose |
+| Route | Purpose |
 | :--- | :--- |
-| `GET /ui/login`, `/ui/signup`, `/ui/forgot`, `/ui/reset`, `/ui/verify` | Browser authentication and account recovery screens |
-| `GET /api/v1/capabilities` | Reports sign-up mode (`closed`, `invite`, `open`), OIDC availability, and feature flags |
-| `GET /api/v1/openapi.json` | OpenAPI 3.1 specification with `x-required-role` annotations |
-| `POST /api/v1/session`, `POST /api/v1/session/mfa` | Password sign-in and TOTP / recovery-code verification |
-| `POST /api/v1/accounts` | Account sign-up (when `JOOBQUI_SIGNUP` is `invite` or `open`) |
-| `POST /api/v1/password/forgot`, `/password/reset`, `/email/verify`, `/email/verify/resend` | Password reset and email verification flows |
-| `GET /api/v1/auth/oidc/start`, `GET /api/v1/auth/oidc/callback` | OpenID Connect PKCE login flow |
-| `GET /joobq/health/check`, `GET /health/live`, `GET /health/ready` | Load-balancer and container orchestrator health probes |
+| `GET /api/v1/capabilities` | Sign-up mode, single sign-on and features |
+| `GET /api/v1/openapi.json`, `GET /api/v1/sdk/openapi.json` | The OpenAPI documents |
+| `POST /api/v1/session`, `POST /api/v1/session/mfa` | Sign-in and the second factor |
+| `POST /api/v1/accounts` | Sign-up, when `JOOBQUI_SIGNUP` is `invite` or `open` |
+| `POST /api/v1/password/forgot`, `POST /api/v1/password/reset` | Password reset |
+| `POST /api/v1/email/verify`, `POST /api/v1/email/resend` | Email confirmation |
+| `GET /joobq/health/check` | Health check |
 
----
+The console's sign-in pages (`/ui/login`, `/ui/signup`, `/ui/forgot`, `/ui/reset`, `/ui/verify`) are public too.
 
-## 4. Session-Only Operations (`403 session_required`)
+## Session-only operations
 
-{% hint style="warning" %}
-To prevent a leaked API token from escalating privileges or exfiltrating credentials, the following `admin` operations **refuse stored database API tokens** (`403 session_required`) and require an interactive browser session (or an environment token when `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true`):
-{% endhint %}
+These refuse a stored API token, even an admin's, with `403 session_required`; they need a console session (or an admin environment token with `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true`):
 
-- Creating or revoking API tokens (`POST /api/v1/tokens`, `DELETE /api/v1/tokens/:id`)
-- Modifying user roles or active status (`PUT /api/v1/users/:id`)
-- Erasing or exporting user data (`POST /api/v1/users/:id/erase`, `GET /api/v1/users/:id/export`)
-- Resetting another user's 2FA (`POST /api/v1/users/:id/mfa/reset`)
-- Creating, updating, deleting, or testing notification channels (`/api/v1/alerts/channels*`)
+- creating and revoking API tokens;
+- changing a user (`PUT /api/v1/users/:id`) and erasing one (`POST /api/v1/users/:id/erase`);
+- resetting another user's two-factor authentication;
+- creating, changing and deleting notification channels (testing one needs admin, not a session).
+
+## See also
+
+- [Configure RBAC, SSO and MFA](../how-to/configure-rbac-sso-and-mfa.md)
+- [Security model](../explanation/security-audit-and-redaction.md)

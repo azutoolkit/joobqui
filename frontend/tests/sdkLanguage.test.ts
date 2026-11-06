@@ -42,12 +42,12 @@ describe('useSdkLanguageStore and polyglot Worker SDK documentation', () => {
     expect(store.selectedLanguage).toBe('rust')
   })
 
-  it('parses reference/worker-sdk with 9-language tabs across all 6 core DSL sections and indexes prose for search', () => {
+  it('parses reference/worker-sdk with 9-language tabs in its job-definition and worker-startup sections and indexes prose for search', () => {
     const doc = getDocById('reference/worker-sdk')
     expect(doc.id).toBe('reference/worker-sdk')
 
     const tabBlocks = doc.blocks.filter((b) => b.type === 'tabs')
-    expect(tabBlocks.length).toBe(6)
+    expect(tabBlocks.length).toBe(2)
 
     const store = useSdkLanguageStore()
     for (const tb of tabBlocks) {

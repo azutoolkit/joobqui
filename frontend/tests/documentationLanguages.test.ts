@@ -16,11 +16,9 @@ const LANGUAGE_TABS = [
   '🟣 .NET',
 ]
 
-// Pages whose application code is shown in every language.
+// Pages whose application code is shown in every language. Tutorials follow one path (Crystal), and the
+// SDK-worker how-to shows one worker; the reference pages and the payload-sealing guide show all nine.
 const CONVERTED = [
-  'tutorials/01-first-10-minutes',
-  'tutorials/02-your-first-durable-workflow',
-  'how-to/connect-your-environment',
   'how-to/seal-sensitive-job-payloads',
   'reference/api-and-webhooks',
   'reference/worker-sdk',
@@ -76,13 +74,6 @@ describe('code examples in all 9 languages', () => {
       for (const titles of groups) expect(titles).toEqual(LANGUAGE_TABS)
     })
   }
-
-  it('parses a language tab group nested in another tab (connect-your-environment, Option B)', () => {
-    const doc = getDocById('how-to/connect-your-environment')
-    const outer = tabGroups(doc.blocks).find((titles) => titles.some((t) => t.includes('Option B')))
-    expect(outer).toHaveLength(2)
-    expect(tabGroups(doc.blocks).filter((titles) => titles[0] === LANGUAGE_TABS[0])).toHaveLength(3)
-  })
 
   it('names no package that is not published', () => {
     const unpublished = [

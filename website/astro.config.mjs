@@ -37,10 +37,10 @@ export default defineConfig({
     '/docs/reference/console-rbac-matrix': '/docs/reference/console-and-rbac-matrix',
     '/docs/reference/rest-api-webhooks-and-metrics': '/docs/reference/api-and-webhooks',
     '/docs/explanation/security-audit-and-payload-redaction': '/docs/explanation/security-audit-and-redaction',
-    '/docs/explanation/workflows-event-history-and-sagas': '/docs/explanation/workflow-execution-and-sagas',
+    '/docs/explanation/workflows-event-history-and-sagas': '/docs/explanation/durable-workflows',
     // The JoobQ book's pages before its Diátaxis sections (azutoolkit/joobq docs/, GitBook paths), so a link written
     // against the old book still lands on the page.
-    '/docs/best-practices': '/docs/explanation/reliability-practices',
+    '/docs/best-practices': '/docs/explanation/application-architecture',
     '/docs/best-practices/architecture': '/docs/explanation/application-architecture',
     '/docs/best-practices/idempotency': '/docs/how-to/write-idempotent-jobs',
     '/docs/best-practices/performance': '/docs/how-to/measure-performance',
@@ -55,7 +55,7 @@ export default defineConfig({
     '/docs/core/queues-workers': '/docs/explanation/queues-and-workers',
     '/docs/core/retries-dlq': '/docs/explanation/retries-and-dead-letters',
     '/docs/core/scheduling': '/docs/explanation/delayed-and-recurring-jobs',
-    '/docs/design-patterns': '/docs/explanation/choosing-a-pattern',
+    '/docs/design-patterns': '/docs/explanation/application-architecture',
     '/docs/design-patterns/fan-out-and-join': '/docs/how-to/fan-out-and-join',
     '/docs/design-patterns/sagas': '/docs/how-to/sagas-and-compensation',
     '/docs/design-patterns/thin-jobs': '/docs/how-to/thin-jobs',
@@ -73,7 +73,7 @@ export default defineConfig({
     '/docs/guides/workflows': '/docs/how-to/build-and-run-workflows',
     '/docs/introduction/adding-pro': '/docs/how-to/add-pro',
     '/docs/introduction/compatibility': '/docs/reference/compatibility',
-    '/docs/joobq-cloud': '/docs/explanation/cloud-topologies',
+    '/docs/joobq-cloud': '/docs/explanation/application-architecture',
     '/docs/joobq-cloud/kubernetes': '/docs/how-to/deploy-on-kubernetes',
     '/docs/joobq-cloud/prepare-your-application': '/docs/how-to/prepare-a-cloud-deployment',
     '/docs/pro': '/docs/explanation/pro-features',
@@ -85,7 +85,7 @@ export default defineConfig({
     '/docs/pro/workflow-dsl/migration': '/docs/how-to/migrate-to-the-workflow-dsl',
     '/docs/pro/workflow-dsl/reference': '/docs/reference/workflow-dsl',
     '/docs/pro/workflows': '/docs/explanation/durable-workflows',
-    '/docs/production-deployment': '/docs/explanation/production-deployment',
+    '/docs/production-deployment': '/docs/explanation/application-architecture',
     '/docs/production-deployment/deploy-workers': '/docs/how-to/deploy-workers',
     '/docs/production-deployment/operate-and-upgrade': '/docs/how-to/operate-and-upgrade',
     '/docs/production-deployment/redis-and-recovery': '/docs/how-to/redis-and-recovery',
@@ -93,6 +93,13 @@ export default defineConfig({
     '/docs/quick-start/azu-application': '/docs/how-to/use-joobq-in-azu',
     '/docs/quick-start/first-workflow': '/docs/tutorials/first-pro-workflow',
     '/docs/introduction': '/docs',
+    // Pages folded into others by the explanation rewrite.
+    '/docs/explanation/reliability-practices': '/docs/explanation/application-architecture',
+    '/docs/explanation/choosing-a-pattern': '/docs/explanation/application-architecture',
+    '/docs/explanation/production-deployment': '/docs/explanation/application-architecture',
+    '/docs/explanation/cloud-topologies': '/docs/explanation/application-architecture',
+    '/docs/explanation/architecture-and-deployment-models': '/docs/explanation/application-architecture',
+    '/docs/explanation/workflow-execution-and-sagas': '/docs/explanation/durable-workflows',
   },
   markdown: {
     // The unified (remark/rehype) processor, for the rehype plugin above; Astro 7's default processor runs no plugins.
