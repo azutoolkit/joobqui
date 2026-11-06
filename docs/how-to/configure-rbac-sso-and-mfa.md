@@ -18,6 +18,8 @@ layout:
 
 # Configure RBAC, API Tokens, 2FA & OIDC SSO
 
+*How-to · JoobQUI*
+
 JoobQUI is built for real engineering teams where some teammates only need visibility (`viewer`), on-call engineers need operational controls (`operator`), and platform leads manage access and security (`admin`).
 
 This guide walks through configuring role-based access control, issuing API tokens for scripts, requiring TOTP two-factor authentication, and connecting an OpenID Connect (OIDC) identity provider.
@@ -39,21 +41,6 @@ Every route in JoobQUI enforces a strict role hierarchy (`viewer` < `operator` <
 ## 2. Manage Accounts & Members
 
 {% tabs %}
-{% tab title="☁️ SaaS Control Plane CLI" %}
-In the SaaS Console, organization administrators manage members from the **Access** page (`/ui/access`), or deployment operators can provision accounts via `bin/joobqui`:
-
-{% code title="SaaS Account & Member Provisioning" %}
-```sh
-# Bootstrap the first organization and admin account
-JOOBQUI_BOOTSTRAP_PASSWORD_FILE=/run/secrets/bootstrap_pw \
-  ./bin/joobqui bootstrap acme "Acme Corp" ada@example.com ada
-
-# Add or update a member's role (viewer, operator, or admin)
-JOOBQUI_BOOTSTRAP_PASSWORD_FILE=/run/secrets/member_pw \
-  ./bin/joobqui member-add ORGANIZATION_UUID grace@example.com grace operator
-```
-{% endcode %}
-{% endtab %}
 
 {% tab title="🏠 Self-Hosted Standalone CLI" %}
 On standalone self-hosted deployments (`bin/joobqui-selfhosted`), manage accounts and one-use invite codes with:
@@ -77,8 +64,8 @@ Never use a browser session cookie in automation scripts or monitoring scrapers.
 {% tabs %}
 {% tab title="🔑 Option A: Console-Managed Tokens (Recommended)" %}
 1. Sign in as an **`admin`** in the browser console.
-2. Open **Access** (`/ui/access`) or **Security** (`/ui/security`).
-3. Create a token with a descriptive name (e.g., `prometheus-scraper` or `ci-deploy-bot`), select its role (`viewer` or `operator`), and set an expiration date.
+2. Open **Access** (`/ui/access`).
+3. Create a token with a descriptive name (e.g., `prometheus-scraper` or `ci-deploy-bot`), select its role (`viewer`, `operator` or `admin`), and optionally set **Expires in (days)**; left empty, it never expires.
 4. Copy the plaintext token immediately—JoobQUI only stores its **SHA-256 hash** in PostgreSQL and never displays the secret again.
 
 {% code title="Using a Bearer Token" %}
@@ -133,10 +120,6 @@ export JOOBQUI_API_TOKENS="${HASH}:viewer"
 An admin can click **Reset 2FA** on the **Access** page, or run the CLI task:
 
 ```sh
-# SaaS Control Plane
-./bin/joobqui account-mfa-reset ACCOUNT_ID
-
-# Self-Hosted
 ./bin/joobqui-selfhosted accounts:mfa:reset user@example.com
 ```
 

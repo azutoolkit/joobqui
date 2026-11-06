@@ -18,6 +18,8 @@ layout:
 
 # Roll Out Worker Builds with Zero Downtime
 
+*How-to · Pro · JoobQUI*
+
 Deploying new code to standard background job workers is easy: a job is short-lived, so you restart the worker and move on.
 
 Durable workflows are different. An `order-fulfilment` run might stay open for three days waiting for a shipment. If you deploy new worker code that changes step order or activity signatures while that run is mid-flight, replaying its history against incompatible code can stall or fail the run.
@@ -103,14 +105,15 @@ On the **Worker builds** page (or via `GET $BASE_URL/workflow-builds`), watch th
 <details>
 <summary><strong>Optional: How to re-pin long-running workflows onto the new build</strong></summary>
 
-If you have long-running workflows pinned to `2026.10.01` that you know are compatible with `2026.11.03` (or if the old workers are gone and the runs are waiting), an admin can move up to 200 runs per call onto the new build:
+If you have long-running workflows pinned to `2026.10.01` that you know are compatible with `2026.11.03` (or if the old workers are gone and the runs are waiting), an admin can move runs off the old build, up to 200 per call (`limit`):
 
 ```sh
-curl -X POST "$BASE_URL/workflow-builds/2026.11.03/repin" \
+curl -X POST "$BASE_URL/workflow-builds/2026.10.01/repin" \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "run_ids": ["ord-42", "ord-43"]
+    "to": "2026.11.03",
+    "limit": 200
   }'
 ```
 

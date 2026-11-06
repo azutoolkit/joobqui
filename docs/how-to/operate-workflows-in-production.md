@@ -19,6 +19,8 @@ layout:
 
 # Signal, Cancel, Replay & Bulk-Manage Workflows
 
+*How-to · Pro · JoobQUI*
+
 Running durable `joobq-pro` workflows in production means handling real-world edge cases: a customer asks to cancel just the gift-wrapping portion of an order, 150 runs are waiting on a partner webhook that missed a delivery, or you need to replay an archived workflow run against a newly deployed fix.
 
 This guide shows you how to perform day-2 workflow operations from the console and the API.
@@ -26,7 +28,7 @@ This guide shows you how to perform day-2 workflow operations from the console a
 {% hint style="info" %}
 **Prerequisites**:
 - **Role**: `operator` (or `admin` for registering search attributes and managing schedules/builds).
-- **Environment**: Connected via `joobqui-agent` (Private Operations Service) or running Self-Hosted (`/api/v1`). Set `BASE_URL` to `https://your-saas.example.com/v1/environments/$ENV_ID/console/api/v1` (or `https://queues.example.com/api/v1`).
+- **Environment**: a self-hosted JoobQUI. Set `BASE_URL` to `https://queues.example.com/api/v1`.
 {% endhint %}
 
 ---
@@ -87,7 +89,7 @@ curl -X POST "$BASE_URL/workflows/ord-42/signal" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "signal": "approve",
+    "name": "approve",
     "payload": {"approved_by": "ops@example.com"}
   }'
 ```
@@ -102,7 +104,7 @@ curl -X POST "$BASE_URL/workflows/ord-42/updates/change_address" \
   -H "Content-Type: application/json" \
   -d '{
     "input": {"city": "Madrid", "postal_code": "28001"},
-    "idempotency_key": "addr-change-ord-42-v1"
+    "update_id": "addr-change-ord-42-v1"
   }'
 ```
 {% endcode %}
@@ -165,19 +167,19 @@ curl -X POST "$BASE_URL/workflows/ord-42/terminate" \
 
 ## 4. Bulk Workflow Operations (with Dry Run!)
 
-Need to signal, cancel, terminate, or re-drive up to **200 workflows at once**? Always run with `"dry_run": true` first to preview exactly which runs match your filter and which ones are eligible:
+To signal, cancel, terminate or re-drive many runs, call `POST /workflows/bulk` with an `action`. Select the runs by `ids` (at most 200), or with `"all_matching": true`, a `limit` of 1 to 500 and at least one of `status`, `name` or `search`. Run it with `"dry_run": true` first to see which runs it selects:
 
 {% code title="Bulk Signal Preview (dry_run: true)" lineNumbers="true" %}
 ```sh
-curl -X POST "$BASE_URL/workflows/bulk/signal" \
+curl -X POST "$BASE_URL/workflows/bulk" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "filter": {
-      "name": "order-fulfilment",
-      "status": "running",
-      "eq": ["customer:acme"]
-    },
+    "action": "signal",
+    "all_matching": true,
+    "name": "order-fulfilment",
+    "status": "running",
+    "limit": 200,
     "signal": "approve",
     "payload": {"batch_approved": true},
     "dry_run": true
@@ -185,7 +187,7 @@ curl -X POST "$BASE_URL/workflows/bulk/signal" \
 ```
 {% endcode %}
 
-Once you've verified the matched run IDs in the response (or in the console's **Bulk Action Bar** preview), execute with `"dry_run": false`.
+Check the `ids` in the answer, then send the same call with `"dry_run": false`.
 
 ---
 

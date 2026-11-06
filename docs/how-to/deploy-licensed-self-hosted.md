@@ -19,6 +19,8 @@ layout:
 
 # Deploy Self-Hosted JoobQUI and Connect Your Workers
 
+*How-to · JoobQUI*
+
 This guide takes you from buying a licence to a job completed by a worker of your own. You run three things: the JoobQUI server (`joobqui-selfhosted`), its PostgreSQL database, and your workers. Your Redis holds the queues and workflow runs; JoobQUI reads it, and so do your Crystal workers.
 
 ```mermaid
@@ -50,16 +52,9 @@ sequenceDiagram
 
 {% stepper %}
 {% step %}
-### Buy a licence and get your licence key
+### Get your licence key
 
-1. Sign in to **https://app.joobq.io/ui/** and open **Self-Hosted License & Deployments**.
-2. Pick a tier and click **Purchase _tier_ license**. Payment is a Stripe-hosted checkout; the page shows **Paid license active** once Stripe confirms it.
-3. Under **Register a self-hosted deployment**, enter the **Deployment HTTPS origin** exactly as people will reach the console (`https://queues.example.com`: no path, no trailing slash) and a **Deployment label**, then click **Register deployment & mint Smart License Key**.
-4. Click **Copy Smart License Key** and save the key (`jq_lic_...`) in your secret store.
-
-{% hint style="warning" %}
-The key is shown **once**. If you lose it, use **Rotate key** on the deployment's row: that mints a new key. Put it in `secrets/joobqui_license` and restart the server.
-{% endhint %}
+Buy the licence and register this deployment's HTTPS origin on the portal, then copy its Smart License Key (`jq_lic_...`): follow [Get a licence and connect your deployment](get-a-licence-and-connect.md), steps 1 to 4.
 {% endstep %}
 
 {% step %}
@@ -159,7 +154,7 @@ export JOOBQUI_SDK_TOKEN=$(cat secrets/selfhosted_sdk_token)
 ```
 {% endcode %}
 
-Add the SDK to your project, then use the job and worker from the [Quick Start](../tutorials/01-first-10-minutes.md) (steps "Define a Background Job" and "Configure and Start Your Worker"): they define `WelcomeEmailJob` on the `emails` queue.
+Add the SDK to your project and register a job named `WelcomeEmailJob` on the `emails` queue (see [Connect SDK workers](connect-your-environment.md) for a complete worker).
 
 {% tabs %}
 {% tab title="💎 Crystal" %}
@@ -199,7 +194,7 @@ python3 worker.py
 ```sh
 mkdir -p vendor/joobq-sdk/typescript
 cp joobqui/sdks/typescript/src/index.ts vendor/joobq-sdk/typescript/
-node src/worker.ts    # Node 22.18+ runs .ts files directly
+node src/worker.ts
 ```
 {% endcode %}
 {% endtab %}
@@ -263,11 +258,11 @@ java -cp out com.acme.Worker
 ```sh
 mkdir -p vendor/joobq-sdk/php
 cp -r joobqui/sdks/php/src vendor/joobq-sdk/php/
-php worker.php     # PHP 8.1+
+php worker.php
 ```
 {% endcode %}
 
-With ext-pcntl and ext-posix, PHP runs `concurrency` forked worker processes; without them it runs one task at a time. (The forked pool needs #39, `claude/sdk-queries-blueprints`; before it, PHP runs one task at a time.)
+With ext-pcntl and ext-posix, PHP runs `concurrency` forked worker processes; without them it runs one task at a time.
 {% endtab %}
 
 {% tab title="🟣 .NET" %}
@@ -323,14 +318,14 @@ JOOBQUI_SELF_HOSTED_REPLICAS=3 docker compose -f deploy/selfhosted.compose.yml -
 Caddy (`deploy/Caddyfile.selfhosted`) sends requests round robin to every replica and checks `/joobq/health/check`. Keep in mind:
 
 - **Database connections:** each instance opens up to `JOOBQUI_DB_POOL_SIZE` connections (20 by default). Keep instances × pool size under PostgreSQL's `max_connections`.
-- **Per instance:** alert state (an acknowledgement sent to another instance answers `404`), the console's telemetry charts and the request metrics. See "Several instances" in `OPERATIONS.md`.
+- **Per instance:** alert state (an acknowledgement sent to another instance answers `404`), the console's telemetry charts and the request metrics.
 - **Throughput:** `bench/BASELINE.md` has measured numbers for the SDK gateway (Python and Go workers, one and two instances) next to Crystal workers on Redis, taken on one shared 4-core machine, so indicative only. Through the gateway a job took 26-28 ms from enqueue to completion at p50 and about 53 ms at p99. With 8 tasks at once, a Python worker process completed about 165 no-op jobs per second (more processes scale it), a Go process about 2,300, a Crystal process on Redis about 6,500. For more throughput run more worker processes first, then more instances on more machines.
 
 ---
 
 ## When the licence lapses
 
-The console and `/api/v1` answer `402 paid_license_required` while the licence is not paid or the deployment is disabled in the portal. **The SDK gateway (`/api/v1/sdk/*`) keeps serving, so your workers and producers keep running jobs and workflows.** Renew in the portal, then run `./joobqui license:refresh` (or wait up to 15 minutes for the next heartbeat). A portal that cannot be reached does not end a paid period.
+The queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required` while the licence is not paid or the deployment is disabled in the portal. **The SDK gateway (`/api/v1/sdk/*`) keeps serving, so your workers and producers keep running jobs and workflows.** Renew in the portal, then run `./joobqui license:refresh` (or wait up to 15 minutes for the next heartbeat). A portal that cannot be reached does not end a paid period.
 
 ---
 
@@ -340,11 +335,10 @@ The console and `/api/v1` answer `402 paid_license_required` while the licence i
 | :--- | :--- | :--- |
 | A worker or producer gets `503 sdk_token_not_configured` | The server has no `JOOBQUI_SDK_TOKEN` | Create `secrets/selfhosted_sdk_token` and restart `app` |
 | `401 sdk_token_required` | The worker sends no token, or not the server's | Set the worker's `JOOBQUI_SDK_TOKEN` to the content of `secrets/selfhosted_sdk_token` (no newline added) |
-| The console and `/api/v1` answer `402 paid_license_required` | The licence is unpaid, expired or the deployment is disabled | `./joobqui license:status`; renew or re-enable it in the portal, then `./joobqui license:refresh` |
+| The queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required` | The licence is unpaid, expired or the deployment is disabled | `./joobqui license:status`; renew or re-enable it in the portal, then `./joobqui license:refresh` |
 | The server exits with `ERROR: the license configuration is not usable (invalid_license_configuration)` | The key is not a complete `jq_lic_...` key | Copy the key again (no spaces or line breaks inside), or rotate it in the portal |
 | `... (ambiguous_license_configuration)` | Both `JOOBQUI_LICENSE` and `JOOBQUI_LICENSE_FILE` are set | Keep one |
-| `... (unreadable_license_secret)` or `Cannot read JOOBQUI_LICENSE_FILE.` | The secret file is missing or not readable by UID 10001 | Check `secrets/joobqui_license` exists and is mode 444 |
-| `... (missing_joobqui_saas_issuer)` | No licence key was found at all | Set `JOOBQUI_LICENSE_FILE` (the Compose file does) |
+| `... (unreadable_license_secret)` | The secret file is missing or not readable by UID 10001 | Check `secrets/joobqui_license` exists and is mode 444 |
 | `ERROR: JOOBQUI_SDK_TOKEN is too weak for production` | The token is shorter than 32 characters | `openssl rand -hex 32 > secrets/selfhosted_sdk_token` |
 | `ERROR: JOOBQUI_LICENSE_DEV_BYPASS is on` | The development bypass is set in production | Remove it |
 | The server exits after a minute naming PostgreSQL or Redis | It could not reach them for `JOOBQUI_BOOT_WAIT_SECONDS` (60 s) | Check `secrets/selfhosted_database_url` / `selfhosted_redis_url` and the network |

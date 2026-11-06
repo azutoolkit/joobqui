@@ -12,13 +12,14 @@
 ## Guides & Patterns
 
 * [Guides Overview](how-to/README.md)
-* [Connect Environment](how-to/connect-your-environment.md)
+* [Connect SDK Workers](how-to/connect-your-environment.md)
 * [Operate Workflows](how-to/operate-workflows-in-production.md)
 * [Worker Builds](how-to/zero-downtime-worker-builds.md)
 * [Payload Encryption](how-to/seal-sensitive-job-payloads.md)
 * [Dead Letters (DLQ)](how-to/triage-and-redrive-dead-letters.md)
 * [SSO, 2FA & RBAC](how-to/configure-rbac-sso-and-mfa.md)
 * [Self-Hosted Setup](how-to/deploy-licensed-self-hosted.md)
+* [Licence & Deployment](how-to/get-a-licence-and-connect.md)
 
 ## Core Concepts
 

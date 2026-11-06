@@ -18,6 +18,8 @@ layout:
 
 # Encrypt Sensitive Job Fields at Rest
 
+*How-to · Core · JoobQUI*
+
 By default, JoobQUI masks any job argument whose name looks like a secret (`password`, `token`, `secret`, `api_key`, `auth`, etc.) before displaying it in the console or returning it from the API. However, masking happens at read time—the underlying JSON in Redis, dead letters, and Redis backups is still plain text unless you seal it.
 
 When a job carries sensitive personal data (such as a customer's email address, phone number, or private note), you can encrypt specific fields at rest using JoobQ's **`encrypted_property`** (Crystal) or the SDKs' **`encrypted_fields`**, and **`JOOBQUI_PAYLOAD_KEYS`**.
@@ -304,7 +306,7 @@ echo "k2026_11:$(openssl rand -hex 32)"
 ```
 {% endcode %}
 
-Set `JOOBQUI_PAYLOAD_KEYS` to this value on **every process that enqueues or runs the job** (your Crystal enqueuers and workers, `joobqui-worker`, and `joobqui-agent` / `joobqui-selfhosted`, which also runs the SDK gateway):
+Set `JOOBQUI_PAYLOAD_KEYS` to this value on **every process that enqueues or runs the job** (your Crystal enqueuers and workers, and every `joobqui-selfhosted` process, web and `--worker`; the web process also runs the SDK gateway):
 
 {% code title="Environment Variable" %}
 ```sh
