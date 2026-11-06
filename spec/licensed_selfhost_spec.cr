@@ -18,6 +18,12 @@ module LicensedSelfhostSpec
     })
   end
 
+  # The pinned verification key ring: the control plane's identity public keys, the same keys that sign the issuer's
+  # assertions. Self-hosted verifies against these, never against JWKS fetched from the issuer URL.
+  def self.public_keys(issuer = "https://issuer.example") : Hash(String, String)
+    settings(issuer).public_keys
+  end
+
   def self.issue_jwt(identity : L::Identity, issuer = "https://issuer.example") : String
     settings(issuer).configure(Authly.config)
     now = Time.utc.to_unix
@@ -121,30 +127,30 @@ describe "Mandatory shared login and license enforcement" do
     identity = remote.identity(remote.token).not_nil!
     settings = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
     http = LS::HTTP.new(identity)
-    reader = LS::L::SaaSIdentity.new(settings, http)
+    reader = LS::L::SaaSIdentity.new(settings, http, public_keys: LS.public_keys)
     jwt = LS.issue_jwt(identity)
     reader.identity(jwt).not_nil!.role.should eq("operator")
 
     wrong_issuer = LS::L::Settings.new("https://fake-licensing.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
-    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(wrong_issuer, http).identity(jwt) }
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(wrong_issuer, http, public_keys: LS.public_keys).identity(jwt) }
 
     wrong_deployment = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, UUID.random, "b" * 64)
-    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(wrong_deployment, http).identity(jwt) }
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(wrong_deployment, http, public_keys: LS.public_keys).identity(jwt) }
 
     expired = LS::L::Identity.new("42", remote.organization_id, remote.deployment_id, "Shared user", "operator", Time.utc.to_unix - 10)
-    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http).identity(LS.issue_jwt(expired)) }
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http, public_keys: LS.public_keys).identity(LS.issue_jwt(expired)) }
 
     parts = jwt.split('.')
     header = Base64.urlsafe_encode({alg: "none", typ: "JWT"}.to_json, padding: false)
-    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http).identity("#{header}.#{parts[1]}.#{parts[2]}") }
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http, public_keys: LS.public_keys).identity("#{header}.#{parts[1]}.#{parts[2]}") }
 
     claims = JSON.parse(Base64.decode_string(parts[1].tr("-_", "+/") + "=" * ((4 - parts[1].size % 4) % 4)))
     claims.as_h["sub"] = JSON::Any.new("account:999")
     changed = Base64.urlsafe_encode(claims.to_json, padding: false)
-    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http).identity("#{parts[0]}.#{changed}.#{parts[2]}") }
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http, public_keys: LS.public_keys).identity("#{parts[0]}.#{changed}.#{parts[2]}") }
 
     mismatched_subject = LS::L::Identity.new("999", remote.organization_id, remote.deployment_id, "Shared user", "operator", (Time.utc + 1.hour).to_unix)
-    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, LS::HTTP.new(mismatched_subject)).identity(jwt) }
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, LS::HTTP.new(mismatched_subject), public_keys: LS.public_keys).identity(jwt) }
 
     LS::L.origin("HTTPS://Queues.Example:443/").should eq("https://queues.example")
   end
@@ -232,17 +238,17 @@ describe "Mandatory shared login and license enforcement" do
     settings = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
     wrong = LS::L::Identity.new("42", remote.organization_id, UUID.random, "Shared user", "admin", (Time.utc + 1.hour).to_unix)
     http = LS::HTTP.new(wrong)
-    reader = LS::L::SaaSIdentity.new(settings, http)
+    reader = LS::L::SaaSIdentity.new(settings, http, public_keys: LS.public_keys)
     2.times { expect_raises(LS::L::Failure, "invalid_license_response") { reader.identity(remote.token) } }
     http.calls.should eq(2)
     valid = LS::L::Identity.new("42", remote.organization_id, remote.deployment_id, "Shared user", "viewer", (Time.utc + 1.hour).to_unix)
     http.identity = valid
     jwt = LS.issue_jwt(valid)
-    http.forged_jwks = true
-    expect_raises(LS::L::Failure) { reader.identity(jwt) }
-    http.forged_jwks = false
+    # An assertion signed by a key outside the baked ring is refused, even though the issuer "published" it.
+    stranger = {"default" => OpenSSL::PKey::RSA.new(2048).public_key.to_pem}
+    expect_raises(LS::L::Failure) { LS::L::SaaSIdentity.new(settings, http, public_keys: stranger).identity(jwt) }
     tick = Time.instant
-    reader = LS::L::SaaSIdentity.new(settings, http, -> { tick })
+    reader = LS::L::SaaSIdentity.new(settings, http, -> { tick }, public_keys: LS.public_keys)
     reader.identity(jwt).not_nil!.role.should eq("viewer")
     calls = http.calls
     http.failed = true
@@ -341,7 +347,7 @@ if database_url = ENV["CONTROL_TEST_DATABASE_URL"]?
       central = Azu::Testing::Client.new(central_app, [LicensedControlPlane::ApiBoundary.new, LicensedControlPlane::AuthHandler.new(LicensedControlPlane::PostgresAuthenticator.new(db)), LicensedControlPlane::RequestBodyLimiter.new] of HTTP::Handler)
       bridge = LS::Bridge.new(central, settings)
       tick = Time.instant
-      reader = LS::L::SaaSIdentity.new(settings, bridge, -> { tick })
+      reader = LS::L::SaaSIdentity.new(settings, bridge, -> { tick }, public_keys: LS.public_keys)
       auth = LS::L::LicensedAuthenticator.new(reader)
       app = Azu::App.new
       endpoint = LS::Endpoint.new
@@ -402,13 +408,14 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
       exp: (Time.utc + 30.days).to_unix
     )
     raw_token = JoobQUI::Licensing::SmartToken.mint(claims, secret, rsa.to_pem)
+    baked_keys = {"test" => rsa.public_key.to_pem}
 
-    settings = JoobQUI::Licensing::Settings.from_env({"JOOBQUI_LICENSE" => raw_token})
+    settings = JoobQUI::Licensing::Settings.from_env({"JOOBQUI_LICENSE" => raw_token}, public_keys: baked_keys)
     settings.organization_id.should eq(org_id)
     settings.client_id.should eq(dep_id)
     settings.source.should eq("env")
 
-    verifier = JoobQUI::Licensing::DeploymentVerifier.new(settings)
+    verifier = JoobQUI::Licensing::DeploymentVerifier.new(settings, public_keys: baked_keys)
     verifier.eligible?.should be_true
     verifier.tier.should eq("starter")
     verifier.max_users.should eq(5)
@@ -454,7 +461,7 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
         exp: (Time.utc - 1.day).to_unix
       )
       expired_raw = JoobQUI::Licensing::SmartToken.mint(expired_claims, secret, rsa.to_pem)
-      verifier.apply_token!(JoobQUI::Licensing::SmartToken.parse(expired_raw, verify: false), "env")
+      verifier.apply_token!(JoobQUI::Licensing::SmartToken.parse(expired_raw, baked_keys), "env")
       verifier.eligible?.should be_false
 
       q_resp = client.get("/api/v1/queues")

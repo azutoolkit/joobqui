@@ -24,8 +24,15 @@ module JoobQUI::Licensing
       raise Failure.new(503, "invalid_license_client_secret") unless /\A[0-9a-f]{64}\z/i.matches?(@secret)
     end
 
+    # The development escape hatch is compiled in ONLY when the binary is built with `-Ddev_bypass`. The shipped
+    # self-hosted image (`Dockerfile.selfhosted`) never passes that flag, so `JOOBQUI_LICENSE_DEV_BYPASS` has no effect
+    # there regardless of `CRYSTAL_ENV`. Local `shards build`/specs can opt in with `-Ddev_bypass`.
     def self.dev_bypass?(env = ENV) : Bool
-      %w[1 true yes on].includes?(env["JOOBQUI_LICENSE_DEV_BYPASS"]?.try(&.strip.downcase))
+      {% if flag?(:dev_bypass) %}
+        %w[1 true yes on].includes?(env["JOOBQUI_LICENSE_DEV_BYPASS"]?.try(&.strip.downcase))
+      {% else %}
+        false
+      {% end %}
     end
 
     def self.from_smart_token(raw : String, source : String = "env", origin_override : String? = nil, public_keys : Hash(String, String) | String? = nil) : Settings
@@ -50,9 +57,9 @@ module JoobQUI::Licensing
     # 1. Renewed token in Redis (`joobqui:license:active_token:<deployment_id>`) when a base token supplies deployment_id
     # 2. `JOOBQUI_LICENSE` / `JOOBQUI_LICENSE_FILE` environment variable override
     # 3. Baked-in `/app/config/license.key` (or `JOOBQUI_LICENSE_PATH`)
-    # 4. `JOOBQUI_LICENSE_DEV_BYPASS=1` (development/test bypass)
+    # 4. `JOOBQUI_LICENSE_DEV_BYPASS=1` (local bypass; only honoured in a binary built with `-Ddev_bypass`)
     # 5. Legacy `JOOBQUI_SAAS_*` environment variables
-    def self.from_env(env = ENV, baked_path : String? = nil, public_keys : Hash(String, String) | String? = nil) : Settings
+    def self.from_env(env = ENV, baked_path : String? = nil, public_keys : Hash(String, String) | String? = TrustedKeys.resolve(env)) : Settings
       origin_override = env["JOOBQUI_PUBLIC_ORIGIN"]?.try(&.strip.presence)
 
       # Check JOOBQUI_LICENSE / JOOBQUI_LICENSE_FILE
@@ -239,25 +246,30 @@ module JoobQUI::Licensing
     @cache = {} of String => {Identity, Time::Instant}
     @lock = Mutex.new
 
-    def initialize(@settings : Settings, @http : LicenseHTTP, @clock : -> Time::Instant = -> { Time.instant }); end
+    def initialize(@settings : Settings, @http : LicenseHTTP, @clock : -> Time::Instant = -> { Time.instant }, @public_keys : Hash(String, String) | String? = TrustedKeys.resolve); end
 
     private def credential?(token : String) : Bool
       /\A[0-9a-f]{64}\z/.matches?(token) || (token.bytesize <= 4096 && /\A[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\z/.matches?(token))
     end
 
     def verify_jwt(token : String) : Hash(String, JSON::Any)
-      jwt = JoobQUI::Api::Sso::Jose::Token.parse(token)
-      jwks = @http.get("/.well-known/jwks.json")["keys"].as_a
-      keys = jwks.compact_map do |entry|
-        key = JoobQUI::Api::Sso::Jose::Key.from_jwk(entry)
-        next nil if jwt.kid && key.kid && jwt.kid != key.kid
-        next nil unless key.alg == jwt.alg
-        key
-      rescue JoobQUI::Api::Sso::Rejected
-        nil
-      end
-      raise Failure.new(503, "invalid_license_response") unless keys.any?(&.verify(jwt.signing_input, jwt.signature))
-      claims = jwt.claims
+      keys = @public_keys || raise Failure.new(503, "invalid_license_response")
+      # Pinned trust root: the issuer's assertions are verified against the baked keys, NOT against a JWKS fetched from
+      # the customer-settable issuer URL. The explicit RS256 algorithm means `none` and HMAC (public-key-as-secret)
+      # forgeries are rejected regardless of the token header.
+      payload =
+        case keys
+        when Hash(String, String)
+          decoded = JWT.decode(token, algorithm: JWT::Algorithm::RS256, verify: true, validate: false) do |header, _payload|
+            kid = header["kid"]?.try(&.as_s)
+            (kid && keys[kid]?) || keys.values.first? || raise Failure.new(503, "invalid_license_response")
+          end
+          decoded[0]
+        else
+          decoded = JWT.decode(token, key: keys.as(String), algorithm: JWT::Algorithm::RS256, verify: true, validate: false)
+          decoded[0]
+        end
+      claims = payload.as_h
       exp = claims["exp"]?.try { |v| v.as_i64? || v.as_f?.try(&.to_i64) } || 0_i64
       valid_claims = claims["iss"]?.try(&.as_s?) == @settings.issuer &&
                      claims["aud"]?.try(&.as_s?) == "#{@settings.issuer}/deployments/#{@settings.client_id}" &&
@@ -398,16 +410,27 @@ module JoobQUI::Licensing
     def initialize(
       @settings : Settings,
       @http : LicenseHTTP = SaaSHTTP.new(settings),
-      @public_keys : Hash(String, String) | String? = nil,
+      @public_keys : Hash(String, String) | String? = TrustedKeys.resolve,
     )
       @source = @settings.source
-      @active_token = @settings.smart_token
+      # Only ever trust a token that verifies against the baked keys; a token that cannot be verified (forged, or no
+      # trust root configured) is treated as if no token were present.
+      @active_token = verify_token(@settings.smart_token.try(&.raw))
       @entitlement = initial_entitlement
       load_from_redis!
     end
 
     def redis_key : String
       "#{REDIS_PREFIX}#{@settings.client_id}"
+    end
+
+    # Parses and cryptographically verifies a raw smart token against the baked key ring. Returns nil when there is no
+    # trust root, when the token is forged, or when it is malformed — never a token decoded with JWT alg:none.
+    private def verify_token(raw : String?) : SmartToken?
+      return nil if raw.nil? || raw.empty?
+      keys = @public_keys
+      return nil if keys.nil?
+      SmartToken.parse?(raw, keys, verify: true)
     end
 
     private def initial_entitlement : Entitlement
@@ -434,24 +457,17 @@ module JoobQUI::Licensing
           status: expired ? "expired" : "active"
         )
       else
-        Entitlement.new(
-          eligible: true,
-          status: "active",
-          tier: "starter",
-          max_users: 5,
-          max_deployments: 1,
-          sso_allowed: false,
-          paid_until: Time.utc + 30.days,
-          organization_id: @settings.organization_id,
-          deployment_id: @settings.client_id
-        )
+        # No verified token: the deployment is unlicensed. Core, health and the local-identity/login routes keep
+        # working; the licensed gate refuses everything else, exactly as it does for an expired licence.
+        Entitlement.ineligible("unlicensed")
       end
     end
 
     def load_from_redis! : SmartToken?
       raw = JoobQ::RedisStore.instance.redis.get(redis_key)
       return nil unless raw && !raw.empty?
-      if parsed = SmartToken.parse?(raw, @public_keys, verify: !@public_keys.nil?)
+      # Redis is shared, untrusted state: a renewed token is adopted only after it verifies against the baked keys.
+      if parsed = verify_token(raw)
         apply_token!(parsed, "redis")
         return parsed
       end
@@ -541,21 +557,30 @@ module JoobQUI::Licensing
       }.to_json
 
       response = @http.post_json("/v1/licensing/heartbeat", payload)
-      updated = Entitlement.from_json(response.to_json)
+
+      # Never trust the heartbeat body: the entitlement is derived only from the renewed token's verified claims. A
+      # response that carries no verifiable token is treated as an unreachable/invalid portal, not as a valid grant.
+      new_key = response["license_key"]?.try(&.as_s?)
+      verified = verify_token(new_key)
+      raise Failure.new(503, "invalid_license_response") if verified.nil?
+
+      expired = verified.expired?(Time.utc)
+      updated = Entitlement.from_claims(
+        verified.claims,
+        verified.raw,
+        eligible: !expired,
+        status: expired ? "expired" : "active"
+      )
 
       @lock.synchronize do
         @last_successful_heartbeat = Time.utc
         @entitlement = updated
-        if new_key = updated.license_key
-          if parsed = SmartToken.parse?(new_key, @public_keys, verify: !@public_keys.nil?)
-            @active_token = parsed
-            @source = "redis"
-            begin
-              JoobQ::RedisStore.instance.redis.set(redis_key, new_key)
-            rescue
-              # Non-fatal if Redis is temporarily unavailable
-            end
-          end
+        @active_token = verified
+        @source = "redis"
+        begin
+          JoobQ::RedisStore.instance.redis.set(redis_key, verified.raw)
+        rescue
+          # Non-fatal if Redis is temporarily unavailable
         end
       end
       updated
@@ -586,13 +611,26 @@ module JoobQUI::Licensing
       now = Time.utc
       ent = entitlement
       last_hb = @lock.synchronize { @last_successful_heartbeat }
-      within_grace = if last_hb
-                       (now - last_hb) <= GRACE_WINDOW
-                     else
-                       true
-                     end
+      # Grace applies only after at least one successful check-in. With no prior heartbeat there is NO grace: a
+      # deployment must reach the portal at least once before it may keep running through an outage. Otherwise a
+      # merely-valid token could run offline forever.
+      within_grace = last_hb ? (now - last_hb) <= GRACE_WINDOW : false
       if within_grace && ent.eligible && (pu = ent.paid_until) && pu > now
         return ent
+      end
+      # Fail closed: downgrade the in-memory entitlement so the licensed gate refuses until the portal is reachable.
+      @lock.synchronize do
+        @entitlement = Entitlement.new(
+          eligible: false,
+          status: "unreachable",
+          tier: ent.tier,
+          max_users: ent.max_users,
+          max_deployments: ent.max_deployments,
+          sso_allowed: false,
+          paid_until: ent.paid_until,
+          organization_id: @settings.organization_id,
+          deployment_id: @settings.client_id
+        )
       end
       raise failure
     end

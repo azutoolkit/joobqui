@@ -14,7 +14,7 @@ license_settings = begin
   (JoobQUI::Cli.task?(ARGV) || ARGV == ["migrate"]) ? (JoobQUI::Licensing::Settings.from_env rescue nil) : JoobQUI::Licensing::Settings.from_env
 rescue ex : JoobQUI::Licensing::Failure
   # One line naming what is wrong (no stack trace, no secret): JOOBQUI_LICENSE*, JOOBQUI_SAAS_* (see deploy/selfhosted.env.example).
-  STDERR.puts "ERROR: the license configuration is not usable (#{ex.code}). Check JOOBQUI_LICENSE / JOOBQUI_LICENSE_FILE or the JOOBQUI_SAAS_* settings."
+  STDERR.puts "ERROR: the license configuration is not usable (#{ex.code}). Check JOOBQUI_LICENSE / JOOBQUI_LICENSE_FILE, JOOBQUI_LICENSE_PUBLIC_KEYS / _FILE, or the JOOBQUI_SAAS_* settings."
   exit 1
 end
 if ls = license_settings
