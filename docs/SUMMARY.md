@@ -5,8 +5,8 @@
 ## Start Here
 
 * [Tutorials Overview](tutorials/README.md)
-* [Quick Start](tutorials/01-first-10-minutes.md)
-* [First Durable Workflow](tutorials/02-your-first-durable-workflow.md)
+* [Recover a Failed Job](tutorials/01-first-10-minutes.md)
+* [Workflow & Saga](tutorials/02-your-first-durable-workflow.md)
 * [Schedules & Alerts](tutorials/03-schedules-and-alerts.md)
 
 ## Guides & Patterns
