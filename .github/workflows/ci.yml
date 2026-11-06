@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [master]
 
+# Cancel superseded runs on a branch/PR; never on master.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
 jobs:
   # azutoolkit/joobq-pro is private and joobqui depends on it, so every job that builds the Crystal side needs
   # a token that can read it. Without one (a fork, Dependabot, a repository that has not added the secret yet)
@@ -128,7 +133,8 @@ jobs:
   stack:
     name: real stack (joobqui + Redis + Postgres + worker + browser)
     needs: access
-    if: needs.access.outputs.available == 'true'
+    # Heavy job: skip on draft PRs, run on ready-for-review PRs and on master.
+    if: needs.access.outputs.available == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     services:
       redis:
@@ -180,7 +186,8 @@ jobs:
   sdk-conformance:
     name: SDK conformance (9 languages against the self-hosted server)
     needs: access
-    if: needs.access.outputs.available == 'true'
+    # Heaviest job (boots a server + 9 language toolchains): skip on draft PRs.
+    if: needs.access.outputs.available == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -266,7 +273,8 @@ jobs:
   image:
     name: docker image builds
     needs: access
-    if: needs.access.outputs.available == 'true'
+    # Heavy job: skip on draft PRs, run on ready-for-review PRs and on master.
+    if: needs.access.outputs.available == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
