@@ -283,6 +283,26 @@ public final class JoobQClient {
         public ScheduleOptions uniqueKey(String key) { this.uniqueKey = key; return this; }
     }
 
+    /** Per-call options of a workflow start: its id (the gateway picks one when unset), search attributes (Pro), the
+     *  worker build to pin the run to, and context. */
+    public static final class StartWorkflowOptions {
+        String id;
+        Map<String, Object> searchAttributes;
+        String build;
+        Map<String, Object> context = new LinkedHashMap<>();
+
+        public static StartWorkflowOptions id(String id) {
+            StartWorkflowOptions o = new StartWorkflowOptions();
+            o.id = id;
+            return o;
+        }
+
+        public StartWorkflowOptions workflowId(String id) { this.id = id; return this; }
+        public StartWorkflowOptions searchAttributes(Map<String, Object> attributes) { this.searchAttributes = attributes; return this; }
+        public StartWorkflowOptions build(String build) { this.build = build; return this; }
+        public StartWorkflowOptions context(Map<String, Object> context) { this.context.putAll(context); return this; }
+    }
+
     /** One slot of a sliding-window rate limit (Pro): {@code allowed} false means throttled, {@code retryAfterMs}
      *  the wait before the next slot frees. */
     public record RateLimitResult(boolean allowed, long retryAfterMs) {
@@ -672,12 +692,50 @@ public final class JoobQClient {
             return client.startWorkflow(name, input, taskQueue, merged(Map.of()));
         }
 
+        /** Starts a workflow with an id, search attributes or a build, carrying this handler's context on. */
+        public String startWorkflow(String name, Object input, String taskQueue, StartWorkflowOptions options) throws IOException, InterruptedException {
+            options.context = merged(options.context);
+            return client.startWorkflow(name, input, taskQueue, options);
+        }
+
         public Map<String, Object> registerSchedule(String name, String jobType, String queue, ScheduleOptions options) throws IOException, InterruptedException {
             return client.registerSchedule(name, jobType, queue, options);
         }
 
         public RateLimitResult rateLimit(String key, int limit, long periodMs) throws IOException, InterruptedException {
             return client.rateLimit(key, limit, periodMs);
+        }
+
+        public boolean signalWorkflow(String workflowId, String signalName, Object payload) throws IOException, InterruptedException {
+            return client.signalWorkflow(workflowId, signalName, payload);
+        }
+
+        public Map<String, Object> describeWorkflow(String workflowId) throws IOException, InterruptedException {
+            return client.describeWorkflow(workflowId);
+        }
+
+        public Map<String, Object> workflowResult(String workflowId) throws IOException, InterruptedException {
+            return client.workflowResult(workflowId);
+        }
+
+        public Map<String, Object> workflowResult(String workflowId, long waitMs) throws IOException, InterruptedException {
+            return client.workflowResult(workflowId, waitMs);
+        }
+
+        public List<Map<String, Object>> workflowHistory(String workflowId) throws IOException, InterruptedException {
+            return client.workflowHistory(workflowId);
+        }
+
+        public List<Map<String, Object>> workflowHistory(String workflowId, long afterSeq, int limit) throws IOException, InterruptedException {
+            return client.workflowHistory(workflowId, afterSeq, limit);
+        }
+
+        public Object queryWorkflow(String workflowId, String name) throws IOException, InterruptedException {
+            return client.queryWorkflow(workflowId, name);
+        }
+
+        public Map<String, Object> upsertWorkflowAttributes(String workflowId, Map<String, Object> set, List<String> remove) throws IOException, InterruptedException {
+            return client.upsertWorkflowAttributes(workflowId, set, remove);
         }
     }
 
@@ -778,12 +836,70 @@ public final class JoobQClient {
     }
 
     public String startWorkflow(String name, Object input, String taskQueue, Map<String, Object> context) throws IOException, InterruptedException {
+        return startWorkflow(name, input, taskQueue, new StartWorkflowOptions().context(context));
+    }
+
+    /** Starts a workflow and returns its id; {@code options} may set the id, search attributes (Pro) and build. */
+    public String startWorkflow(String name, Object input, String taskQueue, StartWorkflowOptions o) throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", name);
         body.put("input", input);
         body.put("task_queue", taskQueue);
-        body.put("context", context(context));
+        body.put("context", context(o.context));
+        if (o.id != null) body.put("id", o.id);
+        if (o.searchAttributes != null) body.put("search_attributes", o.searchAttributes);
+        if (o.build != null) body.put("build", o.build);
         return String.valueOf(post("/api/v1/sdk/workflows", body).get("id"));
+    }
+
+    /** One run (Pro; 402 without a licence): {@code {id, name, status, closed, run, started_at, closed_at,
+     *  continued_to, output, failure, attributes, queries}}. Payload fields with secret-looking names are masked. */
+    public Map<String, Object> describeWorkflow(String workflowId) throws IOException, InterruptedException {
+        return get("/api/v1/sdk/workflows/" + seg(workflowId));
+    }
+
+    /** {@link #workflowResult(String, long)} without waiting. */
+    public Map<String, Object> workflowResult(String workflowId) throws IOException, InterruptedException {
+        return workflowResult(workflowId, 0);
+    }
+
+    /** The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence), waiting up to
+     *  {@code waitMs} (at most 25000) for it to close; same shape as {@link #describeWorkflow}. {@code closed} false
+     *  means it was still open when the wait ended. */
+    public Map<String, Object> workflowResult(String workflowId, long waitMs) throws IOException, InterruptedException {
+        return get("/api/v1/sdk/workflows/" + seg(workflowId) + "/result?wait_ms=" + waitMs);
+    }
+
+    /** {@link #workflowHistory(String, long, int)} from the first event, at most 200. */
+    public List<Map<String, Object>> workflowHistory(String workflowId) throws IOException, InterruptedException {
+        return workflowHistory(workflowId, 0, 200);
+    }
+
+    /** The run's events after {@code afterSeq} (Pro; 402 without a licence), at most {@code limit}, oldest first. */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> workflowHistory(String workflowId, long afterSeq, int limit) throws IOException, InterruptedException {
+        Map<String, Object> res = get("/api/v1/sdk/workflows/" + seg(workflowId) + "/history?after_seq=" + afterSeq + "&limit=" + limit);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (res.get("items") instanceof List<?> l) {
+            for (Object o : l) out.add((Map<String, Object>) o);
+        }
+        return out;
+    }
+
+    /** Asks the run a read-only question (Pro; 402 without a licence) and returns the answer (any JSON value). */
+    public Object queryWorkflow(String workflowId, String name) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        return post("/api/v1/sdk/workflows/" + seg(workflowId) + "/query", body).get("result");
+    }
+
+    /** Sets and/or removes search attributes of the workflow's open run (Pro; 402 without a licence); either may be
+     *  null. Returns {@code {id, attributes}}. */
+    public Map<String, Object> upsertWorkflowAttributes(String workflowId, Map<String, Object> set, List<String> remove) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("set", set);
+        body.put("remove", remove);
+        return post("/api/v1/sdk/workflows/" + seg(workflowId) + "/search-attributes", body);
     }
 
     /** Registers a cron/recurring job schedule, idempotent by {@code name}. Pass exactly one of cron or every
@@ -985,6 +1101,11 @@ public final class JoobQClient {
         return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }
 
+    /** A workflow id as one URL path segment (a space is {@code %20}, a slash {@code %2F}). */
+    private static String seg(String s) {
+        return enc(s).replace("+", "%20");
+    }
+
     private HttpRequest request(String path, Map<String, Object> body) {
         return HttpRequest.newBuilder(URI.create(gatewayUrl + path))
             .timeout(Duration.ofSeconds(60))
@@ -994,9 +1115,21 @@ public final class JoobQClient {
             .build();
     }
 
-    @SuppressWarnings("unchecked")
     private Map<String, Object> post(String path, Map<String, Object> body) throws IOException, InterruptedException {
-        HttpResponse<String> res = http.send(request(path, body), HttpResponse.BodyHandlers.ofString());
+        return send(request(path, body));
+    }
+
+    private Map<String, Object> get(String path) throws IOException, InterruptedException {
+        return send(HttpRequest.newBuilder(URI.create(gatewayUrl + path))
+            .timeout(Duration.ofSeconds(60))
+            .header("Authorization", "Bearer " + token)
+            .GET()
+            .build());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> send(HttpRequest req) throws IOException, InterruptedException {
+        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (res.statusCode() >= 300) throw new GatewayException(res.statusCode(), res.body());
         Object parsed = res.body().isBlank() ? null : Json.parse(res.body());
         return parsed instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();

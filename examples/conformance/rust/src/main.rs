@@ -137,6 +137,21 @@ fn main() {
             ctx.enqueue(&reenqueue_unique, json!({"probe": p["probe"], "n": 3}), EnqueueOptions { unique_key: Some(key.clone()), unique_mode: Some("until_executed".into()), ..Default::default() })?;
             report(ctx, "reenqueue_unique", &p, json!({}))
         }),
+        JobDef::new("conf.wfclient", queue.clone(), |p: Value, ctx: &Ctx| {
+            let wf = p["wf_id"].as_str().unwrap_or("").to_string();
+            let doubled = ctx.query_workflow(&wf, "doubled")?;
+            let run = ctx.describe_workflow(&wf)?;
+            let events = ctx.workflow_history(&wf, 0, 200)?;
+            let mut set = joobq::Map::new();
+            set.insert("conf_tag".into(), p["probe"].clone());
+            let changed = ctx.upsert_workflow_attributes(&wf, Some(set), None)?;
+            ctx.signal_workflow(&wf, "release", json!({"by": p["probe"]}))?;
+            let result = ctx.workflow_result(&wf, 20_000)?;
+            report(ctx, "wfclient", &p, json!({
+                "doubled": doubled, "status": run["status"], "closed": run["closed"], "events": events.len(),
+                "tag": changed["attributes"]["conf_tag"], "result_status": result["status"], "result_closed": result["closed"],
+            }))
+        }),
         JobDef::new("conf.slow", queue.clone(), |p: Value, ctx: &Ctx| {
             std::thread::sleep(std::time::Duration::from_millis(p["ms"].as_u64().unwrap_or(2500)));
             report(ctx, "slow", &p, json!({}))

@@ -15,6 +15,11 @@
 //   - POST /api/v1/sdk/workers/register: Register or heartbeat a polyglot SDK worker
 //   - POST /api/v1/sdk/workers/{id}/deregister: Deregister a polyglot SDK worker on shutdown
 //   - POST /api/v1/sdk/workflows: Start a durable workflow execution
+//   - GET /api/v1/sdk/workflows/{id}: Describe one workflow run: status, output, failure and search attributes
+//   - GET /api/v1/sdk/workflows/{id}/history: The events of a workflow run, after after_seq, at most limit
+//   - POST /api/v1/sdk/workflows/{id}/query: Ask a workflow run a read-only question
+//   - GET /api/v1/sdk/workflows/{id}/result: The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close
+//   - POST /api/v1/sdk/workflows/{id}/search-attributes: Set and remove search attributes of a workflow's open run
 //   - POST /api/v1/sdk/workflows/{id}/signal: Deliver an asynchronous signal to a running workflow
 // NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
@@ -551,8 +556,10 @@ namespace JoobQ
         public Task<string> EnqueueJobAsync(string queue, string jobType, object? payload, int maxRetries = 3, CancellationToken ct = default)
             => Client.EnqueueJobAsync(queue, jobType, payload, Merged(null), maxRetries, ct);
 
-        public Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", CancellationToken ct = default)
-            => Client.StartWorkflowAsync(name, input, taskQueue, Merged(null), ct);
+        /// <summary>Starts a workflow, carrying this handler's context on (see <see cref="JoobQClient.StartWorkflowAsync"/>).</summary>
+        public Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", CancellationToken ct = default,
+            string? workflowId = null, Dictionary<string, object?>? searchAttributes = null, string? build = null)
+            => Client.StartWorkflowAsync(name, input, taskQueue, Merged(null), ct, workflowId, searchAttributes, build);
 
         public Task<JsonNode?> RegisterScheduleAsync(string name, string queue, string jobType, string? cron = null, string? every = null,
             string timezone = "UTC", object? payload = null, int maxRetries = 3, string[]? encryptFields = null, string? uniqueKey = null, CancellationToken ct = default)
@@ -560,6 +567,30 @@ namespace JoobQ
 
         public Task<RateLimitResult> RateLimitAsync(string key, int limit, long periodMs, CancellationToken ct = default)
             => Client.RateLimitAsync(key, limit, periodMs, ct);
+
+        /// <summary>One run (Pro; 402 without a licence). See <see cref="JoobQClient.DescribeWorkflowAsync"/>.</summary>
+        public Task<JsonNode?> DescribeWorkflowAsync(string workflowId, CancellationToken ct = default)
+            => Client.DescribeWorkflowAsync(workflowId, ct);
+
+        /// <summary>The run at the end of the workflow's chain, waiting up to <paramref name="waitMs"/> for it to close (Pro).</summary>
+        public Task<JsonNode?> WorkflowResultAsync(string workflowId, long waitMs = 0, CancellationToken ct = default)
+            => Client.WorkflowResultAsync(workflowId, waitMs, ct);
+
+        /// <summary>The run's events after <paramref name="afterSeq"/>, oldest first (Pro).</summary>
+        public Task<JsonArray> WorkflowHistoryAsync(string workflowId, long afterSeq = 0, int limit = 200, CancellationToken ct = default)
+            => Client.WorkflowHistoryAsync(workflowId, afterSeq, limit, ct);
+
+        /// <summary>Asks the run a read-only question (Pro); returns the answer.</summary>
+        public Task<JsonNode?> QueryWorkflowAsync(string workflowId, string name, CancellationToken ct = default)
+            => Client.QueryWorkflowAsync(workflowId, name, ct);
+
+        /// <summary>Sends a signal to a workflow run; true when the gateway accepted it.</summary>
+        public Task<bool> SignalWorkflowAsync(string workflowId, string name, object? payload = null, CancellationToken ct = default)
+            => Client.SignalWorkflowAsync(workflowId, name, payload, ct);
+
+        /// <summary>Sets and/or removes search attributes of the workflow's open run (Pro); returns <c>{id, attributes}</c>.</summary>
+        public Task<JsonNode?> UpsertWorkflowAttributesAsync(string workflowId, Dictionary<string, object?>? set = null, IEnumerable<string>? remove = null, CancellationToken ct = default)
+            => Client.UpsertWorkflowAttributesAsync(workflowId, set, remove, ct);
     }
 
     /// <summary>The gateway's HTTP client (<c>/api/v1/sdk/*</c>, bearer <c>JOOBQUI_SDK_TOKEN</c>).</summary>
@@ -632,11 +663,18 @@ namespace JoobQ
             return res?["jid"]?.GetValue<string>() ?? "";
         }
 
-        public async Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", Dictionary<string, object?>? context = null, CancellationToken ct = default)
+        /// <summary>
+        /// Starts a workflow run and answers its id. <paramref name="workflowId"/> picks the id (the gateway makes one
+        /// when null), <paramref name="searchAttributes"/> sets the run's search attributes and <paramref name="build"/>
+        /// pins it to a worker build (both Pro).
+        /// </summary>
+        public async Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", Dictionary<string, object?>? context = null, CancellationToken ct = default,
+            string? workflowId = null, Dictionary<string, object?>? searchAttributes = null, string? build = null)
         {
             var res = await PostAsync("/api/v1/sdk/workflows", new Dictionary<string, object?>
             {
                 ["name"] = name, ["input"] = input, ["task_queue"] = taskQueue, ["context"] = ContextOf(context),
+                ["id"] = workflowId, ["search_attributes"] = searchAttributes, ["build"] = build,
             }, ct);
             return res?["id"]?.GetValue<string>() ?? "";
         }
@@ -663,6 +701,40 @@ namespace JoobQ
             var res = await PostAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(id)}/signal", new Dictionary<string, object?> { ["name"] = name, ["payload"] = payload }, ct);
             return res?["accepted"]?.GetValue<bool>() ?? false;
         }
+
+        /// <summary>
+        /// One run (Pro; 402 without a licence): <c>{id, name, status, closed, run, started_at, closed_at, continued_to,
+        /// output, failure, attributes, queries}</c>. Payload fields with secret-looking names are masked, as in the console.
+        /// </summary>
+        public Task<JsonNode?> DescribeWorkflowAsync(string workflowId, CancellationToken ct = default)
+            => GetAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}", ct);
+
+        /// <summary>
+        /// The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence), waiting up to
+        /// <paramref name="waitMs"/> (at most 25000) for it to close; same shape as <see cref="DescribeWorkflowAsync"/>.
+        /// <c>closed</c> false means it was still open when the wait ended.
+        /// </summary>
+        public Task<JsonNode?> WorkflowResultAsync(string workflowId, long waitMs = 0, CancellationToken ct = default)
+            => GetAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}/result?wait_ms={waitMs}", ct);
+
+        /// <summary>The run's events after <paramref name="afterSeq"/> (Pro; 402 without a licence), at most <paramref name="limit"/>, oldest first.</summary>
+        public async Task<JsonArray> WorkflowHistoryAsync(string workflowId, long afterSeq = 0, int limit = 200, CancellationToken ct = default)
+        {
+            var res = await GetAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}/history?after_seq={afterSeq}&limit={limit}", ct);
+            return res?["items"]?.DeepClone() as JsonArray ?? new JsonArray();
+        }
+
+        /// <summary>Asks the run a read-only question (Pro; 402 without a licence); returns the answer (any JSON).</summary>
+        public async Task<JsonNode?> QueryWorkflowAsync(string workflowId, string name, CancellationToken ct = default)
+        {
+            var res = await PostAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}/query", new Dictionary<string, object?> { ["name"] = name }, ct);
+            return res?["result"]?.DeepClone();
+        }
+
+        /// <summary>Sets and/or removes search attributes of the workflow's open run (Pro; 402 without a licence); returns <c>{id, attributes}</c>.</summary>
+        public Task<JsonNode?> UpsertWorkflowAttributesAsync(string workflowId, Dictionary<string, object?>? set = null, IEnumerable<string>? remove = null, CancellationToken ct = default)
+            => PostAsync($"/api/v1/sdk/workflows/{Uri.EscapeDataString(workflowId)}/search-attributes",
+                new Dictionary<string, object?> { ["set"] = set, ["remove"] = remove?.ToArray() }, ct);
 
         /// <summary>Sends a workflow's blueprint; the gateway keeps each new content hash (<c>created</c>) and ignores a known one.</summary>
         public Task<JsonNode?> RegisterBlueprintAsync<TApp>(WorkflowBlueprint<TApp> workflow, string? workerId = null, CancellationToken ct = default)
@@ -775,12 +847,14 @@ namespace JoobQ
             return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(v1));
         }
 
-        private async Task<JsonNode?> PostAsync(string path, object body, CancellationToken ct)
+        private Task<JsonNode?> PostAsync(string path, object body, CancellationToken ct) => SendAsync(HttpMethod.Post, path, body, ct);
+
+        private Task<JsonNode?> GetAsync(string path, CancellationToken ct) => SendAsync(HttpMethod.Get, path, null, ct);
+
+        private async Task<JsonNode?> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post, _gatewayUrl + path)
-            {
-                Content = new StringContent(JsonSerializer.Serialize(body, JsonOptions), Encoding.UTF8, "application/json"),
-            };
+            using var req = new HttpRequestMessage(method, _gatewayUrl + path);
+            if (body != null) req.Content = new StringContent(JsonSerializer.Serialize(body, JsonOptions), Encoding.UTF8, "application/json");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
             using var res = await _http.SendAsync(req, ct);
             var text = await res.Content.ReadAsStringAsync(ct);

@@ -15,6 +15,11 @@
 //   - POST /api/v1/sdk/workers/register: Register or heartbeat a polyglot SDK worker
 //   - POST /api/v1/sdk/workers/{id}/deregister: Deregister a polyglot SDK worker on shutdown
 //   - POST /api/v1/sdk/workflows: Start a durable workflow execution
+//   - GET /api/v1/sdk/workflows/{id}: Describe one workflow run: status, output, failure and search attributes
+//   - GET /api/v1/sdk/workflows/{id}/history: The events of a workflow run, after after_seq, at most limit
+//   - POST /api/v1/sdk/workflows/{id}/query: Ask a workflow run a read-only question
+//   - GET /api/v1/sdk/workflows/{id}/result: The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close
+//   - POST /api/v1/sdk/workflows/{id}/search-attributes: Set and remove search attributes of a workflow's open run
 //   - POST /api/v1/sdk/workflows/{id}/signal: Deliver an asynchronous signal to a running workflow
 // NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
@@ -33,6 +38,7 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"reflect"
@@ -408,6 +414,36 @@ func (ec *ExecutionContext[TApp]) EnqueueJob(in EnqueueJobInput) (string, error)
 	}
 	in.Context = merged
 	return ec.Client.EnqueueJob(ec.Ctx, in)
+}
+
+// SignalWorkflow sends a signal to a workflow run (Client.SignalWorkflow with the task's context).
+func (ec *ExecutionContext[TApp]) SignalWorkflow(workflowID, signalName string, payload any) error {
+	return ec.Client.SignalWorkflow(ec.Ctx, workflowID, signalName, payload)
+}
+
+// DescribeWorkflow returns one run (Pro; Client.DescribeWorkflow with the task's context).
+func (ec *ExecutionContext[TApp]) DescribeWorkflow(workflowID string) (map[string]any, error) {
+	return ec.Client.DescribeWorkflow(ec.Ctx, workflowID)
+}
+
+// WorkflowResult returns the run at the end of the chain, waiting up to waitMs (Pro; Client.WorkflowResult).
+func (ec *ExecutionContext[TApp]) WorkflowResult(workflowID string, waitMs int64) (map[string]any, error) {
+	return ec.Client.WorkflowResult(ec.Ctx, workflowID, waitMs)
+}
+
+// WorkflowHistory returns the run's events after afterSeq, at most limit (Pro; Client.WorkflowHistory).
+func (ec *ExecutionContext[TApp]) WorkflowHistory(workflowID string, afterSeq int64, limit int) ([]map[string]any, error) {
+	return ec.Client.WorkflowHistory(ec.Ctx, workflowID, afterSeq, limit)
+}
+
+// QueryWorkflow asks the run a read-only question (Pro; Client.QueryWorkflow).
+func (ec *ExecutionContext[TApp]) QueryWorkflow(workflowID, name string) (any, error) {
+	return ec.Client.QueryWorkflow(ec.Ctx, workflowID, name)
+}
+
+// UpsertWorkflowAttributes sets and/or removes search attributes of the open run (Pro; Client.UpsertWorkflowAttributes).
+func (ec *ExecutionContext[TApp]) UpsertWorkflowAttributes(workflowID string, set map[string]any, remove []string) (map[string]any, error) {
+	return ec.Client.UpsertWorkflowAttributes(ec.Ctx, workflowID, set, remove)
 }
 
 type JobOptions struct {
@@ -979,7 +1015,63 @@ func (c *Client) StartWorkflow(ctx context.Context, in StartWorkflowInput) (stri
 
 func (c *Client) SignalWorkflow(ctx context.Context, workflowID, signalName string, payload any) error {
 	body := map[string]any{"name": signalName, "payload": payload}
-	return c.post(ctx, fmt.Sprintf("/api/v1/sdk/workflows/%s/signal", workflowID), body, nil)
+	return c.post(ctx, workflowPath(workflowID, "/signal"), body, nil)
+}
+
+// workflowPath is the gateway path of a workflow, its id one percent-encoded segment, followed by suffix.
+func workflowPath(workflowID, suffix string) string {
+	return "/api/v1/sdk/workflows/" + url.PathEscape(workflowID) + suffix
+}
+
+// DescribeWorkflow returns one run (Pro; 402 without a licence) via GET /api/v1/sdk/workflows/:id: {id, name, status,
+// closed, run, started_at, closed_at, continued_to, output, failure, attributes, queries}. Payload fields with
+// secret-looking names are masked, as in the console.
+func (c *Client) DescribeWorkflow(ctx context.Context, workflowID string) (map[string]any, error) {
+	var out map[string]any
+	err := c.get(ctx, workflowPath(workflowID, ""), &out)
+	return out, err
+}
+
+// WorkflowResult returns the run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence),
+// waiting up to waitMs (at most 25000) for it to close; same shape as DescribeWorkflow. "closed" false means it was
+// still open when the wait ended.
+func (c *Client) WorkflowResult(ctx context.Context, workflowID string, waitMs int64) (map[string]any, error) {
+	var out map[string]any
+	err := c.get(ctx, workflowPath(workflowID, fmt.Sprintf("/result?wait_ms=%d", waitMs)), &out)
+	return out, err
+}
+
+// WorkflowHistory returns the run's events after afterSeq (Pro; 402 without a licence), at most limit (200 when 0 or
+// less), oldest first.
+func (c *Client) WorkflowHistory(ctx context.Context, workflowID string, afterSeq int64, limit int) ([]map[string]any, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	var out struct {
+		Items []map[string]any `json:"items"`
+	}
+	err := c.get(ctx, workflowPath(workflowID, fmt.Sprintf("/history?after_seq=%d&limit=%d", afterSeq, limit)), &out)
+	if out.Items == nil {
+		out.Items = []map[string]any{}
+	}
+	return out.Items, err
+}
+
+// QueryWorkflow asks the run a read-only question (Pro; 402 without a licence) and returns the answer (any JSON).
+func (c *Client) QueryWorkflow(ctx context.Context, workflowID, name string) (any, error) {
+	var out struct {
+		Result any `json:"result"`
+	}
+	err := c.post(ctx, workflowPath(workflowID, "/query"), map[string]any{"name": name}, &out)
+	return out.Result, err
+}
+
+// UpsertWorkflowAttributes sets and/or removes search attributes of the workflow's open run (Pro; 402 without a
+// licence); a nil set or remove is sent as null. Returns {id, attributes}.
+func (c *Client) UpsertWorkflowAttributes(ctx context.Context, workflowID string, set map[string]any, remove []string) (map[string]any, error) {
+	var out map[string]any
+	err := c.post(ctx, workflowPath(workflowID, "/search-attributes"), map[string]any{"set": set, "remove": remove}, &out)
+	return out, err
 }
 
 // BlueprintRegistered is the gateway's answer to RegisterBlueprint: Created is false for a version it knew already.
@@ -1264,12 +1356,27 @@ func (c *Client) post(ctx context.Context, path string, in any, out any) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.GatewayURL+path, bytes.NewReader(payload))
+	return c.send(ctx, http.MethodPost, path, payload, out)
+}
+
+func (c *Client) get(ctx context.Context, path string, out any) error {
+	return c.send(ctx, http.MethodGet, path, nil, out)
+}
+
+// send makes one gateway call; a nil payload sends no body and no Content-Type.
+func (c *Client) send(ctx context.Context, method, path string, payload []byte, out any) error {
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.GatewayURL+path, body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("Content-Type", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
 		return err

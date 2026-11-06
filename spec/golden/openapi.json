@@ -2628,6 +2628,63 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.SdkWorkflowRun": {
+        "properties": {
+          "attributes": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "closed_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "continued_to": {
+            "type": "string"
+          },
+          "failure": {
+            "$ref": "#/components/schemas/JoobQUI.Api.Views.StepError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "output": {},
+          "queries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "run": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "closed",
+          "run",
+          "started_at",
+          "output",
+          "attributes",
+          "queries"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.SdkWorkflowSignaled": {
         "properties": {
           "accepted": {
@@ -7116,6 +7173,331 @@
           }
         ],
         "summary": "Start a durable workflow execution",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/workflows/{id}": {
+      "get": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.DescribeWorkflowEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkWorkflowRun"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer"
+            ]
+          }
+        ],
+        "summary": "Describe one workflow run: status, output, failure and search attributes",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/api/v1/sdk/workflows/{id}/history": {
+      "get": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.WorkflowHistoryEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Items.JoobQPro.Workflows.HistoryEvent"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer"
+            ]
+          }
+        ],
+        "summary": "The events of a workflow run, after after_seq, at most limit",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/api/v1/sdk/workflows/{id}/query": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.QueryWorkflowEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.QueryResult"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Ask a workflow run a read-only question",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/sdk/workflows/{id}/result": {
+      "get": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.WorkflowResultEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SdkWorkflowRun"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:viewer"
+            ]
+          }
+        ],
+        "summary": "The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "viewer"
+      }
+    },
+    "/api/v1/sdk/workflows/{id}/search-attributes": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.UpsertWorkflowAttributesEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "remove": {},
+                  "set": {}
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.AttributesChanged"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Set and remove search attributes of a workflow's open run",
         "tags": [
           "Sdk"
         ],

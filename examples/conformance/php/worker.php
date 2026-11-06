@@ -201,6 +201,30 @@ final class RateLimitJob extends ConfJob
     }
 }
 
+final class WfClientJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.wfclient'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $wf = $p['wf_id'];
+        $doubled = $ctx->queryWorkflow($wf, 'doubled');
+        $run = $ctx->describeWorkflow($wf);
+        $events = $ctx->workflowHistory($wf);
+        $changed = $ctx->upsertWorkflowAttributes($wf, set: ['conf_tag' => $p['probe']]);
+        $ctx->signalWorkflow($wf, 'release', ['by' => $p['probe']]);
+        $result = $ctx->workflowResult($wf, waitMs: 20000);
+        return report($ctx, 'wfclient', $p, [
+            'doubled' => $doubled,
+            'status' => $run['status'] ?? null,
+            'closed' => $run['closed'] ?? null,
+            'events' => count($events),
+            'tag' => $changed['attributes']['conf_tag'] ?? null,
+            'result_status' => $result['status'] ?? null,
+            'result_closed' => $result['closed'] ?? null,
+        ]);
+    }
+}
+
 final class UniqueSlowJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.uniqueslow'; }
@@ -307,7 +331,7 @@ $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('J
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
     appFactory: fn () => new App());
-foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, SlowJob::class] as $job) {
+foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, SlowJob::class, WfClientJob::class] as $job) {
     $worker->registerJob($job);
 }
 foreach ($workflows as $w) {

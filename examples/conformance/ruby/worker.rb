@@ -158,6 +158,24 @@ class RateLimitJob
   end
 end
 
+class WfClientJob
+  include JoobQ::Job
+  job_name "conf.wfclient"
+  queue QUEUE
+  def self.perform(p, ctx)
+    wf = p["wf_id"]
+    doubled = ctx.query_workflow(wf, "doubled")
+    run = ctx.describe_workflow(wf)
+    events = ctx.workflow_history(wf)
+    changed = ctx.upsert_workflow_attributes(wf, set: { conf_tag: p["probe"] })
+    ctx.signal_workflow(id: wf, name: "release", payload: { by: p["probe"] })
+    result = ctx.workflow_result(wf, wait_ms: 20_000)
+    report(ctx, "wfclient", p, doubled: doubled, status: run["status"], closed: run["closed"],
+                               events: events.size, tag: (changed["attributes"] || {})["conf_tag"],
+                               result_status: result["status"], result_closed: result["closed"])
+  end
+end
+
 class UniqueSlowJob
   include JoobQ::Job
   job_name "conf.uniqueslow"
@@ -264,6 +282,6 @@ worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
 [ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
  OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob,
- UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, SlowJob].each { |j| worker.register_job(j) }
+ UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, SlowJob, WfClientJob].each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
 worker.start

@@ -15,6 +15,11 @@
 #   - POST /api/v1/sdk/workers/register: Register or heartbeat a polyglot SDK worker
 #   - POST /api/v1/sdk/workers/{id}/deregister: Deregister a polyglot SDK worker on shutdown
 #   - POST /api/v1/sdk/workflows: Start a durable workflow execution
+#   - GET /api/v1/sdk/workflows/{id}: Describe one workflow run: status, output, failure and search attributes
+#   - GET /api/v1/sdk/workflows/{id}/history: The events of a workflow run, after after_seq, at most limit
+#   - POST /api/v1/sdk/workflows/{id}/query: Ask a workflow run a read-only question
+#   - GET /api/v1/sdk/workflows/{id}/result: The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close
+#   - POST /api/v1/sdk/workflows/{id}/search-attributes: Set and remove search attributes of a workflow's open run
 #   - POST /api/v1/sdk/workflows/{id}/signal: Deliver an asynchronous signal to a running workflow
 # NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 # excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
@@ -574,6 +579,30 @@ class ExecutionContext:
     def rate_limit(self, key: str, limit: int, period_ms: int) -> Dict[str, Any]:
         return self.client.rate_limit(key, limit, period_ms)
 
+    def describe_workflow(self, workflow_id: str) -> Dict[str, Any]:
+        return self.client.describe_workflow(workflow_id)
+
+    def workflow_result(self, workflow_id: str, wait_ms: int = 0) -> Dict[str, Any]:
+        return self.client.workflow_result(workflow_id, wait_ms)
+
+    def workflow_history(self, workflow_id: str, after_seq: int = 0, limit: int = 200) -> List[Dict[str, Any]]:
+        return self.client.workflow_history(workflow_id, after_seq, limit)
+
+    def query_workflow(self, workflow_id: str, name: str) -> Any:
+        return self.client.query_workflow(workflow_id, name)
+
+    def signal_workflow(self, workflow_id: str, name: str, payload: Any = None) -> Dict[str, Any]:
+        return self.client.signal_workflow(workflow_id, name, payload)
+
+    def upsert_workflow_attributes(self, workflow_id: str, set: Optional[Dict[str, Any]] = None,
+                                   remove: Optional[List[str]] = None) -> Dict[str, Any]:
+        return self.client.upsert_workflow_attributes(workflow_id, set, remove)
+
+
+def _seg(value: str) -> str:
+    """A workflow id as one URL path segment."""
+    return urllib.parse.quote(str(value), safe="")
+
 
 def failure(exc: BaseException, retryable: bool = True, checkpoints: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The fields that report `exc` to the gateway (`fail`, and a `fail` item of `ack_tasks`)."""
@@ -780,6 +809,30 @@ class JoobQClient:
             "payload": payload,
         })
 
+    def describe_workflow(self, workflow_id: str) -> Dict[str, Any]:
+        """One run (Pro): {id, name, status, closed, run, started_at, closed_at, continued_to, output, failure,
+        attributes, queries}. Payload fields with secret-looking names are masked, as in the console."""
+        return self._get(f"/api/v1/sdk/workflows/{_seg(workflow_id)}")
+
+    def workflow_result(self, workflow_id: str, wait_ms: int = 0) -> Dict[str, Any]:
+        """The run at the end of the workflow's continue-as-new chain (Pro), waiting up to `wait_ms` (at most 25000)
+        for it to close; same shape as `describe_workflow`. `closed` false means it was still open when the wait ended."""
+        return self._get(f"/api/v1/sdk/workflows/{_seg(workflow_id)}/result?wait_ms={int(wait_ms)}")
+
+    def workflow_history(self, workflow_id: str, after_seq: int = 0, limit: int = 200) -> List[Dict[str, Any]]:
+        """The run's events after `after_seq` (Pro), at most `limit`, oldest first."""
+        res = self._get(f"/api/v1/sdk/workflows/{_seg(workflow_id)}/history?after_seq={int(after_seq)}&limit={int(limit)}")
+        return res.get("items", [])
+
+    def query_workflow(self, workflow_id: str, name: str) -> Any:
+        """Asks the run a read-only question (Pro); returns the answer."""
+        return self._post(f"/api/v1/sdk/workflows/{_seg(workflow_id)}/query", {"name": name}).get("result")
+
+    def upsert_workflow_attributes(self, workflow_id: str, set: Optional[Dict[str, Any]] = None,
+                                   remove: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Sets and/or removes search attributes of the workflow's open run (Pro); returns {id, attributes}."""
+        return self._post(f"/api/v1/sdk/workflows/{_seg(workflow_id)}/search-attributes", {"set": set, "remove": remove})
+
     def register_schedule(
         self,
         name: str,
@@ -968,14 +1021,22 @@ class JoobQClient:
         self._local.conn = None
 
     def _post(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
-        data = json.dumps(body).encode("utf-8")
-        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
+        return self._send("POST", path, body)
+
+    def _get(self, path: str) -> Dict[str, Any]:
+        return self._send("GET", path, None)
+
+    def _send(self, method: str, path: str, body: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = {"Authorization": f"Bearer {self.token}"}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
         target = (self._url.path or "") + path
         while True:
             conn = self._connection()
             reused = self._local.used
             try:
-                conn.request("POST", f"{self.gateway_url}{path}" if self._local.absolute else target, data, headers)
+                conn.request(method, f"{self.gateway_url}{path}" if self._local.absolute else target, data, headers)
                 resp = conn.getresponse()
                 raw = resp.read()
             except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError):

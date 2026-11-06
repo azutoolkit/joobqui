@@ -96,6 +96,19 @@ const jobs = [
     const r3 = await ctx.rateLimit(key, 2, 60000)
     return report(ctx, 'ratelimit', p, { allowed1: r1.allowed, allowed2: r2.allowed, allowed3: r3.allowed, retry3: r3.retryAfterMs })
   } }),
+  defineJob<App>({ name: 'conf.wfclient', queue: QUEUE, perform: async (p, ctx) => {
+    const wf = p.wf_id
+    const doubled = await ctx.queryWorkflow(wf, 'doubled')
+    const run = await ctx.describeWorkflow(wf)
+    const events = await ctx.workflowHistory(wf)
+    const changed = await ctx.upsertWorkflowAttributes(wf, { conf_tag: p.probe })
+    await ctx.signalWorkflow(wf, 'release', { by: p.probe })
+    const result = await ctx.workflowResult(wf, 20000)
+    return report(ctx, 'wfclient', p, {
+      doubled, status: run.status, closed: run.closed, events: events.length, tag: changed.attributes?.conf_tag,
+      result_status: result.status, result_closed: result.closed,
+    })
+  } }),
   uniqueslow,
   defineJob<App>({ name: 'conf.produce_unique', queue: QUEUE, perform: async (p, ctx) => {
     const key = `um-${p.probe}` // same key + until_executed: the second enqueue is deduplicated while the first runs

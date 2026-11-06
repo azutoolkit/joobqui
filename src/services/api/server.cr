@@ -127,11 +127,15 @@ module JoobQUI::Api
       @workflow_scheduler = engine_schedules.try { |es| WorkflowScheduler.new(es) } if workflow_scheduler
       # The console's workflow routes drive the joobq-pro engine; they exist only with a Pro licence. Without one the
       # console hides them (capabilities `pro` is false) and the SDK gateway's workflow routes answer 402.
+      workflow_reads = nil
+      attribute_routes = nil
       if pro_client
         presenter = Resources::WorkflowPresenter.new(definitions, pro_client.builds, blueprints)
-        Resources::Workflows.new(pro_client, workflows, presenter).routes(router)
+        workflow_reads = Resources::Workflows.new(pro_client, workflows, presenter)
+        workflow_reads.routes(router)
         Resources::WorkflowDefinitions.new(workflows, redis).routes(router)
-        Resources::SearchAttributeRoutes.new(pro_client, presenter).routes(router)
+        attribute_routes = Resources::SearchAttributeRoutes.new(pro_client, presenter)
+        attribute_routes.routes(router)
         Resources::WorkflowLifecycle.new(pro_client, workflows, presenter).routes(router)
         engine_schedules.try do |es|
           Resources::WorkflowSchedules.new(es, workflows, presenter, workflow_scheduler, retention_settings.workflows_after.try(&.total_days.to_i)).routes(router)
@@ -160,7 +164,7 @@ module JoobQUI::Api
 
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
       @sdk_gateway = Resources::SdkGateway.new(@store, workflows, pro_client, versions["joobqui"]? || "0.1.0", blueprints,
-        sdk_notifier, JoobQUI::Schedules::SdkStore.new(redis), engine_schedules)
+        sdk_notifier, JoobQUI::Schedules::SdkStore.new(redis), engine_schedules, workflow_reads, attribute_routes)
       @sdk_gateway.routes(router)
 
       @hub = Stream::Hub.new(connect, redis)

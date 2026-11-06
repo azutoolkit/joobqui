@@ -158,6 +158,20 @@ def produce_options_job(payload, ctx):
     report(ctx, "produce_options", payload, status1=r1.get("status"), status2=r2.get("status"))
 
 
+@job("conf.wfclient", queue=QUEUE)
+def wfclient_job(payload, ctx):
+    wf = payload["wf_id"]
+    doubled = ctx.query_workflow(wf, "doubled")
+    run = ctx.describe_workflow(wf)
+    events = ctx.workflow_history(wf)
+    changed = ctx.upsert_workflow_attributes(wf, set={"conf_tag": payload["probe"]})
+    ctx.signal_workflow(wf, "release", {"by": payload["probe"]})
+    result = ctx.workflow_result(wf, wait_ms=20000)
+    report(ctx, "wfclient", payload, doubled=doubled, status=run.get("status"), closed=run.get("closed"),
+           events=len(events), tag=(changed.get("attributes") or {}).get("conf_tag"),
+           result_status=result.get("status"), result_closed=result.get("closed"))
+
+
 def step_a(inp, ctx):
     return {"doubled": inp["x"] * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")}
 
@@ -264,7 +278,7 @@ def main():
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
     for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
               produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job, ratelimit_job,
-              uniqueslow_job, produce_unique_job, reenqueue_unique_job):
+              uniqueslow_job, produce_unique_job, reenqueue_unique_job, wfclient_job):
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)

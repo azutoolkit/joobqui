@@ -137,6 +137,19 @@ public final class Worker {
                 return report(ctx, "ratelimit", p, map("allowed1", r1.allowed(), "allowed2", r2.allowed(),
                     "allowed3", r3.allowed(), "retry3", r3.retryAfterMs()));
             }),
+            JobDefinition.<App>of("conf.wfclient", QUEUE, 3, (p, ctx) -> {
+                String wfId = (String) m(p).get("wf_id");
+                Object doubled = ctx.queryWorkflow(wfId, "doubled");
+                Map<String, Object> run = ctx.describeWorkflow(wfId);
+                List<Map<String, Object>> events = ctx.workflowHistory(wfId);
+                Map<String, Object> changed = ctx.upsertWorkflowAttributes(wfId, map("conf_tag", m(p).get("probe")), null);
+                ctx.signalWorkflow(wfId, "release", map("by", m(p).get("probe")));
+                Map<String, Object> result = ctx.workflowResult(wfId, 20_000);
+                Object attrs = changed.get("attributes");
+                return report(ctx, "wfclient", p, map("doubled", doubled, "status", run.get("status"), "closed", run.get("closed"),
+                    "events", events.size(), "tag", attrs instanceof Map<?, ?> a ? a.get("conf_tag") : null,
+                    "result_status", result.get("status"), "result_closed", result.get("closed")));
+            }),
             uniqueslow,
             JobDefinition.<App>of("conf.produce_unique", QUEUE, 3, (p, ctx) -> {
                 String key = "um-" + m(p).get("probe");

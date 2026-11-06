@@ -96,6 +96,82 @@ module JoobQUI::Api::Endpoints::Sdk
     end
   end
 
+  struct DescribeWorkflowEndpoint
+    include Azu::Endpoint(NoInput, Azu::Response::Json(Views::SdkWorkflowRun))
+    include Served
+
+    get "/sdk/workflows/:id"
+    summary "Describe one workflow run: status, output, failure and search attributes"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkWorkflowRun)
+      Azu::Response::Json.new(@gateway.describe_workflow(params["id"]))
+    end
+  end
+
+  struct WorkflowResultEndpoint
+    include Azu::Endpoint(NoInput, Azu::Response::Json(Views::SdkWorkflowRun))
+    include Served
+
+    get "/sdk/workflows/:id/result"
+    summary "The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::SdkWorkflowRun)
+      Azu::Response::Json.new(@gateway.workflow_result(params["id"], api.query["wait_ms"]?))
+    end
+  end
+
+  struct WorkflowHistoryEndpoint
+    include Azu::Endpoint(NoInput, Azu::Response::Json(Views::Items(JoobQPro::Workflows::HistoryEvent)))
+    include Served
+
+    get "/sdk/workflows/:id/history"
+    summary "The events of a workflow run, after after_seq, at most limit"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::Items(JoobQPro::Workflows::HistoryEvent))
+      Azu::Response::Json.new(@gateway.workflow_history(params["id"], api))
+    end
+  end
+
+  struct QueryWorkflowEndpoint
+    include Azu::Endpoint(QueryWorkflowRequest, Azu::Response::Json(Views::QueryResult))
+    include Served
+
+    post "/sdk/workflows/:id/query"
+    summary "Ask a workflow run a read-only question"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::QueryResult)
+      Azu::Response::Json.new(@gateway.query_workflow(params["id"], query_workflow_request.name))
+    end
+  end
+
+  struct UpsertWorkflowAttributesEndpoint
+    include Azu::Endpoint(UpsertWorkflowAttributesRequest, Azu::Response::Json(Views::AttributesChanged))
+    include Served
+
+    post "/sdk/workflows/:id/search-attributes"
+    summary "Set and remove search attributes of a workflow's open run"
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Azu::Response::Json(Views::AttributesChanged)
+      body = upsert_workflow_attributes_request
+      Azu::Response::Json.new(@gateway.upsert_workflow_attributes(params["id"], body.set, body.remove, api))
+    end
+  end
+
   struct RegisterBlueprintEndpoint
     include Azu::Endpoint(RegisterBlueprintRequest, Azu::Response::Json(Views::SdkBlueprintRegistered))
     include Served

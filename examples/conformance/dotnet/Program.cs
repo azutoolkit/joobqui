@@ -125,6 +125,23 @@ namespace Conformance
                         ["allowed1"] = r1.Allowed, ["allowed2"] = r2.Allowed, ["allowed3"] = r3.Allowed, ["retry3"] = r3.RetryAfterMs,
                     });
                 }),
+                JobDefinition<App>.Define("conf.wfclient", Queue, 3, async (p, ctx) =>
+                {
+                    var probe = p?["probe"]?.GetValue<string>();
+                    var wf = p!["wf_id"]!.GetValue<string>();
+                    var doubled = await ctx.QueryWorkflowAsync(wf, "doubled");
+                    var run = await ctx.DescribeWorkflowAsync(wf);
+                    var events = await ctx.WorkflowHistoryAsync(wf);
+                    var changed = await ctx.UpsertWorkflowAttributesAsync(wf, set: new() { ["conf_tag"] = probe });
+                    await ctx.SignalWorkflowAsync(wf, "release", new { by = probe });
+                    var result = await ctx.WorkflowResultAsync(wf, waitMs: 20000);
+                    return await Report(ctx, "wfclient", p, new()
+                    {
+                        ["doubled"] = doubled, ["status"] = run?["status"]?.DeepClone(), ["closed"] = run?["closed"]?.DeepClone(),
+                        ["events"] = events.Count, ["tag"] = changed?["attributes"]?["conf_tag"]?.DeepClone(),
+                        ["result_status"] = result?["status"]?.DeepClone(), ["result_closed"] = result?["closed"]?.DeepClone(),
+                    });
+                }),
                 uniqueSlowJob,
                 JobDefinition<App>.Define("conf.produce_unique", Queue, 3, async (p, ctx) =>
                 {

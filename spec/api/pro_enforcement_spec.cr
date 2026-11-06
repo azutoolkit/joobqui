@@ -42,6 +42,42 @@ describe "Pro enforcement (workstream D2)" do
     end
   end
 
+  it "answers 402 pro_required on every SDK workflow client read with no Pro licence" do
+    ProLicense.without do
+      server = AccessSpec.server
+      %w[/api/v1/sdk/workflows/wf-1 /api/v1/sdk/workflows/wf-1/result /api/v1/sdk/workflows/wf-1/history].each do |path|
+        reply = ApiSpec.get(path, headers: ApiSpec::HEADER, on: server)
+        reply.status.should eq(402)
+        reply.json["error"]["code"].as_s.should eq("pro_required")
+      end
+      query = ApiSpec.post("/api/v1/sdk/workflows/wf-1/query", {name: "state"}, headers: ApiSpec::HEADER, on: server)
+      query.status.should eq(402)
+      upsert = ApiSpec.post("/api/v1/sdk/workflows/wf-1/search-attributes", {set: {tag: "x"}}, headers: ApiSpec::HEADER, on: server)
+      upsert.status.should eq(402)
+    end
+  end
+
+  it "describes a run and waits for its result through the SDK client reads with a valid Pro licence" do
+    server = AccessSpec.server
+    started = ApiSpec.post("/api/v1/sdk/workflows", {name: "demo-read", input: {} of String => String},
+      headers: ApiSpec::HEADER, on: server)
+    id = started.json["id"].as_s
+
+    run = ApiSpec.get("/api/v1/sdk/workflows/#{id}", headers: ApiSpec::HEADER, on: server)
+    run.status.should eq(200)
+    run.json["id"].as_s.should eq(id)
+    run.json["name"].as_s.should eq("demo-read")
+    run.json["closed"].as_bool.should eq(!{"pending", "running"}.includes?(run.json["status"].as_s))
+
+    ApiSpec.get("/api/v1/sdk/workflows/#{id}/result?wait_ms=0", headers: ApiSpec::HEADER, on: server).status.should eq(200)
+    ApiSpec.get("/api/v1/sdk/workflows/#{id}/result?wait_ms=99999", headers: ApiSpec::HEADER, on: server).status.should eq(422)
+    ApiSpec.get("/api/v1/sdk/workflows/#{id}/result?wait_ms=soon", headers: ApiSpec::HEADER, on: server).status.should eq(422)
+    ApiSpec.get("/api/v1/sdk/workflows/#{id}/history", headers: ApiSpec::HEADER, on: server).json["items"].as_a.should_not be_empty
+    ApiSpec.post("/api/v1/sdk/workflows/#{id}/query", {name: "state"}, headers: ApiSpec::HEADER, on: server).status.should eq(200)
+    ApiSpec.get("/api/v1/sdk/workflows/no-such-run", headers: ApiSpec::HEADER, on: server).status.should eq(404)
+    ApiSpec.post("/api/v1/sdk/workflows/no-such-run/query", {name: "state"}, headers: ApiSpec::HEADER, on: server).status.should eq(404)
+  end
+
   it "starts a workflow with a valid Pro licence" do
     server = AccessSpec.server # licensed by default (ProLicense.install at suite start)
     reply = ApiSpec.post("/api/v1/sdk/workflows", {name: "demo-ok", input: {} of String => String},

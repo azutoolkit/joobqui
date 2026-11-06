@@ -363,6 +363,46 @@ impl<TApp> ExecutionContext<TApp> {
         options.context = self.merged(&options.context);
         self.client()?.start_workflow(name, input, options)
     }
+
+    /// `JoobQClient::register_schedule`.
+    pub fn register_schedule(&self, options: ScheduleOptions) -> Result<Value> {
+        self.client()?.register_schedule(options)
+    }
+
+    /// `JoobQClient::rate_limit`.
+    pub fn rate_limit(&self, key: &str, limit: i32, period_ms: i64) -> Result<RateLimitResult> {
+        self.client()?.rate_limit(key, limit, period_ms)
+    }
+
+    /// `JoobQClient::describe_workflow` (Pro).
+    pub fn describe_workflow(&self, id: &str) -> Result<Value> {
+        self.client()?.describe_workflow(id)
+    }
+
+    /// `JoobQClient::workflow_result` (Pro).
+    pub fn workflow_result(&self, id: &str, wait_ms: u64) -> Result<Value> {
+        self.client()?.workflow_result(id, wait_ms)
+    }
+
+    /// `JoobQClient::workflow_history` (Pro).
+    pub fn workflow_history(&self, id: &str, after_seq: i64, limit: u32) -> Result<Vec<Value>> {
+        self.client()?.workflow_history(id, after_seq, limit)
+    }
+
+    /// `JoobQClient::query_workflow` (Pro).
+    pub fn query_workflow(&self, id: &str, name: &str) -> Result<Value> {
+        self.client()?.query_workflow(id, name)
+    }
+
+    /// `JoobQClient::signal_workflow`.
+    pub fn signal_workflow(&self, id: &str, name: &str, payload: Value) -> Result<bool> {
+        self.client()?.signal_workflow(id, name, payload)
+    }
+
+    /// `JoobQClient::upsert_workflow_attributes` (Pro).
+    pub fn upsert_workflow_attributes(&self, id: &str, set: Option<Map>, remove: Option<Vec<String>>) -> Result<Value> {
+        self.client()?.upsert_workflow_attributes(id, set, remove)
+    }
 }
 
 /// A handler of jobs, activities and compensations: its input and the context.
@@ -461,6 +501,10 @@ pub struct StartOptions {
     pub id: Option<String>,
     pub task_queue: Option<String>,
     pub context: Map,
+    /// Search attributes the run starts with (Pro).
+    pub search_attributes: Option<Map>,
+    /// The worker build the run is pinned to (Pro); the current default build when absent.
+    pub build: Option<String>,
 }
 
 /// The definition of a job schedule: its job, queue and when it runs. Pass exactly one of `cron`/`every`
@@ -792,7 +836,20 @@ impl JoobQClient {
     }
 
     fn post(&self, path: &str, body: Value) -> Result<Value> {
-        let res = self.agent.post(&self.endpoint(path)).set("Authorization", &format!("Bearer {}", self.token)).send_json(body);
+        self.send("POST", path, Some(body))
+    }
+
+    fn get(&self, path: &str) -> Result<Value> {
+        self.send("GET", path, None)
+    }
+
+    /// One call to the gateway: a JSON body (with its Content-Type) when there is one, none for a GET.
+    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        let req = self.agent.request(method, &self.endpoint(path)).set("Authorization", &format!("Bearer {}", self.token));
+        let res = match body {
+            Some(b) => req.send_json(b),
+            None => req.call(),
+        };
         match res {
             Ok(r) => {
                 let text = r.into_string().map_err(|e| Error::new(e.to_string()).with_class("TransportError"))?;
@@ -863,6 +920,7 @@ impl JoobQClient {
         let res = self.post("/api/v1/sdk/workflows", json!({
             "name": name, "input": input, "context": options.context, "id": options.id,
             "task_queue": options.task_queue.unwrap_or_else(|| "workflows".into()),
+            "search_attributes": options.search_attributes, "build": options.build,
         }))?;
         Ok(res["id"].as_str().unwrap_or_default().to_string())
     }
@@ -870,6 +928,38 @@ impl JoobQClient {
     pub fn signal_workflow(&self, id: &str, name: &str, payload: Value) -> Result<bool> {
         let res = self.post(&format!("/api/v1/sdk/workflows/{}/signal", id), json!({"name": name, "payload": payload}))?;
         Ok(res["accepted"].as_bool().unwrap_or(false))
+    }
+
+    /// One run (Pro; 402 without a licence): `{id, name, status, closed, run, started_at, closed_at, continued_to, output,
+    /// failure, attributes, queries}`. Payload fields with secret-looking names are masked, as in the console.
+    pub fn describe_workflow(&self, id: &str) -> Result<Value> {
+        self.get(&format!("/api/v1/sdk/workflows/{}", path_segment(id)))
+    }
+
+    /// The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence), waiting up to `wait_ms`
+    /// (at most 25000) for it to close; same shape as `describe_workflow`. `closed` false means it was still open when
+    /// the wait ended.
+    pub fn workflow_result(&self, id: &str, wait_ms: u64) -> Result<Value> {
+        self.get(&format!("/api/v1/sdk/workflows/{}/result?wait_ms={}", path_segment(id), wait_ms))
+    }
+
+    /// The run's events after `after_seq` (Pro; 402 without a licence), at most `limit` (the server's default is 200),
+    /// oldest first.
+    pub fn workflow_history(&self, id: &str, after_seq: i64, limit: u32) -> Result<Vec<Value>> {
+        let res = self.get(&format!("/api/v1/sdk/workflows/{}/history?after_seq={}&limit={}", path_segment(id), after_seq, limit))?;
+        Ok(res["items"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// Asks the run a read-only question declared with `Workflow::query` (Pro; 402 without a licence); answers the result.
+    pub fn query_workflow(&self, id: &str, name: &str) -> Result<Value> {
+        let res = self.post(&format!("/api/v1/sdk/workflows/{}/query", path_segment(id)), json!({"name": name}))?;
+        Ok(res["result"].clone())
+    }
+
+    /// Sets and/or removes search attributes of the workflow's open run (Pro; 402 without a licence); answers
+    /// `{id, attributes}`.
+    pub fn upsert_workflow_attributes(&self, id: &str, set: Option<Map>, remove: Option<Vec<String>>) -> Result<Value> {
+        self.post(&format!("/api/v1/sdk/workflows/{}/search-attributes", path_segment(id)), json!({"set": set, "remove": remove}))
     }
 
     pub fn register_worker(&self, worker_id: &str, queues: &[String], concurrency: usize) -> Result<()> {
@@ -987,6 +1077,19 @@ pub fn failure(error: &Error, checkpoints: Option<Map>) -> Value {
         "error_class": error.class, "error_message": message, "retryable": error.retryable, "sdk_language": "rust",
         "stack_frames": error.frames(), "raw_stacktrace": raw, "checkpoints": checkpoints,
     })
+}
+
+/// A workflow id as one URL path segment: every byte but the unreserved ones (`A-Z a-z 0-9 - . _ ~`) percent-encoded.
+fn path_segment(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
 }
 
 pub fn now_ms() -> i64 {

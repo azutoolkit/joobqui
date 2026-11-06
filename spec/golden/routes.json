@@ -2447,6 +2447,53 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkWorkflowRun": {
+            "properties": {
+              "attributes": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "closed": {
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "continued_to": {
+                "type": "string"
+              },
+              "failure": {
+                "$ref": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "output": {},
+              "queries": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "run": {
+                "format": "string",
+                "type": "string"
+              },
+              "started_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkWorkflowSignaled": {
             "properties": {
               "accepted": {
@@ -6140,6 +6187,244 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/workflows/{id}": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/history": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/query": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/result": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/search-attributes": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "remove": {},
+                      "set": {}
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/workflows/{id}/signal": {
           "post": {
             "operationId": "string",
@@ -8611,6 +8896,32 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQPro.Workflows.HistoryEvent": {
+            "properties": {
+              "attempt": {
+                "format": "string",
+                "type": "string"
+              },
+              "data": {},
+              "seq": {
+                "format": "string",
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "ts": {
+                "format": "string",
+                "type": "string"
+              },
+              "type": {
+                "enum": "array",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Endpoints.Sdk.AckItem": {
             "properties": {
               "checkpoints": {
@@ -8727,6 +9038,31 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.AttributesChanged": {
+            "properties": {
+              "attributes": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.Items.JoobQPro.Workflows.HistoryEvent": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.PolyglotFrame": {
             "properties": {
               "file": {
@@ -8739,6 +9075,13 @@
                 "format": "string",
                 "type": "string"
               }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.QueryResult": {
+            "properties": {
+              "result": {}
             },
             "required": "array",
             "type": "string"
@@ -9000,6 +9343,53 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkWorkflowRun": {
+            "properties": {
+              "attributes": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "closed": {
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "continued_to": {
+                "type": "string"
+              },
+              "failure": {
+                "$ref": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "output": {},
+              "queries": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "run": {
+                "format": "string",
+                "type": "string"
+              },
+              "started_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkWorkflowSignaled": {
             "properties": {
               "accepted": {
@@ -9021,6 +9411,33 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.StepError": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "raw_stacktrace": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              },
+              "type": {
                 "type": "string"
               }
             },
@@ -10139,6 +10556,244 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/workflows/{id}": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/history": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/query": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/result": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/search-attributes": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "remove": {},
+                      "set": {}
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/workflows/{id}/signal": {
           "post": {
             "operationId": "string",
@@ -10208,6 +10863,45 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 200
+  },
+  "admin GET /sdk/workflows/:id": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "details": null,
+        "message": "Workflow \"x\" does not exist"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 404
+  },
+  "admin GET /sdk/workflows/:id/history": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "details": null,
+        "message": "Workflow \"x\" does not exist"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 404
+  },
+  "admin GET /sdk/workflows/:id/result": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "details": null,
+        "message": "Workflow \"x\" does not exist"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 404
   },
   "admin GET /session": {
     "body": {
@@ -10894,6 +11588,32 @@
         "code": "invalid_request",
         "details": null,
         "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/workflows/:id/query": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/workflows/:id/search-attributes": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "Send set, remove or both"
       }
     },
     "cache-control": "no-store",
@@ -13817,6 +14537,53 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkWorkflowRun": {
+            "properties": {
+              "attributes": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "closed": {
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "continued_to": {
+                "type": "string"
+              },
+              "failure": {
+                "$ref": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "output": {},
+              "queries": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "run": {
+                "format": "string",
+                "type": "string"
+              },
+              "started_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkWorkflowSignaled": {
             "properties": {
               "accepted": {
@@ -17510,6 +18277,244 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/workflows/{id}": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/history": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/query": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/result": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/search-attributes": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "remove": {},
+                      "set": {}
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/workflows/{id}/signal": {
           "post": {
             "operationId": "string",
@@ -19989,6 +20994,32 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQPro.Workflows.HistoryEvent": {
+            "properties": {
+              "attempt": {
+                "format": "string",
+                "type": "string"
+              },
+              "data": {},
+              "seq": {
+                "format": "string",
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "ts": {
+                "format": "string",
+                "type": "string"
+              },
+              "type": {
+                "enum": "array",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Endpoints.Sdk.AckItem": {
             "properties": {
               "checkpoints": {
@@ -20105,6 +21136,31 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.AttributesChanged": {
+            "properties": {
+              "attributes": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.Items.JoobQPro.Workflows.HistoryEvent": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.PolyglotFrame": {
             "properties": {
               "file": {
@@ -20117,6 +21173,13 @@
                 "format": "string",
                 "type": "string"
               }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.QueryResult": {
+            "properties": {
+              "result": {}
             },
             "required": "array",
             "type": "string"
@@ -20378,6 +21441,53 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkWorkflowRun": {
+            "properties": {
+              "attributes": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "closed": {
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "continued_to": {
+                "type": "string"
+              },
+              "failure": {
+                "$ref": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "output": {},
+              "queries": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "run": {
+                "format": "string",
+                "type": "string"
+              },
+              "started_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkWorkflowSignaled": {
             "properties": {
               "accepted": {
@@ -20399,6 +21509,33 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.StepError": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "raw_stacktrace": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              },
+              "type": {
                 "type": "string"
               }
             },
@@ -21517,6 +22654,244 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/workflows/{id}": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/history": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/query": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/result": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/search-attributes": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "remove": {},
+                      "set": {}
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/workflows/{id}/signal": {
           "post": {
             "operationId": "string",
@@ -21586,6 +22961,45 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 200
+  },
+  "anonymous GET /sdk/workflows/:id": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous GET /sdk/workflows/:id/history": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous GET /sdk/workflows/:id/result": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
   },
   "anonymous GET /session": {
     "body": {
@@ -22277,6 +23691,32 @@
     "status": 401
   },
   "anonymous POST /sdk/workflows": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/workflows/:id/query": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/workflows/:id/search-attributes": {
     "body": {
       "error": {
         "code": "unauthenticated",
@@ -25186,6 +26626,53 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkWorkflowRun": {
+            "properties": {
+              "attributes": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "closed": {
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "continued_to": {
+                "type": "string"
+              },
+              "failure": {
+                "$ref": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "output": {},
+              "queries": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "run": {
+                "format": "string",
+                "type": "string"
+              },
+              "started_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkWorkflowSignaled": {
             "properties": {
               "accepted": {
@@ -28879,6 +30366,244 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/workflows/{id}": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/history": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/query": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/result": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/search-attributes": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "remove": {},
+                      "set": {}
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/workflows/{id}/signal": {
           "post": {
             "operationId": "string",
@@ -31350,6 +33075,32 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQPro.Workflows.HistoryEvent": {
+            "properties": {
+              "attempt": {
+                "format": "string",
+                "type": "string"
+              },
+              "data": {},
+              "seq": {
+                "format": "string",
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "ts": {
+                "format": "string",
+                "type": "string"
+              },
+              "type": {
+                "enum": "array",
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Endpoints.Sdk.AckItem": {
             "properties": {
               "checkpoints": {
@@ -31466,6 +33217,31 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.AttributesChanged": {
+            "properties": {
+              "attributes": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.Items.JoobQPro.Workflows.HistoryEvent": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.PolyglotFrame": {
             "properties": {
               "file": {
@@ -31478,6 +33254,13 @@
                 "format": "string",
                 "type": "string"
               }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.QueryResult": {
+            "properties": {
+              "result": {}
             },
             "required": "array",
             "type": "string"
@@ -31739,6 +33522,53 @@
             "required": "array",
             "type": "string"
           },
+          "JoobQUI.Api.Views.SdkWorkflowRun": {
+            "properties": {
+              "attributes": {
+                "additionalProperties": {},
+                "type": "string"
+              },
+              "closed": {
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "continued_to": {
+                "type": "string"
+              },
+              "failure": {
+                "$ref": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "output": {},
+              "queries": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "string"
+              },
+              "run": {
+                "format": "string",
+                "type": "string"
+              },
+              "started_at": {
+                "format": "string",
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
           "JoobQUI.Api.Views.SdkWorkflowSignaled": {
             "properties": {
               "accepted": {
@@ -31760,6 +33590,33 @@
                 "type": "string"
               },
               "status": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
+          },
+          "JoobQUI.Api.Views.StepError": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "raw_stacktrace": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "string"
+              },
+              "sdk_language": {
+                "type": "string"
+              },
+              "stack_frames": {
+                "items": {
+                  "$ref": "string"
+                },
+                "type": "string"
+              },
+              "type": {
                 "type": "string"
               }
             },
@@ -32878,6 +34735,244 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/workflows/{id}": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/history": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/query": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/result": {
+          "get": {
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/sdk/workflows/{id}/search-attributes": {
+          "post": {
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "remove": {},
+                      "set": {}
+                    },
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/sdk/workflows/{id}/signal": {
           "post": {
             "operationId": "string",
@@ -32947,6 +35042,45 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 200
+  },
+  "operator GET /sdk/workflows/:id": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "details": null,
+        "message": "Workflow \"x\" does not exist"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 404
+  },
+  "operator GET /sdk/workflows/:id/history": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "details": null,
+        "message": "Workflow \"x\" does not exist"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 404
+  },
+  "operator GET /sdk/workflows/:id/result": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "details": null,
+        "message": "Workflow \"x\" does not exist"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 404
   },
   "operator GET /session": {
     "body": {
@@ -33639,6 +35773,32 @@
         "code": "invalid_request",
         "details": null,
         "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/workflows/:id/query": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/workflows/:id/search-attributes": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "Send set, remove or both"
       }
     },
     "cache-control": "no-store",

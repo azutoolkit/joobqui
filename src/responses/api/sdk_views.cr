@@ -9,6 +9,14 @@ module JoobQUI::Api::Views
     include JSON::Serializable
   end
 
+  # A workflow run as the SDK client sees it (`GET /sdk/workflows/:id`, `/result`): payloads masked by key like the console's.
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  record SdkWorkflowRun, id : String, name : String, status : String, closed : Bool, run : Int32, started_at : Int64,
+    closed_at : Int64?, continued_to : String?, output : JSON::Any, failure : StepError?,
+    attributes : Hash(String, JSON::Any), queries : Array(String) do
+    include JSON::Serializable
+  end
+
   @[JSON::Serializable::Options(emit_nulls: true)]
   record SdkWorkflowSignaled, id : String, accepted : Bool do
     include JSON::Serializable

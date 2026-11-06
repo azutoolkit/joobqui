@@ -140,6 +140,31 @@ module JoobQUI::Api::Endpoints::Sdk
     validate name, presence: true, size: 1..200, message: "name is required"
   end
 
+  # `POST /sdk/workflows/:id/query`: ask a run one of its declared (or built-in) read-only questions.
+  struct QueryWorkflowRequest
+    include Contract
+
+    getter name : String
+
+    def initialize(@name)
+    end
+
+    validate name, presence: true, size: 1..200, message: "name is required"
+  end
+
+  # `POST /sdk/workflows/:id/search-attributes`: set and/or remove search attributes of the open run.
+  struct UpsertWorkflowAttributesRequest
+    include Contract
+
+    @[URI::Params::Field(ignore: true)]
+    getter set : JSON::Any?
+    @[URI::Params::Field(ignore: true)]
+    getter remove : JSON::Any?
+
+    def initialize(@set : JSON::Any? = nil, @remove : JSON::Any? = nil)
+    end
+  end
+
   # A worker's workflow blueprint (`templates/sdks/CONTRACT.md`, "Blueprint registration").
   struct RegisterBlueprintRequest
     include Contract

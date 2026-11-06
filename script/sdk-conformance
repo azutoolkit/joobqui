@@ -41,7 +41,7 @@ SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
     "schedule_recurring", "job_rate_limited", "job_unique_mode",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_parallel_overlap", "wf_signal", "wf_timer",
-    "wf_query", "wf_blueprint", "wf_resume", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
+    "wf_query", "wf_client_read", "wf_blueprint", "wf_resume", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
 CONCURRENT = SCENARIOS[:-5]  # the last five kill, stop or reconnect the worker
 # The worker transport's defaults (templates/sdks/CONTRACT.md, "Worker loop"): leases held beyond the free slots, outcomes
@@ -316,8 +316,8 @@ class Suite:
             raise Fail(f"crystal producer failed: {out.stderr.strip()[-300:]}")
         return out.stdout.strip().splitlines()[-1]
 
-    def start_wf(self, kind: str, payload: dict, context: Optional[dict] = None) -> str:
-        wf_id = f"conf-{kind}-{self.lang}-{self.nonce}"
+    def start_wf(self, kind: str, payload: dict, context: Optional[dict] = None, tag: str = "") -> str:
+        wf_id = f"conf-{kind}{tag}-{self.lang}-{self.nonce}"  # tag: a second run of the same blueprint in one suite
         if self.native:
             self.api.start_native(self.wf_name(kind), wf_id, payload)
         else:
@@ -499,10 +499,19 @@ class Suite:
         probe = self.probe("schedule_recurring")
         self.enqueue("conf.register_sched", {"probe": probe})
         self.result("register_sched", probe)  # the worker registered the schedule through the gateway
-        # The web process runs the schedule runner (reconciles every ~15 s); the "every 3 seconds" schedule then fires
-        # and a worker subscribed to the queue runs conf.sched. Firing at all proves registration took effect. Allow
-        # room for the reconcile + first tick.
-        self.result("sched", probe, timeout=60)
+        try:
+            # The web process runs the schedule runner (reconciles every ~15 s); the "every 3 seconds" schedule then
+            # fires and a worker subscribed to the queue runs conf.sched. Firing at all proves registration took effect.
+            # Allow room for the reconcile + first tick.
+            self.result("sched", probe, timeout=60)
+        finally:
+            # Left running, it adds a result every 3 s for the rest of the run (and of every later run on this Redis),
+            # pushing other scenarios' results off the first page the harness reads. The console id is derived from
+            # the name and the schedule's content, so look it up by name.
+            name = f"conf-sched-{self.lang}-{probe}"
+            for item in self.api.get("/api/v1/schedules").get("items", []):
+                if item.get("name") == name:
+                    self.api.call("POST", f"/api/v1/schedules/{urllib.parse.quote(item['id'], safe='')}/pause")
 
     def results_for(self, scenario: str, probe: str) -> List[dict]:
         page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")
@@ -588,6 +597,26 @@ class Suite:
         check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
         got = self.api.query(wf, "released_by")
         check(got == "bob-" + self.nonce, f"query released_by answered {got!r} after the run closed")
+
+    def wf_client_read(self) -> None:
+        # The SDK client's read surface (describe, result, history, query, search-attribute upsert) is gateway-mediated;
+        # the native Crystal engine reads its runs in-process.
+        if self.native:
+            raise NotApplicable("gateway-mediated workflow client reads")
+        probe = self.probe("wf_client_read")
+        wf = self.start_wf("query", {"x": 21, "who": probe}, tag="-client")
+        wait_for("the hold step to wait", lambda: (step_of(self.api.workflow(wf), "hold") or {}).get("status") == "waiting", 30)
+        self.enqueue("conf.wfclient", {"probe": probe, "wf_id": wf})
+        r = self.result("wfclient", probe, timeout=60)["payload"]
+        check(r.get("doubled") == 42, f"query_workflow doubled answered {r.get('doubled')!r}, expected 42")
+        check(r.get("status") == "running" and r.get("closed") is False,
+              f"describe_workflow before the signal: status {r.get('status')!r}, closed {r.get('closed')!r}")
+        check(isinstance(r.get("events"), int) and r.get("events") > 0, f"workflow_history returned {r.get('events')!r} events")
+        check(r.get("tag") == probe, f"upsert_workflow_attributes answered conf_tag {r.get('tag')!r}, expected {probe!r}")
+        check(r.get("result_status") == "completed" and r.get("result_closed") is True,
+              f"workflow_result after the signal: status {r.get('result_status')!r}, closed {r.get('result_closed')!r}")
+        attrs = self.api.workflow(wf).get("attributes") or {}
+        check(attrs.get("conf_tag") == probe, f"the run's attributes are {attrs!r}, expected conf_tag {probe!r}")
 
     def wf_blueprint(self) -> None:
         # The console shows the whole structure, also the steps that have not run yet.
@@ -934,6 +963,7 @@ def main() -> int:
         })
         env.setdefault("SESSION_SECRET", secrets.token_hex(32))
         env.setdefault("JOOBQUI_PAYLOAD_KEYS", "conf1:" + secrets.token_hex(32))
+        env.setdefault("JOOBQUI_WORKFLOW_ATTRIBUTES", "conf_tag:keyword")  # wf_client_read upserts it
         for name in ("DATABASE_URL",):
             if not env.get(name):
                 print(f"{name} is required (an empty database)", file=sys.stderr)

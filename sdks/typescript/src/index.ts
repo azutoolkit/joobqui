@@ -15,6 +15,11 @@
 //   - POST /api/v1/sdk/workers/register: Register or heartbeat a polyglot SDK worker
 //   - POST /api/v1/sdk/workers/{id}/deregister: Deregister a polyglot SDK worker on shutdown
 //   - POST /api/v1/sdk/workflows: Start a durable workflow execution
+//   - GET /api/v1/sdk/workflows/{id}: Describe one workflow run: status, output, failure and search attributes
+//   - GET /api/v1/sdk/workflows/{id}/history: The events of a workflow run, after after_seq, at most limit
+//   - POST /api/v1/sdk/workflows/{id}/query: Ask a workflow run a read-only question
+//   - GET /api/v1/sdk/workflows/{id}/result: The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close
+//   - POST /api/v1/sdk/workflows/{id}/search-attributes: Set and remove search attributes of a workflow's open run
 //   - POST /api/v1/sdk/workflows/{id}/signal: Deliver an asynchronous signal to a running workflow
 // NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
@@ -635,6 +640,34 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   async rateLimit(key: string, limit: number, periodMs: number): Promise<{ allowed: boolean; retryAfterMs: number }> {
     return this.client.rateLimit(key, limit, periodMs)
   }
+
+  async signalWorkflow(id: string, name: string, payload: unknown = null): Promise<{ id: string; accepted: boolean }> {
+    return this.client.signalWorkflow(id, name, payload)
+  }
+
+  async describeWorkflow(id: string): Promise<Record<string, any>> {
+    return this.client.describeWorkflow(id)
+  }
+
+  async workflowResult(id: string, waitMs = 0): Promise<Record<string, any>> {
+    return this.client.workflowResult(id, waitMs)
+  }
+
+  async workflowHistory(id: string, afterSeq = 0, limit = 200): Promise<Record<string, any>[]> {
+    return this.client.workflowHistory(id, afterSeq, limit)
+  }
+
+  async queryWorkflow(id: string, name: string): Promise<any> {
+    return this.client.queryWorkflow(id, name)
+  }
+
+  async upsertWorkflowAttributes(
+    id: string,
+    set: Record<string, unknown> | null = null,
+    remove: string[] | null = null,
+  ): Promise<Record<string, any>> {
+    return this.client.upsertWorkflowAttributes(id, set, remove)
+  }
 }
 
 export interface EnqueueJobOptions {
@@ -805,6 +838,43 @@ export class JoobQClient {
     return this.post(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/signal`, { name, payload })
   }
 
+  /** One run (Pro; 402 without a licence): `{id, name, status, closed, run, started_at, closed_at, continued_to, output,
+   * failure, attributes, queries}`. Payload fields with secret-looking names are masked, as in the console. */
+  async describeWorkflow(id: string): Promise<Record<string, any>> {
+    return this.get(`/api/v1/sdk/workflows/${encodeURIComponent(id)}`)
+  }
+
+  /** The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence), waiting up to `waitMs`
+   * (at most 25000) for it to close; same shape as `describeWorkflow`. `closed` false means it was still open when the
+   * wait ended. */
+  async workflowResult(id: string, waitMs = 0): Promise<Record<string, any>> {
+    return this.get(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/result?wait_ms=${Math.trunc(waitMs)}`)
+  }
+
+  /** The run's events after `afterSeq` (Pro; 402 without a licence), at most `limit`, oldest first. */
+  async workflowHistory(id: string, afterSeq = 0, limit = 200): Promise<Record<string, any>[]> {
+    const res = await this.get<{ items?: Record<string, any>[] }>(
+      `/api/v1/sdk/workflows/${encodeURIComponent(id)}/history?after_seq=${Math.trunc(afterSeq)}&limit=${Math.trunc(limit)}`,
+    )
+    return res.items ?? []
+  }
+
+  /** Asks the run a read-only question (Pro; 402 without a licence); returns the answer. */
+  async queryWorkflow(id: string, name: string): Promise<any> {
+    const res = await this.post<{ result?: unknown }>(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/query`, { name })
+    return res.result ?? null
+  }
+
+  /** Sets and/or removes search attributes of the workflow's open run (Pro; 402 without a licence); returns
+   * `{id, attributes}`. */
+  async upsertWorkflowAttributes(
+    id: string,
+    set: Record<string, unknown> | null = null,
+    remove: string[] | null = null,
+  ): Promise<Record<string, any>> {
+    return this.post(`/api/v1/sdk/workflows/${encodeURIComponent(id)}/search-attributes`, { set, remove })
+  }
+
   /** Consumes one token from the distributed rate limiter `key` (at most `limit` per `periodMs`). `allowed` is false
    * when the window is exhausted; `retryAfterMs` says how long until a token frees up. */
   async rateLimit(key: string, limit: number, periodMs: number): Promise<{ allowed: boolean; retryAfterMs: number }> {
@@ -972,13 +1042,20 @@ export class JoobQClient {
   }
 
   private async post<R>(path: string, body: unknown): Promise<R> {
+    return this.send<R>('POST', path, body)
+  }
+
+  private async get<R>(path: string): Promise<R> {
+    return this.send<R>('GET', path, undefined)
+  }
+
+  private async send<R>(method: 'GET' | 'POST', path: string, body: unknown): Promise<R> {
+    const headers: Record<string, string> = { Authorization: `Bearer ${this.token}` }
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
     const res = await fetch(`${this.gatewayUrl}${path}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
     })
     if (!res.ok) {
       throw new GatewayError(res.status, await res.text())

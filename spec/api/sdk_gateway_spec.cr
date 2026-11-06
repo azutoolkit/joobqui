@@ -30,6 +30,11 @@ describe JoobQUI::Api::Resources::SdkGateway do
       "/api/v1/sdk/workers/register",
       "/api/v1/sdk/workers/{id}/deregister",
       "/api/v1/sdk/workflows",
+      "/api/v1/sdk/workflows/{id}",
+      "/api/v1/sdk/workflows/{id}/history",
+      "/api/v1/sdk/workflows/{id}/query",
+      "/api/v1/sdk/workflows/{id}/result",
+      "/api/v1/sdk/workflows/{id}/search-attributes",
       "/api/v1/sdk/workflows/{id}/signal",
     ])
     paths.any? { |p| p.includes?("pause") || p.includes?("redrive") || p.includes?("cancel") || p.includes?("terminate") }.should be_false

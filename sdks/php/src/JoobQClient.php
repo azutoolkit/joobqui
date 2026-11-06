@@ -16,6 +16,11 @@
 //   - POST /api/v1/sdk/workers/register: Register or heartbeat a polyglot SDK worker
 //   - POST /api/v1/sdk/workers/{id}/deregister: Deregister a polyglot SDK worker on shutdown
 //   - POST /api/v1/sdk/workflows: Start a durable workflow execution
+//   - GET /api/v1/sdk/workflows/{id}: Describe one workflow run: status, output, failure and search attributes
+//   - GET /api/v1/sdk/workflows/{id}/history: The events of a workflow run, after after_seq, at most limit
+//   - POST /api/v1/sdk/workflows/{id}/query: Ask a workflow run a read-only question
+//   - GET /api/v1/sdk/workflows/{id}/result: The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close
+//   - POST /api/v1/sdk/workflows/{id}/search-attributes: Set and remove search attributes of a workflow's open run
 //   - POST /api/v1/sdk/workflows/{id}/signal: Deliver an asynchronous signal to a running workflow
 // NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
@@ -644,6 +649,48 @@ final class ExecutionContext
         $options['context'] = array_merge($this->context, (array)($options['context'] ?? []));
         return $this->client->startWorkflow($name, $input, $options);
     }
+
+    /** See `JoobQClient::rateLimit`. */
+    public function rateLimit(string $key, int $limit, int $periodMs): array
+    {
+        return $this->client->rateLimit($key, $limit, $periodMs);
+    }
+
+    /** See `JoobQClient::signalWorkflow`. */
+    public function signalWorkflow(string $id, string $name, mixed $payload = null): array
+    {
+        return $this->client->signalWorkflow($id, $name, $payload);
+    }
+
+    /** See `JoobQClient::describeWorkflow` (Pro). */
+    public function describeWorkflow(string $id): array
+    {
+        return $this->client->describeWorkflow($id);
+    }
+
+    /** See `JoobQClient::workflowResult` (Pro). */
+    public function workflowResult(string $id, int $waitMs = 0): array
+    {
+        return $this->client->workflowResult($id, $waitMs);
+    }
+
+    /** See `JoobQClient::workflowHistory` (Pro). */
+    public function workflowHistory(string $id, int $afterSeq = 0, int $limit = 200): array
+    {
+        return $this->client->workflowHistory($id, $afterSeq, $limit);
+    }
+
+    /** See `JoobQClient::queryWorkflow` (Pro). */
+    public function queryWorkflow(string $id, string $name): mixed
+    {
+        return $this->client->queryWorkflow($id, $name);
+    }
+
+    /** See `JoobQClient::upsertWorkflowAttributes` (Pro). */
+    public function upsertWorkflowAttributes(string $id, ?array $set = null, ?array $remove = null): array
+    {
+        return $this->client->upsertWorkflowAttributes($id, $set, $remove);
+    }
 }
 
 final class JoobQClient
@@ -782,11 +829,57 @@ final class JoobQClient
         ]);
     }
 
+    /** Sends signal `$name` with `$payload` to the workflow's open run. */
     public function signalWorkflow(string $id, string $name, mixed $payload = null): array
     {
         return $this->post('/api/v1/sdk/workflows/' . rawurlencode($id) . '/signal', [
             'name' => $name,
             'payload' => $payload,
+        ]);
+    }
+
+    /**
+     * One run (Pro; 402 without a licence): `['id', 'name', 'status', 'closed', 'run', 'started_at', 'closed_at',
+     * 'continued_to', 'output', 'failure', 'attributes', 'queries']`. Payload fields with secret-looking names are
+     * masked, as in the console.
+     */
+    public function describeWorkflow(string $id): array
+    {
+        return $this->get('/api/v1/sdk/workflows/' . rawurlencode($id));
+    }
+
+    /**
+     * The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence), waiting up to `$waitMs`
+     * (at most 25000) for it to close; same shape as `describeWorkflow`. `closed` false means it was still open when
+     * the wait ended.
+     */
+    public function workflowResult(string $id, int $waitMs = 0): array
+    {
+        return $this->get('/api/v1/sdk/workflows/' . rawurlencode($id) . '/result?wait_ms=' . $waitMs);
+    }
+
+    /** The run's events after `$afterSeq` (Pro; 402 without a licence), at most `$limit`, oldest first. */
+    public function workflowHistory(string $id, int $afterSeq = 0, int $limit = 200): array
+    {
+        $res = $this->get('/api/v1/sdk/workflows/' . rawurlencode($id) . "/history?after_seq={$afterSeq}&limit={$limit}");
+        return (array)($res['items'] ?? []);
+    }
+
+    /** Asks the run the read-only query `$name` (Pro; 402 without a licence); answers its result (any JSON value). */
+    public function queryWorkflow(string $id, string $name): mixed
+    {
+        return $this->post('/api/v1/sdk/workflows/' . rawurlencode($id) . '/query', ['name' => $name])['result'] ?? null;
+    }
+
+    /**
+     * Sets (`$set`, name => value) and/or removes (`$remove`, names) search attributes of the workflow's open run (Pro;
+     * 402 without a licence). Answers `['id', 'attributes']`.
+     */
+    public function upsertWorkflowAttributes(string $id, ?array $set = null, ?array $remove = null): array
+    {
+        return $this->post('/api/v1/sdk/workflows/' . rawurlencode($id) . '/search-attributes', [
+            'set' => $set === null ? null : (object)$set,
+            'remove' => $remove === null ? null : array_values($remove),
         ]);
     }
 
@@ -941,22 +1034,29 @@ final class JoobQClient
         return array_merge($ambient, $explicit);
     }
 
-    /** A curl handle for one call (`GatewayCalls` runs several at once); null without ext-curl. */
-    public function prepare(string $path, array $body, ?\CurlHandle $handle = null): ?\CurlHandle
+    /**
+     * A curl handle for one call (`GatewayCalls` runs several at once); null without ext-curl. A null $body makes it a
+     * GET with no body and no Content-Type.
+     */
+    public function prepare(string $path, ?array $body, ?\CurlHandle $handle = null): ?\CurlHandle
     {
         if (!function_exists('curl_init')) {
             return null;
         }
         $ch = $handle ?? curl_init();
+        $method = $body === null
+            ? [CURLOPT_HTTPGET => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer {$this->token}"]]
+            : [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => json_encode((object)$body, JSON_THROW_ON_ERROR),
+                CURLOPT_HTTPHEADER => ["Authorization: Bearer {$this->token}", 'Content-Type: application/json', 'Expect:'],
+            ];
         curl_setopt_array($ch, [
             CURLOPT_URL => $this->gatewayUrl . $path,
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode((object)$body, JSON_THROW_ON_ERROR),
-            CURLOPT_HTTPHEADER => ["Authorization: Bearer {$this->token}", 'Content-Type: application/json', 'Expect:'],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 60,
-        ]);
+        ] + $method);
         return $ch;
     }
 
@@ -975,6 +1075,17 @@ final class JoobQClient
 
     private function post(string $path, array $body): array
     {
+        return $this->send($path, $body);
+    }
+
+    private function get(string $path): array
+    {
+        return $this->send($path, null);
+    }
+
+    /** One gateway call: a POST of $body as JSON, or a GET when $body is null. */
+    private function send(string $path, ?array $body): array
+    {
         if (function_exists('curl_init')) {
             // One kept-alive connection per process: a forked process (pool, branch) must not share its parent's.
             if ($this->curl === null || $this->curlPid !== getmypid()) {
@@ -984,15 +1095,14 @@ final class JoobQClient
             $ch = $this->prepare($path, $body, $this->curl);
             return self::answer($ch, curl_exec($ch), $path);
         }
-        $ctx = stream_context_create([
-            'http' => [
+        $http = $body === null
+            ? ['method' => 'GET', 'header' => "Authorization: Bearer {$this->token}\r\n"]
+            : [
                 'method' => 'POST',
                 'header' => "Authorization: Bearer {$this->token}\r\nContent-Type: application/json\r\n",
                 'content' => json_encode((object)$body, JSON_THROW_ON_ERROR),
-                'ignore_errors' => true,
-                'timeout' => 60,
-            ],
-        ]);
+            ];
+        $ctx = stream_context_create(['http' => $http + ['ignore_errors' => true, 'timeout' => 60]]);
         $raw = @file_get_contents($this->gatewayUrl . $path, false, $ctx);
         if ($raw === false) {
             throw new \RuntimeException("JoobQ Gateway request failed: {$path}");

@@ -16,6 +16,11 @@
 #   - POST /api/v1/sdk/workers/register: Register or heartbeat a polyglot SDK worker
 #   - POST /api/v1/sdk/workers/{id}/deregister: Deregister a polyglot SDK worker on shutdown
 #   - POST /api/v1/sdk/workflows: Start a durable workflow execution
+#   - GET /api/v1/sdk/workflows/{id}: Describe one workflow run: status, output, failure and search attributes
+#   - GET /api/v1/sdk/workflows/{id}/history: The events of a workflow run, after after_seq, at most limit
+#   - POST /api/v1/sdk/workflows/{id}/query: Ask a workflow run a read-only question
+#   - GET /api/v1/sdk/workflows/{id}/result: The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close
+#   - POST /api/v1/sdk/workflows/{id}/search-attributes: Set and remove search attributes of a workflow's open run
 #   - POST /api/v1/sdk/workflows/{id}/signal: Deliver an asynchronous signal to a running workflow
 # NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 # excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
@@ -511,6 +516,30 @@ module JoobQ
     def rate_limit(key, limit, period_ms)
       @client.rate_limit(key, limit, period_ms)
     end
+
+    def describe_workflow(id)
+      @client.describe_workflow(id)
+    end
+
+    def workflow_result(id, wait_ms: 0)
+      @client.workflow_result(id, wait_ms: wait_ms)
+    end
+
+    def workflow_history(id, after_seq: 0, limit: 200)
+      @client.workflow_history(id, after_seq: after_seq, limit: limit)
+    end
+
+    def query_workflow(id, name)
+      @client.query_workflow(id, name)
+    end
+
+    def signal_workflow(id:, name:, payload: nil)
+      @client.signal_workflow(id: id, name: name, payload: payload)
+    end
+
+    def upsert_workflow_attributes(id, set: nil, remove: nil)
+      @client.upsert_workflow_attributes(id, set: set, remove: remove)
+    end
   end
 
   # The fields that report `error` to the gateway (`fail_task`, and a "fail" item of `ack_tasks`).
@@ -666,10 +695,43 @@ module JoobQ
     end
 
     def signal_workflow(id:, name:, payload: nil)
-      post("/api/v1/sdk/workflows/#{URI.encode_www_form_component(id)}/signal", {
+      post("/api/v1/sdk/workflows/#{segment(id)}/signal", {
         name: name,
         payload: payload
       })
+    end
+
+    # One run (Pro; 402 without a licence) with GET /sdk/workflows/:id. Answers `{"id", "name", "status", "closed",
+    # "run", "started_at", "closed_at", "continued_to", "output", "failure", "attributes", "queries"}`; payload fields
+    # with secret-looking names are masked, as in the console.
+    def describe_workflow(id)
+      get("/api/v1/sdk/workflows/#{segment(id)}")
+    end
+
+    # The run at the end of the workflow's continue-as-new chain (Pro; 402 without a licence) with
+    # GET /sdk/workflows/:id/result, waiting up to `wait_ms` (at most 25000) for it to close. Same shape as
+    # `describe_workflow`; `"closed" => false` means it was still open when the wait ended.
+    def workflow_result(id, wait_ms: 0)
+      get("/api/v1/sdk/workflows/#{segment(id)}/result?wait_ms=#{Integer(wait_ms)}")
+    end
+
+    # The run's events after `after_seq`, at most `limit`, oldest first (Pro; 402 without a licence), with
+    # GET /sdk/workflows/:id/history. Answers the array of events.
+    def workflow_history(id, after_seq: 0, limit: 200)
+      res = get("/api/v1/sdk/workflows/#{segment(id)}/history?after_seq=#{Integer(after_seq)}&limit=#{Integer(limit)}")
+      res["items"] || []
+    end
+
+    # Asks the run a read-only question (Pro; 402 without a licence) with POST /sdk/workflows/:id/query. Answers the
+    # query's result (any JSON value).
+    def query_workflow(id, name)
+      post("/api/v1/sdk/workflows/#{segment(id)}/query", { name: name })["result"]
+    end
+
+    # Sets and/or removes search attributes of the workflow's open run (Pro; 402 without a licence) with
+    # POST /sdk/workflows/:id/search-attributes. Answers `{"id", "attributes"}`.
+    def upsert_workflow_attributes(id, set: nil, remove: nil)
+      post("/api/v1/sdk/workflows/#{segment(id)}/search-attributes", { set: set, remove: remove })
     end
 
     # Sends a workflow's blueprint; the gateway keeps each new content hash (`created`) and ignores a known one.
@@ -790,12 +852,24 @@ module JoobQ
       nil
     end
 
+    # A workflow id as one percent-encoded URL path segment.
+    def segment(value)
+      URI.encode_www_form_component(value.to_s).gsub("+", "%20")
+    end
+
     def post(path, body)
       req = Net::HTTP::Post.new("#{@uri.path}#{path}")
-      req["Authorization"] = "Bearer #{@token}"
       req["Content-Type"] = "application/json"
       req.body = JSON.generate(body)
+      send_request(req)
+    end
 
+    def get(path)
+      send_request(Net::HTTP::Get.new("#{@uri.path}#{path}"))
+    end
+
+    def send_request(req)
+      req["Authorization"] = "Bearer #{@token}"
       attempts = 0
       begin
         reused = !Thread.current[@connection_key].nil?

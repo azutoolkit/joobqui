@@ -156,6 +156,23 @@ every run answers. Values with secret-looking names are masked, as everywhere in
 computed answer) is not supported: it would need a round-trip to a live worker that holds the run, which a closed or
 waiting run does not have.
 
+### Client reads (Pro)
+
+A producer reads and annotates its runs through the gateway; every route is Pro (`402 pro_required` without a
+licence), answers 404 for an unknown run, and masks secret-looking payload fields like the console:
+
+| SDK call | Route | Answer |
+|----------|-------|--------|
+| `describe_workflow(id)` | `GET /sdk/workflows/:id` | the run: `{id, name, status, closed, run, started_at, closed_at, continued_to, output, failure, attributes, queries}` |
+| `workflow_result(id, wait_ms)` | `GET /sdk/workflows/:id/result?wait_ms=` | the same shape for the run at the end of the continue-as-new chain, after waiting up to `wait_ms` (0..25000) for it to close; `closed: false` means the wait ended first |
+| `workflow_history(id, after_seq, limit)` | `GET /sdk/workflows/:id/history?after_seq=&limit=` | `{items: [{type, data, step_id, attempt, ts, seq}]}` oldest first (SDKs return the list) |
+| `query_workflow(id, name)` | `POST /sdk/workflows/:id/query {name}` | `{result}` as in Queries above (SDKs return the answer) |
+| `upsert_workflow_attributes(id, set, remove)` | `POST /sdk/workflows/:id/search-attributes {set?, remove?}` | `{id, attributes}`: the open run that changed (409 when the chain is closed); names must be registered (`JOOBQUI_WORKFLOW_ATTRIBUTES` or the console) |
+
+`status` is the engine's in snake case (`pending`, `running`, `completed`, `failed`, `terminated`, `cancelled`,
+`timed_out`, `continued_as_new`); `closed` is true for every status but `pending` and `running`. Ids are sent as one
+URL path segment (percent-encoded).
+
 ### Durable waits
 
 A worker never holds a lease while a run waits:

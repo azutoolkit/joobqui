@@ -151,6 +151,37 @@ func main() {
 				"allowed1": r1.Allowed, "allowed2": r2.Allowed, "allowed3": r3.Allowed, "retry3": r3.RetryAfterMs,
 			})
 		}),
+		joobq.DefineJob[*App]("conf.wfclient", opts, func(p map[string]any, ec *EC) (any, error) {
+			wf, _ := p["wf_id"].(string)
+			doubled, err := ec.QueryWorkflow(wf, "doubled")
+			if err != nil {
+				return nil, err
+			}
+			run, err := ec.DescribeWorkflow(wf)
+			if err != nil {
+				return nil, err
+			}
+			events, err := ec.WorkflowHistory(wf, 0, 200)
+			if err != nil {
+				return nil, err
+			}
+			changed, err := ec.UpsertWorkflowAttributes(wf, map[string]any{"conf_tag": p["probe"]}, nil)
+			if err != nil {
+				return nil, err
+			}
+			if err := ec.SignalWorkflow(wf, "release", map[string]any{"by": p["probe"]}); err != nil {
+				return nil, err
+			}
+			result, err := ec.WorkflowResult(wf, 20000)
+			if err != nil {
+				return nil, err
+			}
+			attrs, _ := changed["attributes"].(map[string]any)
+			return report(ec, "wfclient", p, map[string]any{
+				"doubled": doubled, "status": run["status"], "closed": run["closed"], "events": len(events),
+				"tag": attrs["conf_tag"], "result_status": result["status"], "result_closed": result["closed"],
+			})
+		}),
 		uniqueSlow,
 		joobq.DefineJob[*App]("conf.produce_unique", opts, func(p map[string]any, ec *EC) (any, error) {
 			key := fmt.Sprintf("um-%v", p["probe"])

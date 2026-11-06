@@ -130,7 +130,8 @@ module JoobQUI::Api::Resources
     def initialize(@store : JoobQ::RedisStore, @workflows : JoobQPro::Workflows::Store,
                    @client : JoobQPro::Workflows::Client?, @version : String = "0.1.0", blueprints : SdkBlueprints? = nil,
                    notifier : SdkNotify? = nil, schedule_store : JoobQUI::Schedules::SdkStore? = nil,
-                   @workflow_schedules : JoobQPro::Workflows::Schedules? = nil)
+                   @workflow_schedules : JoobQPro::Workflows::Schedules? = nil,
+                   @workflow_reads : Workflows? = nil, @attribute_routes : SearchAttributeRoutes? = nil)
       @redis = @store.redis
       @blueprints = blueprints || SdkBlueprints.new(@redis)
       @notifier = notifier || SdkNotify.new(@redis, -> { RedisConfig.current.client })
@@ -165,6 +166,11 @@ module JoobQUI::Api::Resources
       router.endpoint(Endpoints::Sdk::RegisterScheduleEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RateLimitEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::SignalWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::DescribeWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::WorkflowResultEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::WorkflowHistoryEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::QueryWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::UpsertWorkflowAttributesEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RegisterBlueprintEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RegisterWorkerEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::DeregisterWorkerEndpoint.new(self), prefix: Handler::PREFIX)
@@ -341,6 +347,55 @@ module JoobQUI::Api::Resources
       Views::SdkWorkflowSignaled.new(id, accepted)
     rescue JoobQPro::Workflows::WorkflowNotFound
       raise NotFound.new("Workflow #{id.inspect} was not found")
+    end
+
+    MAX_RESULT_WAIT_MS = 25_000
+    RESULT_POLL        = 200.milliseconds
+
+    # The client read surface reuses the console's workflow resources, so 404s and payload masking are the same; both
+    # exist only with a Pro licence (402 otherwise).
+    private def workflow_reads! : Workflows
+      @workflow_reads || raise ProRequired.new
+    end
+
+    def describe_workflow(id : String) : Views::SdkWorkflowRun
+      SdkGateway.run_view(workflow_reads!.detail(id))
+    end
+
+    # The run at the end of `id`'s continue-as-new chain, re-read every RESULT_POLL until it closes or `wait_ms` passes.
+    def workflow_result(id : String, wait_text : String?) : Views::SdkWorkflowRun
+      reads = workflow_reads!
+      wait_ms = wait_text.presence.try(&.to_i?) || (wait_text.presence ? -1 : 0)
+      raise Invalid.new("wait_ms must be between 0 and #{MAX_RESULT_WAIT_MS}") unless (0..MAX_RESULT_WAIT_MS).includes?(wait_ms)
+      deadline = Time.instant + wait_ms.milliseconds
+      loop do
+        view = SdkGateway.run_view(reads.detail(EngineErrors.translate { client!.current_run(id) }))
+        left = deadline - Time.instant
+        return view if view.closed || left <= Time::Span.zero
+        sleep({left, RESULT_POLL}.min)
+      end
+    end
+
+    def workflow_history(id : String, api_req : Request) : Views::Items(JoobQPro::Workflows::HistoryEvent)
+      workflow_reads!.history(id, api_req)
+    end
+
+    def query_workflow(id : String, name : String) : Views::QueryResult
+      reads = workflow_reads!
+      reads.known!(id)
+      Views::QueryResult.new(reads.query(id, name))
+    end
+
+    def upsert_workflow_attributes(id : String, set : JSON::Any?, remove : JSON::Any?, api_req : Request) : Views::AttributesChanged
+      routes = @attribute_routes || raise ProRequired.new
+      routes.upsert(id, set, remove, api_req)
+    end
+
+    OPEN_STATUSES = {"pending", "running"}
+
+    def self.run_view(detail : Views::WorkflowDetail) : Views::SdkWorkflowRun
+      Views::SdkWorkflowRun.new(detail.id, detail.name, detail.status, !OPEN_STATUSES.includes?(detail.status), detail.run,
+        detail.started_at, detail.closed_at, detail.continued_to, detail.output, detail.failure, detail.attributes, detail.queries)
     end
 
     # A worker's blueprint (its workflow's structure and queries). A new content hash gets a stand-in definition of its own
