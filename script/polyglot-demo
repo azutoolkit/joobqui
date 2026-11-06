@@ -117,7 +117,9 @@ esac
 
 if [[ ! -x "$ROOT/bin/joobqui-selfhosted" ]]; then
   echo "Building joobqui-selfhosted..."
-  shards build joobqui-selfhosted
+  # This demo boots a licence-free server via JOOBQUI_LICENSE_DEV_BYPASS, which only exists in a binary built with
+  # -Ddev_bypass (the shipped image is built without it).
+  mkdir -p "$ROOT/bin" && (cd "$ROOT" && crystal build -Ddev_bypass src/self_hosted.cr -o bin/joobqui-selfhosted)
 fi
 
 if [[ ! -f "$JOOBQUI_UI_DIR/index.html" ]]; then

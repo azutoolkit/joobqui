@@ -243,7 +243,10 @@ jobs:
           TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
         run: git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
       - run: shards install --frozen
-      - run: mkdir -p bin && crystal build --no-debug src/self_hosted.cr -o bin/joobqui-selfhosted
+      # The conformance harness boots a licence-free server via JOOBQUI_LICENSE_DEV_BYPASS, so this test binary opts
+      # into the bypass with -Ddev_bypass. The shipped image (Dockerfile.selfhosted) is built WITHOUT the flag, so it
+      # ignores that env var entirely.
+      - run: mkdir -p bin && crystal build --no-debug -Ddev_bypass src/self_hosted.cr -o bin/joobqui-selfhosted
       - name: The generated SDKs match their templates
         run: |
           REDIS_PORT=6379 bin/joobqui-selfhosted sdk:generate

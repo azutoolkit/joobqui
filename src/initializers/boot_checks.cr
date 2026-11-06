@@ -17,8 +17,26 @@ module JoobQUI
       warnings << "SMTP_HOST, SMTP_USERNAME or JOOBQUI_PUBLIC_URL is not set: password reset emails cannot be sent (requests are accepted and logged as not sent)."
     end
 
-    if %w[1 true yes on].includes?(env["JOOBQUI_LICENSE_DEV_BYPASS"]?.try(&.strip.downcase))
-      refusals << "JOOBQUI_LICENSE_DEV_BYPASS is on: it skips the license check (and, with the shared SaaS login, signs every caller in as an admin). It is for local development only; unset it in production."
+    {% if flag?(:dev_bypass) %}
+      if %w[1 true yes on].includes?(env["JOOBQUI_LICENSE_DEV_BYPASS"]?.try(&.strip.downcase))
+        refusals << "JOOBQUI_LICENSE_DEV_BYPASS is on: it skips the license check (and, with the shared SaaS login, signs every caller in as an admin). It is for local development only; this binary was built with -Ddev_bypass, so unset it in production."
+      end
+    {% end %}
+
+    # The binary verifies licence tokens against pinned public keys. Distinguish three cases:
+    #  - a trust root is configured and valid           -> nothing to say
+    #  - no trust root at all (no baked key, no override) -> warn: the deployment is unlicensed but administerable
+    #  - a trust root is configured but broken            -> refuse: it can never verify a licence and the message is misleading otherwise
+    keys_state = begin
+      JoobQUI::Licensing::TrustedKeys.resolve(env).nil? ? :unconfigured : :ok
+    rescue JoobQUI::Licensing::Failure
+      :invalid
+    end
+    case keys_state
+    when :unconfigured
+      warnings << "No licence verification keys are configured (JOOBQUI_LICENSE_PUBLIC_KEYS / _FILE, or a key baked into the binary). Licence tokens cannot be verified, so this deployment is unlicensed and the licensed routes will refuse. Core, health checks and local sign-in are unaffected."
+    when :invalid
+      refusals << "JOOBQUI_LICENSE_PUBLIC_KEYS / _FILE is set but unusable (malformed JSON, an unreadable file, both set at once, or a key that is not a 2048-bit-or-larger RSA public key). Fix the value or unset it."
     end
 
     if sdk_token = env["JOOBQUI_SDK_TOKEN"]?.try(&.strip.presence)

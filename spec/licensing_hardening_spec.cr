@@ -1,0 +1,223 @@
+require "spec"
+require "openssl"
+require "openssl/hmac"
+require "../src/joobqui"
+
+# Security regressions for the self-hosted licence check. Every example here is written so that it FAILS against the
+# pre-hardening code (which decodes licence tokens with JWT alg:none, trusts the heartbeat body, grants unlimited grace
+# with no prior check-in, falls back to Starter with no token, and honours JOOBQUI_LICENSE_DEV_BYPASS in any build) and
+# PASSES once signatures are verified against baked keys and the fallbacks fail closed.
+module LicHardeningSpec
+  alias L = JoobQUI::Licensing
+
+  KEYPAIR          = OpenSSL::PKey::RSA.new(2048)
+  OTHER_KEYPAIR    = OpenSSL::PKey::RSA.new(2048)
+  KID              = "lic-test-1"
+  PUBLIC_KEYS      = {KID => KEYPAIR.public_key.to_pem}
+  PUBLIC_KEYS_JSON = PUBLIC_KEYS.to_json
+  SECRET           = "a" * 64
+  ORG              = UUID.random
+  DEP              = UUID.random
+  ISSUER           = "https://issuer.example"
+  ORIGIN           = "https://queues.example"
+
+  def self.claims(exp : Time = Time.utc + 30.days, tier : String = "team") : L::EntitlementClaims
+    L::EntitlementClaims.new(
+      iss: ISSUER, org: ORG.to_s, cid: DEP.to_s, origin: ORIGIN,
+      tier: tier, max_users: 25, max_deployments: 3, sso_allowed: true,
+      iat: Time.utc.to_unix, exp: exp.to_unix)
+  end
+
+  # A genuine token, signed by the baked test key.
+  def self.valid_token(exp : Time = Time.utc + 30.days, tier : String = "team") : String
+    L::SmartToken.mint(claims(exp, tier), SECRET, KEYPAIR.to_pem, KID)
+  end
+
+  private def self.assemble(header : Hash, payload : L::EntitlementClaims, signature : String) : String
+    h = Base64.urlsafe_encode(header.to_json, padding: false)
+    p = Base64.urlsafe_encode(payload.to_json, padding: false)
+    "#{L::SmartToken::PREFIX}#{h}.#{p}.#{signature}.#{SECRET}"
+  end
+
+  # alg:none, empty signature — the classic unsigned-JWT forgery.
+  def self.alg_none_token : String
+    assemble({"alg" => "none", "typ" => "JWT"}, claims(tier: "enterprise"), "")
+  end
+
+  # Algorithm confusion: alg:HS256, signed by HMAC-ing the RS256 *public* key as if it were a shared secret.
+  def self.alg_confusion_token : String
+    header = {"alg" => "HS256", "typ" => "JWT", "kid" => KID}
+    h = Base64.urlsafe_encode(header.to_json, padding: false)
+    p = Base64.urlsafe_encode(claims(tier: "enterprise").to_json, padding: false)
+    mac = OpenSSL::HMAC.digest(OpenSSL::Algorithm::SHA256, KEYPAIR.public_key.to_pem, "#{h}.#{p}")
+    "#{L::SmartToken::PREFIX}#{h}.#{p}.#{Base64.urlsafe_encode(mac, padding: false)}.#{SECRET}"
+  end
+
+  # Correctly RS256-signed, but by a key that is NOT in the baked ring (kid still points at the baked key).
+  def self.wrong_key_token : String
+    L::SmartToken.mint(claims(tier: "enterprise"), SECRET, OTHER_KEYPAIR.to_pem, KID)
+  end
+
+  # Settings built from legacy SAAS_* client credentials carry no token at all.
+  def self.no_token_env : Hash(String, String)
+    {
+      "JOOBQUI_SAAS_ISSUER"          => ISSUER,
+      "JOOBQUI_PUBLIC_ORIGIN"        => ORIGIN,
+      "JOOBQUI_SAAS_ORGANIZATION_ID" => ORG.to_s,
+      "JOOBQUI_SAAS_CLIENT_ID"       => DEP.to_s,
+      "JOOBQUI_SAAS_CLIENT_SECRET"   => SECRET,
+      "JOOBQUI_LICENSE_PUBLIC_KEYS"  => PUBLIC_KEYS_JSON,
+    }
+  end
+
+  # Make the baked verification keys resolvable through the normal (default) path, the way a shipped binary would,
+  # then restore the environment. The point is never to pass the keys explicitly: the hole is that the DEFAULT path
+  # verified nothing.
+  def self.with_baked_keys(&)
+    previous = ENV["JOOBQUI_LICENSE_PUBLIC_KEYS"]?
+    ENV["JOOBQUI_LICENSE_PUBLIC_KEYS"] = PUBLIC_KEYS_JSON
+    begin
+      yield
+    ensure
+      if previous
+        ENV["JOOBQUI_LICENSE_PUBLIC_KEYS"] = previous
+      else
+        ENV.delete("JOOBQUI_LICENSE_PUBLIC_KEYS")
+      end
+    end
+  end
+
+  # A heartbeat endpoint that answers 200 with an attacker-chosen body and token.
+  class StubHTTP < L::LicenseHTTP
+    property body : String
+    property fail : Bool = false
+
+    def initialize(@body : String); end
+
+    def get(path : String) : JSON::Any
+      raise L::Failure.new(503, "license_service_unavailable") if @fail
+      JSON.parse(%({"keys":[]}))
+    end
+
+    def post(path : String, params : URI::Params) : JSON::Any
+      raise L::Failure.new(503, "license_service_unavailable") if @fail
+      JSON.parse(@body)
+    end
+
+    def post_json(path : String, body : String) : JSON::Any
+      raise L::Failure.new(503, "license_service_unavailable") if @fail
+      JSON.parse(@body)
+    end
+  end
+
+  # A heartbeat endpoint that is always unreachable.
+  class DeadHTTP < L::LicenseHTTP
+    def get(path : String) : JSON::Any
+      raise L::Failure.new(503, "license_service_unavailable")
+    end
+
+    def post(path : String, params : URI::Params) : JSON::Any
+      raise L::Failure.new(503, "license_service_unavailable")
+    end
+
+    def post_json(path : String, body : String) : JSON::Any
+      raise L::Failure.new(503, "license_service_unavailable")
+    end
+  end
+end
+
+alias LH = LicHardeningSpec
+
+describe "Self-hosted licence hardening" do
+  it "refuses a forged alg:none token supplied in JOOBQUI_LICENSE" do
+    env = {"JOOBQUI_LICENSE" => LH.alg_none_token, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}
+    expect_raises(LH::L::Failure) { LH::L::Settings.from_env(env) }
+  end
+
+  it "refuses a forged alg:none token baked into the licence file" do
+    file = File.tempfile("license", ".key")
+    begin
+      File.write(file.path, LH.alg_none_token)
+      env = {"JOOBQUI_LICENSE_PATH" => file.path, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}
+      expect_raises(LH::L::Failure) { LH::L::Settings.from_env(env) }
+    ensure
+      file.delete
+    end
+  end
+
+  it "refuses an algorithm-confusion token (RS256 public key used as an HS256 secret)" do
+    env = {"JOOBQUI_LICENSE" => LH.alg_confusion_token, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}
+    expect_raises(LH::L::Failure) { LH::L::Settings.from_env(env) }
+  end
+
+  it "refuses a token signed by a key outside the baked ring" do
+    env = {"JOOBQUI_LICENSE" => LH.wrong_key_token, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}
+    expect_raises(LH::L::Failure) { LH::L::Settings.from_env(env) }
+  end
+
+  it "ignores a forged renewed token planted in Redis" do
+    LH.with_baked_keys do
+      settings = LH::L::Settings.from_env({"JOOBQUI_LICENSE" => LH.valid_token})
+      verifier = LH::L::DeploymentVerifier.new(settings, LH::DeadHTTP.new)
+      # Plant a forged (alg:none) renewed token at the key the verifier reads.
+      JoobQ::RedisStore.instance.redis.set(verifier.redis_key, LH.alg_none_token)
+      begin
+        verifier.load_from_redis!
+        # The forged Redis token must not have taken effect: the entitlement stays the genuine "team" one.
+        verifier.tier.should eq("team")
+        verifier.entitlement.max_users.should eq(25)
+      ensure
+        JoobQ::RedisStore.instance.redis.del(verifier.redis_key)
+      end
+    end
+  end
+
+  it "does not adopt an entitlement from a forged heartbeat response" do
+    LH.with_baked_keys do
+      settings = LH::L::Settings.from_env({"JOOBQUI_LICENSE" => LH.valid_token})
+      forged_body = {
+        eligible:        true,
+        status:          "active",
+        tier:            "enterprise",
+        max_users:       0,
+        max_deployments: 10,
+        sso_allowed:     true,
+        paid_until:      (Time.utc + 365.days),
+        license_key:     LH.alg_none_token,
+      }.to_json
+      verifier = LH::L::DeploymentVerifier.new(settings, LH::StubHTTP.new(forged_body))
+      begin
+        verifier.heartbeat!(active_users: 1)
+      rescue LH::L::Failure
+        # Acceptable: a response we cannot verify is treated as a failure.
+      end
+      # The forged body must not have upgraded the deployment to enterprise.
+      verifier.tier.should_not eq("enterprise")
+    end
+  end
+
+  it "grants no grace when the portal is unreachable and there was never a successful check-in" do
+    LH.with_baked_keys do
+      settings = LH::L::Settings.from_env({"JOOBQUI_LICENSE" => LH.valid_token})
+      verifier = LH::L::DeploymentVerifier.new(settings, LH::DeadHTTP.new)
+      verifier.last_successful_heartbeat.should be_nil
+      expect_raises(LH::L::Failure) { verifier.heartbeat! }
+      verifier.eligible?.should be_false
+    end
+  end
+
+  it "treats a deployment with no licence token as unlicensed, not Starter" do
+    LH.with_baked_keys do
+      settings = LH::L::Settings.from_env(LH.no_token_env)
+      settings.smart_token.should be_nil
+      verifier = LH::L::DeploymentVerifier.new(settings, LH::DeadHTTP.new)
+      verifier.eligible?.should be_false
+      verifier.status.should eq("unlicensed")
+    end
+  end
+
+  it "ignores JOOBQUI_LICENSE_DEV_BYPASS in a build without the dev_bypass flag" do
+    # The default build (and every CI run) compiles without -Ddev_bypass, so the escape hatch is absent entirely.
+    LH::L::Settings.dev_bypass?({"JOOBQUI_LICENSE_DEV_BYPASS" => "true"}).should be_false
+  end
+end
