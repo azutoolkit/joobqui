@@ -88,7 +88,7 @@ Sent invoice 1001 (attempt 1)
 | `drain_timeout_sec` | number | `30` in the Python SDK | On SIGTERM, how long running tasks may finish before the worker stops |
 
 {% hint style="info" %}
-**Licence.** The gateway is checked before the licence: if a self-hosted licence lapses, `/api/v1` (which the console calls) and `/metrics` answer `402 paid_license_required`, but `/api/v1/sdk/*` keeps serving, so your workers keep running jobs.
+**Licence.** The gateway is checked before the licence: if a self-hosted licence lapses, the queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required`, but `/api/v1/sdk/*` keeps serving, so your workers keep running jobs.
 {% endhint %}
 
 {% hint style="warning" %}
