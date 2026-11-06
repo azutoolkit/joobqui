@@ -15,8 +15,10 @@ lib LibCrypto
 
   fun pro_new_raw_public_key = EVP_PKEY_new_raw_public_key(type : LibC::Int, engine : Void*, key : UInt8*, keylen : LibC::SizeT) : EvpPKey*
   fun pro_new_raw_private_key = EVP_PKEY_new_raw_private_key(type : LibC::Int, engine : Void*, key : UInt8*, keylen : LibC::SizeT) : EvpPKey*
-  fun pro_sign_init = EVP_DigestSignInit(ctx : EVP_MD_CTX, pctx : Void**, type : Void*, engine : Void*, pkey : EvpPKey*) : LibC::Int
-  fun pro_sign = EVP_DigestSign(ctx : EVP_MD_CTX, sig : UInt8*, siglen : LibC::SizeT*, tbs : UInt8*, tbslen : LibC::SizeT) : LibC::Int
+  # Signatures must match any other binding of the same C symbol in the program (e.g. spec/api/sso_support.cr's
+  # `spec_sign_init`/`spec_sign`): Crystal allows several aliases of one `fun` only when their signatures are identical.
+  fun pro_sign_init = EVP_DigestSignInit(ctx : EVP_MD_CTX, pctx : Void**, type : EVP_MD, e : Void*, pkey : EvpPKey*) : Int32
+  fun pro_sign = EVP_DigestSign(ctx : EVP_MD_CTX, sig : UInt8*, siglen : LibC::SizeT*, tbs : UInt8*, tbslen : LibC::SizeT) : Int32
   fun pro_get_raw_public_key = EVP_PKEY_get_raw_public_key(pkey : EvpPKey*, pub : UInt8*, len : LibC::SizeT*) : LibC::Int
 end
 
@@ -86,7 +88,7 @@ module JoobQUI::Licensing
         raise KeyError.new("OpenSSL context allocation failed") if ctx.null?
         begin
           # Ed25519 signs without a separate digest: the digest type must be NULL.
-          raise KeyError.new("EVP_DigestSignInit failed") unless LibCrypto.pro_sign_init(ctx, nil, nil, nil, pkey) == 1
+          raise KeyError.new("EVP_DigestSignInit failed") unless LibCrypto.pro_sign_init(ctx, nil, Pointer(Void).null.as(LibCrypto::EVP_MD), nil, pkey) == 1
           siglen = LibC::SizeT.new(0)
           raise KeyError.new("EVP_DigestSign sizing failed") unless LibCrypto.pro_sign(ctx, nil, pointerof(siglen), message, message.size) == 1
           raise KeyError.new("unexpected signature size") unless siglen == SIGNATURE_SIZE
