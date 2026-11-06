@@ -126,9 +126,9 @@ Within a minute (as `FailJob` lands in the Dead Letter Queue and the alert evalu
       <td><a href="../how-to/zero-downtime-worker-builds.md">zero-downtime-worker-builds.md</a></td>
     </tr>
     <tr>
-      <td><strong>Architecture & Deployment Models</strong></td>
+      <td><strong>Architecture at a glance</strong></td>
       <td>Understand how PostgreSQL, Redis, and Redis leader leases fit together.</td>
-      <td><a href="../explanation/architecture-and-deployment-models.md">architecture-and-deployment-models.md</a></td>
+      <td><a href="https://joobq-website.onrender.com/docs/explanation/application-architecture">Architecture at a glance</a></td>
     </tr>
   </tbody>
 </table>
