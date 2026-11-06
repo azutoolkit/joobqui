@@ -562,7 +562,8 @@ module JoobQ
                    delay_ms: opts.fetch(:delay_ms, 0), run_at_ms: opts[:run_at_ms],
                    expires_ms: opts[:expires_ms], timeout_ms: opts[:timeout_ms],
                    encrypt_fields: job_cls.encrypted_fields,
-                   unique_key: opts[:unique_key], unique_ttl_ms: job_cls.unique_ttl_ms)
+                   unique_key: opts[:unique_key], unique_mode: opts.fetch(:unique_mode, "while_locked"),
+                   unique_ttl_ms: job_cls.unique_ttl_ms)
         end
       end
       bodies.each_slice(500).flat_map { |slice| post("/api/v1/sdk/jobs/batch", { jobs: slice })["jobs"] || [] }
@@ -574,7 +575,7 @@ module JoobQ
       Thread.new { enqueue(job_cls, payload, **opts) }.tap { |t| t.report_on_exception = false }
     end
 
-    def enqueue(job_cls, payload = {}, context: {}, jid: nil, delay_ms: 0, run_at_ms: nil, expires_ms: nil, timeout_ms: nil, unique_key: nil, unique_ttl_ms: nil)
+    def enqueue(job_cls, payload = {}, context: {}, jid: nil, delay_ms: 0, run_at_ms: nil, expires_ms: nil, timeout_ms: nil, unique_key: nil, unique_mode: "while_locked", unique_ttl_ms: nil)
       enqueue_job(
         queue: job_cls.queue,
         job_type: job_cls.job_name,
@@ -588,6 +589,7 @@ module JoobQ
         timeout_ms: timeout_ms,
         encrypt_fields: job_cls.encrypted_fields,
         unique_key: unique_key,
+        unique_mode: unique_mode,
         unique_ttl_ms: unique_ttl_ms.nil? ? job_cls.unique_ttl_ms : unique_ttl_ms
       )
     end
@@ -596,7 +598,7 @@ module JoobQ
       post("/api/v1/sdk/jobs", job_body(**opts))
     end
 
-    def job_body(queue:, job_type:, payload: {}, context: {}, jid: nil, max_retries: 3, delay_ms: 0, run_at_ms: nil, expires_ms: nil, timeout_ms: nil, encrypt_fields: [], unique_key: nil, unique_ttl_ms: nil)
+    def job_body(queue:, job_type:, payload: {}, context: {}, jid: nil, max_retries: 3, delay_ms: 0, run_at_ms: nil, expires_ms: nil, timeout_ms: nil, encrypt_fields: [], unique_key: nil, unique_mode: "while_locked", unique_ttl_ms: nil)
       {
         queue: queue,
         job_type: job_type,
@@ -610,6 +612,7 @@ module JoobQ
         timeout_ms: timeout_ms,
         encrypt_fields: encrypt_fields,
         unique_key: unique_key,
+        unique_mode: unique_mode,
         unique_ttl_ms: unique_ttl_ms
       }
     end

@@ -63,6 +63,10 @@ func main() {
 	opt := joobq.DefineJob[*App]("conf.opt", joobq.JobOptions{Queue: queue, UniqueTTLMs: 60000}, func(p map[string]any, ec *EC) (any, error) {
 		return report(ec, "opt", p, map[string]any{"tag": p["tag"]})
 	})
+	uniqueSlow := joobq.DefineJob[*App]("conf.uniqueslow", joobq.JobOptions{Queue: queue, UniqueTTLMs: 60000}, func(p map[string]any, ec *EC) (any, error) {
+		time.Sleep(2 * time.Second)
+		return report(ec, "uniqueslow", p, map[string]any{"n": p["n"]})
+	})
 	jobs := []*joobq.JobDefinition[*App]{
 		joobq.DefineJob[*App]("conf.context", opts, func(p map[string]any, ec *EC) (any, error) {
 			return report(ec, "context", p, map[string]any{"app_marker": ec.App.Marker, "tenant": ec.Meta["tenant_id"], "x": p["x"]})
@@ -146,6 +150,28 @@ func main() {
 			return report(ec, "ratelimit", p, map[string]any{
 				"allowed1": r1.Allowed, "allowed2": r2.Allowed, "allowed3": r3.Allowed, "retry3": r3.RetryAfterMs,
 			})
+		}),
+		uniqueSlow,
+		joobq.DefineJob[*App]("conf.produce_unique", opts, func(p map[string]any, ec *EC) (any, error) {
+			key := fmt.Sprintf("um-%v", p["probe"])
+			if _, err := uniqueSlow.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "n": 1},
+				joobq.EnqueueOptions{UniqueKey: key, UniqueMode: "until_executed"}); err != nil {
+				return nil, err
+			}
+			// same key + mode while the first is still unexecuted: the gateway holds the lock
+			if _, err := uniqueSlow.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "n": 2},
+				joobq.EnqueueOptions{UniqueKey: key, UniqueMode: "until_executed"}); err != nil {
+				return nil, err
+			}
+			return report(ec, "produce_unique", p, nil)
+		}),
+		joobq.DefineJob[*App]("conf.reenqueue_unique", opts, func(p map[string]any, ec *EC) (any, error) {
+			key := fmt.Sprintf("um-%v", p["probe"])
+			if _, err := uniqueSlow.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "n": 3},
+				joobq.EnqueueOptions{UniqueKey: key, UniqueMode: "until_executed"}); err != nil {
+				return nil, err
+			}
+			return report(ec, "reenqueue_unique", p, nil)
 		}),
 		joobq.DefineJob[*App]("conf.slow", opts, func(p map[string]any, ec *EC) (any, error) {
 			ms := num(p["ms"])

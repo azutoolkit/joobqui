@@ -63,6 +63,11 @@ namespace Conformance
             var optJob = JobDefinition<App>.Define("conf.opt", Queue, 3, (p, ctx) =>
                 Report(ctx, "opt", p, new() { ["tag"] = p?["tag"]?.GetValue<string>() }),
                 uniqueTtlMs: 60000);
+            var uniqueSlowJob = JobDefinition<App>.Define("conf.uniqueslow", Queue, 3, async (p, ctx) =>
+            {
+                await Task.Delay(2000);
+                return await Report(ctx, "uniqueslow", p, new() { ["n"] = Num(p?["n"]) });
+            });
             var jobs = new List<JobDefinition<App>>
             {
                 JobDefinition<App>.Define("conf.context", Queue, 3, (p, ctx) =>
@@ -119,6 +124,22 @@ namespace Conformance
                     {
                         ["allowed1"] = r1.Allowed, ["allowed2"] = r2.Allowed, ["allowed3"] = r3.Allowed, ["retry3"] = r3.RetryAfterMs,
                     });
+                }),
+                uniqueSlowJob,
+                JobDefinition<App>.Define("conf.produce_unique", Queue, 3, async (p, ctx) =>
+                {
+                    var probe = p?["probe"]?.GetValue<string>();
+                    var key = "um-" + probe;
+                    await ctx.EnqueueAsync(uniqueSlowJob, new { probe, n = 1 }, new EnqueueOptions(UniqueKey: key, UniqueMode: "until_executed"));
+                    await ctx.EnqueueAsync(uniqueSlowJob, new { probe, n = 2 }, new EnqueueOptions(UniqueKey: key, UniqueMode: "until_executed"));
+                    return await Report(ctx, "produce_unique", p);
+                }),
+                JobDefinition<App>.Define("conf.reenqueue_unique", Queue, 3, async (p, ctx) =>
+                {
+                    var probe = p?["probe"]?.GetValue<string>();
+                    var key = "um-" + probe;
+                    await ctx.EnqueueAsync(uniqueSlowJob, new { probe, n = 3 }, new EnqueueOptions(UniqueKey: key, UniqueMode: "until_executed"));
+                    return await Report(ctx, "reenqueue_unique", p);
                 }),
                 JobDefinition<App>.Define("conf.slow", Queue, 3, async (p, ctx) =>
                 {

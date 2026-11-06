@@ -442,6 +442,7 @@ pub struct EnqueueOptions {
     pub timeout_ms: Option<i64>,
     pub jid: Option<String>,
     pub unique_key: Option<String>,
+    pub unique_mode: Option<String>,
     pub context: Map,
 }
 
@@ -466,6 +467,8 @@ pub struct EnqueueJob {
     pub unique_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unique_ttl_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unique_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -867,6 +870,7 @@ impl JoobQClient {
             encrypt_fields: job.encrypted_fields.clone(),
             unique_key: options.unique_key,
             unique_ttl_ms: job.unique_ttl_ms,
+            unique_mode: options.unique_mode,
         }
     }
 

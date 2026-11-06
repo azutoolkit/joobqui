@@ -523,6 +523,9 @@
           "unique_key": {
             "type": "string"
           },
+          "unique_mode": {
+            "type": "string"
+          },
           "unique_ttl_ms": {
             "format": "int64",
             "type": "integer"
@@ -5971,6 +5974,9 @@
                     "type": "integer"
                   },
                   "unique_key": {
+                    "type": "string"
+                  },
+                  "unique_mode": {
                     "type": "string"
                   },
                   "unique_ttl_ms": {

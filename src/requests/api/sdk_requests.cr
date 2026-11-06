@@ -17,6 +17,10 @@ module JoobQUI::Api::Endpoints::Sdk
     getter encrypt_fields : Array(String) = [] of String
     getter unique_key : String? = nil
     getter unique_ttl_ms : Int64? = nil
+    # When a `unique_key` is held: "while_locked" (default; the lock lives for its TTL — Core), "until_executing"
+    # (released the moment the job is claimed), or "until_executed" (released when the job completes successfully). The
+    # two release modes are a Pro feature. The gateway validates the value and gates it.
+    getter unique_mode : String = "while_locked"
     # Absolute lifetime of the job, in ms from the moment it is stored; the worker may drop it once past. Nil uses
     # JoobQ's configured `expires`.
     getter expires_ms : Int64? = nil
@@ -26,8 +30,10 @@ module JoobQUI::Api::Endpoints::Sdk
     def initialize(@queue, @job_type, @payload = JSON::Any.new({} of String => JSON::Any),
                    @context = {} of String => JSON::Any, @jid = nil, @max_retries = 3, @delay_ms = 0_i64,
                    @encrypt_fields = [] of String, @unique_key = nil, @unique_ttl_ms = nil,
-                   @expires_ms = nil, @timeout_ms = nil, @run_at_ms = nil)
+                   @expires_ms = nil, @timeout_ms = nil, @run_at_ms = nil, @unique_mode = "while_locked")
     end
+
+    UNIQUE_MODES = {"while_locked", "until_executing", "until_executed"}
 
     validate queue, presence: true, size: 1..128, message: "queue is required (1..128 chars)"
     validate job_type, presence: true, size: 1..200, message: "job_type is required (1..200 chars)"

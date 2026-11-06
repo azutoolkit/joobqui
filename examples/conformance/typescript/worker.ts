@@ -48,6 +48,10 @@ const opt = defineJob<App>({
   name: 'conf.opt', queue: QUEUE,
   perform: async (p, ctx) => report(ctx, 'opt', p, { tag: p.tag }),
 })
+const uniqueslow = defineJob<App>({
+  name: 'conf.uniqueslow', queue: QUEUE,
+  perform: async (p, ctx) => { await sleep(2000); return report(ctx, 'uniqueslow', p, { n: p.n }) },
+})
 const jobs = [
   defineJob<App>({ name: 'conf.context', queue: QUEUE, perform: async (p, ctx) =>
     report(ctx, 'context', p, { app_marker: ctx.app.marker, tenant: ctx.context.tenant_id, x: p.x }) }),
@@ -91,6 +95,18 @@ const jobs = [
     const r2 = await ctx.rateLimit(key, 2, 60000)
     const r3 = await ctx.rateLimit(key, 2, 60000)
     return report(ctx, 'ratelimit', p, { allowed1: r1.allowed, allowed2: r2.allowed, allowed3: r3.allowed, retry3: r3.retryAfterMs })
+  } }),
+  uniqueslow,
+  defineJob<App>({ name: 'conf.produce_unique', queue: QUEUE, perform: async (p, ctx) => {
+    const key = `um-${p.probe}` // same key + until_executed: the second enqueue is deduplicated while the first runs
+    await ctx.enqueue(uniqueslow, { probe: p.probe, n: 1 }, { uniqueKey: key, uniqueMode: 'until_executed' })
+    await ctx.enqueue(uniqueslow, { probe: p.probe, n: 2 }, { uniqueKey: key, uniqueMode: 'until_executed' })
+    return report(ctx, 'produce_unique', p)
+  } }),
+  defineJob<App>({ name: 'conf.reenqueue_unique', queue: QUEUE, perform: async (p, ctx) => {
+    const key = `um-${p.probe}` // once the first run has executed, the lock is released and this enqueue is accepted
+    await ctx.enqueue(uniqueslow, { probe: p.probe, n: 3 }, { uniqueKey: key, uniqueMode: 'until_executed' })
+    return report(ctx, 'reenqueue_unique', p)
   } }),
   defineJob<App>({ name: 'conf.slow', queue: QUEUE, perform: async (p, ctx) => { await sleep(p.ms ?? 2500); return report(ctx, 'slow', p) } }),
 ]

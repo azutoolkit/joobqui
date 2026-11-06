@@ -59,7 +59,10 @@ starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context o
   exposes both in its enqueue options beside `delay_ms` (`expires_ms`/`timeout_ms`, `expiresMs`/`timeoutMs`,
   `ExpiresMs`/`TimeoutMs`).
 - **Idempotent enqueue:** `unique_key` deduplicates for `unique_ttl_ms` (a job with a live key answers
-  `status: "deduplicated"` and the duplicate is dropped). Every SDK exposes both.
+  `status: "deduplicated"` and the duplicate is dropped). Every SDK exposes both. `unique_mode` chooses when the lock
+  frees: `while_locked` (default, Core — the lock lives for its TTL), `until_executing` (Pro — freed when the job is
+  claimed, so an identical job may be enqueued while this one runs) or `until_executed` (Pro — freed when the job
+  completes successfully). The two release modes answer `402 pro_required` without a Pro licence.
 - **Sealed fields** (`encrypt_fields`) are sealed by the gateway with `JOOBQUI_PAYLOAD_KEYS` before the job is stored and
   opened again when it is leased. The handler sees plain values; Redis never holds them.
 - **Outcome:** a returned value completes the job. An exception is reported with `fail`: retried while retries remain,

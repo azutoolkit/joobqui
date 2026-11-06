@@ -39,7 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet"]
 SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
-    "schedule_recurring", "job_rate_limited",
+    "schedule_recurring", "job_rate_limited", "job_unique_mode",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_parallel_overlap", "wf_signal", "wf_timer",
     "wf_query", "wf_blueprint", "wf_resume", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
@@ -454,6 +454,30 @@ class Suite:
         tags = [((r.get("job") or {}).get("payload") or {}).get("tag") for r in self.results_for("opt", probe)]
         check("first" in tags, f"the job enqueued with options did not run: {tags!r}")
         check("second" not in tags, f"the duplicate unique_key was not deduplicated (second job ran): {tags!r}")
+
+    def job_unique_mode(self) -> None:
+        # unique_mode release semantics are gateway-mediated (Pro); the native Crystal engine does not use them.
+        if self.native:
+            raise NotApplicable("gateway-mediated Pro unique_mode")
+        probe = self.probe("job_unique_mode")
+        self.enqueue("conf.produce_unique", {"probe": probe})
+        self.result("produce_unique", probe)
+        # n=1 runs (~2s) holding an until_executed lock; n=2 (same key, enqueued while n=1 was pending) is deduplicated.
+        self.result("uniqueslow", probe, timeout=30)
+        # n=1 has completed, so its lock is released; a re-enqueue of the same key is now accepted and n=3 runs.
+        self.enqueue("conf.reenqueue_unique", {"probe": probe})
+        self.result("reenqueue_unique", probe)
+
+        def n3_ran() -> Optional[dict]:
+            for item in self.results_for("uniqueslow", probe):
+                if ((item.get("job") or {}).get("payload") or {}).get("n") == 3:
+                    return item
+            return None
+        wait_for("the re-enqueued unique job (n=3) to run", n3_ran, 30)
+        ns = sorted({((it.get("job") or {}).get("payload") or {}).get("n") for it in self.results_for("uniqueslow", probe)})
+        check(1 in ns, f"the first unique job did not run: {ns!r}")
+        check(2 not in ns, f"the duplicate was not deduplicated while the lock was held: {ns!r}")
+        check(3 in ns, f"the re-enqueue after completion did not run (lock not released on complete): {ns!r}")
 
     def job_rate_limited(self) -> None:
         # Rate limiting is a Pro, gateway-mediated primitive; the native Crystal engine does not call the gateway.

@@ -16,6 +16,23 @@ module JoobQUI::Api
     # caller wakes nothing extra; it only needs `announced` to run its own push-callback dispatch.
     record Written, views : Array(Views::SdkJobEnqueued), announced : Array(String)
 
+    # The Redis key of a job's uniqueness lock. Shared by the writer (which acquires it) and the gateway (which, for
+    # the `until_executing`/`until_executed` modes, releases it at the right point in the job's lifecycle).
+    def self.unique_lock_key(queue : String, unique_key : String) : String
+      "joobq:unique:#{queue}:#{Digest::SHA256.hexdigest(unique_key)}"
+    end
+
+    # Releases a uniqueness lock, but only if `owner` (the holding job's jid) still owns it, so a later job that
+    # re-acquired the same key after this one's lock expired is never freed by this one.
+    UNIQUE_RELEASE = <<-LUA
+      if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+      return 0
+      LUA
+
+    def self.release_unique(redis : ::Redis::PooledClient, lock_key : String, owner : String) : Nil
+      redis.eval(UNIQUE_RELEASE, [lock_key], [owner])
+    end
+
     def initialize(@redis : ::Redis::PooledClient, @notifier : SdkNotify)
     end
 
@@ -30,7 +47,7 @@ module JoobQUI::Api
       jobs.each do |req, jid|
         if unique_key = req.unique_key.try(&.strip.presence)
           ttl_ms = (req.unique_ttl_ms || 3_600_000_i64).clamp(1_000_i64, 604_800_000_i64)
-          lock_key = "joobq:unique:#{req.queue}:#{Digest::SHA256.hexdigest(unique_key)}"
+          lock_key = SdkJobWriter.unique_lock_key(req.queue, unique_key)
           unless @redis.set(lock_key, jid, px: ttl_ms, nx: true)
             existing = @redis.get(lock_key)
             if existing
@@ -98,6 +115,12 @@ module JoobQUI::Api
       }
       if timeout = req.timeout_ms
         job_doc["timeout_ms"] = JSON::Any.new(timeout.clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS))
+      end
+      # Carry the uniqueness lock so the gateway can release it at claim (until_executing) or on success
+      # (until_executed). "while_locked" needs no release (it lives for its TTL), so it is not carried.
+      if (uk = req.unique_key.try(&.strip.presence)) && req.unique_mode != "while_locked"
+        job_doc["unique_lock"] = JSON::Any.new(SdkJobWriter.unique_lock_key(req.queue, uk))
+        job_doc["unique_mode"] = JSON::Any.new(req.unique_mode)
       end
       JSON::Any.new(job_doc).to_json
     end

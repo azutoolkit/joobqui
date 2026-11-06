@@ -158,6 +158,42 @@ class RateLimitJob
   end
 end
 
+class UniqueSlowJob
+  include JoobQ::Job
+  job_name "conf.uniqueslow"
+  queue QUEUE
+  def self.perform(p, ctx)
+    sleep 2
+    report(ctx, "uniqueslow", p, n: p["n"])
+  end
+end
+
+class ProduceUniqueJob
+  include JoobQ::Job
+  job_name "conf.produce_unique"
+  queue QUEUE
+  def self.perform(p, ctx)
+    key = "um-#{p['probe']}"
+    ctx.enqueue_job(queue: QUEUE, job_type: "conf.uniqueslow", payload: { probe: p["probe"], n: 1 },
+                    unique_key: key, unique_mode: "until_executed")
+    ctx.enqueue_job(queue: QUEUE, job_type: "conf.uniqueslow", payload: { probe: p["probe"], n: 2 },
+                    unique_key: key, unique_mode: "until_executed")
+    report(ctx, "produce_unique", p)
+  end
+end
+
+class ReenqueueUniqueJob
+  include JoobQ::Job
+  job_name "conf.reenqueue_unique"
+  queue QUEUE
+  def self.perform(p, ctx)
+    key = "um-#{p['probe']}"
+    ctx.enqueue_job(queue: QUEUE, job_type: "conf.uniqueslow", payload: { probe: p["probe"], n: 3 },
+                    unique_key: key, unique_mode: "until_executed")
+    report(ctx, "reenqueue_unique", p)
+  end
+end
+
 class SlowJob
   include JoobQ::Job
   job_name "conf.slow"
@@ -227,6 +263,7 @@ worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"
                            app: App.new, concurrency: 8, service_name: "conformance-#{LANG}",
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
 [ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
- OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob, SlowJob].each { |j| worker.register_job(j) }
+ OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob,
+ UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, SlowJob].each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
 worker.start

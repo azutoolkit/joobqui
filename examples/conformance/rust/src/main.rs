@@ -62,6 +62,13 @@ fn main() {
     let sched_lang = lang.clone();
     let sched_queue = queue.clone();
 
+    let uniqueslow = Arc::new(JobDef::new("conf.uniqueslow", queue.clone(), |p: Value, ctx: &Ctx| {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        report(ctx, "uniqueslow", &p, json!({"n": p["n"]}))
+    }));
+    let producer_unique = uniqueslow.clone();
+    let reenqueue_unique = uniqueslow.clone();
+
     let jobs: Vec<JobDef<App>> = vec![
         JobDef::new("conf.context", queue.clone(), |p: Value, ctx: &Ctx| {
             report(ctx, "context", &p, json!({"app_marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id"), "x": p["x"]}))
@@ -117,6 +124,18 @@ fn main() {
             let r2 = client.rate_limit(&key, 2, 60000)?;
             let r3 = client.rate_limit(&key, 2, 60000)?;
             report(ctx, "ratelimit", &p, json!({"allowed1": r1.allowed, "allowed2": r2.allowed, "allowed3": r3.allowed, "retry3": r3.retry_after_ms}))
+        }),
+        JobDef::new("conf.uniqueslow", queue.clone(), move |p: Value, ctx: &Ctx| (uniqueslow.handler)(p, ctx)),
+        JobDef::new("conf.produce_unique", queue.clone(), move |p: Value, ctx: &Ctx| {
+            let key = format!("um-{}", p["probe"].as_str().unwrap_or(""));
+            ctx.enqueue(&producer_unique, json!({"probe": p["probe"], "n": 1}), EnqueueOptions { unique_key: Some(key.clone()), unique_mode: Some("until_executed".into()), ..Default::default() })?;
+            ctx.enqueue(&producer_unique, json!({"probe": p["probe"], "n": 2}), EnqueueOptions { unique_key: Some(key.clone()), unique_mode: Some("until_executed".into()), ..Default::default() })?;
+            report(ctx, "produce_unique", &p, json!({}))
+        }),
+        JobDef::new("conf.reenqueue_unique", queue.clone(), move |p: Value, ctx: &Ctx| {
+            let key = format!("um-{}", p["probe"].as_str().unwrap_or(""));
+            ctx.enqueue(&reenqueue_unique, json!({"probe": p["probe"], "n": 3}), EnqueueOptions { unique_key: Some(key.clone()), unique_mode: Some("until_executed".into()), ..Default::default() })?;
+            report(ctx, "reenqueue_unique", &p, json!({}))
         }),
         JobDef::new("conf.slow", queue.clone(), |p: Value, ctx: &Ctx| {
             std::thread::sleep(std::time::Duration::from_millis(p["ms"].as_u64().unwrap_or(2500)));

@@ -85,6 +85,10 @@ public final class Worker {
             report(ctx, "opt", p, map("tag", m(p).get("tag"))));
         JobDefinition<App> sched = JobDefinition.<App>of("conf.sched", QUEUE, 3, (p, ctx) ->
             report(ctx, "sched", p, Map.of()));
+        JobDefinition<App> uniqueslow = JobDefinition.<App>of("conf.uniqueslow", QUEUE, 3, (p, ctx) -> {
+            Thread.sleep(2000);
+            return report(ctx, "uniqueslow", p, map("n", m(p).get("n")));
+        });
         List<JobDefinition<App>> jobs = List.of(
             JobDefinition.<App>of("conf.context", QUEUE, 3, (p, ctx) ->
                 report(ctx, "context", p, map("app_marker", ctx.app().marker, "tenant", ctx.context().get("tenant_id"), "x", m(p).get("x")))),
@@ -132,6 +136,18 @@ public final class Worker {
                 RateLimitResult r3 = ctx.rateLimit(key, 2, 60000);
                 return report(ctx, "ratelimit", p, map("allowed1", r1.allowed(), "allowed2", r2.allowed(),
                     "allowed3", r3.allowed(), "retry3", r3.retryAfterMs()));
+            }),
+            uniqueslow,
+            JobDefinition.<App>of("conf.produce_unique", QUEUE, 3, (p, ctx) -> {
+                String key = "um-" + m(p).get("probe");
+                ctx.enqueue(uniqueslow, map("probe", m(p).get("probe"), "n", 1), new EnqueueOptions().uniqueKey(key).uniqueMode("until_executed"));
+                ctx.enqueue(uniqueslow, map("probe", m(p).get("probe"), "n", 2), new EnqueueOptions().uniqueKey(key).uniqueMode("until_executed"));
+                return report(ctx, "produce_unique", p, Map.of());
+            }),
+            JobDefinition.<App>of("conf.reenqueue_unique", QUEUE, 3, (p, ctx) -> {
+                String key = "um-" + m(p).get("probe");
+                ctx.enqueue(uniqueslow, map("probe", m(p).get("probe"), "n", 3), new EnqueueOptions().uniqueKey(key).uniqueMode("until_executed"));
+                return report(ctx, "reenqueue_unique", p, Map.of());
             }),
             JobDefinition.<App>of("conf.slow", QUEUE, 3, (p, ctx) -> {
                 Thread.sleep(m(p).get("ms") == null ? 2500 : num(m(p).get("ms")));

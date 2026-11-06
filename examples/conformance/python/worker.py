@@ -114,6 +114,31 @@ def ratelimit_job(payload, ctx):
            allowed3=r[2].get("allowed"), retry3=r[2].get("retry_after_ms"))
 
 
+@job("conf.uniqueslow", queue=QUEUE)
+def uniqueslow_job(payload, ctx):
+    time.sleep(2.0)
+    report(ctx, "uniqueslow", payload, n=payload.get("n"))
+
+
+@job("conf.produce_unique", queue=QUEUE)
+def produce_unique_job(payload, ctx):
+    probe = payload["probe"]
+    key = "um-" + probe
+    # n=1 acquires the until_executed lock and runs ~2s; n=2 reuses the key while n=1 is pending/running → deduplicated.
+    ctx.enqueue_job(QUEUE, "conf.uniqueslow", {"probe": probe, "n": 1}, unique_key=key, unique_mode="until_executed")
+    ctx.enqueue_job(QUEUE, "conf.uniqueslow", {"probe": probe, "n": 2}, unique_key=key, unique_mode="until_executed")
+    report(ctx, "produce_unique", payload)
+
+
+@job("conf.reenqueue_unique", queue=QUEUE)
+def reenqueue_unique_job(payload, ctx):
+    probe = payload["probe"]
+    key = "um-" + probe
+    # Enqueued after n=1 has completed; the lock was released on completion, so n=3 is accepted and runs.
+    ctx.enqueue_job(QUEUE, "conf.uniqueslow", {"probe": probe, "n": 3}, unique_key=key, unique_mode="until_executed")
+    report(ctx, "reenqueue_unique", payload)
+
+
 @job("conf.register_sched", queue=QUEUE)
 def register_sched_job(payload, ctx):
     probe = payload["probe"]
@@ -238,7 +263,8 @@ def main():
         options["lease_ttl_ms"] = int(os.environ.get("CONF_LEASE_TTL_MS", "30000"))
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
     for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
-              produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job, ratelimit_job):
+              produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job, ratelimit_job,
+              uniqueslow_job, produce_unique_job, reenqueue_unique_job):
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)

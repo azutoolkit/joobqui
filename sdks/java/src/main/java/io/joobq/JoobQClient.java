@@ -250,6 +250,7 @@ public final class JoobQClient {
         Long uniqueTtlMs;
         String jid;
         String uniqueKey;
+        String uniqueMode;
         Map<String, Object> context = new LinkedHashMap<>();
 
         public static EnqueueOptions delay(long delayMs) {
@@ -264,6 +265,7 @@ public final class JoobQClient {
         public EnqueueOptions timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
         public EnqueueOptions uniqueTtlMs(long uniqueTtlMs) { this.uniqueTtlMs = uniqueTtlMs; return this; }
         public EnqueueOptions uniqueKey(String key) { this.uniqueKey = key; return this; }
+        public EnqueueOptions uniqueMode(String mode) { this.uniqueMode = mode; return this; }
         public EnqueueOptions context(Map<String, Object> context) { this.context.putAll(context); return this; }
     }
 
@@ -773,6 +775,7 @@ public final class JoobQClient {
         body.put("encrypt_fields", job.getEncryptedFields());
         body.put("unique_key", o.uniqueKey);
         if (o.uniqueTtlMs != null) body.put("unique_ttl_ms", o.uniqueTtlMs);
+        if (o.uniqueMode != null) body.put("unique_mode", o.uniqueMode);
         return body;
     }
 

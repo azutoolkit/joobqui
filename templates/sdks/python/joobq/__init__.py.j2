@@ -617,6 +617,7 @@ class JoobQClient:
         expires_ms: Optional[int] = None,
         timeout_ms: Optional[int] = None,
         unique_key: Optional[str] = None,
+        unique_mode: str = "while_locked",
     ) -> Dict[str, Any]:
         return self.enqueue_job(
             queue=job_cls.queue,
@@ -632,6 +633,7 @@ class JoobQClient:
             encrypt_fields=list(job_cls.encrypted_fields or []),
             unique_key=unique_key,
             unique_ttl_ms=job_cls.unique_ttl_ms,
+            unique_mode=unique_mode,
         )
 
     def enqueue_job(
@@ -650,19 +652,20 @@ class JoobQClient:
         encrypt_fields: Optional[List[str]] = None,
         unique_key: Optional[str] = None,
         unique_ttl_ms: Optional[int] = None,
+        unique_mode: str = "while_locked",
     ) -> Dict[str, Any]:
         return self._post("/api/v1/sdk/jobs", self._job_body(queue, job_type, payload, context=context, jid=jid,
                                                              max_retries=max_retries, delay_ms=delay_ms,
                                                              run_at_ms=run_at_ms, expires_ms=expires_ms,
                                                              timeout_ms=timeout_ms,
                                                              encrypt_fields=encrypt_fields, unique_key=unique_key,
-                                                             unique_ttl_ms=unique_ttl_ms))
+                                                             unique_ttl_ms=unique_ttl_ms, unique_mode=unique_mode))
 
     def _job_body(self, queue: str, job_type: str, payload: Any = None, *, context: Optional[Dict[str, Any]] = None,
                   jid: Optional[str] = None, max_retries: int = 3, delay_ms: int = 0,
                   run_at_ms: Optional[int] = None, expires_ms: Optional[int] = None, timeout_ms: Optional[int] = None,
                   encrypt_fields: Optional[List[str]] = None, unique_key: Optional[str] = None,
-                  unique_ttl_ms: Optional[int] = None) -> Dict[str, Any]:
+                  unique_ttl_ms: Optional[int] = None, unique_mode: str = "while_locked") -> Dict[str, Any]:
         return {
             "queue": queue,
             "job_type": job_type,
@@ -677,6 +680,7 @@ class JoobQClient:
             "encrypt_fields": encrypt_fields or [],
             "unique_key": unique_key,
             "unique_ttl_ms": unique_ttl_ms,
+            "unique_mode": unique_mode,
         }
 
     def enqueue_many(self, jobs: List[Any], *, context: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
@@ -698,7 +702,8 @@ class JoobQClient:
                                          expires_ms=opts.get("expires_ms", job_cls.expires_ms),
                                          timeout_ms=opts.get("timeout_ms"),
                                          encrypt_fields=list(job_cls.encrypted_fields or []),
-                                         unique_key=opts.get("unique_key"), unique_ttl_ms=job_cls.unique_ttl_ms))
+                                         unique_key=opts.get("unique_key"), unique_ttl_ms=job_cls.unique_ttl_ms,
+                                         unique_mode=opts.get("unique_mode", "while_locked")))
         out: List[Dict[str, Any]] = []
         for start in range(0, len(bodies), 500):
             out.extend(self._post("/api/v1/sdk/jobs/batch", {"jobs": bodies[start:start + 500]}).get("jobs", []))

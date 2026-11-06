@@ -250,6 +250,7 @@ type EnqueueJobInput struct {
 	TimeoutMs     int64          `json:"timeout_ms,omitempty"`
 	EncryptFields []string       `json:"encrypt_fields,omitempty"`
 	UniqueKey     string         `json:"unique_key,omitempty"`
+	UniqueMode    string         `json:"unique_mode,omitempty"`
 	UniqueTTLMs   int64          `json:"unique_ttl_ms,omitempty"`
 }
 
@@ -415,13 +416,14 @@ type JobDefinition[TApp any] struct {
 // EnqueueOptions are the per-call options of JobDefinition.Enqueue; the queue, type, retries and sealed fields come
 // from the definition.
 type EnqueueOptions struct {
-	Context   map[string]any
-	JID       string
-	DelayMs   int64
-	RunAtMs   int64
-	ExpiresMs int64
-	TimeoutMs int64
-	UniqueKey string
+	Context    map[string]any
+	JID        string
+	DelayMs    int64
+	RunAtMs    int64
+	ExpiresMs  int64
+	TimeoutMs  int64
+	UniqueKey  string
+	UniqueMode string
 }
 
 func (j *JobDefinition[TApp]) input(payload any, o EnqueueOptions) EnqueueJobInput {
@@ -430,7 +432,7 @@ func (j *JobDefinition[TApp]) input(payload any, o EnqueueOptions) EnqueueJobInp
 		expires = j.ExpiresMs
 	}
 	return EnqueueJobInput{Queue: j.Queue, JobType: j.Name, Payload: payload, Context: o.Context, JID: o.JID,
-		MaxRetries: j.Retries, DelayMs: o.DelayMs, RunAtMs: o.RunAtMs, ExpiresMs: expires, TimeoutMs: o.TimeoutMs, EncryptFields: j.EncryptedFields, UniqueKey: o.UniqueKey, UniqueTTLMs: j.UniqueTTLMs}
+		MaxRetries: j.Retries, DelayMs: o.DelayMs, RunAtMs: o.RunAtMs, ExpiresMs: expires, TimeoutMs: o.TimeoutMs, EncryptFields: j.EncryptedFields, UniqueKey: o.UniqueKey, UniqueMode: o.UniqueMode, UniqueTTLMs: j.UniqueTTLMs}
 }
 
 // Job is the enqueue input for this definition, for Client.EnqueueMany.

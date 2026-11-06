@@ -190,7 +190,16 @@ module JoobQUI::Api::Resources
       Views::SdkRateLimit.new(permit.allowed, permit.retry_after_ms)
     end
 
+    # Validates `unique_mode` and gates the two release modes behind a Pro licence (basic `while_locked` dedup is Core).
+    private def guard_unique_mode(req : Endpoints::Sdk::EnqueueJobRequest) : Nil
+      unless Endpoints::Sdk::EnqueueJobRequest::UNIQUE_MODES.includes?(req.unique_mode)
+        raise Invalid.new("unique_mode must be one of: #{Endpoints::Sdk::EnqueueJobRequest::UNIQUE_MODES.join(", ")}")
+      end
+      Pro.require! if req.unique_key.try(&.strip.presence) && req.unique_mode != "while_locked"
+    end
+
     def enqueue_job(req : Endpoints::Sdk::EnqueueJobRequest, api_req : Request) : Views::SdkJobEnqueued
+      guard_unique_mode(req)
       jid = job_id(req)
       api_req.audit("sdk.job.enqueue", "queue #{Api.clean(req.queue, 80)}", "jid #{Api.clean(jid, 64)}")
       written = @writer.store_jobs([{req, jid}])
@@ -206,6 +215,7 @@ module JoobQUI::Api::Resources
       req.jobs.each_with_index do |job, index|
         begin
           job.errors
+          guard_unique_mode(job)
         rescue ex : Invalid
           raise Invalid.new("jobs[#{index}]: #{ex.message}")
         end
@@ -552,6 +562,15 @@ module JoobQUI::Api::Resources
         pipe.hincrby(JoobQ::Latency::KEY, "#{lease.queue}|#{JoobQ::Latency.bucket(duration_sec)}", 1)
       end
       release_lease(lease)
+      # `until_executed`: the uniqueness lock is held until the job completes successfully, then released here so an
+      # identical job can be enqueued again. Job-only (workflow tasks carry no unique lock). Owner-checked.
+      unless lease.workflow_id
+        if (doc = JSON.parse(lease.raw_job).as_h?) && doc["unique_mode"]?.try(&.as_s?) == "until_executed"
+          if (lk = doc["unique_lock"]?.try(&.as_s?)) && (owner = doc["jid"]?.try(&.as_s?))
+            SdkJobWriter.release_unique(@redis, lk, owner)
+          end
+        end
+      end
       touch_worker(lease.worker_id, -1) if touch
       JoobQ::Events.emit("job.completed") { {jid: lease.id, queue: lease.queue, type: lease.name, duration_ms: now - lease.started_at, worker_id: lease.worker_id} }
       Views::SdkTaskOutcome.new(token, "completed")
@@ -928,6 +947,13 @@ module JoobQUI::Api::Resources
 
     private def build_leased_task(lease : StoredLease, raw : String, now : Int64) : Views::SdkLeasedTask?
       doc = JSON.parse(raw).as_h? || return
+      # `until_executing`: the uniqueness lock is released the moment the job is claimed, so an identical job can be
+      # enqueued again while this one runs. Only the holding jid frees it (release_unique is owner-checked).
+      if doc["unique_mode"]?.try(&.as_s?) == "until_executing"
+        if (lk = doc["unique_lock"]?.try(&.as_s?)) && (owner = doc["jid"]?.try(&.as_s?))
+          SdkJobWriter.release_unique(@redis, lk, owner)
+        end
+      end
       queue = lease.queue
       wf_id = lease.workflow_id
       step_id = lease.step_id
