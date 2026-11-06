@@ -60,6 +60,9 @@ namespace Conformance
                 {
                     ["enqueued_before_ms"] = p?["enqueued_before_ms"] == null ? null : Num(p["enqueued_before_ms"]),
                 }));
+            var optJob = JobDefinition<App>.Define("conf.opt", Queue, 3, (p, ctx) =>
+                Report(ctx, "opt", p, new() { ["tag"] = p?["tag"]?.GetValue<string>() }),
+                uniqueTtlMs: 60000);
             var jobs = new List<JobDefinition<App>>
             {
                 JobDefinition<App>.Define("conf.context", Queue, 3, (p, ctx) =>
@@ -88,6 +91,15 @@ namespace Conformance
                     var before = NowMs(); // read before the enqueue call; the job runs at this absolute time + 1500ms
                     var jid = await ctx.EnqueueAsync(runatJob, new { probe = p?["probe"]?.GetValue<string>(), enqueued_before_ms = before }, new EnqueueOptions(RunAtMs: before + 1500));
                     return await Report(ctx, "produce_runat", p, new() { ["jid"] = jid });
+                }),
+                optJob,
+                JobDefinition<App>.Define("conf.produce_options", Queue, 3, async (p, ctx) =>
+                {
+                    var probe = p?["probe"]?.GetValue<string>();
+                    var key = "optkey-" + probe;
+                    await ctx.EnqueueAsync(optJob, new { probe, tag = "first" }, new EnqueueOptions(UniqueKey: key, ExpiresMs: 3600000, TimeoutMs: 60000));
+                    await ctx.EnqueueAsync(optJob, new { probe, tag = "second" }, new EnqueueOptions(UniqueKey: key)); // same key -> deduplicated
+                    return await Report(ctx, "produce_options", p);
                 }),
                 JobDefinition<App>.Define("conf.slow", Queue, 3, async (p, ctx) =>
                 {

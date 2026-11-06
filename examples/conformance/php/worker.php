@@ -142,6 +142,27 @@ final class ProduceRunAtJob extends ConfJob
     }
 }
 
+final class OptJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.opt'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        return report($ctx, 'opt', $p, ['tag' => $p['tag'] ?? null]);
+    }
+}
+
+final class ProduceOptionsJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.produce_options'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $key = 'optkey-' . $p['probe'];
+        $ctx->enqueue(OptJob::class, ['probe' => $p['probe'], 'tag' => 'first'], ['expires_ms' => 3600000, 'timeout_ms' => 60000, 'unique_key' => $key, 'unique_ttl_ms' => 60000]);
+        $ctx->enqueue(OptJob::class, ['probe' => $p['probe'], 'tag' => 'second'], ['unique_key' => $key, 'unique_ttl_ms' => 60000]); // same key -> deduplicated
+        return report($ctx, 'produce_options', $p);
+    }
+}
+
 final class SlowJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.slow'; }
@@ -215,7 +236,7 @@ $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('J
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
     appFactory: fn () => new App());
-foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, SlowJob::class] as $job) {
+foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SlowJob::class] as $job) {
     $worker->registerJob($job);
 }
 foreach ($workflows as $w) {

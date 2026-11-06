@@ -60,6 +60,9 @@ func main() {
 	runat := joobq.DefineJob[*App]("conf.runat", opts, func(p map[string]any, ec *EC) (any, error) {
 		return report(ec, "runat", p, map[string]any{"enqueued_before_ms": p["enqueued_before_ms"]})
 	})
+	opt := joobq.DefineJob[*App]("conf.opt", joobq.JobOptions{Queue: queue, UniqueTTLMs: 60000}, func(p map[string]any, ec *EC) (any, error) {
+		return report(ec, "opt", p, map[string]any{"tag": p["tag"]})
+	})
 	jobs := []*joobq.JobDefinition[*App]{
 		joobq.DefineJob[*App]("conf.context", opts, func(p map[string]any, ec *EC) (any, error) {
 			return report(ec, "context", p, map[string]any{"app_marker": ec.App.Marker, "tenant": ec.Meta["tenant_id"], "x": p["x"]})
@@ -94,6 +97,20 @@ func main() {
 				return nil, err
 			}
 			return report(ec, "produce_runat", p, map[string]any{"jid": jid})
+		}),
+		opt,
+		joobq.DefineJob[*App]("conf.produce_options", opts, func(p map[string]any, ec *EC) (any, error) {
+			key := fmt.Sprintf("optkey-%v", p["probe"])
+			if _, err := opt.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "tag": "first"},
+				joobq.EnqueueOptions{ExpiresMs: 3600000, TimeoutMs: 60000, UniqueKey: key}); err != nil {
+				return nil, err
+			}
+			// same unique key within its TTL: the gateway deduplicates this one
+			if _, err := opt.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "tag": "second"},
+				joobq.EnqueueOptions{UniqueKey: key}); err != nil {
+				return nil, err
+			}
+			return report(ec, "produce_options", p, nil)
 		}),
 		joobq.DefineJob[*App]("conf.slow", opts, func(p map[string]any, ec *EC) (any, error) {
 			ms := num(p["ms"])

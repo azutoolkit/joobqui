@@ -105,6 +105,26 @@ class ProduceRunatJob
   end
 end
 
+class OptJob
+  include JoobQ::Job
+  job_name "conf.opt"
+  queue QUEUE
+  def self.perform(p, ctx) = report(ctx, "opt", p, tag: p["tag"])
+end
+
+class ProduceOptionsJob
+  include JoobQ::Job
+  job_name "conf.produce_options"
+  queue QUEUE
+  def self.perform(p, ctx)
+    key = "optkey-#{p['probe']}"
+    ctx.enqueue(OptJob, { probe: p["probe"], tag: "first" },
+                expires_ms: 3_600_000, timeout_ms: 60_000, unique_key: key, unique_ttl_ms: 60_000)
+    ctx.enqueue(OptJob, { probe: p["probe"], tag: "second" }, unique_key: key, unique_ttl_ms: 60_000)
+    report(ctx, "produce_options", p)
+  end
+end
+
 class SlowJob
   include JoobQ::Job
   job_name "conf.slow"
@@ -173,6 +193,7 @@ client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: E
 worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"), task_queues: [QUEUE, WF_QUEUE],
                            app: App.new, concurrency: 8, service_name: "conformance-#{LANG}",
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
-[ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob, SlowJob].each { |j| worker.register_job(j) }
+[ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
+ OptJob, ProduceOptionsJob, SlowJob].each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
 worker.start

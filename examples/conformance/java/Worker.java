@@ -79,6 +79,8 @@ public final class Worker {
         }).encryptedFields("card_number");
         JobDefinition<App> runat = JobDefinition.<App>of("conf.runat", QUEUE, 3, (p, ctx) ->
             report(ctx, "runat", p, map("enqueued_before_ms", m(p).get("enqueued_before_ms"))));
+        JobDefinition<App> opt = JobDefinition.<App>of("conf.opt", QUEUE, 3, (p, ctx) ->
+            report(ctx, "opt", p, map("tag", m(p).get("tag"))));
         List<JobDefinition<App>> jobs = List.of(
             JobDefinition.<App>of("conf.context", QUEUE, 3, (p, ctx) ->
                 report(ctx, "context", p, map("app_marker", ctx.app().marker, "tenant", ctx.context().get("tenant_id"), "x", m(p).get("x")))),
@@ -104,6 +106,13 @@ public final class Worker {
                 long before = System.currentTimeMillis(); // before the call: the gateway schedules at the absolute run_at_ms
                 String jid = ctx.enqueue(runat, map("probe", m(p).get("probe"), "enqueued_before_ms", before), new EnqueueOptions().runAtMs(before + 1500));
                 return report(ctx, "produce_runat", p, map("jid", jid));
+            }),
+            opt,
+            JobDefinition.<App>of("conf.produce_options", QUEUE, 3, (p, ctx) -> {
+                String key = "optkey-" + m(p).get("probe");
+                ctx.enqueue(opt, map("probe", m(p).get("probe"), "tag", "first"), new EnqueueOptions().expiresMs(3600000).timeoutMs(60000).uniqueKey(key).uniqueTtlMs(60000));
+                ctx.enqueue(opt, map("probe", m(p).get("probe"), "tag", "second"), new EnqueueOptions().uniqueKey(key).uniqueTtlMs(60000));
+                return report(ctx, "produce_options", p, Map.of());
             }),
             JobDefinition.<App>of("conf.slow", QUEUE, 3, (p, ctx) -> {
                 Thread.sleep(m(p).get("ms") == null ? 2500 : num(m(p).get("ms")));

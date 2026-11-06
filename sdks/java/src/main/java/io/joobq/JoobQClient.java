@@ -244,6 +244,9 @@ public final class JoobQClient {
     public static final class EnqueueOptions {
         long delayMs;
         Long runAtMs;
+        Long expiresMs;
+        Long timeoutMs;
+        Long uniqueTtlMs;
         String jid;
         String uniqueKey;
         Map<String, Object> context = new LinkedHashMap<>();
@@ -256,6 +259,9 @@ public final class JoobQClient {
 
         public EnqueueOptions jid(String jid) { this.jid = jid; return this; }
         public EnqueueOptions runAtMs(long runAtMs) { this.runAtMs = runAtMs; return this; }
+        public EnqueueOptions expiresMs(long expiresMs) { this.expiresMs = expiresMs; return this; }
+        public EnqueueOptions timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
+        public EnqueueOptions uniqueTtlMs(long uniqueTtlMs) { this.uniqueTtlMs = uniqueTtlMs; return this; }
         public EnqueueOptions uniqueKey(String key) { this.uniqueKey = key; return this; }
         public EnqueueOptions context(Map<String, Object> context) { this.context.putAll(context); return this; }
     }
@@ -719,8 +725,11 @@ public final class JoobQClient {
         body.put("max_retries", job.getRetries());
         body.put("delay_ms", o.delayMs);
         if (o.runAtMs != null) body.put("run_at_ms", o.runAtMs);
+        if (o.expiresMs != null) body.put("expires_ms", o.expiresMs);
+        if (o.timeoutMs != null) body.put("timeout_ms", o.timeoutMs);
         body.put("encrypt_fields", job.getEncryptedFields());
         body.put("unique_key", o.uniqueKey);
+        if (o.uniqueTtlMs != null) body.put("unique_ttl_ms", o.uniqueTtlMs);
         return body;
     }
 

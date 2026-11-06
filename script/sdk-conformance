@@ -38,7 +38,7 @@ from typing import Any, Callable, Dict, List, Optional
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet"]
 SCENARIOS = [
-    "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at",
+    "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_parallel_overlap", "wf_signal", "wf_timer",
     "wf_query", "wf_blueprint", "wf_resume", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
@@ -437,6 +437,22 @@ class Suite:
             check(isinstance(before, int) and before > 0, f"the run_at job did not carry enqueued_before_ms: {before!r}")
             waited = ran.get("now_ms", 0) - before
             check(waited >= 1500, f"ran {waited} ms after the enqueue call, run_at was +1500 ms")
+
+    def job_options(self) -> None:
+        # expires_ms/timeout_ms/unique_key are gateway-mediated enqueue options; the native Crystal engine has its own
+        # mechanisms and makes no gateway enqueue, so it does not exercise them.
+        if self.native:
+            raise NotApplicable("gateway-mediated enqueue options (expires/timeout/unique)")
+        probe = self.probe("job_options")
+        self.enqueue("conf.produce_options", {"probe": probe})
+        self.result("produce_options", probe)  # the producer enqueued both jobs
+        # The "first" job is enqueued with expires_ms/timeout_ms + a unique_key; the "second" reuses the key, so it is
+        # deduplicated and must never run. Delivery is at least once, so assert on the tags seen, not the count.
+        self.result("opt", probe, timeout=30)
+        time.sleep(1.0)
+        tags = [((r.get("job") or {}).get("payload") or {}).get("tag") for r in self.results_for("opt", probe)]
+        check("first" in tags, f"the job enqueued with options did not run: {tags!r}")
+        check("second" not in tags, f"the duplicate unique_key was not deduplicated (second job ran): {tags!r}")
 
     def results_for(self, scenario: str, probe: str) -> List[dict]:
         page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")

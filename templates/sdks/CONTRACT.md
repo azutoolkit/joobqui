@@ -54,6 +54,12 @@ starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context o
 - **Run at an absolute time:** `run_at_ms` (unix epoch milliseconds) schedules the job for a specific instant. It wins
   over `delay_ms`; a time at or before now runs immediately, and it is clamped to at most a year out. Every SDK exposes
   it in its enqueue options beside `delay_ms`, named the same way (`run_at_ms`, `runAtMs`, `RunAtMs`).
+- **Deadlines:** `expires_ms` sets the job's lifetime from when it is stored (the worker drops it once past; nil uses
+  JoobQ's configured default), and `timeout_ms` is the per-run execution deadline carried to the worker. Every SDK
+  exposes both in its enqueue options beside `delay_ms` (`expires_ms`/`timeout_ms`, `expiresMs`/`timeoutMs`,
+  `ExpiresMs`/`TimeoutMs`).
+- **Idempotent enqueue:** `unique_key` deduplicates for `unique_ttl_ms` (a job with a live key answers
+  `status: "deduplicated"` and the duplicate is dropped). Every SDK exposes both.
 - **Sealed fields** (`encrypt_fields`) are sealed by the gateway with `JOOBQUI_PAYLOAD_KEYS` before the job is stored and
   opened again when it is leased. The handler sees plain values; Redis never holds them.
 - **Outcome:** a returned value completes the job. An exception is reported with `fail`: retried while retries remain,

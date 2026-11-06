@@ -96,6 +96,22 @@ def produce_runat_job(payload, ctx):
     report(ctx, "produce_runat", payload, jid=res["jid"])
 
 
+@job("conf.opt", queue=QUEUE)
+def opt_job(payload, ctx):
+    report(ctx, "opt", payload, tag=payload.get("tag"))
+
+
+@job("conf.produce_options", queue=QUEUE)
+def produce_options_job(payload, ctx):
+    probe = payload["probe"]
+    key = "optkey-" + probe
+    r1 = ctx.enqueue_job(QUEUE, "conf.opt", {"probe": probe, "tag": "first"},
+                         expires_ms=3_600_000, timeout_ms=60_000, unique_key=key, unique_ttl_ms=60_000)
+    r2 = ctx.enqueue_job(QUEUE, "conf.opt", {"probe": probe, "tag": "second"},
+                         unique_key=key, unique_ttl_ms=60_000)
+    report(ctx, "produce_options", payload, status1=r1.get("status"), status2=r2.get("status"))
+
+
 def step_a(inp, ctx):
     return {"doubled": inp["x"] * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")}
 
@@ -200,7 +216,8 @@ def main():
     if "lease_ttl_ms" in inspect.signature(JoobQWorker.__init__).parameters:
         options["lease_ttl_ms"] = int(os.environ.get("CONF_LEASE_TTL_MS", "30000"))
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
-    for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job, produce_runat_job):
+    for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
+              produce_runat_job, opt_job, produce_options_job):
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)
