@@ -171,6 +171,11 @@ module JoobQUI::ControlPlane::Records
       integer :max_deployments, default: 1
       boolean :sso_allowed, default: false
       boolean :manual_override, default: false
+      # Per-customer Pro key lifetime (days); NULL falls back to JOOBQUI_PRO_KEY_TTL_DAYS. Editable only by the
+      # platform admin.
+      integer :pro_key_ttl_days, null: true
+      # When this organisation's one-time Pro trial token was issued (NULL ⇒ not yet used).
+      timestamp :pro_trial_issued_at, null: true, sql_type: :timestamptz
     end
 
     table :billing_events do
@@ -194,6 +199,25 @@ module JoobQUI::ControlPlane::Records
       timestamp :last_heartbeat_at, null: true, sql_type: :timestamptz
       integer :reported_users, default: 0
       text :reported_version, null: true, sql_type: :text
+      # When the platform admin revoked this deployment's Pro entitlement; takes effect at the next renewal (no Pro
+      # token is issued). NULL ⇒ not revoked. Core keeps working.
+      timestamp :pro_revoked_at, null: true, sql_type: :timestamptz
+    end
+
+    # Per-renewal Pro usage telemetry, for the platform admin's anomaly detection (advisory only, never blocking).
+    table :pro_usage_reports do
+      primary :id, Int64, auto_increment: true
+      column :organization_id, UUID
+      column :deployment_id, UUID
+      text :instance_id, sql_type: :text
+      integer :worker_count, default: 0
+      text :features, default: "", sql_type: :text
+      text :source_ip, null: true, sql_type: :text
+      boolean :pro_active, default: true
+      timestamp :reported_at, default: "CURRENT_TIMESTAMP", sql_type: :timestamptz
+      foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "pro_usage_reports_deployment_fkey"
+      check_constraint "length(instance_id) BETWEEN 1 AND 128", name: "pro_usage_reports_instance_id_check"
+      index [:deployment_id, :reported_at], name: "pro_usage_reports_deployment_time"
     end
 
     table :licensed_oauth_codes do

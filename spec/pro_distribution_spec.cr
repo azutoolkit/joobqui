@@ -1,0 +1,180 @@
+require "spec"
+require "../src/services/api"
+
+# Self-hosted Pro token distribution and grace: the DeploymentVerifier adopts a verified Pro token from a heartbeat,
+# writes it to Redis and sets JOOBQ_PRO_LICENSE; never writes an unverifiable one; keeps the 7-day grace window; and
+# keeps Core working when Pro is absent.
+module ProDistributionSpec
+  alias L = JoobQUI::Licensing
+
+  # RS256 licence keypair + Ed25519 Pro keypair + settings, all throwaway.
+  class Fixture
+    getter rsa : OpenSSL::PKey::RSA
+    getter licence_keys : Hash(String, String)
+    getter pro_seed : Bytes
+    getter pro_kid : String
+    getter pro_ring : Hash(String, Bytes)
+    getter org : UUID
+    getter dep : UUID
+    getter secret : String
+
+    def initialize
+      @rsa = OpenSSL::PKey::RSA.new(2048)
+      @licence_keys = {"test" => @rsa.public_key.to_pem}
+      @pro_seed = Random::Secure.random_bytes(32)
+      @pro_kid = "pro-dist"
+      @pro_ring = {@pro_kid => L::Ed25519.public_key_for(@pro_seed)}
+      @org = UUID.random
+      @dep = UUID.random
+      @secret = "a" * 64
+    end
+
+    def licence_token(exp : Time = Time.utc + 30.days) : String
+      claims = L::EntitlementClaims.new(iss: "https://issuer.example", org: @org.to_s, cid: @dep.to_s,
+        origin: "https://q.example", tier: "team", max_users: 25, max_deployments: 3, sso_allowed: true,
+        iat: Time.utc.to_unix, exp: exp.to_unix)
+      L::SmartToken.mint(claims, @secret, @rsa.to_pem)
+    end
+
+    def pro_token(type : L::ProToken::Type = L::ProToken::Type::Paid, exp : Time = Time.utc + 30.days) : String
+      L::ProToken.mint(subject: @org.to_s, type: type, tier: "team", servers: 3,
+        issued_at: Time.utc, expires_at: exp, signing_key: @pro_seed, kid: @pro_kid)
+    end
+
+    def settings : L::Settings
+      L::Settings.from_env({"JOOBQUI_LICENSE" => licence_token}, public_keys: @licence_keys)
+    end
+
+    def verifier(http : L::LicenseHTTP) : L::DeploymentVerifier
+      L::DeploymentVerifier.new(settings, http: http, public_keys: @licence_keys, pro_public_keys: @pro_ring)
+    end
+  end
+
+  # A heartbeat endpoint stub returning a chosen licence_key and pro_license_key (or failing).
+  class HeartbeatHTTP < L::LicenseHTTP
+    property licence : String
+    property pro : String?
+    property failing = false
+
+    def initialize(@licence : String, @pro : String? = nil)
+    end
+
+    def post(path : String, params : URI::Params) : JSON::Any
+      JSON.parse("{}")
+    end
+
+    def post_json(path : String, body : String) : JSON::Any
+      raise L::Failure.new(503, "license_service_unavailable") if failing
+      JSON.parse({license_key: @licence, pro_license_key: @pro}.to_json)
+    end
+  end
+end
+
+alias PD = ProDistributionSpec
+
+describe "Self-hosted Pro token distribution" do
+  it "keeps the grace window at 7 days" do
+    JoobQUI::Licensing::DeploymentVerifier::GRACE_WINDOW.should eq(7.days)
+  end
+
+  it "adopts a verified Pro token on heartbeat: writes it to Redis and sets JOOBQ_PRO_LICENSE" do
+    fx = PD::Fixture.new
+    pro = fx.pro_token
+    http = PD::HeartbeatHTTP.new(fx.licence_token, pro)
+    verifier = fx.verifier(http)
+    ENV.delete("JOOBQ_PRO_LICENSE")
+    verifier.heartbeat!(active_users: 1, version: "spec")
+    claims = verifier.active_pro_token.not_nil!
+    claims.type.paid?.should be_true
+    JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should eq(pro)
+    ENV["JOOBQ_PRO_LICENSE"]?.should eq(pro)
+  ensure
+    ENV.delete("JOOBQ_PRO_LICENSE")
+  end
+
+  it "never writes an unverifiable (forged) Pro token" do
+    fx = PD::Fixture.new
+    forged = fx.pro_token
+    # Flip a signature byte.
+    h, c, s = forged.split('.')
+    bad = "#{h}.#{c}.#{s.sub(0, s[0] == 'A' ? 'B' : 'A')}"
+    http = PD::HeartbeatHTTP.new(fx.licence_token, bad)
+    verifier = fx.verifier(http)
+    JoobQ::RedisStore.instance.redis.del(verifier.pro_redis_key)
+    verifier.heartbeat!(active_users: 0, version: "spec")
+    verifier.active_pro_token.should be_nil
+    JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should be_nil
+  end
+
+  it "turns Pro off (no token) while the licence entitlement still works when the portal omits a Pro token" do
+    fx = PD::Fixture.new
+    http = PD::HeartbeatHTTP.new(fx.licence_token, nil) # no pro_license_key => revoked/ineligible
+    verifier = fx.verifier(http)
+    JoobQ::RedisStore.instance.redis.del(verifier.pro_redis_key)
+    ent = verifier.heartbeat!(active_users: 0, version: "spec")
+    ent.eligible.should be_true # Core/licence keeps working
+    verifier.active_pro_token.should be_nil
+  end
+
+  it "keeps the licence eligible within the 7-day grace after one successful check-in, then fails closed when unreachable with no prior check-in" do
+    fx = PD::Fixture.new
+    http = PD::HeartbeatHTTP.new(fx.licence_token, fx.pro_token)
+    verifier = fx.verifier(http)
+    verifier.heartbeat!(active_users: 0, version: "spec") # one success records last_successful_heartbeat
+    http.failing = true
+    # Within grace (last check-in just now): entitlement is kept, no raise.
+    ent = verifier.heartbeat!(active_users: 0, version: "spec")
+    ent.eligible.should be_true
+
+    # A fresh verifier that never checked in has no grace: unreachable fails closed.
+    cold = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, fx.pro_token).tap { |h| h.failing = true })
+    expect_raises(JoobQUI::Licensing::Failure) { cold.heartbeat!(active_users: 0, version: "spec") }
+  end
+
+  it "clears a previously distributed Pro token when the portal stops returning one (revocation takes effect)" do
+    fx = PD::Fixture.new
+    http = PD::HeartbeatHTTP.new(fx.licence_token, fx.pro_token)
+    verifier = fx.verifier(http)
+    verifier.heartbeat!(active_users: 0, version: "spec")
+    JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should_not be_nil
+    verifier.active_pro_token.should_not be_nil
+    # The portal now returns no Pro token (deployment revoked / ineligible).
+    http.pro = nil
+    verifier.heartbeat!(active_users: 0, version: "spec")
+    verifier.active_pro_token.should be_nil
+    JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should be_nil
+    ENV["JOOBQ_PRO_LICENSE"]?.should be_nil
+  ensure
+    ENV.delete("JOOBQ_PRO_LICENSE")
+  end
+
+  it "refuses to distribute a developer token in production" do
+    fx = PD::Fixture.new
+    dev = fx.pro_token(JoobQUI::Licensing::ProToken::Type::Developer, exp: Time.utc + 10.days)
+    http = PD::HeartbeatHTTP.new(fx.licence_token, dev)
+    verifier = fx.verifier(http)
+    JoobQ::RedisStore.instance.redis.del(verifier.pro_redis_key)
+    prior = ENV["CRYSTAL_ENV"]?
+    begin
+      ENV["CRYSTAL_ENV"] = "production"
+      verifier.heartbeat!(active_users: 0, version: "spec")
+      verifier.active_pro_token.should be_nil
+      JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should be_nil
+    ensure
+      prior ? (ENV["CRYSTAL_ENV"] = prior) : ENV.delete("CRYSTAL_ENV")
+      ENV.delete("JOOBQ_PRO_LICENSE")
+    end
+  end
+
+  it "adopts a Pro token persisted in Redis on boot (after verifying it)" do
+    fx = PD::Fixture.new
+    pro = fx.pro_token
+    # Pre-seed Redis as a previous run would have.
+    probe = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, nil))
+    JoobQ::RedisStore.instance.redis.set(probe.pro_redis_key, pro)
+    reborn = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, nil))
+    reborn.active_pro_token.not_nil!.subject.should eq(fx.org.to_s)
+  ensure
+    ENV.delete("JOOBQ_PRO_LICENSE")
+  end
+end

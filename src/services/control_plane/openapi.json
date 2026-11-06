@@ -555,6 +555,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "pro_license_key": {
+            "type": "string"
+          },
           "sso_allowed": {
             "type": "boolean"
           },
@@ -572,6 +575,30 @@
           "max_users",
           "max_deployments",
           "sso_allowed"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingProToken": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "type",
+          "tier",
+          "expires_at"
         ],
         "type": "object"
       },
@@ -643,6 +670,17 @@
             "format": "date-time",
             "type": "string"
           },
+          "pro_key_expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "pro_key_ttl_days": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pro_key_type": {
+            "type": "string"
+          },
           "self_serve_tiers": {
             "items": {
               "type": "string"
@@ -669,7 +707,8 @@
           "sso_allowed",
           "manual_override",
           "self_serve_tiers",
-          "billing_portal"
+          "billing_portal",
+          "pro_key_type"
         ],
         "type": "object"
       },
@@ -3141,11 +3180,24 @@
                     "minimum": 0,
                     "type": "integer"
                   },
+                  "instance_id": {
+                    "type": "string"
+                  },
                   "origin": {
                     "type": "string"
                   },
+                  "pro_features": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "version": {
                     "type": "string"
+                  },
+                  "worker_count": {
+                    "format": "int32",
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -3163,11 +3215,24 @@
                     "minimum": 0,
                     "type": "integer"
                   },
+                  "instance_id": {
+                    "type": "string"
+                  },
                   "origin": {
                     "type": "string"
                   },
+                  "pro_features": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "version": {
                     "type": "string"
+                  },
+                  "worker_count": {
+                    "format": "int32",
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -3241,6 +3306,76 @@
           }
         ],
         "summary": "Create a Stripe billing portal session",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/pro-token": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingProTokenEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingProToken"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Mint a free Pro key (trial, once per organization, or developer) to set as JOOBQ_PRO_LICENSE",
         "tags": [
           "ControlPlane"
         ],
@@ -3457,6 +3592,110 @@
         "x-required-role": "admin"
       }
     },
+    "/v1/platform/deployments/{id}/pro/restore": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.PlatformProRestoreEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Restore a deployment's Pro entitlement (platform admin only)",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/platform/deployments/{id}/pro/revoke": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.PlatformProRevokeEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Revoke a deployment's Pro entitlement (platform admin only; takes effect next renewal)",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
     "/v1/platform/organizations": {
       "get": {
         "operationId": "JoobQUI.ControlPlane.PlatformOrganizationsEndpoint",
@@ -3616,6 +3855,123 @@
         ],
         "x-required-permissions": [
           "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/platform/organizations/{id}/pro-key-ttl": {
+      "patch": {
+        "operationId": "JoobQUI.ControlPlane.PlatformProKeyTtlEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "pro_key_ttl_days": {
+                    "format": "int32",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "pro_key_ttl_days": {
+                    "format": "int32",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Set a customer organization's per-customer Pro key lifetime (platform admin only)",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/platform/pro-usage": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.PlatformProUsageEndpoint",
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Recent Pro usage reports and anomaly flags across all deployments (platform admin only)",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
         ],
         "x-required-role": "admin"
       }

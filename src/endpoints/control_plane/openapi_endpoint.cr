@@ -52,11 +52,16 @@ module JoobQUI::ControlPlane
       endpoint LicensingAuthorizationReadEndpoint.new(nil, nil, nil)
       endpoint LicensingAuthorizeEndpoint.new(nil, nil, nil)
       endpoint LicensingStripeWebhookEndpoint.new(nil, nil, nil, nil)
+      endpoint LicensingProTokenEndpoint.new(nil)
       endpoint PlatformOrganizationsEndpoint.new(nil)
       endpoint PlatformLicenseOverrideEndpoint.new(nil)
       endpoint PlatformDeploymentsEndpoint.new(nil)
       endpoint PlatformDeploymentDisableEndpoint.new(nil)
       endpoint PlatformDeploymentEnableEndpoint.new(nil)
+      endpoint PlatformProKeyTtlEndpoint.new(nil)
+      endpoint PlatformProRevokeEndpoint.new(nil)
+      endpoint PlatformProRestoreEndpoint.new(nil)
+      endpoint PlatformProUsageEndpoint.new(nil)
     end
     app
   end

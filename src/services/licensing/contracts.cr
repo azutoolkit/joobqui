@@ -192,6 +192,9 @@ module JoobQUI::Licensing
     getter organization_id : UUID?
     getter deployment_id : UUID?
     getter license_key : String?
+    # The freshly minted Pro entitlement token (Ed25519 JWT), when the deployment is eligible for Pro and not
+    # revoked. Independent of `license_key` (the RS256 licence smart token); see `Licensing::ProToken`.
+    getter pro_license_key : String?
 
     def initialize(
       @eligible : Bool,
@@ -204,6 +207,7 @@ module JoobQUI::Licensing
       @organization_id : UUID? = nil,
       @deployment_id : UUID? = nil,
       @license_key : String? = nil,
+      @pro_license_key : String? = nil,
     )
     end
 
@@ -368,7 +372,7 @@ module JoobQUI::Licensing
     abstract def disable(actor : Actor, id : UUID) : Nil
     abstract def deployment(actor : Actor, id : UUID) : Deployment
     abstract def rotate_secret(actor : Actor, id : UUID) : {Deployment, String, String}
-    abstract def heartbeat(deployment_id : UUID, secret : String, origin : String, active_users : Int32, version : String) : Entitlement
+    abstract def heartbeat(deployment_id : UUID, secret : String, origin : String, active_users : Int32, version : String, instance_id : String? = nil, worker_count : Int32 = 0, pro_features : String = "", source_ip : String? = nil) : Entitlement
   end
 
   module AuthorizationStore
