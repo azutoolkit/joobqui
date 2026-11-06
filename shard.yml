@@ -35,4 +35,4 @@ dependencies:
     version: "= 0.5.6"
   joobq_pro:
     github: azutoolkit/joobq-pro
-    version: "~> 0.3.0"
+    version: "~> 0.3.2"
