@@ -36,7 +36,7 @@ final class App
 
 function now_ms(): int
 {
-    return (int)round(microtime(true) * 1000);
+    return (int)floor(microtime(true) * 1000);
 }
 
 function report(ExecutionContext $ctx, string $scenario, array $p, array $values = []): array
@@ -107,7 +107,7 @@ final class SealedJob extends ConfJob
     public static function jobName(): string { return 'conf.sealed'; }
     public static function perform(array $p, ExecutionContext $ctx): mixed
     {
-        return report($ctx, 'sealed', $p, ['card_sha256' => hash('sha256', $p['card_number'])]);
+        return report($ctx, 'sealed', $p, ['card_sha256' => hash('sha256', $p['card_number']), 'enqueued_before_ms' => $p['enqueued_before_ms'] ?? null]);
     }
 }
 
@@ -116,7 +116,8 @@ final class ProduceJob extends ConfJob
     public static function jobName(): string { return 'conf.produce'; }
     public static function perform(array $p, ExecutionContext $ctx): mixed
     {
-        $res = $ctx->enqueue(SealedJob::class, ['probe' => $p['probe'], 'card_number' => $p['card_number']], ['delay_ms' => 1500]);
+        $before = now_ms(); // before the call: the gateway counts the delay from when it receives it
+        $res = $ctx->enqueue(SealedJob::class, ['probe' => $p['probe'], 'card_number' => $p['card_number'], 'enqueued_before_ms' => $before], ['delay_ms' => 1500]);
         return report($ctx, 'produce', $p, ['jid' => $res['jid']]);
     }
 }

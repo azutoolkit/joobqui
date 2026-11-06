@@ -42,7 +42,7 @@ fn main() {
 
     let sealed = Arc::new(JobDef::new("conf.sealed", queue.clone(), |p: Value, ctx: &Ctx| {
         let sum = Sha256::digest(p["card_number"].as_str().unwrap_or("").as_bytes());
-        report(ctx, "sealed", &p, json!({"card_sha256": sum.iter().map(|b| format!("{:02x}", b)).collect::<String>()}))
+        report(ctx, "sealed", &p, json!({"card_sha256": sum.iter().map(|b| format!("{:02x}", b)).collect::<String>(), "enqueued_before_ms": p["enqueued_before_ms"]}))
     }).encrypted_fields(vec!["card_number".into()]));
 
     let producer_sealed = sealed.clone();
@@ -60,7 +60,8 @@ fn main() {
         JobDef::new("conf.exhaust", queue.clone(), |p: Value, _ctx: &Ctx| Err(Error::new(format!("always failing {}", p["probe"].as_str().unwrap_or(""))))).retries(1),
         JobDef::new("conf.sealed", queue.clone(), move |p: Value, ctx: &Ctx| (sealed.handler)(p, ctx)).encrypted_fields(vec!["card_number".into()]),
         JobDef::new("conf.produce", queue.clone(), move |p: Value, ctx: &Ctx| {
-            let jid = ctx.enqueue(&producer_sealed, json!({"probe": p["probe"], "card_number": p["card_number"]}), EnqueueOptions { delay_ms: 1500, ..Default::default() })?;
+            let before = now_ms(); // before the call: the gateway counts the delay from when it receives it
+            let jid = ctx.enqueue(&producer_sealed, json!({"probe": p["probe"], "card_number": p["card_number"], "enqueued_before_ms": before}), EnqueueOptions { delay_ms: 1500, ..Default::default() })?;
             report(ctx, "produce", &p, json!({"jid": jid}))
         }),
         JobDef::new("conf.slow", queue.clone(), |p: Value, ctx: &Ctx| {

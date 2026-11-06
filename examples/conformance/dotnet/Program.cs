@@ -49,7 +49,11 @@ namespace Conformance
         public static async Task Main()
         {
             var sealedJob = JobDefinition<App>.Define("conf.sealed", Queue, 3, (p, ctx) =>
-                Report(ctx, "sealed", p, new() { ["card_sha256"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(p!["card_number"]!.GetValue<string>()))).ToLowerInvariant() }),
+                Report(ctx, "sealed", p, new()
+                {
+                    ["card_sha256"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(p!["card_number"]!.GetValue<string>()))).ToLowerInvariant(),
+                    ["enqueued_before_ms"] = p?["enqueued_before_ms"] == null ? null : Num(p["enqueued_before_ms"]),
+                }),
                 encryptedFields: new[] { "card_number" });
             var jobs = new List<JobDefinition<App>>
             {
@@ -69,7 +73,8 @@ namespace Conformance
                 sealedJob,
                 JobDefinition<App>.Define("conf.produce", Queue, 3, async (p, ctx) =>
                 {
-                    var jid = await ctx.EnqueueAsync(sealedJob, new { probe = p?["probe"]?.GetValue<string>(), card_number = p?["card_number"]?.GetValue<string>() }, new EnqueueOptions(DelayMs: 1500));
+                    var before = NowMs(); // before the call: the gateway counts the delay from when it receives it
+                    var jid = await ctx.EnqueueAsync(sealedJob, new { probe = p?["probe"]?.GetValue<string>(), card_number = p?["card_number"]?.GetValue<string>(), enqueued_before_ms = before }, new EnqueueOptions(DelayMs: 1500));
                     return await Report(ctx, "produce", p, new() { ["jid"] = jid });
                 }),
                 JobDefinition<App>.Define("conf.slow", Queue, 3, async (p, ctx) =>

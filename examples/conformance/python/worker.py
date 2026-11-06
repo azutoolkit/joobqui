@@ -66,12 +66,15 @@ def exhaust_job(payload, ctx):
 
 @job("conf.sealed", queue=QUEUE, encrypted_fields=["card_number"])
 def sealed_job(payload, ctx):
-    report(ctx, "sealed", payload, card_sha256=hashlib.sha256(payload["card_number"].encode()).hexdigest())
+    report(ctx, "sealed", payload, card_sha256=hashlib.sha256(payload["card_number"].encode()).hexdigest(),
+           enqueued_before_ms=payload.get("enqueued_before_ms"))
 
 
 @job("conf.produce", queue=QUEUE)
 def produce_job(payload, ctx):
-    res = ctx.enqueue(sealed_job, {"probe": payload["probe"], "card_number": payload["card_number"]}, delay_ms=1500)
+    before = now_ms()  # before the call: the gateway counts the delay from when it receives it
+    res = ctx.enqueue(sealed_job, {"probe": payload["probe"], "card_number": payload["card_number"], "enqueued_before_ms": before},
+                      delay_ms=1500)
     report(ctx, "produce", payload, jid=res["jid"])
 
 

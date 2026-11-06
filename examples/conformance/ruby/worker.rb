@@ -71,7 +71,9 @@ class SealedJob
   job_name "conf.sealed"
   queue QUEUE
   encrypted_fields "card_number"
-  def self.perform(p, ctx) = report(ctx, "sealed", p, card_sha256: Digest::SHA256.hexdigest(p["card_number"]))
+  def self.perform(p, ctx)
+    report(ctx, "sealed", p, card_sha256: Digest::SHA256.hexdigest(p["card_number"]), enqueued_before_ms: p["enqueued_before_ms"])
+  end
 end
 
 class ProduceJob
@@ -79,7 +81,8 @@ class ProduceJob
   job_name "conf.produce"
   queue QUEUE
   def self.perform(p, ctx)
-    res = ctx.enqueue(SealedJob, { probe: p["probe"], card_number: p["card_number"] }, delay_ms: 1500)
+    before = now_ms # before the call: the gateway counts the delay from when it receives it
+    res = ctx.enqueue(SealedJob, { probe: p["probe"], card_number: p["card_number"], enqueued_before_ms: before }, delay_ms: 1500)
     report(ctx, "produce", p, jid: res["jid"])
   end
 end

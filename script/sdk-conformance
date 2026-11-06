@@ -405,10 +405,16 @@ class Suite:
               f"the sealed field is not sealed at rest: {raw_card}")
         done = self.result("sealed", probe, timeout=40)["payload"]
         check(done.get("card_sha256") == hashlib.sha256(card.encode()).hexdigest(), "the handler did not see the opened value")
-        # Delivery is at least once: under load a lease can expire and the producer run twice. Compare the first of each.
-        first = lambda scenario: min(((i.get("job") or {}).get("payload") or {}).get("now_ms", 0) for i in self.results_for(scenario, probe))
-        waited = first("sealed") - first("produce")
-        check(waited >= 1400, f"ran {waited} ms after enqueue, delay was 1500 ms")
+        # The producer reads its clock just before its enqueue call and puts it in the sealed job: the gateway counts the
+        # delay from when it receives that call, so no run may come sooner than 1500 ms after it. (The produce result's
+        # now_ms is read after the call returns, which under load is hundreds of ms after the gateway stored the job.)
+        # Delivery is at least once (a producer can run twice under load): every run of every sealed job is checked.
+        for item in self.results_for("sealed", probe):
+            ran = (item.get("job") or {}).get("payload") or {}
+            before = ran.get("enqueued_before_ms")
+            check(isinstance(before, int) and before > 0, f"the sealed job did not carry the producer's enqueued_before_ms: {before!r}")
+            waited = ran.get("now_ms", 0) - before
+            check(waited >= 1500, f"ran {waited} ms after the enqueue call, delay was 1500 ms")
 
     def results_for(self, scenario: str, probe: str) -> List[dict]:
         page = self.api.get(f"/api/v1/queues/{self.results}/jobs?limit=100")

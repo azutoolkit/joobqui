@@ -75,7 +75,7 @@ public final class Worker {
             byte[] sum = MessageDigest.getInstance("SHA-256").digest(((String) m(p).get("card_number")).getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder();
             for (byte b : sum) hex.append(String.format("%02x", b));
-            return report(ctx, "sealed", p, map("card_sha256", hex.toString()));
+            return report(ctx, "sealed", p, map("card_sha256", hex.toString(), "enqueued_before_ms", m(p).get("enqueued_before_ms")));
         }).encryptedFields("card_number");
         List<JobDefinition<App>> jobs = List.of(
             JobDefinition.<App>of("conf.context", QUEUE, 3, (p, ctx) ->
@@ -93,7 +93,8 @@ public final class Worker {
             }),
             sealed,
             JobDefinition.<App>of("conf.produce", QUEUE, 3, (p, ctx) -> {
-                String jid = ctx.enqueue(sealed, map("probe", m(p).get("probe"), "card_number", m(p).get("card_number")), EnqueueOptions.delay(1500));
+                long before = System.currentTimeMillis(); // before the call: the gateway counts the delay from when it receives it
+                String jid = ctx.enqueue(sealed, map("probe", m(p).get("probe"), "card_number", m(p).get("card_number"), "enqueued_before_ms", before), EnqueueOptions.delay(1500));
                 return report(ctx, "produce", p, map("jid", jid));
             }),
             JobDefinition.<App>of("conf.slow", QUEUE, 3, (p, ctx) -> {

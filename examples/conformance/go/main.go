@@ -55,7 +55,7 @@ func main() {
 	sealed := joobq.DefineJob[*App]("conf.sealed", joobq.JobOptions{Queue: queue, EncryptedFields: []string{"card_number"}},
 		func(p map[string]any, ec *EC) (any, error) {
 			sum := sha256.Sum256([]byte(p["card_number"].(string)))
-			return report(ec, "sealed", p, map[string]any{"card_sha256": hex.EncodeToString(sum[:])})
+			return report(ec, "sealed", p, map[string]any{"card_sha256": hex.EncodeToString(sum[:]), "enqueued_before_ms": p["enqueued_before_ms"]})
 		})
 	jobs := []*joobq.JobDefinition[*App]{
 		joobq.DefineJob[*App]("conf.context", opts, func(p map[string]any, ec *EC) (any, error) {
@@ -76,7 +76,8 @@ func main() {
 		}),
 		sealed,
 		joobq.DefineJob[*App]("conf.produce", opts, func(p map[string]any, ec *EC) (any, error) {
-			jid, err := sealed.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "card_number": p["card_number"]}, joobq.EnqueueOptions{DelayMs: 1500})
+			before := nowMs() // before the call: the gateway counts the delay from when it receives it
+			jid, err := sealed.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "card_number": p["card_number"], "enqueued_before_ms": before}, joobq.EnqueueOptions{DelayMs: 1500})
 			if err != nil {
 				return nil, err
 			}
