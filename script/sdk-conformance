@@ -58,8 +58,6 @@ APP_MARKER = "conformance-app"
 with open(os.path.join(ROOT, "examples", "conformance", "known-gaps.json")) as _f:
     KNOWN_GAPS: Dict[str, str] = json.load(_f)
 LEASE_TTL_MS = 4000
-# The longest long poll a conformance worker holds (SDK poll timeouts are at most 5 s), plus a margin.
-KILLED_POLL_GRACE_S = 6.5
 
 
 class Fail(Exception):
@@ -837,7 +835,6 @@ class Suite:
                          lambda: (s := step_of(self.api.workflow(wf), "first")) and s.get("status") == "completed" and s, 30)
         time.sleep(0.5)
         self.worker.signal(signal.SIGKILL)
-        killed = time.time()
         self.worker.proc.wait(10)
         self.worker.start()
         wait_registered(self.api, self.worker)
@@ -846,10 +843,6 @@ class Suite:
         check(step_of(run, "first").get("output") == first.get("output"), "step first ran again after the restart")
         slow = (step_of(run, "slow") or {}).get("output") or {}
         check((slow.get("attempt") or 0) >= 2, f"slow finished on attempt {slow.get('attempt')!r}")
-        # The killed worker's long poll stays open on the gateway until its timeout_ms (the server cannot see that the
-        # client is gone) and can still claim a task for it, which then waits for its lease to expire: let it end, so
-        # the next scenario's tasks go to the live worker.
-        time.sleep(max(0.0, killed + KILLED_POLL_GRACE_S - time.time()))
 
     # -- the worker transport (SDK languages only: the Crystal worker has no gateway between it and Redis) ---------
     def restart(self, gateway: Optional[str] = None) -> None:

@@ -1,3 +1,5 @@
+require "../../utils/client_presence"
+
 module JoobQUI::Api::Endpoints::Sdk
   struct OpenApiEndpoint
     include Azu::Endpoint(NoInput, Endpoints::ApiDescription::Document)
@@ -247,7 +249,7 @@ module JoobQUI::Api::Endpoints::Sdk
     end
 
     def call : Azu::Response::Json(Views::SdkPollResponse)
-      Azu::Response::Json.new(@gateway.poll_tasks(poll_tasks_request))
+      Azu::Response::Json.new(@gateway.poll_tasks(poll_tasks_request, -> { !ClientPresence.gone?(context) }))
     end
   end
 
