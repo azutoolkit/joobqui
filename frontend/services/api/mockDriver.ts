@@ -66,6 +66,11 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
     return fn()
   }
 
+  /** What the server's role check answers a viewer (403 before the action). */
+  function operator(): void {
+    if (role === 'viewer') throw new ApiError('forbidden_role', 'This needs the operator role.', 403)
+  }
+
   async function command<T>(fn: () => T): Promise<T> {
     await jitter()
     if (Math.random() < failureRate) throw new ApiError('unavailable', 'Simulated failure (mock mode): the request did not go through.', 503)
@@ -150,6 +155,8 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       resume: (name) => command(() => world.setPaused(name, false, now())),
       clear: (name) => command(() => world.clearQueue(name)),
       setConcurrency: (name, concurrency) => command(() => world.setConcurrency(name, concurrency, now())),
+      setThrottle: (name, limit, periodMs) => command(() => (operator(), world.setThrottle(name, limit, periodMs, now()))),
+      clearThrottle: (name) => command(() => (operator(), world.clearThrottle(name, now()))),
     },
     dlq: {
       list: (query) => read(() => world.listDlq(query)),

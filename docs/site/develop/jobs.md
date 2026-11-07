@@ -65,8 +65,8 @@ now runs at once, and it is clamped to at most a year out.
 | `max_retries` | 3 | 0 to 100 |
 | `delay_ms` | 0 | 0 to 86,400,000 |
 | `run_at_ms` | none | Absolute time; wins over `delay_ms` |
-| `expires_ms` | JoobQ's configured `expires` | The job's lifetime from when it is stored (1 s to a year), stored on the job as `expires` |
-| `timeout_ms` | none | A per-run deadline (1 ms to a day), stored on the job document |
+| `expires_ms` | JoobQ's configured `expires` | The job's lifetime from when it is due, after its delay or at `run_at_ms` (1 s to a year), stored on the job as `expires` |
+| `timeout_ms` | none | A per-run deadline (1 ms to a day), from the moment a worker claims the job |
 | `encrypt_fields` | `[]` | Payload fields sealed with `JOOBQUI_PAYLOAD_KEYS` ([Payload encryption](./encryption.md)) |
 | `unique_key`, `unique_ttl_ms`, `unique_mode` | none, 1 h, `while_locked` | [Unique jobs](./unique-jobs.md) |
 
@@ -79,11 +79,20 @@ or `deduplicated`.
 
 <!--@include: ../snippets/job-options.md-->
 
-::: warning What enforces `expires_ms` and `timeout_ms`
-The gateway stores both on the job, but at this release it does not check them when a task is claimed, and the task an
-SDK worker receives does not carry them. JoobQ Core's expired-job reaper removes expired jobs only from the queues a
-Crystal `--worker` process defines. Do not rely on either to stop an SDK job.
-:::
+### What `expires_ms` and `timeout_ms` do
+
+The gateway enforces both, as JoobQ's Timeout middleware does for a Crystal worker:
+
+- **`expires_ms`:** counted from when the job is due, so a delayed or scheduled job is not expired before it could run.
+  A job still waiting when it expires is not handed to a worker. It goes to the dead letter queue with the error type
+  `JobExpired` (its uniqueness lock, if any, is freed), and the poll takes the next job.
+- **`timeout_ms`:** counted from the moment a worker claims the job. The lease ends at that deadline at the latest:
+  renewals do not extend it further. Within a second or so of the deadline (the gateway's sweep) the run fails with
+  the error type `JobTimeout`. That spends a retry like any other failure: the job runs again while retries remain, else
+  it is dead-lettered. A `complete` that arrives later answers 404.
+
+A handler is not interrupted: it runs on, but its result is no longer accepted. A renewal made after the deadline, if
+the lease still exists, answers `cancel_requested: true`.
 
 ## Batch enqueue and enqueueing without waiting
 

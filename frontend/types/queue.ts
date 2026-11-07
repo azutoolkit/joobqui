@@ -1,6 +1,11 @@
+/**
+ * At most `limit` claims per `period_ms`, cluster-wide. `config`: from the JoobQ configuration (read-only here;
+ * change it there). `console`: set with `PUT /queues/:name/throttle`; the SDK gateway applies it to SDK workers.
+ */
 export interface Throttle {
   limit: number
   period_ms: number
+  source: 'config' | 'console'
 }
 
 export interface QueueInfo {

@@ -14,6 +14,8 @@ module JoobQUI::Api::Resources
     LEASE_GRACE_MS = 600_000_i64
     SIGNAL_TIMEOUT = "SignalTimeout"
     LEASE_EXPIRED  = "LeaseExpired"
+    JOB_TIMEOUT    = "JobTimeout"
+    JOB_EXPIRED    = "JobExpired"
     SWEEP_EVERY    = 250.milliseconds
     MAX_WAIT_MS    = 31_536_000_000_i64 # a year
     # A waiting long poll is woken when a task arrives (`SdkNotify`); it also looks at Redis this often, so a lost
@@ -74,6 +76,15 @@ module JoobQUI::Api::Resources
         lease_until_ms = until_ms }
       if wf then lease.workflow_id = wf end
       if step then lease.step_id = step end
+      -- a job's timeout_ms bounds this run: renewals stop extending the lease at that moment
+      local run_timeout = tonumber(doc.timeout_ms)
+      if not wf and run_timeout and run_timeout > 0 then
+        lease.run_deadline_ms = now + math.floor(run_timeout)
+        if until_ms > lease.run_deadline_ms then
+          until_ms = lease.run_deadline_ms -- the reaper ends the run at its deadline, not a lease later
+          lease.lease_until_ms = until_ms
+        end
+      end
       local lease_json = cjson.encode(lease)
       redis.call('SET', KEYS[3], lease_json, 'PX', grace)
       redis.call('ZADD', KEYS[4], until_ms, token)
@@ -99,7 +110,8 @@ module JoobQUI::Api::Resources
       workflow_id : String?,
       step_id : String?,
       started_at : Int64,
-      lease_until_ms : Int64 do
+      lease_until_ms : Int64,
+      run_deadline_ms : Int64? = nil do
       include JSON::Serializable
     end
 
@@ -138,6 +150,7 @@ module JoobQUI::Api::Resources
       @writer = SdkJobWriter.new(@redis, @notifier)
       @workflow_tasks = SdkWorkflowTasks.new(@redis, @notifier, @blueprints)
       @schedule_store = schedule_store || JoobQUI::Schedules::SdkStore.new(@redis)
+      @queue_throttles = QueueThrottles.new(@redis)
     end
 
     # The workflow engine client for a Pro-backed path; raises `402 pro_required` when the deployment has no valid Pro
@@ -574,27 +587,33 @@ module JoobQUI::Api::Resources
       Views::SdkWorkerRegistered.new(worker_id, "stopped", 0_i64)
     end
 
-    def poll_tasks(req : Endpoints::Sdk::PollTasksRequest) : Views::SdkPollResponse
+    def poll_tasks(req : Endpoints::Sdk::PollTasksRequest, present : -> Bool = -> { true }) : Views::SdkPollResponse
       raise Invalid.new("task_queues must not be empty") if req.task_queues.empty?
       req.task_queues.each { |queue| SdkGateway.refuse_engine_queue!(queue) }
 
-      return Views::SdkPollResponse.new(claim_or_wait(req)).tap { |res| touch_worker(req.worker_id, res.tasks.size) }
+      return Views::SdkPollResponse.new(claim_or_wait(req, present)).tap { |res| touch_worker(req.worker_id, res.tasks.size) }
     end
 
     # Claims what is there; with none and a `timeout_ms`, waits until a task arrives on one of the queues (the notifier
     # wakes it) or the time is up, looking at Redis every FALLBACK_CHECK as well. The waiter is registered before the
     # first claim, so a task that arrives between the claim and the wait is not missed.
-    private def claim_or_wait(req : Endpoints::Sdk::PollTasksRequest) : Array(Views::SdkLeasedTask)
+    # `present`: whether the polling client is still connected. A long poll asks before each claim, so a worker that died
+    # while it waited is not handed tasks it will never run (they would wait for their lease to expire).
+    private def claim_or_wait(req : Endpoints::Sdk::PollTasksRequest, present : -> Bool) : Array(Views::SdkLeasedTask)
       return claim_tasks(req.worker_id, req.task_queues, req.max_tasks, req.lease_ttl_ms) unless req.timeout_ms > 0
 
       deadline = Time.instant + req.timeout_ms.milliseconds
       waiter = @notifier.register(req.task_queues)
       begin
+        waited = false
         loop do
+          # only after a wait: a client that half-closed its end still gets the first claim, and is not answered at once
+          return [] of Views::SdkLeasedTask if waited && !present.call
           tasks = claim_tasks(req.worker_id, req.task_queues, req.max_tasks, req.lease_ttl_ms)
           left = deadline - Time.instant
           return tasks unless tasks.empty? && left > Time::Span.zero
           waiter.wait({left, FALLBACK_CHECK}.min)
+          waited = true
         end
       ensure
         @notifier.unregister(waiter)
@@ -628,10 +647,17 @@ module JoobQUI::Api::Resources
       lease = load_lease(token, worker_id)
       now = Time.utc.to_unix_ms
       until_ms = now + lease_ttl_ms
+      # A job's timeout_ms: the lease is not extended past it (the reaper then fails the run as JobTimeout), and the
+      # handler is told to stop through cancel_requested.
+      out_of_time = false
+      if deadline = lease.run_deadline_ms
+        out_of_time = now >= deadline
+        until_ms = Math.min(until_ms, Math.max(deadline, now))
+      end
       updated = StoredLease.new(
         lease.lease_token, lease.worker_id, lease.kind, lease.id, lease.queue, lease.name,
         lease.attempt, lease.max_retries, lease.raw_job, lease.workflow_id, lease.step_id,
-        lease.started_at, until_ms
+        lease.started_at, until_ms, lease.run_deadline_ms
       )
       @redis.pipelined do |pipe|
         pipe.set(LEASE_PREFIX + token, updated.to_json, px: lease_ttl_ms + LEASE_GRACE_MS)
@@ -642,7 +668,7 @@ module JoobQUI::Api::Resources
       end
       lease.workflow_id.try { |wf_id| record_checkpoints(wf_id, checkpoints, now) }
 
-      cancel_requested = false
+      cancel_requested = out_of_time
       if wf_id = lease.workflow_id
         if state_seq = @workflows.load(wf_id)
           state = state_seq[0]
@@ -1017,9 +1043,10 @@ module JoobQUI::Api::Resources
       end
       doc = JSON.parse(lease.raw_job).as_h? || return
       remaining = (doc["retries"]?.try(&.as_i?) || 0) - 1
+      timed_out = (deadline = lease.run_deadline_ms) && lease.lease_until_ms >= deadline
       error = {
-        "type"         => JSON::Any.new(LEASE_EXPIRED),
-        "message"      => JSON::Any.new("The lease of worker #{Api.clean(lease.worker_id, 200)} expired before the task finished"),
+        "type"         => JSON::Any.new(timed_out ? JOB_TIMEOUT : LEASE_EXPIRED),
+        "message"      => JSON::Any.new(timed_out ? "The job ran longer than its timeout_ms (#{deadline.not_nil! - lease.started_at} ms)" : "The lease of worker #{Api.clean(lease.worker_id, 200)} expired before the task finished"),
         "retryable"    => JSON::Any.new(remaining >= 0),
         "sdk_language" => JSON::Any.new("gateway"),
       }
@@ -1151,9 +1178,10 @@ module JoobQUI::Api::Resources
       claimed
     end
 
-    # The queue's rate limit, from JoobQ's configuration, or nil when the queue has none (or is not configured).
+    # The queue's rate: from JoobQ's configuration, else the one an operator set (`QueueThrottles`), else nil.
     private def queue_throttle(queue : String) : NamedTuple(limit: Int32, period: Time::Span)?
-      JoobQ.config.queues[queue]?.try(&.throttle_limit)
+      JoobQ.config.queues[queue]?.try(&.throttle_limit) ||
+        @queue_throttles.get(queue).try { |t| {limit: t.limit, period: t.period_ms.milliseconds} }
     end
 
     # Opens one throttle slot for the queue, atomically (SET NX PX): true when the rate window allows another claim.
@@ -1212,6 +1240,12 @@ module JoobQUI::Api::Resources
           release_lease(lease)
           return false
         end
+      end
+      # A job past its `expires` is not run: it goes to the dead letter queue (as JoobQ's Timeout middleware does for a
+      # Crystal worker), and the poll looks at the next one.
+      if !engine && lease.workflow_id.nil? && (expires = doc["expires"]?.try(&.as_i64?)) && expires < now
+        dead_letter_expired(lease, doc, now)
+        return false
       end
       # `until_executing`: the uniqueness lock is released the moment the job is claimed, so an identical job can be
       # enqueued again while this one runs. Only the holding jid frees it (release_unique is owner-checked).
@@ -1334,6 +1368,25 @@ module JoobQUI::Api::Resources
     private def claim_lease!(lease : StoredLease) : Nil
       return if @redis.zrem(LEASES, lease.lease_token) == 1
       raise NotFound.new("Task lease #{lease.lease_token.inspect} has expired or does not exist")
+    end
+
+    private def dead_letter_expired(lease : StoredLease, doc : Hash(String, JSON::Any), now : Int64) : Nil
+      doc["status"] = JSON::Any.new("dead")
+      doc["error"] = JSON::Any.new({
+        "type"         => JSON::Any.new(JOB_EXPIRED),
+        "message"      => JSON::Any.new("The job expired before a worker took it (expires #{doc["expires"]})"),
+        "retryable"    => JSON::Any.new(false),
+        "sdk_language" => JSON::Any.new("gateway"),
+      })
+      # dead letter first, then free the lease: a failure in between leaves a duplicate, never a lost job
+      JoobQ::DeadLetterQueue.add(@redis, now, [JSON::Any.new(doc).to_json])
+      release_lease(lease)
+      # the job never ran: its uniqueness lock (either release mode) is freed, owner-checked
+      if (lk = doc["unique_lock"]?.try(&.as_s?)) && (owner = doc["jid"]?.try(&.as_s?))
+        SdkJobWriter.release_unique(@redis, lk, owner)
+      end
+      JoobQ::Events.emit("job.dead") { {jid: lease.id, queue: lease.queue, type: lease.name, error: "expired", worker_id: lease.worker_id} }
+      Log.info { "Dead-lettered expired job #{lease.id} of queue #{lease.queue}" }
     end
 
     private def release_lease(lease : StoredLease) : Nil

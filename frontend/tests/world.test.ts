@@ -111,6 +111,56 @@ describe('MockWorld commands', () => {
   })
 })
 
+describe('MockWorld queue throttles', () => {
+  const throttleOf = (w: MockWorld, name: string) => w.listQueues().find((q) => q.name === name)?.throttle
+
+  it('seeds configured and console throttles', () => {
+    const w = world()
+    expect(throttleOf(w, 'mailers')).toEqual({ limit: 100, period_ms: 60_000, source: 'config' })
+    expect(throttleOf(w, 'webhooks')?.source).toBe('config')
+    expect(throttleOf(w, 'imports')).toEqual({ limit: 500, period_ms: 3_600_000, source: 'console' })
+    expect(throttleOf(w, 'default')).toBeNull()
+  })
+
+  it('sets and clears a console throttle, emitting the events the server emits', () => {
+    const w = world()
+    const seen: RealtimeEvent[] = []
+    w.onEvent((e) => seen.push(e))
+    w.setThrottle('default', 100_000, 86_400_000, NOW)
+    expect(throttleOf(w, 'default')).toEqual({ limit: 100_000, period_ms: 86_400_000, source: 'console' })
+    w.setThrottle('default', 1, 1_000, NOW)
+    expect(throttleOf(w, 'default')).toEqual({ limit: 1, period_ms: 1_000, source: 'console' })
+    w.clearThrottle('default', NOW)
+    expect(throttleOf(w, 'default')).toBeNull()
+    w.clearThrottle('default', NOW) // removing none is fine, as on the server
+    const throttleEvents = seen.filter((e) => e.type.startsWith('queue.'))
+    expect(throttleEvents.map((e) => e.type)).toEqual(['queue.throttled', 'queue.throttled', 'queue.unthrottled', 'queue.unthrottled'])
+    expect(throttleEvents.every(isRealtimeEvent)).toBe(true)
+  })
+
+  it('validates like the server: 404, then 422 for values out of range, then 409 for a configured throttle', () => {
+    const w = world()
+    const status = (fn: () => void) => {
+      try {
+        fn()
+      } catch (e) {
+        return e instanceof ApiError ? [e.status, e.code] : e
+      }
+      return 'no error'
+    }
+    expect(status(() => w.setThrottle('nope', 10, 1_000, NOW))).toEqual([404, 'not_found'])
+    expect(status(() => w.clearThrottle('nope', NOW))).toEqual([404, 'not_found'])
+    for (const [limit, ms] of [[0, 1_000], [100_001, 1_000], [1.5, 1_000], [10, 999], [10, 86_400_001], [10, 1_000.5]] as const) {
+      expect(status(() => w.setThrottle('default', limit, ms, NOW))).toEqual([422, 'invalid_request'])
+    }
+    expect(status(() => w.setThrottle('mailers', 0, 1_000, NOW))).toEqual([422, 'invalid_request'])
+    expect(status(() => w.setThrottle('mailers', 10, 1_000, NOW))).toEqual([409, 'conflict'])
+    expect(status(() => w.clearThrottle('webhooks', NOW))).toEqual([409, 'conflict'])
+    expect(throttleOf(w, 'mailers')?.source).toBe('config')
+    expect(throttleOf(w, 'default')).toBeNull()
+  })
+})
+
 describe('MockWorld realtime events', () => {
   it('emits valid envelopes for history, workflow and metrics events', () => {
     const w = world()

@@ -1,6 +1,7 @@
 import { ApiError, type Page } from '~/types/api'
 import type { Envelope, RealtimeEvent } from '~/types/events'
 import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
+import { throttleProblem } from '~/utils/throttle'
 import type { Kpis } from '~/types/telemetry'
 import type { HistoryEvent, HistoryEventType, StartWorkflowRequest, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
 import { STALE_HEARTBEAT_MS, type WorkerNode } from '~/types/worker'
@@ -16,6 +17,12 @@ const HOUR = 3_600_000
 const QUEUE_NAMES = ['default', 'mailers', 'billing', 'imports', 'reports', 'webhooks']
 const HOSTS = ['worker-eu-1', 'worker-eu-2', 'worker-us-1', 'worker-us-2', 'worker-ap-1']
 const MAX_WORKFLOWS = 150
+/** Two queues throttled by the JoobQ configuration (read-only) and one from the console. */
+const SEED_THROTTLES: Record<string, QueueInfo['throttle']> = {
+  mailers: { limit: 100, period_ms: 60_000, source: 'config' },
+  webhooks: { limit: 20, period_ms: 1_000, source: 'config' },
+  imports: { limit: 500, period_ms: 3_600_000, source: 'console' },
+}
 const HEARTBEAT_EVERY = 5000
 const METRICS_EVERY = 2000
 const SPAWN_EVERY = 7000
@@ -276,6 +283,28 @@ export class MockWorld {
     this.emit('queue.resized', { queue: name, concurrency }, now)
   }
 
+  /** Like `PUT /queues/:name/throttle`: 404, then 422 for values out of range, then 409 for a configured throttle. */
+  setThrottle(name: string, limit: number, periodMs: number, now: number): void {
+    const q = this.queue(name)
+    const problem = throttleProblem(limit, periodMs)
+    if (problem) throw new ApiError('invalid_request', problem, 422)
+    this.notConfigured(q)
+    q.throttle = { limit, period_ms: periodMs, source: 'console' }
+    this.emit('queue.throttled', { queue: name, limit, period_ms: periodMs }, now)
+  }
+
+  /** Like `DELETE /queues/:name/throttle`: removing none is fine; a configured throttle is 409. */
+  clearThrottle(name: string, now: number): void {
+    const q = this.queue(name)
+    this.notConfigured(q)
+    q.throttle = null
+    this.emit('queue.unthrottled', { queue: name }, now)
+  }
+
+  private notConfigured(q: QueueState): void {
+    if (q.throttle?.source === 'config') throw new ApiError('conflict', `Queue "${q.name}" is throttled by the JoobQ configuration; change it there`, 409)
+  }
+
   clearQueue(name: string): void {
     this.queue(name).size = 0
   }
@@ -427,7 +456,7 @@ export class MockWorld {
     QUEUE_NAMES.forEach((name, i) => {
       this.queues.set(name, {
         name, size: this.prng.int(0, 40), processing: 0, concurrency: this.prng.pick([4, 6, 8, 10, 12]), paused: false,
-        throttle: name === 'mailers' ? { limit: 100, period_ms: 60_000 } : null, throughput: 0, weight: weights[i]!,
+        throttle: SEED_THROTTLES[name] ?? null, throughput: 0, weight: weights[i]!,
       })
       // Start in a busy steady state rather than idle until the first tick.
       const q = this.queues.get(name)!

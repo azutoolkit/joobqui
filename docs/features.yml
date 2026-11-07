@@ -82,7 +82,7 @@
   status: shipped
   languages: sdks
   conformance: [job_options]
-  source: 'src/services/api/sdk_job_writer.cr (MIN/MAX_EXPIRES_MS, MIN/MAX_TIMEOUT_MS)'
+  source: 'src/services/api/sdk_job_writer.cr (MIN/MAX_EXPIRES_MS, MIN/MAX_TIMEOUT_MS), src/services/api/resources/sdk_gateway.cr (CLAIM run_deadline_ms, renew_lease, dead_letter_expired, requeue_expired), spec/api/sdk_job_deadlines_spec.cr'
 
 - id: job-context
   name: 'Request context and the application container (ctx.app, ctx.context)'
@@ -136,7 +136,7 @@
   status: shipped
   languages: server
   conformance: []
-  source: 'src/services/api/resources/sdk_gateway.cr (claim_tasks, queue_throttle), spec/api/sdk_gateway_d1_spec.cr'
+  source: 'src/services/api/resources/sdk_gateway.cr (claim_tasks, queue_throttle), spec/api/sdk_gateway_d1_spec.cr, src/services/api/queue_throttles.cr, src/endpoints/api/queues.cr (ThrottleEndpoint), spec/api/queue_throttle_spec.cr'
 
 - id: rate-limiting
   name: 'Rate limiting (rate_limit(key, limit, period_ms))'

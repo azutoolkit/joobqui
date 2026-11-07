@@ -111,6 +111,68 @@ describe('queue store', () => {
     store.applyEvent(env('job.dead', { jid: 'x', queue: name }))
     expect(store.dlqStale).toBe(true)
   })
+  it('sets, changes and removes a console throttle optimistically', async () => {
+    install()
+    const store = useQueueStore()
+    await store.load()
+    expect(store.byName('default')?.throttle).toBeNull()
+
+    const pending = store.setThrottle('default', 10, 60_000)
+    expect(store.byName('default')?.throttle).toEqual({ limit: 10, period_ms: 60_000, source: 'console' }) // visible immediately
+    await pending
+    await store.setThrottle('default', 5, 1_000)
+    expect(store.byName('default')?.throttle).toEqual({ limit: 5, period_ms: 1_000, source: 'console' })
+
+    const clearing = store.clearThrottle('default')
+    expect(store.byName('default')?.throttle).toBeNull()
+    await clearing
+    await store.load()
+    expect(store.byName('default')?.throttle).toBeNull()
+  })
+
+  it('rolls a refused throttle back: a configured one (409), bad values (422), a failed request', async () => {
+    install()
+    const store = useQueueStore()
+    await store.load()
+    const configured = store.byName('mailers')!.throttle
+    expect(configured?.source).toBe('config')
+    await expect(store.setThrottle('mailers', 1, 1_000)).rejects.toMatchObject({ status: 409 })
+    expect(store.byName('mailers')?.throttle).toEqual(configured)
+    await expect(store.clearThrottle('mailers')).rejects.toMatchObject({ status: 409 })
+    expect(store.byName('mailers')?.throttle).toEqual(configured)
+
+    const consoleThrottle = store.byName('imports')!.throttle
+    expect(consoleThrottle?.source).toBe('console')
+    await expect(store.setThrottle('imports', 0, 1_000)).rejects.toMatchObject({ status: 422 })
+    expect(store.byName('imports')?.throttle).toEqual(consoleThrottle)
+
+    install(1)
+    setActivePinia(createPinia())
+    const failing = useQueueStore()
+    await failing.load()
+    await expect(failing.clearThrottle('imports')).rejects.toMatchObject({ code: 'unavailable' })
+    expect(failing.byName('imports')?.throttle).toEqual(consoleThrottle)
+  })
+
+  it('refuses throttle changes from a viewer (403) and keeps what was there', async () => {
+    setApi(createMockDriver({ latencyMs: [0, 0], failureRate: 0, now: () => NOW, role: 'viewer' }))
+    const store = useQueueStore()
+    await store.load()
+    await expect(store.setThrottle('default', 10, 60_000)).rejects.toMatchObject({ status: 403, code: 'forbidden_role' })
+    expect(store.byName('default')?.throttle).toBeNull()
+  })
+
+  it('applies realtime throttle events, never dropping a configured throttle', async () => {
+    install()
+    const store = useQueueStore()
+    await store.load()
+    store.applyEvent(env('queue.throttled', { queue: 'default', limit: 7, period_ms: 2_000 }))
+    expect(store.byName('default')?.throttle).toEqual({ limit: 7, period_ms: 2_000, source: 'console' })
+    store.applyEvent(env('queue.unthrottled', { queue: 'default' }))
+    expect(store.byName('default')?.throttle).toBeNull()
+    store.applyEvent(env('queue.unthrottled', { queue: 'mailers' }))
+    expect(store.byName('mailers')?.throttle?.source).toBe('config')
+  })
 })
 
 describe('workflow store', () => {

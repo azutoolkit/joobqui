@@ -21,10 +21,11 @@ module JoobQUI::Api::Endpoints::Sdk
     # (released the moment the job is claimed), or "until_executed" (released when the job completes successfully). The
     # two release modes are a Pro feature. The gateway validates the value and gates it.
     getter unique_mode : String = "while_locked"
-    # Absolute lifetime of the job, in ms from the moment it is stored; the worker may drop it once past. Nil uses
-    # JoobQ's configured `expires`.
+    # Lifetime of the job, in ms from when it is due (after `delay_ms` or at `run_at_ms`); a job still waiting then is
+    # dead-lettered as JobExpired instead of handed out. Nil uses JoobQ's configured `expires`.
     getter expires_ms : Int64? = nil
-    # The per-job execution deadline handed to the worker (it enforces it; the gateway only carries it). Nil means none.
+    # The per-run deadline from the moment a worker claims the job; the gateway fails the run as JobTimeout when it
+    # passes (a retry is spent). Nil means none.
     getter timeout_ms : Int64? = nil
 
     def initialize(@queue, @job_type, @payload = JSON::Any.new({} of String => JSON::Any),

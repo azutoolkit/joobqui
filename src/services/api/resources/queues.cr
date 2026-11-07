@@ -5,6 +5,7 @@ module JoobQUI::Api::Resources
 
     def initialize(@store : JoobQ::RedisStore, @catalog : QueueCatalog, @dead : JoobQ::DeadLetterQueue,
                    @workers : -> Array(JoobQ::WorkerInfo), @throughput : Api::Telemetry::Sampler)
+      @throttles = QueueThrottles.new(@store.redis)
     end
 
     def routes(router : Azu::Router) : Nil
@@ -13,6 +14,8 @@ module JoobQUI::Api::Resources
       router.post("#{Handler::PREFIX}/queues/:name/resume", Endpoints::Queues::PauseEndpoint.new(self, false), summary: "Resume a paused queue")
       router.endpoint(Endpoints::Queues::ClearEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Queues::ResizeEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Queues::ThrottleEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Queues::UnthrottleEndpoint.new(self), prefix: Handler::PREFIX)
     end
 
     def list(limit : Int32? = nil) : Array(Views::Queue)
@@ -27,7 +30,7 @@ module JoobQUI::Api::Resources
       concurrency = override(name, serving) || config.try(&.workers) || serving.sum(&.concurrency)
       Views::Queue.new(name, @store.queue_size(name), @store.processing_queue_size(name), @dead.count(name),
         serving.sum(&.concurrency), serving.sum(&.fibers_active), concurrency, @store.paused?(name),
-        config.try(&.throttle), @throughput.rate(name))
+        config.try(&.throttle) || @throttles.get(name), @throughput.rate(name))
     end
 
     # What an operator asked for, as long as some worker would still follow it: a worker applies a request only
@@ -55,6 +58,27 @@ module JoobQUI::Api::Resources
       known!(name)
       @store.set_concurrency(name, count)
       JoobQ::Events.emit("queue.resized") { {queue: name, concurrency: count} }
+    end
+
+    # A throttle for a queue the JoobQ configuration does not define (a queue only SDK workers serve).
+    def throttle(name : String, limit : Int32, period_ms : Int64, req : Request) : Nil
+      req.audit("queue.throttle", "queue #{Api.clean(name, 80)}", "#{limit} per #{period_ms} ms")
+      not_configured!(name)
+      @throttles.set(name, limit, period_ms)
+      JoobQ::Events.emit("queue.throttled") { {queue: name, limit: limit, period_ms: period_ms} }
+    end
+
+    def unthrottle(name : String, req : Request) : Nil
+      note = req.audit("queue.unthrottle", "queue #{Api.clean(name, 80)}")
+      not_configured!(name)
+      note.detail = @throttles.delete(name) ? "throttle removed" : "the queue had no throttle"
+      JoobQ::Events.emit("queue.unthrottled") { {queue: name} }
+    end
+
+    private def not_configured!(name : String) : Nil
+      if @catalog.config(name).try(&.throttle)
+        raise Conflict.new("Queue #{name.inspect} is throttled by the JoobQ configuration; change it there")
+      end
     end
 
     def known!(name : String) : Nil

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Layers, Pause, Play, Trash2, Users } from 'lucide-vue-next'
+import { Gauge, Layers, Pause, Play, Trash2, Users } from 'lucide-vue-next'
 import type { QueueInfo } from '~/types/queue'
 import { formatNumber } from '~/utils/format'
+import { formatThrottle } from '~/utils/throttle'
 
 const props = defineProps<{ queue: QueueInfo }>()
-const emit = defineEmits<{ pause: []; resume: []; clear: []; concurrency: [value: number] }>()
+const emit = defineEmits<{ pause: []; resume: []; clear: []; concurrency: [value: number]; throttle: [limit: number, periodMs: number]; unthrottle: [] }>()
 const { supports } = useCapabilities()
 const { canOperate, operatorTitle } = useRole()
 const ns = useNamespaceFilter()
@@ -13,6 +14,13 @@ const ownership = computed(() => ns.queueOwnership.value[props.queue.name])
 // The slider shows the pending value while dragging and only commits on release.
 const draft = ref(props.queue.concurrency)
 watch(() => props.queue.concurrency, (v) => (draft.value = v))
+const throttleOpen = ref(false)
+const configThrottle = computed(() => props.queue.throttle?.source === 'config')
+const throttleHint = computed(() => {
+  if (configThrottle.value) return 'Set in the JoobQ configuration; change it there.'
+  if (props.queue.throttle) return 'Set from the console; applies to SDK workers.'
+  return 'No limit. A throttle set here applies to SDK workers.'
+})
 const utilisation = computed(() => Math.min(100, (props.queue.processing / Math.max(props.queue.concurrency, 1)) * 100))
 </script>
 
@@ -59,6 +67,25 @@ const utilisation = computed(() => Math.min(100, (props.queue.processing / Math.
         <div class="flex justify-between text-xs text-muted-foreground"><Label :for="`c-${queue.name}`">Concurrency</Label><span class="tabular-nums">{{ draft }}</span></div>
         <Slider :model-value="[draft]" :disabled="!canOperate" :title="operatorTitle" :min="1" :max="100" :step="1" :label="`${queue.name} concurrency`" @update:model-value="(v) => v && (draft = v[0]!)" @value-commit="(v) => v && v[0] !== queue.concurrency && emit('concurrency', v[0]!)" />
       </div>
+      <div class="space-y-1" :data-testid="`throttle-${queue.name}`">
+        <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span class="inline-flex items-center gap-1"><Gauge class="size-3" /> Throttle</span>
+          <span class="flex items-center gap-2">
+            <span class="font-mono tabular-nums" :class="queue.throttle && 'text-foreground'">{{ queue.throttle ? formatThrottle(queue.throttle) : 'none' }}</span>
+            <Button
+              v-if="!configThrottle"
+              size="sm"
+              variant="outline"
+              class="h-6 px-2 text-xs"
+              :disabled="!canOperate"
+              :title="operatorTitle ?? 'At most N tasks per period, handed to SDK workers'"
+              :aria-label="`${queue.throttle ? 'Change' : 'Set'} the throttle of ${queue.name}`"
+              @click="throttleOpen = true"
+            >{{ queue.throttle ? 'Change' : 'Set' }}</Button>
+          </span>
+        </div>
+        <p class="text-[11px] text-muted-foreground">{{ throttleHint }}</p>
+      </div>
     </CardContent>
     <CardFooter class="gap-2">
       <Button v-if="supports('queue_pause')" size="sm" variant="outline" :disabled="!canOperate" :title="operatorTitle" @click="queue.paused ? emit('resume') : emit('pause')">
@@ -72,5 +99,6 @@ const utilisation = computed(() => Math.min(100, (props.queue.processing / Math.
         </AlertDialogContent>
       </AlertDialog>
     </CardFooter>
+    <QueueThrottleDialog v-if="!configThrottle" v-model:open="throttleOpen" :queue="queue.name" :throttle="queue.throttle" @save="(limit, ms) => emit('throttle', limit, ms)" @remove="emit('unthrottle')" />
   </Card>
 </template>

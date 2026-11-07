@@ -95,10 +95,13 @@ module JoobQUI::Api
           end
         end
       end
+      # The lifetime counts from when the job is due (after its delay or at run_at_ms), so a scheduled job is not
+      # expired before it could run.
+      ready = now + req.effective_delay_ms(now)
       expires_at = if ms = req.expires_ms
-                     now + ms.clamp(MIN_EXPIRES_MS, MAX_EXPIRES_MS)
+                     ready + ms.clamp(MIN_EXPIRES_MS, MAX_EXPIRES_MS)
                    else
-                     JoobQ.config.expires.from_now.to_unix_ms
+                     ready + JoobQ.config.expires.total_milliseconds.to_i64
                    end
       job_doc = {
         "jid"            => JSON::Any.new(jid),

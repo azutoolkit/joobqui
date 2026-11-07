@@ -126,6 +126,10 @@ export interface QueuesApi {
   resume(name: string): Promise<void>
   clear(name: string): Promise<void>
   setConcurrency(name: string, concurrency: number): Promise<void>
+  /** Operator. At most `limit` (1..100000) claims per `periodMs` (1000..86400000), applied to SDK workers; 409 for a configured throttle. */
+  setThrottle(name: string, limit: number, periodMs: number): Promise<void>
+  /** Operator. Removes a console throttle; 409 for a configured one. */
+  clearThrottle(name: string): Promise<void>
 }
 
 export interface DlqApi {

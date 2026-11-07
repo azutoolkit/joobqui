@@ -114,6 +114,8 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       resume: (name) => post(`/queues/${enc(name)}/resume`),
       clear: (name) => post(`/queues/${enc(name)}/clear`),
       setConcurrency: (name, concurrency) => http<void>('PUT', v1(`/queues/${enc(name)}/concurrency`), { body: { concurrency } }),
+      setThrottle: (name, limit, periodMs) => http<void>('PUT', v1(`/queues/${enc(name)}/throttle`), { body: { limit, period_ms: periodMs } }),
+      clearThrottle: (name) => http<void>('DELETE', v1(`/queues/${enc(name)}/throttle`)),
     },
     dlq: {
       list: (q = {}) => http<Page<DlqEntry>>('GET', v1('/dlq'), { query: { ...q } }),

@@ -4,7 +4,7 @@ import { computed, ref } from 'vue'
 import { getApi } from '~/services/api/registry'
 import type { PurgeTarget } from '~/services/api/contract'
 import type { RealtimeEvent } from '~/types/events'
-import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
+import type { BulkOutcome, DlqEntry, QueueInfo, Throttle } from '~/types/queue'
 import { withOptimistic } from '~/utils/optimistic'
 
 const CHUNK = 100
@@ -68,6 +68,29 @@ export const useQueueStore = defineStore('queues', () => {
       apply: () => patch(name, { concurrency }),
       commit: () => environmentApi.queues.setConcurrency(name, concurrency),
       rollback: () => byName(name)?.concurrency === concurrency && patch(name, { concurrency: before }),
+    })
+  }
+
+  const sameThrottle = (a: Throttle | null | undefined, b: Throttle | null) =>
+    a === b || (a != null && b != null && a.limit === b.limit && a.period_ms === b.period_ms && a.source === b.source)
+
+  /** A console throttle (SDK workers only). The server refuses (409) a queue the JoobQ configuration throttles. */
+  function setThrottle(name: string, limit: number, periodMs: number): Promise<void> {
+    const before = byName(name)?.throttle ?? null
+    const throttle: Throttle = { limit, period_ms: periodMs, source: 'console' }
+    return withOptimistic({
+      apply: () => patch(name, { throttle }),
+      commit: () => environmentApi.queues.setThrottle(name, limit, periodMs),
+      rollback: () => sameThrottle(byName(name)?.throttle, throttle) && patch(name, { throttle: before }),
+    })
+  }
+
+  function clearThrottle(name: string): Promise<void> {
+    const before = byName(name)?.throttle ?? null
+    return withOptimistic({
+      apply: () => patch(name, { throttle: null }),
+      commit: () => environmentApi.queues.clearThrottle(name),
+      rollback: () => byName(name)?.throttle === null && patch(name, { throttle: before }),
     })
   }
 
@@ -195,6 +218,11 @@ export const useQueueStore = defineStore('queues', () => {
         return patch(event.data.queue, { paused: false })
       case 'queue.resized':
         return patch(event.data.queue, { concurrency: event.data.concurrency })
+      case 'queue.throttled':
+        return patch(event.data.queue, { throttle: { limit: event.data.limit, period_ms: event.data.period_ms, source: 'console' } })
+      case 'queue.unthrottled':
+        // Only a console throttle can be removed; a configured one stays whatever arrives.
+        return byName(event.data.queue)?.throttle?.source === 'config' ? undefined : patch(event.data.queue, { throttle: null })
       case 'job.enqueued':
         return bump(event.data.queue, { size: 1 })
       case 'job.started':
@@ -215,7 +243,7 @@ export const useQueueStore = defineStore('queues', () => {
   return {
     queues, loaded, error, totals, allPaused, byName,
     dlq, dlqCursor, dlqQueue, dlqLoading, dlqLoaded, dlqStale, selected, bulk,
-    load, setPaused, setConcurrency, clear, setAllPaused,
+    load, setPaused, setConcurrency, setThrottle, clearThrottle, clear, setAllPaused,
     loadDlq, setDlqQueue, toggle, selectAll, redrive, purge, purgeAll, applyEvent,
   }
 })

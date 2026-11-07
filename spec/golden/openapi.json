@@ -2904,6 +2904,9 @@
           "period_ms": {
             "format": "int64",
             "type": "integer"
+          },
+          "source": {
+            "type": "string"
           }
         },
         "required": [
@@ -5621,6 +5624,133 @@
           }
         ],
         "summary": "Resume a paused queue",
+        "tags": [
+          "Queues"
+        ],
+        "x-required-role": "operator"
+      }
+    },
+    "/api/v1/queues/{name}/throttle": {
+      "delete": {
+        "description": "Idempotent; also for a queue no worker serves any more.",
+        "operationId": "JoobQUI.Api.Endpoints.Queues.UnthrottleEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Remove the throttle set on a queue from the console or the API",
+        "tags": [
+          "Queues"
+        ],
+        "x-required-role": "operator"
+      },
+      "put": {
+        "description": "Applied by the SDK gateway when it hands out tasks, cluster-wide. 409 for a queue the JoobQ configuration throttles.",
+        "operationId": "JoobQUI.Api.Endpoints.Queues.ThrottleEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "limit": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "period_ms": {
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "limit",
+                  "period_ms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Throttle a queue that only SDK workers serve: at most limit claims per period_ms",
         "tags": [
           "Queues"
         ],

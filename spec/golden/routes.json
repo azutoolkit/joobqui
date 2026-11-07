@@ -41,6 +41,12 @@
     "request_id": true,
     "status": 403
   },
+  "admin DELETE /queues/:name/throttle": {
+    "body": "none",
+    "cache-control": "no-store",
+    "request_id": true,
+    "status": 204
+  },
   "admin DELETE /session": {
     "body": "none",
     "cache-control": "no-store",
@@ -2681,6 +2687,9 @@
               "period_ms": {
                 "format": "string",
                 "type": "string"
+              },
+              "source": {
+                "type": "string"
               }
             },
             "required": "array",
@@ -4864,6 +4873,96 @@
           "post": {
             "operationId": "string",
             "parameters": "array",
+            "responses": {
+              "204": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/queues/{name}/throttle": {
+          "delete": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "204": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          },
+          "put": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "limit": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "period_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
             "responses": {
               "204": {
                 "description": "string"
@@ -12223,6 +12322,19 @@
     "request_id": true,
     "status": 404
   },
+  "admin PUT /queues/:name/throttle": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "details": null,
+        "message": "Queue \"x\" does not exist"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 404
+  },
   "admin PUT /users/:id": {
     "body": {
       "error": {
@@ -12276,6 +12388,19 @@
     "status": 401
   },
   "anonymous DELETE /notification-channels/:id": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous DELETE /queues/:name/throttle": {
     "body": {
       "error": {
         "code": "unauthenticated",
@@ -14957,6 +15082,9 @@
               "period_ms": {
                 "format": "string",
                 "type": "string"
+              },
+              "source": {
+                "type": "string"
               }
             },
             "required": "array",
@@ -17140,6 +17268,96 @@
           "post": {
             "operationId": "string",
             "parameters": "array",
+            "responses": {
+              "204": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/queues/{name}/throttle": {
+          "delete": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "204": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          },
+          "put": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "limit": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "period_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
             "responses": {
               "204": {
                 "description": "string"
@@ -24517,6 +24735,19 @@
     "request_id": true,
     "status": 401
   },
+  "anonymous PUT /queues/:name/throttle": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
   "anonymous PUT /users/:id": {
     "body": {
       "error": {
@@ -24584,6 +24815,12 @@
     "content-type": "application/json",
     "request_id": true,
     "status": 403
+  },
+  "operator DELETE /queues/:name/throttle": {
+    "body": "none",
+    "cache-control": "no-store",
+    "request_id": true,
+    "status": 204
   },
   "operator DELETE /session": {
     "body": "none",
@@ -27232,6 +27469,9 @@
               "period_ms": {
                 "format": "string",
                 "type": "string"
+              },
+              "source": {
+                "type": "string"
               }
             },
             "required": "array",
@@ -29415,6 +29655,96 @@
           "post": {
             "operationId": "string",
             "parameters": "array",
+            "responses": {
+              "204": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
+        "/api/v1/queues/{name}/throttle": {
+          "delete": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "responses": {
+              "204": {
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          },
+          "put": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "limit": {
+                        "format": "string",
+                        "type": "string"
+                      },
+                      "period_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
             "responses": {
               "204": {
                 "description": "string"
@@ -36768,6 +37098,19 @@
     "status": 403
   },
   "operator PUT /queues/:name/concurrency": {
+    "body": {
+      "error": {
+        "code": "not_found",
+        "details": null,
+        "message": "Queue \"x\" does not exist"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 404
+  },
+  "operator PUT /queues/:name/throttle": {
     "body": {
       "error": {
         "code": "not_found",

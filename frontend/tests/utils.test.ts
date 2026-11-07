@@ -5,6 +5,7 @@ import { withOptimistic } from '~/utils/optimistic'
 import { deriveStateAt } from '~/utils/derive-state'
 import { DEFAULT_GRAPH_DIRECTION, layoutDag, topologyKey, NODE_HEIGHT, NODE_WIDTH } from '~/utils/dag-layout'
 import { formatBytes, formatDuration, formatRelative, shortId } from '~/utils/format'
+import { formatThrottle, throttleProblem } from '~/utils/throttle'
 import type { HistoryEvent, StepView, WorkflowDetail } from '~/types/workflow'
 
 describe('Prng', () => {
@@ -186,5 +187,25 @@ describe('format', () => {
     expect(formatRelative(1000, 4000)).toBe('just now')
     expect(formatRelative(0, 61_000)).toBe('1m 1s ago')
     expect(shortId('abcdefghijkl')).toBe('abcdefgh…')
+  })
+})
+
+describe('throttle', () => {
+  it('formats a throttle in the largest whole unit', () => {
+    expect(formatThrottle({ limit: 10, period_ms: 60_000 })).toBe('10 / min')
+    expect(formatThrottle({ limit: 20, period_ms: 1_000 })).toBe('20 / s')
+    expect(formatThrottle({ limit: 500, period_ms: 3_600_000 })).toBe('500 / h')
+    expect(formatThrottle({ limit: 1, period_ms: 86_400_000 })).toBe('1 / day')
+    expect(formatThrottle({ limit: 100, period_ms: 300_000 })).toBe('100 / 5 min')
+    expect(formatThrottle({ limit: 3, period_ms: 1_500 })).toBe('3 / 1500 ms')
+  })
+
+  it('names the problem the server would refuse', () => {
+    expect(throttleProblem(1, 1_000)).toBeNull()
+    expect(throttleProblem(100_000, 86_400_000)).toBeNull()
+    expect(throttleProblem(0, 1_000)).toMatch(/limit/)
+    expect(throttleProblem(Number.NaN, 1_000)).toMatch(/limit/)
+    expect(throttleProblem(10, 999)).toMatch(/period/)
+    expect(throttleProblem(10, 86_400_001)).toMatch(/period/)
   })
 })

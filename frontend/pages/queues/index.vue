@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Layers } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
+import { formatThrottle } from '~/utils/throttle'
 
 useHead({ title: 'Queues · JoobQ Console' })
 const store = useQueueStore()
@@ -49,6 +50,8 @@ async function act(label: string, run: () => Promise<unknown>) {
       @resume="act(`${q.name} resumed`, () => store.setPaused(q.name, false))"
       @clear="act(`${q.name} cleared`, () => store.clear(q.name))"
       @concurrency="(n: number) => act(`${q.name} concurrency set to ${n}`, () => store.setConcurrency(q.name, n))"
+      @throttle="(limit: number, ms: number) => act(`${q.name} throttled to ${formatThrottle({ limit, period_ms: ms })} for SDK workers`, () => store.setThrottle(q.name, limit, ms))"
+      @unthrottle="act(`${q.name} throttle removed`, () => store.clearThrottle(q.name))"
     />
   </div>
 </template>

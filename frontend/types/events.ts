@@ -28,6 +28,8 @@ export type RealtimeEvent =
   | Each<JobEventType, JobEventData>
   | Each<'queue.paused' | 'queue.resumed', { queue: string }>
   | Envelope<'queue.resized', { queue: string; concurrency: number }>
+  | Envelope<'queue.throttled', { queue: string; limit: number; period_ms: number }>
+  | Envelope<'queue.unthrottled', { queue: string }>
   | Envelope<'worker.heartbeat', WorkerNode>
   | Envelope<'worker.left', { id: string }>
   | Envelope<'workflow.updated', { id: string; status: WorkflowStatus; seq: number }>
@@ -37,7 +39,7 @@ export type RealtimeEvent =
 
 const TYPES = new Set<string>([
   'job.enqueued', 'job.started', 'job.completed', 'job.failed', 'job.retrying', 'job.dead',
-  'queue.paused', 'queue.resumed', 'queue.resized', 'worker.heartbeat', 'worker.left',
+  'queue.paused', 'queue.resumed', 'queue.resized', 'queue.throttled', 'queue.unthrottled', 'worker.heartbeat', 'worker.left',
   'workflow.updated', 'history.appended', 'metrics.tick', 'stream.gap',
 ])
 

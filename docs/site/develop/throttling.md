@@ -30,12 +30,25 @@ JoobQ.configure do
 end
 ```
 
-For SDK workers, the gateway applies the throttle of a queue its process knows from JoobQ's configuration: at most one claim
-per `period / limit`, cluster-wide (a Redis key per queue), and one task per poll from a throttled queue. An empty queue
-spends no throttle slot.
+For SDK workers, the gateway applies a queue's throttle when it hands out tasks: one claim per `period / limit` (in whole
+milliseconds, at least 1 ms), cluster-wide (a Redis key per queue), and one task per poll from a throttled queue. So
+`limit: 100, period_ms: 60000` is one claim every 600 ms; a limit above `period_ms` gives one claim per millisecond. An empty queue spends no throttle
+slot. The throttle comes from one of two places, shown as the throttle's `source` on the queue:
 
-::: warning A throttle for an SDK-only queue
-The gateway reads the throttle from the queues defined in its own JoobQ configuration (`JoobQ.config.queues`). A queue that
-only SDK workers use is not defined there in the shipped self-hosted server, so it has no throttle. For a rate your code
-controls, use [rate limiting](./rate-limiting.md) (Pro).
-:::
+- **`config`:** the queue is defined in the server's JoobQ configuration (`JoobQ.config.queues`) with a throttle. Change
+  it there; the console and the API refuse to change it (409).
+- **`console`:** a queue the configuration does not define, such as one that only SDK workers serve, gets its throttle
+  from the console's Queues page or from the API (operator):
+
+  ```bash
+  curl -X PUT "$JOOBQUI_URL/api/v1/queues/emails/throttle" -H "Authorization: Bearer $TOKEN" \
+    -H "Content-Type: application/json" -d '{"limit": 10, "period_ms": 60000}'
+  ```
+
+  `limit` is 1 to 100,000 and `period_ms` 1 s to a day. `DELETE /api/v1/queues/:name/throttle` removes it (also for a
+  queue no worker serves any more). Both are audited (`queue.throttle`, `queue.unthrottle`) and take effect on the next
+  claim, on every instance: a change also drops the slot the old rate was holding.
+
+A `console` throttle is applied by the SDK gateway only: Crystal workers read their throttle from their own JoobQ
+configuration. For a rate your code controls, per key rather than per queue, use [rate limiting](./rate-limiting.md)
+(Pro).

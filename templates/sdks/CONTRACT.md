@@ -54,8 +54,11 @@ starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context o
 - **Run at an absolute time:** `run_at_ms` (unix epoch milliseconds) schedules the job for a specific instant. It wins
   over `delay_ms`; a time at or before now runs immediately, and it is clamped to at most a year out. Every SDK exposes
   it in its enqueue options beside `delay_ms`, named the same way (`run_at_ms`, `runAtMs`, `RunAtMs`).
-- **Deadlines:** `expires_ms` sets the job's lifetime from when it is stored (the worker drops it once past; nil uses
-  JoobQ's configured default), and `timeout_ms` is the per-run execution deadline carried to the worker. Every SDK
+- **Deadlines** (the gateway enforces both): `expires_ms` sets the job's lifetime from when it is due (after its delay
+  or at `run_at_ms`; nil uses JoobQ's configured default); a job still waiting when it expires is not handed out but
+  moved to the dead letter queue with the error type `JobExpired`. `timeout_ms` bounds one run from the moment it is
+  claimed: the lease ends at that deadline at the latest (renewals do not extend it), the run then fails as `JobTimeout`,
+  which spends a retry like any failure, and a late `complete` answers 404. Every SDK
   exposes both in its enqueue options beside `delay_ms` (`expires_ms`/`timeout_ms`, `expiresMs`/`timeoutMs`,
   `ExpiresMs`/`TimeoutMs`).
 - **Idempotent enqueue:** `unique_key` deduplicates for `unique_ttl_ms` (a job with a live key answers
