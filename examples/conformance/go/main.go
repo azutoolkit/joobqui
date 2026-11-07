@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -19,6 +20,22 @@ type App struct {
 	Marker string
 	mu     sync.Mutex
 	calls  map[string]int
+	traces map[string][]string // worker_middleware: task id -> what ran, in order
+}
+
+// Trace appends mark to the task's trace and returns a copy of it.
+func (a *App) Trace(taskID, mark string) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.traces[taskID] = append(a.traces[taskID], mark)
+	return append([]string(nil), a.traces[taskID]...)
+}
+
+// Traces returns a copy of the task's trace.
+func (a *App) Traces(taskID string) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string{}, a.traces[taskID]...)
 }
 
 func (a *App) Count(key string) int {
@@ -49,6 +66,46 @@ func report(ec *EC, scenario string, p map[string]any, values map[string]any) (a
 }
 
 func num(v any) float64 { f, _ := v.(float64); return f }
+
+func mwTask(ec *EC) bool { return ec.Task.Name == "conf.mw" || ec.Task.Name == "conf.mw_skip" }
+
+func taskPayload(ec *EC) map[string]any {
+	p := map[string]any{}
+	_ = json.Unmarshal(ec.Task.Payload, &p)
+	return p
+}
+
+// m1 is the outer middleware: it runs first and reports what ran inside it and the output it got back.
+func m1(ec *EC, next func() (any, error)) (any, error) {
+	if !mwTask(ec) {
+		return next()
+	}
+	ec.App.Trace(ec.Task.ID, "m1")
+	out, err := next()
+	if err != nil {
+		return out, err
+	}
+	if _, rerr := report(ec, "mw", taskPayload(ec), map[string]any{"trace": ec.App.Traces(ec.Task.ID), "output": out}); rerr != nil {
+		return nil, rerr
+	}
+	return out, nil
+}
+
+// m2 is the inner middleware: it wraps conf.mw's output and short-circuits conf.mw_skip without calling next.
+func m2(ec *EC, next func() (any, error)) (any, error) {
+	if !mwTask(ec) {
+		return next()
+	}
+	ec.App.Trace(ec.Task.ID, "m2")
+	if ec.Task.Name == "conf.mw_skip" {
+		return map[string]any{"skipped": true}, nil
+	}
+	out, err := next()
+	if err != nil {
+		return out, err
+	}
+	return map[string]any{"wrapped": out}, nil
+}
 
 func main() {
 	opts := joobq.JobOptions{Queue: queue}
@@ -212,6 +269,16 @@ func main() {
 			time.Sleep(time.Duration(ms) * time.Millisecond)
 			return report(ec, "slow", p, nil)
 		}),
+		joobq.DefineJob[*App]("conf.mw", opts, func(p map[string]any, ec *EC) (any, error) {
+			ec.App.Trace(ec.Task.ID, "handler")
+			return map[string]any{"x": 1}, nil
+		}),
+		joobq.DefineJob[*App]("conf.mw_skip", opts, func(p map[string]any, ec *EC) (any, error) {
+			if _, err := report(ec, "mw_skip_ran", p, nil); err != nil { // must never run: m2 does not call next
+				return nil, err
+			}
+			return map[string]any{"ran": true}, nil
+		}),
 	}
 
 	wf := func(kind string) *joobq.WorkflowBlueprint[*App] {
@@ -293,7 +360,7 @@ func main() {
 	client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQ_SDK_TOKEN"))
 	client.ServiceName = "conformance-" + lang
 	worker := joobq.NewWorker[*App](client, os.Getenv("CONF_WORKER_ID"), []string{queue, wfQueue},
-		&App{Marker: os.Getenv("CONF_APP_MARKER"), calls: map[string]int{}})
+		&App{Marker: os.Getenv("CONF_APP_MARKER"), calls: map[string]int{}, traces: map[string][]string{}})
 	worker.Concurrency = 8
 	if ttl, err := strconv.ParseInt(os.Getenv("CONF_LEASE_TTL_MS"), 10, 64); err == nil {
 		worker.LeaseTTLMs = ttl
@@ -304,6 +371,7 @@ func main() {
 	for _, w := range workflows {
 		worker.RegisterWorkflow(w)
 	}
+	worker.Use(m1).Use(m2) // first registered = outermost
 	if err := worker.Run(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}

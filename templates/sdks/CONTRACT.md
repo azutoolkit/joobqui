@@ -190,6 +190,23 @@ A worker never holds a lease while a run waits:
 
 `joobqui.sdk.execute` is reserved (the stand-in step's signal): sending it is refused with 422.
 
+## Worker middleware
+
+`worker.use(mw)` (`use_middleware` in Rust, where `use` is a keyword) adds a middleware and returns the worker, so calls
+chain. A middleware receives the handler context and a `next` function, `mw(ctx, next)`:
+
+- the first one registered is the outermost; the task's handler is the innermost call;
+- the chain wraps one task: a job, or a whole workflow task (once per lease, so once per resume). Steps, activities
+  and compensations inside a workflow are not wrapped one by one;
+- a middleware may run code around `next`, change the output `next` returns, or not call `next` at all: what it returns
+  is acknowledged as the task's output;
+- it may catch the handler's errors, but must let the SDK's durable-wait suspension (`WorkflowSuspended`, or the error
+  of class `WorkflowSuspended` in Rust) through: swallowing it acknowledges a waiting run as complete.
+
+`script/sdk-conformance` (`worker_middleware`) checks the order, the output wrapping and the short-circuit. The Crystal
+reference's JoobQ middleware is a different contract (it wraps each activity and returns no output), so it is not run
+there.
+
 ## Worker loop
 
 - `start`/`run` registers the worker (language, version, queues, concurrency, service, team), then runs up to

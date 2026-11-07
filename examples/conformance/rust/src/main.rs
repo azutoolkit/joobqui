@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 struct App {
     marker: String,
     calls: Mutex<HashMap<String, u32>>,
+    /// worker_middleware: task id -> what ran, in order.
+    traces: Mutex<HashMap<String, Vec<String>>>,
 }
 
 impl App {
@@ -18,6 +20,42 @@ impl App {
         *n += 1;
         *n
     }
+
+    fn trace(&self, task_id: &str, mark: &str) -> Vec<String> {
+        let mut traces = self.traces.lock().unwrap();
+        let t = traces.entry(task_id.to_string()).or_default();
+        t.push(mark.to_string());
+        t.clone()
+    }
+
+    fn traced(&self, task_id: &str) -> Vec<String> {
+        self.traces.lock().unwrap().get(task_id).cloned().unwrap_or_default()
+    }
+}
+
+const MW_TASKS: [&str; 2] = ["conf.mw", "conf.mw_skip"];
+
+/// Outer middleware: runs first, reports what ran inside it and the output it got back.
+fn m1(ctx: &Ctx, next: &dyn Fn() -> joobq::Result<Value>) -> joobq::Result<Value> {
+    if !MW_TASKS.contains(&ctx.task.name.as_str()) {
+        return next();
+    }
+    ctx.app.trace(&ctx.task.id, "m1");
+    let out = next()?;
+    report(ctx, "mw", &ctx.task.payload, json!({"trace": ctx.app.traced(&ctx.task.id), "output": out}))?;
+    Ok(out)
+}
+
+/// Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next.
+fn m2(ctx: &Ctx, next: &dyn Fn() -> joobq::Result<Value>) -> joobq::Result<Value> {
+    if !MW_TASKS.contains(&ctx.task.name.as_str()) {
+        return next();
+    }
+    ctx.app.trace(&ctx.task.id, "m2");
+    if ctx.task.name == "conf.mw_skip" {
+        return Ok(json!({"skipped": true}));
+    }
+    Ok(json!({"wrapped": next()?}))
 }
 
 type Ctx = ExecutionContext<App>;
@@ -152,6 +190,14 @@ fn main() {
                 "tag": changed["attributes"]["conf_tag"], "result_status": result["status"], "result_closed": result["closed"],
             }))
         }),
+        JobDef::new("conf.mw", queue.clone(), |_p: Value, ctx: &Ctx| {
+            ctx.app.trace(&ctx.task.id, "handler");
+            Ok(json!({"x": 1}))
+        }),
+        JobDef::new("conf.mw_skip", queue.clone(), |p: Value, ctx: &Ctx| {
+            report(ctx, "mw_skip_ran", &p, json!({}))?; // must never run: m2 does not call next
+            Ok(json!({"ran": true}))
+        }),
         JobDef::new("conf.slow", queue.clone(), |p: Value, ctx: &Ctx| {
             std::thread::sleep(std::time::Duration::from_millis(p["ms"].as_u64().unwrap_or(2500)));
             report(ctx, "slow", &p, json!({}))
@@ -223,7 +269,7 @@ fn main() {
     let mut client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));
     client.service_name = Some(format!("conformance-{}", lang));
     let mut worker = Worker::new(client, var("CONF_WORKER_ID"), vec![queue.clone(), wf_queue.clone()],
-        App { marker: var("CONF_APP_MARKER"), calls: Mutex::new(HashMap::new()) });
+        App { marker: var("CONF_APP_MARKER"), calls: Mutex::new(HashMap::new()), traces: Mutex::new(HashMap::new()) });
     worker.concurrency = 8;
     worker.lease_ttl_ms = var("CONF_LEASE_TTL_MS").parse().unwrap_or(30_000);
     for j in jobs {
@@ -232,6 +278,7 @@ fn main() {
     for w in workflows {
         worker = worker.register_workflow(w);
     }
+    worker = worker.use_middleware(m1).use_middleware(m2); // first added = outermost
     if let Err(e) = worker.run() {
         eprintln!("{}", e);
     }

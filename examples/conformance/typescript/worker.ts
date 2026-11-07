@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import {
   type ExecutionContext,
+  type TaskMiddleware,
   JoobQClient,
   JoobQWorker,
   NonRetryableError,
@@ -22,6 +23,17 @@ const RESULTS = env('CONF_RESULTS_QUEUE')
 class App {
   readonly marker = env('CONF_APP_MARKER')
   private readonly calls = new Map<string, number>()
+  private readonly traces = new Map<string, string[]>() // worker_middleware: task id -> what ran, in order
+  // One event loop: no lock needed, the append and the copy cannot interleave with another task.
+  trace(taskId: string, mark: string): string[] {
+    const marks = this.traces.get(taskId) ?? []
+    marks.push(mark)
+    this.traces.set(taskId, marks)
+    return [...marks]
+  }
+  traceOf(taskId: string): string[] {
+    return [...(this.traces.get(taskId) ?? [])]
+  }
   count(key: string): number {
     const n = (this.calls.get(key) ?? 0) + 1
     this.calls.set(key, n)
@@ -121,8 +133,33 @@ const jobs = [
     await ctx.enqueue(uniqueslow, { probe: p.probe, n: 3 }, { uniqueKey: key, uniqueMode: 'until_executed' })
     return report(ctx, 'reenqueue_unique', p)
   } }),
+  defineJob<App>({ name: 'conf.mw', queue: QUEUE, perform: async (_p, ctx) => {
+    ctx.app.trace(ctx.task.id, 'handler')
+    return { x: 1 }
+  } }),
+  defineJob<App>({ name: 'conf.mw_skip', queue: QUEUE, perform: async (p, ctx) => {
+    await report(ctx, 'mw_skip_ran', p) // must never run: m2 does not call next
+    return { ran: true }
+  } }),
   defineJob<App>({ name: 'conf.slow', queue: QUEUE, perform: async (p, ctx) => { await sleep(p.ms ?? 2500); return report(ctx, 'slow', p) } }),
 ]
+
+const MW_TASKS = ['conf.mw', 'conf.mw_skip']
+// Outer middleware: runs first, reports what ran inside it and the output it got back.
+const m1: TaskMiddleware<App> = async (ctx, next) => {
+  if (!MW_TASKS.includes(ctx.task.name)) return next()
+  ctx.app.trace(ctx.task.id, 'm1')
+  const out = await next()
+  await report(ctx, 'mw', ctx.task.payload, { trace: ctx.app.traceOf(ctx.task.id), output: out })
+  return out
+}
+// Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next.
+const m2: TaskMiddleware<App> = async (ctx, next) => {
+  if (!MW_TASKS.includes(ctx.task.name)) return next()
+  ctx.app.trace(ctx.task.id, 'm2')
+  if (ctx.task.name === 'conf.mw_skip') return { skipped: true }
+  return { wrapped: await next() }
+}
 
 const wf = (kind: string) => workflow<App>(`conf-${kind}-${LANG}`, { taskQueue: WF_QUEUE })
 const value = (v: number) => async () => ({ v })
@@ -176,5 +213,6 @@ const worker = new JoobQWorker<App>(client, {
 } as any)
 for (const j of jobs) worker.registerJob(j)
 for (const w of workflows) worker.registerWorkflow(w)
+worker.use(m1).use(m2) // first registered = outermost
 await worker.start()
 process.exit(0)

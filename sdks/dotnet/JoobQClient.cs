@@ -89,6 +89,13 @@ namespace JoobQ
     /// <summary>A job, activity or compensation: its input (JSON) and the context; the result is serialized to JSON.</summary>
     public delegate Task<object?> TaskHandler<TApp>(JsonNode? input, ExecutionContext<TApp> ctx);
 
+    /// <summary>
+    /// Worker middleware: wraps the handler of one task (a job, or a whole workflow task). <c>next</c> runs the rest of
+    /// the chain and the handler; what the middleware returns is acknowledged as the task's output (it may change what
+    /// <c>next</c> returned, or not call <c>next</c>). It must let <see cref="WorkflowSuspendedException"/> through.
+    /// </summary>
+    public delegate Task<object?> Middleware<TApp>(ExecutionContext<TApp> ctx, Func<Task<object?>> next);
+
     /// <summary>A compensation; <c>Input</c> is a reference or a value (the step's output when null).</summary>
     public sealed record Compensation<TApp>(TaskHandler<TApp> Handler, object? Input = null);
 
@@ -880,6 +887,7 @@ namespace JoobQ
         private readonly TApp _app;
         private readonly Dictionary<string, TaskHandler<TApp>> _handlers = new();
         private readonly Dictionary<string, WorkflowBlueprint<TApp>> _workflows = new();
+        private readonly List<Middleware<TApp>> _middlewares = new();
         private readonly HashSet<string> _blueprintsSent = new();
         private readonly CancellationTokenSource _stop = new();
         private Transport? _transport;
@@ -950,6 +958,30 @@ namespace JoobQ
             return this;
         }
 
+        /// <summary>
+        /// Adds a middleware around every task's handler and returns the worker, so calls chain. The first one added is
+        /// the outermost; the handler is the innermost call. Add them before <c>RunAsync</c>.
+        /// </summary>
+        public JoobQWorker<TApp> Use(Middleware<TApp> middleware)
+        {
+            ArgumentNullException.ThrowIfNull(middleware);
+            _middlewares.Add(middleware);
+            return this;
+        }
+
+        /// <summary>Runs the middlewares from the first added (outermost) to the handler (innermost).</summary>
+        private Task<object?> InvokeAsync(TaskHandler<TApp> handler, LeasedTask task, ExecutionContext<TApp> ctx)
+        {
+            Func<Task<object?>> next = () => handler(task.Payload, ctx);
+            for (var i = _middlewares.Count - 1; i >= 0; i--)
+            {
+                var mw = _middlewares[i];
+                var inner = next;
+                next = () => mw(ctx, inner);
+            }
+            return next();
+        }
+
         /// <summary>Stops polling; <c>RunAsync</c> returns after the running tasks finish and their outcomes are acknowledged.</summary>
         public void Stop()
         {
@@ -968,7 +1000,7 @@ namespace JoobQ
             object? output;
             try
             {
-                output = await handler(task.Payload, ctx);
+                output = await InvokeAsync(handler, task, ctx);
             }
             catch (WorkflowSuspendedException e)
             {

@@ -25,7 +25,13 @@ class App:
     def __init__(self) -> None:
         self.marker = os.environ["CONF_APP_MARKER"]
         self.calls = {}
+        self.traces = {}  # worker_middleware: task id -> what ran, in order
         self.lock = threading.Lock()
+
+    def trace(self, task_id: str, mark: str) -> list:
+        with self.lock:
+            self.traces.setdefault(task_id, []).append(mark)
+            return list(self.traces[task_id])
 
     def count(self, key: str) -> int:
         with self.lock:
@@ -172,6 +178,41 @@ def wfclient_job(payload, ctx):
            result_status=result.get("status"), result_closed=result.get("closed"))
 
 
+MW_TASKS = ("conf.mw", "conf.mw_skip")
+
+
+def m1(ctx, nxt):
+    """Outer middleware: runs first, reports what ran inside it and the output it got back."""
+    if ctx.task.name not in MW_TASKS:
+        return nxt()
+    ctx.app.trace(ctx.task.id, "m1")
+    out = nxt()
+    report(ctx, "mw", ctx.task.payload, trace=ctx.app.traces[ctx.task.id], output=out)
+    return out
+
+
+def m2(ctx, nxt):
+    """Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next."""
+    if ctx.task.name not in MW_TASKS:
+        return nxt()
+    ctx.app.trace(ctx.task.id, "m2")
+    if ctx.task.name == "conf.mw_skip":
+        return {"skipped": True}
+    return {"wrapped": nxt()}
+
+
+@job("conf.mw", queue=QUEUE)
+def mw_job(payload, ctx):
+    ctx.app.trace(ctx.task.id, "handler")
+    return {"x": 1}
+
+
+@job("conf.mw_skip", queue=QUEUE)
+def mw_skip_job(payload, ctx):
+    report(ctx, "mw_skip_ran", payload)  # must never run: m2 does not call next
+    return {"ran": True}
+
+
 def step_a(inp, ctx):
     return {"doubled": inp["x"] * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")}
 
@@ -278,10 +319,11 @@ def main():
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
     for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
               produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job, ratelimit_job,
-              uniqueslow_job, produce_unique_job, reenqueue_unique_job, wfclient_job):
+              uniqueslow_job, produce_unique_job, reenqueue_unique_job, wfclient_job, mw_job, mw_skip_job):
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)
+    worker.use(m1).use(m2)  # first registered = outermost
     worker.start()
 
 

@@ -21,6 +21,8 @@ final class App
 {
     public string $marker;
     private array $calls = [];
+    /** @var array<string, list<string>> worker_middleware: task id -> what ran, in order */
+    public array $traces = [];
 
     public function __construct()
     {
@@ -31,6 +33,13 @@ final class App
     {
         $this->calls[$key] = ($this->calls[$key] ?? 0) + 1;
         return $this->calls[$key];
+    }
+
+    /** Appends a mark to a task's trace (one PHP process runs a task's whole chain, so no lock is needed). */
+    public function trace(string $taskId, string $mark): array
+    {
+        $this->traces[$taskId][] = $mark;
+        return $this->traces[$taskId];
     }
 }
 
@@ -268,6 +277,54 @@ final class SlowJob extends ConfJob
     }
 }
 
+final class MwJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.mw'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $ctx->app->trace((string)$ctx->task['id'], 'handler');
+        return ['x' => 1];
+    }
+}
+
+final class MwSkipJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.mw_skip'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        report($ctx, 'mw_skip_ran', $p); // must never run: m2 does not call next
+        return ['ran' => true];
+    }
+}
+
+const MW_TASKS = ['conf.mw', 'conf.mw_skip'];
+
+/** Outer middleware: runs first, reports what ran inside it and the output it got back. */
+function m1(ExecutionContext $ctx, callable $next): mixed
+{
+    if (!in_array($ctx->task['name'] ?? '', MW_TASKS, true)) {
+        return $next();
+    }
+    $id = (string)$ctx->task['id'];
+    $ctx->app->trace($id, 'm1');
+    $out = $next();
+    report($ctx, 'mw', (array)($ctx->task['payload'] ?? []), ['trace' => $ctx->app->traces[$id], 'output' => (object)$out]);
+    return $out;
+}
+
+/** Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next. */
+function m2(ExecutionContext $ctx, callable $next): mixed
+{
+    if (!in_array($ctx->task['name'] ?? '', MW_TASKS, true)) {
+        return $next();
+    }
+    $ctx->app->trace((string)$ctx->task['id'], 'm2');
+    if ($ctx->task['name'] === 'conf.mw_skip') {
+        return ['skipped' => true];
+    }
+    return ['wrapped' => $next()];
+}
+
 /** A parallel branch: sleeps 1.5 s and says when it ran, so the harness can see the branches overlap. */
 function branch(mixed $i, ExecutionContext $ctx): array
 {
@@ -331,10 +388,11 @@ $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('J
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
     appFactory: fn () => new App());
-foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, SlowJob::class, WfClientJob::class] as $job) {
+foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, SlowJob::class, WfClientJob::class, MwJob::class, MwSkipJob::class] as $job) {
     $worker->registerJob($job);
 }
 foreach ($workflows as $w) {
     $worker->registerWorkflow($w);
 }
+$worker->use('m1')->use('m2'); // first registered = outermost
 $worker->run();

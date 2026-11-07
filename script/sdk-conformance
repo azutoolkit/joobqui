@@ -39,7 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "php", "dotnet"]
 SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
-    "schedule_recurring", "job_rate_limited", "job_unique_mode",
+    "schedule_recurring", "job_rate_limited", "job_unique_mode", "worker_middleware",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_parallel_overlap", "wf_signal", "wf_timer",
     "wf_query", "wf_client_read", "wf_blueprint", "wf_resume", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
@@ -464,20 +464,43 @@ class Suite:
         self.result("produce_unique", probe)
         # n=1 runs (~2s) holding an until_executed lock; n=2 (same key, enqueued while n=1 was pending) is deduplicated.
         self.result("uniqueslow", probe, timeout=30)
-        # n=1 has completed, so its lock is released; a re-enqueue of the same key is now accepted and n=3 runs.
+        # Once n=1 has completed its lock is released, so a re-enqueue of the same key is accepted and n=3 runs. n=1
+        # reports before its completion is acknowledged (the lock goes at that ack), so a re-enqueue sent in between
+        # is still deduplicated: re-send it every 2 s until n=3 has run (a second n=3 changes nothing below).
         self.enqueue("conf.reenqueue_unique", {"probe": probe})
         self.result("reenqueue_unique", probe)
+        last = [time.time()]
 
         def n3_ran() -> Optional[dict]:
             for item in self.results_for("uniqueslow", probe):
                 if ((item.get("job") or {}).get("payload") or {}).get("n") == 3:
                     return item
+            if time.time() - last[0] >= 2:
+                last[0] = time.time()
+                self.enqueue("conf.reenqueue_unique", {"probe": probe})
             return None
         wait_for("the re-enqueued unique job (n=3) to run", n3_ran, 30)
         ns = sorted({((it.get("job") or {}).get("payload") or {}).get("n") for it in self.results_for("uniqueslow", probe)})
         check(1 in ns, f"the first unique job did not run: {ns!r}")
         check(2 not in ns, f"the duplicate was not deduplicated while the lock was held: {ns!r}")
         check(3 in ns, f"the re-enqueue after completion did not run (lock not released on complete): {ns!r}")
+
+    def worker_middleware(self) -> None:
+        # SDK worker middleware: `use(mw)`, mw(ctx, next), first registered outermost, wrapping the handler of the task.
+        # JoobQ core's middleware is a different contract (it wraps each activity and returns no output).
+        if self.native:
+            raise NotApplicable("SDK worker middleware (JoobQ core middleware returns no output)")
+        probe = self.probe("worker_middleware")
+        self.enqueue("conf.mw", {"probe": probe})
+        r = self.result("mw", probe)["payload"]
+        check(r.get("trace") == ["m1", "m2", "handler"], f"middleware order: trace {r.get('trace')!r}, expected m1, m2, handler")
+        check(r.get("output") == {"wrapped": {"x": 1}}, f"the outer middleware saw {r.get('output')!r}, expected the inner one's wrap")
+        skip = probe + "-skip"
+        self.enqueue("conf.mw_skip", {"probe": skip})
+        r = self.result("mw", skip)["payload"]
+        check(r.get("trace") == ["m1", "m2"], f"short-circuit trace {r.get('trace')!r}, expected m1, m2 (no handler)")
+        check(r.get("output") == {"skipped": True}, f"short-circuit output {r.get('output')!r}, expected {{'skipped': True}}")
+        check(self.result_now("mw_skip_ran", skip) is None, "the handler ran although a middleware did not call next")
 
     def job_rate_limited(self) -> None:
         # Rate limiting is a Pro, gateway-mediated primitive; the native Crystal engine does not call the gateway.

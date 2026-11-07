@@ -14,7 +14,16 @@ class App
   def initialize
     @marker = ENV.fetch("CONF_APP_MARKER")
     @calls = Hash.new(0)
+    @traces = {} # worker_middleware: task id -> what ran, in order
     @lock = Mutex.new
+  end
+
+  def trace(task_id, mark)
+    @lock.synchronize { (@traces[task_id] ||= []) << mark }
+  end
+
+  def traces(task_id)
+    @lock.synchronize { (@traces[task_id] || []).dup }
   end
 
   def count(key)
@@ -222,6 +231,48 @@ class SlowJob
   end
 end
 
+MW_TASKS = %w[conf.mw conf.mw_skip].freeze
+
+# Outer middleware: runs first, reports what ran inside it and the output it got back.
+M1 = lambda do |ctx, nxt|
+  next nxt.call unless MW_TASKS.include?(ctx.task["name"])
+
+  ctx.app.trace(ctx.task["id"], "m1")
+  out = nxt.call
+  report(ctx, "mw", ctx.task["payload"], trace: ctx.app.traces(ctx.task["id"]), output: out)
+  out
+end
+
+# Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next.
+M2 = lambda do |ctx, nxt|
+  next nxt.call unless MW_TASKS.include?(ctx.task["name"])
+
+  ctx.app.trace(ctx.task["id"], "m2")
+  next({ skipped: true }) if ctx.task["name"] == "conf.mw_skip"
+
+  { wrapped: nxt.call }
+end
+
+class MwJob
+  include JoobQ::Job
+  job_name "conf.mw"
+  queue QUEUE
+  def self.perform(_p, ctx)
+    ctx.app.trace(ctx.task["id"], "handler")
+    { x: 1 }
+  end
+end
+
+class MwSkipJob
+  include JoobQ::Job
+  job_name "conf.mw_skip"
+  queue QUEUE
+  def self.perform(p, ctx)
+    report(ctx, "mw_skip_ran", p) # must never run: M2 does not call next
+    { ran: true }
+  end
+end
+
 include JoobQ::DSL
 
 OK = ->(_i, _ctx) { { ok: true } }
@@ -282,6 +333,7 @@ worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
 [ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
  OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob,
- UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, SlowJob, WfClientJob].each { |j| worker.register_job(j) }
+ UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, SlowJob, WfClientJob, MwJob, MwSkipJob].each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
+worker.use(&M1).use(&M2) # first registered = outermost
 worker.start

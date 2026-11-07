@@ -5,6 +5,7 @@ import io.joobq.JoobQClient.EnqueueOptions;
 import io.joobq.JoobQClient.ExecutionContext;
 import io.joobq.JoobQClient.JobDefinition;
 import io.joobq.JoobQClient.JoobQWorker;
+import io.joobq.JoobQClient.Middleware;
 import io.joobq.JoobQClient.NonRetryableException;
 import io.joobq.JoobQClient.RateLimitResult;
 import io.joobq.JoobQClient.ScheduleOptions;
@@ -12,6 +13,7 @@ import io.joobq.JoobQClient.StepOptions;
 import io.joobq.JoobQClient.WorkflowBlueprint;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,9 +24,20 @@ public final class Worker {
     static final class App {
         final String marker = System.getenv("CONF_APP_MARKER");
         private final Map<String, Integer> calls = new HashMap<>();
+        private final Map<String, List<String>> traces = new HashMap<>(); // worker_middleware: task id -> what ran, in order
 
         synchronized int count(String key) {
             return calls.merge(key, 1, Integer::sum);
+        }
+
+        synchronized List<String> trace(String taskId, String mark) {
+            List<String> marks = traces.computeIfAbsent(taskId, k -> new ArrayList<>());
+            marks.add(mark);
+            return new ArrayList<>(marks);
+        }
+
+        synchronized List<String> traceOf(String taskId) {
+            return new ArrayList<>(traces.getOrDefault(taskId, List.of()));
         }
     }
 
@@ -57,6 +70,26 @@ public final class Worker {
         for (int i = 0; i < kv.length; i += 2) out.put((String) kv[i], kv[i + 1]);
         return out;
     }
+
+    static final List<String> MW_TASKS = List.of("conf.mw", "conf.mw_skip");
+
+    /** Outer middleware: runs first, reports what ran inside it and the output it got back. */
+    static final Middleware<App> M1 = (ctx, next) -> {
+        if (!MW_TASKS.contains(ctx.getTask().name())) return next.call();
+        String id = ctx.getTask().id();
+        ctx.app().trace(id, "m1");
+        Object out = next.call();
+        report(ctx, "mw", ctx.getTask().payload(), map("trace", ctx.app().traceOf(id), "output", out));
+        return out;
+    };
+
+    /** Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next. */
+    static final Middleware<App> M2 = (ctx, next) -> {
+        if (!MW_TASKS.contains(ctx.getTask().name())) return next.call();
+        ctx.app().trace(ctx.getTask().id(), "m2");
+        if (ctx.getTask().name().equals("conf.mw_skip")) return map("skipped", true);
+        return map("wrapped", next.call());
+    };
 
     static WorkflowBlueprint<App> wf(String kind) {
         return DSL.<App>workflow("conf-" + kind + "-" + LANG).taskQueue(WF_QUEUE);
@@ -162,6 +195,14 @@ public final class Worker {
                 ctx.enqueue(uniqueslow, map("probe", m(p).get("probe"), "n", 3), new EnqueueOptions().uniqueKey(key).uniqueMode("until_executed"));
                 return report(ctx, "reenqueue_unique", p, Map.of());
             }),
+            JobDefinition.<App>of("conf.mw", QUEUE, 3, (p, ctx) -> {
+                ctx.app().trace(ctx.getTask().id(), "handler");
+                return map("x", 1);
+            }),
+            JobDefinition.<App>of("conf.mw_skip", QUEUE, 3, (p, ctx) -> {
+                report(ctx, "mw_skip_ran", p, Map.of()); // must never run: M2 does not call next
+                return map("ran", true);
+            }),
             JobDefinition.<App>of("conf.slow", QUEUE, 3, (p, ctx) -> {
                 Thread.sleep(m(p).get("ms") == null ? 2500 : num(m(p).get("ms")));
                 return report(ctx, "slow", p, Map.of());
@@ -220,6 +261,7 @@ public final class Worker {
             .concurrency(8).leaseTtlMs(ttl == null ? 30_000 : Long.parseLong(ttl));
         jobs.forEach(worker::register);
         workflows.forEach(worker::register);
+        worker.use(M1).use(M2); // first registered = outermost
         worker.run();
     }
 }

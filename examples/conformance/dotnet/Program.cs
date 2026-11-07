@@ -13,6 +13,7 @@ namespace Conformance
     public sealed class App
     {
         private readonly Dictionary<string, int> _calls = new();
+        private readonly Dictionary<string, List<string>> _traces = new(); // worker_middleware: task id -> what ran, in order
         public string Marker { get; } = Environment.GetEnvironmentVariable("CONF_APP_MARKER") ?? "";
 
         public int Count(string key)
@@ -22,6 +23,22 @@ namespace Conformance
                 _calls[key] = _calls.GetValueOrDefault(key) + 1;
                 return _calls[key];
             }
+        }
+
+        /// <summary>Appends a mark to the task's trace and returns a copy of it.</summary>
+        public List<string> Trace(string taskId, string mark)
+        {
+            lock (_traces)
+            {
+                if (!_traces.TryGetValue(taskId, out var list)) _traces[taskId] = list = new List<string>();
+                list.Add(mark);
+                return new List<string>(list);
+            }
+        }
+
+        public List<string> Traces(string taskId)
+        {
+            lock (_traces) return _traces.TryGetValue(taskId, out var list) ? new List<string>(list) : new List<string>();
         }
     }
 
@@ -42,6 +59,27 @@ namespace Conformance
             if (values != null) foreach (var (k, v) in values) body[k] = v;
             await ctx.EnqueueJobAsync(Results, "conf.result", body);
             return null;
+        }
+
+        static readonly HashSet<string> MwTasks = new() { "conf.mw", "conf.mw_skip" };
+
+        /// <summary>Outer middleware: runs first, reports what ran inside it and the output it got back.</summary>
+        static async Task<object?> M1(ExecutionContext<App> ctx, Func<Task<object?>> next)
+        {
+            if (!MwTasks.Contains(ctx.Task.Name)) return await next();
+            ctx.App.Trace(ctx.Task.Id, "m1");
+            var output = await next();
+            await Report(ctx, "mw", ctx.Task.Payload, new() { ["trace"] = ctx.App.Traces(ctx.Task.Id), ["output"] = output });
+            return output;
+        }
+
+        /// <summary>Inner middleware: wraps conf.mw's output; short-circuits conf.mw_skip without calling next.</summary>
+        static async Task<object?> M2(ExecutionContext<App> ctx, Func<Task<object?>> next)
+        {
+            if (!MwTasks.Contains(ctx.Task.Name)) return await next();
+            ctx.App.Trace(ctx.Task.Id, "m2");
+            if (ctx.Task.Name == "conf.mw_skip") return new Dictionary<string, object?> { ["skipped"] = true };
+            return new Dictionary<string, object?> { ["wrapped"] = await next() };
         }
 
         static WorkflowBlueprint<App> Wf(string kind) => Dsl.Workflow<App>($"conf-{kind}-{Lang}", taskQueue: WfQueue);
@@ -158,6 +196,16 @@ namespace Conformance
                     await ctx.EnqueueAsync(uniqueSlowJob, new { probe, n = 3 }, new EnqueueOptions(UniqueKey: key, UniqueMode: "until_executed"));
                     return await Report(ctx, "reenqueue_unique", p);
                 }),
+                JobDefinition<App>.Define("conf.mw", Queue, 3, (p, ctx) =>
+                {
+                    ctx.App.Trace(ctx.Task.Id, "handler");
+                    return Task.FromResult<object?>(new Dictionary<string, object?> { ["x"] = 1 });
+                }),
+                JobDefinition<App>.Define("conf.mw_skip", Queue, 3, async (p, ctx) =>
+                {
+                    await Report(ctx, "mw_skip_ran", p); // must never run: M2 does not call next
+                    return new Dictionary<string, object?> { ["ran"] = true };
+                }),
                 JobDefinition<App>.Define("conf.slow", Queue, 3, async (p, ctx) =>
                 {
                     await Task.Delay((int)(p?["ms"] == null ? 2500 : Num(p["ms"])));
@@ -226,6 +274,7 @@ namespace Conformance
             };
             foreach (var j in jobs) worker.Register(j);
             foreach (var w in workflows) worker.Register(w);
+            worker.Use(M1).Use(M2); // first added = outermost
             await worker.RunAsync();
         }
     }

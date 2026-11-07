@@ -428,6 +428,10 @@ impl<TApp> ExecutionContext<TApp> {
 /// A handler of jobs, activities and compensations: its input and the context.
 pub type Handler<TApp> = Arc<dyn Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync>;
 
+/// Worker middleware (`Worker::use_middleware`): gets the task's context and `next`, which runs the rest of the chain
+/// (the next middleware, and the task's handler last) and returns its output.
+pub type Middleware<TApp> = Arc<dyn Fn(&ExecutionContext<TApp>, &dyn Fn() -> Result<Value>) -> Result<Value> + Send + Sync>;
+
 pub struct Compensation<TApp> {
     pub handler: Handler<TApp>,
     /// The compensation's input (a reference or a value); the step's output when `None`.
@@ -1276,6 +1280,7 @@ pub struct Worker<TApp> {
     pub queues: Vec<String>,
     app: Arc<TApp>,
     handlers: HashMap<String, Handler<TApp>>,
+    middlewares: Vec<Middleware<TApp>>,
     blueprints: Vec<(String, Value)>,
     pub concurrency: usize,
     pub lease_ttl_ms: u64,
@@ -1299,6 +1304,7 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
             queues,
             app: Arc::new(app),
             handlers: HashMap::new(),
+            middlewares: vec![],
             blueprints: vec![],
             concurrency: 4,
             lease_ttl_ms: 30_000,
@@ -1333,6 +1339,28 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
         self
     }
 
+    /// Adds a middleware around the handler of every task (a job, or a whole workflow task, once per lease) and
+    /// returns the worker, so calls chain. `mw(ctx, next)`: the first one added is the outermost, the handler the
+    /// innermost; `next()` runs the rest of the chain and returns its output. A middleware may run code around `next`,
+    /// change its output, or not call it: what it returns is acknowledged as the task's output. It may catch errors but
+    /// must return an error of class `WorkflowSuspended` (`Error::is_suspended`) unchanged: swallowing it acknowledges
+    /// a waiting run as complete. A panic in a middleware fails the task like a panic in the handler.
+    pub fn use_middleware<F>(mut self, mw: F) -> Self
+    where
+        F: Fn(&ExecutionContext<TApp>, &dyn Fn() -> Result<Value>) -> Result<Value> + Send + Sync + 'static,
+    {
+        self.middlewares.push(Arc::new(mw));
+        self
+    }
+
+    /// Runs the middlewares from `index` on, then the handler.
+    fn run_chain(&self, index: usize, handler: &Handler<TApp>, ctx: &ExecutionContext<TApp>) -> Result<Value> {
+        match self.middlewares.get(index) {
+            Some(mw) => mw(ctx, &|| self.run_chain(index + 1, handler, ctx)),
+            None => handler(ctx.task.payload.clone(), ctx),
+        }
+    }
+
     /// Set it to true to make `run` stop polling and return after the running tasks.
     pub fn stop_handle(&self) -> Arc<AtomicBool> {
         self.stop.clone()
@@ -1347,8 +1375,7 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
         };
         let mut ctx = ExecutionContext::new(self.app.clone(), task, self.worker_id.clone(), Some(self.client.clone()), self.lease_ttl_ms);
         ctx.transport = self.transport.lock().unwrap().as_ref().map(|(t, _)| t.clone());
-        let payload = ctx.task.payload.clone();
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(payload, &ctx)))
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_chain(0, &handler, &ctx)))
             .unwrap_or_else(|p| Err(Error::new(p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into())).with_class("Panic")));
         let cps = Some(ctx.checkpoints());
         match result {

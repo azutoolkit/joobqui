@@ -104,6 +104,22 @@ public final class JoobQClient {
         Object handle(Object input, ExecutionContext<TApp> ctx) throws Exception;
     }
 
+    /**
+     * Worker middleware: wraps the handler of one task (a job, or a whole workflow task). It may run code around
+     * {@code next.call()}, transform what it returns, or not call it (its own return value is then the task's output).
+     * It must let {@link WorkflowSuspended} propagate. Registered with {@link JoobQWorker#use}.
+     */
+    @FunctionalInterface
+    public interface Middleware<TApp> {
+        Object handle(ExecutionContext<TApp> ctx, Next next) throws Exception;
+    }
+
+    /** The rest of the middleware chain and, at its end, the task's handler. */
+    @FunctionalInterface
+    public interface Next {
+        Object call() throws Exception;
+    }
+
     public record RetryPolicy(int attempts, long initialMs, double backoff, long maximumMs) {}
 
     /** A reference to the workflow input or a step's output, resolved when the step runs. */
@@ -1171,6 +1187,7 @@ public final class JoobQClient {
         private final List<String> queues;
         private final TApp app;
         private final Map<String, Handler<TApp>> handlers = new ConcurrentHashMap<>();
+        private final List<Middleware<TApp>> middlewares = new java.util.concurrent.CopyOnWriteArrayList<>();
         private final Map<String, WorkflowBlueprint<TApp>> workflows = new LinkedHashMap<>();
         private final Set<String> blueprintsSent = ConcurrentHashMap.newKeySet();
         private final AtomicBoolean stopping = new AtomicBoolean();
@@ -1242,6 +1259,22 @@ public final class JoobQClient {
             return this;
         }
 
+        /**
+         * Appends a middleware around every task's handler; the first one registered is the outermost.
+         * Register them before {@link #run()}.
+         */
+        public JoobQWorker<TApp> use(Middleware<TApp> mw) {
+            middlewares.add(java.util.Objects.requireNonNull(mw, "middleware"));
+            return this;
+        }
+
+        /** Runs the middlewares from index {@code i} inward, then the handler. */
+        private static <TApp> Object runChain(List<Middleware<TApp>> chain, int i, Handler<TApp> handler, Object payload,
+                                              ExecutionContext<TApp> ctx) throws Exception {
+            if (i >= chain.size()) return handler.handle(payload, ctx);
+            return chain.get(i).handle(ctx, () -> runChain(chain, i + 1, handler, payload, ctx));
+        }
+
         /** Stops polling; {@link #run()} returns after the running tasks finish and their outcomes are acknowledged. */
         public void stop() {
             stopping.set(true);
@@ -1259,7 +1292,7 @@ public final class JoobQClient {
             ExecutionContext<TApp> ctx = new ExecutionContext<>(app, task, workerId, client, leaseTtlMs, transport);
             Object output;
             try {
-                output = handler.handle(task.payload(), ctx);
+                output = runChain(List.copyOf(middlewares), 0, handler, task.payload(), ctx);
             } catch (WorkflowSuspended e) {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("outcome", "complete");
