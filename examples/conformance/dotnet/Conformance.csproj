@@ -6,7 +6,9 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>conformance-worker</AssemblyName>
   </PropertyGroup>
+  <!-- #region sdk-install -->
   <ItemGroup>
     <Compile Include="../../../sdks/dotnet/JoobQClient.cs" Link="JoobQClient.cs" />
   </ItemGroup>
+  <!-- #endregion sdk-install -->
 </Project>

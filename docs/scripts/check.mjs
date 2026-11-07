@@ -6,10 +6,12 @@
 //   snippets   every group's region exists in every worker that is not marked missing; every include names a group
 //   drift      every variable read in src/ is documented; every CLI task and command is documented; every documented
 //              error code is in src/; every SDK gateway route and every public method of the reference SDK is mentioned
+//   images     every <Screenshot name> has its -light.webp and -dark.webp in site/public/screenshots/ and an alt text; every
+//              Markdown image has an alt text and a file that exists; every screenshot file is shown by some page
 //   links      every relative link and anchor of a hand-written page resolves; every GitHub link to this repository names
 //              a file that exists
 // Exit status 0 when every gate passes, 1 otherwise (each failure is printed).
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import * as S from './sources.mjs';
 
@@ -68,12 +70,21 @@ for (const l of cfg.languages) {
     fail('snippets', `${l.file} does not exist`);
     continue;
   }
-  const found = S.regions(l.file);
   for (const g of cfg.groups) {
+    const { file } = S.snippetSource(cfg, l, g);
+    if (!S.exists(file)) {
+      fail('snippets', `${file} (docs/snippets.yml sources, ${g}) does not exist`);
+      continue;
+    }
+    const found = S.regions(file);
     const missing = cfg.missing?.[l.id]?.[g];
-    if (!missing && !found[g]) fail('snippets', `${l.file} has no region ${g}`);
-    if (missing && found[g]) fail('snippets', `${l.file} has region ${g}, but docs/snippets.yml says it is missing`);
+    if (!missing && !found[g]) fail('snippets', `${file} has no region ${g}`);
+    if (missing && found[g]) fail('snippets', `${file} has region ${g}, but docs/snippets.yml says it is missing`);
   }
+}
+for (const [g, langs] of Object.entries(cfg.sources || {})) {
+  if (!groups.has(g)) fail('snippets', `docs/snippets.yml sources names ${g}, which is no group`);
+  for (const id of Object.keys(langs)) if (!cfg.languages.some((l) => l.id === id)) fail('snippets', `docs/snippets.yml sources: no language ${id}`);
 }
 for (const p of handWritten) {
   for (const m of text(p).matchAll(/<!--@include: [./]*snippets\/([\w-]+)\.md-->/g)) {
@@ -160,6 +171,36 @@ for (const p of pages) {
     const hash = link.split('#')[1];
     if (hash && !anchors(file).has(hash)) fail('links', `${relative(S.SITE, p)}: ${link}: no heading #${hash} in ${relative(S.SITE, file)}`);
   }
+}
+
+// --- images -----------------------------------------------------------------------------------------------------------------
+const shots = join(S.SITE, 'public', 'screenshots');
+const shown = new Set();
+for (const p of handWritten) {
+  const where = relative(S.SITE, p);
+  for (const m of text(p).matchAll(/<Screenshot\b([^>]*)\/>/g)) {
+    const name = /\bname="([^"]+)"/.exec(m[1])?.[1];
+    const alt = /\balt="([^"]*)"/.exec(m[1])?.[1];
+    if (!name) {
+      fail('images', `${where}: a <Screenshot> without a name`);
+      continue;
+    }
+    if (!alt?.trim()) fail('images', `${where}: <Screenshot name="${name}"> has no alt text`);
+    for (const theme of ['light', 'dark']) {
+      const file = `${name}-${theme}.webp`;
+      shown.add(file);
+      if (!existsSync(join(shots, file))) fail('images', `${where}: public/screenshots/${file} does not exist (node docs/scripts/screenshots.mjs)`);
+    }
+  }
+  for (const m of text(p).matchAll(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g)) {
+    if (!m[1].trim()) fail('images', `${where}: the image ${m[2]} has no alt text`);
+    if (/^https?:/.test(m[2])) continue;
+    const file = m[2].startsWith('/') ? join(S.SITE, 'public', m[2]) : resolve(dirname(p), m[2]);
+    if (!existsSync(file)) fail('images', `${where}: the image ${m[2]} does not exist`);
+  }
+}
+if (existsSync(shots)) {
+  for (const file of readdirSync(shots)) if (!shown.has(file)) fail('images', `public/screenshots/${file} is shown by no page: remove it or use it`);
 }
 
 if (failures.length) {

@@ -42,6 +42,7 @@ export const cell = (text) => md(text).replace(/\|/g, '\\|').replace(/\n/g, ' ')
 const REGION = [
   [/^\/\/ ?#?region ([\w*-]+)$/, (n) => new RegExp(`^\\/\\/ ?#?endregion ${n}$`)],
   [/^# ?region ([\w*-]+)$/, (n) => new RegExp(`^# ?endregion ${n}$`)],
+  [/^<!-- #?region ([\w*-]+) -->$/, (n) => new RegExp(`^<!-- #?endregion ${n} -->$`)],
 ];
 
 export function regions(file) {
@@ -61,6 +62,9 @@ export function regions(file) {
 }
 
 export const snippets = () => yaml('docs/snippets.yml');
+
+/** Where a language's region of a group is: the language's worker file, or the file `sources` names for the group. */
+export const snippetSource = (cfg, language, group) => ({ file: language.file, lang: language.lang, ...cfg.sources?.[group]?.[language.id] });
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The API: the golden OpenAPI document (generated under a Pro licence, spec/golden/contract_spec.cr keeps it current).

@@ -27,7 +27,8 @@ const github = (path) => `https://github.com/azutoolkit/joobqui/blob/master/${pa
 // --- Snippets ----------------------------------------------------------------------------------------------------------
 function writeSnippets() {
   const cfg = S.snippets();
-  const regionsOf = Object.fromEntries(cfg.languages.map((l) => [l.id, S.regions(l.file)]));
+  const cache = {};
+  const regionsIn = (file) => (cache[file] ??= S.regions(file));
   for (const group of cfg.groups) {
     const tabs = [];
     const notes = [];
@@ -37,8 +38,9 @@ function writeSnippets() {
         notes.push(`**${l.label}:** ${reason}`);
         continue;
       }
-      if (!regionsOf[l.id][group]) throw new Error(`${l.file}: no region ${group} (docs/snippets.yml)`);
-      tabs.push(`<<< @/../../${l.file}#${group}{${l.lang}} [${l.label}]`);
+      const src = S.snippetSource(cfg, l, group);
+      if (!regionsIn(src.file)[group]) throw new Error(`${src.file}: no region ${group} (docs/snippets.yml)`);
+      tabs.push(`<<< @/../../${src.file}#${group}{${src.lang}} [${l.label}]`);
     }
     let text = `::: code-group\n\n${tabs.join('\n\n')}\n\n:::\n`;
     if (notes.length) text += `\n::: details Not in every language\n${notes.map((n) => `- ${S.md(n)}`).join('\n')}\n:::\n`;

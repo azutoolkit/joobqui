@@ -1,6 +1,8 @@
 # Ruby conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
 require "digest"
+# region sdk-install
 require_relative "../../../sdks/ruby/lib/joobq"
+# endregion sdk-install
 
 LANG = ENV.fetch("CONF_LANG")
 QUEUE = ENV.fetch("CONF_QUEUE")

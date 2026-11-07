@@ -1,5 +1,6 @@
 // TypeScript conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
 import { createHash } from 'node:crypto'
+// #region sdk-install
 import {
   type ExecutionContext,
   type TaskMiddleware,
@@ -13,6 +14,7 @@ import {
   retryPolicy,
   workflow,
 } from '../../../sdks/typescript/src/index.ts'
+// #endregion sdk-install
 
 const env = (k: string) => process.env[k] as string
 const LANG = env('CONF_LANG')

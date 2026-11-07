@@ -7,11 +7,13 @@ import sys
 import threading
 import time
 
+# region sdk-install
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "sdks", "python"))
 
 from joobq import (  # noqa: E402
     JoobQClient, JoobQWorker, NonRetryableError, compensation, input, job, output, retry_policy, workflow,
 )
+# endregion sdk-install
 
 LANG = os.environ["CONF_LANG"]
 QUEUE = os.environ["CONF_QUEUE"]

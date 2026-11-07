@@ -2,6 +2,8 @@
 # builds and runs against a real server. A region is the code between two comments, written as
 #   // #region NAME ... // #endregion NAME      (TypeScript, Go, Rust, Java, PHP, C#)
 #   # region NAME ... # endregion NAME          (Python, Ruby, Crystal)
+#   <!-- #region NAME --> ... <!-- #endregion NAME -->   (XML: .csproj)
+# A group's region is in each language's `file`, unless `sources` names another file of that language for the group.
 # The generator turns each group into a tabbed partial (docs/site/snippets/NAME.md) that pages include with
 # <!--@include: ../snippets/NAME.md-->. script/docs-check fails when a file or a region is missing.
 
@@ -17,6 +19,7 @@ languages:
   - { id: dotnet, label: .NET, file: examples/conformance/dotnet/Program.cs, lang: csharp }
 
 groups:
+  - sdk-install
   - job-define
   - job-retry
   - job-sealed
@@ -46,6 +49,14 @@ groups:
   - wf-continue-as-new
   - wf-wait-compensation
   - worker
+
+# Groups whose region is in another file of the worker than `file` (its manifest or build script).
+sources:
+  sdk-install:
+    go: { file: examples/conformance/go/go.mod, lang: go }
+    rust: { file: examples/conformance/rust/Cargo.toml, lang: toml }
+    java: { file: examples/conformance/java/run.sh, lang: sh }
+    dotnet: { file: examples/conformance/dotnet/Conformance.csproj, lang: xml }
 
 # Regions a language does not have, with the reason shown in place of its tab. The Crystal reasons are the ones
 # script/sdk-conformance gives for its n/a cells.

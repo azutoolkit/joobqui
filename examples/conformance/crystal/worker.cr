@@ -5,8 +5,10 @@
 #   produce TYPE JSON MAX_RETRIES   enqueue a job (prints its jid): JoobQ jobs are enqueued by Crystal code
 require "http/client"
 require "digest/sha256"
+# region sdk-install
 require "joobq"
 require "joobq_pro"
+# endregion sdk-install
 
 # region wf-non-retryable-error
 # A failure the `nonretry` workflow lists as non-retryable (top level: its class name is the error type, as the SDKs').

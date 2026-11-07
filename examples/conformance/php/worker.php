@@ -2,7 +2,9 @@
 // PHP conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
 declare(strict_types=1);
 
+// #region sdk-install
 require_once __DIR__ . '/../../../sdks/php/src/JoobQClient.php';
+// #endregion sdk-install
 
 use JoobQ\DSL;
 use JoobQ\ExecutionContext;
