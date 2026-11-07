@@ -8,9 +8,12 @@ require "digest/sha256"
 require "joobq"
 require "joobq_pro"
 
+# region wf-non-retryable-error
 # A failure the `nonretry` workflow lists as non-retryable (top level: its class name is the error type, as the SDKs').
 class CardDeclined < Exception
 end
+
+# endregion wf-non-retryable-error
 
 module Conf
   LANG    = ENV["CONF_LANG"]? || "crystal"
@@ -49,6 +52,7 @@ module Conf
   end
 
   # One job class dispatching on `kind`: a JoobQ queue runs a single job class.
+  # region job-define
   struct ConfJob
     include JoobQ::Job
 
@@ -56,6 +60,7 @@ module Conf
     @retries = 3
     @max_retries = 3
     @expires = 1.day.from_now.to_unix_ms
+    # endregion job-define
 
     property kind : String = ""
     property probe : String = ""
@@ -79,17 +84,21 @@ module Conf
     def perform
       case kind
       when "conf.context" then Conf.report("context", probe, {"app_marker" => Conf.any(Conf.app.marker), "x" => Conf.any(x)})
+        # region job-retry
       when "conf.retry"
         raise "transient failure on attempt #{attempt}" if attempt < 3
         Conf.report("retry", probe, {"attempt" => Conf.any(attempt)})
       when "conf.dead"
         Conf.report("dead_attempt", probe)
         raise JoobQ::NonRetryableError.new("permanent failure #{probe}")
+        # endregion job-retry
       when "conf.exhaust" then raise "always failing #{probe}"
+        # region job-delay
       when "conf.produce"
         before = Conf.now_ms # before the call: the delay counts from when the job is stored
         jid = SealedJob.delay(for: 1.5.seconds, probe: probe, card_number: card_number, enqueued_before_ms: before)
         Conf.report("produce", probe, {"jid" => Conf.any(jid.to_s)})
+        # endregion job-delay
       when "conf.slow"
         sleep ms.milliseconds
         Conf.report("slow", probe)
@@ -104,6 +113,7 @@ module Conf
     end
   end
 
+  # region job-sealed
   struct SealedJob
     include JoobQ::Job
 
@@ -126,6 +136,8 @@ module Conf
       Conf.report("sealed", probe, {"card_sha256" => Conf.any(Digest::SHA256.hexdigest(card_number)), "enqueued_before_ms" => Conf.any(enqueued_before_ms)})
     end
   end
+
+  # endregion job-sealed
 
   extend JoobQPro::Workflows::DSL
 
@@ -244,6 +256,7 @@ module Conf
     end
   end
 
+  # region wf-heartbeat-activity
   # Attempt 1 never beats and is timed out by its heartbeat; attempt 2 beats and finishes.
   class Beating
     def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
@@ -259,6 +272,8 @@ module Conf
     end
   end
 
+  # endregion wf-heartbeat-activity
+
   class Sleepy
     def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
       sleep 4.seconds
@@ -272,17 +287,24 @@ module Conf
 
   def self.blueprints : Array(JoobQPro::Workflows::Blueprint)
     [
+      # region wf-steps
       workflow "conf-steps-#{LANG}" do
         step "a", StepA, input: {x: input(:x)}
         step "b", StepB, input: {v: ref("steps.a.output.doubled")}
       end,
+      # endregion wf-steps
+      # region wf-retry
       workflow "conf-retry-#{LANG}" do
         step "flaky", Flaky, retry: retry_policy(attempts: 3, initial: 100.milliseconds)
       end,
+      # endregion wf-retry
+      # region wf-saga
       workflow "conf-saga-#{LANG}" do
         step "reserve", Reserve, input: {probe: input(:probe)}, compensate: compensation(Release, input: ref("steps.reserve.output.reservation"))
         step "charge", Charge
       end,
+      # endregion wf-saga
+      # region wf-parallel
       workflow "conf-parallel-#{LANG}" do
         parallel do
           step "p1", One
@@ -290,15 +312,20 @@ module Conf
         end
         step "join", Join, input: {a: ref("steps.p1.output.v"), b: ref("steps.p2.output.v")}
       end,
+      # endregion wf-parallel
+      # region wf-signal
       workflow "conf-signal-#{LANG}" do
         step "before", Ok
         wait_for "approval", signal: "approve", timeout: 60.seconds
         step "after", Approved, input: {by: ref("steps.approval.output.by")}
       end,
+      # endregion wf-signal
+      # region wf-timer
       workflow "conf-timer-#{LANG}" do
         timer "pause", for: 3.seconds
         step "after", Now
       end,
+      # endregion wf-timer
       workflow "conf-resume-#{LANG}" do
         step "first", First
         step "slow", Slow, retry: retry_policy(attempts: 3, initial: 100.milliseconds), heartbeat: 4.seconds
@@ -309,6 +336,7 @@ module Conf
           step "s2", Branch
         end
       end,
+      # region wf-query
       workflow "conf-query-#{LANG}" do
         step "a", Doubled, input: {x: input(:x)}
         wait_for "hold", signal: "release", timeout: 60.seconds
@@ -317,6 +345,7 @@ module Conf
         query "who", ref("input.who")
         query "released_by", ref("steps.hold.output.by")
       end,
+      # endregion wf-query
       workflow "conf-blueprint-#{LANG}" do
         step "first", Ok, retry: retry_policy(attempts: 2, initial: 100.milliseconds)
         parallel do
@@ -326,21 +355,29 @@ module Conf
         wait_for "gate", signal: "go", timeout: 60.seconds
         step "last", Ok
       end,
+      # region wf-after
       workflow "conf-after-#{LANG}" do
         parallel do
           step "a1", Timed
           step "a2", Timed, after: ["a1"]
         end
       end,
+      # endregion wf-after
+      # region wf-non-retryable
       workflow "conf-nonretry-#{LANG}" do
         step "decline", Declined, retry: retry_policy(attempts: 5, initial: 10.milliseconds, non_retryable: ["CardDeclined"])
       end,
+      # endregion wf-non-retryable
+      # region wf-heartbeat
       workflow "conf-heartbeat-#{LANG}" do
         step "beat", Beating, heartbeat: 2500.milliseconds, retry: retry_policy(attempts: 2, initial: 10.milliseconds)
       end,
+      # endregion wf-heartbeat
+      # region wf-timeout
       workflow "conf-deadline-#{LANG}", timeout: 1500.milliseconds do
         step "slow", Sleepy
       end,
+      # endregion wf-timeout
     ]
   end
 end
@@ -361,6 +398,7 @@ when "produce"
     raw["card_number"]?.try(&.as_s?) || "", retries)
   JoobQ.add(job)
   puts job.jid
+  # region worker
 else
   worker = JoobQPro::Workflows::Worker.new(activity_workers: 8)
   Conf.blueprints.each { |bp| worker.register(bp) }
@@ -374,4 +412,5 @@ else
   worker.stop
   JoobQ.shutdown
   registry.stop
+  # endregion worker
 end

@@ -56,11 +56,15 @@ var (
 
 func nowMs() int64 { return time.Now().UnixMilli() }
 
+// #region wf-non-retryable-error
+
 // CardDeclined is the failure the nonretry workflow lists as non-retryable: the SDK reports an error's type name
 // (without the package) as its error_class, so this one is "CardDeclined".
 type CardDeclined struct{}
 
 func (*CardDeclined) Error() string { return "card declined" }
+
+// #endregion wf-non-retryable-error
 
 func report(ec *EC, scenario string, p map[string]any, values map[string]any) (any, error) {
 	body := map[string]any{"scenario": scenario, "probe": p["probe"], "now_ms": nowMs()}
@@ -81,6 +85,7 @@ func taskPayload(ec *EC) map[string]any {
 	return p
 }
 
+// #region middleware
 // m1 is the outer middleware: it runs first and reports what ran inside it and the output it got back.
 func m1(ec *EC, next func() (any, error)) (any, error) {
 	if !mwTask(ec) {
@@ -113,13 +118,17 @@ func m2(ec *EC, next func() (any, error)) (any, error) {
 	return map[string]any{"wrapped": out}, nil
 }
 
+// #endregion middleware
+
 func main() {
 	opts := joobq.JobOptions{Queue: queue}
+	// #region job-sealed
 	sealed := joobq.DefineJob[*App]("conf.sealed", joobq.JobOptions{Queue: queue, EncryptedFields: []string{"card_number"}},
 		func(p map[string]any, ec *EC) (any, error) {
 			sum := sha256.Sum256([]byte(p["card_number"].(string)))
 			return report(ec, "sealed", p, map[string]any{"card_sha256": hex.EncodeToString(sum[:]), "enqueued_before_ms": p["enqueued_before_ms"]})
 		})
+	// #endregion job-sealed
 	runat := joobq.DefineJob[*App]("conf.runat", opts, func(p map[string]any, ec *EC) (any, error) {
 		return report(ec, "runat", p, map[string]any{"enqueued_before_ms": p["enqueued_before_ms"]})
 	})
@@ -131,9 +140,12 @@ func main() {
 		return report(ec, "uniqueslow", p, map[string]any{"n": p["n"]})
 	})
 	jobs := []*joobq.JobDefinition[*App]{
+		// #region job-define
 		joobq.DefineJob[*App]("conf.context", opts, func(p map[string]any, ec *EC) (any, error) {
 			return report(ec, "context", p, map[string]any{"app_marker": ec.App.Marker, "tenant": ec.Meta["tenant_id"], "x": p["x"]})
 		}),
+		// #endregion job-define
+		// #region job-retry
 		joobq.DefineJob[*App]("conf.retry", joobq.JobOptions{Queue: queue, Retries: 3}, func(p map[string]any, ec *EC) (any, error) {
 			if ec.Task.Attempt < 3 {
 				return nil, joobq.Errorf("transient failure on attempt %d", ec.Task.Attempt)
@@ -144,10 +156,12 @@ func main() {
 			_, _ = report(ec, "dead_attempt", p, nil)
 			return nil, joobq.NewNonRetryableError(fmt.Sprintf("permanent failure %v", p["probe"]))
 		}),
+		// #endregion job-retry
 		joobq.DefineJob[*App]("conf.exhaust", joobq.JobOptions{Queue: queue, Retries: 1}, func(p map[string]any, ec *EC) (any, error) {
 			return nil, joobq.Errorf("always failing %v", p["probe"])
 		}),
 		sealed,
+		// #region job-delay
 		joobq.DefineJob[*App]("conf.produce", opts, func(p map[string]any, ec *EC) (any, error) {
 			before := nowMs() // before the call: the gateway counts the delay from when it receives it
 			jid, err := sealed.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "card_number": p["card_number"], "enqueued_before_ms": before}, joobq.EnqueueOptions{DelayMs: 1500})
@@ -156,7 +170,9 @@ func main() {
 			}
 			return report(ec, "produce", p, map[string]any{"jid": jid})
 		}),
+		// #endregion job-delay
 		runat,
+		// #region job-run-at
 		joobq.DefineJob[*App]("conf.produce_runat", opts, func(p map[string]any, ec *EC) (any, error) {
 			before := nowMs() // before the call: run_at_ms is an absolute instant the gateway honours
 			jid, err := runat.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "enqueued_before_ms": before}, joobq.EnqueueOptions{RunAtMs: before + 1500})
@@ -165,7 +181,9 @@ func main() {
 			}
 			return report(ec, "produce_runat", p, map[string]any{"jid": jid})
 		}),
+		// #endregion job-run-at
 		opt,
+		// #region job-options
 		joobq.DefineJob[*App]("conf.produce_options", opts, func(p map[string]any, ec *EC) (any, error) {
 			key := fmt.Sprintf("optkey-%v", p["probe"])
 			if _, err := opt.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "tag": "first"},
@@ -179,9 +197,11 @@ func main() {
 			}
 			return report(ec, "produce_options", p, nil)
 		}),
+		// #endregion job-options
 		joobq.DefineJob[*App]("conf.sched", opts, func(p map[string]any, ec *EC) (any, error) {
 			return report(ec, "sched", p, nil)
 		}),
+		// #region schedule
 		joobq.DefineJob[*App]("conf.register_sched", opts, func(p map[string]any, ec *EC) (any, error) {
 			probe := p["probe"]
 			res, err := ec.Client.RegisterSchedule(ec.Ctx, joobq.ScheduleInput{
@@ -196,6 +216,8 @@ func main() {
 			}
 			return report(ec, "register_sched", p, map[string]any{"id": res.ID})
 		}),
+		// #endregion schedule
+		// #region rate-limit
 		joobq.DefineJob[*App]("conf.ratelimit", opts, func(p map[string]any, ec *EC) (any, error) {
 			key := fmt.Sprintf("rl-%v", p["probe"])
 			r1, err := ec.Client.RateLimit(ec.Ctx, key, 2, 60000)
@@ -214,6 +236,8 @@ func main() {
 				"allowed1": r1.Allowed, "allowed2": r2.Allowed, "allowed3": r3.Allowed, "retry3": r3.RetryAfterMs,
 			})
 		}),
+		// #endregion rate-limit
+		// #region client-reads
 		joobq.DefineJob[*App]("conf.wfclient", opts, func(p map[string]any, ec *EC) (any, error) {
 			wf, _ := p["wf_id"].(string)
 			doubled, err := ec.QueryWorkflow(wf, "doubled")
@@ -245,7 +269,9 @@ func main() {
 				"tag": attrs["conf_tag"], "result_status": result["status"], "result_closed": result["closed"],
 			})
 		}),
+		// #endregion client-reads
 		uniqueSlow,
+		// #region job-unique-mode
 		joobq.DefineJob[*App]("conf.produce_unique", opts, func(p map[string]any, ec *EC) (any, error) {
 			key := fmt.Sprintf("um-%v", p["probe"])
 			if _, err := uniqueSlow.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "n": 1},
@@ -259,6 +285,7 @@ func main() {
 			}
 			return report(ec, "produce_unique", p, nil)
 		}),
+		// #endregion job-unique-mode
 		joobq.DefineJob[*App]("conf.reenqueue_unique", opts, func(p map[string]any, ec *EC) (any, error) {
 			key := fmt.Sprintf("um-%v", p["probe"])
 			if _, err := uniqueSlow.EnqueueFrom(ec, map[string]any{"probe": p["probe"], "n": 3},
@@ -305,6 +332,7 @@ func main() {
 		return map[string]any{"start_ms": start, "end_ms": nowMs()}, nil
 	}
 	workflows := []*joobq.WorkflowBlueprint[*App]{
+		// #region wf-steps
 		wf("steps").
 			Step("a", func(in map[string]any, ec *EC) (any, error) {
 				return map[string]any{"doubled": num(in["x"]) * 2, "marker": ec.App.Marker, "tenant": ec.Meta["tenant_id"]}, nil
@@ -312,6 +340,8 @@ func main() {
 			Step("b", func(in map[string]any, ec *EC) (any, error) {
 				return map[string]any{"plus_one": num(in["v"]) + 1}, nil
 			}, joobq.WithInput[*App](map[string]any{"v": joobq.Output("a", "doubled")})),
+		// #endregion wf-steps
+		// #region wf-retry
 		wf("retry").Step("flaky", func(in map[string]any, ec *EC) (any, error) {
 			calls := ec.Task.Attempt // the engine retries the step: its attempt number counts the calls
 			if calls < 3 {
@@ -319,6 +349,8 @@ func main() {
 			}
 			return map[string]any{"calls": calls}, nil
 		}, joobq.WithRetry[*App](joobq.RetryPolicy(3, 100, 2, 1000))),
+		// #endregion wf-retry
+		// #region wf-saga
 		wf("saga").
 			Step("reserve", func(in map[string]any, ec *EC) (any, error) {
 				return map[string]any{"reservation": fmt.Sprintf("res-%v", in["probe"])}, nil
@@ -327,20 +359,27 @@ func main() {
 					return map[string]any{"released": in["value"]}, nil
 				}, joobq.Output("reserve", "reservation")))).
 			Step("charge", func(map[string]any, *EC) (any, error) { return nil, joobq.NewNonRetryableError("card declined") }),
+		// #endregion wf-saga
+		// #region wf-parallel
 		wf("parallel").
 			Parallel(func(b *joobq.WorkflowBlueprint[*App]) { b.Step("p1", value(1)).Step("p2", value(2)) }).
 			Step("join", func(in map[string]any, ec *EC) (any, error) {
 				return map[string]any{"sum": num(in["a"]) + num(in["b"])}, nil
 			}, joobq.WithInput[*App](map[string]any{"a": joobq.Output("p1", "v"), "b": joobq.Output("p2", "v")})),
+		// #endregion wf-parallel
+		// #region wf-signal
 		wf("signal").
 			Step("before", func(map[string]any, *EC) (any, error) { return map[string]any{"ok": true}, nil }).
 			WaitFor("approval", "approve", 60000).
 			Step("after", func(in map[string]any, ec *EC) (any, error) {
 				return map[string]any{"approved_by": in["by"]}, nil
 			}, joobq.WithInput[*App](map[string]any{"by": joobq.Output("approval", "by")})),
+		// #endregion wf-signal
+		// #region wf-timer
 		wf("timer").Timer("pause", 3000).Step("after", func(map[string]any, *EC) (any, error) {
 			return map[string]any{"now_ms": nowMs()}, nil
 		}),
+		// #endregion wf-timer
 		wf("resume").
 			Step("first", func(_ map[string]any, ec *EC) (any, error) {
 				return map[string]any{"attempt": ec.Task.Attempt, "pid": os.Getpid()}, nil
@@ -352,6 +391,7 @@ func main() {
 				return map[string]any{"attempt": ec.Task.Attempt}, nil
 			}, joobq.WithRetry[*App](joobq.RetryPolicy(3, 100, 0, 0))),
 		wf("overlap").Parallel(func(b *joobq.WorkflowBlueprint[*App]) { b.Step("s1", branch).Step("s2", branch) }),
+		// #region wf-query
 		wf("query").
 			Step("a", func(in map[string]any, ec *EC) (any, error) {
 				return map[string]any{"doubled": num(in["x"]) * 2}, nil
@@ -361,16 +401,22 @@ func main() {
 			Query("doubled", joobq.Output("a", "doubled")).
 			Query("who", joobq.Input("who")).
 			Query("released_by", joobq.Output("hold", "by")),
+		// #endregion wf-query
 		wf("blueprint").
 			Step("first", ok, joobq.WithRetry[*App](joobq.RetryPolicy(2, 100, 2, 1000))).
 			Parallel(func(b *joobq.WorkflowBlueprint[*App]) { b.Step("left", ok).Step("right", ok) }).
 			WaitFor("gate", "go", 60000).
 			Step("last", ok),
+		// #region wf-after
 		wf("after").Parallel(func(b *joobq.WorkflowBlueprint[*App]) {
 			b.Step("a1", timed).Step("a2", timed, joobq.WithAfter[*App]("a1"))
 		}),
+		// #endregion wf-after
+		// #region wf-non-retryable
 		wf("nonretry").Step("decline", func(map[string]any, *EC) (any, error) { return nil, &CardDeclined{} },
 			joobq.WithRetry[*App](joobq.RetryPolicy(5, 10, 0, 0).WithNonRetryable("CardDeclined"))),
+		// #endregion wf-non-retryable
+		// #region wf-heartbeat
 		wf("heartbeat").Step("beat", func(_ map[string]any, ec *EC) (any, error) {
 			// Attempt 1 never beats and is timed out by the heartbeat timeout; attempt 2 beats and finishes.
 			if ec.Task.Attempt == 1 {
@@ -383,13 +429,17 @@ func main() {
 			}
 			return map[string]any{"attempt": ec.Task.Attempt}, nil
 		}, joobq.WithHeartbeat[*App](2500), joobq.WithRetry[*App](joobq.RetryPolicy(2, 10, 0, 0))),
+		// #endregion wf-heartbeat
+		// #region wf-timeout
 		joobq.Workflow[*App](fmt.Sprintf("conf-deadline-%s", lang), joobq.WorkflowOptions{TaskQueue: wfQueue, TimeoutMs: 1500}).
 			Step("slow", func(map[string]any, *EC) (any, error) {
 				time.Sleep(4 * time.Second)
 				return map[string]any{"ok": true}, nil
 			}),
+		// #endregion wf-timeout
 	}
 
+	// #region worker
 	client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQ_SDK_TOKEN"))
 	client.ServiceName = "conformance-" + lang
 	worker := joobq.NewWorker[*App](client, os.Getenv("CONF_WORKER_ID"), []string{queue, wfQueue},
@@ -408,4 +458,5 @@ func main() {
 	if err := worker.Run(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}
+	// #endregion worker
 }

@@ -1,0 +1,34 @@
+name: Docs
+
+# The documentation site (docs/site, VitePress) and its gates: script/docs-check runs the same steps by hand.
+
+on:
+  push:
+    branches: [master]
+    paths: ["docs/**", "examples/conformance/**", "templates/sdks/**", "spec/golden/openapi.json", "deploy/selfhosted.env.example",
+      ".env.example", "README.md", "src/**", "frontend/docs/api-contract.md", "script/sdk-conformance", "script/docs-*",
+      ".github/workflows/docs.yml"]
+  pull_request:
+    paths: ["docs/**", "examples/conformance/**", "templates/sdks/**", "spec/golden/openapi.json", "deploy/selfhosted.env.example",
+      ".env.example", "README.md", "src/**", "frontend/docs/api-contract.md", "script/sdk-conformance", "script/docs-*",
+      ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - run: script/docs-check

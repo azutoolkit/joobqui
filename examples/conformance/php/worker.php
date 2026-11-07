@@ -67,6 +67,7 @@ abstract class ConfJob extends Job
     public static string $queue = QUEUE;
 }
 
+// #region job-define
 final class ContextJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.context'; }
@@ -75,7 +76,9 @@ final class ContextJob extends ConfJob
         return report($ctx, 'context', $p, ['app_marker' => $ctx->app->marker, 'tenant' => $ctx->context['tenant_id'] ?? null, 'x' => $p['x'] ?? null]);
     }
 }
+// #endregion job-define
 
+// #region job-retry
 final class RetryJob extends ConfJob
 {
     public static int $retries = 3;
@@ -99,6 +102,7 @@ final class DeadJob extends ConfJob
         throw new NonRetryableException("permanent failure {$p['probe']}");
     }
 }
+// #endregion job-retry
 
 final class ExhaustJob extends ConfJob
 {
@@ -110,6 +114,7 @@ final class ExhaustJob extends ConfJob
     }
 }
 
+// #region job-sealed
 final class SealedJob extends ConfJob
 {
     public static array $encryptedFields = ['card_number'];
@@ -119,7 +124,9 @@ final class SealedJob extends ConfJob
         return report($ctx, 'sealed', $p, ['card_sha256' => hash('sha256', $p['card_number']), 'enqueued_before_ms' => $p['enqueued_before_ms'] ?? null]);
     }
 }
+// #endregion job-sealed
 
+// #region job-delay
 final class ProduceJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.produce'; }
@@ -130,6 +137,7 @@ final class ProduceJob extends ConfJob
         return report($ctx, 'produce', $p, ['jid' => $res['jid']]);
     }
 }
+// #endregion job-delay
 
 final class RunAtJob extends ConfJob
 {
@@ -140,6 +148,7 @@ final class RunAtJob extends ConfJob
     }
 }
 
+// #region job-run-at
 final class ProduceRunAtJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.produce_runat'; }
@@ -150,6 +159,7 @@ final class ProduceRunAtJob extends ConfJob
         return report($ctx, 'produce_runat', $p, ['jid' => $res['jid']]);
     }
 }
+// #endregion job-run-at
 
 final class OptJob extends ConfJob
 {
@@ -160,6 +170,7 @@ final class OptJob extends ConfJob
     }
 }
 
+// #region job-options
 final class ProduceOptionsJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.produce_options'; }
@@ -171,6 +182,7 @@ final class ProduceOptionsJob extends ConfJob
         return report($ctx, 'produce_options', $p);
     }
 }
+// #endregion job-options
 
 final class SchedJob extends ConfJob
 {
@@ -181,6 +193,7 @@ final class SchedJob extends ConfJob
     }
 }
 
+// #region schedule
 final class RegisterSchedJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.register_sched'; }
@@ -191,7 +204,9 @@ final class RegisterSchedJob extends ConfJob
         return report($ctx, 'register_sched', $p, ['id' => $res['id'] ?? null]);
     }
 }
+// #endregion schedule
 
+// #region rate-limit
 final class RateLimitJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.ratelimit'; }
@@ -209,7 +224,9 @@ final class RateLimitJob extends ConfJob
         ]);
     }
 }
+// #endregion rate-limit
 
+// #region client-reads
 final class WfClientJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.wfclient'; }
@@ -233,6 +250,7 @@ final class WfClientJob extends ConfJob
         ]);
     }
 }
+// #endregion client-reads
 
 final class UniqueSlowJob extends ConfJob
 {
@@ -244,6 +262,7 @@ final class UniqueSlowJob extends ConfJob
     }
 }
 
+// #region job-unique-mode
 final class ProduceUniqueJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.produce_unique'; }
@@ -255,6 +274,7 @@ final class ProduceUniqueJob extends ConfJob
         return report($ctx, 'produce_unique', $p);
     }
 }
+// #endregion job-unique-mode
 
 final class ReenqueueUniqueJob extends ConfJob
 {
@@ -299,6 +319,7 @@ final class MwSkipJob extends ConfJob
 
 const MW_TASKS = ['conf.mw', 'conf.mw_skip'];
 
+// #region middleware
 /** Outer middleware: runs first, reports what ran inside it and the output it got back. */
 function m1(ExecutionContext $ctx, callable $next): mixed
 {
@@ -324,6 +345,7 @@ function m2(ExecutionContext $ctx, callable $next): mixed
     }
     return ['wrapped' => $next()];
 }
+// #endregion middleware
 
 /** A parallel branch: sleeps 1.5 s and says when it ran, so the harness can see the branches overlap. */
 function branch(mixed $i, ExecutionContext $ctx): array
@@ -333,10 +355,12 @@ function branch(mixed $i, ExecutionContext $ctx): array
     return ['start_ms' => $start, 'end_ms' => now_ms(), 'pid' => getmypid()];
 }
 
+// #region wf-non-retryable-error
 /** A failure the `nonretry` workflow lists as non-retryable: a global class, so its reported error type is `CardDeclined`. */
 final class CardDeclined extends RuntimeException
 {
 }
+// #endregion wf-non-retryable-error
 
 /** The `after` workflow's steps: says when it ran, so the harness can see a2 start after a1 ended. */
 function timed(mixed $i, ExecutionContext $ctx): array
@@ -346,6 +370,7 @@ function timed(mixed $i, ExecutionContext $ctx): array
     return ['start_ms' => $start, 'end_ms' => now_ms()];
 }
 
+// #region wf-heartbeat-activity
 /** Attempt 1 never beats and is timed out by heartbeat_ms; a later attempt beats and finishes. */
 function beating(mixed $i, ExecutionContext $ctx): array
 {
@@ -360,6 +385,7 @@ function beating(mixed $i, ExecutionContext $ctx): array
     }
     return ['attempt' => $attempt];
 }
+// #endregion wf-heartbeat-activity
 
 function wf(string $kind): \JoobQ\WorkflowBlueprint
 {
@@ -367,9 +393,12 @@ function wf(string $kind): \JoobQ\WorkflowBlueprint
 }
 
 $workflows = [
+    // #region wf-steps
     wf('steps')
         ->step('a', fn ($i, $ctx) => ['doubled' => $i['x'] * 2, 'marker' => $ctx->app->marker, 'tenant' => $ctx->context['tenant_id'] ?? null], input: ['x' => DSL::input('x')])
         ->step('b', fn ($i, $ctx) => ['plus_one' => $i['v'] + 1], input: ['v' => DSL::output('a', 'doubled')]),
+    // #endregion wf-steps
+    // #region wf-retry
     wf('retry')->step('flaky', function ($i, $ctx) {
         $calls = (int)$ctx->task['attempt']; // the engine retries the step: its attempt number counts the calls
         if ($calls < 3) {
@@ -377,18 +406,27 @@ $workflows = [
         }
         return ['calls' => $calls];
     }, retry: DSL::retryPolicy(attempts: 3, initialMs: 100)),
+    // #endregion wf-retry
+    // #region wf-saga
     wf('saga')
         ->step('reserve', fn ($i, $ctx) => ['reservation' => 'res-' . $i['probe']], input: ['probe' => DSL::input('probe')],
             compensate: DSL::compensation(fn ($i, $ctx) => ['released' => $i], DSL::output('reserve', 'reservation')))
         ->step('charge', fn ($i, $ctx) => throw new NonRetryableException('card declined')),
+    // #endregion wf-saga
+    // #region wf-parallel
     wf('parallel')
         ->parallel(fn ($b) => $b->step('p1', fn () => ['v' => 1])->step('p2', fn () => ['v' => 2]))
         ->step('join', fn ($i, $ctx) => ['sum' => $i['a'] + $i['b']], input: ['a' => DSL::output('p1', 'v'), 'b' => DSL::output('p2', 'v')]),
+    // #endregion wf-parallel
+    // #region wf-signal
     wf('signal')
         ->step('before', fn () => ['ok' => true])
         ->waitFor('approval', 'approve', 60000)
         ->step('after', fn ($i, $ctx) => ['approved_by' => $i['by']], input: ['by' => DSL::output('approval', 'by')]),
+    // #endregion wf-signal
+    // #region wf-timer
     wf('timer')->timer('pause', 3000)->step('after', fn () => ['now_ms' => now_ms()]),
+    // #endregion wf-timer
     wf('resume')
         ->step('first', fn ($i, $ctx) => ['attempt' => (int)$ctx->task['attempt'], 'pid' => getmypid()])
         ->step('slow', function ($i, $ctx) {
@@ -398,6 +436,7 @@ $workflows = [
             return ['attempt' => (int)$ctx->task['attempt']];
         }, retry: DSL::retryPolicy(attempts: 3, initialMs: 100)),
     wf('overlap')->parallel(fn ($b) => $b->step('s1', 'branch')->step('s2', 'branch')),
+    // #region wf-query
     wf('query')
         ->step('a', fn ($i, $ctx) => ['doubled' => $i['x'] * 2], input: ['x' => DSL::input('x')])
         ->waitFor('hold', 'release', 60000)
@@ -405,21 +444,31 @@ $workflows = [
         ->query('doubled', DSL::output('a', 'doubled'))
         ->query('who', DSL::input('who'))
         ->query('released_by', DSL::output('hold', 'by')),
+    // #endregion wf-query
     wf('blueprint')
         ->step('first', fn () => ['ok' => true], retry: DSL::retryPolicy(attempts: 2, initialMs: 100))
         ->parallel(fn ($b) => $b->step('left', fn () => ['ok' => true])->step('right', fn () => ['ok' => true]))
         ->waitFor('gate', 'go', 60000)
         ->step('last', fn () => ['ok' => true]),
+    // #region wf-after
     wf('after')->parallel(fn ($b) => $b->step('a1', 'timed')->step('a2', 'timed', after: ['a1'])),
+    // #endregion wf-after
+    // #region wf-non-retryable
     wf('nonretry')->step('decline', fn () => throw new CardDeclined('card declined'),
         retry: DSL::retryPolicy(attempts: 5, initialMs: 10, nonRetryable: ['CardDeclined'])),
+    // #endregion wf-non-retryable
+    // #region wf-heartbeat
     wf('heartbeat')->step('beat', 'beating', heartbeatMs: 2500, retry: DSL::retryPolicy(attempts: 2, initialMs: 10)),
+    // #endregion wf-heartbeat
+    // #region wf-timeout
     DSL::workflow('conf-deadline-' . LANG, timeoutMs: 1500, taskQueue: WF_QUEUE)->step('slow', function () {
         sleep_ms(4000);
         return ['ok' => true];
     }),
+    // #endregion wf-timeout
 ];
 
+// #region worker
 $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('JOOBQ_SDK_TOKEN'));
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
@@ -432,3 +481,4 @@ foreach ($workflows as $w) {
 }
 $worker->use('m1')->use('m2'); // first registered = outermost
 $worker->run();
+// #endregion worker

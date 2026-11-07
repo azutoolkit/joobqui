@@ -1,0 +1,111 @@
+# Curated facts the generators need and cannot read from one source file. Each entry says where it was checked.
+# script/docs-check compares this file with the code: a command, a gated route or a variable added to the code without an
+# entry here (or an entry whose code is gone) fails the check.
+
+# Commands of the self-hosted binary that are not tasks of JoobQUI::Cli (src/cli/self_hosted_cli.cr USAGE lists those).
+# `match` is how the code recognises the command; the check looks for it in `file`.
+commands:
+  - command: "joobqui-selfhosted"
+    file: src/app.cr
+    match: "JoobQUI.start licensed_stack"
+    description: >-
+      Runs the server: the console API (`/api/v1`), the SDK gateway (`/api/v1/sdk`), the static console (`/ui/`), the
+      live stream, the schedule runner, retention, alerts (with a Pro key) and the licence heartbeat. Applies the database
+      migrations first.
+  - command: "joobqui-selfhosted --worker"
+    file: src/initializers/joobq.cr
+    match: 'ARGV.includes?("--worker")'
+    description: >-
+      Runs JoobQ's queue workers for the Crystal job classes the server defines and the schedule runner. Checks the payload
+      keys of the queues it runs before starting.
+  - command: "joobqui-selfhosted --demo-worker"
+    file: src/app.cr
+    match: 'ARGV.includes?("--demo-worker")'
+    description: Runs the demo workflow worker (needs a JoobQ Pro key; without one it logs a warning and does not start).
+  - command: "joobqui-selfhosted migrate"
+    file: src/app.cr
+    match: 'ARGV == ["migrate"]'
+    description: Applies the database migrations and exits (prints "Database migrations complete.").
+  - command: "joobqui-selfhosted doctor"
+    file: src/app.cr
+    match: 'ARGV == ["doctor"]'
+    description: >-
+      Checks the database, Redis, the length of `SESSION_SECRET` and the licence, prints the result and exits with its status.
+  - command: "joobqui-selfhosted version"
+    file: src/self_hosted.cr
+    match: 'ARGV == ["version"]'
+    description: Prints the version, the Crystal version and the mode as one JSON line and exits.
+
+# Variables the self-hosted code reads that deploy/selfhosted.env.example does not list. Each was read in the file named.
+config_extra:
+  - name: JOOBQUI_API_TOKEN
+    file: src/initializers/api.cr
+    default: none
+    description: >-
+      One bearer token in plain text. Its SHA-256 is added to `JOOBQUI_API_TOKENS` with the role of
+      `JOOBQUI_API_TOKEN_ROLE`. Prefer `JOOBQUI_API_TOKENS`, which holds only hashes.
+  - name: JOOBQUI_API_TOKEN_ROLE
+    file: src/initializers/api.cr
+    default: admin
+    description: The role of `JOOBQUI_API_TOKEN` (default `admin`).
+  - name: JOOBQ_CONFIG_PATH
+    file: src/services/schedules/catalog.cr
+    default: none
+    description: >-
+      Read by the schedule catalog when `JOOBQ_CONFIG_FILE` is unset: the YAML file whose `schedulers:` and
+      `sdk_schedules:` entries are listed (default `config/joobq.production.yml`).
+  - name: JOOBQUI_SDK_TOKEN_FILE
+    file: src/self_hosted.cr
+    default: none
+    description: A file holding `JOOBQUI_SDK_TOKEN` (a Docker secret). The other `*_FILE` forms are listed in the example file.
+
+# Variables read in src/ that belong to the SaaS control plane or to the build, not to a self-hosted deployment. They are
+# documented for maintainers (docs/control-plane/, README.md) and left out of the configuration reference.
+config_not_self_hosted:
+  - JOOBQUI_AUTH_PUBLIC_KEYS
+  - JOOBQUI_AUTH_SIGNING_KEY
+  - JOOBQUI_BOOTSTRAP_PASSWORD
+  - JOOBQUI_ENCRYPTION_KEYS
+  - JOOBQUI_METRICS_TOKEN
+  - JOOBQUI_RESET_PASSWORD
+  - JOOBQUI_REVOKE_TOKEN
+  - JOOBQUI_STRIPE_SECRET_KEY
+  - JOOBQUI_STRIPE_WEBHOOK_SECRET
+  - JOOBQUI_SAAS_CLIENT_SECRET
+  - JOOBQ_PRO_LICENSE_SIGNING_KEY
+
+# When each gated SDK gateway route answers 402 pro_required. The generator finds the gated routes in the code
+# (src/services/api/resources/sdk_gateway.cr); the check fails when one has no entry here or an entry is not gated.
+pro_gateway_routes:
+  "POST /api/v1/sdk/workflows": When the server started without a valid Pro key (the engine client is built at start).
+  "POST /api/v1/sdk/workflows/:id/signal": When the server started without a valid Pro key.
+  "GET /api/v1/sdk/workflows/:id": When the server started without a valid Pro key (client read).
+  "GET /api/v1/sdk/workflows/:id/result": When the server started without a valid Pro key (client read).
+  "GET /api/v1/sdk/workflows/:id/history": When the server started without a valid Pro key (client read).
+  "POST /api/v1/sdk/workflows/:id/query": When the server started without a valid Pro key (client read).
+  "POST /api/v1/sdk/workflows/:id/search-attributes": When the server started without a valid Pro key (client read).
+  "POST /api/v1/sdk/blueprints": When the server started without a valid Pro key (a blueprint registers a workflow definition).
+  "POST /api/v1/sdk/rate-limit": Whenever the key is not valid at the time of the call.
+  "POST /api/v1/sdk/schedules": >-
+    Only for `kind` `workflow`, when the key is not valid at the time of the call (the call is audited first). A server
+    that started without a key but has one now answers `503 unavailable` instead. A `job` schedule is Core.
+  "POST /api/v1/sdk/jobs": >-
+    Only with a `unique_key` and a `unique_mode` other than `while_locked`, when the key is not valid at the time of the
+    call. Every other enqueue is Core.
+  "POST /api/v1/sdk/jobs/batch": >-
+    When one job of the batch has a `unique_key` and a `unique_mode` other than `while_locked` and the key is not valid
+    at the time of the call: the whole batch is refused and no job is stored.
+
+# Public methods of the reference SDK (templates/sdks/python) that are the worker's transport, not something an
+# application calls: the pages describe the routes they call instead. Any other public method must be named on a page.
+sdk_methods_transport:
+  - register_blueprint   # POST /sdk/blueprints, sent by the worker at start
+  - register_worker      # POST /sdk/workers/register
+  - deregister_worker    # POST /sdk/workers/:id/deregister
+  - poll_tasks           # POST /sdk/tasks/poll
+  - heartbeat_task       # POST /sdk/tasks/:token/heartbeat
+  - heartbeat_tasks      # POST /sdk/tasks/heartbeat
+  - complete_task        # POST /sdk/tasks/:token/complete
+  - fail_task            # POST /sdk/tasks/:token/fail
+  - ack_tasks            # POST /sdk/tasks/ack
+  - process_task         # runs one leased task through the middleware chain (the worker loop calls it)

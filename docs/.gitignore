@@ -1,0 +1,22 @@
+# The repository's root .gitignore ignores docs/* except named pages; this file opts the documentation site back in.
+!/.gitignore
+!/package.json
+!/package-lock.json
+!/PLAN.md
+!/features.yml
+!/snippets.yml
+!/reference-data.yml
+!/scripts/
+!/site/
+/node_modules/
+/site/.vitepress/dist/
+/site/.vitepress/cache/
+# Generated before every build by scripts/generate.mjs
+/site/snippets/
+/site/reference/configuration.md
+/site/reference/rest-api.md
+/site/reference/cli.md
+/site/reference/errors.md
+/site/reference/roles.md
+/site/reference/feature-matrix.md
+/site/reference/pro-index.md

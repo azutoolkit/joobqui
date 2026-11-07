@@ -38,13 +38,16 @@ def report(ctx, scenario, payload, **values)
                   payload: { scenario: scenario, probe: payload["probe"], now_ms: now_ms, **values })
 end
 
+# region job-define
 class ContextJob
   include JoobQ::Job
   job_name "conf.context"
   queue QUEUE
   def self.perform(p, ctx) = report(ctx, "context", p, app_marker: ctx.app.marker, tenant: ctx.context["tenant_id"], x: p["x"])
 end
+# endregion job-define
 
+# region job-retry
 class RetryJob
   include JoobQ::Job
   job_name "conf.retry"
@@ -66,6 +69,7 @@ class DeadJob
     raise JoobQ::NonRetryableError, "permanent failure #{p['probe']}"
   end
 end
+# endregion job-retry
 
 class ExhaustJob
   include JoobQ::Job
@@ -75,6 +79,7 @@ class ExhaustJob
   def self.perform(p, _ctx) = raise("always failing #{p['probe']}")
 end
 
+# region job-sealed
 class SealedJob
   include JoobQ::Job
   job_name "conf.sealed"
@@ -84,7 +89,9 @@ class SealedJob
     report(ctx, "sealed", p, card_sha256: Digest::SHA256.hexdigest(p["card_number"]), enqueued_before_ms: p["enqueued_before_ms"])
   end
 end
+# endregion job-sealed
 
+# region job-delay
 class ProduceJob
   include JoobQ::Job
   job_name "conf.produce"
@@ -95,6 +102,7 @@ class ProduceJob
     report(ctx, "produce", p, jid: res["jid"])
   end
 end
+# endregion job-delay
 
 class RunatJob
   include JoobQ::Job
@@ -103,6 +111,7 @@ class RunatJob
   def self.perform(p, ctx) = report(ctx, "runat", p, enqueued_before_ms: p["enqueued_before_ms"])
 end
 
+# region job-run-at
 class ProduceRunatJob
   include JoobQ::Job
   job_name "conf.produce_runat"
@@ -113,6 +122,7 @@ class ProduceRunatJob
     report(ctx, "produce_runat", p, jid: res["jid"])
   end
 end
+# endregion job-run-at
 
 class OptJob
   include JoobQ::Job
@@ -121,6 +131,7 @@ class OptJob
   def self.perform(p, ctx) = report(ctx, "opt", p, tag: p["tag"])
 end
 
+# region job-options
 class ProduceOptionsJob
   include JoobQ::Job
   job_name "conf.produce_options"
@@ -133,6 +144,7 @@ class ProduceOptionsJob
     report(ctx, "produce_options", p)
   end
 end
+# endregion job-options
 
 class SchedJob
   include JoobQ::Job
@@ -141,6 +153,7 @@ class SchedJob
   def self.perform(p, ctx) = report(ctx, "sched", p)
 end
 
+# region schedule
 class RegisterSchedJob
   include JoobQ::Job
   job_name "conf.register_sched"
@@ -152,7 +165,9 @@ class RegisterSchedJob
     report(ctx, "register_sched", p, id: res["id"])
   end
 end
+# endregion schedule
 
+# region rate-limit
 class RateLimitJob
   include JoobQ::Job
   job_name "conf.ratelimit"
@@ -166,7 +181,9 @@ class RateLimitJob
                                 allowed3: r3["allowed"], retry3: r3["retry_after_ms"])
   end
 end
+# endregion rate-limit
 
+# region client-reads
 class WfClientJob
   include JoobQ::Job
   job_name "conf.wfclient"
@@ -184,6 +201,7 @@ class WfClientJob
                                result_status: result["status"], result_closed: result["closed"])
   end
 end
+# endregion client-reads
 
 class UniqueSlowJob
   include JoobQ::Job
@@ -195,6 +213,7 @@ class UniqueSlowJob
   end
 end
 
+# region job-unique-mode
 class ProduceUniqueJob
   include JoobQ::Job
   job_name "conf.produce_unique"
@@ -208,6 +227,7 @@ class ProduceUniqueJob
     report(ctx, "produce_unique", p)
   end
 end
+# endregion job-unique-mode
 
 class ReenqueueUniqueJob
   include JoobQ::Job
@@ -233,6 +253,7 @@ end
 
 MW_TASKS = %w[conf.mw conf.mw_skip].freeze
 
+# region middleware
 # Outer middleware: runs first, reports what ran inside it and the output it got back.
 M1 = lambda do |ctx, nxt|
   next nxt.call unless MW_TASKS.include?(ctx.task["name"])
@@ -252,6 +273,7 @@ M2 = lambda do |ctx, nxt|
 
   { wrapped: nxt.call }
 end
+# endregion middleware
 
 class MwJob
   include JoobQ::Job
@@ -282,9 +304,11 @@ BRANCH = lambda { |_i, _ctx|
   { start_ms: start, end_ms: now_ms }
 }
 
+# region wf-non-retryable-error
 # A failure the `nonretry` workflow lists as non-retryable: defined at the top level, so its class name (the error type
 # the worker reports and the engine matches) is exactly "CardDeclined".
 class CardDeclined < StandardError; end
+# endregion wf-non-retryable-error
 
 TIMED = lambda { |_i, _ctx|
   start = now_ms
@@ -292,6 +316,7 @@ TIMED = lambda { |_i, _ctx|
   { start_ms: start, end_ms: now_ms }
 }
 
+# region wf-heartbeat-activity
 # Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
 BEATING = lambda { |_i, ctx|
   if ctx.attempt == 1
@@ -304,31 +329,44 @@ BEATING = lambda { |_i, ctx|
   end
   { attempt: ctx.attempt }
 }
+# endregion wf-heartbeat-activity
 
 def wf(kind, **opts) = JoobQ::WorkflowBlueprint.new("conf-#{kind}-#{LANG}", task_queue: WF_QUEUE, **opts)
 
 workflows = [
+  # region wf-steps
   wf("steps")
     .step("a", ->(i, ctx) { { doubled: i["x"] * 2, marker: ctx.app.marker, tenant: ctx.context["tenant_id"] } }, input: { x: input("x") })
     .step("b", ->(i, _ctx) { { plus_one: i["v"] + 1 } }, input: { v: output("a", "doubled") }),
+  # endregion wf-steps
+  # region wf-retry
   wf("retry").step("flaky", lambda { |_i, ctx|
     calls = ctx.attempt # the engine retries the step: its attempt number counts the calls
     raise "flaky call #{calls}" if calls < 3
 
     { calls: calls }
   }, retry: retry_policy(attempts: 3, initial_ms: 100)),
+  # endregion wf-retry
+  # region wf-saga
   wf("saga")
     .step("reserve", ->(i, _ctx) { { reservation: "res-#{i['probe']}" } }, input: { probe: input("probe") },
                                                                            compensate: compensation(->(i, _ctx) { { released: i } }, input: output("reserve", "reservation")))
     .step("charge", ->(_i, _ctx) { raise JoobQ::NonRetryableError, "card declined" }),
+  # endregion wf-saga
+  # region wf-parallel
   wf("parallel")
     .parallel { step("p1", ->(_i, _c) { { v: 1 } }); step("p2", ->(_i, _c) { { v: 2 } }) }
     .step("join", ->(i, _ctx) { { sum: i["a"] + i["b"] } }, input: { a: output("p1", "v"), b: output("p2", "v") }),
+  # endregion wf-parallel
+  # region wf-signal
   wf("signal")
     .step("before", ->(_i, _ctx) { { ok: true } })
     .wait_for("approval", signal: "approve", timeout_ms: 60_000)
     .step("after", ->(i, _ctx) { { approved_by: i["by"] } }, input: { by: output("approval", "by") }),
+  # endregion wf-signal
+  # region wf-timer
   wf("timer").timer("pause", for_ms: 3000).step("after", ->(_i, _ctx) { { now_ms: now_ms } }),
+  # endregion wf-timer
   wf("resume")
     .step("first", ->(_i, ctx) { { attempt: ctx.attempt, pid: Process.pid } })
     .step("slow", lambda { |_i, ctx|
@@ -336,6 +374,7 @@ workflows = [
       { attempt: ctx.attempt }
     }, retry: retry_policy(attempts: 3, initial_ms: 100)),
   wf("overlap").parallel { step("s1", BRANCH); step("s2", BRANCH) },
+  # region wf-query
   wf("query")
     .step("a", ->(i, _ctx) { { doubled: i["x"] * 2 } }, input: { x: input("x") })
     .wait_for("hold", signal: "release", timeout_ms: 60_000)
@@ -343,21 +382,31 @@ workflows = [
     .query("doubled", output("a", "doubled"))
     .query("who", input("who"))
     .query("released_by", output("hold", "by")),
+  # endregion wf-query
   wf("blueprint")
     .step("first", OK, retry: retry_policy(attempts: 2, initial_ms: 100))
     .parallel { step("left", OK); step("right", OK) }
     .wait_for("gate", signal: "go", timeout_ms: 60_000)
     .step("last", OK),
+  # region wf-after
   wf("after").parallel { step("a1", TIMED); step("a2", TIMED, after: ["a1"]) },
+  # endregion wf-after
+  # region wf-non-retryable
   wf("nonretry").step("decline", ->(_i, _ctx) { raise CardDeclined, "card declined" },
                       retry: retry_policy(attempts: 5, initial_ms: 10, non_retryable: ["CardDeclined"])),
+  # endregion wf-non-retryable
+  # region wf-heartbeat
   wf("heartbeat").step("beat", BEATING, heartbeat_ms: 2500, retry: retry_policy(attempts: 2, initial_ms: 10)),
+  # endregion wf-heartbeat
+  # region wf-timeout
   wf("deadline", timeout_ms: 1500).step("slow", lambda { |_i, _ctx|
     sleep 4
     { ok: true }
   }),
+  # endregion wf-timeout
 ]
 
+# region worker
 client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQ_SDK_TOKEN"))
 worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"), task_queues: [QUEUE, WF_QUEUE],
                            app: App.new, concurrency: 8, service_name: "conformance-#{LANG}",
@@ -368,3 +417,4 @@ worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"
 workflows.each { |w| worker.register_workflow(w) }
 worker.use(&M1).use(&M2) # first registered = outermost
 worker.start
+# endregion worker

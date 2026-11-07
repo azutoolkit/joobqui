@@ -47,11 +47,14 @@ def report(ctx, scenario, payload, **values):
     ctx.enqueue_job(RESULTS, "conf.result", {"scenario": scenario, "probe": payload.get("probe"), "now_ms": now_ms(), **values})
 
 
+# region job-define
 @job("conf.context", queue=QUEUE)
 def context_job(payload, ctx):
     report(ctx, "context", payload, app_marker=ctx.app.marker, tenant=ctx.context.get("tenant_id"), x=payload.get("x"))
+# endregion job-define
 
 
+# region job-retry
 @job("conf.retry", queue=QUEUE, retries=3)
 def retry_job(payload, ctx):
     if ctx.attempt < 3:
@@ -63,6 +66,7 @@ def retry_job(payload, ctx):
 def dead_job(payload, ctx):
     report(ctx, "dead_attempt", payload)
     raise NonRetryableError(f"permanent failure {payload['probe']}")
+# endregion job-retry
 
 
 @job("conf.exhaust", queue=QUEUE, retries=1)
@@ -70,18 +74,22 @@ def exhaust_job(payload, ctx):
     raise RuntimeError(f"always failing {payload['probe']}")
 
 
+# region job-sealed
 @job("conf.sealed", queue=QUEUE, encrypted_fields=["card_number"])
 def sealed_job(payload, ctx):
     report(ctx, "sealed", payload, card_sha256=hashlib.sha256(payload["card_number"].encode()).hexdigest(),
            enqueued_before_ms=payload.get("enqueued_before_ms"))
+# endregion job-sealed
 
 
+# region job-delay
 @job("conf.produce", queue=QUEUE)
 def produce_job(payload, ctx):
     before = now_ms()  # before the call: the gateway counts the delay from when it receives it
     res = ctx.enqueue(sealed_job, {"probe": payload["probe"], "card_number": payload["card_number"], "enqueued_before_ms": before},
                       delay_ms=1500)
     report(ctx, "produce", payload, jid=res["jid"])
+# endregion job-delay
 
 
 @job("conf.slow", queue=QUEUE)
@@ -95,11 +103,13 @@ def runat_job(payload, ctx):
     report(ctx, "runat", payload, enqueued_before_ms=payload.get("enqueued_before_ms"))
 
 
+# region job-run-at
 @job("conf.produce_runat", queue=QUEUE)
 def produce_runat_job(payload, ctx):
     before = now_ms()  # before the call: the gateway schedules at the absolute run_at_ms
     res = ctx.enqueue(runat_job, {"probe": payload["probe"], "enqueued_before_ms": before}, run_at_ms=before + 1500)
     report(ctx, "produce_runat", payload, jid=res["jid"])
+# endregion job-run-at
 
 
 @job("conf.opt", queue=QUEUE)
@@ -112,12 +122,14 @@ def sched_job(payload, ctx):
     report(ctx, "sched", payload)
 
 
+# region rate-limit
 @job("conf.ratelimit", queue=QUEUE)
 def ratelimit_job(payload, ctx):
     key = "rl-" + payload["probe"]
     r = [ctx.rate_limit(key, 2, 60000) for _ in range(3)]
     report(ctx, "ratelimit", payload, allowed1=r[0].get("allowed"), allowed2=r[1].get("allowed"),
            allowed3=r[2].get("allowed"), retry3=r[2].get("retry_after_ms"))
+# endregion rate-limit
 
 
 @job("conf.uniqueslow", queue=QUEUE)
@@ -126,6 +138,7 @@ def uniqueslow_job(payload, ctx):
     report(ctx, "uniqueslow", payload, n=payload.get("n"))
 
 
+# region job-unique-mode
 @job("conf.produce_unique", queue=QUEUE)
 def produce_unique_job(payload, ctx):
     probe = payload["probe"]
@@ -134,6 +147,7 @@ def produce_unique_job(payload, ctx):
     ctx.enqueue_job(QUEUE, "conf.uniqueslow", {"probe": probe, "n": 1}, unique_key=key, unique_mode="until_executed")
     ctx.enqueue_job(QUEUE, "conf.uniqueslow", {"probe": probe, "n": 2}, unique_key=key, unique_mode="until_executed")
     report(ctx, "produce_unique", payload)
+# endregion job-unique-mode
 
 
 @job("conf.reenqueue_unique", queue=QUEUE)
@@ -145,14 +159,17 @@ def reenqueue_unique_job(payload, ctx):
     report(ctx, "reenqueue_unique", payload)
 
 
+# region schedule
 @job("conf.register_sched", queue=QUEUE)
 def register_sched_job(payload, ctx):
     probe = payload["probe"]
     res = ctx.register_schedule("conf-sched-" + LANG + "-" + probe, "conf.sched", QUEUE,
                                 every="3 seconds", payload={"probe": probe})
     report(ctx, "register_sched", payload, id=res.get("id"))
+# endregion schedule
 
 
+# region job-options
 @job("conf.produce_options", queue=QUEUE)
 def produce_options_job(payload, ctx):
     probe = payload["probe"]
@@ -162,8 +179,10 @@ def produce_options_job(payload, ctx):
     r2 = ctx.enqueue_job(QUEUE, "conf.opt", {"probe": probe, "tag": "second"},
                          unique_key=key, unique_ttl_ms=60_000)
     report(ctx, "produce_options", payload, status1=r1.get("status"), status2=r2.get("status"))
+# endregion job-options
 
 
+# region client-reads
 @job("conf.wfclient", queue=QUEUE)
 def wfclient_job(payload, ctx):
     wf = payload["wf_id"]
@@ -176,11 +195,13 @@ def wfclient_job(payload, ctx):
     report(ctx, "wfclient", payload, doubled=doubled, status=run.get("status"), closed=run.get("closed"),
            events=len(events), tag=(changed.get("attributes") or {}).get("conf_tag"),
            result_status=result.get("status"), result_closed=result.get("closed"))
+# endregion client-reads
 
 
 MW_TASKS = ("conf.mw", "conf.mw_skip")
 
 
+# region middleware
 def m1(ctx, nxt):
     """Outer middleware: runs first, reports what ran inside it and the output it got back."""
     if ctx.task.name not in MW_TASKS:
@@ -199,6 +220,7 @@ def m2(ctx, nxt):
     if ctx.task.name == "conf.mw_skip":
         return {"skipped": True}
     return {"wrapped": nxt()}
+# endregion middleware
 
 
 @job("conf.mw", queue=QUEUE)
@@ -284,8 +306,10 @@ def ok(inp, ctx):
     return {"ok": True}
 
 
+# region wf-non-retryable-error
 class CardDeclined(Exception):
     """A failure the `nonretry` workflow lists as non-retryable: its class name is the error type the engine matches."""
+# endregion wf-non-retryable-error
 
 
 def timed(inp, ctx):
@@ -298,6 +322,7 @@ def declined(inp, ctx):
     raise CardDeclined("card declined")
 
 
+# region wf-heartbeat-activity
 def beating(inp, ctx):
     # Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
     if ctx.attempt == 1:
@@ -307,6 +332,7 @@ def beating(inp, ctx):
         ctx.heartbeat()
         time.sleep(0.2)
     return {"attempt": ctx.attempt}
+# endregion wf-heartbeat-activity
 
 
 def sleepy(inp, ctx):
@@ -319,33 +345,56 @@ def blueprints():
         return workflow(f"conf-{kind}-{LANG}", task_queue=WF_QUEUE)
 
     return [
+        # region wf-steps
         wf("steps").step("a", step_a, input={"x": input("x")}).step("b", step_b, input={"v": output("a", "doubled")}),
+        # endregion wf-steps
+        # region wf-retry
         wf("retry").step("flaky", flaky, retry=retry_policy(attempts=3, initial_ms=100)),
+        # endregion wf-retry
+        # region wf-saga
         wf("saga").step("reserve", reserve, input={"probe": input("probe")},
                         compensate=compensation(release, input=output("reserve", "reservation")))
                   .step("charge", charge),
+        # endregion wf-saga
+        # region wf-parallel
         wf("parallel").parallel(lambda b: b.step("p1", value(1)).step("p2", value(2)))
                       .step("join", join, input={"a": output("p1", "v"), "b": output("p2", "v")}),
+        # endregion wf-parallel
+        # region wf-signal
         wf("signal").step("before", before).wait_for("approval", signal="approve", timeout_ms=60000)
                     .step("after", approved, input={"by": output("approval", "by")}),
+        # endregion wf-signal
+        # region wf-timer
         wf("timer").timer("pause", for_ms=3000).step("after", after_timer),
+        # endregion wf-timer
         wf("resume").step("first", first).step("slow", slow_step, retry=retry_policy(attempts=3, initial_ms=100)),
         wf("overlap").parallel(lambda b: b.step("s1", branch).step("s2", branch)),
+        # region wf-query
         wf("query").step("a", doubled, input={"x": input("x")}).wait_for("hold", signal="release", timeout_ms=60000)
                    .step("b", ok)
                    .query("doubled", output("a", "doubled")).query("who", input("who"))
                    .query("released_by", output("hold", "by")),
+        # endregion wf-query
         wf("blueprint").step("first", ok, retry=retry_policy(attempts=2, initial_ms=100))
                        .parallel(lambda b: b.step("left", ok).step("right", ok))
                        .wait_for("gate", signal="go", timeout_ms=60000).step("last", ok),
+        # region wf-after
         wf("after").parallel(lambda b: b.step("a1", timed).step("a2", timed, after=["a1"])),
+        # endregion wf-after
+        # region wf-non-retryable
         wf("nonretry").step("decline", declined,
                             retry=retry_policy(attempts=5, initial_ms=10, non_retryable=["CardDeclined"])),
+        # endregion wf-non-retryable
+        # region wf-heartbeat
         wf("heartbeat").step("beat", beating, heartbeat_ms=2500, retry=retry_policy(attempts=2, initial_ms=10)),
+        # endregion wf-heartbeat
+        # region wf-timeout
         workflow(f"conf-deadline-{LANG}", task_queue=WF_QUEUE, timeout_ms=1500).step("slow", sleepy),
+        # endregion wf-timeout
     ]
 
 
+# region worker
 def main():
     client = JoobQClient(os.environ["JOOBQ_GATEWAY_URL"], os.environ["JOOBQ_SDK_TOKEN"])
     options = {"app_context": App(), "concurrency": 8, "service_name": f"conformance-{LANG}"}
@@ -360,6 +409,7 @@ def main():
         worker.register_workflow(bp)
     worker.use(m1).use(m2)  # first registered = outermost
     worker.start()
+# endregion worker
 
 
 if __name__ == "__main__":

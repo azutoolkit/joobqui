@@ -1,0 +1,20 @@
+{
+  "name": "joobq-docs",
+  "private": true,
+  "type": "module",
+  "description": "The JoobQ documentation site (JoobQ Core, JoobQ Pro, the SDKs and the JoobQUI console), built with VitePress.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "dev": "node scripts/generate.mjs && vitepress dev site",
+    "build": "node scripts/generate.mjs && vitepress build site",
+    "preview": "vitepress preview site",
+    "check": "node scripts/generate.mjs && node scripts/check.mjs"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4",
+    "yaml": "2.9.1"
+  }
+}

@@ -42,11 +42,13 @@ namespace Conformance
         }
     }
 
+    // #region wf-non-retryable-error
     /// <summary>A failure the <c>nonretry</c> workflow lists as non-retryable: its class name is the error type the engine matches.</summary>
     public sealed class CardDeclined : Exception
     {
         public CardDeclined(string message) : base(message) { }
     }
+    // #endregion wf-non-retryable-error
 
     public static class Program
     {
@@ -69,6 +71,7 @@ namespace Conformance
 
         static readonly HashSet<string> MwTasks = new() { "conf.mw", "conf.mw_skip" };
 
+        // #region middleware
         /// <summary>Outer middleware: runs first, reports what ran inside it and the output it got back.</summary>
         static async Task<object?> M1(ExecutionContext<App> ctx, Func<Task<object?>> next)
         {
@@ -87,11 +90,13 @@ namespace Conformance
             if (ctx.Task.Name == "conf.mw_skip") return new Dictionary<string, object?> { ["skipped"] = true };
             return new Dictionary<string, object?> { ["wrapped"] = await next() };
         }
+        // #endregion middleware
 
         static WorkflowBlueprint<App> Wf(string kind) => Dsl.Workflow<App>($"conf-{kind}-{Lang}", taskQueue: WfQueue);
 
         public static async Task Main()
         {
+            // #region job-sealed
             var sealedJob = JobDefinition<App>.Define("conf.sealed", Queue, 3, (p, ctx) =>
                 Report(ctx, "sealed", p, new()
                 {
@@ -99,6 +104,7 @@ namespace Conformance
                     ["enqueued_before_ms"] = p?["enqueued_before_ms"] == null ? null : Num(p["enqueued_before_ms"]),
                 }),
                 encryptedFields: new[] { "card_number" });
+            // #endregion job-sealed
             var runatJob = JobDefinition<App>.Define("conf.runat", Queue, 3, (p, ctx) =>
                 Report(ctx, "runat", p, new()
                 {
@@ -114,8 +120,11 @@ namespace Conformance
             });
             var jobs = new List<JobDefinition<App>>
             {
+                // #region job-define
                 JobDefinition<App>.Define("conf.context", Queue, 3, (p, ctx) =>
                     Report(ctx, "context", p, new() { ["app_marker"] = ctx.App.Marker, ["tenant"] = ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>(), ["x"] = Num(p?["x"]) })),
+                // #endregion job-define
+                // #region job-retry
                 JobDefinition<App>.Define("conf.retry", Queue, 3, (p, ctx) =>
                 {
                     if (ctx.Attempt < 3) throw new InvalidOperationException($"transient failure on attempt {ctx.Attempt}");
@@ -126,22 +135,28 @@ namespace Conformance
                     await Report(ctx, "dead_attempt", p);
                     throw new NonRetryableException($"permanent failure {p?["probe"]}");
                 }),
+                // #endregion job-retry
                 JobDefinition<App>.Define("conf.exhaust", Queue, 1, (p, ctx) => throw new InvalidOperationException($"always failing {p?["probe"]}")),
                 sealedJob,
+                // #region job-delay
                 JobDefinition<App>.Define("conf.produce", Queue, 3, async (p, ctx) =>
                 {
                     var before = NowMs(); // before the call: the gateway counts the delay from when it receives it
                     var jid = await ctx.EnqueueAsync(sealedJob, new { probe = p?["probe"]?.GetValue<string>(), card_number = p?["card_number"]?.GetValue<string>(), enqueued_before_ms = before }, new EnqueueOptions(DelayMs: 1500));
                     return await Report(ctx, "produce", p, new() { ["jid"] = jid });
                 }),
+                // #endregion job-delay
                 runatJob,
+                // #region job-run-at
                 JobDefinition<App>.Define("conf.produce_runat", Queue, 3, async (p, ctx) =>
                 {
                     var before = NowMs(); // read before the enqueue call; the job runs at this absolute time + 1500ms
                     var jid = await ctx.EnqueueAsync(runatJob, new { probe = p?["probe"]?.GetValue<string>(), enqueued_before_ms = before }, new EnqueueOptions(RunAtMs: before + 1500));
                     return await Report(ctx, "produce_runat", p, new() { ["jid"] = jid });
                 }),
+                // #endregion job-run-at
                 optJob,
+                // #region job-options
                 JobDefinition<App>.Define("conf.produce_options", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
@@ -150,13 +165,17 @@ namespace Conformance
                     await ctx.EnqueueAsync(optJob, new { probe, tag = "second" }, new EnqueueOptions(UniqueKey: key)); // same key -> deduplicated
                     return await Report(ctx, "produce_options", p);
                 }),
+                // #endregion job-options
                 JobDefinition<App>.Define("conf.sched", Queue, 3, (p, ctx) => Report(ctx, "sched", p)),
+                // #region schedule
                 JobDefinition<App>.Define("conf.register_sched", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
                     var res = await ctx.RegisterScheduleAsync(name: "conf-sched-" + Lang + "-" + probe, queue: Queue, jobType: "conf.sched", every: "3 seconds", payload: new { probe });
                     return await Report(ctx, "register_sched", p, new() { ["id"] = res?["id"]?.GetValue<string>() });
                 }),
+                // #endregion schedule
+                // #region rate-limit
                 JobDefinition<App>.Define("conf.ratelimit", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
@@ -169,6 +188,8 @@ namespace Conformance
                         ["allowed1"] = r1.Allowed, ["allowed2"] = r2.Allowed, ["allowed3"] = r3.Allowed, ["retry3"] = r3.RetryAfterMs,
                     });
                 }),
+                // #endregion rate-limit
+                // #region client-reads
                 JobDefinition<App>.Define("conf.wfclient", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
@@ -186,7 +207,9 @@ namespace Conformance
                         ["result_status"] = result?["status"]?.DeepClone(), ["result_closed"] = result?["closed"]?.DeepClone(),
                     });
                 }),
+                // #endregion client-reads
                 uniqueSlowJob,
+                // #region job-unique-mode
                 JobDefinition<App>.Define("conf.produce_unique", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
@@ -195,6 +218,7 @@ namespace Conformance
                     await ctx.EnqueueAsync(uniqueSlowJob, new { probe, n = 2 }, new EnqueueOptions(UniqueKey: key, UniqueMode: "until_executed"));
                     return await Report(ctx, "produce_unique", p);
                 }),
+                // #endregion job-unique-mode
                 JobDefinition<App>.Define("conf.reenqueue_unique", Queue, 3, async (p, ctx) =>
                 {
                     var probe = p?["probe"]?.GetValue<string>();
@@ -233,6 +257,7 @@ namespace Conformance
                 return new { start_ms = start, end_ms = NowMs() };
             }
             static Task<object?> Declined(JsonNode? i, ExecutionContext<App> c) => throw new CardDeclined("card declined");
+            // #region wf-heartbeat-activity
             static async Task<object?> Beating(JsonNode? i, ExecutionContext<App> ctx)
             {
                 // Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
@@ -248,6 +273,7 @@ namespace Conformance
                 }
                 return new { attempt = ctx.Attempt };
             }
+            // #endregion wf-heartbeat-activity
             static async Task<object?> Sleepy(JsonNode? i, ExecutionContext<App> c)
             {
                 await Task.Delay(4000);
@@ -255,28 +281,40 @@ namespace Conformance
             }
             var workflows = new List<WorkflowBlueprint<App>>
             {
+                // #region wf-steps
                 Wf("steps")
                     .Step("a", (i, ctx) => Task.FromResult<object?>(new { doubled = Num(i?["x"]) * 2, marker = ctx.App.Marker, tenant = ctx.Context.GetValueOrDefault("tenant_id")?.GetValue<string>() }),
                         input: new { x = Dsl.Input("x") })
                     .Step("b", (i, ctx) => Task.FromResult<object?>(new { plus_one = Num(i?["v"]) + 1 }), input: new { v = Dsl.Output("a", "doubled") }),
+                // #endregion wf-steps
+                // #region wf-retry
                 Wf("retry").Step("flaky", (i, ctx) =>
                 {
                     var calls = ctx.Attempt; // the engine retries the step: its attempt number counts the calls
                     if (calls < 3) throw new InvalidOperationException($"flaky call {calls}");
                     return Task.FromResult<object?>(new { calls });
                 }, retry: Dsl.RetryPolicy(attempts: 3, initialMs: 100)),
+                // #endregion wf-retry
+                // #region wf-saga
                 Wf("saga")
                     .Step("reserve", (i, ctx) => Task.FromResult<object?>(new { reservation = "res-" + i?["probe"]?.GetValue<string>() }), input: new { probe = Dsl.Input("probe") },
                         compensate: Dsl.Compensation<App>((i, ctx) => Task.FromResult<object?>(new { released = i }), Dsl.Output("reserve", "reservation")))
                     .Step("charge", (i, ctx) => throw new NonRetryableException("card declined")),
+                // #endregion wf-saga
+                // #region wf-parallel
                 Wf("parallel")
                     .Parallel(b => b.Step("p1", (i, c) => Task.FromResult<object?>(new { v = 1 })).Step("p2", (i, c) => Task.FromResult<object?>(new { v = 2 })))
                     .Step("join", (i, ctx) => Task.FromResult<object?>(new { sum = Num(i?["a"]) + Num(i?["b"]) }), input: new { a = Dsl.Output("p1", "v"), b = Dsl.Output("p2", "v") }),
+                // #endregion wf-parallel
+                // #region wf-signal
                 Wf("signal")
                     .Step("before", (i, c) => Task.FromResult<object?>(new { ok = true }))
                     .WaitFor("approval", "approve", 60000)
                     .Step("after", (i, c) => Task.FromResult<object?>(new { approved_by = i?["by"]?.GetValue<string>() }), input: new { by = Dsl.Output("approval", "by") }),
+                // #endregion wf-signal
+                // #region wf-timer
                 Wf("timer").Timer("pause", 3000).Step("after", (i, c) => Task.FromResult<object?>(new { now_ms = NowMs() })),
+                // #endregion wf-timer
                 Wf("resume")
                     .Step("first", (i, ctx) => Task.FromResult<object?>(new { attempt = ctx.Attempt, pid = Environment.ProcessId }))
                     .Step("slow", async (i, ctx) =>
@@ -285,6 +323,7 @@ namespace Conformance
                         return new { attempt = ctx.Attempt };
                     }, retry: Dsl.RetryPolicy(attempts: 3, initialMs: 100)),
                 Wf("overlap").Parallel(b => b.Step("s1", Branch).Step("s2", Branch)),
+                // #region wf-query
                 Wf("query")
                     .Step("a", (i, c) => Task.FromResult<object?>(new { doubled = Num(i?["x"]) * 2 }), input: new { x = Dsl.Input("x") })
                     .WaitFor("hold", "release", 60000)
@@ -292,17 +331,27 @@ namespace Conformance
                     .Query("doubled", Dsl.Output("a", "doubled"))
                     .Query("who", Dsl.Input("who"))
                     .Query("released_by", Dsl.Output("hold", "by")),
+                // #endregion wf-query
                 Wf("blueprint")
                     .Step("first", Ok, retry: Dsl.RetryPolicy(attempts: 2, initialMs: 100))
                     .Parallel(b => b.Step("left", Ok).Step("right", Ok))
                     .WaitFor("gate", "go", 60000)
                     .Step("last", Ok),
+                // #region wf-after
                 Wf("after").Parallel(b => b.Step("a1", Timed).Step("a2", Timed, after: new[] { "a1" })),
+                // #endregion wf-after
+                // #region wf-non-retryable
                 Wf("nonretry").Step("decline", Declined, retry: Dsl.RetryPolicy(attempts: 5, initialMs: 10, nonRetryable: new[] { "CardDeclined" })),
+                // #endregion wf-non-retryable
+                // #region wf-heartbeat
                 Wf("heartbeat").Step("beat", Beating, heartbeatMs: 2500, retry: Dsl.RetryPolicy(attempts: 2, initialMs: 10)),
+                // #endregion wf-heartbeat
+                // #region wf-timeout
                 Dsl.Workflow<App>($"conf-deadline-{Lang}", timeoutMs: 1500, taskQueue: WfQueue).Step("slow", Sleepy),
+                // #endregion wf-timeout
             };
 
+            // #region worker
             var client = new JoobQClient(Env("JOOBQ_GATEWAY_URL"), Env("JOOBQ_SDK_TOKEN")) { ServiceName = $"conformance-{Lang}" };
             var worker = new JoobQWorker<App>(client, Env("CONF_WORKER_ID"), new[] { Queue, WfQueue }, new App())
             {
@@ -313,6 +362,7 @@ namespace Conformance
             foreach (var w in workflows) worker.Register(w);
             worker.Use(M1).Use(M2); // first added = outermost
             await worker.RunAsync();
+            // #endregion worker
         }
     }
 }

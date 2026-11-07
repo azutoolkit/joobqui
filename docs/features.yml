@@ -1,0 +1,436 @@
+# The JoobQ feature inventory: one row per feature the documentation site covers.
+#
+#   id           stable key
+#   name         what the reader calls it
+#   tier         core | pro          (pro: the server answers 402 pro_required, or the library raises LicenseError, without a key)
+#   page         the site page (under docs/site/) that documents it; the check fails when it does not exist
+#   status       shipped | coming     (coming: not on master yet; the page must say so)
+#   languages    where it is available: a list of crystal python typescript ruby go rust java php dotnet,
+#                or one of: sdks (the 8 SDKs), all (sdks + crystal), console (console and /api/v1 only), server (configuration)
+#   conformance  script/sdk-conformance scenarios that check it (the matrix is built from them)
+#   source       where it was verified (files at the documented commit), one string
+#
+# script/docs-check reads this file. A Pro row's page must carry the <ProNote /> badge.
+
+- id: job-enqueue
+  name: 'Enqueue a job (one at a time)'
+  tier: core
+  page: develop/jobs.md
+  status: shipped
+  languages: all
+  conformance: [job_context]
+  source: 'src/services/api/resources/sdk_gateway.cr (enqueue_job), src/requests/api/sdk_requests.cr (EnqueueJobRequest)'
+
+- id: job-batch-enqueue
+  name: 'Batch enqueue (enqueue_many, POST /sdk/jobs/batch, up to 500 jobs)'
+  tier: core
+  page: develop/batches.md
+  status: shipped
+  languages: sdks
+  conformance: []
+  source: 'src/services/api/resources/sdk_gateway.cr (enqueue_jobs, MAX_ENQUEUE_BATCH), templates/sdks/CONTRACT.md (Batched calls)'
+
+- id: job-async-enqueue
+  name: 'Enqueue without waiting (enqueue_async)'
+  tier: core
+  page: develop/jobs.md
+  status: shipped
+  languages: [python, typescript, ruby, go, rust, java, dotnet]
+  conformance: []
+  source: 'templates/sdks/CONTRACT.md (Batched calls; TypeScript and .NET enqueue is asynchronous, PHP has none)'
+
+- id: job-retries
+  name: 'Retries with backoff and the dead letter queue'
+  tier: core
+  page: develop/jobs.md
+  status: shipped
+  languages: all
+  conformance: [job_retry, job_retry_exhausted]
+  source: 'templates/sdks/CONTRACT.md (Jobs, Outcome), frontend/docs/api-contract.md (POST /sdk/jobs)'
+
+- id: job-non-retryable
+  name: 'Non-retryable errors (straight to the dead letter queue)'
+  tier: core
+  page: develop/jobs.md
+  status: shipped
+  languages: all
+  conformance: [job_dead]
+  source: 'templates/sdks/CONTRACT.md (Jobs, Outcome)'
+
+- id: job-delay
+  name: 'Delayed jobs (delay_ms)'
+  tier: core
+  page: develop/jobs.md
+  status: shipped
+  languages: all
+  conformance: [job_delayed_sealed]
+  source: 'src/requests/api/sdk_requests.cr (delay_ms 0..86400000)'
+
+- id: job-run-at
+  name: 'Run at an absolute time (run_at_ms)'
+  tier: core
+  page: develop/jobs.md
+  status: shipped
+  languages: sdks
+  conformance: [job_run_at]
+  source: 'src/requests/api/sdk_requests.cr (run_at_ms, effective_delay_ms)'
+
+- id: job-expires-timeout
+  name: 'Per-job expires_ms and timeout_ms'
+  tier: core
+  page: develop/jobs.md
+  status: shipped
+  languages: sdks
+  conformance: [job_options]
+  source: 'src/services/api/sdk_job_writer.cr (MIN/MAX_EXPIRES_MS, MIN/MAX_TIMEOUT_MS)'
+
+- id: job-context
+  name: 'Request context and the application container (ctx.app, ctx.context)'
+  tier: core
+  page: develop/middleware.md
+  status: shipped
+  languages: sdks
+  conformance: [job_context]
+  source: 'templates/sdks/CONTRACT.md (Application context)'
+
+- id: unique-while-locked
+  name: 'Unique jobs, while_locked (unique_key + unique_ttl_ms)'
+  tier: core
+  page: develop/unique-jobs.md
+  status: shipped
+  languages: sdks
+  conformance: [job_options]
+  source: 'src/services/api/sdk_job_writer.cr (store_jobs), src/services/api/resources/sdk_gateway.cr (guard_unique_mode)'
+
+- id: unique-until-executed
+  name: 'Unique jobs, until_executed (unique_mode)'
+  tier: pro
+  page: develop/unique-jobs.md
+  status: shipped
+  languages: sdks
+  conformance: [job_unique_mode]
+  source: 'src/services/api/resources/sdk_gateway.cr (guard_unique_mode, complete_task)'
+
+- id: unique-until-executing
+  name: 'Unique jobs, until_executing (unique_mode)'
+  tier: pro
+  page: develop/unique-jobs.md
+  status: shipped
+  languages: sdks
+  conformance: []
+  source: 'src/services/api/resources/sdk_gateway.cr (guard_unique_mode, the claim releases the lock)'
+
+- id: payload-encryption
+  name: 'Sealed job fields (encrypt_fields, encrypted_property)'
+  tier: core
+  page: develop/encryption.md
+  status: shipped
+  languages: all
+  conformance: [job_delayed_sealed]
+  source: 'src/services/api/sdk_job_writer.cr (payload_keys), deploy/selfhosted.env.example (JOOBQUI_PAYLOAD_KEYS)'
+
+- id: queue-throttling
+  name: 'Queue throttling (claim-time rate per queue)'
+  tier: core
+  page: develop/throttling.md
+  status: shipped
+  languages: server
+  conformance: []
+  source: 'src/services/api/resources/sdk_gateway.cr (claim_tasks, queue_throttle), spec/api/sdk_gateway_d1_spec.cr'
+
+- id: rate-limiting
+  name: 'Rate limiting (rate_limit(key, limit, period_ms))'
+  tier: pro
+  page: develop/rate-limiting.md
+  status: shipped
+  languages: sdks
+  conformance: [job_rate_limited]
+  source: 'src/services/api/resources/sdk_gateway.cr (rate_limit), src/requests/api/sdk_requests.cr (RateLimitRequest)'
+
+- id: pro-batches
+  name: 'Batches with completion callbacks (JoobQPro::Batch)'
+  tier: pro
+  page: develop/batches.md
+  status: shipped
+  languages: [crystal]
+  conformance: []
+  source: 'joobq-pro v0.4.1 src/batches/batch.cr, src/durable/batches.cr'
+
+- id: pro-batches-sdk
+  name: 'Batches with completion callbacks from the SDKs'
+  tier: pro
+  page: develop/batches.md
+  status: coming
+  languages: sdks
+  conformance: []
+  source: 'no gateway route at this commit (src/endpoints/api/sdk_endpoints.cr)'
+
+- id: dead-letters
+  name: 'Dead letters (browse, re-drive, purge, export)'
+  tier: core
+  page: develop/dead-letters.md
+  status: shipped
+  languages: console
+  conformance: [job_dead, job_retry_exhausted]
+  source: 'spec/golden/openapi.json (/api/v1/dlq*, /api/v1/export/dlq)'
+
+- id: worker-middleware
+  name: 'Worker middleware (worker.use(mw))'
+  tier: core
+  page: develop/middleware.md
+  status: shipped
+  languages: sdks
+  conformance: [worker_middleware]
+  source: 'templates/sdks/CONTRACT.md (Worker middleware)'
+
+- id: worker-loop
+  name: 'Long-poll delivery, leases, ack batching and graceful shutdown'
+  tier: core
+  page: develop/index.md
+  status: shipped
+  languages: sdks
+  conformance: [poll_wakeup, worker_shutdown, ack_shutdown, slow_gateway, ack_backpressure]
+  source: 'templates/sdks/CONTRACT.md (Worker loop)'
+
+- id: queue-controls
+  name: 'Pause, resume, clear and concurrency of a queue'
+  tier: core
+  page: develop/throttling.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'spec/golden/openapi.json (/api/v1/queues/{name}/*), src/services/api/resources/sdk_gateway.cr (claim_tasks)'
+
+- id: sdk-schedules
+  name: 'Job schedules registered from code (register_schedule, cron or every)'
+  tier: core
+  page: develop/schedules.md
+  status: shipped
+  languages: sdks
+  conformance: [schedule_recurring]
+  source: 'src/services/api/resources/sdk_gateway.cr (register_schedule), templates/sdks/*/ (kind "job" only)'
+
+- id: console-schedules
+  name: 'Job schedules in the console (pause, resume, run now)'
+  tier: core
+  page: develop/schedules.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'spec/golden/openapi.json (/api/v1/schedules*)'
+
+- id: workflow-schedules
+  name: 'Workflow schedules'
+  tier: pro
+  page: develop/schedules.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'spec/golden/openapi.json (/api/v1/workflow-schedules*), src/services/api/resources/sdk_gateway.cr (register_workflow_schedule)'
+
+- id: alerts
+  name: 'Alert rules and notification channels'
+  tier: pro
+  page: develop/alerts.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'src/services/api/server.cr (alert_rules only with a licence), joobq-pro v0.4.1 docs/licensing.md (alerting)'
+
+- id: workflows
+  name: 'Durable workflows conducted by the engine (steps, blueprints)'
+  tier: pro
+  page: develop/workflows/index.md
+  status: shipped
+  languages: all
+  conformance: [wf_steps, wf_blueprint, wf_resume]
+  source: 'templates/sdks/CONTRACT.md (Workflows), src/services/api/resources/sdk_gateway.cr (register_blueprint, start_workflow)'
+
+- id: wf-parallel-after
+  name: 'Parallel, sequence and after:'
+  tier: pro
+  page: develop/workflows/composition.md
+  status: shipped
+  languages: all
+  conformance: [wf_parallel, wf_parallel_overlap, wf_after]
+  source: 'templates/sdks/CONTRACT.md (Options the engine enforces, Node kinds)'
+
+- id: wf-step-options
+  name: 'Step retries, timeout_ms, heartbeat_ms, schedule_to_start_ms, non_retryable'
+  tier: pro
+  page: develop/workflows/failures.md
+  status: shipped
+  languages: all
+  conformance: [wf_step_retry, wf_non_retryable, wf_heartbeat]
+  source: 'templates/sdks/CONTRACT.md (Options the engine enforces)'
+
+- id: wf-timeout
+  name: 'Workflow timeout (blueprint timeout_ms)'
+  tier: pro
+  page: develop/workflows/failures.md
+  status: shipped
+  languages: all
+  conformance: [wf_timeout]
+  source: 'templates/sdks/CONTRACT.md (blueprint timeout_ms)'
+
+- id: wf-saga
+  name: 'Sagas and compensation'
+  tier: pro
+  page: develop/workflows/sagas.md
+  status: shipped
+  languages: all
+  conformance: [wf_compensation]
+  source: 'templates/sdks/CONTRACT.md (Compensation)'
+
+- id: wf-signals-timers
+  name: 'Signals, signal timeouts and durable timers'
+  tier: pro
+  page: develop/workflows/signals-timers.md
+  status: shipped
+  languages: all
+  conformance: [wf_signal, wf_timer]
+  source: 'templates/sdks/CONTRACT.md (Durable waits)'
+
+- id: wf-queries
+  name: 'Queries'
+  tier: pro
+  page: develop/workflows/queries.md
+  status: shipped
+  languages: all
+  conformance: [wf_query]
+  source: 'templates/sdks/CONTRACT.md (Queries)'
+
+- id: wf-client-reads
+  name: 'Workflow client reads (describe, result, history, query, search attributes)'
+  tier: pro
+  page: develop/workflows/queries.md
+  status: shipped
+  languages: sdks
+  conformance: [wf_client_read]
+  source: 'templates/sdks/CONTRACT.md (Client reads (Pro)), spec/api/pro_enforcement_spec.cr'
+
+- id: search-attributes
+  name: 'Search attributes (register, set, search)'
+  tier: pro
+  page: develop/workflows/operations.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'spec/golden/openapi.json (/api/v1/workflow-attributes, /api/v1/workflows/{id}/attributes)'
+
+- id: wf-lifecycle
+  name: 'Cancel, terminate, re-drive, retry a step, bulk actions'
+  tier: pro
+  page: develop/workflows/operations.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'spec/golden/openapi.json (/api/v1/workflows/{id}/*, /api/v1/workflows/bulk)'
+
+- id: wf-history-archive
+  name: 'Event history, retention and the history archive'
+  tier: pro
+  page: develop/workflows/operations.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'spec/golden/openapi.json (/api/v1/workflows/{id}/history, /api/v1/workflow-archive*), deploy/selfhosted.env.example'
+
+- id: wf-build-ids
+  name: 'Worker build ids (promote, retire, re-pin; admin)'
+  tier: pro
+  page: develop/workflows/operations.md
+  status: shipped
+  languages: [crystal]
+  conformance: []
+  source: 'spec/golden/openapi.json (/api/v1/workflow-builds*), src/services/api/resources/sdk_gateway.cr (SDK runs are never pinned)'
+
+- id: wf-crystal-advanced
+  name: 'Continue-as-new, updates, cancellation scopes, replay and migrate (Crystal workflows, console and API)'
+  tier: pro
+  page: develop/workflows/operations.md
+  status: shipped
+  languages: [crystal]
+  conformance: []
+  source: 'spec/golden/openapi.json (/api/v1/workflows/{id}/continue-as-new, /updates/{name}, /scopes/{scope}/cancel, /replay, /migrate)'
+
+- id: wf-sdk-batch2
+  name: 'Child workflows, scopes, updates, continue-as-new, change gates, only_if and compensation on waits in the SDKs'
+  tier: pro
+  page: develop/workflows/coming.md
+  status: coming
+  languages: sdks
+  conformance: []
+  source: 'not on master at this commit (E3.3 batch 2)'
+
+- id: roles-tokens
+  name: 'Roles, API tokens and the SDK token'
+  tier: core
+  page: operate/access.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'spec/golden/openapi.json (x-required-role), src/handlers/licensed_gate.cr (authenticate_sdk_token!)'
+
+- id: sso-mfa
+  name: 'Two-factor authentication and OpenID Connect single sign-on'
+  tier: core
+  page: operate/access.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'deploy/selfhosted.env.example (JOOBQUI_MFA_*, JOOBQUI_OIDC_*), src/handlers/licensed_gate.cr (sso_upgrade_required)'
+
+- id: audit
+  name: 'Audit log'
+  tier: core
+  page: operate/auditing.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'spec/golden/openapi.json (/api/v1/audit), deploy/selfhosted.env.example (JOOBQUI_AUDIT_RETENTION_DAYS)'
+
+- id: retention
+  name: 'Retention of audit events, dead letters and finished workflows'
+  tier: core
+  page: operate/retention.md
+  status: shipped
+  languages: server
+  conformance: []
+  source: 'deploy/selfhosted.env.example (Alerts, retention), src/services/api/server.cr (retention without Pro)'
+
+- id: metrics
+  name: 'Prometheus metrics (/metrics)'
+  tier: core
+  page: operate/monitoring.md
+  status: shipped
+  languages: server
+  conformance: []
+  source: 'README.md (Metrics), src/services/api/server.cr (Metrics::Handler)'
+
+- id: several-instances
+  name: 'Several instances and leader leases'
+  tier: core
+  page: operate/workers.md
+  status: shipped
+  languages: server
+  conformance: []
+  source: 'OPERATIONS.md (Several instances and leader leases), CLAUDE.md (Leader leases)'
+
+- id: cli
+  name: 'Command-line tasks of the self-hosted binary'
+  tier: core
+  page: reference/cli.md
+  status: shipped
+  languages: server
+  conformance: []
+  source: 'src/cli/self_hosted_cli.cr (USAGE), src/app.cr, src/self_hosted.cr'
+
+- id: licence-gate
+  name: 'Deployment licence (402 paid_license_required) and the Pro key'
+  tier: core
+  page: evaluate/licensing.md
+  status: shipped
+  languages: server
+  conformance: []
+  source: 'src/handlers/licensed_gate.cr, src/services/licensing/client.cr (adopt_pro_token), src/services/api/pro.cr'

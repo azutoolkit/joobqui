@@ -34,6 +34,7 @@ impl App {
 }
 
 const MW_TASKS: [&str; 2] = ["conf.mw", "conf.mw_skip"];
+// #region middleware
 
 /// Outer middleware: runs first, reports what ran inside it and the output it got back.
 fn m1(ctx: &Ctx, next: &dyn Fn() -> joobq::Result<Value>) -> joobq::Result<Value> {
@@ -57,6 +58,7 @@ fn m2(ctx: &Ctx, next: &dyn Fn() -> joobq::Result<Value>) -> joobq::Result<Value
     }
     Ok(json!({"wrapped": next()?}))
 }
+// #endregion middleware
 
 type Ctx = ExecutionContext<App>;
 
@@ -78,10 +80,12 @@ fn main() {
     let queue = var("CONF_QUEUE");
     let wf_queue = var("CONF_WF_QUEUE");
 
+    // #region job-sealed
     let sealed = Arc::new(JobDef::new("conf.sealed", queue.clone(), |p: Value, ctx: &Ctx| {
         let sum = Sha256::digest(p["card_number"].as_str().unwrap_or("").as_bytes());
         report(ctx, "sealed", &p, json!({"card_sha256": sum.iter().map(|b| format!("{:02x}", b)).collect::<String>(), "enqueued_before_ms": p["enqueued_before_ms"]}))
     }).encrypted_fields(vec!["card_number".into()]));
+    // #endregion job-sealed
 
     let producer_sealed = sealed.clone();
 
@@ -108,9 +112,12 @@ fn main() {
     let reenqueue_unique = uniqueslow.clone();
 
     let jobs: Vec<JobDef<App>> = vec![
+        // #region job-define
         JobDef::new("conf.context", queue.clone(), |p: Value, ctx: &Ctx| {
             report(ctx, "context", &p, json!({"app_marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id"), "x": p["x"]}))
         }),
+        // #endregion job-define
+        // #region job-retry
         JobDef::new("conf.retry", queue.clone(), |p: Value, ctx: &Ctx| {
             if ctx.attempt() < 3 {
                 return Err(Error::new(format!("transient failure on attempt {}", ctx.attempt())));
@@ -118,29 +125,37 @@ fn main() {
             report(ctx, "retry", &p, json!({"attempt": ctx.attempt()}))
         }).retries(3),
         JobDef::new("conf.dead", queue.clone(), |p: Value, ctx: &Ctx| report(ctx, "dead_attempt", &p, json!({})).and(Err(Error::non_retryable(format!("permanent failure {}", p["probe"].as_str().unwrap_or("")))))),
+        // #endregion job-retry
         JobDef::new("conf.exhaust", queue.clone(), |p: Value, _ctx: &Ctx| Err(Error::new(format!("always failing {}", p["probe"].as_str().unwrap_or(""))))).retries(1),
         JobDef::new("conf.sealed", queue.clone(), move |p: Value, ctx: &Ctx| (sealed.handler)(p, ctx)).encrypted_fields(vec!["card_number".into()]),
+        // #region job-delay
         JobDef::new("conf.produce", queue.clone(), move |p: Value, ctx: &Ctx| {
             let before = now_ms(); // before the call: the gateway counts the delay from when it receives it
             let jid = ctx.enqueue(&producer_sealed, json!({"probe": p["probe"], "card_number": p["card_number"], "enqueued_before_ms": before}), EnqueueOptions { delay_ms: 1500, ..Default::default() })?;
             report(ctx, "produce", &p, json!({"jid": jid}))
         }),
+        // #endregion job-delay
         JobDef::new("conf.runat", queue.clone(), move |p: Value, ctx: &Ctx| (runat.handler)(p, ctx)),
+        // #region job-run-at
         JobDef::new("conf.produce_runat", queue.clone(), move |p: Value, ctx: &Ctx| {
             let before = now_ms(); // before the call: the run_at is an absolute time the gateway schedules to
             let jid = ctx.enqueue(&producer_runat, json!({"probe": p["probe"], "enqueued_before_ms": before}), EnqueueOptions { run_at_ms: Some(before + 1500), ..Default::default() })?;
             report(ctx, "produce_runat", &p, json!({"jid": jid}))
         }),
+        // #endregion job-run-at
         JobDef::new("conf.opt", queue.clone(), move |p: Value, ctx: &Ctx| (opt.handler)(p, ctx)),
+        // #region job-options
         JobDef::new("conf.produce_options", queue.clone(), move |p: Value, ctx: &Ctx| {
             let key = format!("optkey-{}", p["probe"].as_str().unwrap_or(""));
             ctx.enqueue(&producer_opt, json!({"probe": p["probe"], "tag": "first"}), EnqueueOptions { expires_ms: Some(3600000), timeout_ms: Some(60000), unique_key: Some(key.clone()), ..Default::default() })?;
             ctx.enqueue(&producer_opt, json!({"probe": p["probe"], "tag": "second"}), EnqueueOptions { unique_key: Some(key.clone()), ..Default::default() })?;
             report(ctx, "produce_options", &p, json!({}))
         }),
+        // #endregion job-options
         JobDef::new("conf.sched", queue.clone(), |p: Value, ctx: &Ctx| {
             report(ctx, "sched", &p, json!({}))
         }),
+        // #region schedule
         JobDef::new("conf.register_sched", queue.clone(), move |p: Value, ctx: &Ctx| {
             let probe = p["probe"].as_str().unwrap_or("").to_string();
             let client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));
@@ -154,6 +169,8 @@ fn main() {
             })?;
             report(ctx, "register_sched", &p, json!({"id": res["id"]}))
         }),
+        // #endregion schedule
+        // #region rate-limit
         JobDef::new("conf.ratelimit", queue.clone(), |p: Value, ctx: &Ctx| {
             let probe = p["probe"].as_str().unwrap_or("");
             let key = format!("rl-{}", probe);
@@ -163,18 +180,22 @@ fn main() {
             let r3 = client.rate_limit(&key, 2, 60000)?;
             report(ctx, "ratelimit", &p, json!({"allowed1": r1.allowed, "allowed2": r2.allowed, "allowed3": r3.allowed, "retry3": r3.retry_after_ms}))
         }),
+        // #endregion rate-limit
         JobDef::new("conf.uniqueslow", queue.clone(), move |p: Value, ctx: &Ctx| (uniqueslow.handler)(p, ctx)),
+        // #region job-unique-mode
         JobDef::new("conf.produce_unique", queue.clone(), move |p: Value, ctx: &Ctx| {
             let key = format!("um-{}", p["probe"].as_str().unwrap_or(""));
             ctx.enqueue(&producer_unique, json!({"probe": p["probe"], "n": 1}), EnqueueOptions { unique_key: Some(key.clone()), unique_mode: Some("until_executed".into()), ..Default::default() })?;
             ctx.enqueue(&producer_unique, json!({"probe": p["probe"], "n": 2}), EnqueueOptions { unique_key: Some(key.clone()), unique_mode: Some("until_executed".into()), ..Default::default() })?;
             report(ctx, "produce_unique", &p, json!({}))
         }),
+        // #endregion job-unique-mode
         JobDef::new("conf.reenqueue_unique", queue.clone(), move |p: Value, ctx: &Ctx| {
             let key = format!("um-{}", p["probe"].as_str().unwrap_or(""));
             ctx.enqueue(&reenqueue_unique, json!({"probe": p["probe"], "n": 3}), EnqueueOptions { unique_key: Some(key.clone()), unique_mode: Some("until_executed".into()), ..Default::default() })?;
             report(ctx, "reenqueue_unique", &p, json!({}))
         }),
+        // #region client-reads
         JobDef::new("conf.wfclient", queue.clone(), |p: Value, ctx: &Ctx| {
             let wf = p["wf_id"].as_str().unwrap_or("").to_string();
             let doubled = ctx.query_workflow(&wf, "doubled")?;
@@ -190,6 +211,7 @@ fn main() {
                 "tag": changed["attributes"]["conf_tag"], "result_status": result["status"], "result_closed": result["closed"],
             }))
         }),
+        // #endregion client-reads
         JobDef::new("conf.mw", queue.clone(), |_p: Value, ctx: &Ctx| {
             ctx.app.trace(&ctx.task.id, "handler");
             Ok(json!({"x": 1}))
@@ -217,10 +239,13 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_millis(300));
         Ok(json!({"start_ms": start, "end_ms": now_ms()}))
     }
+    // #region wf-non-retryable-error
     fn declined(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
         // Its class is the error type the `nonretry` workflow lists as non-retryable (a retryable error otherwise).
         Err(Error::new("card declined").with_class("CardDeclined"))
     }
+    // #endregion wf-non-retryable-error
+    // #region wf-heartbeat-activity
     fn beating(_i: Value, ctx: &Ctx) -> joobq::Result<Value> {
         // Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
         if ctx.attempt() == 1 {
@@ -233,17 +258,21 @@ fn main() {
         }
         Ok(json!({"attempt": ctx.attempt()}))
     }
+    // #endregion wf-heartbeat-activity
     fn sleepy(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
         std::thread::sleep(std::time::Duration::from_secs(4));
         Ok(json!({"ok": true}))
     }
     let wf = |kind: &str| Workflow::<App>::new(format!("conf-{}-{}", kind, lang)).task_queue(wf_queue.clone());
     let workflows = vec![
+        // #region wf-steps
         wf("steps")
             .step_with("a", |i: Value, ctx: &Ctx| Ok(json!({"doubled": i["x"].as_i64().unwrap_or(0) * 2, "marker": ctx.app.marker, "tenant": ctx.context.get("tenant_id")})),
                 StepOptions { input: json!({"x": input(Some("x"))}), ..Default::default() })
             .step_with("b", |i: Value, _ctx: &Ctx| Ok(json!({"plus_one": i["v"].as_i64().unwrap_or(0) + 1})),
                 StepOptions { input: json!({"v": output("a", Some("doubled"))}), ..Default::default() }),
+        // #endregion wf-steps
+        // #region wf-retry
         wf("retry").step_with("flaky", |_i: Value, ctx: &Ctx| {
             let calls = ctx.attempt(); // the engine retries the step: its attempt number counts the calls
             if calls < 3 {
@@ -251,6 +280,8 @@ fn main() {
             }
             Ok(json!({"calls": calls}))
         }, StepOptions { retry: Some(retry_policy(3, 100, 2.0, 1000)), ..Default::default() }),
+        // #endregion wf-retry
+        // #region wf-saga
         wf("saga")
             .step_with("reserve", |i: Value, _ctx: &Ctx| Ok(json!({"reservation": format!("res-{}", i["probe"].as_str().unwrap_or(""))})), StepOptions {
                 input: json!({"probe": input(Some("probe"))}),
@@ -258,15 +289,22 @@ fn main() {
                 ..Default::default()
             })
             .step("charge", |_i: Value, _ctx: &Ctx| Err(Error::non_retryable("card declined"))),
+        // #endregion wf-saga
+        // #region wf-parallel
         wf("parallel")
             .parallel(|b| b.step("p1", |_i: Value, _c: &Ctx| Ok(json!({"v": 1}))).step("p2", |_i: Value, _c: &Ctx| Ok(json!({"v": 2}))))
             .step_with("join", |i: Value, _ctx: &Ctx| Ok(json!({"sum": i["a"].as_i64().unwrap_or(0) + i["b"].as_i64().unwrap_or(0)})),
                 StepOptions { input: json!({"a": output("p1", Some("v")), "b": output("p2", Some("v"))}), ..Default::default() }),
+        // #endregion wf-parallel
+        // #region wf-signal
         wf("signal")
             .step("before", |_i: Value, _c: &Ctx| Ok(json!({"ok": true})))
             .wait_for("approval", "approve", 60_000)
             .step_with("after", |i: Value, _c: &Ctx| Ok(json!({"approved_by": i["by"]})), StepOptions { input: json!({"by": output("approval", Some("by"))}), ..Default::default() }),
+        // #endregion wf-signal
+        // #region wf-timer
         wf("timer").timer("pause", 3000).step("after", |_i: Value, _c: &Ctx| Ok(json!({"now_ms": now_ms()}))),
+        // #endregion wf-timer
         wf("resume")
             .step("first", |_i: Value, ctx: &Ctx| Ok(json!({"attempt": ctx.attempt(), "pid": std::process::id()})))
             .step_with("slow", |_i: Value, ctx: &Ctx| {
@@ -276,6 +314,7 @@ fn main() {
                 Ok(json!({"attempt": ctx.attempt()}))
             }, StepOptions { retry: Some(retry_policy(3, 100, 2.0, 30_000)), ..Default::default() }),
         wf("overlap").parallel(|b| b.step("s1", branch).step("s2", branch)),
+        // #region wf-query
         wf("query")
             .step_with("a", |i: Value, _c: &Ctx| Ok(json!({"doubled": i["x"].as_i64().unwrap_or(0) * 2})),
                 StepOptions { input: json!({"x": input(Some("x"))}), ..Default::default() })
@@ -284,19 +323,29 @@ fn main() {
             .query("doubled", output("a", Some("doubled")))
             .query("who", input(Some("who")))
             .query("released_by", output("hold", Some("by"))),
+        // #endregion wf-query
         wf("blueprint")
             .step_with("first", ok, StepOptions { retry: Some(retry_policy(2, 100, 2.0, 1000)), ..Default::default() })
             .parallel(|b| b.step("left", ok).step("right", ok))
             .wait_for("gate", "go", 60_000)
             .step("last", ok),
+        // #region wf-after
         wf("after").parallel(|b| b.step("a1", timed).step_with("a2", timed, StepOptions { after: vec!["a1".into()], ..Default::default() })),
+        // #endregion wf-after
+        // #region wf-non-retryable
         wf("nonretry").step_with("decline", declined,
             StepOptions { retry: Some(retry_policy(5, 10, 2.0, 30_000).non_retryable(["CardDeclined"])), ..Default::default() }),
+        // #endregion wf-non-retryable
+        // #region wf-heartbeat
         wf("heartbeat").step_with("beat", beating,
             StepOptions { heartbeat_ms: Some(2500), retry: Some(retry_policy(2, 10, 2.0, 30_000)), ..Default::default() }),
+        // #endregion wf-heartbeat
+        // #region wf-timeout
         wf("deadline").timeout_ms(1500).step("slow", sleepy),
+        // #endregion wf-timeout
     ];
 
+    // #region worker
     let mut client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));
     client.service_name = Some(format!("conformance-{}", lang));
     let mut worker = Worker::new(client, var("CONF_WORKER_ID"), vec![queue.clone(), wf_queue.clone()],
@@ -313,4 +362,5 @@ fn main() {
     if let Err(e) = worker.run() {
         eprintln!("{}", e);
     }
+    // #endregion worker
 }
