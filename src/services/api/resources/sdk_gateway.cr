@@ -447,11 +447,14 @@ module JoobQUI::Api::Resources
       if (ms = req.wait_ms) && !(100_i64..30_000_i64).includes?(ms)
         raise Invalid.new("wait_ms must be from 100 to 30000")
       end
-      if (given = req.update_id) && !(1..64).includes?(given.size)
-        raise Invalid.new("update_id must be 1 to 64 characters")
+      if given = req.update_id
+        unless (1..64).includes?(given.size) && JoobQPro::Workflows::Definition.valid_id?(given)
+          raise Invalid.new("update_id must be 1 to 64 letters, digits, _ or -")
+        end
       end
+      raise Invalid.new("name must be letters, digits, _ or -") unless JoobQPro::Workflows::Definition.valid_id?(req.name)
       wait = req.wait_ms.try { |ms| JSON::Any.new(ms) }
-      lifecycle.update(id, req.name, req.update_id.try(&.presence), req.input, wait, api_req)
+      lifecycle.update(id, req.name, req.update_id, req.input, wait, api_req)
     end
 
     MAX_RESULT_WAIT_MS = 25_000

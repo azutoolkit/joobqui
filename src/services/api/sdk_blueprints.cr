@@ -569,9 +569,13 @@ module JoobQUI::Api
         change = gate["change"].as_s
         name = node["name"].as_s
         low, high = known[change]? || raise Invalid.new("#{name}.gate refers to an unknown change #{Api.clean(change, 64).inspect} (declare it in changes)")
-        # A run's version of the change is within its min..max: a gate outside that range would skip the node in every run.
-        if gate["min"]?.try { |min| min.as_i > high } || gate["max"]?.try { |max| max.as_i < low }
-          raise Invalid.new("#{name}.gate can never match: change #{change} runs versions #{low} to #{high}")
+        # A run takes the change's `max` when it first reaches a gated node; only a run replayed past that point gets 0
+        # (allowed when the change's `min` is 0). A gate that admits neither skips the node in every run.
+        allows = ->(version : Int32) do
+          gate["min"]?.try { |min| version < min.as_i } != true && gate["max"]?.try { |max| version > max.as_i } != true
+        end
+        unless allows.call(high) || (low == 0 && allows.call(0))
+          raise Invalid.new("#{name}.gate can never match: change #{change} gives new runs version #{high}#{low == 0 ? " (0 only to a replayed run)" : ""}")
         end
       end
     end
@@ -614,6 +618,8 @@ module JoobQUI::Api
         if !fields["handler"]? && (fields["input"]? || fields["timeout_ms"]?)
           raise Invalid.new("update #{name}: input and timeout_ms are for a handler (set handler, or use result)")
         end
+        raise Invalid.new("update #{name}: result is for an update without a handler (the handler's return value is the result)") if fields["handler"]? && fields["result"]?
+        raise Invalid.new("update #{name}: message is the text of a failed validate (set validate)") if fields["message"]? && !fields["validate"]?
         refs.each do |ref|
           match = UPDATE_REFERENCE.match(ref).not_nil!
           case match[1]

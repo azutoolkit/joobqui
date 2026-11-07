@@ -515,6 +515,11 @@ describe "SDK blueprint constructs (E3.3 batch 2b)" do
       { {name: "updfield", version: 1, updates: {"u" => {validate: "${update.nonsense}"}}, nodes: [{name: "a", kind: "step"}]}, "is not ${update.input" },
       { {name: "updother", version: 1, updates: {"u" => {result: "${updates.nope}"}}, nodes: [{name: "a", kind: "step"}]}, "unknown update" },
       { {name: "updnohandler", version: 1, updates: {"u" => {input: "${update.input}"}}, nodes: [{name: "a", kind: "step"}]}, "are for a handler" },
+      { {name: "updnotime", version: 1, updates: {"u" => {timeout_ms: 1000}}, nodes: [{name: "a", kind: "step"}]}, "are for a handler" },
+      { {name: "updbare", version: 1, updates: {"u" => {validate: "${update}"}}, nodes: [{name: "a", kind: "step"}]}, "is not ${update.input" },
+      { {name: "updresult", version: 1, updates: {"u" => {handler: true, result: "${update.input}"}}, nodes: [{name: "a", kind: "step"}]}, "result is for an update without a handler" },
+      { {name: "updmsg", version: 1, updates: {"u" => {message: "no"}}, nodes: [{name: "a", kind: "step"}]}, "set validate" },
+      { {name: "nevermax", version: 1, changes: [{id: "c", min: 2, max: 3}], nodes: [{name: "a", kind: "step", gate: {change: "c", max: 2}}]}, "can never match" },
     ].each do |blueprint, reason|
       reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: blueprint[:name], sdk_language: "python", blueprint: blueprint},
         headers: EngineSpec::HEADERS, on: server)
@@ -589,6 +594,15 @@ describe "SDK blueprint constructs (E3.3 batch 2b)" do
   it "answers 404 for an unknown run and 422 for a wait_ms out of range" do
     server = AccessSpec.server(workflow_engine: true)
     ApiSpec.post("/api/v1/sdk/workflows/no-such-run/updates", {name: "u"}, headers: EngineSpec::HEADERS, on: server).status.should eq(404)
+    # References the engine knows are accepted: update.name, update.id and another declared update.
+    ok = {name: "updok", version: 1, updates: {"a" => {result: {n: "${update.name}", i: "${update.id}"}}, "b" => {validate: "${updates.a}", message: "no"}},
+          nodes: [{name: "s", kind: "step"}]}
+    ApiSpec.post("/api/v1/sdk/blueprints", {name: "updok", sdk_language: "python", blueprint: ok}, headers: EngineSpec::HEADERS, on: server).status.should eq(200)
+    [%({"name":"u","wait_ms":30001}), %({"name":"u","update_id":""}), %({"name":"u","update_id":"#{"x" * 65}"}),
+     %({"name":"u","update_id":"has space"})].each do |body|
+      reply = ApiSpec.post("/api/v1/sdk/workflows/no-such-run/updates", JSON.parse(body), headers: EngineSpec::HEADERS, on: server)
+      {body, reply.status}.should eq({body, 422})
+    end
     bad = ApiSpec.post("/api/v1/sdk/workflows/no-such-run/updates", {name: "u", wait_ms: 5}, headers: EngineSpec::HEADERS, on: server)
     bad.status.should eq(422)
     bad.json["error"]["message"].as_s.should contain("wait_ms")

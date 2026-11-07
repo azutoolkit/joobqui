@@ -694,7 +694,8 @@ class Suite:
         run = self.closed(wf, timeout=60)
         check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
         long = step_of(run, "long") or {}
-        check(long.get("status") == "cancelled" or (long.get("output") or {}).get("stopped") is True,
+        # A running step is waited for and keeps its own outcome: long saw the cancel through ctx.heartbeat() and returned.
+        check(long.get("status") == "completed" and (long.get("output") or {}).get("stopped") is True,
               f"long did not see the cancel: {long!r}")
         check((step_of(run, "after") or {}).get("status") == "completed", f"after: {step_of(run, 'after')!r}")
         # A non_cancellable scope still runs when the workflow fails before it.
