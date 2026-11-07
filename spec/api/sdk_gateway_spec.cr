@@ -36,6 +36,7 @@ describe JoobQUI::Api::Resources::SdkGateway do
       "/api/v1/sdk/workflows/{id}/result",
       "/api/v1/sdk/workflows/{id}/search-attributes",
       "/api/v1/sdk/workflows/{id}/signal",
+      "/api/v1/sdk/workflows/{id}/updates",
     ])
     paths.any? { |p| p.includes?("pause") || p.includes?("redrive") || p.includes?("cancel") || p.includes?("terminate") }.should be_false
   end

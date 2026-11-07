@@ -11,7 +11,9 @@ import io.joobq.JoobQClient.Middleware;
 import io.joobq.JoobQClient.NonRetryableException;
 import io.joobq.JoobQClient.RateLimitResult;
 import io.joobq.JoobQClient.ScheduleOptions;
+import io.joobq.JoobQClient.ScopeOptions;
 import io.joobq.JoobQClient.StepOptions;
+import io.joobq.JoobQClient.UpdateOptions;
 import io.joobq.JoobQClient.WaitOptions;
 import io.joobq.JoobQClient.WorkflowBlueprint;
 import java.nio.charset.StandardCharsets;
@@ -171,6 +173,23 @@ public final class Worker {
         return map("ok", true);
     }
 
+    // #region wf-scope-activity
+    /** Runs until its scope is cancelled: ctx.heartbeat() answers true once a cancel was asked for. */
+    static Object longStep(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+        for (int n = 0; n < 150; n++) {
+            if (ctx.heartbeat()) return map("stopped", true);
+            Thread.sleep(200);
+        }
+        return map("stopped", false);
+    }
+    // #endregion wf-scope-activity
+
+    // #region wf-update-handler
+    static Object rename(Object i, JoobQClient.ExecutionContext<App> ctx) {
+        return map("renamed", m(i).get("name"));
+    }
+    // #endregion wf-update-handler
+
     public static void main(String[] args) throws Exception {
         // #region job-sealed
         JobDefinition<App> sealed = JobDefinition.<App>of("conf.sealed", QUEUE, 3, (p, ctx) -> {
@@ -267,6 +286,14 @@ public final class Worker {
                     "result_status", result.get("status"), "result_closed", result.get("closed")));
             }),
             // #endregion client-reads
+            // #region wf-update-client
+            JobDefinition.<App>of("conf.wfupdate", QUEUE, 3, (p, ctx) -> {
+                Map<String, Object> outcome = ctx.updateWorkflow((String) m(p).get("wf_id"), "echo", map("v", m(p).get("probe")), null, 10_000L);
+                Object result = outcome.get("result");
+                return report(ctx, "wfupdate", p, map("status", outcome.get("status"),
+                    "got", result instanceof Map<?, ?> r ? r.get("got") : null));
+            }),
+            // #endregion wf-update-client
             uniqueslow,
             // #region job-unique-mode
             JobDefinition.<App>of("conf.produce_unique", QUEUE, 3, (p, ctx) -> {
@@ -381,8 +408,24 @@ public final class Worker {
             // #region wf-wait-compensation
             wf("waitsaga")
                 .timer("hold", 300, WaitOptions.<App>none().compensate(DSL.compensation(Worker::releaseHold, DSL.output("hold"))))
-                .step("charge", Worker::charge));
+                .step("charge", Worker::charge),
             // #endregion wf-wait-compensation
+            // #region wf-scope
+            wf("scoped").scope("optional", s -> s.step("long", Worker::longStep, StepOptions.<App>none().heartbeatMs(5000)))
+                .step("after", Worker::ok),
+            wf("shield").step("charge", Worker::charge)
+                .scope("cleanup", s -> s.step("tidy", Worker::ok), ScopeOptions.none().nonCancellable()),
+            // #endregion wf-scope
+            // #region wf-update
+            wf("upd").waitFor("hold", "go", 60_000)
+                .update("rename", UpdateOptions.<App>handler(Worker::rename).validate(DSL.updateInput("name")).message("name is required"))
+                .update("echo", UpdateOptions.<App>none().result(map("got", DSL.updateInput()))),
+            // #endregion wf-update
+            // #region wf-change-gate
+            wf("gated").change("fmt", 0, 2)
+                .step("old_way", Worker::ok, StepOptions.<App>none().gate(DSL.gate("fmt", null, 1)))
+                .step("new_way", Worker::ok, StepOptions.<App>none().gate(DSL.gate("fmt", 2, null))));
+            // #endregion wf-change-gate
 
         // #region worker
         JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQ_SDK_TOKEN"));

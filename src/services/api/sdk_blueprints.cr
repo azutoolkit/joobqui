@@ -15,10 +15,13 @@ module JoobQUI::Api
     # name => {engine definition hash => blueprint hash}: which blueprint a run's `def_hash` stands for.
     BY_DEF = "joobqui:sdk:blueprint_defs:"
 
-    KINDS             = %w[step wait_for timer child parallel sequence]
-    LEAVES            = %w[step wait_for timer child]
-    RESERVED_QUERIES  = %w[state steps]
-    REFERENCE         = /\A\$\{(input|steps|signals|updates)(?:\.([\w\-:\[\]]+))?(?:\.[\w\-:\[\]]+)*\}\z/
+    KINDS            = %w[step wait_for timer child parallel sequence scope]
+    LEAVES           = %w[step wait_for timer child]
+    RESERVED_QUERIES = %w[state steps]
+    REFERENCE        = /\A\$\{(input|steps|signals|updates)(?:\.([\w\-:\[\]]+))?(?:\.[\w\-:\[\]]+)*\}\z/
+    # What an update handler's validate, input and result may read: the run's context plus `${update...}` (the update
+    # being handled: `update.input`, `update.name`, `update.id`).
+    UPDATE_REFERENCE  = /\A\$\{(input|steps|signals|updates|update)(?:\.([\w\-:\[\]]+))?(?:\.[\w\-:\[\]]+)*\}\z/
     NAME              = /\A[\w\-.:]{1,200}\z/
     MAX_NODES         =        500
     MAX_DEPTH         =          8
@@ -27,6 +30,8 @@ module JoobQUI::Api
     MAX_AFTER         =         64
     MAX_TEMPLATE_KEYS =        100
     MAX_NON_RETRYABLE =         50
+    MAX_CHANGES       =         50
+    MAX_UPDATES       =         50
     MAX_BYTES         =    262_144
     MAX_VERSIONS      =         50
     CLAIM_STALE_MS    = 30_000_i64
@@ -135,7 +140,8 @@ module JoobQUI::Api
       steps = [] of JoobQPro::Workflows::Step
       place_all(blueprint["nodes"].as_a, [] of String, steps)
       queries = blueprint["queries"].as_h.transform_values(&.as_s)
-      JoobQPro::Workflows::Definition.new(blueprint["name"].as_s, steps, version: blueprint["version"].as_i, queries: queries)
+      JoobQPro::Workflows::Definition.new(blueprint["name"].as_s, steps, version: blueprint["version"].as_i, queries: queries,
+        changes: changes(blueprint), scopes: scopes(blueprint["nodes"].as_a))
     end
 
     # The definition the engine conducts a blueprint's runs with (`Definition#task_queue`): the same steps and
@@ -150,14 +156,14 @@ module JoobQUI::Api
       queries = blueprint["queries"].as_h.transform_values(&.as_s)
       # The blueprint's hash rides in the definition (an inert change: no step is gated on it), so two blueprints
       # that compile to the same steps, registered at once, still get definitions of their own.
-      changes = [JoobQPro::Workflows::Change.new("blueprint-#{blueprint_hash}")]
+      changes = changes(blueprint) << JoobQPro::Workflows::Change.new("blueprint-#{blueprint_hash}")
       continuation = blueprint["continue_as_new"]?.try do |policy|
         JoobQPro::Workflows::ContinuePolicy.new(policy["input"]? || ENGINE_INPUT, policy["only_if"]?.try(&.as_s?),
           policy["max_events"]?.try(&.as_i?), policy["max_runs"]?.try(&.as_i?))
       end
       JoobQPro::Workflows::Definition.new(name, steps, version: version, queries: queries, changes: changes,
         timeout_ms: blueprint["timeout_ms"]?.try(&.as_i64?), task_queue: blueprint["task_queue"]?.try(&.as_s?) || "workflows",
-        continue_as_new: continuation).validate!
+        continue_as_new: continuation, scopes: scopes(blueprint["nodes"].as_a), updates: updates(blueprint, name)).validate!
     rescue ex : JoobQPro::Workflows::DefinitionError
       raise Invalid.new("blueprint cannot run on the workflow engine: #{ex.message}")
     end
@@ -167,51 +173,96 @@ module JoobQUI::Api
       compensate ? "#{workflow}/#{step}/compensate" : "#{workflow}/#{step}"
     end
 
+    # The activity of an update handler: `@` is not allowed in a step name, so it never meets a step's activity.
+    def self.update_activity(workflow : String, update : String) : String
+      "#{workflow}/@update/#{update}"
+    end
+
+    # The blueprint's changes (versioning): what its steps' gates refer to.
+    private def self.changes(blueprint : JSON::Any) : Array(JoobQPro::Workflows::Change)
+      (blueprint["changes"]?.try(&.as_a?) || [] of JSON::Any).map do |change|
+        JoobQPro::Workflows::Change.new(change["id"].as_s, change["min"].as_i, change["max"].as_i)
+      end
+    end
+
+    # The cancellation scopes: every `scope` group of the blueprint, in the order they appear.
+    def self.scopes(nodes : Array(JSON::Any), into = [] of JoobQPro::Workflows::Scope) : Array(JoobQPro::Workflows::Scope)
+      nodes.each do |node|
+        if node["kind"].as_s == "scope"
+          into << JoobQPro::Workflows::Scope.new(node["name"].as_s, node["timeout_ms"]?.try(&.as_i64?), node["non_cancellable"]?.try(&.as_bool?) || false)
+        end
+        node["children"]?.try { |children| scopes(children.as_a, into) }
+      end
+      into
+    end
+
+    # The update handlers: with `handler` the SDK's handler runs as the activity `<workflow>/@update/<name>` and its
+    # output is the update's result; without one the update only records `result` (resolved by the engine).
+    private def self.updates(blueprint : JSON::Any, workflow : String) : Hash(String, JoobQPro::Workflows::UpdateHandler)
+      found = {} of String => JoobQPro::Workflows::UpdateHandler
+      blueprint["updates"]?.try(&.as_h?).try &.each do |name, spec|
+        found[name] = JoobQPro::Workflows::UpdateHandler.new(spec["validate"]?.try(&.as_s?), nil, spec["message"]?.try(&.as_s?),
+          spec["handler"]?.try(&.as_bool?) ? update_activity(workflow, name) : nil,
+          spec["input"]? || UPDATE_INPUT, spec["result"]? || UPDATE_INPUT, spec["timeout_ms"]?.try(&.as_i64?) || 30_000_i64)
+      end
+      found
+    end
+
+    UPDATE_INPUT = JSON::Any.new("${update.input}")
+
     ENGINE_INPUT = JSON::Any.new("${input}")
     # How long one attempt of an SDK step may run. A worker that dies is noticed sooner, by its lease; this only ends an
     # attempt whose worker is alive but never answers (the engine's own default, 10 minutes, would cut long steps).
     STEP_TIMEOUT_MS = 86_400_000_i64
 
     protected def self.place_all(nodes : Array(JSON::Any), before : Array(String), steps : Array(JoobQPro::Workflows::Step),
-                                 engine : String? = nil) : Array(String)
-      nodes.reduce(before) { |preds, node| place(node, preds, steps, engine) }
+                                 engine : String? = nil, scope : String? = nil) : Array(String)
+      nodes.reduce(before) { |preds, node| place(node, preds, steps, engine, scope) }
     end
 
     # `engine`: the workflow's name when placing for `compile` (real activities and policies), nil for the console view.
     private def self.place(node : JSON::Any, before : Array(String), steps : Array(JoobQPro::Workflows::Step),
-                           engine : String? = nil) : Array(String)
+                           engine : String? = nil, scope : String? = nil) : Array(String)
       name = node["name"].as_s
       if after = node["after"]?.try(&.as_a?) # the engine DSL's `after:`: on top of what precedes the node
         before = (before + after.map(&.as_s)).uniq
       end
       case node["kind"].as_s
-      when "sequence" then place_all(node["children"].as_a, before, steps, engine)
+      when "sequence" then place_all(node["children"].as_a, before, steps, engine, scope)
+      when "scope"    then place_all(node["children"].as_a, before, steps, engine, name) # its steps, in sequence
       when "parallel"
-        ends = node["children"].as_a.flat_map { |child| place(child, before, steps, engine) }
+        ends = node["children"].as_a.flat_map { |child| place(child, before, steps, engine, scope) }
         ends.empty? ? before : ends
       when "wait_for"
         steps << JoobQPro::Workflows::Step.signal(name, node["signal"].as_s, before.dup, timeout_ms: node["timeout_ms"]?.try(&.as_i64?),
-          condition: condition(node), compensate: compensation(node, name, engine))
+          condition: condition(node), compensate: compensation(node, name, engine), gate: gate(node), scope: scope)
         [name]
       when "timer"
         steps << JoobQPro::Workflows::Step.timer(name, node["for_ms"].as_i64, before.dup,
-          condition: condition(node), compensate: compensation(node, name, engine))
+          condition: condition(node), compensate: compensation(node, name, engine), gate: gate(node), scope: scope)
         [name]
       when "child"
         steps << JoobQPro::Workflows::Step.child(name, node["workflow"].as_s, before.dup, input: node["input"]? || ENGINE_INPUT,
-          condition: condition(node), compensate: compensation(node, name, engine))
+          condition: condition(node), compensate: compensation(node, name, engine), gate: gate(node), scope: scope)
         [name]
       else
-        return place_step(node, name, before, steps, engine) if engine
+        return place_step(node, name, before, steps, engine, scope) if engine
 
         steps << JoobQPro::Workflows::Step.activity(name, node["activity"]?.try(&.as_s?) || name, before.dup,
-          retry: display_retry(node), compensate: compensation(node, name, engine), condition: condition(node))
+          retry: display_retry(node), compensate: compensation(node, name, engine), condition: condition(node),
+          gate: gate(node), scope: scope)
         [name]
       end
     end
 
     private def self.condition(node : JSON::Any) : String?
       node["only_if"]?.try(&.as_s?)
+    end
+
+    # Which runs take the leaf, by their version of a change (open ended where min or max is absent).
+    private def self.gate(node : JSON::Any) : JoobQPro::Workflows::VersionGate?
+      spec = node["gate"]?.try(&.as_h?) || return
+      JoobQPro::Workflows::VersionGate.new(spec["change"].as_s, spec["min"]?.try(&.as_i?), spec["max"]?.try(&.as_i?))
     end
 
     # A leaf's compensation: for the engine the SDK activity `<workflow>/<step>/compensate` with the run's input (the SDK
@@ -237,12 +288,12 @@ module JoobQUI::Api
     end
 
     private def self.place_step(node : JSON::Any, name : String, before : Array(String),
-                                steps : Array(JoobQPro::Workflows::Step), workflow : String) : Array(String)
+                                steps : Array(JoobQPro::Workflows::Step), workflow : String, scope : String?) : Array(String)
       steps << JoobQPro::Workflows::Step.activity(name, activity_name(workflow, name), before.dup,
         input: ENGINE_INPUT, retry: retry_policy(node), compensate: compensation(node, name, workflow), condition: condition(node),
         timeout_ms: node["timeout_ms"]?.try(&.as_i64?) || STEP_TIMEOUT_MS,
         heartbeat_ms: node["heartbeat_ms"]?.try(&.as_i64?),
-        schedule_to_start_ms: node["schedule_to_start_ms"]?.try(&.as_i64?))
+        schedule_to_start_ms: node["schedule_to_start_ms"]?.try(&.as_i64?), gate: gate(node), scope: scope)
       [name]
     end
 
@@ -269,7 +320,7 @@ module JoobQUI::Api
       nodes = body["nodes"]?.try(&.as_a?) || raise Invalid.new("blueprint.nodes must be a list")
       raise Invalid.new("blueprint.nodes must not be empty") if nodes.empty?
       seen = Set(String).new
-      normal_nodes = nodes.map { |node| normal_node(node, 1, seen) }
+      normal_nodes = nodes.map { |node| normal_node(node, 1, seen, false) }
       raise Invalid.new("blueprint has more than #{MAX_NODES} nodes") if seen.size > MAX_NODES
       leaves = Set(String).new
       collect_leaves(normal_nodes, leaves)
@@ -305,10 +356,17 @@ module JoobQUI::Api
       if continuation = body["continue_as_new"]?.try { |c| c.raw.nil? ? nil : c }
         normal["continue_as_new"] = normal_continue(continuation, leaves)
       end
+      if changes = normal_changes(body["changes"]?)
+        normal["changes"] = changes
+      end
+      check_gates(normal_nodes, normal["changes"]?)
+      if updates = normal_updates(body["updates"]?, leaves)
+        normal["updates"] = updates
+      end
       object(normal)
     end
 
-    private def normal_node(raw : JSON::Any, depth : Int32, seen : Set(String)) : JSON::Any
+    private def normal_node(raw : JSON::Any, depth : Int32, seen : Set(String), in_scope : Bool) : JSON::Any
       raise Invalid.new("blueprint nests deeper than #{MAX_DEPTH} levels") if depth > MAX_DEPTH
       node = raw.as_h? || raise Invalid.new("every blueprint node must be an object")
       name = node["name"]?.try(&.as_s?) || raise Invalid.new("every blueprint node needs a name")
@@ -321,9 +379,15 @@ module JoobQUI::Api
 
       fields = {"name" => JSON::Any.new(name), "kind" => JSON::Any.new(kind)}
       case kind
-      when "parallel", "sequence"
+      when "parallel", "sequence", "scope"
         children = node["children"]?.try(&.as_a?) || raise Invalid.new("#{kind} #{name.inspect} needs children")
-        fields["children"] = JSON::Any.new(children.map { |child| normal_node(child, depth + 1, seen) })
+        if kind == "scope"
+          raise Invalid.new("scope #{name.inspect} is inside another scope: scopes do not nest") if in_scope
+          raise Invalid.new("scope name #{name.inspect} is not valid (letters, digits, _ and -)") unless JoobQPro::Workflows::Definition.valid_id?(name)
+          normal_scope(node, name, fields)
+        end
+        raise Invalid.new("#{kind} #{name.inspect} needs children") if children.empty? && kind == "scope"
+        fields["children"] = JSON::Any.new(children.map { |child| normal_node(child, depth + 1, seen, in_scope || kind == "scope") })
       when "wait_for"
         signal = node["signal"]?.try(&.as_s?).try(&.strip.presence) || raise Invalid.new("wait_for #{name.inspect} needs a signal")
         Resources::SdkGateway.refuse_reserved_signal!(signal)
@@ -365,11 +429,14 @@ module JoobQUI::Api
           raise Invalid.new("#{name}.only_if is not a ${...} reference") unless REFERENCE.matches?(text)
           fields["only_if"] = JSON::Any.new(text)
         end
+        if gate = normal_gate(node["gate"]?, name)
+          fields["gate"] = gate
+        end
       else
-        {"after", "only_if", "compensate"}.each do |field|
+        {"after", "only_if", "compensate", "gate"}.each do |field|
           value = node[field]?
           next if value.nil? || value.raw.nil? || value.as_a?.try(&.empty?)
-          raise Invalid.new("#{name}.#{field} is only for step, wait_for, timer and child nodes")
+          raise Invalid.new("#{name}.#{field} is only for step, wait_for, timer and child nodes (put it on the group's steps)")
         end
       end
       if after = normal_after(node["after"]?, name)
@@ -381,20 +448,20 @@ module JoobQUI::Api
     # The input of a child workflow or of a continued run, which the engine resolves (no SDK code runs for it): a
     # `${...}` reference, or objects and lists of them. Literal values are refused, as everywhere in a blueprint (they
     # stay in the worker's code; compute a constant in a step and refer to its output).
-    private def template(raw : JSON::Any, where : String, depth : Int32) : JSON::Any
+    private def template(raw : JSON::Any, where : String, depth : Int32, pattern : Regex = REFERENCE) : JSON::Any
       raise Invalid.new("#{where} nests deeper than #{MAX_DEPTH} levels") if depth > MAX_DEPTH
       if text = raw.as_s?
-        raise Invalid.new("#{where}: #{Api.clean(text, 120).inspect} is not a ${...} reference (literal values are not sent)") unless REFERENCE.matches?(text)
+        raise Invalid.new("#{where}: #{Api.clean(text, 120).inspect} is not a ${...} reference (literal values are not sent)") unless pattern.matches?(text)
         raw
       elsif hash = raw.as_h?
         raise Invalid.new("#{where} has more than #{MAX_TEMPLATE_KEYS} keys") if hash.size > MAX_TEMPLATE_KEYS
         object(hash.to_h do |key, value|
           raise Invalid.new("#{where} has a key that is not a name") unless NAME.matches?(key)
-          {key, template(value, "#{where}.#{key}", depth + 1)}
+          {key, template(value, "#{where}.#{key}", depth + 1, pattern)}
         end)
       elsif list = raw.as_a?
         raise Invalid.new("#{where} has more than #{MAX_TEMPLATE_KEYS} items") if list.size > MAX_TEMPLATE_KEYS
-        JSON::Any.new(list.map_with_index { |value, i| template(value, "#{where}[#{i}]", depth + 1) })
+        JSON::Any.new(list.map_with_index { |value, i| template(value, "#{where}[#{i}]", depth + 1, pattern) })
       else
         raise Invalid.new("#{where} must be a ${...} reference, or an object or list of them (literal values are not sent)")
       end
@@ -433,6 +500,137 @@ module JoobQUI::Api
         fields[field] = JSON::Any.new(value.to_i64)
       end
       object(fields)
+    end
+
+    # A cancellation scope: `timeout_ms` (from its first step's start; then it is cancelled as an operator would) or
+    # `non_cancellable` (shielded cleanup that still runs when the workflow is cancelled, times out or fails), not both.
+    private def normal_scope(node : Hash(String, JSON::Any), name : String, fields : Hash(String, JSON::Any)) : Nil
+      timeout = milliseconds(node["timeout_ms"]?, "#{name}.timeout_ms")
+      raise Invalid.new("#{name}.timeout_ms must be positive") if timeout && timeout <= 0
+      flag = node["non_cancellable"]?
+      shielded = false
+      unless flag.nil? || flag.raw.nil?
+        value = flag.as_bool?
+        raise Invalid.new("#{name}.non_cancellable must be true or false") if value.nil?
+        shielded = value
+      end
+      raise Invalid.new("scope #{name} is non_cancellable and cannot time out (bound its steps with timeout_ms)") if shielded && timeout
+      fields["timeout_ms"] = JSON::Any.new(timeout) if timeout
+      fields["non_cancellable"] = JSON::Any.new(true) if shielded
+    end
+
+    # The changes the blueprint's gates refer to (versioning): `{id, min, max}`, min defaulting to 0 (the path before the
+    # change existed) and max to 1. A new run takes `max`.
+    private def normal_changes(raw : JSON::Any?) : JSON::Any?
+      return if raw.nil? || raw.raw.nil?
+      list = raw.as_a? || raise Invalid.new("blueprint.changes must be a list")
+      raise Invalid.new("blueprint has more than #{MAX_CHANGES} changes") if list.size > MAX_CHANGES
+      seen = Set(String).new
+      changes = list.map do |item|
+        change = item.as_h? || raise Invalid.new("every change must be an object")
+        id = change["id"]?.try(&.as_s?) || raise Invalid.new("every change needs an id")
+        raise Invalid.new("change id #{Api.clean(id, 64).inspect} is not valid (letters, digits, _ and -)") unless JoobQPro::Workflows::Definition.valid_id?(id) && id.size <= 100
+        raise Invalid.new("change id #{id.inspect} is reserved") if id.starts_with?("blueprint-")
+        raise Invalid.new("duplicate change id #{id.inspect}") unless seen.add?(id)
+        min = version_number(change["min"]?, "change #{id}.min") || JoobQPro::Workflows::DEFAULT_VERSION
+        max = version_number(change["max"]?, "change #{id}.max") || 1
+        raise Invalid.new("change #{id} has min above max") if min > max
+        object({"id" => JSON::Any.new(id), "min" => JSON::Any.new(min.to_i64), "max" => JSON::Any.new(max.to_i64)})
+      end.sort_by!(&.["id"].as_s)
+      changes.empty? ? nil : JSON::Any.new(changes)
+    end
+
+    # A leaf's gate: it runs only for runs whose version of `change` is within min..max (open ended when absent).
+    private def normal_gate(raw : JSON::Any?, name : String) : JSON::Any?
+      return if raw.nil? || raw.raw.nil?
+      gate = raw.as_h? || raise Invalid.new("#{name}.gate must be an object")
+      change = gate["change"]?.try(&.as_s?) || raise Invalid.new("#{name}.gate needs a change")
+      fields = {"change" => JSON::Any.new(Api.clean(change, 100))}
+      min = version_number(gate["min"]?, "#{name}.gate.min")
+      max = version_number(gate["max"]?, "#{name}.gate.max")
+      raise Invalid.new("#{name}.gate needs a min or a max") if min.nil? && max.nil?
+      raise Invalid.new("#{name}.gate has min above max") if min && max && min > max
+      fields["min"] = JSON::Any.new(min.to_i64) if min
+      fields["max"] = JSON::Any.new(max.to_i64) if max
+      object(fields)
+    end
+
+    private def version_number(value : JSON::Any?, field : String) : Int32?
+      return if value.nil? || value.raw.nil?
+      number = value.as_i64? || raise Invalid.new("#{field} must be a whole number")
+      raise Invalid.new("#{field} must be between 0 and 1000000") unless 0 <= number <= 1_000_000
+      number.to_i
+    end
+
+    private def check_gates(nodes : Array(JSON::Any), changes : JSON::Any?) : Nil
+      known = (changes.try(&.as_a) || [] of JSON::Any).to_h { |c| {c["id"].as_s, {c["min"].as_i, c["max"].as_i}} }
+      each_leaf(nodes) do |node|
+        gate = node["gate"]? || next
+        change = gate["change"].as_s
+        name = node["name"].as_s
+        low, high = known[change]? || raise Invalid.new("#{name}.gate refers to an unknown change #{Api.clean(change, 64).inspect} (declare it in changes)")
+        # A run's version of the change is within its min..max: a gate outside that range would skip the node in every run.
+        if gate["min"]?.try { |min| min.as_i > high } || gate["max"]?.try { |max| max.as_i < low }
+          raise Invalid.new("#{name}.gate can never match: change #{change} runs versions #{low} to #{high}")
+        end
+      end
+    end
+
+    # Update handlers by name: `handler` (the SDK runs its handler, whose output is the result), `validate` (a reference
+    # that must be truthy or the update is rejected, with `message`), `input`/`result` (templates over the run's context
+    # and `${update...}`), `timeout_ms` (how long the handler may take).
+    private def normal_updates(raw : JSON::Any?, leaves : Set(String)) : JSON::Any?
+      return if raw.nil? || raw.raw.nil?
+      table = raw.as_h? || raise Invalid.new("blueprint.updates must be an object")
+      raise Invalid.new("blueprint has more than #{MAX_UPDATES} updates") if table.size > MAX_UPDATES
+      return if table.empty?
+      normal = {} of String => JSON::Any
+      table.each do |name, spec_raw|
+        raise Invalid.new("update name #{Api.clean(name, 64).inspect} is not valid (letters, digits, _ and -)") unless JoobQPro::Workflows::Definition.valid_id?(name) && name.size <= 100
+        spec = spec_raw.as_h? || raise Invalid.new("update #{name} must be an object")
+        fields = {} of String => JSON::Any
+        refs = [] of String
+        if handler = spec["handler"]?.try { |v| v.raw.nil? ? nil : v }
+          flag = handler.as_bool?
+          raise Invalid.new("update #{name}.handler must be true or false") if flag.nil?
+          fields["handler"] = JSON::Any.new(true) if flag
+        end
+        if validate = spec["validate"]?.try { |v| v.raw.nil? ? nil : v }
+          text = validate.as_s? || raise Invalid.new("update #{name}.validate must be a reference string")
+          raise Invalid.new("update #{name}.validate is not a ${...} reference") unless UPDATE_REFERENCE.matches?(text)
+          refs << text
+          fields["validate"] = JSON::Any.new(text)
+        end
+        spec["message"]?.try(&.as_s?).try(&.strip.presence).try { |m| fields["message"] = JSON::Any.new(Api.clean(m, 300)) }
+        {"input", "result"}.each do |field|
+          value = spec[field]?.try { |v| v.raw.nil? ? nil : v } || next
+          fields[field] = template(value, "update #{name}.#{field}", 1, UPDATE_REFERENCE)
+          template_references(fields[field], refs)
+        end
+        if timeout = milliseconds(spec["timeout_ms"]?, "update #{name}.timeout_ms")
+          raise Invalid.new("update #{name}.timeout_ms must be positive") unless timeout > 0
+          fields["timeout_ms"] = JSON::Any.new(timeout)
+        end
+        if !fields["handler"]? && (fields["input"]? || fields["timeout_ms"]?)
+          raise Invalid.new("update #{name}: input and timeout_ms are for a handler (set handler, or use result)")
+        end
+        refs.each do |ref|
+          match = UPDATE_REFERENCE.match(ref).not_nil!
+          case match[1]
+          when "steps"
+            step = match[2]? || raise Invalid.new("update #{name}: ${steps} must name a step")
+            raise Invalid.new("update #{name} refers to an unknown step #{Api.clean(step, 64).inspect}") unless leaves.includes?(step)
+          when "update"
+            # the update being handled: its input, name and id (anything else would read null)
+            raise Invalid.new("update #{name}: #{Api.clean(ref, 120).inspect} is not ${update.input...}, ${update.name} or ${update.id}") unless {"input", "name", "id"}.includes?(match[2]?)
+          when "updates"
+            other = match[2]? || raise Invalid.new("update #{name}: ${updates} must name an update")
+            raise Invalid.new("update #{name} refers to an unknown update #{Api.clean(other, 64).inspect}") unless table.has_key?(other)
+          end
+        end
+        normal[name] = object(fields)
+      end
+      object(normal)
     end
 
     # A step's own time limits, in milliseconds, with the smallest value each accepts: `timeout_ms` (one attempt; the
@@ -573,6 +771,9 @@ module JoobQUI::Api
     # meant to skip: refuse them instead.
     private def refuse_engine_only!(normal : JSON::Any) : Nil
       raise Invalid.new("continue_as_new needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if normal["continue_as_new"]?
+      raise Invalid.new("update handlers need the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if normal["updates"]?
+      raise Invalid.new("changes need the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if normal["changes"]?
+      raise Invalid.new("scopes need the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") unless SdkBlueprints.scopes(normal["nodes"].as_a).empty?
       each_leaf(normal["nodes"].as_a) do |node|
         name = node["name"].as_s
         kind = node["kind"].as_s

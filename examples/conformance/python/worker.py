@@ -11,7 +11,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "sdks", "python"))
 
 from joobq import (  # noqa: E402
-    JoobQClient, JoobQWorker, NonRetryableError, compensation, input, job, output, retry_policy, workflow,
+    JoobQClient, JoobQWorker, NonRetryableError, compensation, gate, input, job, output, retry_policy, update_input, workflow,
 )
 # endregion sdk-install
 
@@ -200,6 +200,14 @@ def wfclient_job(payload, ctx):
 # endregion client-reads
 
 
+# region wf-update-client
+@job("conf.wfupdate", queue=QUEUE)
+def wfupdate_job(payload, ctx):
+    outcome = ctx.update_workflow(payload["wf_id"], "echo", {"v": payload["probe"]}, wait_ms=10000)
+    report(ctx, "wfupdate", payload, status=outcome.get("status"), got=(outcome.get("result") or {}).get("got"))
+# endregion wf-update-client
+
+
 MW_TASKS = ("conf.mw", "conf.mw_skip")
 
 
@@ -359,6 +367,23 @@ def release_hold(inp, ctx):
     return {"released_hold": inp}
 
 
+# region wf-scope-activity
+def long_step(inp, ctx):
+    # Runs until its scope is cancelled: ctx.heartbeat() answers True once a cancel was asked for.
+    for _ in range(150):
+        if ctx.heartbeat():
+            return {"stopped": True}
+        time.sleep(0.2)
+    return {"stopped": False}
+# endregion wf-scope-activity
+
+
+# region wf-update-handler
+def rename(inp, ctx):
+    return {"renamed": inp["name"]}
+# endregion wf-update-handler
+
+
 def blueprints():
     def wf(kind):
         return workflow(f"conf-{kind}-{LANG}", task_queue=WF_QUEUE)
@@ -425,6 +450,22 @@ def blueprints():
         wf("waitsaga").timer("hold", for_ms=300, compensate=compensation(release_hold, input=output("hold")))
                       .step("charge", charge),
         # endregion wf-wait-compensation
+        # region wf-scope
+        wf("scoped").scope("optional", lambda s: s.step("long", long_step, heartbeat_ms=5000))
+                    .step("after", ok),
+        wf("shield").step("charge", charge)
+                    .scope("cleanup", lambda s: s.step("tidy", ok), non_cancellable=True),
+        # endregion wf-scope
+        # region wf-update
+        wf("upd").wait_for("hold", signal="go", timeout_ms=60000)
+                 .update("rename", rename, validate=update_input("name"), message="name is required")
+                 .update("echo", result={"got": update_input()}),
+        # endregion wf-update
+        # region wf-change-gate
+        wf("gated").change("fmt", max=2)
+                   .step("old_way", ok, gate=gate("fmt", max=1))
+                   .step("new_way", ok, gate=gate("fmt", min=2)),
+        # endregion wf-change-gate
     ]
 
 
@@ -437,7 +478,7 @@ def main():
     worker = JoobQWorker(client, os.environ["CONF_WORKER_ID"], [QUEUE, WF_QUEUE], **options)
     for j in (context_job, retry_job, dead_job, exhaust_job, sealed_job, produce_job, slow_job, runat_job,
               produce_runat_job, opt_job, produce_options_job, sched_job, register_sched_job, ratelimit_job,
-              uniqueslow_job, produce_unique_job, reenqueue_unique_job, wfclient_job, mw_job, mw_skip_job):
+              uniqueslow_job, produce_unique_job, reenqueue_unique_job, wfclient_job, wfupdate_job, mw_job, mw_skip_job):
         worker.register_job(j)
     for bp in blueprints():
         worker.register_workflow(bp)

@@ -140,6 +140,23 @@ module JoobQUI::Api::Endpoints::Sdk
     validate name, presence: true, size: 1..200, message: "name is required"
   end
 
+  # `POST /sdk/workflows/:id/updates`: the update's name, its input, an optional id (a retry with the same id answers
+  # the first outcome) and how long to wait for the handler (milliseconds, 100 to 30000).
+  struct UpdateWorkflowRequest
+    include Contract
+
+    getter name : String
+    getter update_id : String?
+    getter wait_ms : Int64?
+    @[URI::Params::Field(ignore: true)]
+    getter input : JSON::Any = JSON::Any.new(nil)
+
+    def initialize(@name, @update_id = nil, @wait_ms = nil, @input = JSON::Any.new(nil))
+    end
+
+    validate name, presence: true, size: 1..200, message: "name is required"
+  end
+
   # `POST /sdk/workflows/:id/query`: ask a run one of its declared (or built-in) read-only questions.
   struct QueryWorkflowRequest
     include Contract

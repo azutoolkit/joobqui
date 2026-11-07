@@ -81,6 +81,77 @@ final class Compensation
     }
 }
 
+/**
+ * Puts a node on one side of a change (versioning, see `WorkflowBlueprint::change`): the node runs only for runs whose
+ * version of `$change` is within `$min..$max` (open ended where null), and is skipped otherwise. Build it with `DSL::gate`.
+ */
+final class Gate
+{
+    public function __construct(
+        public readonly string $change,
+        public readonly ?int $min = null,
+        public readonly ?int $max = null
+    ) {
+    }
+
+    /** The node's `gate` field, as sent in the blueprint (only the bounds that are set). */
+    public function toArray(): array
+    {
+        $out = ['change' => $this->change];
+        if ($this->min !== null) {
+            $out['min'] = $this->min;
+        }
+        if ($this->max !== null) {
+            $out['max'] = $this->max;
+        }
+        return $out;
+    }
+}
+
+/** An update handler of a workflow, as declared with `WorkflowBlueprint::update`. */
+final class UpdateDef
+{
+    /** @var callable|null */
+    public $handler;
+
+    public function __construct(
+        public readonly string $name,
+        ?callable $handler = null,
+        public readonly ?DataRef $validate = null,
+        public readonly ?string $message = null,
+        public readonly mixed $input = null,
+        public readonly mixed $result = null,
+        public readonly ?int $timeoutMs = null
+    ) {
+        $this->handler = $handler;
+    }
+
+    /** The update's entry in the blueprint's `updates` (each field only when set). */
+    public function toSpec(): object
+    {
+        $spec = [];
+        if ($this->handler !== null) {
+            $spec['handler'] = true;
+        }
+        if ($this->validate !== null) {
+            $spec['validate'] = $this->validate->expr;
+        }
+        if ($this->message !== null && $this->message !== '') {
+            $spec['message'] = $this->message;
+        }
+        if ($this->input !== null) {
+            $spec['input'] = DSL::template($this->input, "update {$this->name}.input");
+        }
+        if ($this->result !== null) {
+            $spec['result'] = DSL::template($this->result, "update {$this->name}.result");
+        }
+        if ($this->timeoutMs !== null) {
+            $spec['timeout_ms'] = $this->timeoutMs;
+        }
+        return (object)$spec;
+    }
+}
+
 final class DSL
 {
     public static function input(?string $key = null): DataRef
@@ -91,6 +162,27 @@ final class DSL
     public static function output(string $stepName, ?string $key = null): DataRef
     {
         return new DataRef($key === null || $key === '' ? "\${steps.{$stepName}.output}" : "\${steps.{$stepName}.output.{$key}}");
+    }
+
+    /**
+     * The input of the update being handled (`${update.input}`, or `${update.input.<key>}`): for an update's `validate`,
+     * `input` and `result` (`WorkflowBlueprint::update`).
+     */
+    public static function updateInput(?string $key = null): DataRef
+    {
+        return new DataRef($key === null || $key === '' ? '${update.input}' : "\${update.input.{$key}}");
+    }
+
+    /**
+     * A gate on change `$change` for a step, wait, timer or child (`gate:`): the node runs only when the run's version of
+     * the change is within `$min..$max`. At least one bound is needed.
+     */
+    public static function gate(string $change, ?int $min = null, ?int $max = null): Gate
+    {
+        if ($min === null && $max === null) {
+            throw new \InvalidArgumentException("gate on \"{$change}\" needs a min or a max");
+        }
+        return new Gate($change, $min, $max);
     }
 
     public static function ref(string $path): DataRef
@@ -137,7 +229,7 @@ final class DSL
     }
 
     /**
-     * A child's or continued run's input as the engine resolves it: references (`input()`, `output()`, `ref()`) in
+     * A child's or continued run's input, or an update's input or result, as the engine resolves it: references (`input()`, `output()`, `ref()`) in
      * arrays, converted to their `${...}` strings. A literal value is refused (the engine resolves this input, so only
      * references are sent): compute a constant in a step and refer to its output.
      */
@@ -240,6 +332,12 @@ final class WorkflowBlueprint
     private array $queries = [];
     /** The `continue_as_new` policy, as sent in the blueprint; null when the workflow does not continue. */
     private ?array $continuation = null;
+    /** @var array<string, array{min: int, max: int}> The changes declared with `change`, by id. */
+    private array $changes = [];
+    /** @var array<string, UpdateDef> The update handlers declared with `update`, by name. */
+    private array $updates = [];
+    /** Whether this blueprint builds the inside of a `scope` (scopes do not nest). */
+    private bool $inScope = false;
     private static bool $warnedSequential = false;
 
     public function __construct(
@@ -256,7 +354,8 @@ final class WorkflowBlueprint
      * of what precedes it, e.g. a sibling in a `parallel` group; the gateway refuses an unknown one with 422), `$timeoutMs`
      * limits one attempt, `$heartbeatMs` how long the handler may go without calling `$ctx->heartbeat()`, and
      * `$scheduleToStartMs` how long the step may wait for a worker to take it, and `$onlyIf` (a reference) runs the step
-     * only when it is truthy (not null, false or ""); otherwise the step is skipped and its output is null.
+     * only when it is truthy (not null, false or ""); otherwise the step is skipped and its output is null. `$gate` (see
+     * `DSL::gate`) runs it only on one side of a change.
      * @param list<string> $after
      */
     public function step(
@@ -269,7 +368,8 @@ final class WorkflowBlueprint
         ?int $timeoutMs = null,
         ?int $heartbeatMs = null,
         ?int $scheduleToStartMs = null,
-        ?DataRef $onlyIf = null
+        ?DataRef $onlyIf = null,
+        ?Gate $gate = null
     ): self {
         $this->steps[] = [
             'kind' => 'step',
@@ -283,6 +383,7 @@ final class WorkflowBlueprint
             'heartbeat_ms' => $heartbeatMs,
             'schedule_to_start_ms' => $scheduleToStartMs,
             'only_if' => $onlyIf,
+            'gate' => $gate,
         ];
         return $this;
     }
@@ -290,7 +391,7 @@ final class WorkflowBlueprint
     /**
      * A durable wait for a signal. Engine-enforced: `$after` names earlier steps it also waits for, `$onlyIf` (a
      * reference) waits only when it is truthy, and `$compensate` undoes the wait when the run fails (its input defaults
-     * to the signal's payload; the handler runs as `<workflow>/<name>/compensate`).
+     * to the signal's payload; the handler runs as `<workflow>/<name>/compensate`); `$gate` as on `step`.
      * @param list<string> $after
      */
     public function waitFor(
@@ -299,7 +400,8 @@ final class WorkflowBlueprint
         int $timeoutMs = 600000,
         array $after = [],
         ?DataRef $onlyIf = null,
-        ?Compensation $compensate = null
+        ?Compensation $compensate = null,
+        ?Gate $gate = null
     ): self {
         $this->steps[] = [
             'kind' => 'wait_for',
@@ -309,6 +411,7 @@ final class WorkflowBlueprint
             'after' => array_values(array_map('strval', $after)),
             'only_if' => $onlyIf,
             'compensate' => $compensate,
+            'gate' => $gate,
         ];
         return $this;
     }
@@ -316,10 +419,10 @@ final class WorkflowBlueprint
     /**
      * A durable wait for a time. Engine-enforced: `$after` names earlier steps it also waits for, `$onlyIf` (a reference)
      * waits only when it is truthy, and `$compensate` undoes the timer when the run fails (its input defaults to the
-     * timer's output; the handler runs as `<workflow>/<name>/compensate`).
+     * timer's output; the handler runs as `<workflow>/<name>/compensate`); `$gate` as on `step`.
      * @param list<string> $after
      */
-    public function timer(string $name, int $forMs, array $after = [], ?DataRef $onlyIf = null, ?Compensation $compensate = null): self
+    public function timer(string $name, int $forMs, array $after = [], ?DataRef $onlyIf = null, ?Compensation $compensate = null, ?Gate $gate = null): self
     {
         $this->steps[] = [
             'kind' => 'timer',
@@ -328,6 +431,7 @@ final class WorkflowBlueprint
             'after' => array_values(array_map('strval', $after)),
             'only_if' => $onlyIf,
             'compensate' => $compensate,
+            'gate' => $gate,
         ];
         return $this;
     }
@@ -338,7 +442,7 @@ final class WorkflowBlueprint
      * `output()`, `ref()`, in arrays; a literal is refused when the blueprint is built); without it the child gets the
      * run's input. A child is not retried and has no deadline of its own: give the child workflow's steps retries and
      * the child workflow a `timeoutMs`. `$compensate` undoes it when the run fails (its input defaults to the child's
-     * output), `$after` and `$onlyIf` as on `step`. The child workflow must be registered before a run reaches this
+     * output), `$after`, `$onlyIf` and `$gate` as on `step`. The child workflow must be registered before a run reaches this
      * node. No handler runs in this worker for the node itself: it needs the workflow engine.
      * @param list<string> $after
      */
@@ -348,7 +452,8 @@ final class WorkflowBlueprint
         mixed $input = null,
         ?Compensation $compensate = null,
         array $after = [],
-        ?DataRef $onlyIf = null
+        ?DataRef $onlyIf = null,
+        ?Gate $gate = null
     ): self {
         if ($input !== null) {
             DSL::template($input, "{$name}.input");
@@ -361,6 +466,7 @@ final class WorkflowBlueprint
             'compensate' => $compensate,
             'after' => array_values(array_map('strval', $after)),
             'only_if' => $onlyIf,
+            'gate' => $gate,
         ];
         return $this;
     }
@@ -396,6 +502,74 @@ final class WorkflowBlueprint
         return $this;
     }
 
+    /**
+     * Declares a change (versioning, like Temporal's getVersion): a run takes its version of the change when it first
+     * reaches a gated node (a fresh run takes `$max`); nodes pick a side with `gate: DSL::gate($id, min: ..., max: ...)`
+     * and are skipped on the other. Raise `$min` only once no open run is on an older path. Enforced by the engine.
+     */
+    public function change(string $id, int $min = 0, int $max = 1): self
+    {
+        if ($min > $max) {
+            throw new \InvalidArgumentException("change \"{$id}\" in workflow \"{$this->name}\": min is above max");
+        }
+        $this->changes[$id] = ['min' => $min, 'max' => $max];
+        return $this;
+    }
+
+    /**
+     * An update handler (`JoobQClient::updateWorkflow`, Pro): `$validate` (a reference, e.g. `DSL::updateInput('name')`)
+     * must be truthy or the update is rejected with `$message`; then `$handler` runs as an activity of the run
+     * (`<workflow>/@update/<name>`, not retried, `$timeoutMs` default 30 s; its payload is `$input`, by default the
+     * update's input, already resolved by the engine, and its return value is the result), or, without one, `$result`
+     * is the result. `$input` and `$result` hold references only (`DSL::updateInput()`, `input()`, `output()`, `ref()`,
+     * in arrays; a literal is refused when the blueprint is built). Enforced by the engine.
+     */
+    public function update(
+        string $name,
+        ?callable $handler = null,
+        ?DataRef $validate = null,
+        ?string $message = null,
+        mixed $input = null,
+        mixed $result = null,
+        ?int $timeoutMs = null
+    ): self {
+        if (isset($this->updates[$name])) {
+            throw new \InvalidArgumentException("Duplicate update \"{$name}\" in workflow \"{$this->name}\"");
+        }
+        if ($input !== null) {
+            DSL::template($input, "update {$name}.input");
+        }
+        if ($result !== null) {
+            DSL::template($result, "update {$name}.result");
+        }
+        $this->updates[$name] = new UpdateDef($name, $handler, $validate, $message, $input, $result, $timeoutMs);
+        return $this;
+    }
+
+    /**
+     * A cancellation scope: the nodes built on the given blueprint run in order and can be cancelled as a unit (from the
+     * console or API, or after `$timeoutMs` from its first step's start) while the rest of the run goes on; a cancelled
+     * step counts as finished with a null output, and a running one sees the cancel as `$ctx->heartbeat()` answering
+     * true. A `$nonCancellable` scope holds cleanup that still runs when the workflow is cancelled, times out or fails (it
+     * cannot have a timeout). Scopes do not nest. Needs the workflow engine.
+     */
+    public function scope(string $name, callable $build, ?int $timeoutMs = null, bool $nonCancellable = false): self
+    {
+        if ($this->inScope) {
+            throw new \InvalidArgumentException("scope \"{$name}\" in workflow \"{$this->name}\" is inside another scope: scopes do not nest");
+        }
+        if ($nonCancellable && $timeoutMs !== null) {
+            throw new \InvalidArgumentException("scope \"{$name}\" is non_cancellable and cannot time out");
+        }
+        $sub = $this->subBlueprint(true);
+        $build($sub);
+        if ($sub->steps === []) {
+            throw new \InvalidArgumentException("scope \"{$name}\" in workflow \"{$this->name}\" has no steps");
+        }
+        $this->steps[] = ['kind' => 'scope', 'name' => $name, 'children' => $sub->steps, 'timeout_ms' => $timeoutMs, 'non_cancellable' => $nonCancellable];
+        return $this;
+    }
+
     /** The workflow's structure as data, as the worker registers it with the gateway (`CONTRACT.md`). */
     public function toBlueprint(): array
     {
@@ -416,6 +590,15 @@ final class WorkflowBlueprint
         if ($this->continuation !== null) {
             $blueprint['continue_as_new'] = (object)$this->continuation;
         }
+        if ($this->changes !== []) {
+            $blueprint['changes'] = [];
+            foreach ($this->changes as $id => $bounds) {
+                $blueprint['changes'][] = ['id' => $id] + $bounds;
+            }
+        }
+        if ($this->updates !== []) {
+            $blueprint['updates'] = (object)array_map(fn (UpdateDef $u) => $u->toSpec(), $this->updates);
+        }
         return $blueprint;
     }
 
@@ -426,6 +609,15 @@ final class WorkflowBlueprint
             case 'parallel':
             case 'sequence':
                 $out['children'] = array_map([self::class, 'blueprintNode'], $node['children']);
+                break;
+            case 'scope':
+                $out['children'] = array_map([self::class, 'blueprintNode'], $node['children']);
+                if ($node['timeout_ms'] !== null) {
+                    $out['timeout_ms'] = $node['timeout_ms'];
+                }
+                if ($node['non_cancellable']) {
+                    $out['non_cancellable'] = true;
+                }
                 break;
             case 'wait_for':
                 $out['signal'] = $node['signal'];
@@ -462,6 +654,9 @@ final class WorkflowBlueprint
         }
         if (($node['only_if'] ?? null) instanceof DataRef) {
             $out['only_if'] = $node['only_if']->expr;
+        }
+        if (($node['gate'] ?? null) instanceof Gate) {
+            $out['gate'] = $node['gate']->toArray();
         }
         if (!empty($node['after'])) {
             $out['after'] = $node['after'];
@@ -509,7 +704,7 @@ final class WorkflowBlueprint
         return $found;
     }
 
-    /** The leaf nodes (steps, waits, timers, children) of the given nodes, in order, walking into `sequence` and `parallel`. */
+    /** The leaf nodes (steps, waits, timers, children) of the given nodes, in order, walking into `sequence`, `parallel` and `scope`. */
     private static function leafNodesOf(array $nodes): array
     {
         $found = [];
@@ -526,9 +721,10 @@ final class WorkflowBlueprint
     /**
      * The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the run
      * (`<workflow>/<step>`, compensations `<workflow>/<node>/compensate`, for steps, waits, timers and children; a child
-     * itself has no handler, the engine runs the child workflow). Each runs its step once: the engine retries
-     * it, compensates and waits. The step's input is resolved as `execute` does, against the run's input (the task's
-     * payload) and the outputs of the steps that completed (the task's checkpoints).
+     * itself has no handler, the engine runs the child workflow; update handlers `<workflow>/@update/<name>`). Each runs
+     * its step once: the engine retries it, compensates and waits. The step's input is resolved as `execute` does, against
+     * the run's input (the task's payload) and the outputs of the steps that completed (the task's checkpoints); an update
+     * handler gets its payload as is (the engine resolved it).
      * @return array<string, \Closure(mixed, ExecutionContext): mixed>
      */
     public function activities(): array
@@ -548,7 +744,21 @@ final class WorkflowBlueprint
                     => ($comp->handler)(DSL::resolveReferences($compSpec, $workflowInput, (array)($ctx->task['checkpoints'] ?? [])), $ctx);
             }
         }
+        foreach ($this->updates as $update) {
+            if ($update->handler !== null) {
+                $updateHandler = $update->handler;
+                // The engine already resolved the handler's input: the task's payload is passed on as is.
+                $found[self::updateActivityName($this->name, $update->name)] = static fn (mixed $payload, ExecutionContext $ctx): mixed
+                    => $updateHandler($payload, $ctx);
+            }
+        }
         return $found;
+    }
+
+    /** The activity the engine sends an update handler of an SDK workflow under. */
+    public static function updateActivityName(string $workflowName, string $update): string
+    {
+        return "{$workflowName}/@update/{$update}";
     }
 
     /** The activity the engine sends a step (or its compensation) of an SDK workflow under. */
@@ -661,9 +871,17 @@ final class WorkflowBlueprint
         }
     }
 
-    private function group(string $kind, callable $build): self
+    /** A blueprint to build a group's nodes on; it knows whether it is inside a scope. */
+    private function subBlueprint(bool $inScope): self
     {
         $sub = new WorkflowBlueprint($this->name, $this->version, $this->timeoutMs, $this->taskQueue);
+        $sub->inScope = $inScope;
+        return $sub;
+    }
+
+    private function group(string $kind, callable $build): self
+    {
+        $sub = $this->subBlueprint($this->inScope);
         $build($sub);
         $this->steps[] = ['kind' => $kind, 'name' => $kind . '_' . (count($this->steps) + 1), 'children' => $sub->steps];
         return $this;
@@ -692,6 +910,9 @@ final class WorkflowBlueprint
                     $out[$child['name']] = $runNode($child, $ctx, $compensations);
                 }
                 return $out;
+            }
+            if ($kind === 'scope') {
+                throw new \RuntimeException("scope \"{$stepName}\" needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
             }
             if ($kind === 'child') {
                 throw new \RuntimeException("step \"{$stepName}\" is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
@@ -881,6 +1102,12 @@ final class ExecutionContext
         return $this->client->signalWorkflow($id, $name, $payload);
     }
 
+    /** See `JoobQClient::updateWorkflow` (Pro). */
+    public function updateWorkflow(string $id, string $name, mixed $input = null, ?string $updateId = null, ?int $waitMs = null): array
+    {
+        return $this->client->updateWorkflow($id, $name, $input, $updateId, $waitMs);
+    }
+
     /** See `JoobQClient::describeWorkflow` (Pro). */
     public function describeWorkflow(string $id): array
     {
@@ -1055,6 +1282,25 @@ final class JoobQClient
             'name' => $name,
             'payload' => $payload,
         ]);
+    }
+
+    /**
+     * Sends an update to a running workflow's update handler `$name` (Pro; 402 without a licence) and waits up to
+     * `$waitMs` (100 to 30000, default 10000) for its outcome: `['update_id', 'name', 'status', 'result', 'error',
+     * 'reason', 'message']`. `status` is completed, rejected (validate failed: `reason`, `message`), failed, or accepted
+     * when the handler had not answered in time (the gateway's 202; send again with the same `$updateId` to wait for the
+     * same update).
+     */
+    public function updateWorkflow(string $id, string $name, mixed $input = null, ?string $updateId = null, ?int $waitMs = null): array
+    {
+        $body = ['name' => $name, 'input' => $input];
+        if ($updateId !== null) {
+            $body['update_id'] = $updateId;
+        }
+        if ($waitMs !== null) {
+            $body['wait_ms'] = $waitMs;
+        }
+        return $this->post('/api/v1/sdk/workflows/' . rawurlencode($id) . '/updates', $body);
     }
 
     /**

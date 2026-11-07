@@ -121,6 +121,17 @@ public final class JoobQClient {
 
     public record Compensation<TApp>(Handler<TApp> handler, Object input) {}
 
+    /** A change gate (built with {@link DSL#gate(String, Integer, Integer)}): the versions of {@code change} a node runs for. */
+    public record Gate(String change, Integer min, Integer max) {
+        Map<String, Object> toMap() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("change", change);
+            if (min != null) out.put("min", min);
+            if (max != null) out.put("max", max);
+            return out;
+        }
+    }
+
     public static final class DSL {
         private DSL() {}
 
@@ -147,6 +158,26 @@ public final class JoobQClient {
 
         public static DataRef output(String stepName, String key) {
             return new DataRef("${steps." + stepName + ".output." + key + "}");
+        }
+
+        /** The input of the update being handled ({@code ${update.input}}): for an update's {@code validate}, {@code input} and {@code result}. */
+        public static DataRef updateInput() {
+            return new DataRef("${update.input}");
+        }
+
+        /** A key of the input of the update being handled ({@code ${update.input.<key>}}). */
+        public static DataRef updateInput(String key) {
+            return key == null || key.isEmpty() ? updateInput() : new DataRef("${update.input." + key + "}");
+        }
+
+        /**
+         * Puts a node on one side of a change (versioning, see {@link WorkflowBlueprint#change(String, int, int)}): it
+         * runs only for runs whose version of {@code change} is within {@code min..max} (open ended when null) and is
+         * skipped otherwise. At least one bound is required.
+         */
+        public static Gate gate(String change, Integer min, Integer max) {
+            if (min == null && max == null) throw new IllegalArgumentException("gate on '" + change + "' needs a min or a max");
+            return new Gate(change, min, max);
         }
 
         public static DataRef ref(String path) {
@@ -377,6 +408,7 @@ public final class JoobQClient {
         Long heartbeatMs;
         Long scheduleToStartMs;
         DataRef onlyIf;
+        Gate gate;
 
         public static <TApp> StepOptions<TApp> input(Object input) {
             StepOptions<TApp> o = new StepOptions<>();
@@ -400,6 +432,8 @@ public final class JoobQClient {
          * {@code skipped} and later references to its output are null.
          */
         public StepOptions<TApp> onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
+        /** Runs the step only on one side of a change ({@link DSL#gate(String, Integer, Integer)}); skipped otherwise. */
+        public StepOptions<TApp> gate(Gate gate) { this.gate = gate; return this; }
     }
 
     /**
@@ -411,6 +445,7 @@ public final class JoobQClient {
         List<String> after = List.of();
         DataRef onlyIf;
         Compensation<TApp> compensate;
+        Gate gate;
 
         public static <TApp> WaitOptions<TApp> none() { return new WaitOptions<>(); }
         /** Earlier steps this node also waits for, on top of what precedes it. */
@@ -419,12 +454,15 @@ public final class JoobQClient {
         public WaitOptions<TApp> onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
         /** Undoes the wait or timer when the run fails; the compensation's input defaults to the node's output. */
         public WaitOptions<TApp> compensate(Compensation<TApp> c) { this.compensate = c; return this; }
+        /** Waits only on one side of a change ({@link DSL#gate(String, Integer, Integer)}); skipped otherwise. */
+        public WaitOptions<TApp> gate(Gate gate) { this.gate = gate; return this; }
 
         StepOptions<TApp> toStepOptions() {
             StepOptions<TApp> o = new StepOptions<>();
             o.after = after;
             o.onlyIf = onlyIf;
             o.compensate = compensate;
+            o.gate = gate;
             return o;
         }
     }
@@ -440,6 +478,7 @@ public final class JoobQClient {
         Compensation<TApp> compensate;
         List<String> after = List.of();
         DataRef onlyIf;
+        Gate gate;
 
         /** The child's input: references only ({@link DSL#input()}, {@link DSL#output(String)}, {@link DSL#ref(String)}),
          *  in maps and lists. A literal value is refused when the blueprint is built. */
@@ -456,6 +495,8 @@ public final class JoobQClient {
         public ChildOptions<TApp> after(String... steps) { this.after = List.of(steps); return this; }
         /** Starts the child only when this reference is truthy (not null, false or ""); otherwise it is {@code skipped}. */
         public ChildOptions<TApp> onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
+        /** Starts the child only on one side of a change ({@link DSL#gate(String, Integer, Integer)}); skipped otherwise. */
+        public ChildOptions<TApp> gate(Gate gate) { this.gate = gate; return this; }
 
         StepOptions<TApp> toStepOptions() {
             StepOptions<TApp> o = new StepOptions<>();
@@ -463,6 +504,7 @@ public final class JoobQClient {
             o.compensate = compensate;
             o.after = after;
             o.onlyIf = onlyIf;
+            o.gate = gate;
             return o;
         }
     }
@@ -495,13 +537,70 @@ public final class JoobQClient {
         public ContinueAsNewOptions maxEvents(long maxEvents) { this.maxEvents = maxEvents; return this; }
     }
 
+    /**
+     * Options of a cancellation scope: {@code timeoutMs} (the scope is cancelled that long after its first step starts)
+     * and {@code nonCancellable} (cleanup that still runs when the workflow is cancelled, times out or fails; it cannot
+     * have a timeout). Unset options are not sent.
+     */
+    public static final class ScopeOptions {
+        Long timeoutMs;
+        boolean nonCancellable;
+
+        public static ScopeOptions none() { return new ScopeOptions(); }
+        /** Cancels the scope this long after its first step starts; the rest of the run goes on. */
+        public ScopeOptions timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
+        /** The scope holds cleanup: it is not cancelled with the workflow and still runs when the run fails. */
+        public ScopeOptions nonCancellable() { this.nonCancellable = true; return this; }
+    }
+
+    /**
+     * An update handler's options ({@link JoobQClient#updateWorkflow}): {@code handler} runs as a step of the run (its
+     * payload is {@code input}, by default the update's input; its return value is the result), or, without one,
+     * {@code result} (a template of references) is the result; {@code validate} (a reference, e.g.
+     * {@link DSL#updateInput(String)}) must be truthy or the update is rejected with {@code message}; {@code timeoutMs}
+     * limits the handler. {@code input} and {@code result} are templates the engine resolves: references only
+     * ({@link DSL#input()}, {@link DSL#output(String)}, {@link DSL#updateInput()}, {@link DSL#ref(String)}), in maps and
+     * lists. Unset options are not sent.
+     */
+    public static final class UpdateOptions<TApp> {
+        Handler<TApp> handler;
+        DataRef validate;
+        String message;
+        Object input;
+        Object result;
+        Long timeoutMs;
+
+        public static <TApp> UpdateOptions<TApp> none() { return new UpdateOptions<>(); }
+        /** The handler, run by the engine as a step of the run; it receives the resolved input as its payload. */
+        public static <TApp> UpdateOptions<TApp> handler(Handler<TApp> handler) {
+            UpdateOptions<TApp> o = new UpdateOptions<>();
+            o.handler = handler;
+            return o;
+        }
+        /** A reference that must be truthy, or the update is rejected (with {@link #message(String)}). */
+        public UpdateOptions<TApp> validate(DataRef condition) { this.validate = condition; return this; }
+        /** The message a rejected update carries. */
+        public UpdateOptions<TApp> message(String message) { this.message = message; return this; }
+        /** The handler's payload: a template of references (the update's input when unset). */
+        public UpdateOptions<TApp> input(Object input) { this.input = input; return this; }
+        /** The result of an update without a handler: a template of references. */
+        public UpdateOptions<TApp> result(Object result) { this.result = result; return this; }
+        /** How long the handler may run. */
+        public UpdateOptions<TApp> timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
+    }
+
     /** A code-first workflow, the same DSL as {@code JoobQPro::Workflows::DSL}. */
     public static final class WorkflowBlueprint<TApp> {
         record Node<TApp>(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal,
-                          long ms, List<Node<TApp>> children, List<String> after, String workflow) {
+                          long ms, List<Node<TApp>> children, List<String> after, String workflow, ScopeOptions scope) {
+            Node(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal, long ms,
+                 List<Node<TApp>> children, List<String> after, String workflow) {
+                this(kind, name, handler, options, signal, ms, children, after, workflow, null);
+            }
+
             Node(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal, long ms,
                  List<Node<TApp>> children, List<String> after) {
-                this(kind, name, handler, options, signal, ms, children, after, null);
+                this(kind, name, handler, options, signal, ms, children, after, null, null);
             }
         }
 
@@ -513,14 +612,18 @@ public final class JoobQClient {
         private final Map<String, DataRef> queries = new LinkedHashMap<>();
         private final Set<String> declared;
         private Map<String, Object> continuation; // the continue_as_new policy, null when there is none
+        private final Map<String, int[]> changes = new LinkedHashMap<>(); // change id -> {min, max}
+        private final Map<String, UpdateOptions<TApp>> updates = new LinkedHashMap<>();
+        private final boolean inScope; // a group built inside a scope: scopes do not nest
 
         public WorkflowBlueprint(String name) {
-            this(name, new HashSet<>());
+            this(name, new HashSet<>(), false);
         }
 
-        private WorkflowBlueprint(String name, Set<String> declared) {
+        private WorkflowBlueprint(String name, Set<String> declared, boolean inScope) {
             this.name = name;
             this.declared = declared;
+            this.inScope = inScope;
         }
 
         public WorkflowBlueprint<TApp> version(int version) { this.version = version; return this; }
@@ -653,6 +756,64 @@ public final class JoobQClient {
             return this;
         }
 
+        /** Declares a change with versions 0 to 1; see {@link #change(String, int, int)}. */
+        public WorkflowBlueprint<TApp> change(String id) {
+            return change(id, 0, 1);
+        }
+
+        /**
+         * Declares a change (versioning, like Temporal's getVersion): runs that reach a gated node fresh take
+         * {@code max}, runs that went past it on the old path keep 0; nodes pick a side with
+         * {@code gate(DSL.gate(id, min, max))}. Raise {@code min} only once no open run is on an older path.
+         */
+        public WorkflowBlueprint<TApp> change(String id, int min, int max) {
+            if (min > max) throw new IllegalArgumentException("change '" + id + "' in workflow '" + name + "': min is above max");
+            changes.put(id, new int[] {min, max});
+            return this;
+        }
+
+        /** An update whose handler runs as a step of the run, with the update's input as its payload. */
+        public WorkflowBlueprint<TApp> update(String name, Handler<TApp> handler) {
+            return update(name, UpdateOptions.handler(handler));
+        }
+
+        /**
+         * An update handler ({@link JoobQClient#updateWorkflow}); see {@link UpdateOptions}. References may read the run
+         * ({@link DSL#input()}, {@link DSL#output(String)}) and {@link DSL#updateInput()}. A duplicate name, or a literal
+         * in {@code input} or {@code result}, is refused.
+         */
+        public WorkflowBlueprint<TApp> update(String name, UpdateOptions<TApp> options) {
+            if (updates.containsKey(name)) throw new IllegalArgumentException("Duplicate update '" + name + "' in workflow '" + this.name + "'");
+            if (options.input != null) DSL.template(options.input, "update " + name + ".input");
+            if (options.result != null) DSL.template(options.result, "update " + name + ".result");
+            updates.put(name, options);
+            return this;
+        }
+
+        /** A cancellation scope without options; see {@link #scope(String, Consumer, ScopeOptions)}. */
+        public WorkflowBlueprint<TApp> scope(String name, Consumer<WorkflowBlueprint<TApp>> build) {
+            return scope(name, build, ScopeOptions.none());
+        }
+
+        /**
+         * A cancellation scope: the nodes built on the given blueprint run in sequence and can be cancelled as a unit
+         * (from the console or API, or after {@code timeoutMs}) while the rest of the run goes on; a cancelled step counts
+         * as finished with a null output. A {@code nonCancellable} scope holds cleanup that still runs when the workflow
+         * is cancelled, times out or fails. A running step sees a cancel through {@link ExecutionContext#heartbeat()}.
+         * Scopes do not nest, and a scope needs at least one node. It needs the workflow engine.
+         */
+        public WorkflowBlueprint<TApp> scope(String name, Consumer<WorkflowBlueprint<TApp>> build, ScopeOptions options) {
+            if (inScope) throw new IllegalArgumentException("scope '" + name + "' in workflow '" + this.name + "' is inside another scope: scopes do not nest");
+            if (options.nonCancellable && options.timeoutMs != null) {
+                throw new IllegalArgumentException("scope '" + name + "' is nonCancellable and cannot time out");
+            }
+            WorkflowBlueprint<TApp> sub = new WorkflowBlueprint<>(this.name, declared, true);
+            build.accept(sub);
+            if (sub.nodes.isEmpty()) throw new IllegalArgumentException("scope '" + name + "' in workflow '" + this.name + "' has no steps");
+            nodes.add(new Node<>("scope", name, null, null, null, 0, sub.nodes, List.of(), null, options));
+            return this;
+        }
+
         /** Runs the branches built on the given blueprint concurrently; its output is {child: output}. */
         public WorkflowBlueprint<TApp> parallel(Consumer<WorkflowBlueprint<TApp>> build) {
             return group("parallel", build);
@@ -664,7 +825,7 @@ public final class JoobQClient {
         }
 
         private WorkflowBlueprint<TApp> group(String kind, Consumer<WorkflowBlueprint<TApp>> build) {
-            WorkflowBlueprint<TApp> sub = new WorkflowBlueprint<>(name, declared);
+            WorkflowBlueprint<TApp> sub = new WorkflowBlueprint<>(name, declared, inScope);
             build.accept(sub);
             nodes.add(new Node<>(kind, kind + "_" + (nodes.size() + 1), null, null, null, 0, sub.nodes, List.of()));
             return this;
@@ -689,7 +850,34 @@ public final class JoobQClient {
             out.put("nodes", blueprintNodes(nodes));
             if (timeoutMs != null) out.put("timeout_ms", timeoutMs); // the whole run's deadline, enforced by the engine
             if (continuation != null) out.put("continue_as_new", new LinkedHashMap<>(continuation));
+            if (!changes.isEmpty()) {
+                List<Object> list = new ArrayList<>();
+                changes.forEach((id, b) -> {
+                    Map<String, Object> c = new LinkedHashMap<>();
+                    c.put("id", id);
+                    c.put("min", b[0]);
+                    c.put("max", b[1]);
+                    list.add(c);
+                });
+                out.put("changes", list);
+            }
+            if (!updates.isEmpty()) {
+                Map<String, Object> u = new LinkedHashMap<>();
+                updates.forEach((k, v) -> u.put(k, updateSpec(k, v)));
+                out.put("updates", u);
+            }
             return out;
+        }
+
+        private static Map<String, Object> updateSpec(String name, UpdateOptions<?> u) {
+            Map<String, Object> spec = new LinkedHashMap<>();
+            if (u.handler != null) spec.put("handler", true);
+            if (u.validate != null) spec.put("validate", u.validate.expr());
+            if (u.message != null && !u.message.isEmpty()) spec.put("message", u.message);
+            if (u.input != null) spec.put("input", DSL.template(u.input, "update " + name + ".input"));
+            if (u.result != null) spec.put("result", DSL.template(u.result, "update " + name + ".result"));
+            if (u.timeoutMs != null) spec.put("timeout_ms", u.timeoutMs);
+            return spec;
         }
 
         private static <TApp> List<Object> blueprintNodes(List<Node<TApp>> nodes) {
@@ -700,6 +888,11 @@ public final class JoobQClient {
                 node.put("kind", n.kind());
                 switch (n.kind()) {
                     case "parallel", "sequence" -> node.put("children", blueprintNodes(n.children()));
+                    case "scope" -> {
+                        node.put("children", blueprintNodes(n.children()));
+                        if (n.scope().timeoutMs != null) node.put("timeout_ms", n.scope().timeoutMs);
+                        if (n.scope().nonCancellable) node.put("non_cancellable", true);
+                    }
                     case "wait_for" -> {
                         node.put("signal", n.signal());
                         node.put("timeout_ms", n.ms());
@@ -735,6 +928,7 @@ public final class JoobQClient {
                         node.put("compensate", comp);
                     }
                     if (o.onlyIf != null) node.put("only_if", o.onlyIf.expr());
+                    if (o.gate != null) node.put("gate", o.gate.toMap());
                 }
                 if (n.after() != null && !n.after().isEmpty()) node.put("after", n.after());
                 out.add(node);
@@ -757,17 +951,27 @@ public final class JoobQClient {
          * run ({@code <workflow>/<step>}, compensations {@code <workflow>/<step>/compensate}). Each runs its step once:
          * the engine retries it, compensates and waits. The step's input is resolved as {@link #execute} does, against
          * the run's input (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
+         * Update handlers are under {@code <workflow>/@update/<name>} and get the task's payload as is (the engine
+         * resolved their input already).
          */
         public Map<String, Handler<TApp>> activities() {
             Map<String, Handler<TApp>> found = new LinkedHashMap<>();
             collectActivities(nodes, found);
+            updates.forEach((update, u) -> {
+                if (u.handler != null) found.put(updateActivityName(name, update), u.handler);
+            });
             return found;
+        }
+
+        /** The activity the engine sends an update handler of an SDK workflow under. */
+        static String updateActivityName(String workflowName, String update) {
+            return workflowName + "/@update/" + update;
         }
 
         private void collectActivities(List<Node<TApp>> list, Map<String, Handler<TApp>> found) {
             for (Node<TApp> node : list) {
                 switch (node.kind()) {
-                    case "sequence", "parallel" -> collectActivities(node.children(), found);
+                    case "sequence", "parallel", "scope" -> collectActivities(node.children(), found);
                     default -> {
                         StepOptions<TApp> o = node.options();
                         if (node.kind().equals("step")) { // wait_for, timer and child: the engine runs them
@@ -848,6 +1052,7 @@ public final class JoobQClient {
                         pool.shutdown();
                     }
                 }
+                case "scope" -> throw new IllegalStateException("scope '" + node.name() + "' needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
                 case "child" -> throw new IllegalStateException("Step '" + node.name() + "' is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
                 case "timer" -> {
                     if (ctx.hasCheckpoint(node.name())) return ctx.getCheckpoints().get(node.name());
@@ -1056,6 +1261,17 @@ public final class JoobQClient {
 
         public boolean signalWorkflow(String workflowId, String signalName, Object payload) throws IOException, InterruptedException {
             return client.signalWorkflow(workflowId, signalName, payload);
+        }
+
+        /** Sends an update to a running workflow; see {@link JoobQClient#updateWorkflow(String, String, Object, String, Long)}. */
+        public Map<String, Object> updateWorkflow(String workflowId, String name, Object input) throws IOException, InterruptedException {
+            return client.updateWorkflow(workflowId, name, input);
+        }
+
+        /** Sends an update to a running workflow; see {@link JoobQClient#updateWorkflow(String, String, Object, String, Long)}. */
+        public Map<String, Object> updateWorkflow(String workflowId, String name, Object input, String updateId, Long waitMs)
+            throws IOException, InterruptedException {
+            return client.updateWorkflow(workflowId, name, input, updateId, waitMs);
         }
 
         public Map<String, Object> describeWorkflow(String workflowId) throws IOException, InterruptedException {
@@ -1285,6 +1501,27 @@ public final class JoobQClient {
         body.put("name", signalName);
         body.put("payload", payload);
         return Boolean.TRUE.equals(post("/api/v1/sdk/workflows/" + enc(workflowId) + "/signal", body).get("accepted"));
+    }
+
+    /** Sends an update and waits the server's default (10 s) for its outcome; see {@link #updateWorkflow(String, String, Object, String, Long)}. */
+    public Map<String, Object> updateWorkflow(String workflowId, String name, Object input) throws IOException, InterruptedException {
+        return updateWorkflow(workflowId, name, input, null, null);
+    }
+
+    /**
+     * Sends an update to a running workflow's update handler (Pro) and waits up to {@code waitMs} (100 to 30000, default
+     * 10000) for its outcome: {@code {update_id, name, status, result, error, reason, message}}. {@code status} is
+     * completed, rejected (validate failed: {@code reason}, {@code message}), failed, or accepted when the handler had not
+     * answered in time (the server's 202; send again with the same {@code updateId} to wait for the same update).
+     */
+    public Map<String, Object> updateWorkflow(String workflowId, String name, Object input, String updateId, Long waitMs)
+        throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        body.put("input", input);
+        if (updateId != null) body.put("update_id", updateId);
+        if (waitMs != null) body.put("wait_ms", waitMs);
+        return post("/api/v1/sdk/workflows/" + enc(workflowId) + "/updates", body);
     }
 
     /** Sends a workflow's blueprint; the gateway keeps each new content hash ({@code created}) and ignores a known one. */

@@ -205,6 +205,18 @@ class WfClientJob
 end
 # endregion client-reads
 
+# region wf-update-client
+class WfUpdateJob
+  include JoobQ::Job
+  job_name "conf.wfupdate"
+  queue QUEUE
+  def self.perform(p, ctx)
+    outcome = ctx.update_workflow(p["wf_id"], "echo", input: { v: p["probe"] }, wait_ms: 10_000)
+    report(ctx, "wfupdate", p, status: outcome["status"], got: (outcome["result"] || {})["got"])
+  end
+end
+# endregion wf-update-client
+
 class UniqueSlowJob
   include JoobQ::Job
   job_name "conf.uniqueslow"
@@ -343,6 +355,22 @@ COUNT = lambda { |i, _ctx|
 }
 RELEASE_HOLD = ->(i, _ctx) { { released_hold: i } }
 
+# region wf-scope-activity
+# Runs until its scope is cancelled: ctx.heartbeat answers true once a cancel was asked for.
+LONG_STEP = lambda { |_i, ctx|
+  150.times do
+    return { stopped: true } if ctx.heartbeat
+
+    sleep 0.2
+  end
+  { stopped: false }
+}
+# endregion wf-scope-activity
+
+# region wf-update-handler
+RENAME = ->(i, _ctx) { { renamed: i["name"] } }
+# endregion wf-update-handler
+
 def wf(kind, **opts) = JoobQ::WorkflowBlueprint.new("conf-#{kind}-#{LANG}", task_queue: WF_QUEUE, **opts)
 
 workflows = [
@@ -431,6 +459,22 @@ workflows = [
   wf("waitsaga").timer("hold", for_ms: 300, compensate: compensation(RELEASE_HOLD, input: output("hold")))
                 .step("charge", CHARGE),
   # endregion wf-wait-compensation
+  # region wf-scope
+  wf("scoped").scope("optional") { step("long", LONG_STEP, heartbeat_ms: 5000) }
+              .step("after", OK),
+  wf("shield").step("charge", CHARGE)
+              .scope("cleanup", non_cancellable: true) { step("tidy", OK) },
+  # endregion wf-scope
+  # region wf-update
+  wf("upd").wait_for("hold", signal: "go", timeout_ms: 60_000)
+           .update("rename", RENAME, validate: update_input("name"), message: "name is required")
+           .update("echo", result: { got: update_input }),
+  # endregion wf-update
+  # region wf-change-gate
+  wf("gated").change("fmt", max: 2)
+             .step("old_way", OK, gate: gate("fmt", max: 1))
+             .step("new_way", OK, gate: gate("fmt", min: 2)),
+  # endregion wf-change-gate
 ]
 
 # region worker
@@ -440,7 +484,7 @@ worker = JoobQ::Worker.new(client: client, worker_id: ENV.fetch("CONF_WORKER_ID"
                            lease_ttl_ms: ENV.fetch("CONF_LEASE_TTL_MS", "30000").to_i)
 [ContextJob, RetryJob, DeadJob, ExhaustJob, SealedJob, ProduceJob, RunatJob, ProduceRunatJob,
  OptJob, ProduceOptionsJob, SchedJob, RegisterSchedJob, RateLimitJob,
- UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, SlowJob, WfClientJob, MwJob, MwSkipJob].each { |j| worker.register_job(j) }
+ UniqueSlowJob, ProduceUniqueJob, ReenqueueUniqueJob, SlowJob, WfClientJob, WfUpdateJob, MwJob, MwSkipJob].each { |j| worker.register_job(j) }
 workflows.each { |w| worker.register_workflow(w) }
 worker.use(&M1).use(&M2) # first registered = outermost
 worker.start

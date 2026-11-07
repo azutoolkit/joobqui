@@ -453,3 +453,155 @@ describe "SDK blueprint constructs (E3.3 batch 2a)" do
     end
   end
 end
+
+describe "SDK blueprint constructs (E3.3 batch 2b)" do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    AccessSpec.reset
+  end
+
+  gated = {name: "b2b-flow", version: 1, task_queue: "eng-q", queries: {} of String => String,
+           changes: [{id: "fmt", max: 2}],
+           updates: {"rename" => {handler: true, validate: "${update.input.name}", message: "name is required", timeout_ms: 5000},
+                     "echo" => {result: {got: "${update.input}"}}},
+           nodes: [
+             {name: "old_way", kind: "step", gate: {change: "fmt", max: 1}},
+             {name: "new_way", kind: "step", gate: {change: "fmt", min: 2}},
+             {name: "cleanup", kind: "scope", non_cancellable: true, children: [{name: "tidy", kind: "step"}]},
+             {name: "optional", kind: "scope", timeout_ms: 60_000, children: [
+               {name: "hold", kind: "wait_for", signal: "go", timeout_ms: 60_000},
+             ]},
+           ]}
+
+  it "compiles scopes, change gates and update handlers into the engine definition" do
+    server = AccessSpec.server(workflow_engine: true)
+    reg = ApiSpec.post("/api/v1/sdk/blueprints", {name: "b2b-flow", sdk_language: "python", blueprint: gated},
+      headers: EngineSpec::HEADERS, on: server)
+    reg.status.should eq(200)
+    definition = JSON.parse(ApiSpec.store.redis.get("joobq_pro:wf:def:b2b-flow:#{reg.json["definition"].as_s}").not_nil!)
+    steps = definition["steps"].as_a.to_h { |step| {step["id"].as_s, step} }
+    steps["old_way"]["gate"].to_json.should eq(%({"change":"fmt","max":1}))
+    steps["new_way"]["gate"]["min"].as_i.should eq(2)
+    {steps["tidy"]["scope"].as_s, steps["hold"]["scope"].as_s}.should eq({"cleanup", "optional"})
+    steps["new_way"]["scope"]?.should be_nil
+    scopes = definition["scopes"].as_a.to_h { |scope| {scope["id"].as_s, scope} }
+    scopes["cleanup"]["non_cancellable"].as_bool.should be_true
+    scopes["optional"]["timeout_ms"].as_i.should eq(60_000)
+    definition["changes"].as_a.map(&.["id"].as_s).should contain("fmt")
+    rename = definition["updates"]["rename"]
+    {rename["activity"].as_s, rename["validate"].as_s, rename["timeout_ms"].as_i}.should eq({"b2b-flow/@update/rename", "${update.input.name}", 5000})
+    definition["updates"]["echo"]["activity"]?.try(&.raw).should be_nil
+  end
+
+  it "refuses nested scopes, unknown or bad changes, bad gates and bad update handlers, each for its reason" do
+    server = AccessSpec.server(workflow_engine: true)
+    [
+      { {name: "nest", version: 1, nodes: [{name: "s1", kind: "scope", children: [{name: "s2", kind: "scope", children: [{name: "a", kind: "step"}]}]}]}, "do not nest" },
+      { {name: "shieldtime", version: 1, nodes: [{name: "s1", kind: "scope", non_cancellable: true, timeout_ms: 10, children: [{name: "a", kind: "step"}]}]}, "cannot time out" },
+      { {name: "emptyscope", version: 1, nodes: [{name: "s1", kind: "scope", children: [] of String}]}, "needs children" },
+      { {name: "scopeafter", version: 1, nodes: [{name: "a", kind: "step"}, {name: "s1", kind: "scope", after: ["a"], children: [{name: "b", kind: "step"}]}]}, "s1.after is only for" },
+      { {name: "unkchange", version: 1, nodes: [{name: "a", kind: "step", gate: {change: "nope", min: 1}}]}, "unknown change" },
+      { {name: "openchange", version: 1, changes: [{id: "c"}], nodes: [{name: "a", kind: "step", gate: {change: "c"}}]}, "needs a min or a max" },
+      { {name: "nevergate", version: 1, changes: [{id: "c"}], nodes: [{name: "a", kind: "step", gate: {change: "c", min: 5}}]}, "can never match" },
+      { {name: "nevergate2", version: 1, changes: [{id: "c", min: 2, max: 3}], nodes: [{name: "a", kind: "step", gate: {change: "c", max: 1}}]}, "can never match" },
+      { {name: "minmax", version: 1, changes: [{id: "c", min: 3, max: 2}], nodes: [{name: "a", kind: "step"}]}, "min above max" },
+      { {name: "dupchange", version: 1, changes: [{id: "c"}, {id: "c"}], nodes: [{name: "a", kind: "step"}]}, "duplicate change" },
+      { {name: "reserved", version: 1, changes: [{id: "blueprint-x"}], nodes: [{name: "a", kind: "step"}]}, "reserved" },
+      { {name: "grpgate", version: 1, changes: [{id: "c"}], nodes: [{name: "g", kind: "sequence", gate: {change: "c", min: 1}, children: [{name: "a", kind: "step"}]}]}, "g.gate is only for" },
+      { {name: "updlit", version: 1, updates: {"u" => {result: {mode: "fast"}}}, nodes: [{name: "a", kind: "step"}]}, "literal values are not sent" },
+      { {name: "updname", version: 1, updates: {"bad name" => {handler: true}}, nodes: [{name: "a", kind: "step"}]}, "is not valid" },
+      { {name: "updstep", version: 1, updates: {"u" => {validate: "${steps.nope.output}"}}, nodes: [{name: "a", kind: "step"}]}, "unknown step" },
+      { {name: "updtime", version: 1, updates: {"u" => {handler: true, timeout_ms: 0}}, nodes: [{name: "a", kind: "step"}]}, "must be positive" },
+      { {name: "updfield", version: 1, updates: {"u" => {validate: "${update.nonsense}"}}, nodes: [{name: "a", kind: "step"}]}, "is not ${update.input" },
+      { {name: "updother", version: 1, updates: {"u" => {result: "${updates.nope}"}}, nodes: [{name: "a", kind: "step"}]}, "unknown update" },
+      { {name: "updnohandler", version: 1, updates: {"u" => {input: "${update.input}"}}, nodes: [{name: "a", kind: "step"}]}, "are for a handler" },
+    ].each do |blueprint, reason|
+      reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: blueprint[:name], sdk_language: "python", blueprint: blueprint},
+        headers: EngineSpec::HEADERS, on: server)
+      {blueprint[:name], reply.status}.should eq({blueprint[:name], 422})
+      reply.json["error"]["message"].as_s.should contain(reason)
+    end
+  end
+
+  it "refuses what only the engine rejects (an empty scope inside a group) and releases the claim, so a fixed retry registers" do
+    server = AccessSpec.server(workflow_engine: true)
+    bad = {name: "hollow", version: 1, nodes: [{name: "s1", kind: "scope", children: [{name: "g", kind: "sequence", children: [] of String}]}]}
+    first = ApiSpec.post("/api/v1/sdk/blueprints", {name: "hollow", sdk_language: "python", blueprint: bad}, headers: EngineSpec::HEADERS, on: server)
+    first.status.should eq(422)
+    first.json["error"]["message"].as_s.should contain("workflow engine")
+    again = ApiSpec.post("/api/v1/sdk/blueprints", {name: "hollow", sdk_language: "python", blueprint: bad}, headers: EngineSpec::HEADERS, on: server)
+    again.status.should eq(422) # not "known": the refused version was not kept
+  end
+
+  it "refuses scopes, changes and updates when the engine is off" do
+    server = AccessSpec.server(workflow_engine: false)
+    [
+      {name: "off-scope", version: 1, nodes: [{name: "s1", kind: "scope", children: [{name: "a", kind: "step"}]}]},
+      {name: "off-change", version: 1, changes: [{id: "c"}], nodes: [{name: "a", kind: "step"}]},
+      {name: "off-upd", version: 1, updates: {"u" => {handler: true}}, nodes: [{name: "a", kind: "step"}]},
+    ].each do |blueprint|
+      reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: blueprint[:name], sdk_language: "python", blueprint: blueprint},
+        headers: EngineSpec::HEADERS, on: server)
+      {blueprint[:name], reply.status}.should eq({blueprint[:name], 422})
+      reply.json["error"]["message"].as_s.should contain("workflow engine")
+    end
+  end
+
+  it "takes the gated step of a new run's version and runs an update handler as an SDK task" do
+    server = AccessSpec.server(workflow_engine: true)
+    conductor = server.conductor.not_nil!
+    conductor.start
+    begin
+      ApiSpec.post("/api/v1/sdk/blueprints", {name: "b2b-flow", sdk_language: "python", blueprint: gated},
+        headers: EngineSpec::HEADERS, on: server).status.should eq(200)
+      ApiSpec.post("/api/v1/sdk/workflows", {name: "b2b-flow", id: "b2b-1", input: {} of String => String},
+        headers: EngineSpec::HEADERS, on: server).status.should eq(201)
+      first = EngineSpec.take(server)
+      first["name"].as_s.should eq("b2b-flow/new_way") # a new run takes the change's max: old_way is skipped
+      EngineSpec.complete(server, first, {ok: true})
+      tidy = EngineSpec.take(server)
+      tidy["name"].as_s.should eq("b2b-flow/tidy")
+      EngineSpec.complete(server, tidy, {ok: true}) # now the run waits for "go" in scope optional
+
+      rejected = ApiSpec.post("/api/v1/sdk/workflows/b2b-1/updates", {name: "rename", input: {name: nil}, wait_ms: 5000},
+        headers: EngineSpec::HEADERS, on: server)
+      rejected.status.should eq(200)
+      {rejected.json["status"].as_s, rejected.json["message"].as_s}.should eq({"rejected", "name is required"})
+
+      echo = ApiSpec.post("/api/v1/sdk/workflows/b2b-1/updates", {name: "echo", input: 7, wait_ms: 5000},
+        headers: EngineSpec::HEADERS, on: server)
+      {echo.json["status"].as_s, echo.json["result"]["got"].as_i}.should eq({"completed", 7})
+
+      sent = ApiSpec.post("/api/v1/sdk/workflows/b2b-1/updates", {name: "rename", update_id: "u-1", input: {name: "Ada"}, wait_ms: 100},
+        headers: EngineSpec::HEADERS, on: server)
+      sent.status.should eq(202)
+      handler = EngineSpec.take(server)
+      {handler["name"].as_s, handler["payload"]["name"].as_s}.should eq({"b2b-flow/@update/rename", "Ada"})
+      EngineSpec.complete(server, handler, {renamed: "Ada"})
+      done = ApiSpec.post("/api/v1/sdk/workflows/b2b-1/updates", {name: "rename", update_id: "u-1", input: {name: "Ada"}, wait_ms: 5000},
+        headers: EngineSpec::HEADERS, on: server)
+      {done.status, done.json["status"].as_s, done.json["result"]["renamed"].as_s}.should eq({200, "completed", "Ada"})
+    ensure
+      conductor.stop
+    end
+  end
+
+  it "answers 404 for an unknown run and 422 for a wait_ms out of range" do
+    server = AccessSpec.server(workflow_engine: true)
+    ApiSpec.post("/api/v1/sdk/workflows/no-such-run/updates", {name: "u"}, headers: EngineSpec::HEADERS, on: server).status.should eq(404)
+    bad = ApiSpec.post("/api/v1/sdk/workflows/no-such-run/updates", {name: "u", wait_ms: 5}, headers: EngineSpec::HEADERS, on: server)
+    bad.status.should eq(422)
+    bad.json["error"]["message"].as_s.should contain("wait_ms")
+  end
+
+  it "answers 402 pro_required on the update route with no Pro licence" do
+    ProLicense.without do
+      server = AccessSpec.server
+      reply = ApiSpec.post("/api/v1/sdk/workflows/x/updates", {name: "u"}, headers: EngineSpec::HEADERS, on: server)
+      reply.status.should eq(402)
+      reply.json["error"]["code"].as_s.should eq("pro_required")
+    end
+  ensure
+    ProLicense.install
+  end
+end

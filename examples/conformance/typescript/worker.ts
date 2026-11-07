@@ -9,9 +9,11 @@ import {
   NonRetryableError,
   compensation,
   defineJob,
+  gate,
   input,
   output,
   retryPolicy,
+  updateInput,
   workflow,
 } from '../../../sdks/typescript/src/index.ts'
 // #endregion sdk-install
@@ -141,6 +143,12 @@ const jobs = [
     })
   } }),
   // #endregion client-reads
+  // #region wf-update-client
+  defineJob<App>({ name: 'conf.wfupdate', queue: QUEUE, perform: async (p, ctx) => {
+    const outcome = await ctx.updateWorkflow(p.wf_id, 'echo', { v: p.probe }, { waitMs: 10000 })
+    return report(ctx, 'wfupdate', p, { status: outcome.status, got: outcome.result?.got })
+  } }),
+  // #endregion wf-update-client
   uniqueslow,
   // #region job-unique-mode
   defineJob<App>({ name: 'conf.produce_unique', queue: QUEUE, perform: async (p, ctx) => {
@@ -214,6 +222,19 @@ const check = async () => ({ go: false, yes: true })
 const pre = async () => ({ x: 5 })
 const count = async (i: any) => { const n = i.n + 1; return { n, more: n < 3 } }
 const releaseHold = async (i: any) => ({ released_hold: i })
+// #region wf-scope-activity
+// Runs until its scope is cancelled: ctx.heartbeat() answers true once a cancel was asked for.
+const longStep = async (_i: any, ctx: Ctx) => {
+  for (let n = 0; n < 150; n++) {
+    if (await ctx.heartbeat()) return { stopped: true }
+    await sleep(200)
+  }
+  return { stopped: false }
+}
+// #endregion wf-scope-activity
+// #region wf-update-handler
+const rename = async (i: any) => ({ renamed: i.name })
+// #endregion wf-update-handler
 const workflows = [
   // #region wf-steps
   wf('steps')
@@ -294,6 +315,22 @@ const workflows = [
   wf('waitsaga').timer('hold', { forMs: 300, compensate: compensation(releaseHold, { input: output('hold') }) })
     .step('charge', charge),
   // #endregion wf-wait-compensation
+  // #region wf-scope
+  wf('scoped').scope('optional', (s) => { s.step('long', longStep, { heartbeatMs: 5000 }) })
+    .step('after', ok),
+  wf('shield').step('charge', charge)
+    .scope('cleanup', (s) => { s.step('tidy', ok) }, { nonCancellable: true }),
+  // #endregion wf-scope
+  // #region wf-update
+  wf('upd').waitFor('hold', { signal: 'go', timeoutMs: 60000 })
+    .update('rename', rename, { validate: updateInput('name'), message: 'name is required' })
+    .update('echo', null, { result: { got: updateInput() } }),
+  // #endregion wf-update
+  // #region wf-change-gate
+  wf('gated').change('fmt', { max: 2 })
+    .step('old_way', ok, { gate: gate('fmt', { max: 1 }) })
+    .step('new_way', ok, { gate: gate('fmt', { min: 2 }) }),
+  // #endregion wf-change-gate
 ]
 
 // #region worker

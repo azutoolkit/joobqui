@@ -6491,6 +6491,76 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/workflows/{id}/updates": {
+          "post": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "update_id": {
+                        "type": "string"
+                      },
+                      "wait_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/session": {
           "delete": {
             "operationId": "string",
@@ -9451,6 +9521,31 @@
             },
             "required": "array",
             "type": "string"
+          },
+          "JoobQUI.Api.Views.UpdateOutcome": {
+            "properties": {
+              "error": {
+                "$ref": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "result": {},
+              "status": {
+                "type": "string"
+              },
+              "update_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
           }
         },
         "securitySchemes": {
@@ -10863,6 +10958,76 @@
             "tags": "array",
             "x-required-role": "string"
           }
+        },
+        "/api/v1/sdk/workflows/{id}/updates": {
+          "post": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "update_id": {
+                        "type": "string"
+                      },
+                      "wait_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
         }
       },
       "servers": "array"
@@ -11630,6 +11795,19 @@
     "status": 422
   },
   "admin POST /sdk/workflows/:id/signal": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "admin POST /sdk/workflows/:id/updates": {
     "body": {
       "error": {
         "code": "invalid_request",
@@ -18589,6 +18767,76 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/workflows/{id}/updates": {
+          "post": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "update_id": {
+                        "type": "string"
+                      },
+                      "wait_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/session": {
           "delete": {
             "operationId": "string",
@@ -21557,6 +21805,31 @@
             },
             "required": "array",
             "type": "string"
+          },
+          "JoobQUI.Api.Views.UpdateOutcome": {
+            "properties": {
+              "error": {
+                "$ref": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "result": {},
+              "status": {
+                "type": "string"
+              },
+              "update_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
           }
         },
         "securitySchemes": {
@@ -22969,6 +23242,76 @@
             "tags": "array",
             "x-required-role": "string"
           }
+        },
+        "/api/v1/sdk/workflows/{id}/updates": {
+          "post": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "update_id": {
+                        "type": "string"
+                      },
+                      "wait_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
         }
       },
       "servers": "array"
@@ -23746,6 +24089,19 @@
     "status": 401
   },
   "anonymous POST /sdk/workflows/:id/signal": {
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "details": null,
+        "message": "Sign in required."
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 401
+  },
+  "anonymous POST /sdk/workflows/:id/updates": {
     "body": {
       "error": {
         "code": "unauthenticated",
@@ -30686,6 +31042,76 @@
             "x-required-role": "string"
           }
         },
+        "/api/v1/sdk/workflows/{id}/updates": {
+          "post": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "update_id": {
+                        "type": "string"
+                      },
+                      "wait_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
+        },
         "/api/v1/session": {
           "delete": {
             "operationId": "string",
@@ -33646,6 +34072,31 @@
             },
             "required": "array",
             "type": "string"
+          },
+          "JoobQUI.Api.Views.UpdateOutcome": {
+            "properties": {
+              "error": {
+                "$ref": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "result": {},
+              "status": {
+                "type": "string"
+              },
+              "update_id": {
+                "type": "string"
+              }
+            },
+            "required": "array",
+            "type": "string"
           }
         },
         "securitySchemes": {
@@ -35058,6 +35509,76 @@
             "tags": "array",
             "x-required-role": "string"
           }
+        },
+        "/api/v1/sdk/workflows/{id}/updates": {
+          "post": {
+            "description": "string",
+            "operationId": "string",
+            "parameters": "array",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "properties": {
+                      "input": {},
+                      "name": {
+                        "maxLength": "integer",
+                        "minLength": "integer",
+                        "type": "string"
+                      },
+                      "update_id": {
+                        "type": "string"
+                      },
+                      "wait_ms": {
+                        "format": "string",
+                        "type": "string"
+                      }
+                    },
+                    "required": "array",
+                    "type": "string"
+                  }
+                }
+              },
+              "required": "boolean"
+            },
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "string"
+                    }
+                  }
+                },
+                "description": "string"
+              },
+              "400": {
+                "$ref": "string"
+              },
+              "401": {
+                "$ref": "string"
+              },
+              "403": {
+                "$ref": "string"
+              },
+              "404": {
+                "$ref": "string"
+              },
+              "405": {
+                "$ref": "string"
+              },
+              "415": {
+                "$ref": "string"
+              },
+              "422": {
+                "$ref": "string"
+              }
+            },
+            "security": "array",
+            "summary": "string",
+            "tags": "array",
+            "x-required-role": "string"
+          }
         }
       },
       "servers": "array"
@@ -35831,6 +36352,19 @@
     "status": 422
   },
   "operator POST /sdk/workflows/:id/signal": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "details": null,
+        "message": "name is required"
+      }
+    },
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "request_id": true,
+    "status": 422
+  },
+  "operator POST /sdk/workflows/:id/updates": {
     "body": {
       "error": {
         "code": "invalid_request",

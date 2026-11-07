@@ -42,7 +42,7 @@ SCENARIOS = [
     "schedule_recurring", "job_rate_limited", "job_unique_mode", "worker_middleware",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_signal", "wf_timer",
     "wf_query", "wf_client_read", "wf_blueprint", "wf_after", "wf_non_retryable", "wf_heartbeat", "wf_timeout",
-    "wf_only_if", "wf_child", "wf_continue_as_new", "wf_wait_compensation", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
+    "wf_only_if", "wf_child", "wf_continue_as_new", "wf_wait_compensation", "wf_scope", "wf_update", "wf_change_gate", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
 # The last five kill, stop or reconnect the worker. Before them, alone: wf_parallel_overlap (each branch is a step
 # task of its own that needs a free worker slot, as on a Crystal worker) and poll_wakeup (times an idle worker).
@@ -58,6 +58,8 @@ APP_MARKER = "conformance-app"
 with open(os.path.join(ROOT, "examples", "conformance", "known-gaps.json")) as _f:
     KNOWN_GAPS: Dict[str, str] = json.load(_f)
 LEASE_TTL_MS = 4000
+# The longest long poll a conformance worker holds (SDK poll timeouts are at most 5 s), plus a margin.
+KILLED_POLL_GRACE_S = 6.5
 
 
 class Fail(Exception):
@@ -121,6 +123,12 @@ class Api:
 
     def query(self, wf_id: str, name: str) -> Any:
         return self.call("POST", f"/api/v1/workflows/{wf_id}/query", {"name": name})["result"]
+
+    def cancel_scope(self, wf_id: str, scope: str) -> None:
+        self.call("POST", f"/api/v1/workflows/{wf_id}/scopes/{scope}/cancel", {"reason": "conformance"})
+
+    def update(self, wf_id: str, name: str, payload: Any, wait_ms: int = 10000) -> dict:
+        return self.call("POST", f"/api/v1/workflows/{wf_id}/updates/{name}", {"input": payload, "timeout_ms": wait_ms})
 
     def query_status(self, wf_id: str, name: str) -> int:
         try:
@@ -677,6 +685,53 @@ class Suite:
         check(comp is not None and comp.get("status") == "completed",
               f"the timer's compensation did not run: {[s.get('id') for s in run.get('steps', []) + run.get('compensations', [])]}")
 
+    def wf_scope(self) -> None:
+        # Cancelling scope "optional" stops its running step (ctx.heartbeat() answers true) and the run goes on to "after".
+        wf = self.start_wf("scoped", {"probe": self.nonce})
+        wait_for("step long to run", lambda: (step_of(self.api.workflow(wf), "long") or {}).get("status") == "running", 30)
+        time.sleep(0.5)
+        self.api.cancel_scope(wf, "optional")
+        run = self.closed(wf, timeout=60)
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
+        long = step_of(run, "long") or {}
+        check(long.get("status") == "cancelled" or (long.get("output") or {}).get("stopped") is True,
+              f"long did not see the cancel: {long!r}")
+        check((step_of(run, "after") or {}).get("status") == "completed", f"after: {step_of(run, 'after')!r}")
+        # A non_cancellable scope still runs when the workflow fails before it.
+        wf = self.start_wf("shield", {"probe": self.nonce})
+        run = self.closed(wf, timeout=60)
+        check(run["status"] == "failed", f"shield run is {run['status']}, expected failed")
+        check((step_of(run, "tidy") or {}).get("status") == "completed", f"the shielded cleanup did not run: {why(run)}")
+
+    def wf_update(self) -> None:
+        # Update handlers: validate rejects, a handler runs on the worker, a result-only update answers from the run.
+        wf = self.start_wf("upd", {"probe": self.nonce})
+        wait_for("the hold step to wait", lambda: (step_of(self.api.workflow(wf), "hold") or {}).get("status") == "waiting", 30)
+        rejected = self.api.update(wf, "rename", {"name": None})
+        check(rejected.get("status") == "rejected" and rejected.get("message") == "name is required",
+              f"an update without a name answered {rejected!r}, expected rejected with the handler's message")
+        who = "ada-" + self.nonce
+        done = self.api.update(wf, "rename", {"name": who})
+        check(done.get("status") == "completed" and (done.get("result") or {}).get("renamed") == who,
+              f"the rename handler answered {done!r}")
+        if not self.native:  # the SDK client's update_workflow is gateway-mediated
+            probe = self.probe("wf_update")
+            self.enqueue("conf.wfupdate", {"probe": probe, "wf_id": wf})
+            r = self.result("wfupdate", probe, timeout=60)["payload"]
+            check(r.get("status") == "completed" and (r.get("got") or {}).get("v") == probe,
+                  f"update_workflow echo answered status {r.get('status')!r}, got {r.get('got')!r}")
+        self.api.signal(wf, "go", {})
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
+
+    def wf_change_gate(self) -> None:
+        # change fmt has max 2: a new run takes version 2, so new_way (min 2) runs and old_way (max 1) is skipped.
+        wf = self.start_wf("gated", {"probe": self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
+        check((step_of(run, "old_way") or {}).get("status") == "skipped", f"old_way: {step_of(run, 'old_way')!r}")
+        check((step_of(run, "new_way") or {}).get("status") == "completed", f"new_way: {step_of(run, 'new_way')!r}")
+
     def wf_parallel_overlap(self) -> None:
         # Each branch sleeps 1.5 s and reports when it ran: run one after the other they cannot overlap.
         wf = self.start_wf("overlap", {"probe": self.nonce})
@@ -781,6 +836,7 @@ class Suite:
                          lambda: (s := step_of(self.api.workflow(wf), "first")) and s.get("status") == "completed" and s, 30)
         time.sleep(0.5)
         self.worker.signal(signal.SIGKILL)
+        killed = time.time()
         self.worker.proc.wait(10)
         self.worker.start()
         wait_registered(self.api, self.worker)
@@ -789,6 +845,10 @@ class Suite:
         check(step_of(run, "first").get("output") == first.get("output"), "step first ran again after the restart")
         slow = (step_of(run, "slow") or {}).get("output") or {}
         check((slow.get("attempt") or 0) >= 2, f"slow finished on attempt {slow.get('attempt')!r}")
+        # The killed worker's long poll stays open on the gateway until its timeout_ms (the server cannot see that the
+        # client is gone) and can still claim a task for it, which then waits for its lease to expire: let it end, so
+        # the next scenario's tasks go to the live worker.
+        time.sleep(max(0.0, killed + KILLED_POLL_GRACE_S - time.time()))
 
     # -- the worker transport (SDK languages only: the Crystal worker has no gateway between it and Redis) ---------
     def restart(self, gateway: Optional[str] = None) -> None:

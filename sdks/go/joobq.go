@@ -21,6 +21,7 @@
 //   - GET /api/v1/sdk/workflows/{id}/result: The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close
 //   - POST /api/v1/sdk/workflows/{id}/search-attributes: Set and remove search attributes of a workflow's open run
 //   - POST /api/v1/sdk/workflows/{id}/signal: Deliver an asynchronous signal to a running workflow
+//   - POST /api/v1/sdk/workflows/{id}/updates: Send an update to a running workflow and wait for its outcome
 //
 // NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
@@ -193,6 +194,15 @@ func Ref(path string) DataRef {
 		return DataRef{Expr: clean}
 	}
 	return DataRef{Expr: fmt.Sprintf("${%s}", clean)}
+}
+
+// UpdateInput is the input of the update being handled (${update.input}, or ${update.input.<key>} with a key): for
+// an update's Validate, Input and Result (UpdateOptions).
+func UpdateInput(key ...string) DataRef {
+	if len(key) == 0 || key[0] == "" {
+		return DataRef{Expr: "${update.input}"}
+	}
+	return DataRef{Expr: fmt.Sprintf("${update.input.%s}", key[0])}
 }
 
 func lookupPath(root any, dotted string) any {
@@ -459,6 +469,12 @@ func (ec *ExecutionContext[TApp]) SignalWorkflow(workflowID, signalName string, 
 	return ec.Client.SignalWorkflow(ec.Ctx, workflowID, signalName, payload)
 }
 
+// UpdateWorkflow sends an update to a running workflow and waits up to waitMs for its outcome (Pro;
+// Client.UpdateWorkflow with the task's context).
+func (ec *ExecutionContext[TApp]) UpdateWorkflow(workflowID, name string, input any, updateID string, waitMs int64) (map[string]any, error) {
+	return ec.Client.UpdateWorkflow(ec.Ctx, workflowID, name, input, updateID, waitMs)
+}
+
 // DescribeWorkflow returns one run (Pro; Client.DescribeWorkflow with the task's context).
 func (ec *ExecutionContext[TApp]) DescribeWorkflow(workflowID string) (map[string]any, error) {
 	return ec.Client.DescribeWorkflow(ec.Ctx, workflowID)
@@ -640,6 +656,37 @@ type StepConfig[TApp any] struct {
 	ScheduleToStartMs int64
 	// OnlyIf runs the node only when the reference is truthy (WithOnlyIf); nil means always.
 	OnlyIf *DataRef
+	// Gate runs the node only on one side of a change (WithGate); nil means always.
+	Gate *GateSpec
+}
+
+// GateSpec puts a node on one side of a change (versioning, WorkflowBlueprint.Change): the node runs only for runs
+// whose version of Change is within Min..Max (open ended where nil, at least one given) and is skipped otherwise.
+// GateMin, GateMax and GateRange make one.
+type GateSpec struct {
+	Change string
+	Min    *int
+	Max    *int
+}
+
+// GateMin gates a node to runs whose version of change is at least min.
+func GateMin(change string, min int) GateSpec { return GateSpec{Change: change, Min: &min} }
+
+// GateMax gates a node to runs whose version of change is at most max.
+func GateMax(change string, max int) GateSpec { return GateSpec{Change: change, Max: &max} }
+
+// GateRange gates a node to runs whose version of change is within min..max.
+func GateRange(change string, min, max int) GateSpec {
+	return GateSpec{Change: change, Min: &min, Max: &max}
+}
+
+// WithGate runs the node (a step, wait, timer or child) only on one side of a change declared with
+// WorkflowBlueprint.Change; otherwise the engine marks it skipped. It panics on a gate with neither a Min nor a Max.
+func WithGate[TApp any](gate GateSpec) StepOption[TApp] {
+	if gate.Min == nil && gate.Max == nil {
+		panic(fmt.Sprintf("joobq: gate on %q needs a min or a max", gate.Change))
+	}
+	return func(c *StepConfig[TApp]) { c.Gate = &gate }
 }
 
 type StepOption[TApp any] func(*StepConfig[TApp])
@@ -698,6 +745,31 @@ type ContinueAsNewOptions struct {
 	MaxEvents int
 }
 
+// ScopeOptions are the options of WorkflowBlueprint.Scope; a zero field is not sent.
+type ScopeOptions struct {
+	// TimeoutMs cancels the scope this long after its first step started; 0 is none.
+	TimeoutMs int64
+	// NonCancellable makes the scope cleanup that still runs when the workflow is cancelled, times out or fails (it
+	// cannot have a TimeoutMs).
+	NonCancellable bool
+}
+
+// UpdateOptions describe an update handler (WorkflowBlueprint.Update); a zero field is not sent.
+type UpdateOptions[TApp any] struct {
+	// Handler runs as a step of the run (the activity <workflow>/@update/<name>, not retried): its input is the
+	// update's input as the engine resolved it, and its return value is the update's result. Nil means no handler.
+	Handler func(in map[string]any, ec *ExecutionContext[TApp]) (any, error)
+	// Validate must be truthy or the update is rejected with Message (e.g. UpdateInput("name")); zero means none.
+	Validate DataRef
+	Message  string
+	// Input is the handler's payload and Result the result without a handler: templates the engine resolves
+	// (references only: Input, Output, Ref, UpdateInput, in maps and slices); nil means the update's input.
+	Input  any
+	Result any
+	// TimeoutMs is how long the handler may run (the engine's default is 30 s); 0 means the default.
+	TimeoutMs int64
+}
+
 type WorkflowOptions struct {
 	Version int
 	// TimeoutMs is the whole run's deadline, enforced by the engine (the run ends timed_out); 0, the default, is none.
@@ -715,7 +787,9 @@ type workflowStepNode[TApp any] struct {
 	TimeoutMs  int64
 	// WorkflowName is the workflow a child node starts.
 	WorkflowName string
-	Children     []workflowStepNode[TApp]
+	// NonCancellable marks a scope that still runs when the workflow is cancelled (Scope).
+	NonCancellable bool
+	Children       []workflowStepNode[TApp]
 }
 
 type WorkflowBlueprint[TApp any] struct {
@@ -727,6 +801,16 @@ type WorkflowBlueprint[TApp any] struct {
 	queries   map[string]string
 	// continuation is the serialized continue-as-new policy (ContinueAsNew); nil when none.
 	continuation map[string]any
+	// changes are the declared changes (Change), in declaration order; updates the update handlers (Update).
+	changes []map[string]any
+	updates []updateDef[TApp]
+	// inScope is set on the builder of a scope's children (and groups inside it): scopes do not nest.
+	inScope bool
+}
+
+type updateDef[TApp any] struct {
+	name string
+	opts UpdateOptions[TApp]
 }
 
 func (wb *WorkflowBlueprint[TApp]) blueprintName() string { return wb.Name }
@@ -840,7 +924,83 @@ func (wb *WorkflowBlueprint[TApp]) ToBlueprint() map[string]any {
 		}
 		blueprint["continue_as_new"] = policy
 	}
+	if len(wb.changes) > 0 {
+		changes := make([]map[string]any, 0, len(wb.changes))
+		for _, c := range wb.changes {
+			changes = append(changes, map[string]any{"id": c["id"], "min": c["min"], "max": c["max"]})
+		}
+		blueprint["changes"] = changes
+	}
+	if len(wb.updates) > 0 {
+		updates := make(map[string]any, len(wb.updates))
+		for _, u := range wb.updates {
+			updates[u.name] = updateSpec(u)
+		}
+		blueprint["updates"] = updates
+	}
 	return blueprint
+}
+
+// updateSpec is an update handler as a blueprint sends it.
+func updateSpec[TApp any](u updateDef[TApp]) map[string]any {
+	spec := map[string]any{}
+	if u.opts.Handler != nil {
+		spec["handler"] = true
+	}
+	if u.opts.Validate.Expr != "" {
+		spec["validate"] = u.opts.Validate.Expr
+	}
+	if u.opts.Message != "" {
+		spec["message"] = u.opts.Message
+	}
+	if u.opts.Input != nil {
+		spec["input"] = inputTemplate(u.opts.Input, "update "+u.name+".input")
+	}
+	if u.opts.Result != nil {
+		spec["result"] = inputTemplate(u.opts.Result, "update "+u.name+".result")
+	}
+	if u.opts.TimeoutMs > 0 {
+		spec["timeout_ms"] = u.opts.TimeoutMs
+	}
+	return spec
+}
+
+// Change declares a change (versioning, like Temporal's getVersion): a run's version of it is fixed when it first
+// reaches a gated node (a fresh run takes max, a run that went past it on the old path keeps 0); nodes pick a side
+// with WithGate. Pass 0, 1 for the usual first change; raise min only once no open run is on an older path. It panics
+// when min is above max.
+func (wb *WorkflowBlueprint[TApp]) Change(id string, min, max int) *WorkflowBlueprint[TApp] {
+	if min > max {
+		panic(fmt.Sprintf("joobq: change %q in workflow %q: min is above max", id, wb.Name))
+	}
+	for _, c := range wb.changes {
+		if c["id"] == id {
+			c["min"], c["max"] = min, max
+			return wb
+		}
+	}
+	wb.changes = append(wb.changes, map[string]any{"id": id, "min": min, "max": max})
+	return wb
+}
+
+// Update declares an update handler, called with Client.UpdateWorkflow: opts.Validate must be truthy or the update is
+// rejected with opts.Message; then opts.Handler runs as a step of the run (its return value is the result), or,
+// without one, opts.Result (a template of references) is the result. References may read the run (Input, Output) and
+// UpdateInput. It panics on a duplicate name or a literal value in opts.Input or opts.Result.
+func (wb *WorkflowBlueprint[TApp]) Update(name string, opts UpdateOptions[TApp]) *WorkflowBlueprint[TApp] {
+	for _, u := range wb.updates {
+		if u.name == name {
+			panic(fmt.Sprintf("joobq: duplicate update %q in workflow %q", name, wb.Name))
+		}
+	}
+	if opts.Input != nil {
+		inputTemplate(opts.Input, "update "+name+".input")
+	}
+	if opts.Result != nil {
+		inputTemplate(opts.Result, "update "+name+".result")
+	}
+	wb.updates = append(wb.updates, updateDef[TApp]{name: name, opts: opts})
+	return wb
 }
 
 func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
@@ -850,6 +1010,14 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 		switch n.Kind {
 		case "parallel", "sequence":
 			node["children"] = blueprintNodes(n.Children)
+		case "scope":
+			node["children"] = blueprintNodes(n.Children)
+			if n.TimeoutMs > 0 {
+				node["timeout_ms"] = n.TimeoutMs
+			}
+			if n.NonCancellable {
+				node["non_cancellable"] = true
+			}
 		case "wait_for":
 			node["signal"] = n.SignalName
 			node["timeout_ms"] = n.TimeoutMs
@@ -876,7 +1044,7 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 				node["retry"] = retryBlueprint(r)
 			}
 		}
-		if n.Kind != "parallel" && n.Kind != "sequence" { // a step, wait, timer or child
+		if n.Kind != "parallel" && n.Kind != "sequence" && n.Kind != "scope" { // a step, wait, timer or child
 			if c := n.Config.Compensate; c != nil {
 				in := c.Input
 				if in == nil {
@@ -886,6 +1054,16 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 			}
 			if n.Config.OnlyIf != nil {
 				node["only_if"] = n.Config.OnlyIf.Expr
+			}
+			if g := n.Config.Gate; g != nil {
+				gate := map[string]any{"change": g.Change}
+				if g.Min != nil {
+					gate["min"] = *g.Min
+				}
+				if g.Max != nil {
+					gate["max"] = *g.Max
+				}
+				node["gate"] = gate
 			}
 			if len(n.Config.After) > 0 {
 				node["after"] = append([]string{}, n.Config.After...)
@@ -938,7 +1116,7 @@ func (wb *WorkflowBlueprint[TApp]) WaitFor(name string, signal string, timeoutMs
 	return wb.WaitForWith(name, signal, timeoutMs, WithAfter[TApp](after...))
 }
 
-// WaitForWith is WaitFor with options: WithAfter, WithOnlyIf and WithCompensate (which undoes the wait when the run
+// WaitForWith is WaitFor with options: WithAfter, WithOnlyIf, WithGate and WithCompensate (which undoes the wait when the run
 // fails; its input defaults to the signal's payload). The other step options do not apply to a wait.
 func (wb *WorkflowBlueprint[TApp]) WaitForWith(name string, signal string, timeoutMs int64, opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
 	wb.steps = append(wb.steps, workflowStepNode[TApp]{
@@ -966,7 +1144,7 @@ func nodeConfig[TApp any](opts []StepOption[TApp]) StepConfig[TApp] {
 // Child runs another workflow as a node: workflow is a *WorkflowBlueprint or a workflow's name (any registered one,
 // SDK or Crystal). The node's output is the child run's output, its failure the node's. Options: WithInput (a
 // template the engine resolves, references only: a DataRef, or maps and slices of them; the parent run's input when
-// not given), WithCompensate, WithAfter and WithOnlyIf. A child is not retried and has no per-node timeout: give the
+// not given), WithCompensate, WithAfter, WithOnlyIf and WithGate. A child is not retried and has no per-node timeout: give the
 // child workflow's own steps WithRetry, and the child workflow a WorkflowOptions.TimeoutMs. It panics on WithRetry or
 // WithTimeout, on a literal value in the input, or on a workflow of another type. The child workflow must be
 // registered before a run reaches the node. A child needs the workflow engine: no handler is registered for it.
@@ -1002,9 +1180,35 @@ func (wb *WorkflowBlueprint[TApp]) Sequence(build func(b *WorkflowBlueprint[TApp
 }
 
 func (wb *WorkflowBlueprint[TApp]) group(kind string, build func(b *WorkflowBlueprint[TApp])) *WorkflowBlueprint[TApp] {
-	sub := &WorkflowBlueprint[TApp]{Name: wb.Name, Version: wb.Version, TimeoutMs: wb.TimeoutMs, TaskQueue: wb.TaskQueue}
+	sub := &WorkflowBlueprint[TApp]{Name: wb.Name, Version: wb.Version, TimeoutMs: wb.TimeoutMs, TaskQueue: wb.TaskQueue, inScope: wb.inScope}
 	build(sub)
 	wb.steps = append(wb.steps, workflowStepNode[TApp]{Kind: kind, Name: fmt.Sprintf("%s_%d", kind, len(wb.steps)+1), Children: sub.steps})
+	return wb
+}
+
+// Scope is a cancellation scope: the nodes built on b run in sequence and can be cancelled as a unit (from the
+// console or API, or opts.TimeoutMs after its first step started) while the rest of the run goes on; a cancelled step
+// counts as finished with a null output, and a running one sees the cancel through ec.Heartbeat(). A NonCancellable
+// scope holds cleanup that still runs when the workflow is cancelled, times out or fails. WithAfter, WithOnlyIf,
+// WithCompensate and WithGate go on its steps. It panics on a scope inside a scope (also through a Parallel or
+// Sequence), on NonCancellable with a TimeoutMs, and on an empty scope. A scope needs the workflow engine.
+func (wb *WorkflowBlueprint[TApp]) Scope(name string, build func(b *WorkflowBlueprint[TApp]), opts ...ScopeOptions) *WorkflowBlueprint[TApp] {
+	var o ScopeOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	if wb.inScope {
+		panic(fmt.Sprintf("joobq: scope %q in workflow %q is inside another scope: scopes do not nest", name, wb.Name))
+	}
+	if o.NonCancellable && o.TimeoutMs > 0 {
+		panic(fmt.Sprintf("joobq: scope %q is non_cancellable and cannot time out", name))
+	}
+	sub := &WorkflowBlueprint[TApp]{Name: wb.Name, Version: wb.Version, TimeoutMs: wb.TimeoutMs, TaskQueue: wb.TaskQueue, inScope: true}
+	build(sub)
+	if len(sub.steps) == 0 {
+		panic(fmt.Sprintf("joobq: scope %q in workflow %q has no steps", name, wb.Name))
+	}
+	wb.steps = append(wb.steps, workflowStepNode[TApp]{Kind: "scope", Name: name, TimeoutMs: o.TimeoutMs, NonCancellable: o.NonCancellable, Children: sub.steps})
 	return wb
 }
 
@@ -1014,7 +1218,7 @@ func (wb *WorkflowBlueprint[TApp]) Timer(name string, forMs int64, after ...stri
 	return wb.TimerWith(name, forMs, WithAfter[TApp](after...))
 }
 
-// TimerWith is Timer with options: WithAfter, WithOnlyIf and WithCompensate (which undoes the timer when the run
+// TimerWith is Timer with options: WithAfter, WithOnlyIf, WithGate and WithCompensate (which undoes the timer when the run
 // fails; its input defaults to the timer's output). The other step options do not apply to a timer.
 func (wb *WorkflowBlueprint[TApp]) TimerWith(name string, forMs int64, opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
 	wb.steps = append(wb.steps, workflowStepNode[TApp]{
@@ -1097,6 +1301,8 @@ func (wb *WorkflowBlueprint[TApp]) Execute(rawPayload json.RawMessage, ec *Execu
 			return nil, &WorkflowSuspended{Suspend: map[string]any{"step_id": n.Name, "kind": "signal", "signal": n.SignalName, "timeout_ms": timeout}}
 		case "child":
 			return nil, fmt.Errorf("step %q is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)", n.Name)
+		case "scope":
+			return nil, fmt.Errorf("scope %q needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)", n.Name)
 		}
 
 		stepIn := asMap(ResolveReferences(n.Config.Input, wfInput, ec.snapshot()), wfInput)
@@ -1169,8 +1375,9 @@ func (wb *WorkflowBlueprint[TApp]) Execute(rawPayload json.RawMessage, ec *Execu
 }
 
 // Activities are the handlers of this workflow's steps, by the activity name the engine sends them under when it
-// conducts the run (`<workflow>/<step>`, compensations of steps, waits, timers and children
-// `<workflow>/<node>/compensate`; a child has no handler, the engine runs its workflow). Each runs its step once: the
+// conducts the run (`<workflow>/<step>`, also inside scopes, compensations of steps, waits, timers and children
+// `<workflow>/<node>/compensate`, update handlers `<workflow>/@update/<name>`; a child has no handler, the engine
+// runs its workflow). Each runs its step once: the
 // engine retries it, compensates and waits. The step's input is resolved as Execute does, against the run's input
 // (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
 func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
@@ -1187,7 +1394,7 @@ func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
 	visit = func(nodes []workflowStepNode[TApp]) {
 		for _, n := range nodes {
 			switch n.Kind {
-			case "sequence", "parallel":
+			case "sequence", "parallel", "scope":
 				visit(n.Children)
 			default:
 				node := n
@@ -1210,7 +1417,22 @@ func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
 		}
 	}
 	visit(wb.steps)
+	for _, u := range wb.updates {
+		if handler := u.opts.Handler; handler != nil {
+			// The engine resolved the handler's input already: the task's payload is it, as is.
+			found[updateActivityName(wb.Name, u.name)] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+				var in any
+				_ = json.Unmarshal(raw, &in)
+				return callStep(handler, asMap(in, map[string]any{}), ec)
+			}
+		}
+	}
 	return found
+}
+
+// updateActivityName is the activity the engine sends an update handler of an SDK workflow under.
+func updateActivityName(workflowName, update string) string {
+	return workflowName + "/@update/" + update
 }
 
 // activityName is the activity the engine sends a step (or its compensation) of an SDK workflow under.
@@ -1346,6 +1568,24 @@ func (c *Client) StartWorkflow(ctx context.Context, in StartWorkflowInput) (stri
 func (c *Client) SignalWorkflow(ctx context.Context, workflowID, signalName string, payload any) error {
 	body := map[string]any{"name": signalName, "payload": payload}
 	return c.post(ctx, workflowPath(workflowID, "/signal"), body, nil)
+}
+
+// UpdateWorkflow sends an update to a running workflow's update handler (Pro; 402 without a licence) via POST
+// /api/v1/sdk/workflows/:id/updates and waits up to waitMs (100 to 30000; 0 leaves the server's default, 10000) for
+// its outcome: {update_id, name, status, result, error, reason, message}. status is completed, rejected (Validate
+// failed: reason, message), failed, or accepted when the handler had not answered in time (a 202, not an error: send
+// again with the same updateID to wait for the same update). An empty updateID lets the server pick one.
+func (c *Client) UpdateWorkflow(ctx context.Context, workflowID, name string, input any, updateID string, waitMs int64) (map[string]any, error) {
+	body := map[string]any{"name": name, "input": input}
+	if updateID != "" {
+		body["update_id"] = updateID
+	}
+	if waitMs > 0 {
+		body["wait_ms"] = waitMs
+	}
+	var out map[string]any
+	err := c.post(ctx, workflowPath(workflowID, "/updates"), body, &out)
+	return out, err
 }
 
 // workflowPath is the gateway path of a workflow, its id one percent-encoded segment, followed by suffix.

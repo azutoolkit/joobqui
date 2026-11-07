@@ -131,7 +131,7 @@ module JoobQUI::Api::Resources
                    notifier : SdkNotify? = nil, schedule_store : JoobQUI::Schedules::SdkStore? = nil,
                    @workflow_schedules : JoobQPro::Workflows::Schedules? = nil,
                    @workflow_reads : Workflows? = nil, @attribute_routes : SearchAttributeRoutes? = nil,
-                   @engine_conducts : Bool = false)
+                   @engine_conducts : Bool = false, @workflow_lifecycle : WorkflowLifecycle? = nil)
       @redis = @store.redis
       @blueprints = blueprints || SdkBlueprints.new(@redis)
       @notifier = notifier || SdkNotify.new(@redis, -> { RedisConfig.current.client })
@@ -166,6 +166,7 @@ module JoobQUI::Api::Resources
       router.endpoint(Endpoints::Sdk::RegisterScheduleEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::RateLimitEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::SignalWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
+      router.endpoint(Endpoints::Sdk::UpdateWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::DescribeWorkflowEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::WorkflowResultEndpoint.new(self), prefix: Handler::PREFIX)
       router.endpoint(Endpoints::Sdk::WorkflowHistoryEndpoint.new(self), prefix: Handler::PREFIX)
@@ -437,6 +438,20 @@ module JoobQUI::Api::Resources
       Views::SdkWorkflowSignaled.new(id, accepted)
     rescue JoobQPro::Workflows::WorkflowNotFound
       raise NotFound.new("Workflow #{id.inspect} was not found")
+    end
+
+    # Sends an update to a run's update handler and waits up to `wait_ms` for its outcome: `{outcome, 200}`, or the
+    # accepted outcome and 202 when the handler has not answered in time (the console's update route, same rules).
+    def update_workflow(id : String, req : Endpoints::Sdk::UpdateWorkflowRequest, api_req : Request) : {Views::UpdateOutcome, Int32}
+      lifecycle = @workflow_lifecycle || raise ProRequired.new
+      if (ms = req.wait_ms) && !(100_i64..30_000_i64).includes?(ms)
+        raise Invalid.new("wait_ms must be from 100 to 30000")
+      end
+      if (given = req.update_id) && !(1..64).includes?(given.size)
+        raise Invalid.new("update_id must be 1 to 64 characters")
+      end
+      wait = req.wait_ms.try { |ms| JSON::Any.new(ms) }
+      lifecycle.update(id, req.name, req.update_id.try(&.presence), req.input, wait, api_req)
     end
 
     MAX_RESULT_WAIT_MS = 25_000

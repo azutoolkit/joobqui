@@ -139,6 +139,7 @@ module JoobQUI::Api
       # console hides them (capabilities `pro` is false) and the SDK gateway's workflow routes answer 402.
       workflow_reads = nil
       attribute_routes = nil
+      workflow_lifecycle = nil
       if pro_client
         presenter = Resources::WorkflowPresenter.new(definitions, pro_client.builds, blueprints)
         workflow_reads = Resources::Workflows.new(pro_client, workflows, presenter)
@@ -146,7 +147,8 @@ module JoobQUI::Api
         Resources::WorkflowDefinitions.new(workflows, redis).routes(router)
         attribute_routes = Resources::SearchAttributeRoutes.new(pro_client, presenter)
         attribute_routes.routes(router)
-        Resources::WorkflowLifecycle.new(pro_client, workflows, presenter).routes(router)
+        workflow_lifecycle = Resources::WorkflowLifecycle.new(pro_client, workflows, presenter)
+        workflow_lifecycle.routes(router)
         engine_schedules.try do |es|
           Resources::WorkflowSchedules.new(es, workflows, presenter, workflow_scheduler, retention_settings.workflows_after.try(&.total_days.to_i)).routes(router)
         end
@@ -175,7 +177,7 @@ module JoobQUI::Api
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
       @sdk_gateway = Resources::SdkGateway.new(@store, workflows, pro_client, versions["joobqui"]? || "0.1.0", blueprints,
         sdk_notifier, JoobQUI::Schedules::SdkStore.new(redis), engine_schedules, workflow_reads, attribute_routes,
-        engine_conducts: !conductor.nil?)
+        engine_conducts: !conductor.nil?, workflow_lifecycle: workflow_lifecycle)
       @sdk_gateway.routes(router)
 
       @hub = Stream::Hub.new(connect, redis)

@@ -83,6 +83,11 @@ def output(step_name: str, key: Optional[str] = None) -> DataRef:
     )
 
 
+def update_input(key: Optional[str] = None) -> DataRef:
+    """The input of the update being handled (`${update.input...}`): for an update's `validate`, `input` and `result`."""
+    return DataRef("${update.input}" if not key else f"${{update.input.{key}}}")
+
+
 def ref(path: str) -> DataRef:
     clean = path.strip()
     if clean.startswith("${") and clean.endswith("}"):
@@ -187,6 +192,32 @@ def _callable_name(target: Any) -> Optional[str]:
 
 
 @dataclass
+class Gate:
+    """Puts a step on one side of a change (versioning): the step runs only for runs whose version of `change` is within
+    `min..max` (open ended when None), and is skipped otherwise. A new run takes the change's `max`."""
+    change: str
+    min: Optional[int] = None
+    max: Optional[int] = None
+
+
+def gate(change: str, *, min: Optional[int] = None, max: Optional[int] = None) -> Gate:
+    if min is None and max is None:
+        raise ValueError(f"gate on {change!r} needs a min or a max")
+    return Gate(change, min, max)
+
+
+@dataclass
+class UpdateDef:
+    name: str
+    handler: Optional[Callable[[Any, "ExecutionContext"], Any]] = None
+    validate: Optional[DataRef] = None
+    message: Optional[str] = None
+    input: Any = None
+    result: Any = None
+    timeout_ms: Optional[int] = None
+
+
+@dataclass
 class Compensation:
     handler: Callable[[Any, "ExecutionContext"], Any]
     input: Any = None
@@ -283,6 +314,8 @@ class WorkflowStepDef:
     schedule_to_start_ms: Optional[int] = None
     only_if: Optional[DataRef] = None
     workflow_name: Optional[str] = None
+    gate: Optional[Gate] = None
+    non_cancellable: bool = False
 
 
 class WorkflowBlueprint:
@@ -304,6 +337,9 @@ class WorkflowBlueprint:
         self.queries: Dict[str, DataRef] = {}
         self._declared_steps: set[str] = set()
         self.continuation: Optional[Dict[str, Any]] = None
+        self.changes: Dict[str, Dict[str, int]] = {}
+        self.updates: Dict[str, UpdateDef] = {}
+        self._in_scope = False
 
     def _validate_and_register(self, step_name: str, input_spec: Any, after: Optional[List[str]] = None) -> None:
         if step_name in self._declared_steps:
@@ -335,11 +371,13 @@ class WorkflowBlueprint:
         heartbeat_ms: Optional[int] = None,
         schedule_to_start_ms: Optional[int] = None,
         only_if: Optional[DataRef] = None,
+        gate: Optional[Gate] = None,
     ) -> "WorkflowBlueprint":
         """A step. `after` names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a
         `parallel` group); `timeout_ms` limits one attempt, `heartbeat_ms` how long the handler may go without calling
         `ctx.heartbeat()`, `schedule_to_start_ms` how long the step may wait for a worker; `only_if` (a reference) runs
-        the step only when it is truthy, else the step is skipped. The engine enforces them."""
+        the step only when it is truthy, else the step is skipped; `gate` (see `gate()`) runs it only on one side of a
+        change. The engine enforces them."""
         self._check_condition(name, only_if)  # before the name is declared: a step cannot gate on itself
         self._validate_and_register(name, input, after)
         self.steps.append(
@@ -356,6 +394,7 @@ class WorkflowBlueprint:
                 heartbeat_ms=heartbeat_ms,
                 schedule_to_start_ms=schedule_to_start_ms,
                 only_if=only_if,
+                gate=gate,
             )
         )
         return self
@@ -371,28 +410,28 @@ class WorkflowBlueprint:
 
     def wait_for(self, name: str, *, signal: str, timeout_ms: int = 600_000,
                  after: Optional[List[str]] = None, only_if: Optional[DataRef] = None,
-                 compensate: Optional[Compensation] = None) -> "WorkflowBlueprint":
+                 compensate: Optional[Compensation] = None, gate: Optional[Gate] = None) -> "WorkflowBlueprint":
         """Waits for a signal. `compensate` undoes it (its input defaults to the signal's payload) when the run fails."""
         self._check_condition(name, only_if)
         self._validate_and_register(name, None, after)
         self.steps.append(
             WorkflowStepDef(kind="wait_for", name=name, signal_name=signal, timeout_ms=timeout_ms, after=list(after or []),
-                            only_if=only_if, compensate=compensate)
+                            only_if=only_if, compensate=compensate, gate=gate)
         )
         return self
 
     def timer(self, name: str, *, for_ms: int, after: Optional[List[str]] = None, only_if: Optional[DataRef] = None,
-              compensate: Optional[Compensation] = None) -> "WorkflowBlueprint":
+              compensate: Optional[Compensation] = None, gate: Optional[Gate] = None) -> "WorkflowBlueprint":
         """Waits for a time. `compensate` undoes it (its input defaults to the timer's output) when the run fails."""
         self._check_condition(name, only_if)
         self._validate_and_register(name, None, after)
         self.steps.append(WorkflowStepDef(kind="timer", name=name, duration_ms=for_ms, after=list(after or []),
-                                          only_if=only_if, compensate=compensate))
+                                          only_if=only_if, compensate=compensate, gate=gate))
         return self
 
     def child(self, name: str, workflow_def: Union["WorkflowBlueprint", str], *, input: Any = None,
               compensate: Optional[Compensation] = None, after: Optional[List[str]] = None,
-              only_if: Optional[DataRef] = None) -> "WorkflowBlueprint":
+              only_if: Optional[DataRef] = None, gate: Optional[Gate] = None) -> "WorkflowBlueprint":
         """Runs another workflow (a blueprint or its name) as a step; its output is the child run's output, its failure
         the step's. The engine starts the child and resolves `input` (references only: `input()`, `output()`, `ref()`,
         in dicts and lists; the run's input when omitted). A child is not retried: give the child's own steps retries,
@@ -403,7 +442,7 @@ class WorkflowBlueprint:
         self._validate_and_register(name, input, after)
         child_name = workflow_def.name if isinstance(workflow_def, WorkflowBlueprint) else str(workflow_def)
         self.steps.append(WorkflowStepDef(kind="child", name=name, workflow_name=child_name, input_spec=input,
-                                          compensate=compensate, after=list(after or []), only_if=only_if))
+                                          compensate=compensate, after=list(after or []), only_if=only_if, gate=gate))
         return self
 
     def continue_as_new(self, *, input: Any = None, only_if: Optional[DataRef] = None, max_runs: Optional[int] = None,
@@ -424,9 +463,60 @@ class WorkflowBlueprint:
         self.continuation = policy
         return self
 
+    def change(self, change_id: str, *, min: int = 0, max: int = 1) -> "WorkflowBlueprint":
+        """Declares a change (versioning, like Temporal's getVersion): runs that reach a gated step fresh take `max`,
+        runs that went past it on the old path keep 0; steps pick a side with `gate=gate(change_id, min=..., max=...)`.
+        Raise `min` only once no open run is on an older path."""
+        if min > max:
+            raise ValueError(f"change {change_id!r} in workflow {self.name!r}: min is above max")
+        self.changes[change_id] = {"min": min, "max": max}
+        return self
+
+    def update(self, name: str, handler: Optional[Union[Callable[[Any, "ExecutionContext"], Any], Type[Any], Any]] = None, *,
+               validate: Optional[DataRef] = None, message: Optional[str] = None, input: Any = None, result: Any = None,
+               timeout_ms: Optional[int] = None) -> "WorkflowBlueprint":
+        """An update handler (`JoobQClient.update_workflow`): `validate` (a reference, e.g. `update_input("name")`) must be
+        truthy or the update is rejected with `message`; then `handler` runs as a step of the run (its payload is `input`,
+        by default the update's input, and its return value is the result), or, without one, `result` (a template of
+        references) is the result. References may read the run (`input()`, `output()`) and `update_input()`."""
+        if name in self.updates:
+            raise ValueError(f"Duplicate update {name!r} in workflow {self.name!r}")
+        if validate is not None and not isinstance(validate, DataRef):
+            raise ValueError(f"update {name!r}: validate must be a reference (update_input(), input(), output(), ref())")
+        if input is not None:
+            _template(input, f"update {name}.input")
+        if result is not None:
+            _template(result, f"update {name}.result")
+        fn = _normalize_callable(handler) if handler is not None else None
+        self.updates[name] = UpdateDef(name, fn, validate, message, input, result, timeout_ms)
+        return self
+
+    def scope(self, name: str, build_fn: Callable[["WorkflowBlueprint"], Any], *, timeout_ms: Optional[int] = None,
+              non_cancellable: bool = False) -> "WorkflowBlueprint":
+        """A cancellation scope: its steps run in sequence and can be cancelled as a unit (from the console or API,
+        or after `timeout_ms` from its first step's start) while the rest of the run goes on; a cancelled step counts as
+        finished with a null output. A `non_cancellable` scope holds cleanup that still runs when the workflow is cancelled,
+        times out or fails (it cannot have a timeout). A running step sees a cancel through `ctx.heartbeat()`.
+        Scopes do not nest."""
+        if self._in_scope:
+            raise ValueError(f"scope {name!r} in workflow {self.name!r} is inside another scope: scopes do not nest")
+        if non_cancellable and timeout_ms is not None:
+            raise ValueError(f"scope {name!r} is non_cancellable and cannot time out")
+        inner = WorkflowBlueprint(f"{self.name}:scope", version=self.version, timeout_ms=self.timeout_ms, task_queue=self.task_queue)
+        inner._declared_steps = set(self._declared_steps)
+        inner._in_scope = True
+        build_fn(inner)
+        if not inner.steps:
+            raise ValueError(f"scope {name!r} in workflow {self.name!r} has no steps")
+        self._declared_steps.update(inner._declared_steps)
+        self.steps.append(WorkflowStepDef(kind="scope", name=name, children=inner.steps, timeout_ms=timeout_ms,
+                                          non_cancellable=non_cancellable))
+        return self
+
     def parallel(self, build_fn: Callable[["WorkflowBlueprint"], Any]) -> "WorkflowBlueprint":
         branch = WorkflowBlueprint(f"{self.name}:parallel", version=self.version, timeout_ms=self.timeout_ms, task_queue=self.task_queue)
         branch._declared_steps = set(self._declared_steps)
+        branch._in_scope = self._in_scope
         build_fn(branch)
         self._declared_steps.update(branch._declared_steps)
         self.steps.append(WorkflowStepDef(kind="parallel", name=f"parallel_{len(self.steps) + 1}", children=branch.steps))
@@ -435,6 +525,7 @@ class WorkflowBlueprint:
     def sequence(self, build_fn: Callable[["WorkflowBlueprint"], Any]) -> "WorkflowBlueprint":
         seq = WorkflowBlueprint(f"{self.name}:sequence", version=self.version, timeout_ms=self.timeout_ms, task_queue=self.task_queue)
         seq._declared_steps = set(self._declared_steps)
+        seq._in_scope = self._in_scope
         build_fn(seq)
         self._declared_steps.update(seq._declared_steps)
         self.steps.append(WorkflowStepDef(kind="sequence", name=f"sequence_{len(self.steps) + 1}", children=seq.steps))
@@ -445,8 +536,13 @@ class WorkflowBlueprint:
 
         def node(s: WorkflowStepDef) -> Dict[str, Any]:
             out: Dict[str, Any] = {"name": s.name, "kind": s.kind}
-            if s.kind in ("parallel", "sequence"):
+            if s.kind in ("parallel", "sequence", "scope"):
                 out["children"] = [node(c) for c in s.children]
+                if s.kind == "scope":
+                    if s.timeout_ms is not None:
+                        out["timeout_ms"] = s.timeout_ms
+                    if s.non_cancellable:
+                        out["non_cancellable"] = True
             elif s.kind == "wait_for":
                 out.update({"signal": s.signal_name, "timeout_ms": s.timeout_ms})
             elif s.kind == "timer":
@@ -473,6 +569,9 @@ class WorkflowBlueprint:
                     out["compensate"] = {"activity": s.compensate.activity_name, "references": _collect_references(comp_in)}
                 if s.only_if is not None:
                     out["only_if"] = s.only_if.expr
+                if s.gate is not None:
+                    out["gate"] = {"change": s.gate.change, **({"min": s.gate.min} if s.gate.min is not None else {}),
+                                   **({"max": s.gate.max} if s.gate.max is not None else {})}
             if s.after:
                 out["after"] = list(s.after)
             return out
@@ -488,6 +587,10 @@ class WorkflowBlueprint:
             blueprint["timeout_ms"] = self.timeout_ms  # the whole run's deadline, enforced by the engine
         if self.continuation is not None:
             blueprint["continue_as_new"] = dict(self.continuation)
+        if self.changes:
+            blueprint["changes"] = [{"id": cid, **bounds} for cid, bounds in self.changes.items()]
+        if self.updates:
+            blueprint["updates"] = {u.name: _update_spec(u) for u in self.updates.values()}
         return blueprint
 
     def execute(self, workflow_input: Any, ctx: "ExecutionContext") -> Any:
@@ -495,7 +598,9 @@ class WorkflowBlueprint:
         comp_lock = threading.Lock()
 
         def run_node(node: WorkflowStepDef) -> Any:
-            if node.kind == "sequence":
+            if node.kind in ("sequence", "scope"):
+                if node.kind == "scope":
+                    raise RuntimeError(f"scope {node.name!r} needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)")
                 return {child.name: run_node(child) for child in node.children}
             if node.kind == "parallel":
                 with ThreadPoolExecutor(max_workers=max(1, len(node.children))) as pool:
@@ -584,9 +689,15 @@ class WorkflowBlueprint:
                 return comp.handler(resolve_references(spec, workflow_input, ctx.task.checkpoints), ctx)
             return run
 
+        def update_activity(update: UpdateDef) -> Callable[[Any, "ExecutionContext"], Any]:
+            def run(update_payload: Any, ctx: "ExecutionContext") -> Any:
+                assert update.handler is not None
+                return update.handler(update_payload, ctx)  # the engine resolved the handler's input already
+            return run
+
         def visit(nodes: List[WorkflowStepDef]) -> None:
             for node in nodes:
-                if node.kind in ("sequence", "parallel"):
+                if node.kind in ("sequence", "parallel", "scope"):
                     visit(node.children)
                 else:
                     if node.kind == "step":
@@ -595,7 +706,32 @@ class WorkflowBlueprint:
                         found[_activity_name(self.name, node.name, True)] = compensation_activity(node, node.compensate)
 
         visit(self.steps)
+        for update in self.updates.values():
+            if update.handler is not None:
+                found[_update_activity(self.name, update.name)] = update_activity(update)
         return found
+
+
+def _update_spec(update: UpdateDef) -> Dict[str, Any]:
+    spec: Dict[str, Any] = {}
+    if update.handler is not None:
+        spec["handler"] = True
+    if update.validate is not None:
+        spec["validate"] = update.validate.expr
+    if update.message:
+        spec["message"] = update.message
+    if update.input is not None:
+        spec["input"] = _template(update.input, f"update {update.name}.input")
+    if update.result is not None:
+        spec["result"] = _template(update.result, f"update {update.name}.result")
+    if update.timeout_ms is not None:
+        spec["timeout_ms"] = update.timeout_ms
+    return spec
+
+
+def _update_activity(workflow_name: str, update: str) -> str:
+    """The activity the engine sends an update handler of an SDK workflow under."""
+    return f"{workflow_name}/@update/{update}"
 
 
 def _activity_name(workflow_name: str, step: str, compensate: bool = False) -> str:
@@ -739,6 +875,10 @@ class ExecutionContext:
 
     def signal_workflow(self, workflow_id: str, name: str, payload: Any = None) -> Dict[str, Any]:
         return self.client.signal_workflow(workflow_id, name, payload)
+
+    def update_workflow(self, workflow_id: str, name: str, input: Any = None, *, update_id: Optional[str] = None,
+                        wait_ms: Optional[int] = None) -> Dict[str, Any]:
+        return self.client.update_workflow(workflow_id, name, input, update_id=update_id, wait_ms=wait_ms)
 
     def upsert_workflow_attributes(self, workflow_id: str, set: Optional[Dict[str, Any]] = None,
                                    remove: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -954,6 +1094,19 @@ class JoobQClient:
             "name": name,
             "payload": payload,
         })
+
+    def update_workflow(self, workflow_id: str, name: str, input: Any = None, *, update_id: Optional[str] = None,
+                        wait_ms: Optional[int] = None) -> Dict[str, Any]:
+        """Sends an update to a running workflow's update handler (Pro) and waits up to `wait_ms` (100 to 30000, default
+        10000) for its outcome: {update_id, name, status, result, error, reason, message}. `status` is completed,
+        rejected (validate failed: `reason`, `message`), failed, or accepted when the handler had not answered in time
+        (send again with the same `update_id` to wait for the same update)."""
+        body: Dict[str, Any] = {"name": name, "input": input}
+        if update_id is not None:
+            body["update_id"] = update_id
+        if wait_ms is not None:
+            body["wait_ms"] = int(wait_ms)
+        return self._post(f"/api/v1/sdk/workflows/{_seg(workflow_id)}/updates", body)
 
     def describe_workflow(self, workflow_id: str) -> Dict[str, Any]:
         """One run (Pro): {id, name, status, closed, run, started_at, closed_at, continued_to, output, failure,

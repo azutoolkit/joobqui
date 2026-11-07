@@ -122,8 +122,12 @@ Options the engine enforces (they need the engine; a run the worker conducts its
 | `compensate:` | `wait_for`, `timer`, `child` (as on `step`) | Undo a wait, timer or child that completed when the run fails; the input defaults to its output. The activity is `<workflow>/<node>/compensate`. |
 | `child(name, workflow, input:)` | node kind `child` | Start another workflow (any registered one, SDK or Crystal) and wait for it; the node's output is the child run's output, its failure the node's (it is not retried: give the child's own steps retries, and the child workflow a `timeout_ms` for a deadline; `retry` and `timeout_ms` on a child are refused). The child must be registered before a run reaches the node, or the engine quarantines the parent run. The child's steps see the parent's `ctx.context`. |
 | `continue_as_new(input:, only_if:, max_runs:, max_events:)` | workflow | When the run ends and `only_if` holds, it closes `continued_as_new` and a fresh run starts with `input` (the same input by default), at most `max_runs` runs; the next runs keep the first run's `ctx.context`. |
+| `scope(name, timeout_ms:, non_cancellable:) { ... }` | node kind `scope` | A cancellation scope: its children run in sequence (they may be groups) and can be cancelled as a unit from the console or API (`POST /api/v1/workflows/:id/scopes/:scope/cancel`) or after `timeout_ms` from its first step's start, while the run goes on. Steps not started are cancelled, running ones are waited for (`ctx.heartbeat()` answers true: stop early), completed ones with a `compensate` are compensated; a cancelled step counts as finished with a null output. `non_cancellable: true` is cleanup that still runs when the workflow is cancelled, times out or fails (it cannot have a `timeout_ms`). Scopes do not nest; `after`, `only_if`, `compensate` and `gate` go on its steps, not on the scope. |
+| `change(id, min:, max:)` and `gate: {change, min?, max?}` | workflow; `step`, `wait_for`, `timer`, `child` | Versioning: a run's version of a change is fixed when it first reaches a gated node (a fresh run takes `max`; `min` defaults to 0, `max` to 1). A gated node runs only when that version is within its `min..max` (open ended where absent, at least one given), else it is `skipped`. Raise `min` only once no open run is on an older path. A gate on an undeclared change is refused (422). |
+| `update(name, handler?, validate:, message:, input:, result:, timeout_ms:)` | workflow | An update handler, sent with `POST /sdk/workflows/:id/updates` (`update_workflow`). `validate` (a reference) must be truthy or the update is `rejected` with `message`. With a handler, the engine runs it as the activity `<workflow>/@update/<name>` (its payload is `input`, by default `${update.input}`; it is not retried; `timeout_ms` defaults to 30 s) and its return value is the result; without one, `result` (a template, default `${update.input}`) is. These references may also read `${update.input...}`, `${update.name}` and `${update.id}`. `message` is text stored in the blueprint: never put runtime data in it. |
 
-A child's `input` and `continue_as_new`'s `input` are resolved by the engine, not by SDK code, so they carry only
+A child's `input`, `continue_as_new`'s `input` and an update's `input` and `result` are resolved by the engine, not by
+SDK code, so they carry only
 references: a `${...}` string, or objects and lists of them (`{"x": "${steps.pre.output.x}"}`). A literal value is
 refused (422); compute a constant in a step and refer to its output. What the engine resolves when a node starts (its
 `only_if`, a child's `input`) may only read steps that run before it (its dependencies, through order or `after:`): a
@@ -131,7 +135,8 @@ parallel sibling or a later step is refused. `continue_as_new` with `max_events`
 its `input` may then only use `${input...}`.
 
 With the engine off (`JOOBQUI_WORKFLOW_ENGINE=off`) the worker conducts runs itself and cannot honour `only_if`,
-`child`, `continue_as_new` or compensation on waits and timers: a blueprint using them is refused (422). The other
+`child`, `continue_as_new`, scopes, changes and gates, update handlers or compensation on waits and timers: a blueprint
+using them is refused (422). The other
 options above are ignored then. An SDK talks to a server of its own version or later: an older server drops the fields
 it does not know.
 
@@ -171,6 +176,9 @@ At start, before it registers itself, the worker sends each registered workflow'
 ```json
 {"name": "checkout", "version": 1, "task_queue": "workflows", "timeout_ms": 3600000,
  "continue_as_new": {"input": {"cursor": "${steps.reserve.output.next}"}, "only_if": "${steps.reserve.output.more}", "max_runs": 100},
+ "changes": [{"id": "new_tax", "min": 0, "max": 1}],
+ "updates": {"set_address": {"handler": true, "validate": "${update.input.street}", "message": "street is required"},
+             "note": {"result": {"noted": "${update.input}"}}},
  "queries": {"total": "${steps.charge.output.amount}"},
  "nodes": [
    {"name": "reserve", "kind": "step", "activity": "reserve_stock", "references": ["${input.sku}"],
@@ -178,8 +186,10 @@ At start, before it registers itself, the worker sends each registered workflow'
     "retry": {"attempts": 3, "initial_ms": 100, "backoff": 2.0, "maximum_ms": 1000, "non_retryable": ["OutOfStock"]},
     "compensate": {"activity": "release_stock", "references": ["${steps.reserve.output}"]}},
    {"name": "gift_wrap", "kind": "step", "references": ["${input}"], "only_if": "${input.gift}"},
-   {"name": "invoice", "kind": "child", "workflow": "invoicing", "input": {"order": "${steps.reserve.output}"},
-    "retry": {"attempts": 2, "initial_ms": 1000, "backoff": 2.0, "maximum_ms": 30000}},
+   {"name": "invoice", "kind": "child", "workflow": "invoicing", "input": {"order": "${steps.reserve.output}"}},
+   {"name": "tax", "kind": "step", "references": ["${input}"], "gate": {"change": "new_tax", "min": 1}},
+   {"name": "loyalty", "kind": "scope", "timeout_ms": 60000, "children": [
+     {"name": "award_points", "kind": "step", "references": ["${input}"], "heartbeat_ms": 5000}]},
    {"name": "parallel_2", "kind": "parallel", "children": [{"name": "charge", "kind": "step", "references": ["${input}"]},
      {"name": "receipt", "kind": "step", "references": ["${input}"], "after": ["charge"]}]},
    {"name": "approval", "kind": "wait_for", "signal": "approve", "timeout_ms": 60000},

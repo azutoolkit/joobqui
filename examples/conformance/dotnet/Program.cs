@@ -208,6 +208,16 @@ namespace Conformance
                     });
                 }),
                 // #endregion client-reads
+                // #region wf-update-client
+                JobDefinition<App>.Define("conf.wfupdate", Queue, 3, async (p, ctx) =>
+                {
+                    var outcome = await ctx.UpdateWorkflowAsync(p!["wf_id"]!.GetValue<string>(), "echo", new { v = p?["probe"]?.GetValue<string>() }, waitMs: 10000);
+                    return await Report(ctx, "wfupdate", p, new()
+                    {
+                        ["status"] = outcome?["status"]?.DeepClone(), ["got"] = outcome?["result"]?["got"]?.DeepClone(),
+                    });
+                }),
+                // #endregion wf-update-client
                 uniqueSlowJob,
                 // #region job-unique-mode
                 JobDefinition<App>.Define("conf.produce_unique", Queue, 3, async (p, ctx) =>
@@ -288,6 +298,21 @@ namespace Conformance
             }
             static Task<object?> ReleaseHold(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { released_hold = i?.DeepClone() });
             static Task<object?> Charge(JsonNode? i, ExecutionContext<App> c) => throw new NonRetryableException("card declined");
+            // #region wf-scope-activity
+            static async Task<object?> LongStep(JsonNode? i, ExecutionContext<App> ctx)
+            {
+                // Runs until its scope is cancelled: ctx.HeartbeatAsync() answers true once a cancel was asked for.
+                for (var n = 0; n < 150; n++)
+                {
+                    if (await ctx.HeartbeatAsync()) return new { stopped = true };
+                    await Task.Delay(200);
+                }
+                return new { stopped = false };
+            }
+            // #endregion wf-scope-activity
+            // #region wf-update-handler
+            static Task<object?> Rename(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { renamed = i?["name"]?.DeepClone() });
+            // #endregion wf-update-handler
             var workflows = new List<WorkflowBlueprint<App>>
             {
                 // #region wf-steps
@@ -371,6 +396,20 @@ namespace Conformance
                 // #region wf-wait-compensation
                 Wf("waitsaga").Timer("hold", 300, compensate: Dsl.Compensation<App>(ReleaseHold, Dsl.Output("hold"))).Step("charge", Charge),
                 // #endregion wf-wait-compensation
+                // #region wf-scope
+                Wf("scoped").Scope("optional", s => s.Step("long", LongStep, heartbeatMs: 5000)).Step("after", Ok),
+                Wf("shield").Step("charge", Charge).Scope("cleanup", s => s.Step("tidy", Ok), nonCancellable: true),
+                // #endregion wf-scope
+                // #region wf-update
+                Wf("upd").WaitFor("hold", "go", 60000)
+                    .Update("rename", Rename, validate: Dsl.UpdateInput("name"), message: "name is required")
+                    .Update("echo", result: new { got = Dsl.UpdateInput() }),
+                // #endregion wf-update
+                // #region wf-change-gate
+                Wf("gated").Change("fmt", max: 2)
+                    .Step("old_way", Ok, gate: Dsl.Gate("fmt", max: 1))
+                    .Step("new_way", Ok, gate: Dsl.Gate("fmt", min: 2)),
+                // #endregion wf-change-gate
             };
 
             // #region worker

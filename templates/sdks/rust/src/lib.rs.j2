@@ -169,6 +169,15 @@ pub fn output(step_name: &str, key: Option<&str>) -> Value {
     })
 }
 
+/// `${update.input}` or `${update.input.key}`: the input of the update being handled, for an update's `validate`,
+/// `input` and `result` (`Workflow::update`). The engine resolves it.
+pub fn update_input(key: Option<&str>) -> Value {
+    Value::String(match key {
+        Some(k) => format!("${{update.input.{}}}", k),
+        None => "${update.input}".to_string(),
+    })
+}
+
 /// Any dotted path below `input` or `steps`, e.g. `reference("steps.a.output.total")`.
 pub fn reference(path: &str) -> Value {
     let clean = path.trim();
@@ -452,6 +461,11 @@ impl<TApp> ExecutionContext<TApp> {
         self.client()?.signal_workflow(id, name, payload)
     }
 
+    /// `JoobQClient::update_workflow` (Pro).
+    pub fn update_workflow(&self, id: &str, name: &str, input: Value, update_id: Option<&str>, wait_ms: Option<u64>) -> Result<Value> {
+        self.client()?.update_workflow(id, name, input, update_id, wait_ms)
+    }
+
     /// `JoobQClient::upsert_workflow_attributes` (Pro).
     pub fn upsert_workflow_attributes(&self, id: &str, set: Option<Map>, remove: Option<Vec<String>>) -> Result<Value> {
         self.client()?.upsert_workflow_attributes(id, set, remove)
@@ -623,11 +637,13 @@ pub struct StepOptions<TApp> {
     /// A reference (`input`, `output`, `reference`): the step runs only when it is truthy (not null, false or "");
     /// otherwise it is skipped and later references to its output are null.
     pub only_if: Option<Value>,
+    /// Runs the node only on one side of a change (`Workflow::change`, `gate`); otherwise it is skipped.
+    pub gate: Option<Gate>,
 }
 
 impl<TApp> Default for StepOptions<TApp> {
     fn default() -> Self {
-        StepOptions { input: Value::Null, retry: None, compensate: None, after: vec![], timeout_ms: None, heartbeat_ms: None, schedule_to_start_ms: None, only_if: None }
+        StepOptions { input: Value::Null, retry: None, compensate: None, after: vec![], timeout_ms: None, heartbeat_ms: None, schedule_to_start_ms: None, only_if: None, gate: None }
     }
 }
 
@@ -640,11 +656,13 @@ pub struct WaitOptions<TApp> {
     /// Undoes the wait when the run fails after it completed (activity `<workflow>/<node>/compensate`); its input
     /// defaults to the node's output (the signal's payload, or the timer's `{timer, fired_at}`).
     pub compensate: Option<Compensation<TApp>>,
+    /// Runs the node only on one side of a change (`Workflow::change`, `gate`); otherwise it is skipped.
+    pub gate: Option<Gate>,
 }
 
 impl<TApp> Default for WaitOptions<TApp> {
     fn default() -> Self {
-        WaitOptions { after: vec![], only_if: None, compensate: None }
+        WaitOptions { after: vec![], only_if: None, compensate: None, gate: None }
     }
 }
 
@@ -660,11 +678,13 @@ pub struct ChildOptions<TApp> {
     pub after: Vec<String>,
     /// A reference: the child starts only when it is truthy; otherwise it is skipped.
     pub only_if: Option<Value>,
+    /// Runs the node only on one side of a change (`Workflow::change`, `gate`); otherwise it is skipped.
+    pub gate: Option<Gate>,
 }
 
 impl<TApp> Default for ChildOptions<TApp> {
     fn default() -> Self {
-        ChildOptions { input: None, compensate: None, after: vec![], only_if: None }
+        ChildOptions { input: None, compensate: None, after: vec![], only_if: None, gate: None }
     }
 }
 
@@ -706,21 +726,119 @@ pub struct ContinueAsNew {
     pub max_events: Option<u64>,
 }
 
+/// Puts a node on one side of a change (versioning, `Workflow::change`): the node runs only for runs whose version
+/// of `change` is within `min..=max` (open ended where `None`), and is skipped otherwise. A fresh run takes the
+/// change's `max`. Made with `gate`.
+#[derive(Debug, Clone)]
+pub struct Gate {
+    pub change: String,
+    pub min: Option<u64>,
+    pub max: Option<u64>,
+}
+
+/// A `Gate` on `change` (`StepOptions::gate`, `WaitOptions::gate`, `ChildOptions::gate`). Panics when neither bound
+/// is given.
+pub fn gate(change: impl Into<String>, min: Option<u64>, max: Option<u64>) -> Gate {
+    let change = change.into();
+    assert!(min.is_some() || max.is_some(), "gate on {:?} needs a min or a max", change);
+    Gate { change, min, max }
+}
+
+impl Gate {
+    fn blueprint(&self) -> Value {
+        let mut out = json!({"change": self.change});
+        if let Some(v) = self.min {
+            out["min"] = json!(v);
+        }
+        if let Some(v) = self.max {
+            out["max"] = json!(v);
+        }
+        out
+    }
+}
+
+/// Options of a cancellation scope (`Workflow::scope_with`), enforced by the engine.
+#[derive(Debug, Clone, Default)]
+pub struct ScopeOptions {
+    /// Cancel the scope this long after its first step started (the run goes on).
+    pub timeout_ms: Option<u64>,
+    /// Cleanup that still runs when the workflow is cancelled, times out or fails; it cannot have a `timeout_ms`.
+    pub non_cancellable: bool,
+}
+
+/// An update handler of a workflow (`Workflow::update`), sent with `JoobQClient::update_workflow`; enforced by the
+/// engine. `UpdateOptions::handler(f)` gives one with a handler, `UpdateOptions::default()` one without.
+pub struct UpdateOptions<TApp> {
+    /// Runs as the activity `<workflow>/@update/<name>` and returns the update's result. It gets the task's payload
+    /// as is (`input`, resolved by the engine), not retried, within `timeout_ms` (default 30 s).
+    pub handler: Option<Handler<TApp>>,
+    /// A reference (e.g. `update_input(Some("name"))`) that must be truthy, or the update is rejected with `message`.
+    pub validate: Option<Value>,
+    /// The rejection's message when `validate` is not truthy.
+    pub message: Option<String>,
+    /// The handler's payload: references only (as `ChildOptions::input`), `${update.input}` when `None`.
+    pub input: Option<Value>,
+    /// Without a handler, the result: references only, `${update.input}` when `None`.
+    pub result: Option<Value>,
+    /// How long the handler may run.
+    pub timeout_ms: Option<u64>,
+}
+
+impl<TApp> Default for UpdateOptions<TApp> {
+    fn default() -> Self {
+        UpdateOptions { handler: None, validate: None, message: None, input: None, result: None, timeout_ms: None }
+    }
+}
+
+impl<TApp> UpdateOptions<TApp> {
+    /// Options with `handler` as the update's handler (the rest default).
+    pub fn handler<F>(handler: F) -> Self
+    where
+        F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
+    {
+        UpdateOptions { handler: Some(Arc::new(handler)), ..Default::default() }
+    }
+
+    fn blueprint(&self, name: &str) -> Value {
+        let mut spec = json!({});
+        if self.handler.is_some() {
+            spec["handler"] = json!(true);
+        }
+        if let Some(v) = &self.validate {
+            spec["validate"] = v.clone();
+        }
+        if let Some(m) = self.message.as_ref().filter(|m| !m.is_empty()) {
+            spec["message"] = json!(m);
+        }
+        if let Some(i) = &self.input {
+            spec["input"] = template(i, &format!("update {}.input", name));
+        }
+        if let Some(r) = &self.result {
+            spec["result"] = template(r, &format!("update {}.result", name));
+        }
+        if let Some(t) = self.timeout_ms {
+            spec["timeout_ms"] = json!(t);
+        }
+        spec
+    }
+}
+
 struct StepLimits {
     timeout_ms: Option<u64>,
     heartbeat_ms: Option<u64>,
     schedule_to_start_ms: Option<u64>,
 }
 
-/// What every runnable node may carry besides its kind: `after`, `only_if` and `compensate`.
+/// What every runnable node may carry besides its kind: `after`, `only_if`, `compensate` and `gate`.
 struct NodeExtras<TApp> {
     after: Vec<String>,
     only_if: Option<Value>,
     compensate: Option<Compensation<TApp>>,
+    gate: Option<Gate>,
 }
 
 impl<TApp> NodeExtras<TApp> {
-    /// Adds `after`, `only_if` and `compensate` (its references, its input defaulting to the node's output).
+    /// Adds `after`, `only_if`, `gate` and `compensate` (its references, its input defaulting to the node's output).
     fn apply(&self, name: &str, mut node: Value) -> Value {
         if !self.after.is_empty() {
             node["after"] = json!(self.after);
@@ -733,6 +851,9 @@ impl<TApp> NodeExtras<TApp> {
         if let Some(cond) = &self.only_if {
             node["only_if"] = cond.clone();
         }
+        if let Some(g) = &self.gate {
+            node["gate"] = g.blueprint();
+        }
         node
     }
 }
@@ -743,6 +864,7 @@ enum Node<TApp> {
     Timer { name: String, duration_ms: u64, extras: NodeExtras<TApp> },
     Child { name: String, workflow: String, input: Option<Value>, extras: NodeExtras<TApp> },
     Group { name: String, parallel: bool, children: Vec<Node<TApp>> },
+    Scope { name: String, options: ScopeOptions, children: Vec<Node<TApp>> },
 }
 
 fn retry_blueprint(r: &RetryPolicy) -> Value {
@@ -787,18 +909,28 @@ impl<TApp> Node<TApp> {
                 "name": name, "kind": if *parallel { "parallel" } else { "sequence" },
                 "children": children.iter().map(|c| c.blueprint()).collect::<Vec<_>>(),
             }),
+            Node::Scope { name, options, children } => {
+                let mut node = json!({"name": name, "kind": "scope", "children": children.iter().map(|c| c.blueprint()).collect::<Vec<_>>()});
+                if let Some(t) = options.timeout_ms {
+                    node["timeout_ms"] = json!(t);
+                }
+                if options.non_cancellable {
+                    node["non_cancellable"] = json!(true);
+                }
+                node
+            }
         }
     }
 
     fn name(&self) -> &str {
         match self {
-            Node::Step { name, .. } | Node::WaitFor { name, .. } | Node::Timer { name, .. } | Node::Child { name, .. } | Node::Group { name, .. } => name,
+            Node::Step { name, .. } | Node::WaitFor { name, .. } | Node::Timer { name, .. } | Node::Child { name, .. } | Node::Group { name, .. } | Node::Scope { name, .. } => name,
         }
     }
 }
 
 /// A code-first workflow, the same DSL as `JoobQPro::Workflows::DSL` (step, wait_for, timer, child, parallel,
-/// sequence, continue_as_new).
+/// sequence, scope, continue_as_new, change, update).
 pub struct Workflow<TApp> {
     pub name: String,
     pub version: u32,
@@ -809,11 +941,16 @@ pub struct Workflow<TApp> {
     nodes: Vec<Node<TApp>>,
     declared: HashSet<String>,
     continuation: Option<Value>,
+    /// Declared changes, in order: (id, min, max).
+    changes: Vec<(String, u64, u64)>,
+    updates: Vec<(String, UpdateOptions<TApp>)>,
+    /// Built inside a scope (directly or through a group): scopes do not nest.
+    in_scope: bool,
 }
 
 impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     pub fn new(name: impl Into<String>) -> Self {
-        Workflow { name: name.into(), version: 1, timeout_ms: None, task_queue: "workflows".into(), queries: HashMap::new(), nodes: vec![], declared: HashSet::new(), continuation: None }
+        Workflow { name: name.into(), version: 1, timeout_ms: None, task_queue: "workflows".into(), queries: HashMap::new(), nodes: vec![], declared: HashSet::new(), continuation: None, changes: vec![], updates: vec![], in_scope: false }
     }
 
     pub fn version(mut self, version: u32) -> Self {
@@ -844,6 +981,16 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         if let Some(c) = &self.continuation {
             blueprint["continue_as_new"] = c.clone();
         }
+        if !self.changes.is_empty() {
+            blueprint["changes"] = json!(self.changes.iter().map(|(id, min, max)| json!({"id": id, "min": min, "max": max})).collect::<Vec<_>>());
+        }
+        if !self.updates.is_empty() {
+            let mut updates = Map::new();
+            for (name, options) in &self.updates {
+                updates.insert(name.clone(), options.blueprint(name));
+            }
+            blueprint["updates"] = Value::Object(updates);
+        }
         blueprint
     }
 
@@ -866,6 +1013,37 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
             policy["max_events"] = json!(n);
         }
         self.continuation = Some(policy);
+        self
+    }
+
+    /// Declares a change (versioning, like Temporal's getVersion): a run's version of it is fixed when it first
+    /// reaches a gated node, a fresh run taking `max` (the usual first declaration is `change(id, 0, 1)`). Nodes pick a
+    /// side with `gate: Some(gate(id, min, max))`. Raise `min` only once no open run is on an older path. Panics when
+    /// `min` is above `max`.
+    pub fn change(mut self, id: impl Into<String>, min: u64, max: u64) -> Self {
+        let id = id.into();
+        assert!(min <= max, "change {:?} in workflow {:?}: min is above max", id, self.name);
+        match self.changes.iter_mut().find(|(c, _, _)| *c == id) {
+            Some(c) => *c = (id, min, max),
+            None => self.changes.push((id, min, max)),
+        }
+        self
+    }
+
+    /// An update handler (`JoobQClient::update_workflow`): `options.validate` (a reference, e.g.
+    /// `update_input(Some("name"))`) must be truthy or the update is rejected with `options.message`; then the handler
+    /// runs as a step of the run (its payload is `options.input`, by default the update's input, and its return value is
+    /// the result), or, without one, `options.result` (references only) is the result. References may read the run
+    /// (`input`, `output`) and `update_input`. Panics on a duplicate name, a `validate` that is not a reference, or a
+    /// literal in `input` or `result`.
+    pub fn update(mut self, name: impl Into<String>, options: UpdateOptions<TApp>) -> Self {
+        let name = name.into();
+        assert!(!self.updates.iter().any(|(n, _)| *n == name), "duplicate update {:?} in workflow {:?}", name, self.name);
+        if let Some(v) = &options.validate {
+            assert!(is_reference(v), "update {:?}: validate must be a reference (update_input, input, output, reference), not {}", name, v);
+        }
+        options.blueprint(&name); // checks input and result are templates
+        self.updates.push((name, options));
         self
     }
 
@@ -914,7 +1092,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         self.check_condition(&name, &options.only_if);
         self.declare(&name, &options.input, &options.after);
         let limits = StepLimits { timeout_ms: options.timeout_ms, heartbeat_ms: options.heartbeat_ms, schedule_to_start_ms: options.schedule_to_start_ms };
-        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate };
+        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate, gate: options.gate };
         self.nodes.push(Node::Step { name, handler: Arc::new(handler), input: options.input, retry: options.retry, limits, extras });
         self
     }
@@ -930,7 +1108,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         let name = name.into();
         self.check_condition(&name, &options.only_if);
         self.declare(&name, &Value::Null, &options.after);
-        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate };
+        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate, gate: options.gate };
         self.nodes.push(Node::WaitFor { name, signal: signal.into(), timeout_ms, extras });
         self
     }
@@ -946,7 +1124,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         let name = name.into();
         self.check_condition(&name, &options.only_if);
         self.declare(&name, &Value::Null, &options.after);
-        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate };
+        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate, gate: options.gate };
         self.nodes.push(Node::Timer { name, duration_ms, extras });
         self
     }
@@ -969,7 +1147,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         }
         self.check_condition(&name, &options.only_if);
         self.declare(&name, options.input.as_ref().unwrap_or(&Value::Null), &options.after);
-        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate };
+        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate, gate: options.gate };
         self.nodes.push(Node::Child { name, workflow: workflow.workflow_name(), input: options.input, extras });
         self
     }
@@ -984,9 +1162,34 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         self.group(false, build)
     }
 
+    /// A cancellation scope: the nodes built on `b` run in sequence and can be cancelled as a unit (from the console or
+    /// API, or after `timeout_ms`) while the rest of the run goes on; a cancelled step counts as finished with a null
+    /// output. A running step sees the cancel through `ctx.heartbeat()` (it answers true: stop early). Needs the engine.
+    pub fn scope(self, name: impl Into<String>, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+        self.scope_with(name, ScopeOptions::default(), build)
+    }
+
+    /// `scope` with options: `timeout_ms`, or `non_cancellable` (cleanup that still runs when the workflow is
+    /// cancelled, times out or fails). Panics on a scope inside a scope (also through a `parallel` or `sequence`),
+    /// `non_cancellable` with `timeout_ms`, or a scope without steps.
+    pub fn scope_with(mut self, name: impl Into<String>, options: ScopeOptions, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
+        let name = name.into();
+        assert!(!self.in_scope, "scope {:?} in workflow {:?} is inside another scope: scopes do not nest", name, self.name);
+        assert!(!(options.non_cancellable && options.timeout_ms.is_some()), "scope {:?} is non_cancellable and cannot time out", name);
+        let mut sub = Workflow::new(self.name.clone());
+        sub.declared = self.declared.clone();
+        sub.in_scope = true;
+        let sub = build(sub);
+        assert!(!sub.nodes.is_empty(), "scope {:?} in workflow {:?} has no steps", name, self.name);
+        self.declared.extend(sub.declared);
+        self.nodes.push(Node::Scope { name, options, children: sub.nodes });
+        self
+    }
+
     fn group(mut self, parallel: bool, build: impl FnOnce(Workflow<TApp>) -> Workflow<TApp>) -> Self {
         let mut sub = Workflow::new(self.name.clone());
         sub.declared = self.declared.clone();
+        sub.in_scope = self.in_scope;
         let sub = build(sub);
         self.declared.extend(sub.declared);
         let name = format!("{}_{}", if parallel { "parallel" } else { "sequence" }, self.nodes.len() + 1);
@@ -1020,12 +1223,14 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     /// The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
     /// run (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine
     /// retries it, compensates and waits. The step's input is resolved as `execute` does, against the run's input
-    /// (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
+    /// (the task's payload) and the outputs of the steps that completed (the task's checkpoints). Steps in a scope
+    /// are included; an update handler is `<workflow>/@update/<name>` and gets the task's payload as is (the engine
+    /// resolved its input).
     pub fn activities(&self) -> HashMap<String, Handler<TApp>> {
         fn visit<TApp: Send + Sync + 'static>(workflow: &str, nodes: &[Node<TApp>], found: &mut HashMap<String, Handler<TApp>>) {
             for node in nodes {
                 let (name, extras) = match node {
-                    Node::Group { children, .. } => {
+                    Node::Group { children, .. } | Node::Scope { children, .. } => {
                         visit(workflow, children, found);
                         continue;
                     }
@@ -1056,8 +1261,19 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         }
         let mut found = HashMap::new();
         visit(&self.name, &self.nodes, &mut found);
+        for (update, options) in &self.updates {
+            if let Some(h) = &options.handler {
+                // The engine resolved the handler's input already: the payload is passed as is.
+                found.insert(update_activity_name(&self.name, update), h.clone());
+            }
+        }
         found
     }
+}
+
+/// The activity the engine sends an update handler of an SDK workflow under.
+fn update_activity_name(workflow: &str, update: &str) -> String {
+    format!("{}/@update/{}", workflow, update)
 }
 
 /// The activity the engine sends a step (or its compensation) of an SDK workflow under.
@@ -1108,6 +1324,7 @@ fn run_node<TApp: Send + Sync + 'static>(
             Err(Error::suspended(json!({"step_id": name, "kind": "signal", "signal": signal, "timeout_ms": timeout_ms})))
         }
         Node::Child { name, .. } => Err(Error::new(format!("step {:?} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)", name))),
+        Node::Scope { name, .. } => Err(Error::new(format!("scope {:?} needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)", name))),
         Node::Step { name, handler, input: spec, retry, extras, .. } => {
             let step_in = resolve_references(spec, input, &ctx.checkpoints());
             let out = ctx.step(name, || {
@@ -1262,6 +1479,23 @@ impl JoobQClient {
     pub fn signal_workflow(&self, id: &str, name: &str, payload: Value) -> Result<bool> {
         let res = self.post(&format!("/api/v1/sdk/workflows/{}/signal", id), json!({"name": name, "payload": payload}))?;
         Ok(res["accepted"].as_bool().unwrap_or(false))
+    }
+
+    /// Sends an update to a running workflow's update handler (Pro; 402 without a licence) and waits up to `wait_ms`
+    /// (100 to 30000, the server's default 10000) for its outcome: `{update_id, name, status, result, error, reason,
+    /// message}`. `status` is `completed`, `rejected` (its `validate` failed: `reason`, `message`), `failed`, or
+    /// `accepted` when the handler had not answered in time (the gateway's 202, not an error: send again with the same
+    /// `update_id` to wait for the same update).
+    pub fn update_workflow(&self, id: &str, name: &str, input: Value, update_id: Option<&str>, wait_ms: Option<u64>) -> Result<Value> {
+        let mut body = json!({"name": name, "input": input});
+        if let Some(u) = update_id {
+            body["update_id"] = json!(u);
+        }
+        if let Some(w) = wait_ms {
+            body["wait_ms"] = json!(w);
+        }
+        // ureq answers a 2xx (the 200 of an outcome, the 202 of `accepted`) as Ok: both return the body.
+        self.post(&format!("/api/v1/sdk/workflows/{}/updates", path_segment(id)), body)
     }
 
     /// One run (Pro; 402 without a licence): `{id, name, status, closed, run, started_at, closed_at, continued_to, output,

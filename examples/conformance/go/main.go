@@ -270,6 +270,17 @@ func main() {
 			})
 		}),
 		// #endregion client-reads
+		// #region wf-update-client
+		joobq.DefineJob[*App]("conf.wfupdate", opts, func(p map[string]any, ec *EC) (any, error) {
+			wf, _ := p["wf_id"].(string)
+			outcome, err := ec.UpdateWorkflow(wf, "echo", map[string]any{"v": p["probe"]}, "", 10000)
+			if err != nil {
+				return nil, err
+			}
+			result, _ := outcome["result"].(map[string]any)
+			return report(ec, "wfupdate", p, map[string]any{"status": outcome["status"], "got": result["got"]})
+		}),
+		// #endregion wf-update-client
 		uniqueSlow,
 		// #region job-unique-mode
 		joobq.DefineJob[*App]("conf.produce_unique", opts, func(p map[string]any, ec *EC) (any, error) {
@@ -332,6 +343,21 @@ func main() {
 		return map[string]any{"start_ms": start, "end_ms": nowMs()}, nil
 	}
 	charge := func(map[string]any, *EC) (any, error) { return nil, joobq.NewNonRetryableError("card declined") }
+	// #region wf-scope-activity
+	// longStep runs until its scope is cancelled: ec.Heartbeat() answers true once a cancel was asked for.
+	longStep := func(_ map[string]any, ec *EC) (any, error) {
+		for range 150 {
+			if cancelled, _ := ec.Heartbeat(); cancelled {
+				return map[string]any{"stopped": true}, nil
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return map[string]any{"stopped": false}, nil
+	}
+	// #endregion wf-scope-activity
+	// #region wf-update-handler
+	rename := func(in map[string]any, _ *EC) (any, error) { return map[string]any{"renamed": in["name"]}, nil }
+	// #endregion wf-update-handler
 	workflows := []*joobq.WorkflowBlueprint[*App]{
 		// #region wf-steps
 		wf("steps").
@@ -467,8 +493,28 @@ func main() {
 				return map[string]any{"released_hold": in}, nil
 			}, joobq.Output("hold")))).
 			Step("charge", charge),
-	}
 		// #endregion wf-wait-compensation
+		// #region wf-scope
+		wf("scoped").
+			Scope("optional", func(s *joobq.WorkflowBlueprint[*App]) { s.Step("long", longStep, joobq.WithHeartbeat[*App](5000)) }).
+			Step("after", ok),
+		wf("shield").
+			Step("charge", charge).
+			Scope("cleanup", func(s *joobq.WorkflowBlueprint[*App]) { s.Step("tidy", ok) }, joobq.ScopeOptions{NonCancellable: true}),
+		// #endregion wf-scope
+		// #region wf-update
+		wf("upd").
+			WaitFor("hold", "go", 60000).
+			Update("rename", joobq.UpdateOptions[*App]{Handler: rename, Validate: joobq.UpdateInput("name"), Message: "name is required"}).
+			Update("echo", joobq.UpdateOptions[*App]{Result: map[string]any{"got": joobq.UpdateInput()}}),
+		// #endregion wf-update
+		// #region wf-change-gate
+		wf("gated").
+			Change("fmt", 0, 2).
+			Step("old_way", ok, joobq.WithGate[*App](joobq.GateMax("fmt", 1))).
+			Step("new_way", ok, joobq.WithGate[*App](joobq.GateMin("fmt", 2))),
+		// #endregion wf-change-gate
+	}
 
 	// #region worker
 	client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQ_SDK_TOKEN"))

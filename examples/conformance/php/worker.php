@@ -254,6 +254,18 @@ final class WfClientJob extends ConfJob
 }
 // #endregion client-reads
 
+// #region wf-update-client
+final class WfUpdateJob extends ConfJob
+{
+    public static function jobName(): string { return 'conf.wfupdate'; }
+    public static function perform(array $p, ExecutionContext $ctx): mixed
+    {
+        $outcome = $ctx->updateWorkflow($p['wf_id'], 'echo', ['v' => $p['probe']], waitMs: 10000);
+        return report($ctx, 'wfupdate', $p, ['status' => $outcome['status'] ?? null, 'got' => $outcome['result']['got'] ?? null]);
+    }
+}
+// #endregion wf-update-client
+
 final class UniqueSlowJob extends ConfJob
 {
     public static function jobName(): string { return 'conf.uniqueslow'; }
@@ -408,6 +420,28 @@ function release_hold(mixed $i, ExecutionContext $ctx): array
     return ['released_hold' => $i];
 }
 
+// #region wf-scope-activity
+/** Runs until its scope is cancelled: `$ctx->heartbeat()` answers true once a cancel was asked for. */
+function long_step(mixed $i, ExecutionContext $ctx): array
+{
+    for ($n = 0; $n < 150; $n++) {
+        if ($ctx->heartbeat()) {
+            return ['stopped' => true];
+        }
+        sleep_ms(200);
+    }
+    return ['stopped' => false];
+}
+// #endregion wf-scope-activity
+
+// #region wf-update-handler
+/** The `upd` workflow's `rename` update handler: its payload is the update's input. */
+function rename_update(mixed $i, ExecutionContext $ctx): array
+{
+    return ['renamed' => $i['name']];
+}
+// #endregion wf-update-handler
+
 function ok(mixed $i, ExecutionContext $ctx): array
 {
     return ['ok' => true];
@@ -512,6 +546,22 @@ $workflows = [
     wf('waitsaga')->timer('hold', 300, compensate: DSL::compensation('release_hold', DSL::output('hold')))
         ->step('charge', 'charge'),
     // #endregion wf-wait-compensation
+    // #region wf-scope
+    wf('scoped')->scope('optional', fn ($s) => $s->step('long', 'long_step', heartbeatMs: 5000))
+        ->step('after', 'ok'),
+    wf('shield')->step('charge', 'charge')
+        ->scope('cleanup', fn ($s) => $s->step('tidy', 'ok'), nonCancellable: true),
+    // #endregion wf-scope
+    // #region wf-update
+    wf('upd')->waitFor('hold', 'go', 60000)
+        ->update('rename', 'rename_update', validate: DSL::updateInput('name'), message: 'name is required')
+        ->update('echo', result: ['got' => DSL::updateInput()]),
+    // #endregion wf-update
+    // #region wf-change-gate
+    wf('gated')->change('fmt', max: 2)
+        ->step('old_way', 'ok', gate: DSL::gate('fmt', max: 1))
+        ->step('new_way', 'ok', gate: DSL::gate('fmt', min: 2)),
+    // #endregion wf-change-gate
 ];
 
 // #region worker
@@ -519,7 +569,7 @@ $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('J
 $worker = new JoobQWorker($client, (string)getenv('CONF_WORKER_ID'), [QUEUE, WF_QUEUE], new App(),
     leaseTtlMs: (int)(getenv('CONF_LEASE_TTL_MS') ?: 30000), serviceName: 'conformance-' . LANG, concurrency: 4,
     appFactory: fn () => new App());
-foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, SlowJob::class, WfClientJob::class, MwJob::class, MwSkipJob::class] as $job) {
+foreach ([ContextJob::class, RetryJob::class, DeadJob::class, ExhaustJob::class, SealedJob::class, ProduceJob::class, RunAtJob::class, ProduceRunAtJob::class, OptJob::class, ProduceOptionsJob::class, SchedJob::class, RegisterSchedJob::class, RateLimitJob::class, UniqueSlowJob::class, ProduceUniqueJob::class, ReenqueueUniqueJob::class, SlowJob::class, WfClientJob::class, WfUpdateJob::class, MwJob::class, MwSkipJob::class] as $job) {
     $worker->registerJob($job);
 }
 foreach ($workflows as $w) {

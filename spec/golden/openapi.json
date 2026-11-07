@@ -7589,6 +7589,95 @@
         "x-required-role": "operator"
       }
     },
+    "/api/v1/sdk/workflows/{id}/updates": {
+      "post": {
+        "description": "Answers 200 with the outcome (completed, rejected or failed) or 202 with status accepted when the handler did not answer within wait_ms. A reused update_id answers the first outcome.",
+        "operationId": "JoobQUI.Api.Endpoints.Sdk.UpdateWorkflowEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "input": {},
+                  "name": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "update_id": {
+                    "type": "string"
+                  },
+                  "wait_ms": {
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.UpdateOutcome"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:operator"
+            ]
+          }
+        ],
+        "summary": "Send an update to a running workflow and wait for its outcome",
+        "tags": [
+          "Sdk"
+        ],
+        "x-required-role": "operator"
+      }
+    },
     "/api/v1/session": {
       "delete": {
         "operationId": "JoobQUI.Api.Endpoints.Session.SignOutEndpoint",

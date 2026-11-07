@@ -1,5 +1,5 @@
 // Rust conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
-use joobq::{input, json, now_ms, output, retry_policy, ChildOptions, Compensation, ContinueAsNew, EnqueueOptions, Error, ExecutionContext, JobDef, JoobQClient, ScheduleOptions, StepOptions, Value, WaitOptions, Worker, Workflow};
+use joobq::{gate, input, json, now_ms, output, retry_policy, update_input, ChildOptions, Compensation, ContinueAsNew, EnqueueOptions, Error, ExecutionContext, JobDef, JoobQClient, ScheduleOptions, ScopeOptions, StepOptions, UpdateOptions, Value, WaitOptions, Worker, Workflow};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::env;
@@ -212,6 +212,13 @@ fn main() {
             }))
         }),
         // #endregion client-reads
+        // #region wf-update-client
+        JobDef::new("conf.wfupdate", queue.clone(), |p: Value, ctx: &Ctx| {
+            let wf = p["wf_id"].as_str().unwrap_or("").to_string();
+            let outcome = ctx.update_workflow(&wf, "echo", json!({"v": p["probe"]}), None, Some(10_000))?;
+            report(ctx, "wfupdate", &p, json!({"status": outcome["status"], "got": outcome["result"]["got"]}))
+        }),
+        // #endregion wf-update-client
         JobDef::new("conf.mw", queue.clone(), |_p: Value, ctx: &Ctx| {
             ctx.app.trace(&ctx.task.id, "handler");
             Ok(json!({"x": 1}))
@@ -279,6 +286,23 @@ fn main() {
     fn charge(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
         Err(Error::non_retryable("card declined"))
     }
+    // #region wf-scope-activity
+    fn long_step(_i: Value, ctx: &Ctx) -> joobq::Result<Value> {
+        // Runs until its scope is cancelled: ctx.heartbeat() answers true once a cancel was asked for.
+        for _ in 0..150 {
+            if ctx.heartbeat()? {
+                return Ok(json!({"stopped": true}));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        Ok(json!({"stopped": false}))
+    }
+    // #endregion wf-scope-activity
+    // #region wf-update-handler
+    fn rename(i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        Ok(json!({"renamed": i["name"]}))
+    }
+    // #endregion wf-update-handler
     let wf = |kind: &str| Workflow::<App>::new(format!("conf-{}-{}", kind, lang)).task_queue(wf_queue.clone());
     let workflows = vec![
         // #region wf-steps
@@ -384,6 +408,26 @@ fn main() {
             .timer_with("hold", 300, WaitOptions { compensate: Some(Compensation::new(release_hold, Some(output("hold", None)))), ..Default::default() })
             .step("charge", charge),
         // #endregion wf-wait-compensation
+        // #region wf-scope
+        wf("scoped")
+            .scope("optional", |s| s.step_with("long", long_step, StepOptions { heartbeat_ms: Some(5000), ..Default::default() }))
+            .step("after", ok),
+        wf("shield")
+            .step("charge", charge)
+            .scope_with("cleanup", ScopeOptions { non_cancellable: true, ..Default::default() }, |s| s.step("tidy", ok)),
+        // #endregion wf-scope
+        // #region wf-update
+        wf("upd")
+            .wait_for("hold", "go", 60_000)
+            .update("rename", UpdateOptions { validate: Some(update_input(Some("name"))), message: Some("name is required".into()), ..UpdateOptions::handler(rename) })
+            .update("echo", UpdateOptions { result: Some(json!({"got": update_input(None)})), ..Default::default() }),
+        // #endregion wf-update
+        // #region wf-change-gate
+        wf("gated")
+            .change("fmt", 0, 2)
+            .step_with("old_way", ok, StepOptions { gate: Some(gate("fmt", None, Some(1))), ..Default::default() })
+            .step_with("new_way", ok, StepOptions { gate: Some(gate("fmt", Some(2), None)), ..Default::default() }),
+        // #endregion wf-change-gate
     ];
 
     // #region worker

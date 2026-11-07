@@ -96,6 +96,25 @@ module JoobQUI::Api::Endpoints::Sdk
     end
   end
 
+  # `POST /sdk/workflows/:id/updates`: 200 with the outcome (completed, rejected or failed), 202 when the handler did not
+  # answer within wait_ms (status accepted). A reused update_id answers the first outcome.
+  struct UpdateWorkflowEndpoint
+    include Azu::Endpoint(UpdateWorkflowRequest, Json(Views::UpdateOutcome))
+    include Served
+
+    post "/sdk/workflows/:id/updates"
+    summary "Send an update to a running workflow and wait for its outcome"
+    description "Answers 200 with the outcome (completed, rejected or failed) or 202 with status accepted when the handler did not answer within wait_ms. A reused update_id answers the first outcome."
+
+    def initialize(@gateway : Resources::SdkGateway)
+    end
+
+    def call : Json(Views::UpdateOutcome)
+      outcome, code = @gateway.update_workflow(params["id"], update_workflow_request, api)
+      Json(Views::UpdateOutcome).new(outcome, code)
+    end
+  end
+
   struct DescribeWorkflowEndpoint
     include Azu::Endpoint(NoInput, Azu::Response::Json(Views::SdkWorkflowRun))
     include Served

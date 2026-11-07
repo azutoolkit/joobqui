@@ -22,6 +22,7 @@
 #   - GET /api/v1/sdk/workflows/{id}/result: The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close
 #   - POST /api/v1/sdk/workflows/{id}/search-attributes: Set and remove search attributes of a workflow's open run
 #   - POST /api/v1/sdk/workflows/{id}/signal: Deliver an asynchronous signal to a running workflow
+#   - POST /api/v1/sdk/workflows/{id}/updates: Send an update to a running workflow and wait for its outcome
 # NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 # excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
 
@@ -63,6 +64,11 @@ module JoobQ
   # the step without another attempt.
   RetryPolicy = Struct.new(:attempts, :initial_ms, :backoff, :maximum_ms, :non_retryable, keyword_init: true)
   Compensation = Struct.new(:handler, :input, :activity, keyword_init: true)
+  # Puts a node on one side of a change (versioning): it runs only for runs whose version of `change` is within
+  # `min..max` (open ended when nil), and is skipped otherwise. Made with `gate`.
+  Gate = Struct.new(:change, :min, :max, keyword_init: true)
+  # An update handler declared with `WorkflowBlueprint#update`.
+  UpdateDef = Struct.new(:name, :handler, :validate, :message, :input, :result, :timeout_ms, keyword_init: true)
   DataRef = Struct.new(:expr) do
     def to_s
       expr
@@ -86,6 +92,21 @@ module JoobQ
 
     def output(step_name, key = nil)
       key.nil? ? DataRef.new("${steps.#{step_name}.output}") : DataRef.new("${steps.#{step_name}.output.#{key}}")
+    end
+
+    # The input of the update being handled (`${update.input}`, or `${update.input.<key>}`): for an update's
+    # `validate`, `input` and `result`.
+    def update_input(key = nil)
+      key.nil? ? DataRef.new("${update.input}") : DataRef.new("${update.input.#{key}}")
+    end
+
+    # A gate on the change `change` (see `WorkflowBlueprint#change`), for the `gate:` option of `step`, `wait_for`,
+    # `timer` and `child`: the node runs only for runs whose version of the change is within `min..max`. At least one
+    # bound is required (ArgumentError otherwise).
+    def gate(change, min: nil, max: nil)
+      raise ArgumentError, "gate on #{change.to_s.inspect} needs a min or a max" if min.nil? && max.nil?
+
+      Gate.new(change: change.to_s, min: min, max: max)
     end
 
     def ref(path)
@@ -252,7 +273,7 @@ module JoobQ
   class WorkflowBlueprint
     include DSL
 
-    attr_reader :name, :version, :timeout_ms, :task_queue, :steps, :queries, :continuation
+    attr_reader :name, :version, :timeout_ms, :task_queue, :steps, :queries, :continuation, :changes, :updates
 
     # `timeout_ms` is the whole run's deadline (none by default), enforced by the engine.
     def initialize(name, version: 1, timeout_ms: nil, task_queue: "workflows")
@@ -264,6 +285,9 @@ module JoobQ
       @queries = {}
       @declared_steps = {}
       @continuation = nil
+      @changes = {}
+      @updates = {}
+      @in_scope = false
     end
 
     def query(name, expr)
@@ -274,12 +298,14 @@ module JoobQ
     # A step. `after` names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a `parallel`
     # group); `timeout_ms` limits one attempt, `heartbeat_ms` how long the handler may go without calling
     # `ctx.heartbeat`, `schedule_to_start_ms` how long the step may wait for a worker; `only_if` (a reference) runs the
-    # step only when it is truthy, else the step is skipped. The engine enforces them.
+    # step only when it is truthy, else the step is skipped; `gate` (see `gate`) runs it only on one side of a change.
+    # The engine enforces them.
     def step(name, activity = nil, input: nil, retry_policy: nil, retry: nil, compensate: nil, after: [], timeout_ms: nil,
-             heartbeat_ms: nil, schedule_to_start_ms: nil, only_if: nil, &block)
+             heartbeat_ms: nil, schedule_to_start_ms: nil, only_if: nil, gate: nil, &block)
       step_name = name.to_s
       after = Array(after).map(&:to_s)
       check_condition!(step_name, only_if)
+      check_gate!(step_name, gate)
       validate_and_register!(step_name, input, after)
       callable = JoobQ.normalize_callable(activity || block)
       @steps << {
@@ -294,31 +320,37 @@ module JoobQ
         timeout_ms: timeout_ms,
         heartbeat_ms: heartbeat_ms,
         schedule_to_start_ms: schedule_to_start_ms,
-        only_if: only_if
+        only_if: only_if,
+        gate: gate
       }
       self
     end
 
     # Waits for a signal. `after` names earlier steps it also waits for, `only_if` (a reference) skips the wait unless
-    # it is truthy, `compensate` undoes it when the run fails (its input defaults to the signal's payload).
-    def wait_for(name, signal:, timeout_ms: 600_000, after: [], only_if: nil, compensate: nil)
+    # it is truthy, `compensate` undoes it when the run fails (its input defaults to the signal's payload), `gate` as on
+    # `step`.
+    def wait_for(name, signal:, timeout_ms: 600_000, after: [], only_if: nil, compensate: nil, gate: nil)
       step_name = name.to_s
       after = Array(after).map(&:to_s)
       check_condition!(step_name, only_if)
+      check_gate!(step_name, gate)
       validate_and_register!(step_name, nil, after)
       @steps << { kind: "wait_for", name: step_name, signal: signal.to_s, timeout_ms: timeout_ms, after: after,
-                  only_if: only_if, compensate: compensate }
+                  only_if: only_if, compensate: compensate, gate: gate }
       self
     end
 
     # Sleeps `for_ms` durably. `after` names earlier steps it also waits for, `only_if` (a reference) skips the timer
-    # unless it is truthy, `compensate` undoes it when the run fails (its input defaults to the timer's output).
-    def timer(name, for_ms:, after: [], only_if: nil, compensate: nil)
+    # unless it is truthy, `compensate` undoes it when the run fails (its input defaults to the timer's output), `gate`
+    # as on `step`.
+    def timer(name, for_ms:, after: [], only_if: nil, compensate: nil, gate: nil)
       step_name = name.to_s
       after = Array(after).map(&:to_s)
       check_condition!(step_name, only_if)
+      check_gate!(step_name, gate)
       validate_and_register!(step_name, nil, after)
-      @steps << { kind: "timer", name: step_name, duration_ms: for_ms, after: after, only_if: only_if, compensate: compensate }
+      @steps << { kind: "timer", name: step_name, duration_ms: for_ms, after: after, only_if: only_if, compensate: compensate,
+                  gate: gate }
       self
     end
 
@@ -326,17 +358,18 @@ module JoobQ
     # node's. The engine starts the child and resolves `input` (references only: `input`, `output`, `ref`, in hashes and
     # arrays; the parent run's input when omitted). A child is not retried and has no timeout of its own: give the child
     # workflow's steps retries, and the child workflow a `timeout_ms`. `compensate` undoes it when the run fails (its
-    # input defaults to the child's output), `after` and `only_if` as on `step`. The child workflow must be registered
-    # before a run reaches this node.
-    def child(name, workflow, input: nil, compensate: nil, after: [], only_if: nil)
+    # input defaults to the child's output), `after`, `only_if` and `gate` as on `step`. The child workflow must be
+    # registered before a run reaches this node.
+    def child(name, workflow, input: nil, compensate: nil, after: [], only_if: nil, gate: nil)
       step_name = name.to_s
       after = Array(after).map(&:to_s)
       JoobQ.template(input, "#{step_name}.input") unless input.nil?
       check_condition!(step_name, only_if)
+      check_gate!(step_name, gate)
       validate_and_register!(step_name, input, after)
       child_name = workflow.is_a?(WorkflowBlueprint) ? workflow.name : workflow.to_s
       @steps << { kind: "child", name: step_name, workflow: child_name, input_spec: input, compensate: compensate,
-                  after: after, only_if: only_if }
+                  after: after, only_if: only_if, gate: gate }
       self
     end
 
@@ -357,9 +390,68 @@ module JoobQ
       self
     end
 
+    # Declares a change (versioning, like Temporal's getVersion): runs that reach a gated node fresh take `max`, runs
+    # that went past it on the old path keep 0; nodes pick a side with `gate: gate(id, min: ..., max: ...)`. Raise `min`
+    # only once no open run is on an older path. `min` above `max` is an ArgumentError.
+    def change(id, min: 0, max: 1)
+      raise ArgumentError, "change #{id.to_s.inspect} in workflow '#{@name}': min is above max" if min > max
+
+      @changes[id.to_s] = { "min" => min, "max" => max }
+      self
+    end
+
+    # An update handler (`Client#update_workflow`): `validate` (a reference, e.g. `update_input("name")`) must be truthy
+    # or the update is rejected with `message`; then `handler` runs as a step of the run (its payload is `input`, by
+    # default the update's input, and its return value is the result), or, without one, `result` (a template of
+    # references) is the result; `timeout_ms` limits the handler. References may read the run (`input`, `output`) and
+    # `update_input`. A duplicate name, a `validate` that is not a reference, or a literal in `input`/`result` is an
+    # ArgumentError.
+    def update(name, handler = nil, validate: nil, message: nil, input: nil, result: nil, timeout_ms: nil, &block)
+      update_name = name.to_s
+      raise ArgumentError, "Duplicate update '#{update_name}' in workflow '#{@name}'" if @updates.key?(update_name)
+      unless validate.nil? || validate.is_a?(DataRef)
+        raise ArgumentError, "update '#{update_name}': validate must be a reference (update_input, input, output, ref)"
+      end
+
+      JoobQ.template(input, "update #{update_name}.input") unless input.nil?
+      JoobQ.template(result, "update #{update_name}.result") unless result.nil?
+      target = handler || block
+      fn = target.nil? ? nil : JoobQ.normalize_callable(target)
+      @updates[update_name] = UpdateDef.new(name: update_name, handler: fn, validate: validate, message: message,
+                                            input: input, result: result, timeout_ms: timeout_ms)
+      self
+    end
+
+    # A cancellation scope: its steps (declared in the block) run in sequence and can be cancelled as a unit (from the
+    # console or API, or after `timeout_ms` from its first step's start) while the rest of the run goes on; a cancelled
+    # step counts as finished with a null output. A `non_cancellable` scope holds cleanup that still runs when the
+    # workflow is cancelled, times out or fails (it cannot have a timeout). A running step sees a cancel through
+    # `ctx.heartbeat`. Scopes do not nest, and a scope needs at least one step (ArgumentError otherwise).
+    def scope(name, timeout_ms: nil, non_cancellable: false, &block)
+      scope_name = name.to_s
+      if @in_scope
+        raise ArgumentError, "scope '#{scope_name}' in workflow '#{@name}' is inside another scope: scopes do not nest"
+      end
+      if non_cancellable && !timeout_ms.nil?
+        raise ArgumentError, "scope '#{scope_name}' is non_cancellable and cannot time out"
+      end
+
+      sub = WorkflowBlueprint.new("#{@name}:scope", version: @version, timeout_ms: @timeout_ms, task_queue: @task_queue)
+      @declared_steps.each_key { |k| sub.send(:mark_declared!, k) }
+      sub.send(:enter_scope!)
+      sub.instance_eval(&block) if block
+      raise ArgumentError, "scope '#{scope_name}' in workflow '#{@name}' has no steps" if sub.steps.empty?
+
+      sub.send(:declared_keys).each { |k| mark_declared!(k) }
+      @steps << { kind: "scope", name: scope_name, children: sub.steps, timeout_ms: timeout_ms,
+                  non_cancellable: non_cancellable ? true : false }
+      self
+    end
+
     def parallel(&block)
       sub = WorkflowBlueprint.new("#{@name}:parallel", version: @version, timeout_ms: @timeout_ms, task_queue: @task_queue)
       @declared_steps.each_key { |k| sub.send(:mark_declared!, k) }
+      sub.send(:enter_scope!) if @in_scope
       sub.instance_eval(&block)
       sub.send(:declared_keys).each { |k| mark_declared!(k) }
       @steps << { kind: "parallel", name: "parallel_#{@steps.length + 1}", children: sub.steps }
@@ -369,6 +461,7 @@ module JoobQ
     def sequence(&block)
       sub = WorkflowBlueprint.new("#{@name}:sequence", version: @version, timeout_ms: @timeout_ms, task_queue: @task_queue)
       @declared_steps.each_key { |k| sub.send(:mark_declared!, k) }
+      sub.send(:enter_scope!) if @in_scope
       sub.instance_eval(&block)
       sub.send(:declared_keys).each { |k| mark_declared!(k) }
       @steps << { kind: "sequence", name: "sequence_#{@steps.length + 1}", children: sub.steps }
@@ -386,14 +479,31 @@ module JoobQ
       }
       blueprint["timeout_ms"] = @timeout_ms unless @timeout_ms.nil? # the whole run's deadline, enforced by the engine
       blueprint["continue_as_new"] = @continuation.dup unless @continuation.nil?
+      blueprint["changes"] = @changes.map { |id, bounds| { "id" => id }.merge(bounds) } unless @changes.empty?
+      blueprint["updates"] = @updates.transform_values { |u| update_spec(u) } unless @updates.empty?
       blueprint
+    end
+
+    private def update_spec(update)
+      spec = {}
+      spec["handler"] = true unless update.handler.nil?
+      spec["validate"] = update.validate.expr unless update.validate.nil?
+      spec["message"] = update.message unless update.message.nil? || update.message.to_s.empty?
+      spec["input"] = JoobQ.template(update.input, "update #{update.name}.input") unless update.input.nil?
+      spec["result"] = JoobQ.template(update.result, "update #{update.name}.result") unless update.result.nil?
+      spec["timeout_ms"] = update.timeout_ms unless update.timeout_ms.nil?
+      spec
     end
 
     private def blueprint_node(node)
       out = { "name" => node[:name], "kind" => node[:kind] }
       case node[:kind]
-      when "parallel", "sequence"
+      when "parallel", "sequence", "scope"
         out["children"] = node[:children].map { |c| blueprint_node(c) }
+        if node[:kind] == "scope"
+          out["timeout_ms"] = node[:timeout_ms] unless node[:timeout_ms].nil?
+          out["non_cancellable"] = true if node[:non_cancellable]
+        end
       when "wait_for"
         out.merge!("signal" => node[:signal], "timeout_ms" => node[:timeout_ms])
       when "timer"
@@ -409,12 +519,18 @@ module JoobQ
         end
         out["retry"] = blueprint_retry(node[:retry]) if node[:retry]
       end
-      unless %w[parallel sequence].include?(node[:kind]) # a step, wait, timer or child can be undone and skipped
+      unless %w[parallel sequence scope].include?(node[:kind]) # a step, wait, timer or child can be undone, skipped, gated
         if (c = node[:compensate])
           out["compensate"] = { "activity" => c.activity,
                                 "references" => JoobQ.collect_references(c.input.nil? ? output(node[:name]) : c.input) }
         end
         out["only_if"] = node[:only_if].expr unless node[:only_if].nil?
+        if (g = node[:gate])
+          gate_out = { "change" => g.change }
+          gate_out["min"] = g.min unless g.min.nil?
+          gate_out["max"] = g.max unless g.max.nil?
+          out["gate"] = gate_out
+        end
       end
       out["after"] = node[:after].dup unless node[:after].nil? || node[:after].empty?
       out
@@ -441,6 +557,8 @@ module JoobQ
           out = {}
           threads.each { |(name, t)| out[name] = t.value }
           out
+        when "scope"
+          raise "scope #{node[:name].inspect} needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)"
         when "child"
           raise "step #{node[:name].inspect} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)"
         when "timer"
@@ -506,7 +624,8 @@ module JoobQ
 
     # The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
     # run (`<workflow>/<step>`, compensations `<workflow>/<node>/compensate`, for waits, timers and children too; a
-    # child has no handler of its own: the engine runs the child workflow). Each runs its step once: the engine
+    # child has no handler of its own: the engine runs the child workflow; update handlers `<workflow>/@update/<name>`,
+    # which receive the task's payload as is: the engine resolved their input). Each runs its step once: the engine
     # retries it, compensates and waits. The step's input is resolved as `execute` does, against the run's input (the
     # task's payload) and the outputs of the steps that completed (the task's checkpoints).
     def activities
@@ -514,7 +633,7 @@ module JoobQ
       visit = lambda do |nodes|
         nodes.each do |node|
           case node[:kind]
-          when "sequence", "parallel"
+          when "sequence", "parallel", "scope"
             visit.call(node[:children])
           else
             found[JoobQ.activity_task_name(@name, node[:name])] = step_activity(node) if node[:kind] == "step"
@@ -525,6 +644,9 @@ module JoobQ
         end
       end
       visit.call(@steps)
+      @updates.each_value do |u|
+        found[JoobQ.update_task_name(@name, u.name)] = u.handler unless u.handler.nil?
+      end
       found
     end
 
@@ -549,6 +671,16 @@ module JoobQ
 
     def declared_keys
       @declared_steps.keys
+    end
+
+    def enter_scope!
+      @in_scope = true
+    end
+
+    def check_gate!(step_name, gate)
+      return if gate.nil? || gate.is_a?(Gate)
+
+      raise ArgumentError, "Step '#{step_name}' in workflow '#{@name}': gate must be made with gate(change, min:, max:)"
     end
 
     # `only_if` must be a reference to the input or to an earlier step.
@@ -585,6 +717,11 @@ module JoobQ
   # The activity the engine sends a step (or its compensation) of an SDK workflow under.
   def self.activity_task_name(workflow_name, step, compensate: false)
     compensate ? "#{workflow_name}/#{step}/compensate" : "#{workflow_name}/#{step}"
+  end
+
+  # The activity the engine sends an update handler of an SDK workflow under.
+  def self.update_task_name(workflow_name, update)
+    "#{workflow_name}/@update/#{update}"
   end
 
   # A workflow blueprint. `timeout_ms` is the whole run's deadline (none by default), enforced by the engine.
@@ -712,6 +849,10 @@ module JoobQ
 
     def signal_workflow(id:, name:, payload: nil)
       @client.signal_workflow(id: id, name: name, payload: payload)
+    end
+
+    def update_workflow(id, name, input: nil, update_id: nil, wait_ms: nil)
+      @client.update_workflow(id, name, input: input, update_id: update_id, wait_ms: wait_ms)
     end
 
     def upsert_workflow_attributes(id, set: nil, remove: nil)
@@ -876,6 +1017,18 @@ module JoobQ
         name: name,
         payload: payload
       })
+    end
+
+    # Sends an update to a running workflow's update handler `name` (Pro; 402 without a licence) with
+    # POST /sdk/workflows/:id/updates and waits up to `wait_ms` (100 to 30000, default 10000) for its outcome. Answers
+    # `{"update_id", "name", "status", "result", "error", "reason", "message"}`: `status` is completed, rejected
+    # (validate failed: `reason`, `message`), failed, or accepted (a 202) when the handler had not answered in time
+    # (send again with the same `update_id` to wait for the same update).
+    def update_workflow(id, name, input: nil, update_id: nil, wait_ms: nil)
+      body = { name: name, input: input }
+      body[:update_id] = update_id unless update_id.nil?
+      body[:wait_ms] = Integer(wait_ms) unless wait_ms.nil?
+      post("/api/v1/sdk/workflows/#{segment(id)}/updates", body)
     end
 
     # One run (Pro; 402 without a licence) with GET /sdk/workflows/:id. Answers `{"id", "name", "status", "closed",

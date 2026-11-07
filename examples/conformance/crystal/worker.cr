@@ -308,7 +308,31 @@ module Conf
     end
   end
 
-  {% for a in %w[StepA StepB Flaky Reserve Release Charge One Two Join Ok Approved Now First Slow Branch Doubled Timed Declined Beating Sleepy Check Pre Count ReleaseHold] %}
+  # region wf-scope-activity
+  # Runs until its scope is cancelled: ctx.cancel_requested? turns true once a cancel was asked for.
+  class LongStep
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      150.times do
+        ctx.heartbeat
+        return Conf.any({stopped: true}) if ctx.cancel_requested?
+        sleep 200.milliseconds
+      end
+      Conf.any({stopped: false})
+    end
+  end
+
+  # endregion wf-scope-activity
+
+  # region wf-update-handler
+  class Rename
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({renamed: input["name"]})
+    end
+  end
+
+  # endregion wf-update-handler
+
+  {% for a in %w[StepA StepB Flaky Reserve Release Charge One Two Join Ok Approved Now First Slow Branch Doubled Timed Declined Beating Sleepy Check Pre Count ReleaseHold LongStep Rename] %}
     JoobQPro::Workflows.register_activity Conf::{{ a.id }}, "conf.{{ a.id.underscore }}"
   {% end %}
 
@@ -430,6 +454,34 @@ module Conf
         step "charge", Charge
       end,
       # endregion wf-wait-compensation
+      # region wf-scope
+      workflow "conf-scoped-#{LANG}" do
+        scope "optional" do
+          step "long", LongStep, heartbeat: 5.seconds
+        end
+        step "after", Ok
+      end,
+      workflow "conf-shield-#{LANG}" do
+        step "charge", Charge
+        scope "cleanup", non_cancellable: true do
+          step "tidy", Ok
+        end
+      end,
+      # endregion wf-scope
+      # region wf-update
+      workflow "conf-upd-#{LANG}" do
+        wait_for "hold", signal: "go", timeout: 60.seconds
+        update "rename", Rename, validate: ref("update.input.name"), message: "name is required"
+        update "echo", result: {got: ref("update.input")}
+      end,
+      # endregion wf-update
+      # region wf-change-gate
+      workflow "conf-gated-#{LANG}" do
+        change "fmt", max: 2
+        step "old_way", Ok, gate: JoobQPro::Workflows::VersionGate.new("fmt", max: 1)
+        step "new_way", Ok, gate: JoobQPro::Workflows::VersionGate.new("fmt", min: 2)
+      end,
+      # endregion wf-change-gate
     ]
   end
 end
