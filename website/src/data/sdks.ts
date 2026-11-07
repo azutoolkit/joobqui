@@ -15,7 +15,7 @@ export const sdkHeading = {
   eyebrow: 'Nine languages',
   title: 'Workers in the language your service is written in',
   intro:
-    'Crystal jobs and workflows run natively on the JoobQ shards. Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET workers use thin SDKs that talk to the JoobQUI SDK gateway (`/api/v1/sdk`) with an API token: poll tasks, heartbeat, complete or fail them with a stack trace.',
+    'Crystal jobs and workflows run natively on the JoobQ shards. Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET workers use thin SDKs that talk to the SDK gateway of a self-hosted JoobQUI (`/api/v1/sdk`) with the server’s SDK token: they long-poll for tasks, renew their leases and complete or fail them with a stack trace, and never connect to Redis. Jobs are Core; SDK workflows need a JoobQ Pro key on the server.',
   note: 'Registry packages: Roadmap (joobqui #40). The 8 SDKs are not published to package registries yet. Copy `sdks/<language>` from the joobqui repository into your project (or render it with `joobqui-selfhosted sdk:generate --lang <language>`) and reference it by path, as `examples/polyglot-demo` does.',
 };
 
@@ -153,7 +153,7 @@ client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQUI_SDK
     id: 'rust',
     label: 'Rust',
     badge: 'Via JoobQUI gateway',
-    caption: 'Crate `joobq` 0.1.0 (edition 2021; pinned dependencies: serde, serde_json, ureq with rustls, hmac, sha2, signal-hook). Not on crates.io: add it as a path dependency.',
+    caption: 'Crate `joobq` 0.1.0 (edition 2021; pinned dependencies: serde, serde_json, ureq with rustls, signal-hook). Not on crates.io: add it as a path dependency.',
     files: [
       {
         filename: 'Cargo.toml',

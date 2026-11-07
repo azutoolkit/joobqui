@@ -1,9 +1,8 @@
-// Code shown in the hero's tabs. Each sample is taken from real APIs:
-// - job:      docs/quick-start/README.md and src/joobq/job.cr (JoobQ Core)
-// - workflow: the order-fulfilment demo in joobqui (src/workflows/demo/order_fulfilment.cr) and the
-//             JoobQ Pro DSL (src/workflows/dsl/builder.cr)
-// - console:  joobqui Dockerfile.selfhosted and src/cli/self_hosted_cli.cr
-// When an API changes, update the sample here and run `pnpm build`.
+// Code shown in the hero's tabs. Every sample is copied from code that is run, never written for the page:
+// - job and workflow: regions of the conformance workers (examples/conformance/<lang>/, the `# region NAME` markers
+//   that docs/snippets.yml also uses), which script/sdk-conformance builds and runs against a real server;
+// - console: the commands of the docs site's Quickstart (docs/site/quickstart.md, deploy/selfhosted.compose.yml).
+// When a worker or the Quickstart changes, copy the region again (dedented, unchanged otherwise) and run `pnpm build`.
 
 export type CodeLang =
   | 'crystal'
@@ -43,39 +42,72 @@ export const heroExamples: CodeExample[] = [
   {
     id: 'job',
     label: 'Define a Job',
-    caption: 'A typed job, a queue with two workers, one enqueue and one delayed job. MIT licensed.',
+    caption: 'A typed Crystal job with an AES-256-GCM sealed field, and a delayed enqueue of it. MIT licensed; from the conformance worker.',
     product: 'oss',
     files: [
       {
-        filename: 'src/worker.cr',
+        filename: 'examples/conformance/crystal/worker.cr',
         lang: 'crystal',
-        code: `require "joobq"
-
-struct ProcessOrderJob
+        code: `# examples/conformance/crystal/worker.cr (excerpt): a job with a sealed field
+struct SealedJob
   include JoobQ::Job
 
-  @queue   = "orders"
+  @queue = SEALED
   @retries = 3
+  @max_retries = 3
+  @expires = 1.day.from_now.to_unix_ms
 
-  getter order_id : Int64
+  property probe : String = ""
+  property enqueued_before_ms : Int64 = 0_i64
+  encrypted_property card_number : String = "", job_name: "Conf::SealedJob"
 
-  def initialize(@order_id : Int64)
+  def initialize
+  end
+
+  def initialize(@probe : String, @card_number : String, @enqueued_before_ms : Int64 = 0_i64)
   end
 
   def perform
-    puts "Processed order #{order_id}"
+    Conf.report("sealed", probe, {"card_sha256" => Conf.any(Digest::SHA256.hexdigest(card_number)), "enqueued_before_ms" => Conf.any(enqueued_before_ms)})
   end
 end
 
-JoobQ.configure do
-  queue "orders", 2, ProcessOrderJob,
-    throttle: {limit: 100, period: 1.minute}
-end
+# ...and, in another job's perform, a delayed enqueue of it
+when "conf.produce"
+  before = Conf.now_ms # before the call: the delay counts from when the job is stored
+  jid = SealedJob.delay(for: 1.5.seconds, probe: probe, card_number: card_number, enqueued_before_ms: before)
+  Conf.report("produce", probe, {"jid" => Conf.any(jid.to_s)})`,
+      },
+    ],
+  },
+  {
+    id: 'sdk',
+    label: 'Jobs in 8 More Languages',
+    caption: 'The same kind of jobs in Python, through the SDK gateway of a self-hosted JoobQUI: retries, a non-retryable failure and a delayed enqueue.',
+    product: 'console',
+    files: [
+      {
+        filename: 'examples/conformance/python/worker.py',
+        lang: 'python',
+        code: `# examples/conformance/python/worker.py (excerpt): jobs through the SDK gateway
+@job("conf.retry", queue=QUEUE, retries=3)
+def retry_job(payload, ctx):
+    if ctx.attempt < 3:
+        raise RuntimeError(f"transient failure on attempt {ctx.attempt}")
+    report(ctx, "retry", payload, attempt=ctx.attempt)
 
-ProcessOrderJob.enqueue(order_id: 42_i64)
-ProcessOrderJob.delay(for: 5.minutes, order_id: 43_i64)
 
-JoobQ.forge # starts the workers; SIGTERM drains them`,
+@job("conf.dead", queue=QUEUE)
+def dead_job(payload, ctx):
+    report(ctx, "dead_attempt", payload)
+    raise NonRetryableError(f"permanent failure {payload['probe']}")
+
+@job("conf.produce", queue=QUEUE)
+def produce_job(payload, ctx):
+    before = now_ms()  # before the call: the gateway counts the delay from when it receives it
+    res = ctx.enqueue(sealed_job, {"probe": payload["probe"], "card_number": payload["card_number"], "enqueued_before_ms": before},
+                      delay_ms=1500)
+    report(ctx, "produce", payload, jid=res["jid"])`,
       },
     ],
   },
@@ -83,49 +115,34 @@ JoobQ.forge # starts the workers; SIGTERM drains them`,
     id: 'workflow',
     label: 'Durable Workflow & Saga',
     caption:
-      'Every step is an event in the run’s Redis history. A failure after the charge refunds it and releases the stock, newest first.',
+      'A saga whose failed charge releases the reservation, and a run that waits for an approve signal: in Crystal on the engine, and in Python as a blueprint the engine conducts.',
     product: 'pro',
     files: [
       {
-        filename: 'src/order_fulfilment.cr',
+        filename: 'examples/conformance/crystal/worker.cr',
         lang: 'crystal',
-        code: `require "joobq_pro"
-include JoobQPro::Workflows::DSL
+        code: `# examples/conformance/crystal/worker.cr (excerpt of Conf.blueprints)
+workflow "conf-saga-#{LANG}" do
+  step "reserve", Reserve, input: {probe: input(:probe)}, compensate: compensation(Release, input: ref("steps.reserve.output.reservation"))
+  step "charge", Charge
+end,
 
-struct Order
-  include JSON::Serializable
-  getter order : String
-  getter amount : Int32
-end
+workflow "conf-signal-#{LANG}" do
+  step "before", Ok
+  wait_for "approval", signal: "approve", timeout: 60.seconds
+  step "after", Approved, input: {by: ref("steps.approval.output.by")}
+end,`,
+      },
+      {
+        filename: 'examples/conformance/python/worker.py',
+        lang: 'python',
+        code: `# examples/conformance/python/worker.py (excerpt of blueprints())
+wf("saga").step("reserve", reserve, input={"probe": input("probe")},
+                compensate=compensation(release, input=output("reserve", "reservation")))
+          .step("charge", charge),
 
-class ChargeCard
-  def perform(input : Order, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
-    charge = Gateway.charge(input.amount, idempotency_key: ctx.dedupe_key)
-    JSON.parse({charge: charge.id}.to_json)
-  end
-end
-# ReserveInventory, ReleaseInventory, RefundCard, PackItems and
-# NotifyCustomer are activities of the same shape.
-
-OrderFulfilment = workflow "order-fulfilment", timeout: 1.hour do
-  order = {order: input(:order), amount: input(:amount)}
-  query "progress", ref("steps")
-
-  step :reserve_inventory, ReserveInventory, input: order,
-    compensate: compensation(ReleaseInventory)
-  step :charge_card, ChargeCard, input: order,
-    retry: retry_policy(attempts: 3, initial: 1500.milliseconds),
-    compensate: compensation(RefundCard)
-  wait_for :manager_approval, signal: :approve, timeout: 10.minutes
-  step :pack_items, PackItems, input: order
-  timer :cool_down, for: 2.seconds
-  step :notify_customer, NotifyCustomer, input: order
-end
-
-worker = JoobQPro::Workflows::Worker.new.register(OrderFulfilment).start
-id = worker.client.start("order-fulfilment", {order: "A-1042", amount: 4999})
-worker.client.signal(id, "approve", {by: "ops@acme.io"})
-worker.client.query(id, "progress")`,
+wf("signal").step("before", before).wait_for("approval", signal="approve", timeout_ms=60000)
+            .step("after", approved, input={"by": output("approval", "by")}),`,
       },
     ],
   },
@@ -133,28 +150,26 @@ worker.client.query(id, "progress")`,
     id: 'console',
     label: 'Run Self-Hosted Console',
     caption:
-      'Build the licensed image, point it at your PostgreSQL and the Redis your workers use, then create the first admin.',
+      'The Quickstart: Docker Compose runs the licensed server (the image of your release, with a licence key in secrets/) beside PostgreSQL, Redis and Caddy, then you create the first admin.',
     product: 'console',
     files: [
       {
+        filename: 'deploy/.env',
+        lang: 'text',
+        code: `JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/azutoolkit/joobqui-selfhosted:<your release tag>
+JOOBQUI_SELF_HOSTED_PUBLIC_ORIGIN=https://queues.example.com
+JOOBQUI_SELF_HOSTED_DOMAIN=queues.example.com`,
+      },
+      {
         filename: 'terminal',
         lang: 'bash',
-        code: `# joobq-pro is a private shard: pass a token that can read it as a BuildKit secret
-docker build -f Dockerfile.selfhosted \\
-  --secret id=github_token,env=GITHUB_TOKEN -t joobqui-selfhosted .
+        code: `# From the Quickstart: run it from a joobqui checkout, after writing secrets/ and deploy/.env
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile redis run --rm migrate
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile redis --profile https up -d
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
 
-docker run -d --name joobqui -p 4000:4000 \\
-  -e DATABASE_URL=postgres://joobqui@db:5432/joobqui \\
-  -e REDIS_URL=rediss://default:\${REDIS_PASSWORD}@redis:6380/0 \\
-  -e SESSION_SECRET="$(openssl rand -hex 32)" \\
-  -e JOOBQUI_SECRETS_KEY="$(openssl rand -hex 32)" \\
-  -e JOOBQUI_LICENSE_FILE=/run/secrets/joobqui_license \\
-  -v "$PWD/license.key:/run/secrets/joobqui_license:ro" \\
-  joobqui-selfhosted
-
-# The first account created on the command line is an admin
-docker exec -it joobqui ./joobqui-selfhosted accounts:create ada@acme.io ada
-open http://localhost:4000/ui/`,
+# Sign-up is closed by default: the first account made on the command line is an admin
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui accounts:create admin@example.com admin`,
       },
     ],
   },

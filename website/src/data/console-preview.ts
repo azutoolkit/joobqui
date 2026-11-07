@@ -85,7 +85,7 @@ export const consolePreview = {
       label: 'Workflow graph',
       title: 'Each run as a graph, with its full history',
       description:
-        'A run’s steps drawn as a graph, and every event of its history. Scrub back through the history and the page folds the state to that point.',
+        'With a JoobQ Pro key on the server: a run’s steps drawn as a graph, and every event of its history. Scrub back through the history and the page folds the state to that point.',
       bullets: ['Signal, query, cancel, terminate', 'Retry a failed step, re-drive a run', 'Replay against the deployed code'],
       route: '/ui/workflows',
     },
@@ -94,7 +94,7 @@ export const consolePreview = {
       label: 'DLQ triage',
       title: 'Dead letters, triaged in bulk',
       description:
-        'Browse dead letters with their error and masked payload, then re-drive or purge many at once; each job’s outcome is reported. Bulk workflow actions take a dry run first.',
+        'Browse dead letters with their error and masked payload, then re-drive or purge many at once; each job’s outcome is reported. Bulk workflow actions (Pro) take a dry run first.',
       bullets: ['Outcome per job: succeeded, missing, unredrivable', 'CSV / JSON export (10,000 max)', 'Dry run for bulk workflow actions'],
       route: '/ui/dlq',
     },

@@ -5,8 +5,11 @@ import { signUpUrl } from './site.config';
 // Enterprise unlimited / 10 / SSO). Starter and Team are the monthly Stripe prices the portal sells
 // (JOOBQUI_STRIPE_STARTER_PRICE / JOOBQUI_STRIPE_TEAM_PRICE: keep the amounts here equal to them); Enterprise is
 // sold by contact. Their buttons open the portal's sign-up with the plan chosen.
-// TODO: confirm how JoobQ Pro (JOOBQ_PRO_LICENSE) is packaged with these tiers and what support each includes;
-//       the cards below only state what the license tiers enforce.
+// JoobQ Pro with a tier: every eligible deployment's heartbeat returns a paid Pro key (Licensing::Ledger, `mint_paid`,
+// `servers` = the tier's deployments), whatever the tier. Free is JoobQ Core only: the self-hosted server (and with it
+// the SDK gateway) does not start without a licence key, and registering a deployment needs a paid subscription
+// (`Ledger#register` answers 402 paid_license_required). Prices: OPERATIONS.md "Stripe" (the Stripe products).
+// TODO: confirm what support each tier includes; the cards below only state what the code enforces.
 
 export interface PricingTier {
   id: string;
@@ -31,7 +34,7 @@ export const pricingHeading = {
 };
 
 export const pricingNote =
-  'Paid tiers are monthly licenses for the self-hosted JoobQUI console (a jq_lic_… key), billed through Stripe; taxes are added at checkout where they apply. Seat, deployment and SSO limits are the ones the license enforces. Cancel at any time: the license runs to the end of the paid month.';
+  'Paid tiers are monthly licenses for the self-hosted JoobQUI server (a jq_lic_… key per deployment), billed through Stripe; taxes are added at checkout where they apply. Each licensed deployment also receives a JoobQ Pro key with its licence heartbeat. Seat, deployment and SSO limits are the ones the license enforces. Cancel at any time: the license runs to the end of the paid month.';
 
 export const pricing: PricingTier[] = [
   {
@@ -39,12 +42,12 @@ export const pricing: PricingTier[] = [
     name: 'Free Forever',
     price: '$0',
     placeholder: false,
-    blurb: 'JoobQ, the open-source core. MIT licensed, no key, no limits we enforce.',
+    blurb: 'JoobQ, the open-source core, in Crystal. MIT licensed, no key, no limits we enforce.',
     features: [
       'Typed jobs, queues, retries and dead letters',
       'Delayed, recurring and cron jobs',
       'Encrypted job properties',
-      'REST API with OpenAPI 3.0',
+      'A REST management API (off by default)',
       'Community support on GitHub',
     ],
     cta: { label: 'Start the quickstart', href: '/docs/tutorials/01-first-10-minutes' },
@@ -58,10 +61,11 @@ export const pricing: PricingTier[] = [
     blurb: 'One self-hosted console for a small team.',
     features: [
       'Everything in Free',
-      'JoobQUI console: 5 seats, 1 deployment',
-      'Live KPIs, workflows, dead-letter triage',
+      'Self-hosted JoobQUI: 5 seats, 1 deployment',
+      'The SDK gateway: workers in 8 more languages',
+      'A JoobQ Pro key, renewed by the licence heartbeat',
+      'Live KPIs, workflows, alerts, dead-letter triage',
       'Roles, API tokens, audit log, TOTP',
-      'Alerts to email, Slack, PagerDuty, webhooks',
     ],
     cta: { label: 'Get Starter', href: signUpUrl('starter') },
   },
@@ -71,7 +75,7 @@ export const pricing: PricingTier[] = [
     price: '$199',
     period: '/ month',
     placeholder: false,
-    blurb: 'Several environments and single sign-on.',
+    blurb: 'Up to 3 deployments and single sign-on.',
     features: [
       'Everything in Starter',
       '25 seats, 3 deployments',

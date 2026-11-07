@@ -98,9 +98,10 @@ export const site: SiteConfig = {
   controlPlaneLogin: 'Licence portal',
   // TODO: confirm this mailbox exists before launch (the console's NUXT_PUBLIC_SALES_URL uses the same address).
   contactUrl: 'mailto:sales@joobq.io',
-  // The current releases, from each repository's shard.yml: joobq `version: 0.5.6` (`crystal: ">= 1.22.0"`) and
-  // joobq-pro `version: 0.2.4` (`crystal: ">= 1.22.0"`, needs joobq ">= 0.5.6, < 0.6.0"). crystal is that floor.
-  versions: { core: '0.5.6', pro: '0.2.4', crystal: '1.22.0' },
+  // The current releases, from each repository's shard.yml and joobqui's shard.lock: joobq `version: 0.5.6`
+  // (`crystal: ">= 1.22.0"`) and joobq-pro `version: 0.4.1` (tag v0.4.1, `crystal: ">= 1.22.0"`, needs joobq
+  // ">= 0.5.6, < 0.6.0"). crystal is that floor (joobqui itself builds with >= 1.22.2).
+  versions: { core: '0.5.6', pro: '0.4.1', crystal: '1.22.0' },
   products: [
     { id: 'oss', name: 'JoobQ' },
     { id: 'pro', name: 'JoobQ Pro' },
@@ -118,8 +119,9 @@ export const site: SiteConfig = {
   navCta: { label: 'Get Started', href: '/docs/tutorials/01-first-10-minutes' },
   announcement: {
     enabled: true,
-    // joobq-pro v0.2.4 (shard.yml); the workflow DSL has been in Pro since v0.2.2 and is still an authoring preview.
-    text: 'JoobQ Pro v0.2.4 runs on JoobQ 0.5.6. Typed workflow DSL: authoring preview.',
+    // joobq-pro v0.4.1 (shard.yml, joobqui shard.lock); its README still calls the typed Crystal DSL "an additive authoring
+    // preview" (available since v0.2.2).
+    text: 'JoobQ Pro 0.4.1 runs on JoobQ 0.5.6. Typed Crystal workflow DSL: authoring preview.',
     linkLabel: 'Build your first workflow',
     href: '/docs/tutorials/02-your-first-durable-workflow',
   },
@@ -131,7 +133,7 @@ export const site: SiteConfig = {
     // php, python, ruby, rust, typescript), which talk to the JoobQUI SDK gateway (/api/v1/sdk).
     headline: 'Type-safe job queues & durable workflows.',
     subheadline:
-      'Start with open-source Redis queues in Crystal in 5 minutes, and run workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through the JoobQUI gateway. Scale to event-sourced sagas, deterministic replay and a real-time self-hosted operator console.',
+      'Start with open-source Redis queues in Crystal, and run workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through the SDK gateway of a self-hosted JoobQUI. Scale to event-sourced sagas, deterministic replay and a real-time operator console.',
     primary: { label: 'Quickstart Guide', href: '/docs/tutorials/01-first-10-minutes' },
     secondary: { label: 'Explore JoobQUI Console', href: '#console' },
   },
