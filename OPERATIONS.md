@@ -264,7 +264,7 @@ Mail (password reset, email confirmation, email channels) is sent only when `Ema
 ## Deploying to Render
 
 Render runs two things from `render.yaml` (a Blueprint): the public website (`joobq-website`, a static site built
-from `website/`) and the control plane (`joobqui-control-plane`, the License & Deployment Portal from the root
+from `website/`, with the documentation site of `docs/site` at `/docs`, `website/MAINTAINING.md`) and the control plane (`joobqui-control-plane`, the License & Deployment Portal from the root
 `Dockerfile`) with its PostgreSQL database (`joobqui-control-db`). Only the self-hosted product is offered: customers
 run the console, workers and Redis themselves (`Dockerfile.selfhosted`), so nothing here uses Redis and the portal
 never connects to a customer's Redis. Plans: Starter web service and Basic PostgreSQL (about $7 + $6 a month); the

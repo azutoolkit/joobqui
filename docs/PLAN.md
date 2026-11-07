@@ -15,8 +15,15 @@ turns into the console's in-app catalog, and (b) the Astro marketing site in `we
 JoobQ book of the `azutoolkit/joobq` repository. Neither could take generated reference pages, nine-language tabs fed from
 the conformance workers, or the gates below without changing `website/` or `frontend/`, which this workstream does not
 touch. The VitePress site lives in `docs/site/` (its own `.gitignore` opts it back in), does not change the GitBook pages or
-the catalog (the catalog generator still runs, see section 7), and can later be folded into the Astro site or replace it:
-that is an open question for the user.
+the catalog (the catalog generator still runs, see section 7).
+
+**Decided: the VitePress site is served at /docs.** The website (`website/`, Render service `joobq-website`) builds it
+with `website/scripts/build-docs.mjs` (after `astro build`: `npm ci`, the generator, `vitepress build` with
+`DOCS_BASE=/docs/`) into `website/dist/docs`, with redirect stubs for every old `/docs` URL of the JoobQ book and the
+console catalog (`website/scripts/docs-redirects.json`). The Astro docs, the book download and the catalog copy are gone
+from the website; the console's in-app catalog (`frontend/`) is unchanged. The website's Self-hosted pages were merged
+into `operate/`, its Control plane pages became `control-plane/`. Pages are built as `page.html` (`cleanUrls: false`):
+Render static sites serve no extensionless `page.html`, so `/docs/page` is a stub too.
 
 ## 2. Structure
 
@@ -25,6 +32,7 @@ that is an open question for the user.
 | Start | Introduction (`index.md`), Quickstart (Docker Compose of `deploy/selfhosted.compose.yml`) |
 | Evaluate | Understanding JoobQ, Architecture and deployment, Security model, Licensing: Core and Pro, Feature matrix |
 | Operate | Self-hosted server, Licence and Pro key, Accounts/SSO/2FA/roles, Workers and instances, Monitoring, Backups and retention, Auditing, Upgrading |
+| Control plane | The portal, Account and organization, Licences and deployments, Trial and developer Pro keys, Admins/settings/audit, Portal security |
 | Develop | SDKs (install, connect, worker loop), Jobs, Unique jobs, Queue throttling and controls, Rate limiting, Batch enqueue and batches, Dead letters, Payload encryption, Middleware and app context, Schedules, Alerts, Comparisons |
 | Workflows (Pro) | Durable workflows, Parallel/sequence/after, Retries/timeouts/heartbeats, Sagas, Signals and timers, Queries and client reads, Operating runs, Coming next |
 | Guides | How-to guides, Best practices, Troubleshooting |
@@ -117,7 +125,6 @@ GitHub Actions billing is blocked at the time of writing, so the workflow is the
 
 ## 8. Not done here (user actions)
 
-- DNS and TLS for docs.joobq.io, and hosting the built site (`docs/site/.vitepress/dist`; `DOCS_BASE` sets a sub-path).
+- DNS and TLS for the website's domain (the docs site is served by the website at /docs, section 1).
 - Publishing the self-hosted image (`ghcr.io/azutoolkit/joobqui-selfhosted:<tag>`), which the Quickstart needs.
-- Linking the site from the marketing site (`website/`) and deciding whether it replaces the Astro docs.
 - A CI-verified Quickstart: it needs a licence key and the published image, which CI does not have.
