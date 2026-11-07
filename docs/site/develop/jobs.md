@@ -1,0 +1,76 @@
+# Jobs
+
+A job is a named handler on a queue. Define it once with its name, queue, retries and sealed fields; enqueueing it sends
+all of them. A returned value completes the job; an exception fails it.
+
+## Define a job
+
+The handler receives the payload and a context: `ctx.app` is your application's container, `ctx.context` the request
+context the producer attached (see [Middleware and app context](./middleware.md)).
+
+<!--@include: ../snippets/job-define.md-->
+
+## Retries and the dead letter queue
+
+A failed job is retried while it has retries left (`max_retries`, 3 by default, 0 to 100), with JoobQ's exponential
+backoff (2^attempt seconds, capped at an hour); then it goes to the [dead letter queue](./dead-letters.md). A
+**non-retryable** error goes to the dead letter queue at once: `NonRetryableError` (Python, TypeScript),
+`JoobQ::NonRetryableError` (Ruby, Crystal), `joobq.NewNonRetryableError` (Go), `Error::non_retryable` (Rust),
+`NonRetryableException` (Java, PHP, .NET).
+
+<!--@include: ../snippets/job-retry.md-->
+
+## Enqueue later
+
+`delay_ms` (0 to 86,400,000, a day) parks the job in JoobQ's delayed set. The gateway promotes due jobs itself, so a
+deployment without a Crystal `--worker` process still runs them.
+
+<!--@include: ../snippets/job-delay.md-->
+
+`run_at_ms` schedules the job for an absolute time (Unix epoch milliseconds). It wins over `delay_ms`; a time at or before
+now runs at once, and it is clamped to at most a year out.
+
+<!--@include: ../snippets/job-run-at.md-->
+
+## Enqueue options
+
+| Field (wire name) | Default | What it does |
+|---|---|---|
+| `queue`, `job_type` | (required) | Where the job goes and which handler runs it (1 to 128 and 1 to 200 characters) |
+| `payload` | `{}` | The job's input |
+| `context` | `{}` | Request context handed to the handler (`ctx.context`) |
+| `jid` | a random UUID | The job's id; the answer carries it |
+| `max_retries` | 3 | 0 to 100 |
+| `delay_ms` | 0 | 0 to 86,400,000 |
+| `run_at_ms` | none | Absolute time; wins over `delay_ms` |
+| `expires_ms` | JoobQ's configured `expires` | The job's lifetime from when it is stored (1 s to a year), stored on the job as `expires` |
+| `timeout_ms` | none | A per-run deadline (1 ms to a day), stored on the job document |
+| `encrypt_fields` | `[]` | Payload fields sealed with `JOOBQUI_PAYLOAD_KEYS` ([Payload encryption](./encryption.md)) |
+| `unique_key`, `unique_ttl_ms`, `unique_mode` | none, 1 h, `while_locked` | [Unique jobs](./unique-jobs.md) |
+
+A job can also be enqueued by its queue and type without its definition: `enqueue_job(queue, job_type, payload, ...)`
+in Python (`enqueueJob`, `EnqueueJob`, ... in the others), from a client or from a handler's context, as some of the unique-jobs samples do.
+
+The SDKs name the options after their language: `run_at_ms` (Python, Ruby, Rust, PHP), `runAtMs` (TypeScript, Java),
+`RunAtMs` (Go, .NET), and so on. The answer is `201 {jid, queue, status}` with `status` `enqueued`, `scheduled` (delayed)
+or `deduplicated`.
+
+<!--@include: ../snippets/job-options.md-->
+
+::: warning What enforces `expires_ms` and `timeout_ms`
+The gateway stores both on the job, but at this release it does not check them when a task is claimed, and the task an
+SDK worker receives does not carry them. JoobQ Core's expired-job reaper removes expired jobs only from the queues a
+Crystal `--worker` process defines. Do not rely on either to stop an SDK job.
+:::
+
+## Batch enqueue and enqueueing without waiting
+
+`enqueue_many` (`enqueueMany`, `EnqueueMany`, `EnqueueManyAsync`) sends up to 500 jobs in one `POST /sdk/jobs/batch`: see
+[Batch enqueue and batches](./batches.md). `enqueue` answers once the job is stored; `enqueue_async` (`enqueueAsync`,
+`EnqueueAsync`) does not make the caller wait (a future, a channel or a thread) in Python, Ruby, Go, Rust and Java.
+TypeScript's and .NET's `enqueue` are asynchronous already; PHP has none.
+
+## Core or Pro
+
+Everything on this page is Core. The release modes of unique jobs (`until_executing`, `until_executed`) are Pro, and so
+is [rate limiting](./rate-limiting.md).
