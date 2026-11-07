@@ -38,7 +38,10 @@ Any failing step fails the build. `pnpm build:docs` reruns only that script (aft
   that does not exist fails the build.
 - **Look**: the docs site takes the website's logo (`docs/site/public/joobq-logo.svg`, a copy of `public/favicon.svg`)
   and its accent (`--vp-c-brand-*` in `docs/site/.vitepress/theme/style.css`, the values of `--accent` below). Keep
-  them in step when the brand changes.
+  them in step when the brand changes. It uses the website's fonts too (Inter and JetBrains Mono from the same pinned
+  `@fontsource-variable/*` 5.3.0 packages, imported in `docs/site/.vitepress/theme/index.ts`).
+- **Screenshots and diagrams**: the console screenshots in `docs/site/public/screenshots/` come from
+  `docs/scripts/screenshots.mjs` (the console in mock mode, see `docs/PLAN.md`); diagrams are ```` ```mermaid ```` fences.
 - **Links from the website** to the docs go to built files: `/docs/`, `/docs/quickstart.html`, `/docs/operate/`, ...
 
 `pnpm check:links` (after a build) checks every link of `dist/`, the docs site's too (relative links are resolved

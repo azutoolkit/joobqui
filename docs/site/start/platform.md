@@ -1,0 +1,38 @@
+---
+title: For infra and platform teams
+---
+
+<p class="jq-eyebrow">Start here · Infra and platform teams</p>
+
+# For infra and platform teams
+
+A self-hosted JoobQUI is one binary (`joobqui-selfhosted`) with PostgreSQL and Redis beside it. Its state lives in those
+two stores, so you scale it by running more instances behind a load balancer, with no sticky sessions. Workers in any
+language reach it over HTTPS with one SDK token and never hold the Redis credentials.
+
+## Stand it up
+
+<CardGrid>
+<Card title="Quickstart" link="/quickstart" icon="rocket">The Compose file: secrets, migrate, start, the first admin.</Card>
+<Card title="Self-hosted server" link="/operate/" icon="server">What it needs, how to start, check and stop it, health checks.</Card>
+<Card title="Configuration" link="/reference/configuration" icon="terminal">Every environment variable, from the example env file.</Card>
+<Card title="Licence and Pro key" link="/operate/licence" icon="key">Install and renew the deployment licence and the Pro key.</Card>
+</CardGrid>
+
+## Run it
+
+<CardGrid>
+<Card title="Workers and instances" link="/operate/workers" icon="network">SDK and Crystal workers, several server instances, leader leases.</Card>
+<Card title="Monitoring" link="/operate/monitoring" icon="activity">Prometheus metrics at /metrics and what to watch.</Card>
+<Card title="Backups and retention" link="/operate/retention" icon="database">What to back up, retention, the workflow archive, erasure.</Card>
+<Card title="Upgrading" link="/operate/upgrading" icon="refresh">Versions that must match and the order to upgrade in.</Card>
+<Card title="Accounts, SSO, 2FA, roles" link="/operate/access" icon="shield">Sign-up policy, API tokens, two-factor, OpenID Connect.</Card>
+<Card title="Auditing" link="/operate/auditing" icon="book">What is recorded, and how to export it.</Card>
+</CardGrid>
+
+## What runs where
+
+The processes, what lives in Redis and in PostgreSQL, and how instances share work are in
+[Architecture and deployment](/evaluate/architecture). The [Command line](/reference/cli) lists the tasks
+(`migrate`, `doctor`, `accounts:create`, `license:status`, ...), and [Troubleshooting](/troubleshooting/) the answers you
+are most likely to meet (`402`, `503 sdk_token_not_configured`, `LeaseExpired`, jobs that are not picked up).

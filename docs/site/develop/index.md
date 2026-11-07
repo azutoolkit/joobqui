@@ -17,6 +17,12 @@ reference it by path, as `examples/polyglot-demo/` does.
 | PHP | `sdks/php/src/JoobQClient.php` (namespace `JoobQ`) | `require_once` |
 | .NET | `sdks/dotnet/JoobQClient.cs` (namespace `JoobQ`) | copy it into the project folder |
 
+## Reference the SDK
+
+How each conformance worker references its SDK (the Crystal worker uses the shards of the repository's `shard.yml`):
+
+<!--@include: ../snippets/sdk-install.md-->
+
 ## Connect
 
 An SDK needs the server's origin and the SDK token (`JOOBQUI_SDK_TOKEN` on the server). Every call carries
@@ -34,6 +40,31 @@ its heartbeat on the **Workers** page. At shutdown it deregisters (`POST /sdk/wo
 ## How a worker runs
 
 No handler waits for HTTP: the SDK's transport makes every gateway call beside the handlers.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as SDK worker
+  participant G as SDK gateway
+  participant R as Redis
+  W->>G: POST /sdk/blueprints (each workflow)
+  W->>G: POST /sdk/workers/register
+  loop the poller
+    W->>G: POST /sdk/tasks/poll (timeout_ms 5000, up to concurrency + prefetch)
+    G->>R: claim: LMOVE into processing, record the lease
+    Note over G,R: on an empty queue the poll waits, woken through pub/sub when a task lands
+    G-->>W: leased tasks
+  end
+  par the heartbeater
+    W->>G: POST /sdk/tasks/heartbeat (every third of lease_ttl_ms, every lease held)
+  and the handlers
+    W->>W: run up to concurrency tasks at once
+  end
+  W->>G: POST /sdk/tasks/ack (up to 100 outcomes, 5 ms after the first)
+  G->>R: complete, retry with backoff, or dead letter
+  W->>G: POST /sdk/workers/register (every 10 s: the Workers page heartbeat)
+  W->>G: POST /sdk/workers/:id/deregister (on SIGTERM or SIGINT)
+```
 
 - **The poller** long-polls `POST /sdk/tasks/poll` (`timeout_ms` 5000) for as many tasks as fit in `concurrency +
   prefetch` (`prefetch` defaults to `max(1, concurrency / 2)`). A poll waiting on an empty queue is woken through Redis

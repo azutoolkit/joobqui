@@ -35,6 +35,8 @@ The server builds its Pro objects when it starts. **Restart it after the first P
 first heartbeat of a new deployment): until then the Pro routes answer `402 pro_required` or are not served.
 `GET /api/v1/capabilities` shows `features.pro: true` once they are on.
 
+<Screenshot name="settings" alt="The console's Settings page: the appearance setting, the connection, and the server versions and the capabilities the console read from GET /api/v1/capabilities." caption="Settings shows the capabilities the console read from GET /api/v1/capabilities; the Pro pages appear only when they are on (mock data)." />
+
 | Kind of Pro key | Where it runs | How long |
 |---|---|---|
 | Paid | anywhere | until its expiry, set by the portal |

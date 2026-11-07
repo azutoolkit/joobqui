@@ -14,6 +14,40 @@ At this release the portal does not connect to your Redis or run anything in you
 onboarding or operations agent for customers. Queues and workflows are operated from your self-hosted console.
 :::
 
+## How the pieces relate
+
+```mermaid
+erDiagram
+  ORGANIZATION ||--o{ MEMBERSHIP : "has members (viewer, operator, admin)"
+  ACCOUNT ||--o{ MEMBERSHIP : "belongs to organizations"
+  ORGANIZATION ||--o| BILLING_ACCOUNT : "holds the licence"
+  ORGANIZATION ||--o{ LICENSED_DEPLOYMENT : "registers"
+  LICENSED_DEPLOYMENT ||--o{ HEARTBEAT : "checks in every 15 min"
+  BILLING_ACCOUNT {
+    text tier "starter, team or enterprise"
+    int max_users "seats"
+    int max_deployments "deployment slots"
+    bool sso_allowed "single sign-on"
+    time paid_until "end of the paid period"
+  }
+  LICENSED_DEPLOYMENT {
+    text name "the deployment label"
+    text origin "its HTTPS origin, unique per organization"
+    time disabled_at "set by Disable"
+    time last_heartbeat_at "its last check-in"
+    int reported_users "accounts it reported"
+  }
+  HEARTBEAT {
+    text licence_key "jq_lic_..., renewed"
+    text pro_key "when the deployment is licensed for Pro"
+  }
+```
+
+<p class="diagram-caption">An organization holds one licence (its tier, seats, deployment slots and paid period) and
+registers deployments under it; each deployment's server checks in and gets back a renewed licence key and, when it is
+licensed for Pro, a JoobQ Pro key. The tables are those of <code>src/db/control_plane_schema.cr</code>; HEARTBEAT is the
+check-in, not a table.</p>
+
 | Page | What it covers |
 |---|---|
 | [Account and organization](./account.md) | Sign up, verify your email, sign in, choose an organization |

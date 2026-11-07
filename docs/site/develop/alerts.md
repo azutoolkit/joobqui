@@ -6,6 +6,8 @@ Alert rules watch the system's metrics and raise alerts; notification channels d
 Pro's alert manager, which needs a Pro key: without one the server builds no alert manager and the `/api/v1/alerts*` routes
 are not registered. The notification-channel routes exist either way, but only alerts send through them.
 
+<Screenshot name="alerts" alt="The console's Alerts page: a firing High Error Rate alert with its severity, value and Acknowledge button, and a recently resolved alert." caption="The Alerts page: firing and acknowledged alerts, rules and channels (mock data)." />
+
 ## Rules
 
 | Route | Role | What it does |

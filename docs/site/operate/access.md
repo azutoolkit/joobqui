@@ -1,5 +1,7 @@
 # Accounts, SSO, 2FA, roles
 
+<Screenshot name="access" alt="The console's Access page: the accounts with their role, status and Reset 2FA and Deactivate buttons, and the API tokens with their role, expiry and last use." caption="The Access page: accounts, roles and API tokens (mock data; example.com addresses)." />
+
 ## Roles
 
 `viewer` reads; `operator` also changes queues, jobs, dead letters, workflows and schedules; `admin` also manages

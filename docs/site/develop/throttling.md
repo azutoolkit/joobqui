@@ -17,6 +17,8 @@ From the console's **Queues** page or the API (operator):
 The SDK gateway has no route for these: management happens in the console, and the gateway applies it when it hands out
 tasks.
 
+<Screenshot name="queues" alt="The console's Queues page: one card per queue with its waiting, running and dead counts, utilisation, a concurrency slider, and Pause and Clear buttons." caption="The Queues page: pause, resume, clear and concurrency per queue (mock data)." />
+
 ## Throttling
 
 A JoobQ queue can carry a throttle, `{limit, period}`: at most `limit` jobs per `period`. In Crystal it is the fourth

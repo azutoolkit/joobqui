@@ -4,6 +4,28 @@ A self-hosted JoobQUI is one binary, `joobqui-selfhosted` (`./joobqui` inside th
 beside it. The [Quickstart](/quickstart) runs it with Docker Compose; the full walkthrough is
 [Deploy self-hosted JoobQUI](https://github.com/azutoolkit/joobqui/blob/master/docs/how-to/deploy-licensed-self-hosted.md).
 
+<Screenshot name="overview" alt="The console's Overview page: active workflows, jobs per second, failed jobs, worker nodes, p99 latency, throughput and latency charts." caption="The console a self-hosted server serves at /ui/ (mock data)." />
+
+## The Compose deployment
+
+[`deploy/selfhosted.compose.yml`](https://github.com/azutoolkit/joobqui/blob/master/deploy/selfhosted.compose.yml), the
+file the [Quickstart](/quickstart) runs:
+
+```mermaid
+flowchart TB
+  people["People and SDK workers"] -- "HTTPS :443" --> caddy["caddy · profile https<br/>Let's Encrypt certificate<br/>round robin, checks /joobq/health/check"]
+  caddy -- ":4000" --> app["app × JOOBQUI_SELF_HOSTED_REPLICAS<br/>./joobqui · read-only, no capabilities"]
+  migrate["migrate<br/>./joobqui migrate, then exits"] -- "completed" --> app
+  migrate --> postgres
+  app --> postgres[("postgres 17<br/>volume selfhosted_postgres")]
+  app --> redis[("redis 7.4 · profile redis<br/>appendonly, noeviction")]
+  worker["worker · profile worker<br/>example Python SDK worker"] -- "http://app:4000 · SDK token" --> app
+  secrets[/"Docker secrets: database_url, session_secret,<br/>redis_url, joobqui_license, sdk_token"/] -.-> app
+```
+
+<p class="diagram-caption">The services of the Compose file. Without the <code>redis</code> profile, point
+<code>REDIS_URL</code> at your own Redis; without <code>https</code>, put your own proxy in front of the app ports.</p>
+
 ## What it needs
 
 | Setting | Why |

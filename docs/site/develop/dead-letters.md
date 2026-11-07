@@ -16,6 +16,8 @@ expired with no retry left (`LeaseExpired`). An SDK failure keeps what the worke
 Bulk calls answer `{succeeded, missing, unredrivable, conflicted}`, and are audited as `dlq.redrive` and `dlq.purge`.
 Payload values with secret-looking keys are masked in every answer, and sealed fields show as encrypted.
 
+<Screenshot name="dead-letters" alt="The console's Dead letters page: a list of failed jobs with their queue, error class, error message and when they failed." caption="The dead-letter page: each job's error class and message; a row opens the stack trace (mock data)." />
+
 ## Retention
 
 Dead letters are kept for ever unless `JOOBQUI_DLQ_RETENTION_DAYS` is set (1 to 36500); see

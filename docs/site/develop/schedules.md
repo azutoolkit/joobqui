@@ -23,6 +23,8 @@ least 1 second), plus the job type and the queue, and optionally `timezone` (def
 The schedule fires on the server and enqueues the job onto its queue on each tick; a worker that serves the queue runs it.
 Editing, pausing and deleting schedules are console operations, not part of the SDKs.
 
+<Screenshot name="schedules" alt="The console's Schedules page: each job schedule with its queue, next runs, last run, status, and Run now and Pause buttons." caption="The Schedules page: next runs, run now, pause and resume (mock data)." />
+
 ## Job schedules in YAML (Core)
 
 The server's YAML file (`config/joobq.production.yml`, or the file named by `JOOBQ_CONFIG_FILE`) can hold two sections:

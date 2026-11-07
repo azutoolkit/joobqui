@@ -13,6 +13,8 @@ deregisters, within 30 seconds by default (`drain_timeout`); what is still unsen
 is not renewed expires: the task is queued again with one retry used, and a job with none left goes to the dead letter
 queue as `LeaseExpired`. Delivery is at least once.
 
+<Screenshot name="workers" alt="The console's Workers page: one card per worker node with its team, service, process id, version, uptime, fibers in use, CPU, memory and queues." caption="The Workers page: every registered worker and what it serves (mock data)." />
+
 ## Crystal workers
 
 A Crystal application runs JoobQ's queue workers (`JoobQ.forge`) and JoobQ Pro's workflow `Worker` against the same Redis.

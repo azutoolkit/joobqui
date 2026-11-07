@@ -20,6 +20,26 @@ backoff (2^attempt seconds, capped at an hour); then it goes to the [dead letter
 
 <!--@include: ../snippets/job-retry.md-->
 
+The life of an SDK job on the gateway:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Queued: enqueue
+  [*] --> Delayed: delay_ms or run_at_ms
+  Delayed --> Queued: due, promoted by the gateway's sweeper
+  Queued --> Leased: a poll claims it (LMOVE into processing, a lease)
+  Leased --> Completed: ack complete
+  Leased --> Delayed: fail, retryable, retries left (backoff 2^attempt s, at most 1 h)
+  Leased --> Dead: fail non-retryable, or no retry left
+  Leased --> Queued: lease expired, one retry used (LeaseExpired)
+  Leased --> Dead: lease expired, no retry left
+  Dead --> Queued: re-driven from the console
+  Completed --> [*]
+```
+
+<p class="diagram-caption">Queued is the queue's Redis list, Delayed JoobQ's delayed set, Dead the dead letter queue. A
+lease is renewed by the worker's heartbeats; delivery is at least once.</p>
+
 ## Enqueue later
 
 `delay_ms` (0 to 86,400,000, a day) parks the job in JoobQ's delayed set. The gateway promotes due jobs itself, so a
@@ -31,6 +51,8 @@ deployment without a Crystal `--worker` process still runs them.
 now runs at once, and it is clamped to at most a year out.
 
 <!--@include: ../snippets/job-run-at.md-->
+
+<Screenshot name="jobs" alt="The console's Jobs page on the Delayed tab: job ids, queues, retries and when each delayed job runs." caption="The console's Jobs page: waiting, delayed, retrying and processing jobs per queue (mock data)." />
 
 ## Enqueue options
 

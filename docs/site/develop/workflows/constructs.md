@@ -48,3 +48,14 @@ run's `ctx.context`. A run's `continued_to` names its successor.
 <!--@include: ../../snippets/wf-continue-as-new.md-->
 
 `count` adds one to `n` while `n < 3`: three runs, the last one completes with `n = 3`.
+
+```mermaid
+flowchart LR
+  r1["Run 1<br/>input n = 0<br/>count: n = 1, more"] -- "continued_as_new<br/>input n = 1" --> r2["Run 2<br/>input n = 1<br/>count: n = 2, more"]
+  r2 -- "continued_as_new<br/>input n = 2" --> r3["Run 3<br/>input n = 2<br/>count: n = 3"]
+  r3 --> done(["completed<br/>n = 3"])
+```
+
+<p class="diagram-caption">The chain the conformance worker's <code>loop</code> workflow makes. Each finished run's
+<code>continued_to</code> names the next one; <code>workflow_result</code> answers for the run at the end of the chain
+(<a href="./queries.html">Queries and client reads</a>).</p>

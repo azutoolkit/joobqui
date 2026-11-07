@@ -1,5 +1,37 @@
 # Architecture and deployment
 
+```mermaid
+flowchart LR
+  subgraph yours["Your network"]
+    direction LR
+    browser["Browser<br/>JoobQUI console /ui/"]
+    sdk["SDK workers and producers<br/>Python · TypeScript · Ruby · Go<br/>Rust · Java · PHP · .NET"]
+    crystal["Crystal workers<br/>JoobQ + JoobQ Pro"]
+    subgraph server["joobqui-selfhosted · one or more instances"]
+      api["Console API<br/>/api/v1"]
+      gateway["SDK gateway<br/>/api/v1/sdk"]
+      engine["Workflow engine<br/>conducts SDK runs · Pro"]
+      background["Schedule runner · retention<br/>alerts · licence heartbeat"]
+    end
+    queueworker["Queue worker<br/>joobqui-selfhosted --worker"]
+    redis[("Redis 6.2+<br/>queues · leases · histories")]
+    postgres[("PostgreSQL<br/>accounts · tokens · audit")]
+  end
+  portal["JoobQ portal<br/>app.joobq.io"]
+  browser -- "HTTPS · session cookie" --> api
+  sdk -- "HTTPS · SDK token · long-poll" --> gateway
+  api --> postgres
+  api --> redis
+  gateway --> redis
+  engine --> redis
+  crystal --> redis
+  queueworker --> redis
+  background -- "every 15 min" --> portal
+```
+
+<p class="diagram-caption">The processes of a self-hosted deployment and what each one talks to. Only the server reaches
+the portal, and only to renew its licence and Pro key.</p>
+
 ## Processes
 
 | Process | Command | What it does |

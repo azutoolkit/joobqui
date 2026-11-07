@@ -5,6 +5,10 @@
 These are console and API operations (`/api/v1`, roles in [Roles and permissions](/reference/roles)); the SDK gateway has
 none of them. The server registers these routes only when it starts with a Pro key.
 
+<Screenshot name="workflows" alt="The console's Workflows page: the registered workflows, each with a Start button, and a Runs tab." caption="The Workflows page: registered workflows and their runs (mock data)." />
+
+<Screenshot name="workflow-graph" alt="A workflow run in the console: its actions (Signal, Query, Cancel, Terminate, Continue as new, Replay, Migrate, Send update), its search attributes, and the Graph tab drawing the run's steps with their status." caption="One run: the actions above, the step graph below (mock data). The Steps, Timeline, History and Payloads tabs show the same run in other forms." />
+
 ## Lifecycle
 
 | Route | Role | What it does |

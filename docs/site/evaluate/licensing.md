@@ -8,6 +8,28 @@ is served.
 | **Deployment licence** (`jq_lic_...`, `JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`) | app.joobq.io, Self-Hosted License & Deployments | The console and `/api/v1` of a self-hosted server; single sign-on when the tier includes it | The console's operations routes and `/metrics` answer `402 paid_license_required`; single sign-on answers `402 sso_upgrade_required`. The SDK gateway keeps serving |
 | **JoobQ Pro key** (`JOOBQ_PRO_LICENSE`, or handed out by the portal) | The portal: paid, trial (at most 14 days) or developer (free, refused in production) | Every Pro feature | Core keeps working; the Pro routes of the SDK gateway answer `402 pro_required`, the console's Pro routes are not served |
 
+## Which answer a request gets
+
+```mermaid
+flowchart TD
+  request["A request to the server"] --> sdk(["Under /api/v1/sdk?"])
+  sdk -- "yes: SDK gateway" --> proRoute(["A Pro route? workflows, blueprints,<br/>rate-limit, unique release modes,<br/>workflow schedule"])
+  proRoute -- "no" --> core["Served: Core"]
+  proRoute -- "yes" --> proKey(["Pro key valid?"])
+  proKey -- "yes" --> pro["Served: Pro"]
+  proKey -- "no" --> pro402["402 pro_required"]
+  sdk -- "no: console API" --> open(["Sign-in, accounts, users, tokens, 2FA,<br/>recovery, /license, /capabilities,<br/>/openapi.json?"])
+  open -- "yes" --> served["Served"]
+  open -- "no" --> licence(["Deployment licence eligible?"])
+  licence -- "no" --> lic402["402 paid_license_required<br/>(also /metrics)"]
+  licence -- "yes" --> consolePro(["A console Pro route?<br/>/workflows*, /workflow-*, /alerts*"])
+  consolePro -- "no, or Pro key at start" --> served2["Served"]
+  consolePro -- "yes, no Pro key at start" --> unknown["Not registered:<br/>answered like an unknown path"]
+```
+
+<p class="diagram-caption">The deployment licence gates the console; the Pro key gates the Pro routes. Workers on the SDK
+gateway never need the deployment licence.</p>
+
 ## Core and Pro
 
 | Core (no Pro key) | Pro |
@@ -44,6 +66,25 @@ in Redis and adopts at start. So:
   and the next start comes up without Pro;
 - when the portal returns no usable key at a heartbeat (revoked, unpaid), the server clears the stored key, so Pro is
   off at the next start. Core keeps working throughout.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Eligible: the jq_lic key verifies offline
+  [*] --> Unlicensed: no key, or one that does not verify
+  Eligible --> Eligible: heartbeat every 15 min renews the key
+  Eligible --> Grace: portal unreachable (after a successful heartbeat)
+  Grace --> Eligible: a heartbeat succeeds
+  Grace --> Lapsed: 7 days without a successful heartbeat, or paid_until passed
+  Eligible --> Lapsed: unpaid or disabled, or unreachable before a first heartbeat
+  Lapsed --> Eligible: renewed, then a refresh or the next heartbeat
+  note right of Lapsed
+    console operations and /metrics answer 402 paid_license_required;
+    the SDK gateway keeps serving
+  end note
+```
+
+<p class="diagram-caption">The deployment licence over time. The grace is kept in memory: a restarted server has none until
+it checks in again.</p>
 
 The deployment licence is renewed every 15 minutes by a heartbeat to the portal (`license:refresh` runs one now), and a
 portal that cannot be reached does not end a paid period for up to 7 days after the last heartbeat that succeeded. See

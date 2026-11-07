@@ -8,6 +8,21 @@ compensation names an input reference of its own (below, the reservation id).
 
 <!--@include: ../../snippets/wf-saga.md-->
 
+```mermaid
+sequenceDiagram
+  autonumber
+  participant E as Engine
+  participant W as SDK worker
+  E->>W: activity saga/reserve
+  W-->>E: completed {reservation}
+  E->>W: activity saga/charge
+  W-->>E: failed: NonRetryableError
+  Note over E: charge failed for good: compensate the completed steps, newest first
+  E->>W: compensation saga/reserve/compensate (input: the reservation)
+  W-->>E: completed
+  Note over E: the run is failed
+```
+
 Here `charge` raises a non-retryable error, so `reserve`'s compensation (`release`) runs with `reserve`'s reservation and
 the run fails. The engine sends a compensation to the workers as a task of its own: `kind: "compensation"`, named
 `<workflow>/<step>/compensate`.

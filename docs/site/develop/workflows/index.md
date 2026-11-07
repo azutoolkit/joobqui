@@ -29,6 +29,33 @@ an unknown or a later step is an error when the blueprint is built.
    then completes or fails the task like a job.
 4. The run's output is the engine's: each step's output by name.
 
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as SDK worker (task_queue)
+  participant P as Producer (SDK client)
+  participant G as SDK gateway
+  participant E as joobq-pro engine (in the server)
+  participant R as Redis
+  W->>G: POST /sdk/blueprints (versioned by SHA-256)
+  P->>G: POST /sdk/workflows {name, input}
+  G->>E: start a run of the blueprint on its task_queue
+  loop every step the engine decides
+    E->>R: history event, the step put on the task_queue
+    W->>G: POST /sdk/tasks/poll
+    G-->>W: task kind "activity", workflow/step, payload and checkpoints
+    W->>W: resolve the references, run the handler once
+    W->>G: ack: complete with the output, or fail
+    G->>E: the step completed or failed
+    Note over E: next step, a retry by the step's policy, or compensation
+  end
+  E->>R: run completed: each step's output by name
+  P->>G: GET /sdk/workflows/:id/result
+```
+
+<p class="diagram-caption">The engine decides; the worker only runs steps. A worker that dies holding a step loses its
+lease, and the engine retries the step if it declares retries.</p>
+
 A blueprint whose name a Crystal workflow already uses is refused with `409`; a reference to an unknown step, a duplicate
 or reserved name (the step `execute`, the signal `joobqui.sdk.execute`) or a query named `state` or `steps` is `422`.
 

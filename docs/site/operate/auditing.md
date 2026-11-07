@@ -6,6 +6,8 @@ id. Routes that know better record their own action (`token.create`, `user.role`
 `sdk.workflow.signal`, `sdk.schedule.register` and `sdk.blueprint.register`. Command-line tasks record actor
 `cli:<user>`.
 
+<Screenshot name="audit" alt="The console's Audit page: filters for actor, action, outcome and dates, CSV and JSON export, and rows with time, actor, action, target, outcome and source address." caption="The Audit page, with CSV and JSON export (mock data)." />
+
 - **Critical changes** (tokens, roles, activation, erasure, the second factor, notification channels) write a `pending`
   intent row first; when it cannot be written the call is refused with `503`.
 - **Never in a row**: a body, a password, a token, a code or a URL. Search attribute rows name attributes, never values.

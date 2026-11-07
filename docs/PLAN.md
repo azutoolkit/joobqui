@@ -115,6 +115,8 @@ lists `doctor`/`migrate` as CLI tasks (they are argv commands of `src/app.cr`, n
   CLI tasks match `USAGE`; each argv command's match string is in its file; every documented error code is in `src/`
   (Azu's own codes excepted); every `/api/v1/sdk/*` route and every public method of the Python reference SDK is named on a
   hand-written page (transport methods are listed in `reference-data.yml`).
+- **images**: every `<Screenshot>` has both theme files and alt text; every Markdown image has alt text and exists; every
+  screenshot file is shown by a page.
 - **links**: relative links and their anchors resolve; GitHub links to this repository name files that exist. VitePress's
   own dead-link check fails the build too.
 - **build**: `vitepress build site`.
@@ -123,7 +125,41 @@ The gates were checked to fail: removing a route's note, a region marker or a Pr
 The console catalog generator still runs with `docs/node_modules` present (it walks `docs/`; `npm` installs without symlinks).
 GitHub Actions billing is blocked at the time of writing, so the workflow is there but the gates are run by hand.
 
-## 8. Not done here (user actions)
+## 8. Look: fonts, tabs, diagrams, screenshots, audience pages
+
+- **Fonts**: Inter (text) and JetBrains Mono (code, tab labels, eyebrows, sidebar groups), self-hosted from the pinned
+  `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono` 5.3.0 (the website's and the console's pair), set
+  through `--vp-font-family-base` / `--vp-font-family-mono`. The theme extends `vitepress/theme-without-fonts`.
+- **Tabs**: every SDK sample is a `::: code-group` from `snippets.yml`; one language choice for the whole site (section 2).
+  `sources` in `snippets.yml` lets a group's region live in another file of the worker: `sdk-install` is the line(s) by
+  which each conformance worker references its SDK (`go.mod`, `Cargo.toml`, the `.csproj`, Java's `run.sh`, the
+  imports of the others). Pages without SDK code (alerts, batches, throttling, operations) have no tabs: no worker has
+  `enqueue_many` or alert code to show.
+- **Diagrams**: a ```` ```mermaid ```` fence becomes `<Mermaid>` (`theme/Mermaid.vue`, `mermaid` pinned in `package.json`),
+  drawn in the browser in the site's colours and fonts and redrawn on a theme switch. Each was checked against the code:
+
+  | Page | Diagram | Checked against |
+  |---|---|---|
+  | `evaluate/architecture.md` | processes and stores | the page's process table, `src/app.cr`, `deploy/selfhosted.compose.yml` |
+  | `operate/index.md` | the Compose deployment | `deploy/selfhosted.compose.yml`, `deploy/Caddyfile.selfhosted` |
+  | `evaluate/licensing.md` | which answer a request gets; the licence over time (15 min heartbeat, 7-day grace) | `src/handlers/licensed_gate.cr`, `DeploymentVerifier` in `src/services/licensing/client.cr` (`GRACE_WINDOW`, `handle_unreachable!`, `start_background_heartbeat!`) |
+  | `develop/jobs.md` | job lifecycle | `src/services/api/resources/sdk_gateway.cr` (`fail_task`, `reap_expired_leases`, `reenqueue_with_backoff`, the claim script) |
+  | `develop/index.md` | worker transport sequence | the page's text, `sdks/python/joobq/__init__.py`, `templates/sdks/CONTRACT.md` |
+  | `develop/workflows/index.md` | engine-conducted step sequence | the page's text, `sdk_gateway.cr` (`complete_task` through `RemoteActivities`), `sdk_endpoints.cr` |
+  | `develop/workflows/sagas.md` | saga compensation | the `wf-saga` region of the conformance workers (`reserve`, `charge`, `release`) |
+  | `develop/workflows/constructs.md` | continue-as-new chain | the `wf-continue-as-new` region and its `count` handler, `script/sdk-conformance` (`loop` with `n = 0`) |
+  | `control-plane/index.md` | organization, licence, deployments | `src/db/control_plane_schema.cr` (`organizations`, `organization_memberships`, `billing_accounts`, `licensed_deployments`) |
+
+- **Screenshots**: `node docs/scripts/screenshots.mjs` takes 12 console pages, light and dark, at 2x, from the console in
+  mock mode (`cd frontend && pnpm install && NUXT_PUBLIC_MOCK_MODE=true pnpm dev --port 3311 --host 127.0.0.1`), with
+  Playwright's Chromium (no browser download), converted to WebP in the browser. Mock data only (example.com addresses,
+  documentation IP ranges, no keys). Pages show them with `<Screenshot name alt caption />`, which picks the file of the
+  reader's theme. The `images` gate checks that both files exist, that every screenshot and image has alt text, and
+  that every file in `public/screenshots/` is used.
+- **Audiences**: the home page has three tracks (`theme/AudienceTracks.vue`), each with a landing page in `start/`
+  (developers, infra and platform teams, tech directors and managers) that only routes to existing pages.
+
+## 9. Not done here (user actions)
 
 - DNS and TLS for the website's domain (the docs site is served by the website at /docs, section 1).
 - Publishing the self-hosted image (`ghcr.io/azutoolkit/joobqui-selfhosted:<tag>`), which the Quickstart needs.
