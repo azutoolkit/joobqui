@@ -139,7 +139,7 @@ module Conf
 
   class Flaky
     def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
-      calls = Conf.app.count("flaky:#{ctx.workflow_id}")
+      calls = ctx.attempt # the engine retries the step: its attempt number counts the calls
       raise "flaky call #{calls}" if calls < 3
       Conf.any({calls: calls})
     end

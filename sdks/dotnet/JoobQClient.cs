@@ -401,6 +401,43 @@ namespace JoobQ
             }
         }
 
+        /// <summary>
+        /// The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
+        /// run (<c>&lt;workflow&gt;/&lt;step&gt;</c>, compensations <c>&lt;workflow&gt;/&lt;step&gt;/compensate</c>). Each runs its step
+        /// once: the engine retries it, compensates and waits. The step's input is resolved as <c>ExecuteAsync</c> does,
+        /// against the run's input (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
+        /// </summary>
+        public Dictionary<string, TaskHandler<TApp>> Activities()
+        {
+            var found = new Dictionary<string, TaskHandler<TApp>>();
+            void Visit(List<Node> nodes)
+            {
+                foreach (var node in nodes)
+                {
+                    switch (node.Kind)
+                    {
+                        case "sequence":
+                        case "parallel":
+                            Visit(node.Children ?? new List<Node>());
+                            break;
+                        case "step":
+                            var step = node;
+                            found[ActivityName(Name, step.Name)] = (input, ctx) => step.Handler!(Dsl.Resolve(step.Input, input, ctx.Checkpoints), ctx);
+                            if (step.Compensate is { } comp)
+                                found[ActivityName(Name, step.Name, true)] =
+                                    (input, ctx) => comp.Handler(Dsl.Resolve(comp.Input ?? Dsl.Output(step.Name), input, ctx.Checkpoints), ctx);
+                            break;
+                    }
+                }
+            }
+            Visit(_nodes);
+            return found;
+        }
+
+        /// <summary>The activity the engine sends a step (or its compensation) of an SDK workflow under.</summary>
+        public static string ActivityName(string workflowName, string step, bool compensate = false)
+            => compensate ? $"{workflowName}/{step}/compensate" : $"{workflowName}/{step}";
+
         private async Task<JsonNode?> RunAsync(Node node, JsonNode? input, ExecutionContext<TApp> ctx, List<(string, Compensation<TApp>)> comps)
         {
             switch (node.Kind)
@@ -906,7 +943,10 @@ namespace JoobQ
         {
             AddQueue(wf.TaskQueue);
             _workflows[wf.Name] = wf;
+            // A run the SDK worker conducts arrives as one workflow task (ExecuteAsync, kept for runs started before the
+            // engine conducted them); a run the engine conducts sends each step as its own task (Activities).
             _handlers[wf.Name] = (input, ctx) => wf.ExecuteAsync(input, ctx);
+            foreach (var (name, handler) in wf.Activities()) _handlers[name] = handler;
             return this;
         }
 

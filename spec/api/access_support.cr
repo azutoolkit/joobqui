@@ -9,7 +9,7 @@ module AccessSpec
   class_getter tokens = MemoryTokenStore.new
   class_getter directory = MemoryDirectory.new
 
-  def self.server(archive : WorkflowArchive? = nil) : Server
+  def self.server(archive : WorkflowArchive? = nil, workflow_engine : Bool = false) : Server
     authenticator = Authenticators.new([
       BearerTokens.new([BearerTokens.hash(ApiSpec::TOKEN)]),
       BearerTokens.parse("#{BearerTokens.hash(ENV_ADMIN)}:admin"),
@@ -17,7 +17,7 @@ module AccessSpec
       SessionCookie.new(-> { ApiSpec.browser.user.try { |name| Principal.new(name, cookie: true, role: ApiSpec.browser.role, account_id: account_id) } }),
     ] of Authenticator)
     Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, StaticQueues.new({"default" => 4}), ApiSpec.store,
-      sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory, archive: archive)
+      sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory, archive: archive, workflow_engine: workflow_engine)
   end
 
   # Replaces the server with one whose workflow archive is the given one (the in-memory audit log stays).

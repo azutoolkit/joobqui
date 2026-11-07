@@ -36,7 +36,10 @@ module JoobQUI::Api
 
     # How the stand-in definition of a new version is made (the gateway's: it knows what a stand-in is), from the
     # workflow's name, the version's queries and its blueprint hash (which makes each version's definition hash its own).
-    alias StandIn = Proc(String, Hash(String, String), String, JoobQPro::Workflows::Definition)
+    # Builds the engine definition a new blueprint version is published as: `(name, queries, blueprint hash, normalized
+    # blueprint)`. The gateway passes the compiled definition (`SdkBlueprints.compile`) when the engine conducts SDK
+    # runs, else the stand-in of the SDK-conducted model.
+    alias StandIn = Proc(String, Hash(String, String), String, JSON::Any, JoobQPro::Workflows::Definition)
 
     def initialize(@redis : ::Redis::PooledClient)
       @cache = {} of String => JoobQPro::Workflows::Definition?
@@ -63,13 +66,19 @@ module JoobQUI::Api
       end
 
       queries = normal["queries"].as_h.transform_values(&.as_s)
-      definition = stand_in.call(name, queries, hash)
-      done = Record.new(hash, name, claim.sdk_language, now, definition.hash_id, normal)
-      @redis.pipelined do |pipe|
-        pipe.hset(BY_DEF + name, definition.hash_id, hash)
-        pipe.hset(key, hash, done.to_json)
+      begin
+        definition = stand_in.call(name, queries, hash, normal)
+        done = Record.new(hash, name, claim.sdk_language, now, definition.hash_id, normal)
+        @redis.pipelined do |pipe|
+          pipe.hset(BY_DEF + name, definition.hash_id, hash)
+          pipe.hset(key, hash, done.to_json)
+        end
+        publish.call(definition)
+      rescue ex
+        # A blueprint the engine refused (or a failed publish) must not stay claimed: a retry would be told it is known.
+        @redis.hdel(key, hash) unless known
+        raise ex
       end
-      publish.call(definition)
       prune(name, hash)
       {done, true}
     end
@@ -85,6 +94,12 @@ module JoobQUI::Api
         @cache[cache_key] = found # a def_hash names one blueprint for good: safe to keep
       end
       found
+    end
+
+    # True when `def_hash` is a definition published for one of `name`'s blueprints (compiled or stand-in): the
+    # workflow belongs to an SDK, not to a Crystal worker.
+    def owns?(name : String, def_hash : String) : Bool
+      !@redis.hget(BY_DEF + name, def_hash).nil?
     end
 
     def find(name : String, hash : String) : Record?
@@ -118,16 +133,48 @@ module JoobQUI::Api
       JoobQPro::Workflows::Definition.new(blueprint["name"].as_s, steps, version: blueprint["version"].as_i, queries: queries)
     end
 
-    private def self.place_all(nodes : Array(JSON::Any), before : Array(String), steps : Array(JoobQPro::Workflows::Step)) : Array(String)
-      nodes.reduce(before) { |preds, node| place(node, preds, steps) }
+    # The definition the engine conducts a blueprint's runs with (`Definition#task_queue`): the same steps and
+    # dependencies as `definition`, with the blueprint's retry policies and timeout, and its activities sent to the
+    # blueprint's task queue for the SDK workers there. Each step's activity is `<workflow>/<step>` (its compensation
+    # `<workflow>/<step>/compensate`) and gets the run's input: the SDK resolves the step's own references against it
+    # and the outputs the lease carries, as it always has.
+    def self.compile(blueprint : JSON::Any, version : Int32, blueprint_hash : String) : JoobQPro::Workflows::Definition
+      name = blueprint["name"].as_s
+      steps = [] of JoobQPro::Workflows::Step
+      place_all(blueprint["nodes"].as_a, [] of String, steps, name)
+      queries = blueprint["queries"].as_h.transform_values(&.as_s)
+      # The blueprint's hash rides in the definition (an inert change: no step is gated on it), so two blueprints
+      # that compile to the same steps, registered at once, still get definitions of their own.
+      changes = [JoobQPro::Workflows::Change.new("blueprint-#{blueprint_hash}")]
+      JoobQPro::Workflows::Definition.new(name, steps, version: version, queries: queries, changes: changes,
+        timeout_ms: blueprint["timeout_ms"]?.try(&.as_i64?), task_queue: blueprint["task_queue"]?.try(&.as_s?) || "workflows").validate!
+    rescue ex : JoobQPro::Workflows::DefinitionError
+      raise Invalid.new("blueprint cannot run on the workflow engine: #{ex.message}")
     end
 
-    private def self.place(node : JSON::Any, before : Array(String), steps : Array(JoobQPro::Workflows::Step)) : Array(String)
+    # The activity the engine sends for a step (and its compensation) of an SDK workflow.
+    def self.activity_name(workflow : String, step : String, compensate : Bool = false) : String
+      compensate ? "#{workflow}/#{step}/compensate" : "#{workflow}/#{step}"
+    end
+
+    ENGINE_INPUT = JSON::Any.new("${input}")
+    # How long one attempt of an SDK step may run. A worker that dies is noticed sooner, by its lease; this only ends an
+    # attempt whose worker is alive but never answers (the engine's own default, 10 minutes, would cut long steps).
+    STEP_TIMEOUT_MS = 86_400_000_i64
+
+    private def self.place_all(nodes : Array(JSON::Any), before : Array(String), steps : Array(JoobQPro::Workflows::Step),
+                               engine : String? = nil) : Array(String)
+      nodes.reduce(before) { |preds, node| place(node, preds, steps, engine) }
+    end
+
+    # `engine`: the workflow's name when placing for `compile` (real activities and policies), nil for the console view.
+    private def self.place(node : JSON::Any, before : Array(String), steps : Array(JoobQPro::Workflows::Step),
+                           engine : String? = nil) : Array(String)
       name = node["name"].as_s
       case node["kind"].as_s
-      when "sequence" then place_all(node["children"].as_a, before, steps)
+      when "sequence" then place_all(node["children"].as_a, before, steps, engine)
       when "parallel"
-        ends = node["children"].as_a.flat_map { |child| place(child, before, steps) }
+        ends = node["children"].as_a.flat_map { |child| place(child, before, steps, engine) }
         ends.empty? ? before : ends
       when "wait_for"
         steps << JoobQPro::Workflows::Step.signal(name, node["signal"].as_s, before.dup, timeout_ms: node["timeout_ms"]?.try(&.as_i64?))
@@ -136,6 +183,8 @@ module JoobQUI::Api
         steps << JoobQPro::Workflows::Step.timer(name, node["for_ms"].as_i64, before.dup)
         [name]
       else
+        return place_step(node, name, before, steps, engine) if engine
+
         retry = JoobQPro::Workflows::RetryPolicy.new(max_attempts: node["retry"]?.try(&.["attempts"]?).try(&.as_i?) || 1)
         compensate = node["compensate"]?.try(&.as_h?).try do |comp|
           JoobQPro::Workflows::Compensation.new(comp["activity"]?.try(&.as_s?) || "#{JoobQPro::Workflows::State::COMPENSATION_PREFIX}#{name}")
@@ -143,6 +192,22 @@ module JoobQUI::Api
         steps << JoobQPro::Workflows::Step.activity(name, node["activity"]?.try(&.as_s?) || name, before.dup, retry: retry, compensate: compensate)
         [name]
       end
+    end
+
+    private def self.place_step(node : JSON::Any, name : String, before : Array(String),
+                                steps : Array(JoobQPro::Workflows::Step), workflow : String) : Array(String)
+      policy = node["retry"]?.try(&.as_h?)
+      retry = JoobQPro::Workflows::RetryPolicy.new(
+        max_attempts: policy.try(&.["attempts"]?).try(&.as_i?) || 1,
+        initial_ms: policy.try(&.["initial_ms"]?).try(&.as_i64?) || 1000_i64,
+        backoff: policy.try(&.["backoff"]?).try { |b| b.as_f? || b.as_i?.try(&.to_f) } || 2.0,
+        max_ms: policy.try(&.["maximum_ms"]?).try(&.as_i64?) || 30_000_i64)
+      compensate = node["compensate"]?.try(&.as_h?).try do
+        JoobQPro::Workflows::Compensation.new(activity_name(workflow, name, compensate: true), ENGINE_INPUT)
+      end
+      steps << JoobQPro::Workflows::Step.activity(name, activity_name(workflow, name), before.dup,
+        input: ENGINE_INPUT, retry: retry, compensate: compensate, timeout_ms: STEP_TIMEOUT_MS)
+      [name]
     end
 
     # Keeps the newest MAX_VERSIONS versions of a workflow (and always the one just registered). A run of a dropped

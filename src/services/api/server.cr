@@ -31,6 +31,8 @@ module JoobQUI::Api
     getter requests : Metrics::Requests
     @retention : Retention?
     @workflow_scheduler : WorkflowScheduler?
+    # The engine conducting SDK workflows here (a conductor-only joobq-pro Worker: it decides runs, runs no step).
+    @conductor : JoobQPro::Workflows::Worker?
     # Alerting is a Pro feature; these are nil without a valid Pro licence.
     @alerts : JoobQPro::Alerting::AlertManager?
     @alert_rules : Resources::Alerts?
@@ -39,6 +41,11 @@ module JoobQUI::Api
     getter config : Azu::Configuration
     getter app : Azu::App
     getter sdk_gateway : Resources::SdkGateway
+
+    # The engine conducting SDK workflows in this process (`workflow_engine:` with a Pro licence), started by `start`.
+    def conductor : JoobQPro::Workflows::Worker?
+      @conductor
+    end
 
     # The workflow engine client, present only with a valid Pro licence.
     def pro_client? : JoobQPro::Workflows::Client?
@@ -66,7 +73,7 @@ module JoobQUI::Api
                    mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil, identity_info : Sso::Info? = nil,
                    governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
                    @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
-                   workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil)
+                   workflow_scheduler : Bool = false, workflow_engine : Bool = false, archive : WorkflowArchive? = nil)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -80,6 +87,9 @@ module JoobQUI::Api
       # Pro-backed objects are built only with a valid Pro licence; without one, Core still boots and the Pro routes
       # answer 402 (see JoobQUI::Pro). The workflow Store and DefinitionCache do not need a licence to construct.
       @pro_client = pro_client = Pro.try { JoobQPro::Workflows::Client.new(workflows, archive: archive.try(&.archive)) }
+      # No scheduler here (JOOBQUI_WORKFLOW_SCHEDULER fires schedules) and no build: SDK runs are never pinned to one.
+      @conductor = conductor = (pro_client && workflow_engine) ? JoobQPro::Workflows::Worker.new(workflows,
+        activity_workers: 0, scheduler: false, build_id: nil, transport: store, archive: archive.try(&.archive)) : nil
       definitions = JoobQPro::Workflows::DefinitionCache.new(workflows)
       @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
       @alerts = alerting = alerts || Pro.try { JoobQPro::Alerting::AlertManager.instance }
@@ -164,7 +174,8 @@ module JoobQUI::Api
 
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
       @sdk_gateway = Resources::SdkGateway.new(@store, workflows, pro_client, versions["joobqui"]? || "0.1.0", blueprints,
-        sdk_notifier, JoobQUI::Schedules::SdkStore.new(redis), engine_schedules, workflow_reads, attribute_routes)
+        sdk_notifier, JoobQUI::Schedules::SdkStore.new(redis), engine_schedules, workflow_reads, attribute_routes,
+        engine_conducts: !conductor.nil?)
       @sdk_gateway.routes(router)
 
       @hub = Stream::Hub.new(connect, redis)
@@ -246,12 +257,14 @@ module JoobQUI::Api
       @retention.try(&.start)
       register_workflow_attributes
       @workflow_scheduler.try(&.start)
+      @conductor.try(&.start)
       @sdk_gateway.start
       self
     end
 
     # Stops the retention fiber, waiting for a pass in progress. (The other fibers run until the process ends.)
     def stop : Nil
+      @conductor.try(&.stop) # joobq-pro before JoobQ (see src/initializers/shutdown.cr)
       @retention.try(&.stop)
       @workflow_scheduler.try(&.stop)
       @sdk_gateway.stop

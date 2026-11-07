@@ -323,6 +323,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQUI_ALERT_NOTIFICATIONS`, `JOOBQUI_ALLOW_PRIVATE_WEBHOOKS` | on, false | Stop this instance sending alerts (`off`); allow http/internal webhooks (development) |
 | `JOOBQUI_AUDIT_RETENTION_DAYS` | 365 | Audit events kept |
 | `JOOBQUI_DLQ_RETENTION_DAYS`, `JOOBQUI_WORKFLOW_RETENTION_DAYS`, `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | kept for ever, kept for ever, 500, 60 | Dead-letter and finished-workflow expiry (workflow deletion cannot be undone) and their pacing |
+| `JOOBQUI_WORKFLOW_ENGINE` | true | With Pro, the web process runs a conductor-only joobq-pro Worker that conducts SDK workflows compiled from blueprints (steps go to `wf_activities:<task_queue>`); `false`: SDK workers conduct their own runs (stand-in model) |
 | `JOOBQUI_WORKFLOW_SCHEDULER` | false | `true`: the web process runs the engine's scheduler, so workflow schedules fire without a joobq-pro Worker |
 | `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | `name:type,...` search attributes registered at start (keyword, int, float, bool, time) |
 | `LOG_LEVEL` | INFO (control plane: warn) | Logging level, via `Log.setup_from_env` in JoobQ; `joobqui-control-plane serve` reads it with a `warn` default |

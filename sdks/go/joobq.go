@@ -901,6 +901,70 @@ func (wb *WorkflowBlueprint[TApp]) Execute(rawPayload json.RawMessage, ec *Execu
 	return lastOut, nil
 }
 
+// Activities are the handlers of this workflow's steps, by the activity name the engine sends them under when it
+// conducts the run (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the
+// engine retries it, compensates and waits. The step's input is resolved as Execute does, against the run's input
+// (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
+func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
+	found := map[string]TaskHandler[TApp]{}
+	resolve := func(spec any, raw json.RawMessage, ec *ExecutionContext[TApp]) map[string]any {
+		var wfInput map[string]any
+		_ = json.Unmarshal(raw, &wfInput)
+		if wfInput == nil {
+			wfInput = map[string]any{}
+		}
+		return asMap(ResolveReferences(spec, wfInput, taskCheckpoints(ec)), wfInput)
+	}
+	var visit func(nodes []workflowStepNode[TApp])
+	visit = func(nodes []workflowStepNode[TApp]) {
+		for _, n := range nodes {
+			switch n.Kind {
+			case "sequence", "parallel":
+				visit(n.Children)
+			case "step":
+				node := n
+				found[activityName(wb.Name, node.Name, false)] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+					return callStep(node.Handler, resolve(node.Config.Input, raw, ec), ec)
+				}
+				if comp := node.Config.Compensate; comp != nil {
+					spec := comp.Input
+					if spec == nil {
+						spec = Output(node.Name)
+					}
+					found[activityName(wb.Name, node.Name, true)] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+						return callStep(comp.Handler, resolve(spec, raw, ec), ec)
+					}
+				}
+			}
+		}
+	}
+	visit(wb.steps)
+	return found
+}
+
+// activityName is the activity the engine sends a step (or its compensation) of an SDK workflow under.
+func activityName(workflowName, step string, compensate bool) string {
+	if compensate {
+		return workflowName + "/" + step + "/compensate"
+	}
+	return workflowName + "/" + step
+}
+
+// taskCheckpoints is every step output the task carries, decoded, with the ones this run recorded on top.
+func taskCheckpoints[TApp any](ec *ExecutionContext[TApp]) map[string]any {
+	out := make(map[string]any, len(ec.Task.Checkpoints))
+	for k, raw := range ec.Task.Checkpoints {
+		var v any
+		if err := json.Unmarshal(raw, &v); err == nil {
+			out[k] = v
+		}
+	}
+	for k, v := range ec.snapshot() {
+		out[k] = v
+	}
+	return out
+}
+
 // callStep runs an activity, turning a panic into an error that carries the panic's stack.
 func callStep[TApp any](h func(map[string]any, *ExecutionContext[TApp]) (any, error), in map[string]any, ec *ExecutionContext[TApp]) (res any, err error) {
 	defer func() {
@@ -1854,6 +1918,11 @@ func (w *Worker[TApp]) RegisterWorkflow(wf *WorkflowBlueprint[TApp]) *Worker[TAp
 	}
 	w.handlers[wf.Name] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
 		return wf.Execute(raw, ec)
+	}
+	// A run the SDK worker conducts arrives as one workflow task (Execute, kept for runs started before the engine
+	// conducted them); a run the engine conducts sends each step as its own task (Activities).
+	for name, h := range wf.Activities() {
+		w.handlers[name] = h
 	}
 	w.blueprints[wf.Name] = wf.ToBlueprint()
 	return w

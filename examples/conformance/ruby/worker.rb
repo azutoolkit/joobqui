@@ -289,7 +289,7 @@ workflows = [
     .step("a", ->(i, ctx) { { doubled: i["x"] * 2, marker: ctx.app.marker, tenant: ctx.context["tenant_id"] } }, input: { x: input("x") })
     .step("b", ->(i, _ctx) { { plus_one: i["v"] + 1 } }, input: { v: output("a", "doubled") }),
   wf("retry").step("flaky", lambda { |_i, ctx|
-    calls = ctx.app.count("flaky:#{ctx.task['workflow_id']}")
+    calls = ctx.attempt # the engine retries the step: its attempt number counts the calls
     raise "flaky call #{calls}" if calls < 3
 
     { calls: calls }
@@ -311,7 +311,7 @@ workflows = [
     .step("slow", lambda { |_i, ctx|
       sleep 60 if ctx.attempt == 1
       { attempt: ctx.attempt }
-    }),
+    }, retry: retry_policy(attempts: 3, initial_ms: 100)),
   wf("overlap").parallel { step("s1", BRANCH); step("s2", BRANCH) },
   wf("query")
     .step("a", ->(i, _ctx) { { doubled: i["x"] * 2 } }, input: { x: input("x") })

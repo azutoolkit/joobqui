@@ -471,6 +471,42 @@ class WorkflowBlueprint:
 
         return last_output
 
+    def activities(self) -> Dict[str, Callable[[Any, "ExecutionContext"], Any]]:
+        """The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
+        run (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine
+        retries it, compensates and waits. The step's input is resolved as `execute` does, against the run's input
+        (the task's payload) and the outputs of the steps that completed (the task's checkpoints)."""
+        found: Dict[str, Callable[[Any, "ExecutionContext"], Any]] = {}
+
+        def step_activity(node: WorkflowStepDef) -> Callable[[Any, "ExecutionContext"], Any]:
+            def run(workflow_input: Any, ctx: "ExecutionContext") -> Any:
+                assert node.handler is not None
+                return node.handler(resolve_references(node.input_spec, workflow_input, ctx.task.checkpoints), ctx)
+            return run
+
+        def compensation_activity(node: WorkflowStepDef, comp: Compensation) -> Callable[[Any, "ExecutionContext"], Any]:
+            def run(workflow_input: Any, ctx: "ExecutionContext") -> Any:
+                spec = comp.input if comp.input is not None else output(node.name)
+                return comp.handler(resolve_references(spec, workflow_input, ctx.task.checkpoints), ctx)
+            return run
+
+        def visit(nodes: List[WorkflowStepDef]) -> None:
+            for node in nodes:
+                if node.kind in ("sequence", "parallel"):
+                    visit(node.children)
+                elif node.kind == "step":
+                    found[_activity_name(self.name, node.name)] = step_activity(node)
+                    if node.compensate is not None:
+                        found[_activity_name(self.name, node.name, True)] = compensation_activity(node, node.compensate)
+
+        visit(self.steps)
+        return found
+
+
+def _activity_name(workflow_name: str, step: str, compensate: bool = False) -> str:
+    """The activity the engine sends a step (or its compensation) of an SDK workflow under."""
+    return f"{workflow_name}/{step}/compensate" if compensate else f"{workflow_name}/{step}"
+
 
 def workflow(
     name: str,
@@ -1300,7 +1336,10 @@ class JoobQWorker:
         if workflow_def.task_queue and workflow_def.task_queue not in self.task_queues:
             self.task_queues.append(workflow_def.task_queue)
         self._workflows[workflow_def.name] = workflow_def
+        # A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
+        # engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
         self._handlers[workflow_def.name] = workflow_def.execute
+        self._handlers.update(workflow_def.activities())
         return self
 
     def handle_job(self, job_type: str, handler: Callable[[Any, ExecutionContext], Any]) -> "JoobQWorker":

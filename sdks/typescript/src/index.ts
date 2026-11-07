@@ -484,6 +484,39 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
 
     return lastOutput
   }
+
+  /** The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the run
+   * (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine retries it,
+   * compensates and waits. The step's input is resolved as `execute` does, against the run's input (the task's payload)
+   * and the outputs of the steps that completed (the task's checkpoints). */
+  activities(): Map<string, TaskHandler<TApp>> {
+    const found = new Map<string, TaskHandler<TApp>>()
+    const checkpointsOf = (ctx: ExecutionContext<TApp>) => ctx.task.checkpoints ?? {}
+
+    const visit = (nodes: InternalWorkflowNode<TApp>[]): void => {
+      for (const node of nodes) {
+        if (node.kind === 'sequence' || node.kind === 'parallel') {
+          visit(node.children ?? [])
+        } else if (node.kind === 'step') {
+          found.set(activityName(this.name, node.name), async (workflowInput, ctx) =>
+            node.handler!(resolveReferences(node.inputSpec, workflowInput, checkpointsOf(ctx)), ctx))
+          const comp = node.compensate
+          if (comp) {
+            found.set(activityName(this.name, node.name, true), async (workflowInput, ctx) =>
+              comp.handler(resolveReferences(comp.input ?? output(node.name), workflowInput, checkpointsOf(ctx)), ctx))
+          }
+        }
+      }
+    }
+
+    visit(this.nodes)
+    return found
+  }
+}
+
+/** The activity the engine sends a step (or its compensation) of an SDK workflow under. */
+function activityName(workflowName: string, step: string, compensate = false): string {
+  return compensate ? `${workflowName}/${step}/compensate` : `${workflowName}/${step}`
 }
 
 export function workflow<TApp = Record<string, unknown>>(
@@ -495,7 +528,7 @@ export function workflow<TApp = Record<string, unknown>>(
 
 export interface LeasedTask {
   lease_token: string
-  kind: 'job' | 'workflow' | 'activity'
+  kind: 'job' | 'workflow' | 'activity' | 'compensation'
   id: string
   queue: string
   name: string
@@ -1198,7 +1231,10 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
       this.options.taskQueues.push(workflowDef.taskQueue)
     }
     this.workflows.set(workflowDef.name, workflowDef)
+    // A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the engine
+    // conducted them); a run the engine conducts sends each step as its own task (`activities`).
     this.handlers.set(workflowDef.name, (payload, ctx) => workflowDef.execute(payload, ctx))
+    for (const [name, handler] of workflowDef.activities()) this.handlers.set(name, handler)
     return this
   }
 

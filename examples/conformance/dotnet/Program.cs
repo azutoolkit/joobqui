@@ -228,7 +228,7 @@ namespace Conformance
                     .Step("b", (i, ctx) => Task.FromResult<object?>(new { plus_one = Num(i?["v"]) + 1 }), input: new { v = Dsl.Output("a", "doubled") }),
                 Wf("retry").Step("flaky", (i, ctx) =>
                 {
-                    var calls = ctx.App.Count("flaky:" + ctx.Task.WorkflowId);
+                    var calls = ctx.Attempt; // the engine retries the step: its attempt number counts the calls
                     if (calls < 3) throw new InvalidOperationException($"flaky call {calls}");
                     return Task.FromResult<object?>(new { calls });
                 }, retry: Dsl.RetryPolicy(attempts: 3, initialMs: 100)),
@@ -250,7 +250,7 @@ namespace Conformance
                     {
                         if (ctx.Attempt == 1) await Task.Delay(60000);
                         return new { attempt = ctx.Attempt };
-                    }),
+                    }, retry: Dsl.RetryPolicy(attempts: 3, initialMs: 100)),
                 Wf("overlap").Parallel(b => b.Step("s1", Branch).Step("s2", Branch)),
                 Wf("query")
                     .Step("a", (i, c) => Task.FromResult<object?>(new { doubled = Num(i?["x"]) * 2 }), input: new { x = Dsl.Input("x") })

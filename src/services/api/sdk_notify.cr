@@ -10,7 +10,9 @@ module JoobQUI::Api
   class SdkNotify
     PREFIX = "joobqui:sdk:notify:"
     LIVE   = JoobQ::RedisEventSink::LIVE
-    Log    = ::Log.for("joobqui.sdk_gateway")
+    # The engine publishes the list (`wf_activities:<queue>`) it sent a step of an SDK workflow to.
+    STEPS = JoobQPro::Workflows::ACTIVITY_CHANNEL
+    Log   = ::Log.for("joobqui.sdk_gateway")
 
     # One waiting poll: the queues it waits on and a channel that holds at most one wake-up.
     class Waiter
@@ -121,7 +123,7 @@ module JoobQUI::Api
         begin
           conn = @connect.call
           connection = conn
-          conn.psubscribe(PREFIX + "*", LIVE) do |on|
+          conn.psubscribe(PREFIX + "*", LIVE, STEPS) do |on|
             on.psubscribe { |_, _| @listening.set(true) }
             on.pmessage { |_, channel, message| heard(conn, channel, message) }
           end
@@ -139,8 +141,11 @@ module JoobQUI::Api
     private def heard(connection : ::Redis, channel : String, message : String) : Nil
       if channel == LIVE
         enqueued(message)
+      elsif channel == STEPS
+        list_prefix = JoobQPro::Workflows::QUEUE + ":"
+        wake(message[list_prefix.size..]) if message.starts_with?(list_prefix) # polls wait on the queue's own name
       elsif channel == PREFIX
-        connection.punsubscribe([PREFIX + "*", LIVE]) if message == "stop:#{@id}" || !@running.get
+        connection.punsubscribe([PREFIX + "*", LIVE, STEPS]) if message == "stop:#{@id}" || !@running.get
       elsif message != @id
         wake(channel[PREFIX.size..])
       end

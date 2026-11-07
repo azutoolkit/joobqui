@@ -486,6 +486,43 @@ public final class JoobQClient {
         }
 
         /**
+         * The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
+         * run ({@code <workflow>/<step>}, compensations {@code <workflow>/<step>/compensate}). Each runs its step once:
+         * the engine retries it, compensates and waits. The step's input is resolved as {@link #execute} does, against
+         * the run's input (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
+         */
+        public Map<String, Handler<TApp>> activities() {
+            Map<String, Handler<TApp>> found = new LinkedHashMap<>();
+            collectActivities(nodes, found);
+            return found;
+        }
+
+        private void collectActivities(List<Node<TApp>> list, Map<String, Handler<TApp>> found) {
+            for (Node<TApp> node : list) {
+                switch (node.kind()) {
+                    case "sequence", "parallel" -> collectActivities(node.children(), found);
+                    case "step" -> {
+                        StepOptions<TApp> o = node.options();
+                        found.put(activityName(name, node.name(), false), (input, ctx) ->
+                            node.handler().handle(DSL.resolve(o.input, input, ctx.getTask().checkpoints()), ctx));
+                        Compensation<TApp> comp = o.compensate;
+                        if (comp != null) {
+                            Object spec = comp.input() != null ? comp.input() : DSL.output(node.name());
+                            found.put(activityName(name, node.name(), true), (input, ctx) ->
+                                comp.handler().handle(DSL.resolve(spec, input, ctx.getTask().checkpoints()), ctx));
+                        }
+                    }
+                    default -> { } // wait_for and timer: the engine runs them
+                }
+            }
+        }
+
+        /** The activity the engine sends a step (or its compensation) of an SDK workflow under. */
+        static String activityName(String workflowName, String step, boolean compensate) {
+            return compensate ? workflowName + "/" + step + "/compensate" : workflowName + "/" + step;
+        }
+
+        /**
          * Runs the workflow from its checkpoints; when a node fails, compensates the finished steps in reverse order
          * and rethrows. The output is the last top-level node's.
          */
@@ -1182,7 +1219,10 @@ public final class JoobQClient {
         public JoobQWorker<TApp> register(WorkflowBlueprint<TApp> wf) {
             addQueue(wf.getTaskQueue());
             workflows.put(wf.getName(), wf);
+            // A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
+            // engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
             handlers.put(wf.getName(), wf::execute);
+            handlers.putAll(wf.activities());
             return this;
         }
 

@@ -518,6 +518,7 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS`, `JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES` | `50000`, `16777216` | Archived runs kept (oldest dropped beyond it; 1 to 200,000) and the largest run archived, in bytes of JSON (65,536 to 67,108,864; a bigger run stays in Redis) |
 | `JOOBQUI_WORKFLOW_ARCHIVE_REDACT` | `true` | Mask secret-looking keys and error texts in archived events and keep no payloads in the stored state. A redacted archive cannot be replayed. `false` archives payloads as they were (the API still masks what it returns) |
 | `JOOBQUI_RETENTION_BATCH`, `JOOBQUI_RETENTION_INTERVAL_MINUTES` | `500`, `60` | Dead letters or workflows removed per step (1 to 5000), minutes between passes (1 to 1440) |
+| `JOOBQUI_WORKFLOW_ENGINE` | `true` | With a Pro licence the web process conducts the SDK workflows registered from blueprints (the joobq-pro engine decides every step; SDK workers run the steps); `false` leaves SDK workers conducting their own runs |
 | `JOOBQUI_WORKFLOW_SCHEDULER` | `false` | `true`: the web process fires workflow schedules too (the engine's scheduler; one process leads at a time) |
 | `JOOBQUI_WORKFLOW_ATTRIBUTES` | none | Search attribute names to register at start, `name:type,name:type` (keyword, int, float, bool, time) |
 | `LOG_LEVEL` | `INFO` (control plane: `warn`) | Read through Crystal's `Log.setup_from_env`, which JoobQ calls. The control plane (`joobqui-control-plane serve`) reads it too and defaults to `warn` |

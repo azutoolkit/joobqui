@@ -302,7 +302,7 @@ func main() {
 				return map[string]any{"plus_one": num(in["v"]) + 1}, nil
 			}, joobq.WithInput[*App](map[string]any{"v": joobq.Output("a", "doubled")})),
 		wf("retry").Step("flaky", func(in map[string]any, ec *EC) (any, error) {
-			calls := ec.App.Count("flaky:" + ec.Task.WorkflowID)
+			calls := ec.Task.Attempt // the engine retries the step: its attempt number counts the calls
 			if calls < 3 {
 				return nil, joobq.Errorf("flaky call %d", calls)
 			}
@@ -339,7 +339,7 @@ func main() {
 					time.Sleep(60 * time.Second)
 				}
 				return map[string]any{"attempt": ec.Task.Attempt}, nil
-			}),
+			}, joobq.WithRetry[*App](joobq.RetryPolicy(3, 100, 0, 0))),
 		wf("overlap").Parallel(func(b *joobq.WorkflowBlueprint[*App]) { b.Step("s1", branch).Step("s2", branch) }),
 		wf("query").
 			Step("a", func(in map[string]any, ec *EC) (any, error) {

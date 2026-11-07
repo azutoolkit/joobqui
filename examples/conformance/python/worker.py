@@ -222,7 +222,7 @@ def step_b(inp, ctx):
 
 
 def flaky(inp, ctx):
-    calls = ctx.app.count("flaky:" + ctx.task.workflow_id)
+    calls = ctx.attempt  # the engine retries the step: its attempt number counts the calls
     if calls < 3:
         raise RuntimeError(f"flaky call {calls}")
     return {"calls": calls}
@@ -299,7 +299,7 @@ def blueprints():
         wf("signal").step("before", before).wait_for("approval", signal="approve", timeout_ms=60000)
                     .step("after", approved, input={"by": output("approval", "by")}),
         wf("timer").timer("pause", for_ms=3000).step("after", after_timer),
-        wf("resume").step("first", first).step("slow", slow_step),
+        wf("resume").step("first", first).step("slow", slow_step, retry=retry_policy(attempts=3, initial_ms=100)),
         wf("overlap").parallel(lambda b: b.step("s1", branch).step("s2", branch)),
         wf("query").step("a", doubled, input={"x": input("x")}).wait_for("hold", signal="release", timeout_ms=60000)
                    .step("b", ok)

@@ -756,6 +756,52 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         }
         Ok(last)
     }
+
+    /// The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
+    /// run (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine
+    /// retries it, compensates and waits. The step's input is resolved as `execute` does, against the run's input
+    /// (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
+    pub fn activities(&self) -> HashMap<String, Handler<TApp>> {
+        fn visit<TApp: Send + Sync + 'static>(workflow: &str, nodes: &[Node<TApp>], found: &mut HashMap<String, Handler<TApp>>) {
+            for node in nodes {
+                match node {
+                    Node::Group { children, .. } => visit(workflow, children, found),
+                    Node::Step { name, handler, input: spec, compensate, .. } => {
+                        let (handler, spec) = (handler.clone(), spec.clone());
+                        found.insert(
+                            activity_name(workflow, name, false),
+                            Arc::new(move |workflow_input: Value, ctx: &ExecutionContext<TApp>| {
+                                handler(resolve_references(&spec, &workflow_input, &ctx.checkpoints()), ctx)
+                            }),
+                        );
+                        if let Some(c) = compensate {
+                            let comp_handler = c.handler.clone();
+                            let comp_spec = c.input.clone().unwrap_or_else(|| output(name, None));
+                            found.insert(
+                                activity_name(workflow, name, true),
+                                Arc::new(move |workflow_input: Value, ctx: &ExecutionContext<TApp>| {
+                                    comp_handler(resolve_references(&comp_spec, &workflow_input, &ctx.checkpoints()), ctx)
+                                }),
+                            );
+                        }
+                    }
+                    Node::WaitFor { .. } | Node::Timer { .. } => {}
+                }
+            }
+        }
+        let mut found = HashMap::new();
+        visit(&self.name, &self.nodes, &mut found);
+        found
+    }
+}
+
+/// The activity the engine sends a step (or its compensation) of an SDK workflow under.
+fn activity_name(workflow: &str, step: &str, compensate: bool) -> String {
+    if compensate {
+        format!("{}/{}/compensate", workflow, step)
+    } else {
+        format!("{}/{}", workflow, step)
+    }
 }
 
 fn run_node<TApp: Send + Sync + 'static>(
@@ -1312,6 +1358,9 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
         self.add_queue(&wf.task_queue.clone());
         let name = wf.name.clone();
         self.blueprints.push((name.clone(), wf.to_blueprint()));
+        // A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
+        // engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
+        self.handlers.extend(wf.activities());
         let wf = Arc::new(wf);
         self.handlers.insert(name, Arc::new(move |payload: Value, ctx: &ExecutionContext<TApp>| wf.execute(&payload, ctx)));
         self

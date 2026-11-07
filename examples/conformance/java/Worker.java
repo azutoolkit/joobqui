@@ -214,7 +214,7 @@ public final class Worker {
                     StepOptions.input(map("x", DSL.input("x"))))
                 .step("b", (i, ctx) -> map("plus_one", num(m(i).get("v")) + 1), StepOptions.input(map("v", DSL.output("a", "doubled")))),
             wf("retry").step("flaky", (i, ctx) -> {
-                int calls = ctx.app().count("flaky:" + ctx.getTask().workflowId());
+                long calls = ctx.attempt(); // the engine retries the step: its attempt number counts the calls
                 if (calls < 3) throw new IllegalStateException("flaky call " + calls);
                 return map("calls", calls);
             }, StepOptions.<App>none().retry(DSL.retryPolicy(3, 100, 2.0, 1000))),
@@ -239,7 +239,7 @@ public final class Worker {
                 .step("slow", (i, ctx) -> {
                     if (ctx.attempt() == 1) Thread.sleep(60_000);
                     return map("attempt", ctx.attempt());
-                }),
+                }, StepOptions.<App>none().retry(DSL.retryPolicy(3, 100, 2.0, 1000))),
             wf("overlap").parallel(b -> b.step("s1", Worker::branch).step("s2", Worker::branch)),
             wf("query")
                 .step("a", (i, ctx) -> map("doubled", num(m(i).get("x")) * 2), StepOptions.input(map("x", DSL.input("x"))))

@@ -370,6 +370,51 @@ final class WorkflowBlueprint
         return $found;
     }
 
+    /** The step nodes of the given nodes, in order, walking into `sequence` and `parallel` children. */
+    private static function stepNodesOf(array $nodes): array
+    {
+        $found = [];
+        foreach ($nodes as $node) {
+            if (isset($node['children'])) {
+                array_push($found, ...self::stepNodesOf($node['children']));
+            } elseif ($node['kind'] === 'step') {
+                $found[] = $node;
+            }
+        }
+        return $found;
+    }
+
+    /**
+     * The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the run
+     * (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine retries
+     * it, compensates and waits. The step's input is resolved as `execute` does, against the run's input (the task's
+     * payload) and the outputs of the steps that completed (the task's checkpoints).
+     * @return array<string, \Closure(mixed, ExecutionContext): mixed>
+     */
+    public function activities(): array
+    {
+        $found = [];
+        foreach (self::stepNodesOf($this->steps) as $node) {
+            $handler = $node['handler'];
+            $spec = $node['input'];
+            $found[self::activityName($this->name, $node['name'])] = static fn (mixed $workflowInput, ExecutionContext $ctx): mixed
+                => $handler(DSL::resolveReferences($spec, $workflowInput, (array)($ctx->task['checkpoints'] ?? [])), $ctx);
+            $comp = $node['compensate'];
+            if ($comp instanceof Compensation) {
+                $compSpec = $comp->input ?? DSL::output($node['name']);
+                $found[self::activityName($this->name, $node['name'], true)] = static fn (mixed $workflowInput, ExecutionContext $ctx): mixed
+                    => ($comp->handler)(DSL::resolveReferences($compSpec, $workflowInput, (array)($ctx->task['checkpoints'] ?? [])), $ctx);
+            }
+        }
+        return $found;
+    }
+
+    /** The activity the engine sends a step (or its compensation) of an SDK workflow under. */
+    public static function activityName(string $workflowName, string $step, bool $compensate = false): string
+    {
+        return $compensate ? "{$workflowName}/{$step}/compensate" : "{$workflowName}/{$step}";
+    }
+
     /** Whether this process can fork workers and branches: ext-pcntl and ext-posix (a child ends itself with SIGKILL). */
     public static function canFork(): bool
     {
@@ -1232,7 +1277,10 @@ final class JoobQWorker
             $this->taskQueues[] = $workflow->taskQueue;
         }
         $this->workflows[$workflow->name] = $workflow;
+        // A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
+        // engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
         $this->handlers[$workflow->name] = fn (mixed $payload, ExecutionContext $ctx) => $workflow->execute($payload, $ctx);
+        $this->handlers = $workflow->activities() + $this->handlers;
         return $this;
     }
 

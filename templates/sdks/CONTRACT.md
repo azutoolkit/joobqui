@@ -91,7 +91,27 @@ starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context o
 
 ## Workflows
 
-A workflow is code: a blueprint of nodes the worker runs in order, each recorded as a checkpoint. Node kinds:
+A workflow is code: a blueprint of nodes. **The joobq-pro engine conducts its runs** (as it does a Crystal
+workflow's): the gateway compiles the blueprint into an engine definition on the blueprint's `task_queue`, the engine
+decides every step (dependencies, retries with backoff, compensation, signal waits, timers, the workflow timeout)
+and sends each step to the SDK workers of that queue as its own task:
+
+- `kind: "activity"` with `name: "<workflow>/<step>"`, or `kind: "compensation"` with `name: "<workflow>/<step>/compensate"`;
+- `payload` is the **run's input** and `checkpoints` the outputs of the completed steps: the worker resolves the step's
+  references against them (as below) and runs the step's handler **once**, then completes or fails the task like a job
+  (`retryable: false` for a non-retryable error, which stops the step's retries);
+- the engine retries a failed attempt by the step's `retry` policy; a worker that dies holding a step loses its lease,
+  which fails that attempt as retryable (`LeaseExpired`), so a step is run again after a crash only if it declares
+  retries (as in Crystal); a step task cannot `suspend`;
+- the run's output is the engine's (each step's output by name);
+- one attempt of a step may run up to 24 hours (a dead worker is noticed sooner, by its lease); a start's
+  `task_queue` is ignored, the blueprint's applies; queue names starting with `wf_activities` are the engine's and
+  are refused for jobs, schedules and polls.
+
+Every process that conducts joobq-pro workflows on the same Redis (Crystal workers included) must run joobq-pro 0.4.1
+or later: an older engine ignores the task queue and would send SDK steps to Crystal workers. Runs started before the
+engine conducted SDK workflows (`JOOBQUI_WORKFLOW_ENGINE=off`, or an earlier version) still arrive as one
+`kind: "workflow"` task that the worker conducts itself, as the rest of this section describes. Node kinds:
 
 | Node | Behaviour |
 |------|-----------|

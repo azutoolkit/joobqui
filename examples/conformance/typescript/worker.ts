@@ -170,7 +170,7 @@ const workflows = [
     .step('a', async (i: any, ctx: Ctx) => ({ doubled: i.x * 2, marker: ctx.app.marker, tenant: ctx.context.tenant_id }), { input: { x: input('x') } })
     .step('b', async (i: any) => ({ plus_one: i.v + 1 }), { input: { v: output('a', 'doubled') } }),
   wf('retry').step('flaky', async (_i: any, ctx: Ctx) => {
-    const calls = ctx.app.count(`flaky:${ctx.task.workflow_id}`)
+    const calls = ctx.attempt // the engine retries the step: its attempt number counts the calls
     if (calls < 3) throw new Error(`flaky call ${calls}`)
     return { calls }
   }, { retry: retryPolicy({ attempts: 3, initialMs: 100 }) }),
@@ -190,7 +190,7 @@ const workflows = [
   wf('timer').timer('pause', { forMs: 3000 }).step('after', async () => ({ now_ms: Date.now() })),
   wf('resume')
     .step('first', async (_i: any, ctx: Ctx) => ({ attempt: ctx.attempt, pid: process.pid }))
-    .step('slow', async (_i: any, ctx: Ctx) => { if (ctx.attempt === 1) await sleep(60000); return { attempt: ctx.attempt } }),
+    .step('slow', async (_i: any, ctx: Ctx) => { if (ctx.attempt === 1) await sleep(60000); return { attempt: ctx.attempt } }, { retry: retryPolicy({ attempts: 3, initialMs: 100 }) }),
   wf('overlap').parallel((b) => { b.step('s1', branch).step('s2', branch) }),
   wf('query')
     .step('a', async (i: any) => ({ doubled: i.x * 2 }), { input: { x: input('x') } })

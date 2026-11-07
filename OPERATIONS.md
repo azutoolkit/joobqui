@@ -200,6 +200,14 @@ Existing migrations: `add_role_to_accounts` (old accounts become operators, the 
 
 ## Workflow schedules, search attributes and updates
 
+**Who conducts SDK workflows.** With a Pro licence every web process runs a conductor-only joobq-pro `Worker`
+(`JOOBQUI_WORKFLOW_ENGINE`, on by default): it decides the runs of SDK workflows compiled from blueprints and sends
+their steps to `wf_activities:<task_queue>`, which SDK workers lease through the gateway. Several instances are safe
+(each decision is an atomic append). It also decides any other run on the same Redis, so every process that conducts
+workflows there, Crystal workers included, must run joobq-pro 0.4.1 or later: an older engine ignores task queues and
+sends SDK steps to Crystal workers. With `JOOBQUI_WORKFLOW_ENGINE=false` on every instance, runs of already compiled
+blueprints are decided by nobody; keep it on on at least one instance.
+
 **Where schedules fire.** `/api/v1/workflow-schedules` stores schedules in Redis; it does not fire them. A schedule fires only in a process that runs the joobq-pro `Worker` with its scheduler on (the default), or in the web process when `JOOBQUI_WORKFLOW_SCHEDULER=true` (off by default; it runs the engine's own scheduler loop, so enabling it on several instances, or next to workers, starts nothing twice: one process holds the lease, and every fire time has one run id). With neither, schedules just wait and `GET /api/v1/workflow-scheduler` shows `leader_alive: false`. These are not the JoobQ `schedulers:` of the YAML, which `./joobqui --worker` fires. The workflow a schedule starts must be registered by some process (a worker's `register`, or the web process's `Server#register`) before the schedule is created.
 
 **Search attributes.** Names are registered once, with a type that never changes and no way to remove them, either by an admin (`POST /api/v1/workflow-attributes`) or at start-up from `JOOBQUI_WORKFLOW_ATTRIBUTES` (`customer:keyword,total:int`; types `keyword`, `int`, `float`, `bool`, `time`; a typo is logged and skipped, a clash with a registered type is logged as an error). Values are stored unmasked in the workflow history (and so in Redis and backups), and the API masks them by name in every answer: do not store a secret in an attribute, and do not name one `token`, `secret`, `password` and the like unless you want it masked (such a name also cannot be used in a search). An attribute index is derived from the run's history; a crash between the two is repaired by the engine's reconciler within about a minute.

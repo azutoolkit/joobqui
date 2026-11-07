@@ -40,11 +40,12 @@ LANGUAGES = ["crystal", "python", "typescript", "ruby", "go", "rust", "java", "p
 SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
     "schedule_recurring", "job_rate_limited", "job_unique_mode", "worker_middleware",
-    "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_parallel_overlap", "wf_signal", "wf_timer",
-    "wf_query", "wf_client_read", "wf_blueprint", "wf_resume", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
+    "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_signal", "wf_timer",
+    "wf_query", "wf_client_read", "wf_blueprint", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
-# The last five kill, stop or reconnect the worker; poll_wakeup times an idle worker, so it runs alone before them.
-CONCURRENT = SCENARIOS[:-6]
+# The last five kill, stop or reconnect the worker. Before them, alone: wf_parallel_overlap (each branch is a step
+# task of its own that needs a free worker slot, as on a Crystal worker) and poll_wakeup (times an idle worker).
+CONCURRENT = SCENARIOS[:-7]
 # The worker transport's defaults (templates/sdks/CONTRACT.md, "Worker loop"): leases held beyond the free slots, outcomes
 # queued before handlers wait, and the most outcomes one `POST /sdk/tasks/ack` carries.
 def PREFETCH(c: int) -> int: return max(1, c // 2)

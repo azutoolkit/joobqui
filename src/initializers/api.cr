@@ -239,6 +239,16 @@ module JoobQUI
     on
   end
 
+  # `JOOBQUI_WORKFLOW_ENGINE` (default on): with a Pro licence this process conducts the SDK workflows registered
+  # from blueprints (the engine decides every step; SDK workers run the steps). `off` keeps the SDK workers
+  # conducting their own runs (the earlier model). Same spellings as JOOBQUI_WORKFLOW_SCHEDULER.
+  def self.workflow_engine?(value : String? = ENV["JOOBQUI_WORKFLOW_ENGINE"]?) : Bool
+    on = Api::Sso::Config.truthy?(value, true)
+    known = {"true", "1", "yes", "on", "false", "0", "no", "off", ""}
+    log.warn { "JOOBQUI_WORKFLOW_ENGINE=#{Api.clean(value.to_s, 40).inspect} is not true or false; the engine conducts SDK workflows" } unless value.nil? || known.includes?(value.strip.downcase)
+    on
+  end
+
   # The `/api/v1` server; `JOOBQUI_UI_DIR` (default `public/ui`) holds the built console.
   def self.api_server(authenticator : Api::Authenticator = api_authenticator, shared_saas_identity : Bool = false) : Api::Server
     sso = Api::Sso::Config.from_env
@@ -255,7 +265,7 @@ module JoobQUI
       audit_retention: AuditStore.retention, governance: AccountGovernance.new, retention: Api::Retention.settings, channels: channel_store, verify_email: AccountRecovery.verification_required?,
       mailer: ->(to : String, subject : String, html : String) { JoobQUI.send_alert_email(to, subject, html) },
       mfa: mfa, sso: sso_flow(sso), workflow_attributes: Api::DeclaredAttributes.from_env,
-      workflow_scheduler: workflow_scheduler?, archive: Api::WorkflowArchive.from_env)
+      workflow_scheduler: workflow_scheduler?, workflow_engine: workflow_engine?, archive: Api::WorkflowArchive.from_env)
       .register(Workflows.smoke_test)
       .register(Workflows.frontend_e2e)
   end

@@ -390,6 +390,42 @@ module JoobQ
       last_out
     end
 
+    # The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
+    # run (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine
+    # retries it, compensates and waits. The step's input is resolved as `execute` does, against the run's input (the
+    # task's payload) and the outputs of the steps that completed (the task's checkpoints).
+    def activities
+      found = {}
+      visit = lambda do |nodes|
+        nodes.each do |node|
+          case node[:kind]
+          when "sequence", "parallel"
+            visit.call(node[:children])
+          when "step"
+            found[JoobQ.activity_task_name(@name, node[:name])] = step_activity(node)
+            if (comp = node[:compensate])
+              found[JoobQ.activity_task_name(@name, node[:name], compensate: true)] = compensation_activity(node, comp)
+            end
+          end
+        end
+      end
+      visit.call(@steps)
+      found
+    end
+
+    private def step_activity(node)
+      lambda do |workflow_input, ctx|
+        node[:handler].call(JoobQ.resolve_references(node[:input_spec], workflow_input, ctx.task["checkpoints"] || {}), ctx)
+      end
+    end
+
+    private def compensation_activity(node, comp)
+      lambda do |workflow_input, ctx|
+        spec = comp.input.nil? ? output(node[:name]) : comp.input
+        comp.handler.call(JoobQ.resolve_references(spec, workflow_input, ctx.task["checkpoints"] || {}), ctx)
+      end
+    end
+
     private
 
     def mark_declared!(key)
@@ -410,6 +446,11 @@ module JoobQ
       end
       mark_declared!(step_name)
     end
+  end
+
+  # The activity the engine sends a step (or its compensation) of an SDK workflow under.
+  def self.activity_task_name(workflow_name, step, compensate: false)
+    compensate ? "#{workflow_name}/#{step}/compensate" : "#{workflow_name}/#{step}"
   end
 
   def self.workflow(name, version: 1, timeout_ms: 900_000, task_queue: "workflows", &block)
@@ -1057,7 +1098,10 @@ module JoobQ
         @task_queues << workflow_def.task_queue
       end
       @workflows[workflow_def.name] = workflow_def
+      # A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
+      # engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
       @handlers[workflow_def.name] = ->(payload, ctx) { workflow_def.execute(payload, ctx) }
+      @handlers.merge!(workflow_def.activities) if workflow_def.respond_to?(:activities)
       self
     end
 

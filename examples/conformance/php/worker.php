@@ -343,7 +343,7 @@ $workflows = [
         ->step('a', fn ($i, $ctx) => ['doubled' => $i['x'] * 2, 'marker' => $ctx->app->marker, 'tenant' => $ctx->context['tenant_id'] ?? null], input: ['x' => DSL::input('x')])
         ->step('b', fn ($i, $ctx) => ['plus_one' => $i['v'] + 1], input: ['v' => DSL::output('a', 'doubled')]),
     wf('retry')->step('flaky', function ($i, $ctx) {
-        $calls = $ctx->app->count('flaky:' . $ctx->task['workflow_id']);
+        $calls = (int)$ctx->task['attempt']; // the engine retries the step: its attempt number counts the calls
         if ($calls < 3) {
             throw new RuntimeException("flaky call {$calls}");
         }
@@ -368,7 +368,7 @@ $workflows = [
                 sleep_ms(60000);
             }
             return ['attempt' => (int)$ctx->task['attempt']];
-        }),
+        }, retry: DSL::retryPolicy(attempts: 3, initialMs: 100)),
     wf('overlap')->parallel(fn ($b) => $b->step('s1', 'branch')->step('s2', 'branch')),
     wf('query')
         ->step('a', fn ($i, $ctx) => ['doubled' => $i['x'] * 2], input: ['x' => DSL::input('x')])

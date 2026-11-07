@@ -220,7 +220,7 @@ fn main() {
             .step_with("b", |i: Value, _ctx: &Ctx| Ok(json!({"plus_one": i["v"].as_i64().unwrap_or(0) + 1})),
                 StepOptions { input: json!({"v": output("a", Some("doubled"))}), ..Default::default() }),
         wf("retry").step_with("flaky", |_i: Value, ctx: &Ctx| {
-            let calls = ctx.app.count(&format!("flaky:{}", ctx.task.workflow_id.clone().unwrap_or_default()));
+            let calls = ctx.attempt(); // the engine retries the step: its attempt number counts the calls
             if calls < 3 {
                 return Err(Error::new(format!("flaky call {}", calls)));
             }
@@ -244,12 +244,12 @@ fn main() {
         wf("timer").timer("pause", 3000).step("after", |_i: Value, _c: &Ctx| Ok(json!({"now_ms": now_ms()}))),
         wf("resume")
             .step("first", |_i: Value, ctx: &Ctx| Ok(json!({"attempt": ctx.attempt(), "pid": std::process::id()})))
-            .step("slow", |_i: Value, ctx: &Ctx| {
+            .step_with("slow", |_i: Value, ctx: &Ctx| {
                 if ctx.attempt() == 1 {
                     std::thread::sleep(std::time::Duration::from_secs(60));
                 }
                 Ok(json!({"attempt": ctx.attempt()}))
-            }),
+            }, StepOptions { retry: Some(retry_policy(3, 100, 2.0, 30_000)), ..Default::default() }),
         wf("overlap").parallel(|b| b.step("s1", branch).step("s2", branch)),
         wf("query")
             .step_with("a", |i: Value, _c: &Ctx| Ok(json!({"doubled": i["x"].as_i64().unwrap_or(0) * 2})),
