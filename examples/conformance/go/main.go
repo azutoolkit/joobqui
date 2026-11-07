@@ -56,6 +56,12 @@ var (
 
 func nowMs() int64 { return time.Now().UnixMilli() }
 
+// CardDeclined is the failure the nonretry workflow lists as non-retryable: the SDK reports an error's type name
+// (without the package) as its error_class, so this one is "CardDeclined".
+type CardDeclined struct{}
+
+func (*CardDeclined) Error() string { return "card declined" }
+
 func report(ec *EC, scenario string, p map[string]any, values map[string]any) (any, error) {
 	body := map[string]any{"scenario": scenario, "probe": p["probe"], "now_ms": nowMs()}
 	for k, v := range values {
@@ -293,6 +299,11 @@ func main() {
 		time.Sleep(1500 * time.Millisecond)
 		return map[string]any{"start_ms": start, "end_ms": nowMs()}, nil
 	}
+	timed := func(map[string]any, *EC) (any, error) {
+		start := nowMs()
+		time.Sleep(300 * time.Millisecond)
+		return map[string]any{"start_ms": start, "end_ms": nowMs()}, nil
+	}
 	workflows := []*joobq.WorkflowBlueprint[*App]{
 		wf("steps").
 			Step("a", func(in map[string]any, ec *EC) (any, error) {
@@ -355,6 +366,28 @@ func main() {
 			Parallel(func(b *joobq.WorkflowBlueprint[*App]) { b.Step("left", ok).Step("right", ok) }).
 			WaitFor("gate", "go", 60000).
 			Step("last", ok),
+		wf("after").Parallel(func(b *joobq.WorkflowBlueprint[*App]) {
+			b.Step("a1", timed).Step("a2", timed, joobq.WithAfter[*App]("a1"))
+		}),
+		wf("nonretry").Step("decline", func(map[string]any, *EC) (any, error) { return nil, &CardDeclined{} },
+			joobq.WithRetry[*App](joobq.RetryPolicy(5, 10, 0, 0).WithNonRetryable("CardDeclined"))),
+		wf("heartbeat").Step("beat", func(_ map[string]any, ec *EC) (any, error) {
+			// Attempt 1 never beats and is timed out by the heartbeat timeout; attempt 2 beats and finishes.
+			if ec.Task.Attempt == 1 {
+				time.Sleep(6 * time.Second)
+				return map[string]any{"attempt": 1}, nil
+			}
+			for range 10 {
+				_, _ = ec.Heartbeat()
+				time.Sleep(200 * time.Millisecond)
+			}
+			return map[string]any{"attempt": ec.Task.Attempt}, nil
+		}, joobq.WithHeartbeat[*App](2500), joobq.WithRetry[*App](joobq.RetryPolicy(2, 10, 0, 0))),
+		joobq.Workflow[*App](fmt.Sprintf("conf-deadline-%s", lang), joobq.WorkflowOptions{TaskQueue: wfQueue, TimeoutMs: 1500}).
+			Step("slow", func(map[string]any, *EC) (any, error) {
+				time.Sleep(4 * time.Second)
+				return map[string]any{"ok": true}, nil
+			}),
 	}
 
 	client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQ_SDK_TOKEN"))

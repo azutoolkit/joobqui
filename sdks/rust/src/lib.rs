@@ -156,10 +156,21 @@ pub struct RetryPolicy {
     pub initial_ms: u64,
     pub backoff: f64,
     pub maximum_ms: u64,
+    /// Error types (the `Error::class` the worker reports) that end the step without another attempt; the engine
+    /// enforces it. Empty by default.
+    pub non_retryable: Vec<String>,
+}
+
+impl RetryPolicy {
+    /// The error types (`Error::class`, e.g. set with `Error::with_class`) that end the step at once.
+    pub fn non_retryable<S: Into<String>>(mut self, types: impl IntoIterator<Item = S>) -> Self {
+        self.non_retryable = types.into_iter().map(Into::into).collect();
+        self
+    }
 }
 
 pub fn retry_policy(attempts: u32, initial_ms: u64, backoff: f64, maximum_ms: u64) -> RetryPolicy {
-    RetryPolicy { attempts, initial_ms, backoff, maximum_ms }
+    RetryPolicy { attempts, initial_ms, backoff, maximum_ms, non_retryable: vec![] }
 }
 
 /// `${input}` or `${input.key}`: a reference to the workflow input, resolved when the step runs.
@@ -283,6 +294,9 @@ pub struct LeasedTask {
     /// `wait_for` steps whose signal did not arrive in time.
     #[serde(default)]
     pub timed_out: Vec<String>,
+    /// An engine step's heartbeat timeout (its `heartbeat_ms`): call `ctx.heartbeat()` more often than this.
+    #[serde(default)]
+    pub heartbeat_ms: Option<u64>,
 }
 
 /// What a handler gets besides its input: the app's container (`app`), the request context, the task, checkpoints.
@@ -296,13 +310,15 @@ pub struct ExecutionContext<TApp> {
     checkpoints: Mutex<Map>,
     lease_ttl_ms: u64,
     transport: Option<Arc<Transport>>,
+    /// When `heartbeat` last told the engine the step is alive, and whether that answer asked for cancellation.
+    beat: Mutex<(Option<Instant>, bool)>,
 }
 
 impl<TApp> ExecutionContext<TApp> {
     pub fn new(app: Arc<TApp>, task: LeasedTask, worker_id: impl Into<String>, client: Option<JoobQClient>, lease_ttl_ms: u64) -> Self {
         let context = task.context.clone();
         let checkpoints = Mutex::new(task.checkpoints.clone());
-        ExecutionContext { app, task, worker_id: worker_id.into(), context, client, checkpoints, lease_ttl_ms, transport: None }
+        ExecutionContext { app, task, worker_id: worker_id.into(), context, client, checkpoints, lease_ttl_ms, transport: None, beat: Mutex::new((None, false)) }
     }
 
     pub fn attempt(&self) -> i64 {
@@ -345,8 +361,31 @@ impl<TApp> ExecutionContext<TApp> {
     }
 
     /// True when cancellation was requested. In a running worker it answers what the last lease renewal said (and asks
-    /// for one) without waiting for the gateway; the worker renews every lease on its own.
+    /// for one) without waiting for the gateway; the worker renews every lease on its own. For a step with
+    /// `heartbeat_ms` it also tells the engine the step is alive (`POST /sdk/tasks/:token/heartbeat`, at most every
+    /// third of `heartbeat_ms`): the worker's own renewals do not, so a handler that stops calling this is timed out.
     pub fn heartbeat(&self) -> Result<bool> {
+        if let (Some(hb), Some(client)) = (self.task.heartbeat_ms.filter(|ms| *ms > 0), &self.client) {
+            let every = Duration::from_millis((hb / 3).max(100));
+            // Decide under the lock, call the gateway without it (other threads only read the cancel flag).
+            let due = {
+                let mut beat = self.beat.lock().unwrap_or_else(|e| e.into_inner());
+                let due = beat.0.map_or(true, |at| at.elapsed() >= every);
+                if due {
+                    beat.0 = Some(Instant::now());
+                }
+                due
+            };
+            if due {
+                // A failed call is ignored: the next window's beat tries again, the engine's deadline decides.
+                if let Ok(cancel) = client.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms, None) {
+                    self.beat.lock().unwrap_or_else(|e| e.into_inner()).1 |= cancel;
+                }
+            }
+            if self.beat.lock().unwrap_or_else(|e| e.into_inner()).1 {
+                return Ok(true);
+            }
+        }
         if let Some(t) = &self.transport {
             return Ok(t.cancel_requested(&self.task.lease_token));
         }
@@ -570,30 +609,53 @@ pub struct RateLimitResult {
     pub retry_after_ms: i64,
 }
 
-/// Options of a workflow step.
+/// Options of a workflow step. `after`, `timeout_ms`, `heartbeat_ms` and `schedule_to_start_ms` are enforced by the
+/// engine (a run the worker conducts itself ignores them).
 pub struct StepOptions<TApp> {
     pub input: Value,
     pub retry: Option<RetryPolicy>,
     pub compensate: Option<Compensation<TApp>>,
+    /// Earlier steps this one also waits for, on top of what precedes it (e.g. a sibling in a `parallel` group).
+    pub after: Vec<String>,
+    /// How long one attempt may run; a timed-out attempt is retried by the policy.
+    pub timeout_ms: Option<u64>,
+    /// How long the handler may go without calling `ctx.heartbeat()` (at least 1000).
+    pub heartbeat_ms: Option<u64>,
+    /// How long the step may wait for a worker to take it (at least 1000).
+    pub schedule_to_start_ms: Option<u64>,
 }
 
 impl<TApp> Default for StepOptions<TApp> {
     fn default() -> Self {
-        StepOptions { input: Value::Null, retry: None, compensate: None }
+        StepOptions { input: Value::Null, retry: None, compensate: None, after: vec![], timeout_ms: None, heartbeat_ms: None, schedule_to_start_ms: None }
     }
 }
 
+/// Options of a `wait_for` or `timer` node (`Workflow::wait_for_with`, `Workflow::timer_with`).
+#[derive(Debug, Clone, Default)]
+pub struct WaitOptions {
+    /// Earlier steps this node also waits for, on top of what precedes it (enforced by the engine).
+    pub after: Vec<String>,
+}
+
+struct StepLimits {
+    after: Vec<String>,
+    timeout_ms: Option<u64>,
+    heartbeat_ms: Option<u64>,
+    schedule_to_start_ms: Option<u64>,
+}
+
 enum Node<TApp> {
-    Step { name: String, handler: Handler<TApp>, input: Value, retry: Option<RetryPolicy>, compensate: Option<Compensation<TApp>> },
-    WaitFor { name: String, signal: String, timeout_ms: u64 },
-    Timer { name: String, duration_ms: u64 },
+    Step { name: String, handler: Handler<TApp>, input: Value, retry: Option<RetryPolicy>, compensate: Option<Compensation<TApp>>, limits: StepLimits },
+    WaitFor { name: String, signal: String, timeout_ms: u64, after: Vec<String> },
+    Timer { name: String, duration_ms: u64, after: Vec<String> },
     Group { name: String, parallel: bool, children: Vec<Node<TApp>> },
 }
 
 impl<TApp> Node<TApp> {
     fn blueprint(&self) -> Value {
         match self {
-            Node::Step { name, input, retry, compensate, .. } => {
+            Node::Step { name, input, retry, compensate, limits, .. } => {
                 let mut refs = vec![];
                 if input.is_null() {
                     refs.push("${input}".to_string());
@@ -601,8 +663,19 @@ impl<TApp> Node<TApp> {
                     collect_references(input, &mut refs);
                 }
                 let mut node = json!({"name": name, "kind": "step", "activity": Value::Null, "references": refs});
+                for (key, value) in [("timeout_ms", limits.timeout_ms), ("heartbeat_ms", limits.heartbeat_ms), ("schedule_to_start_ms", limits.schedule_to_start_ms)] {
+                    if let Some(v) = value {
+                        node[key] = json!(v);
+                    }
+                }
                 if let Some(r) = retry {
                     node["retry"] = json!({"attempts": r.attempts, "initial_ms": r.initial_ms, "backoff": r.backoff, "maximum_ms": r.maximum_ms});
+                    if !r.non_retryable.is_empty() {
+                        node["retry"]["non_retryable"] = json!(r.non_retryable);
+                    }
+                }
+                if !limits.after.is_empty() {
+                    node["after"] = json!(limits.after);
                 }
                 if let Some(c) = compensate {
                     let mut crefs = vec![];
@@ -611,8 +684,8 @@ impl<TApp> Node<TApp> {
                 }
                 node
             }
-            Node::WaitFor { name, signal, timeout_ms } => json!({"name": name, "kind": "wait_for", "signal": signal, "timeout_ms": timeout_ms}),
-            Node::Timer { name, duration_ms } => json!({"name": name, "kind": "timer", "for_ms": duration_ms}),
+            Node::WaitFor { name, signal, timeout_ms, after } => with_after(json!({"name": name, "kind": "wait_for", "signal": signal, "timeout_ms": timeout_ms}), after),
+            Node::Timer { name, duration_ms, after } => with_after(json!({"name": name, "kind": "timer", "for_ms": duration_ms}), after),
             Node::Group { name, parallel, children } => json!({
                 "name": name, "kind": if *parallel { "parallel" } else { "sequence" },
                 "children": children.iter().map(|c| c.blueprint()).collect::<Vec<_>>(),
@@ -627,11 +700,19 @@ impl<TApp> Node<TApp> {
     }
 }
 
+fn with_after(mut node: Value, after: &[String]) -> Value {
+    if !after.is_empty() {
+        node["after"] = json!(after);
+    }
+    node
+}
+
 /// A code-first workflow, the same DSL as `JoobQPro::Workflows::DSL` (step, wait_for, timer, parallel, sequence).
 pub struct Workflow<TApp> {
     pub name: String,
     pub version: u32,
-    pub timeout_ms: u64,
+    /// The whole run's deadline (the run ends `timed_out`), enforced by the engine; none by default.
+    pub timeout_ms: Option<u64>,
     pub task_queue: String,
     pub queries: HashMap<String, Value>,
     nodes: Vec<Node<TApp>>,
@@ -640,7 +721,7 @@ pub struct Workflow<TApp> {
 
 impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     pub fn new(name: impl Into<String>) -> Self {
-        Workflow { name: name.into(), version: 1, timeout_ms: 900_000, task_queue: "workflows".into(), queries: HashMap::new(), nodes: vec![], declared: HashSet::new() }
+        Workflow { name: name.into(), version: 1, timeout_ms: None, task_queue: "workflows".into(), queries: HashMap::new(), nodes: vec![], declared: HashSet::new() }
     }
 
     pub fn version(mut self, version: u32) -> Self {
@@ -648,8 +729,9 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         self
     }
 
+    /// The whole run's deadline: the engine ends the run `timed_out` after it. None by default.
     pub fn timeout_ms(mut self, timeout_ms: u64) -> Self {
-        self.timeout_ms = timeout_ms;
+        self.timeout_ms = Some(timeout_ms);
         self
     }
 
@@ -660,10 +742,14 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
 
     /// The workflow's structure as data, as the worker registers it with the gateway (`CONTRACT.md`).
     pub fn to_blueprint(&self) -> Value {
-        json!({
+        let mut blueprint = json!({
             "name": self.name, "version": self.version, "task_queue": self.task_queue,
             "queries": self.queries, "nodes": self.nodes.iter().map(|n| n.blueprint()).collect::<Vec<_>>(),
-        })
+        });
+        if let Some(t) = self.timeout_ms {
+            blueprint["timeout_ms"] = json!(t);
+        }
+        blueprint
     }
 
     pub fn query(mut self, name: impl Into<String>, expr: Value) -> Self {
@@ -671,7 +757,10 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         self
     }
 
-    fn declare(&mut self, name: &str, input: &Value) {
+    fn declare(&mut self, name: &str, input: &Value, after: &[String]) {
+        for d in after {
+            assert!(d != name && self.declared.contains(d), "step {:?} waits (after) for unknown or later step {:?}", name, d);
+        }
         assert!(self.declared.insert(name.to_string()), "duplicate step {:?} in workflow {:?}", name, self.name);
         let mut deps = vec![];
         step_dependencies(input, &mut deps);
@@ -693,24 +782,35 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
     {
         let name = name.into();
-        self.declare(&name, &options.input);
-        self.nodes.push(Node::Step { name, handler: Arc::new(handler), input: options.input, retry: options.retry, compensate: options.compensate });
+        self.declare(&name, &options.input, &options.after);
+        let limits = StepLimits { after: options.after, timeout_ms: options.timeout_ms, heartbeat_ms: options.heartbeat_ms, schedule_to_start_ms: options.schedule_to_start_ms };
+        self.nodes.push(Node::Step { name, handler: Arc::new(handler), input: options.input, retry: options.retry, compensate: options.compensate, limits });
         self
     }
 
     /// A durable wait for a signal; its output is the signal's payload.
-    pub fn wait_for(mut self, name: impl Into<String>, signal: impl Into<String>, timeout_ms: u64) -> Self {
+    pub fn wait_for(self, name: impl Into<String>, signal: impl Into<String>, timeout_ms: u64) -> Self {
+        self.wait_for_with(name, signal, timeout_ms, WaitOptions::default())
+    }
+
+    /// `wait_for` with options (`after`: earlier steps it also waits for).
+    pub fn wait_for_with(mut self, name: impl Into<String>, signal: impl Into<String>, timeout_ms: u64, options: WaitOptions) -> Self {
         let name = name.into();
-        self.declare(&name, &Value::Null);
-        self.nodes.push(Node::WaitFor { name, signal: signal.into(), timeout_ms });
+        self.declare(&name, &Value::Null, &options.after);
+        self.nodes.push(Node::WaitFor { name, signal: signal.into(), timeout_ms, after: options.after });
         self
     }
 
     /// A durable wait for a time.
-    pub fn timer(mut self, name: impl Into<String>, duration_ms: u64) -> Self {
+    pub fn timer(self, name: impl Into<String>, duration_ms: u64) -> Self {
+        self.timer_with(name, duration_ms, WaitOptions::default())
+    }
+
+    /// `timer` with options (`after`: earlier steps it also waits for).
+    pub fn timer_with(mut self, name: impl Into<String>, duration_ms: u64, options: WaitOptions) -> Self {
         let name = name.into();
-        self.declare(&name, &Value::Null);
-        self.nodes.push(Node::Timer { name, duration_ms });
+        self.declare(&name, &Value::Null, &options.after);
+        self.nodes.push(Node::Timer { name, duration_ms, after: options.after });
         self
     }
 
@@ -829,11 +929,11 @@ fn run_node<TApp: Send + Sync + 'static>(
             }
             Ok(Value::Object(out))
         }
-        Node::Timer { name, duration_ms } => match ctx.checkpoint(name) {
+        Node::Timer { name, duration_ms, .. } => match ctx.checkpoint(name) {
             Some(v) => Ok(v),
             None => Err(Error::suspended(json!({"step_id": name, "kind": "timer", "duration_ms": duration_ms}))),
         },
-        Node::WaitFor { name, signal, timeout_ms } => {
+        Node::WaitFor { name, signal, timeout_ms, .. } => {
             if let Some(v) = ctx.checkpoint(name) {
                 return Ok(v);
             }
@@ -842,7 +942,7 @@ fn run_node<TApp: Send + Sync + 'static>(
             }
             Err(Error::suspended(json!({"step_id": name, "kind": "signal", "signal": signal, "timeout_ms": timeout_ms})))
         }
-        Node::Step { name, handler, input: spec, retry, compensate } => {
+        Node::Step { name, handler, input: spec, retry, compensate, .. } => {
             let step_in = resolve_references(spec, input, &ctx.checkpoints());
             let out = ctx.step(name, || {
                 let attempts = retry.as_ref().map(|r| r.attempts.max(1)).unwrap_or(1);

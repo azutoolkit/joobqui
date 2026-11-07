@@ -39,7 +39,9 @@ module JoobQ
     end
   end
 
-  RetryPolicy = Struct.new(:attempts, :initial_ms, :backoff, :maximum_ms, keyword_init: true)
+  # `non_retryable` lists error types (the exception's class name, as the worker reports it in `error_class`) that end
+  # the step without another attempt.
+  RetryPolicy = Struct.new(:attempts, :initial_ms, :backoff, :maximum_ms, :non_retryable, keyword_init: true)
   Compensation = Struct.new(:handler, :input, :activity, keyword_init: true)
   DataRef = Struct.new(:expr) do
     def to_s
@@ -48,8 +50,10 @@ module JoobQ
   end
 
   module DSL
-    def retry_policy(attempts: 3, initial_ms: 1000, backoff: 2.0, maximum_ms: 30_000)
-      RetryPolicy.new(attempts: attempts, initial_ms: initial_ms, backoff: backoff, maximum_ms: maximum_ms)
+    # A step's retry policy, applied by the engine. `non_retryable` names error types (class names) that are not retried.
+    def retry_policy(attempts: 3, initial_ms: 1000, backoff: 2.0, maximum_ms: 30_000, non_retryable: [])
+      RetryPolicy.new(attempts: attempts, initial_ms: initial_ms, backoff: backoff, maximum_ms: maximum_ms,
+                      non_retryable: Array(non_retryable).map(&:to_s))
     end
 
     def compensation(handler, input: nil)
@@ -69,7 +73,7 @@ module JoobQ
       clean.start_with?("${") && clean.end_with?("}") ? DataRef.new(clean) : DataRef.new("${#{clean}}")
     end
 
-    def workflow(name, version: 1, timeout_ms: 900_000, task_queue: "workflows", &block)
+    def workflow(name, version: 1, timeout_ms: nil, task_queue: "workflows", &block)
       JoobQ.workflow(name, version: version, timeout_ms: timeout_ms, task_queue: task_queue, &block)
     end
   end
@@ -217,7 +221,8 @@ module JoobQ
 
     attr_reader :name, :version, :timeout_ms, :task_queue, :steps, :queries
 
-    def initialize(name, version: 1, timeout_ms: 900_000, task_queue: "workflows")
+    # `timeout_ms` is the whole run's deadline (none by default), enforced by the engine.
+    def initialize(name, version: 1, timeout_ms: nil, task_queue: "workflows")
       @name = name.to_s
       @version = version
       @timeout_ms = timeout_ms
@@ -232,9 +237,14 @@ module JoobQ
       self
     end
 
-    def step(name, activity = nil, input: nil, retry_policy: nil, retry: nil, compensate: nil, &block)
+    # A step. `after` names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a `parallel`
+    # group); `timeout_ms` limits one attempt, `heartbeat_ms` how long the handler may go without calling
+    # `ctx.heartbeat`, `schedule_to_start_ms` how long the step may wait for a worker. The engine enforces them.
+    def step(name, activity = nil, input: nil, retry_policy: nil, retry: nil, compensate: nil, after: [], timeout_ms: nil,
+             heartbeat_ms: nil, schedule_to_start_ms: nil, &block)
       step_name = name.to_s
-      validate_and_register!(step_name, input)
+      after = Array(after).map(&:to_s)
+      validate_and_register!(step_name, input, after)
       callable = JoobQ.normalize_callable(activity || block)
       @steps << {
         kind: "step",
@@ -243,22 +253,30 @@ module JoobQ
         activity: JoobQ.activity_name(activity),
         input_spec: input,
         retry: retry_policy || binding.local_variable_get(:retry),
-        compensate: compensate
+        compensate: compensate,
+        after: after,
+        timeout_ms: timeout_ms,
+        heartbeat_ms: heartbeat_ms,
+        schedule_to_start_ms: schedule_to_start_ms
       }
       self
     end
 
-    def wait_for(name, signal:, timeout_ms: 600_000)
+    # Waits for a signal. `after` names earlier steps it also waits for.
+    def wait_for(name, signal:, timeout_ms: 600_000, after: [])
       step_name = name.to_s
-      validate_and_register!(step_name, nil)
-      @steps << { kind: "wait_for", name: step_name, signal: signal.to_s, timeout_ms: timeout_ms }
+      after = Array(after).map(&:to_s)
+      validate_and_register!(step_name, nil, after)
+      @steps << { kind: "wait_for", name: step_name, signal: signal.to_s, timeout_ms: timeout_ms, after: after }
       self
     end
 
-    def timer(name, for_ms:)
+    # Sleeps `for_ms` durably. `after` names earlier steps it also waits for.
+    def timer(name, for_ms:, after: [])
       step_name = name.to_s
-      validate_and_register!(step_name, nil)
-      @steps << { kind: "timer", name: step_name, duration_ms: for_ms }
+      after = Array(after).map(&:to_s)
+      validate_and_register!(step_name, nil, after)
+      @steps << { kind: "timer", name: step_name, duration_ms: for_ms, after: after }
       self
     end
 
@@ -282,13 +300,15 @@ module JoobQ
 
     # The workflow's structure as data, as the worker registers it with the gateway (`CONTRACT.md`).
     def to_blueprint
-      {
+      blueprint = {
         "name" => @name,
         "version" => @version,
         "task_queue" => @task_queue,
         "queries" => @queries.transform_values(&:to_s),
         "nodes" => @steps.map { |s| blueprint_node(s) }
       }
+      blueprint["timeout_ms"] = @timeout_ms unless @timeout_ms.nil? # the whole run's deadline, enforced by the engine
+      blueprint
     end
 
     private def blueprint_node(node)
@@ -303,14 +323,19 @@ module JoobQ
       else
         out["activity"] = node[:activity]
         out["references"] = node[:input_spec].nil? ? ["${input}"] : JoobQ.collect_references(node[:input_spec])
+        %i[timeout_ms heartbeat_ms schedule_to_start_ms].each do |key|
+          out[key.to_s] = node[key] unless node[key].nil?
+        end
         if (r = node[:retry])
           out["retry"] = { "attempts" => r.attempts, "initial_ms" => r.initial_ms, "backoff" => r.backoff, "maximum_ms" => r.maximum_ms }
+          out["retry"]["non_retryable"] = r.non_retryable.map(&:to_s) unless r.non_retryable.nil? || r.non_retryable.empty?
         end
         if (c = node[:compensate])
           out["compensate"] = { "activity" => c.activity,
                                 "references" => JoobQ.collect_references(c.input.nil? ? output(node[:name]) : c.input) }
         end
       end
+      out["after"] = node[:after].dup unless node[:after].nil? || node[:after].empty?
       out
     end
 
@@ -436,9 +461,14 @@ module JoobQ
       @declared_steps.keys
     end
 
-    def validate_and_register!(step_name, input_spec)
+    def validate_and_register!(step_name, input_spec, after = [])
       raise ArgumentError, "Duplicate step '#{step_name}' in workflow '#{@name}'" if @declared_steps.key?(step_name)
 
+      after.each do |dep|
+        unless @declared_steps.key?(dep)
+          raise ArgumentError, "Step '#{step_name}' in workflow '#{@name}' waits (after:) for unknown or downstream step '#{dep}'"
+        end
+      end
       JoobQ.extract_step_dependencies(input_spec).each do |dep|
         unless @declared_steps.key?(dep)
           raise ArgumentError, "Step '#{step_name}' references unknown or downstream step '#{dep}'"
@@ -453,7 +483,8 @@ module JoobQ
     compensate ? "#{workflow_name}/#{step}/compensate" : "#{workflow_name}/#{step}"
   end
 
-  def self.workflow(name, version: 1, timeout_ms: 900_000, task_queue: "workflows", &block)
+  # A workflow blueprint. `timeout_ms` is the whole run's deadline (none by default), enforced by the engine.
+  def self.workflow(name, version: 1, timeout_ms: nil, task_queue: "workflows", &block)
     bp = WorkflowBlueprint.new(name, version: version, timeout_ms: timeout_ms, task_queue: task_queue)
     bp.instance_eval(&block) if block
     bp
@@ -472,6 +503,8 @@ module JoobQ
       @lock = Mutex.new
       @checkpoints = (task["checkpoints"] || {}).dup
       @context = (task["context"] || {}).dup
+      @last_beat_ms = nil
+      @beat_cancel = false
     end
 
     def attempt
@@ -504,9 +537,29 @@ module JoobQ
       result
     end
 
+    # An engine step's heartbeat timeout (`task["heartbeat_ms"]`, nil for most tasks): call `heartbeat` more often.
+    def heartbeat_ms
+      @task["heartbeat_ms"]
+    end
+
     # True when the run was cancelled. In a running worker it answers what the last lease renewal said (and asks for one)
-    # without waiting for the gateway; the worker renews every lease on its own.
+    # without waiting for the gateway; the worker renews every lease on its own. For a step with `heartbeat_ms` it also
+    # tells the engine the step is alive (at most every third of `heartbeat_ms`): the worker's own renewals do not, so a
+    # handler that stops calling this is timed out.
     def heartbeat(lease_ttl_ms: @lease_ttl_ms)
+      if (beat_ms = heartbeat_ms) && beat_ms.to_i.positive?
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
+        if @last_beat_ms.nil? || now - @last_beat_ms >= [100, beat_ms.to_i / 3].max
+          @last_beat_ms = now
+          begin
+            res = @client.heartbeat_task(@task["lease_token"], worker_id: @worker_id, lease_ttl_ms: lease_ttl_ms)
+            @beat_cancel = res.is_a?(Hash) && res["cancel_requested"] == true
+          rescue StandardError
+            nil # the next window's beat tries again; the engine's deadline decides
+          end
+        end
+        return true if @beat_cancel
+      end
       return @transport.cancel_requested?(@task["lease_token"]) if @transport
 
       res = @client.heartbeat_task(@task["lease_token"], worker_id: @worker_id, lease_ttl_ms: lease_ttl_ms)

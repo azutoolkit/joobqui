@@ -42,6 +42,12 @@ namespace Conformance
         }
     }
 
+    /// <summary>A failure the <c>nonretry</c> workflow lists as non-retryable: its class name is the error type the engine matches.</summary>
+    public sealed class CardDeclined : Exception
+    {
+        public CardDeclined(string message) : base(message) { }
+    }
+
     public static class Program
     {
         static readonly string Lang = Env("CONF_LANG");
@@ -220,6 +226,33 @@ namespace Conformance
                 await Task.Delay(1500);
                 return new { start_ms = start, end_ms = NowMs() };
             }
+            static async Task<object?> Timed(JsonNode? i, ExecutionContext<App> c)
+            {
+                var start = NowMs();
+                await Task.Delay(300);
+                return new { start_ms = start, end_ms = NowMs() };
+            }
+            static Task<object?> Declined(JsonNode? i, ExecutionContext<App> c) => throw new CardDeclined("card declined");
+            static async Task<object?> Beating(JsonNode? i, ExecutionContext<App> ctx)
+            {
+                // Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
+                if (ctx.Attempt == 1)
+                {
+                    await Task.Delay(6000);
+                    return new { attempt = ctx.Attempt };
+                }
+                for (var n = 0; n < 10; n++)
+                {
+                    await ctx.HeartbeatAsync();
+                    await Task.Delay(200);
+                }
+                return new { attempt = ctx.Attempt };
+            }
+            static async Task<object?> Sleepy(JsonNode? i, ExecutionContext<App> c)
+            {
+                await Task.Delay(4000);
+                return new { ok = true };
+            }
             var workflows = new List<WorkflowBlueprint<App>>
             {
                 Wf("steps")
@@ -264,6 +297,10 @@ namespace Conformance
                     .Parallel(b => b.Step("left", Ok).Step("right", Ok))
                     .WaitFor("gate", "go", 60000)
                     .Step("last", Ok),
+                Wf("after").Parallel(b => b.Step("a1", Timed).Step("a2", Timed, after: new[] { "a1" })),
+                Wf("nonretry").Step("decline", Declined, retry: Dsl.RetryPolicy(attempts: 5, initialMs: 10, nonRetryable: new[] { "CardDeclined" })),
+                Wf("heartbeat").Step("beat", Beating, heartbeatMs: 2500, retry: Dsl.RetryPolicy(attempts: 2, initialMs: 10)),
+                Dsl.Workflow<App>($"conf-deadline-{Lang}", timeoutMs: 1500, taskQueue: WfQueue).Step("slow", Sleepy),
             };
 
             var client = new JoobQClient(Env("JOOBQ_GATEWAY_URL"), Env("JOOBQ_SDK_TOKEN")) { ServiceName = $"conformance-{Lang}" };

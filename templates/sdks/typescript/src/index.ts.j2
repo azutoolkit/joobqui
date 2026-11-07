@@ -57,6 +57,9 @@ export interface RetryPolicyOptions {
   initialMs?: number
   backoff?: number
   maximumMs?: number
+  /** Error types (the `error_class` the worker reports: the error's `name`) that end the step without another
+   * attempt. The engine enforces it. */
+  nonRetryable?: string[]
 }
 
 export interface RetryPolicy {
@@ -64,6 +67,8 @@ export interface RetryPolicy {
   initialMs: number
   backoff: number
   maximumMs: number
+  /** Error types (the error's `name`) that end the step without another attempt. */
+  nonRetryable: string[]
 }
 
 export function retryPolicy(options: RetryPolicyOptions = {}): RetryPolicy {
@@ -72,6 +77,7 @@ export function retryPolicy(options: RetryPolicyOptions = {}): RetryPolicy {
     initialMs: options.initialMs ?? 1000,
     backoff: options.backoff ?? 2.0,
     maximumMs: options.maximumMs ?? 30000,
+    nonRetryable: [...(options.nonRetryable ?? [])],
   }
 }
 
@@ -236,6 +242,15 @@ export interface WorkflowStepOption<TApp = Record<string, unknown>> {
   input?: unknown
   retry?: RetryPolicy
   compensate?: CompensationDef<TApp>
+  /** Earlier steps this one also waits for, on top of what precedes it (a `parallel` branch may name an earlier
+   * sibling). */
+  after?: string[]
+  /** How long one attempt may run. */
+  timeoutMs?: number
+  /** How long the handler may go without calling `ctx.heartbeat()` (at least 1000). */
+  heartbeatMs?: number
+  /** How long the step may wait for a worker to take it (at least 1000). */
+  scheduleToStartMs?: number
 }
 
 interface InternalWorkflowNode<TApp = Record<string, unknown>> {
@@ -249,12 +264,16 @@ interface InternalWorkflowNode<TApp = Record<string, unknown>> {
   timeoutMs?: number
   durationMs?: number
   children?: InternalWorkflowNode<TApp>[]
+  after?: string[]
+  heartbeatMs?: number
+  scheduleToStartMs?: number
 }
 
 export class WorkflowBlueprint<TApp = Record<string, unknown>> {
   readonly name: string
   readonly version: number
-  readonly timeoutMs: number
+  /** The whole run's deadline, enforced by the engine; none by default. */
+  readonly timeoutMs?: number
   readonly taskQueue: string
   private readonly nodes: InternalWorkflowNode<TApp>[] = []
   private readonly queries = new Map<string, DataRef>()
@@ -266,13 +285,18 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
   ) {
     this.name = name
     this.version = options?.version ?? 1
-    this.timeoutMs = options?.timeoutMs ?? 900_000
+    this.timeoutMs = options?.timeoutMs
     this.taskQueue = options?.taskQueue ?? 'workflows'
   }
 
-  private validateAndRegister(stepName: string, inputSpec: unknown): void {
+  private validateAndRegister(stepName: string, inputSpec: unknown, after?: string[]): void {
     if (this.declaredSteps.has(stepName)) {
       throw new Error(`Duplicate workflow step '${stepName}' in workflow '${this.name}'`)
+    }
+    for (const dep of after ?? []) {
+      if (!this.declaredSteps.has(dep)) {
+        throw new Error(`Step '${stepName}' in workflow '${this.name}' waits (after) for unknown or downstream step '${dep}'`)
+      }
     }
     for (const dep of extractStepDependencies(inputSpec)) {
       if (!this.declaredSteps.has(dep)) {
@@ -287,12 +311,15 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
     return this
   }
 
+  /** A step. `after` names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a
+   * `parallel` group); `timeoutMs` limits one attempt, `heartbeatMs` how long the handler may go without calling
+   * `ctx.heartbeat()`, `scheduleToStartMs` how long the step may wait for a worker. The engine enforces them. */
   step<TPayload = any, TResult = unknown>(
     name: string,
     handler: TaskHandler<TApp, TPayload, TResult>,
     options?: WorkflowStepOption<TApp>,
   ): this {
-    this.validateAndRegister(name, options?.input)
+    this.validateAndRegister(name, options?.input, options?.after)
     this.nodes.push({
       kind: 'step',
       name,
@@ -300,27 +327,35 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
       inputSpec: options?.input,
       retry: options?.retry,
       compensate: options?.compensate,
+      after: [...(options?.after ?? [])],
+      timeoutMs: options?.timeoutMs,
+      heartbeatMs: options?.heartbeatMs,
+      scheduleToStartMs: options?.scheduleToStartMs,
     })
     return this
   }
 
-  waitFor(name: string, options: { signal: string; timeoutMs?: number }): this {
-    this.validateAndRegister(name, undefined)
+  /** A durable wait for `signal`. `after` names earlier steps it also waits for. */
+  waitFor(name: string, options: { signal: string; timeoutMs?: number; after?: string[] }): this {
+    this.validateAndRegister(name, undefined, options.after)
     this.nodes.push({
       kind: 'wait_for',
       name,
       signalName: options.signal,
       timeoutMs: options.timeoutMs ?? 600_000,
+      after: [...(options.after ?? [])],
     })
     return this
   }
 
-  timer(name: string, options: { forMs: number }): this {
-    this.validateAndRegister(name, undefined)
+  /** A durable wait of `forMs`. `after` names earlier steps it also waits for. */
+  timer(name: string, options: { forMs: number; after?: string[] }): this {
+    this.validateAndRegister(name, undefined, options.after)
     this.nodes.push({
       kind: 'timer',
       name,
       durationMs: options.forMs,
+      after: [...(options.after ?? [])],
     })
     return this
   }
@@ -365,8 +400,13 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
       } else {
         out.activity = handlerName(n.handler)
         out.references = n.inputSpec === undefined || n.inputSpec === null ? ['${input}'] : collectReferences(n.inputSpec)
+        if (n.timeoutMs !== undefined && n.timeoutMs !== null) out.timeout_ms = n.timeoutMs
+        if (n.heartbeatMs !== undefined && n.heartbeatMs !== null) out.heartbeat_ms = n.heartbeatMs
+        if (n.scheduleToStartMs !== undefined && n.scheduleToStartMs !== null) out.schedule_to_start_ms = n.scheduleToStartMs
         if (n.retry) {
-          out.retry = { attempts: n.retry.attempts, initial_ms: n.retry.initialMs, backoff: n.retry.backoff, maximum_ms: n.retry.maximumMs }
+          const retry: Record<string, unknown> = { attempts: n.retry.attempts, initial_ms: n.retry.initialMs, backoff: n.retry.backoff, maximum_ms: n.retry.maximumMs }
+          if (n.retry.nonRetryable && n.retry.nonRetryable.length > 0) retry.non_retryable = [...n.retry.nonRetryable]
+          out.retry = retry
         }
         if (n.compensate) {
           out.compensate = {
@@ -375,15 +415,19 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
           }
         }
       }
+      if (n.after && n.after.length > 0) out.after = [...n.after]
       return out
     }
-    return {
+    const blueprint: Record<string, unknown> = {
       name: this.name,
       version: this.version,
       task_queue: this.taskQueue,
       queries: Object.fromEntries([...this.queries.entries()].map(([k, v]) => [k, v.expr])),
       nodes: this.nodes.map(node),
     }
+    // The whole run's deadline, enforced by the engine.
+    if (this.timeoutMs !== undefined && this.timeoutMs !== null) blueprint.timeout_ms = this.timeoutMs
+    return blueprint
   }
 
   async execute(workflowInput: any, ctx: ExecutionContext<TApp>): Promise<unknown> {
@@ -499,6 +543,7 @@ function activityName(workflowName: string, step: string, compensate = false): s
   return compensate ? `${workflowName}/${step}/compensate` : `${workflowName}/${step}`
 }
 
+/** A workflow blueprint. `timeoutMs` is the whole run's deadline (none by default), enforced by the engine. */
 export function workflow<TApp = Record<string, unknown>>(
   name: string,
   options?: { version?: number; timeoutMs?: number; taskQueue?: string },
@@ -522,6 +567,8 @@ export interface LeasedTask {
   lease_until_ms: number
   /** `wait_for` steps whose signal did not arrive in time. */
   timed_out?: string[]
+  /** An engine step's heartbeat timeout: call `ctx.heartbeat()` more often than this. Null for most tasks. */
+  heartbeat_ms?: number | null
 }
 
 /** What a running worker's transport offers a handler's context: checkpoints and cancellation, without HTTP. */
@@ -539,6 +586,8 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   readonly context: RequestContext
   readonly leaseTtlMs: number
   private readonly transport?: TaskTransport
+  private lastBeatMs = Number.NEGATIVE_INFINITY
+  private beatCancel = false
 
   constructor(
     app: TApp,
@@ -589,8 +638,24 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   }
 
   /** True when the run was cancelled. In a running worker it answers what the last lease renewal said (and asks for
-   * one), without waiting for the gateway. */
+   * one), without waiting for the gateway. For a step with `heartbeat_ms` it also tells the engine the step is alive
+   * (`POST /sdk/tasks/:token/heartbeat`, at most every third of `heartbeat_ms`): the worker's own renewals do not, so
+   * a handler that stops calling this is timed out. */
   async heartbeat(leaseTtlMs = this.leaseTtlMs): Promise<boolean> {
+    const beatMs = this.task.heartbeat_ms
+    if (beatMs) {
+      const now = performance.now()
+      if (now - this.lastBeatMs >= Math.max(100, Math.floor(beatMs / 3))) {
+        this.lastBeatMs = now
+        try {
+          const res = await this.client.heartbeatTask(this.task.lease_token, this.workerId, leaseTtlMs)
+          this.beatCancel = Boolean(res.cancel_requested)
+        } catch {
+          // The next beat tries again; the engine's deadline decides.
+        }
+      }
+      if (this.beatCancel) return true
+    }
     if (this.transport) return this.transport.cancelRequested(this.task.lease_token)
     const res = await this.client.heartbeatTask(this.task.lease_token, this.workerId, leaseTtlMs)
     return res.cancel_requested

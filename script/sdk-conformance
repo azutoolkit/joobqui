@@ -41,7 +41,7 @@ SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
     "schedule_recurring", "job_rate_limited", "job_unique_mode", "worker_middleware",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_signal", "wf_timer",
-    "wf_query", "wf_client_read", "wf_blueprint", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
+    "wf_query", "wf_client_read", "wf_blueprint", "wf_after", "wf_non_retryable", "wf_heartbeat", "wf_timeout", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
 # The last five kill, stop or reconnect the worker. Before them, alone: wf_parallel_overlap (each branch is a step
 # task of its own that needs a free worker slot, as on a Crystal worker) and poll_wakeup (times an idle worker).
@@ -142,6 +142,13 @@ def wait_for(what: str, fn: Callable[[], Any], timeout: float = 30.0, every: flo
             last_err = err
         time.sleep(every)
     raise Fail(f"timed out after {timeout:.0f}s waiting for {what}" + (f" ({last_err})" if last_err else ""))
+
+
+def why(run: dict) -> str:
+    """Why a run ended as it did: its failure and each step's status, attempt and error (for a failed check)."""
+    steps = [f"{s.get('id')}:{s.get('status')}#{s.get('attempt')}:{(s.get('error') or {}).get('type')}"
+             f":{((s.get('error') or {}).get('message') or '')[:80]}" for s in run.get("steps", [])]
+    return f"{json.dumps(run.get('failure') or run.get('error'))[:300]} steps={steps}"
 
 
 def step_of(run: dict, step_id: str) -> Optional[dict]:
@@ -555,7 +562,7 @@ class Suite:
     def wf_steps(self) -> None:
         wf = self.start_wf("steps", {"x": 21, "probe": self.nonce}, {"tenant_id": "tenant-" + self.nonce})
         run = self.closed(wf)
-        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
         a, b = step_of(run, "a"), step_of(run, "b")
         check(a is not None and b is not None, "steps a and b are not recorded")
         check(a["status"] == "completed" and b["status"] == "completed", "steps not completed")
@@ -568,7 +575,7 @@ class Suite:
     def wf_step_retry(self) -> None:
         wf = self.start_wf("retry", {"probe": self.nonce})
         run = self.closed(wf, timeout=60)
-        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
         flaky = step_of(run, "flaky")
         check(flaky is not None and (flaky.get("output") or {}).get("calls") == 3, f"flaky: {flaky!r}")
 
@@ -586,16 +593,52 @@ class Suite:
     def wf_parallel(self) -> None:
         wf = self.start_wf("parallel", {"probe": self.nonce})
         run = self.closed(wf)
-        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
         for sid in ("p1", "p2", "join"):
             check((step_of(run, sid) or {}).get("status") == "completed", f"step {sid} not completed")
         check((step_of(run, "join").get("output") or {}).get("sum") == 3, f"join: {step_of(run, 'join')!r}")
+
+    def wf_after(self) -> None:
+        # a2 is a parallel branch with after: [a1]: it waits for its sibling instead of starting with it.
+        wf = self.start_wf("after", {"probe": self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
+        a1, a2 = step_of(run, "a1") or {}, step_of(run, "a2") or {}
+        check("a1" in (a2.get("depends_on") or []), f"a2 does not depend on a1: {a2.get('depends_on')!r}")
+        o1, o2 = a1.get("output") or {}, a2.get("output") or {}
+        check(o1.get("end_ms") and o2.get("start_ms"), f"the steps reported no times: {o1!r} {o2!r}")
+        check(o2["start_ms"] >= o1["end_ms"], f"a2 started at {o2['start_ms']}, before a1 ended at {o1['end_ms']}")
+
+    def wf_non_retryable(self) -> None:
+        # The step allows 5 attempts but lists CardDeclined as non-retryable: the first failure ends it.
+        wf = self.start_wf("nonretry", {"probe": self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "failed", f"run is {run['status']}, expected failed")
+        step = step_of(run, "decline") or {}
+        check(step.get("attempt") == 1, f"decline ran {step.get('attempt')!r} attempts, expected 1")
+        check(step.get("max_attempts") == 5, f"decline allows {step.get('max_attempts')!r} attempts, expected 5")
+        err = step.get("error") or {}
+        check(err.get("type") == "CardDeclined", f"decline failed with type {err.get('type')!r}, expected CardDeclined")
+
+    def wf_heartbeat(self) -> None:
+        # heartbeat_ms 2500: attempt 1 never calls ctx.heartbeat() and is timed out, attempt 2 beats and finishes.
+        wf = self.start_wf("heartbeat", {"probe": self.nonce})
+        run = self.closed(wf, timeout=60)
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
+        out = (step_of(run, "beat") or {}).get("output") or {}
+        check(out.get("attempt") == 2, f"beat finished on attempt {out.get('attempt')!r}, expected 2 (attempt 1 timed out)")
+
+    def wf_timeout(self) -> None:
+        # The workflow's timeout_ms (1.5 s) ends the run while its only step sleeps 4 s.
+        wf = self.start_wf("deadline", {"probe": self.nonce})
+        run = self.closed(wf, timeout=30)
+        check(run["status"] == "timed_out", f"run is {run['status']}, expected timed_out")
 
     def wf_parallel_overlap(self) -> None:
         # Each branch sleeps 1.5 s and reports when it ran: run one after the other they cannot overlap.
         wf = self.start_wf("overlap", {"probe": self.nonce})
         run = self.closed(wf, timeout=60)
-        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
         spans = []
         for sid in ("s1", "s2"):
             out = (step_of(run, sid) or {}).get("output") or {}
@@ -619,7 +662,7 @@ class Suite:
         check("doubled" in (self.api.workflow(wf).get("queries") or []), "the run does not list its query doubled")
         self.api.signal(wf, "release", {"by": "bob-" + self.nonce})
         run = self.closed(wf)
-        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
         got = self.api.query(wf, "released_by")
         check(got == "bob-" + self.nonce, f"query released_by answered {got!r} after the run closed")
 
@@ -662,7 +705,7 @@ class Suite:
         check(run.get("steps_total") == 5, f"steps_total is {run.get('steps_total')!r}")
         self.api.signal(wf, "go", {})
         run = self.closed(wf)
-        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
 
     def wf_signal(self) -> None:
         wf = self.start_wf("signal", {"probe": self.nonce})
@@ -673,7 +716,7 @@ class Suite:
         check((step_of(run, "after") or {}).get("status") != "completed", "the step after the wait ran before the signal")
         self.api.signal(wf, "approve", {"by": "alice-" + self.nonce})
         run = self.closed(wf)
-        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
         after = step_of(run, "after")
         check((after.get("output") or {}).get("approved_by") == "alice-" + self.nonce, f"after: {after!r}")
 
@@ -685,7 +728,7 @@ class Suite:
         check(run["status"] == "running", f"run is {run['status']} 1 s into a 3 s timer")
         check((step_of(run, "after") or {}).get("status") != "completed", "the step after the timer ran early")
         run = self.closed(wf)
-        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
         after = (step_of(run, "after") or {}).get("output") or {}
         check(after.get("now_ms", 0) - started >= 2800, f"the timer fired after {after.get('now_ms', 0) - started} ms, wanted 3000")
 
@@ -699,7 +742,7 @@ class Suite:
         self.worker.start()
         wait_registered(self.api, self.worker)
         run = self.closed(wf, timeout=60)
-        check(run["status"] == "completed", f"run is {run['status']}: {json.dumps(run.get('error'))[:300]}")
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
         check(step_of(run, "first").get("output") == first.get("output"), "step first ran again after the restart")
         slow = (step_of(run, "slow") or {}).get("output") or {}
         check((slow.get("attempt") or 0) >= 2, f"slow finished on attempt {slow.get('attempt')!r}")

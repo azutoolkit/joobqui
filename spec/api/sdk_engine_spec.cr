@@ -211,3 +211,129 @@ describe "SDK workflows conducted by the engine" do
     redis.zcard("joobqui:sdk:leases").should eq(0)
   end
 end
+
+describe "SDK blueprint step options (E3.3)" do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    AccessSpec.reset
+  end
+
+  options_blueprint = {name: "opt-flow", version: 1, task_queue: "eng-q", timeout_ms: 600_000, queries: {} of String => String, nodes: [
+    {name: "par", kind: "parallel", children: [
+      {name: "x", kind: "step", timeout_ms: 5_000, heartbeat_ms: 2_000, schedule_to_start_ms: 60_000},
+      {name: "y", kind: "step", after: ["x"], retry: {attempts: 3, initial_ms: 10, non_retryable: ["CardDeclined"]}},
+    ]},
+  ]}
+
+  it "compiles after:, step time limits, non_retryable and the workflow timeout into the engine definition" do
+    server = AccessSpec.server(workflow_engine: true)
+    reg = ApiSpec.post("/api/v1/sdk/blueprints", {name: "opt-flow", sdk_language: "python", blueprint: options_blueprint},
+      headers: EngineSpec::HEADERS, on: server)
+    reg.status.should eq(200)
+    definition = JSON.parse(ApiSpec.store.redis.get("joobq_pro:wf:def:opt-flow:#{reg.json["definition"].as_s}").not_nil!)
+    definition["timeout_ms"].as_i64.should eq(600_000)
+    steps = definition["steps"].as_a.to_h { |step| {step["id"].as_s, step} }
+    {steps["x"]["timeout_ms"].as_i64, steps["x"]["heartbeat_ms"].as_i64, steps["x"]["schedule_to_start_ms"].as_i64}
+      .should eq({5_000, 2_000, 60_000})
+    steps["x"]["depends_on"].as_a.should be_empty
+    steps["y"]["depends_on"].as_a.map(&.as_s).should eq(["x"]) # a parallel branch that waits for its sibling
+    steps["y"]["timeout_ms"].as_i64.should eq(JoobQUI::Api::SdkBlueprints::STEP_TIMEOUT_MS)
+    steps["y"]["retry"]["non_retryable"].as_a.map(&.as_s).should eq(["CardDeclined"])
+  end
+
+  it "refuses an after: that names an unknown step or makes a cycle" do
+    server = AccessSpec.server(workflow_engine: true)
+    unknown = {name: "bad-after", version: 1, nodes: [{name: "a", kind: "step", after: ["nope"]}]}
+    ApiSpec.post("/api/v1/sdk/blueprints", {name: "bad-after", sdk_language: "python", blueprint: unknown},
+      headers: EngineSpec::HEADERS, on: server).status.should eq(422)
+    cycle = {name: "cyc-after", version: 1, nodes: [{name: "a", kind: "step", after: ["b"]}, {name: "b", kind: "step"}]}
+    ApiSpec.post("/api/v1/sdk/blueprints", {name: "cyc-after", sdk_language: "python", blueprint: cycle},
+      headers: EngineSpec::HEADERS, on: server).status.should eq(422)
+    group = {name: "grp-after", version: 1, nodes: [{name: "a", kind: "step"},
+                                                    {name: "g", kind: "parallel", after: ["a"], children: [{name: "b", kind: "step"}]}]}
+    ApiSpec.post("/api/v1/sdk/blueprints", {name: "grp-after", sdk_language: "python", blueprint: group},
+      headers: EngineSpec::HEADERS, on: server).status.should eq(422)
+    short = {name: "short-hb", version: 1, nodes: [{name: "a", kind: "step", heartbeat_ms: 10}]}
+    ApiSpec.post("/api/v1/sdk/blueprints", {name: "short-hb", sdk_language: "python", blueprint: short},
+      headers: EngineSpec::HEADERS, on: server).status.should eq(422)
+  end
+
+  it "refuses an after: cycle also when the engine is off (the blueprint is never compiled then)" do
+    server = AccessSpec.server(workflow_engine: false)
+    cycle = {name: "cyc-off", version: 1, nodes: [{name: "a", kind: "step", after: ["b"]}, {name: "b", kind: "step"}]}
+    reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: "cyc-off", sdk_language: "python", blueprint: cycle},
+      headers: EngineSpec::HEADERS, on: server)
+    reply.status.should eq(422)
+    reply.json["error"]["message"].as_s.should contain("cycle")
+  end
+
+  it "counts only the single-lease heartbeat as a beat: batch renewals keep the lease but let heartbeat_ms fire" do
+    server = AccessSpec.server(workflow_engine: true)
+    conductor = server.conductor.not_nil!
+    conductor.start
+    begin
+      hb = {name: "hb-flow", version: 1, task_queue: "eng-q", queries: {} of String => String, nodes: [
+        {name: "x", kind: "step", heartbeat_ms: 1_000, retry: {attempts: 2, initial_ms: 10}},
+      ]}
+      ApiSpec.post("/api/v1/sdk/blueprints", {name: "hb-flow", sdk_language: "python", blueprint: hb},
+        headers: EngineSpec::HEADERS, on: server).status.should eq(200)
+      ApiSpec.post("/api/v1/sdk/workflows", {name: "hb-flow", id: "hb-1", input: {} of String => String},
+        headers: EngineSpec::HEADERS, on: server).status.should eq(201)
+
+      first = EngineSpec.take(server)
+      first["attempt"].as_i.should eq(1)
+      second = nil
+      deadline = Time.instant + 10.seconds
+      until second # the worker's own renewals only: the engine times the attempt out and sends attempt 2
+        renewal = ApiSpec.post("/api/v1/sdk/tasks/heartbeat", {worker_id: "py-eng-1", lease_ttl_ms: 30_000,
+                                                               leases: [{token: first["lease_token"].as_s}]}, headers: EngineSpec::HEADERS, on: server)
+        renewal.status.should eq(200)
+        renewal.json["leases"][0]["error"].raw.should be_nil
+        renewal.json["leases"][0]["cancel_requested"].as_bool.should be_false
+        poll = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "py-eng-1", task_queues: ["eng-q"], max_tasks: 1, timeout_ms: 300},
+          headers: EngineSpec::HEADERS, on: server)
+        second = poll.json["tasks"].as_a.first?
+        raise "the heartbeat timeout never fired" if Time.instant > deadline
+      end
+      second["attempt"].as_i.should eq(2)
+
+      12.times do # beats through the single-lease route keep attempt 2 alive past heartbeat_ms
+        ApiSpec.post("/api/v1/sdk/tasks/#{second["lease_token"].as_s}/heartbeat", {worker_id: "py-eng-1", lease_ttl_ms: 30_000},
+          headers: EngineSpec::HEADERS, on: server).status.should eq(200)
+        sleep 250.milliseconds
+      end
+      EngineSpec.complete(server, second, {ok: true})["status"].as_s.should eq("completed")
+    ensure
+      conductor.stop
+    end
+  end
+
+  it "ends a step at once on a non_retryable error type, and tells the worker the step's heartbeat_ms" do
+    server = AccessSpec.server(workflow_engine: true)
+    conductor = server.conductor.not_nil!
+    conductor.start
+    begin
+      ApiSpec.post("/api/v1/sdk/blueprints", {name: "opt-flow", sdk_language: "python", blueprint: options_blueprint},
+        headers: EngineSpec::HEADERS, on: server).status.should eq(200)
+      ApiSpec.post("/api/v1/sdk/workflows", {name: "opt-flow", id: "opt-1", input: {} of String => String},
+        headers: EngineSpec::HEADERS, on: server).status.should eq(201)
+      x = EngineSpec.take(server)
+      x["step_id"].as_s.should eq("x")
+      x["heartbeat_ms"].as_i64.should eq(2_000)
+      EngineSpec.complete(server, x, {ok: true})
+      y = EngineSpec.take(server)
+      {y["step_id"].as_s, y["heartbeat_ms"].raw}.should eq({"y", nil})
+      EngineSpec.fail(server, y, retryable: true) # CardDeclined, which the policy lists as non-retryable
+
+      deadline = Time.instant + 10.seconds
+      until EngineSpec.status(server, "opt-1") == "failed"
+        raise "the run did not fail" if Time.instant > deadline
+        sleep 50.milliseconds
+      end
+      history = ApiSpec.get("/api/v1/workflows/opt-1/history", headers: EngineSpec::HEADERS, on: server).json["items"].as_a
+      history.count { |event| event["type"].as_s == "step_started" && event["step_id"]?.try(&.as_s) == "y" }.should eq(1)
+    ensure
+      conductor.stop
+    end
+  end
+end

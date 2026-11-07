@@ -212,6 +212,31 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_millis(1500));
         Ok(json!({"start_ms": start, "end_ms": now_ms()}))
     }
+    fn timed(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        let start = now_ms();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Ok(json!({"start_ms": start, "end_ms": now_ms()}))
+    }
+    fn declined(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        // Its class is the error type the `nonretry` workflow lists as non-retryable (a retryable error otherwise).
+        Err(Error::new("card declined").with_class("CardDeclined"))
+    }
+    fn beating(_i: Value, ctx: &Ctx) -> joobq::Result<Value> {
+        // Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
+        if ctx.attempt() == 1 {
+            std::thread::sleep(std::time::Duration::from_secs(6));
+            return Ok(json!({"attempt": 1}));
+        }
+        for _ in 0..10 {
+            ctx.heartbeat()?;
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        Ok(json!({"attempt": ctx.attempt()}))
+    }
+    fn sleepy(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        Ok(json!({"ok": true}))
+    }
     let wf = |kind: &str| Workflow::<App>::new(format!("conf-{}-{}", kind, lang)).task_queue(wf_queue.clone());
     let workflows = vec![
         wf("steps")
@@ -264,6 +289,12 @@ fn main() {
             .parallel(|b| b.step("left", ok).step("right", ok))
             .wait_for("gate", "go", 60_000)
             .step("last", ok),
+        wf("after").parallel(|b| b.step("a1", timed).step_with("a2", timed, StepOptions { after: vec!["a1".into()], ..Default::default() })),
+        wf("nonretry").step_with("decline", declined,
+            StepOptions { retry: Some(retry_policy(5, 10, 2.0, 30_000).non_retryable(["CardDeclined"])), ..Default::default() }),
+        wf("heartbeat").step_with("beat", beating,
+            StepOptions { heartbeat_ms: Some(2500), retry: Some(retry_policy(2, 10, 2.0, 30_000)), ..Default::default() }),
+        wf("deadline").timeout_ms(1500).step("slow", sleepy),
     ];
 
     let mut client = JoobQClient::new(var("JOOBQ_GATEWAY_URL"), var("JOOBQ_SDK_TOKEN"));

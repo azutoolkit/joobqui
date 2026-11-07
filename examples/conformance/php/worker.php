@@ -333,6 +333,34 @@ function branch(mixed $i, ExecutionContext $ctx): array
     return ['start_ms' => $start, 'end_ms' => now_ms(), 'pid' => getmypid()];
 }
 
+/** A failure the `nonretry` workflow lists as non-retryable: a global class, so its reported error type is `CardDeclined`. */
+final class CardDeclined extends RuntimeException
+{
+}
+
+/** The `after` workflow's steps: says when it ran, so the harness can see a2 start after a1 ended. */
+function timed(mixed $i, ExecutionContext $ctx): array
+{
+    $start = now_ms();
+    sleep_ms(300);
+    return ['start_ms' => $start, 'end_ms' => now_ms()];
+}
+
+/** Attempt 1 never beats and is timed out by heartbeat_ms; a later attempt beats and finishes. */
+function beating(mixed $i, ExecutionContext $ctx): array
+{
+    $attempt = (int)$ctx->task['attempt'];
+    if ($attempt === 1) {
+        sleep_ms(6000);
+        return ['attempt' => $attempt];
+    }
+    for ($n = 0; $n < 10; $n++) {
+        $ctx->heartbeat();
+        sleep_ms(200);
+    }
+    return ['attempt' => $attempt];
+}
+
 function wf(string $kind): \JoobQ\WorkflowBlueprint
 {
     return DSL::workflow('conf-' . $kind . '-' . LANG, taskQueue: WF_QUEUE);
@@ -382,6 +410,14 @@ $workflows = [
         ->parallel(fn ($b) => $b->step('left', fn () => ['ok' => true])->step('right', fn () => ['ok' => true]))
         ->waitFor('gate', 'go', 60000)
         ->step('last', fn () => ['ok' => true]),
+    wf('after')->parallel(fn ($b) => $b->step('a1', 'timed')->step('a2', 'timed', after: ['a1'])),
+    wf('nonretry')->step('decline', fn () => throw new CardDeclined('card declined'),
+        retry: DSL::retryPolicy(attempts: 5, initialMs: 10, nonRetryable: ['CardDeclined'])),
+    wf('heartbeat')->step('beat', 'beating', heartbeatMs: 2500, retry: DSL::retryPolicy(attempts: 2, initialMs: 10)),
+    DSL::workflow('conf-deadline-' . LANG, timeoutMs: 1500, taskQueue: WF_QUEUE)->step('slow', function () {
+        sleep_ms(4000);
+        return ['ok' => true];
+    }),
 ];
 
 $client = new JoobQClient((string)getenv('JOOBQ_GATEWAY_URL'), (string)getenv('JOOBQ_SDK_TOKEN'));

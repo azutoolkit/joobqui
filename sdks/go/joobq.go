@@ -142,6 +142,15 @@ type RetryPolicySpec struct {
 	InitialMs int64
 	Backoff   float64
 	MaximumMs int64
+	// NonRetryable lists error types (the error's type name, as the worker reports it in error_class) that end the
+	// step at once, without another attempt. The engine enforces it.
+	NonRetryable []string
+}
+
+// WithNonRetryable returns the policy with these error types made non-retryable (RetryPolicySpec.NonRetryable).
+func (p RetryPolicySpec) WithNonRetryable(errorTypes ...string) RetryPolicySpec {
+	p.NonRetryable = append(append([]string{}, p.NonRetryable...), errorTypes...)
+	return p
 }
 
 func RetryPolicy(attempts int, initialMs int64, backoff float64, maximumMs int64) RetryPolicySpec {
@@ -295,6 +304,8 @@ type LeasedTask struct {
 	Checkpoints  map[string]json.RawMessage `json:"checkpoints"`
 	LeaseUntilMs int64                      `json:"lease_until_ms"`
 	TimedOut     []string                   `json:"timed_out"`
+	// HeartbeatMs is an engine step's heartbeat timeout (nil for most tasks): call ec.Heartbeat() more often than this.
+	HeartbeatMs *int64 `json:"heartbeat_ms"`
 }
 
 type ExecutionContext[TApp any] struct {
@@ -309,6 +320,8 @@ type ExecutionContext[TApp any] struct {
 	LeaseTTLMs int64
 	mu         sync.Mutex
 	transport  taskTransport
+	lastBeat   time.Time // the last engine heartbeat (Task.HeartbeatMs), monotonic
+	beatCancel bool      // what that heartbeat said about cancellation
 }
 
 // taskTransport is what a running worker's transport offers a handler: checkpoints and cancellation, without HTTP.
@@ -391,12 +404,42 @@ func (ec *ExecutionContext[TApp]) Step(stepID string, fn func() (any, error)) (a
 }
 
 // Heartbeat reports whether cancellation was requested. In a running worker it answers what the last lease renewal
-// said (and asks for one) without waiting for the gateway; the worker renews every lease on its own.
+// said (and asks for one) without waiting for the gateway; the worker renews every lease on its own. For a step with
+// a heartbeat timeout (WithHeartbeat, Task.HeartbeatMs) it also tells the engine the step is alive, at most every
+// third of that timeout: the worker's own renewals do not, so a handler that stops calling Heartbeat is timed out.
 func (ec *ExecutionContext[TApp]) Heartbeat() (bool, error) {
+	if ec.engineHeartbeat() {
+		return true, nil
+	}
 	if ec.transport != nil {
 		return ec.transport.cancelRequested(ec.Task.LeaseToken), nil
 	}
 	return ec.Client.HeartbeatTask(ec.Ctx, ec.Task.LeaseToken, ec.WorkerID, ec.LeaseTTLMs)
+}
+
+// engineHeartbeat sends POST /sdk/tasks/:token/heartbeat for a task with HeartbeatMs (throttled) and answers whether
+// the last such call said the run was cancelled. Its errors are swallowed: the next window's beat tries again.
+func (ec *ExecutionContext[TApp]) engineHeartbeat() bool {
+	if ec.Task.HeartbeatMs == nil || *ec.Task.HeartbeatMs <= 0 || ec.Client == nil {
+		return false
+	}
+	every := time.Duration(max(100, *ec.Task.HeartbeatMs/3)) * time.Millisecond
+	ec.mu.Lock()
+	due := ec.lastBeat.IsZero() || time.Since(ec.lastBeat) >= every
+	if due {
+		ec.lastBeat = time.Now()
+	}
+	ec.mu.Unlock()
+	if due {
+		if cancelled, err := ec.Client.HeartbeatTask(ec.Ctx, ec.Task.LeaseToken, ec.WorkerID, ec.LeaseTTLMs); err == nil {
+			ec.mu.Lock()
+			ec.beatCancel = cancelled
+			ec.mu.Unlock()
+		}
+	}
+	ec.mu.Lock()
+	defer ec.mu.Unlock()
+	return ec.beatCancel
 }
 
 func (ec *ExecutionContext[TApp]) EnqueueJob(in EnqueueJobInput) (string, error) {
@@ -588,6 +631,13 @@ type StepConfig[TApp any] struct {
 	Input      any
 	Retry      *RetryPolicySpec
 	Compensate *CompensationSpec[TApp]
+	// After names earlier steps this one also waits for (WithAfter).
+	After []string
+	// TimeoutMs, HeartbeatMs and ScheduleToStartMs are the engine's limits (WithTimeout, WithHeartbeat,
+	// WithScheduleToStart); 0 means not set.
+	TimeoutMs         int64
+	HeartbeatMs       int64
+	ScheduleToStartMs int64
 }
 
 type StepOption[TApp any] func(*StepConfig[TApp])
@@ -604,8 +654,32 @@ func WithCompensate[TApp any](comp *CompensationSpec[TApp]) StepOption[TApp] {
 	return func(c *StepConfig[TApp]) { c.Compensate = comp }
 }
 
+// WithAfter makes the step also wait for these earlier steps, on top of what precedes it: a Parallel branch can wait
+// for a sibling. The engine enforces it; an unknown step or a cycle is refused when the blueprint is registered.
+func WithAfter[TApp any](steps ...string) StepOption[TApp] {
+	return func(c *StepConfig[TApp]) { c.After = append(c.After, steps...) }
+}
+
+// WithTimeout limits how long one attempt of the step may run (the engine's default is 24 h); a timed-out attempt is
+// retried by the step's retry policy.
+func WithTimeout[TApp any](ms int64) StepOption[TApp] {
+	return func(c *StepConfig[TApp]) { c.TimeoutMs = ms }
+}
+
+// WithHeartbeat (at least 1000 ms) is how long the handler may go without calling ec.Heartbeat() before the engine
+// times the attempt out.
+func WithHeartbeat[TApp any](ms int64) StepOption[TApp] {
+	return func(c *StepConfig[TApp]) { c.HeartbeatMs = ms }
+}
+
+// WithScheduleToStart (at least 1000 ms) is how long the step may wait for a worker to take it.
+func WithScheduleToStart[TApp any](ms int64) StepOption[TApp] {
+	return func(c *StepConfig[TApp]) { c.ScheduleToStartMs = ms }
+}
+
 type WorkflowOptions struct {
-	Version   int
+	Version int
+	// TimeoutMs is the whole run's deadline, enforced by the engine (the run ends timed_out); 0, the default, is none.
 	TimeoutMs int64
 	TaskQueue string
 }
@@ -618,6 +692,7 @@ type workflowStepNode[TApp any] struct {
 	SignalName string
 	DurationMs int64
 	TimeoutMs  int64
+	After      []string // WaitFor and Timer; a step's is in Config
 	Children   []workflowStepNode[TApp]
 }
 
@@ -645,19 +720,24 @@ func (wb *WorkflowBlueprint[TApp]) ToBlueprint() map[string]any {
 	for k, v := range wb.queries {
 		queries[k] = v
 	}
-	return map[string]any{
+	blueprint := map[string]any{
 		"name":       wb.Name,
 		"version":    wb.Version,
 		"task_queue": wb.TaskQueue,
 		"queries":    queries,
 		"nodes":      blueprintNodes(wb.steps),
 	}
+	if wb.TimeoutMs > 0 {
+		blueprint["timeout_ms"] = wb.TimeoutMs // the whole run's deadline, enforced by the engine
+	}
+	return blueprint
 }
 
 func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 	out := make([]map[string]any, 0, len(nodes))
 	for _, n := range nodes {
 		node := map[string]any{"name": n.Name, "kind": n.Kind}
+		after := n.After
 		switch n.Kind {
 		case "parallel", "sequence":
 			node["children"] = blueprintNodes(n.Children)
@@ -668,13 +748,23 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 			node["for_ms"] = n.DurationMs
 		default:
 			node["activity"] = funcName(n.Handler)
+			after = n.Config.After
+			for key, ms := range map[string]int64{"timeout_ms": n.Config.TimeoutMs, "heartbeat_ms": n.Config.HeartbeatMs, "schedule_to_start_ms": n.Config.ScheduleToStartMs} {
+				if ms > 0 {
+					node[key] = ms
+				}
+			}
 			if n.Config.Input == nil {
 				node["references"] = []string{"${input}"}
 			} else {
 				node["references"] = append([]string{}, collectReferences(n.Config.Input, nil)...)
 			}
 			if r := n.Config.Retry; r != nil {
-				node["retry"] = map[string]any{"attempts": r.Attempts, "initial_ms": r.InitialMs, "backoff": r.Backoff, "maximum_ms": r.MaximumMs}
+				retry := map[string]any{"attempts": r.Attempts, "initial_ms": r.InitialMs, "backoff": r.Backoff, "maximum_ms": r.MaximumMs}
+				if len(r.NonRetryable) > 0 {
+					retry["non_retryable"] = append([]string{}, r.NonRetryable...)
+				}
+				node["retry"] = retry
 			}
 			if c := n.Config.Compensate; c != nil {
 				in := c.Input
@@ -683,6 +773,9 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 				}
 				node["compensate"] = map[string]any{"activity": funcName(c.Handler), "references": append([]string{}, collectReferences(in, nil)...)}
 			}
+		}
+		if len(after) > 0 {
+			node["after"] = append([]string{}, after...)
 		}
 		out = append(out, node)
 	}
@@ -697,8 +790,8 @@ func Workflow[TApp any](name string, opts ...WorkflowOptions) *WorkflowBlueprint
 	if o.Version <= 0 {
 		o.Version = 1
 	}
-	if o.TimeoutMs <= 0 {
-		o.TimeoutMs = 900000
+	if o.TimeoutMs < 0 {
+		o.TimeoutMs = 0
 	}
 	if o.TaskQueue == "" {
 		o.TaskQueue = "workflows"
@@ -725,12 +818,15 @@ func (wb *WorkflowBlueprint[TApp]) Step(name string, handler func(in map[string]
 	return wb
 }
 
-func (wb *WorkflowBlueprint[TApp]) WaitFor(name string, signal string, timeoutMs int64) *WorkflowBlueprint[TApp] {
+// WaitFor is a durable wait for a signal; its output is the signal's payload. after names earlier steps it also waits
+// for (engine-enforced, as WithAfter).
+func (wb *WorkflowBlueprint[TApp]) WaitFor(name string, signal string, timeoutMs int64, after ...string) *WorkflowBlueprint[TApp] {
 	wb.steps = append(wb.steps, workflowStepNode[TApp]{
 		Kind:       "wait_for",
 		Name:       name,
 		SignalName: signal,
 		TimeoutMs:  timeoutMs,
+		After:      append([]string{}, after...),
 	})
 	return wb
 }
@@ -752,11 +848,14 @@ func (wb *WorkflowBlueprint[TApp]) group(kind string, build func(b *WorkflowBlue
 	return wb
 }
 
-func (wb *WorkflowBlueprint[TApp]) Timer(name string, forMs int64) *WorkflowBlueprint[TApp] {
+// Timer is a durable wait for forMs; its output is {"timer": name, "fired_at": ms}. after names earlier steps it also
+// waits for (engine-enforced, as WithAfter).
+func (wb *WorkflowBlueprint[TApp]) Timer(name string, forMs int64, after ...string) *WorkflowBlueprint[TApp] {
 	wb.steps = append(wb.steps, workflowStepNode[TApp]{
 		Kind:       "timer",
 		Name:       name,
 		DurationMs: forMs,
+		After:      append([]string{}, after...),
 	})
 	return wb
 }

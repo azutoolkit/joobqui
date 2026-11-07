@@ -8,6 +8,10 @@ require "digest/sha256"
 require "joobq"
 require "joobq_pro"
 
+# A failure the `nonretry` workflow lists as non-retryable (top level: its class name is the error type, as the SDKs').
+class CardDeclined < Exception
+end
+
 module Conf
   LANG    = ENV["CONF_LANG"]? || "crystal"
   QUEUE   = ENV["CONF_QUEUE"]? || "conf-crystal"
@@ -226,7 +230,43 @@ module Conf
     end
   end
 
-  {% for a in %w[StepA StepB Flaky Reserve Release Charge One Two Join Ok Approved Now First Slow Branch Doubled] %}
+  class Timed
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      start = Conf.now_ms
+      sleep 300.milliseconds
+      Conf.any({start_ms: start, end_ms: Conf.now_ms})
+    end
+  end
+
+  class Declined
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      raise CardDeclined.new("card declined")
+    end
+  end
+
+  # Attempt 1 never beats and is timed out by its heartbeat; attempt 2 beats and finishes.
+  class Beating
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      if ctx.attempt == 1
+        sleep 6.seconds
+      else
+        10.times do
+          ctx.heartbeat
+          sleep 200.milliseconds
+        end
+      end
+      Conf.any({attempt: ctx.attempt})
+    end
+  end
+
+  class Sleepy
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      sleep 4.seconds
+      Conf.any({ok: true})
+    end
+  end
+
+  {% for a in %w[StepA StepB Flaky Reserve Release Charge One Two Join Ok Approved Now First Slow Branch Doubled Timed Declined Beating Sleepy] %}
     JoobQPro::Workflows.register_activity Conf::{{ a.id }}, "conf.{{ a.id.underscore }}"
   {% end %}
 
@@ -285,6 +325,21 @@ module Conf
         end
         wait_for "gate", signal: "go", timeout: 60.seconds
         step "last", Ok
+      end,
+      workflow "conf-after-#{LANG}" do
+        parallel do
+          step "a1", Timed
+          step "a2", Timed, after: ["a1"]
+        end
+      end,
+      workflow "conf-nonretry-#{LANG}" do
+        step "decline", Declined, retry: retry_policy(attempts: 5, initial: 10.milliseconds, non_retryable: ["CardDeclined"])
+      end,
+      workflow "conf-heartbeat-#{LANG}" do
+        step "beat", Beating, heartbeat: 2500.milliseconds, retry: retry_policy(attempts: 2, initial: 10.milliseconds)
+      end,
+      workflow "conf-deadline-#{LANG}", timeout: 1500.milliseconds do
+        step "slow", Sleepy
       end,
     ]
   end

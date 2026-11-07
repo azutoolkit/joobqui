@@ -284,6 +284,36 @@ def ok(inp, ctx):
     return {"ok": True}
 
 
+class CardDeclined(Exception):
+    """A failure the `nonretry` workflow lists as non-retryable: its class name is the error type the engine matches."""
+
+
+def timed(inp, ctx):
+    start = now_ms()
+    time.sleep(0.3)
+    return {"start_ms": start, "end_ms": now_ms()}
+
+
+def declined(inp, ctx):
+    raise CardDeclined("card declined")
+
+
+def beating(inp, ctx):
+    # Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
+    if ctx.attempt == 1:
+        time.sleep(6)
+        return {"attempt": ctx.attempt}
+    for _ in range(10):
+        ctx.heartbeat()
+        time.sleep(0.2)
+    return {"attempt": ctx.attempt}
+
+
+def sleepy(inp, ctx):
+    time.sleep(4)
+    return {"ok": True}
+
+
 def blueprints():
     def wf(kind):
         return workflow(f"conf-{kind}-{LANG}", task_queue=WF_QUEUE)
@@ -308,6 +338,11 @@ def blueprints():
         wf("blueprint").step("first", ok, retry=retry_policy(attempts=2, initial_ms=100))
                        .parallel(lambda b: b.step("left", ok).step("right", ok))
                        .wait_for("gate", signal="go", timeout_ms=60000).step("last", ok),
+        wf("after").parallel(lambda b: b.step("a1", timed).step("a2", timed, after=["a1"])),
+        wf("nonretry").step("decline", declined,
+                            retry=retry_policy(attempts=5, initial_ms=10, non_retryable=["CardDeclined"])),
+        wf("heartbeat").step("beat", beating, heartbeat_ms=2500, retry=retry_policy(attempts=2, initial_ms=10)),
+        workflow(f"conf-deadline-{LANG}", task_queue=WF_QUEUE, timeout_ms=1500).step("slow", sleepy),
     ]
 
 

@@ -2487,6 +2487,10 @@
             "additionalProperties": {},
             "type": "object"
           },
+          "heartbeat_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
           "id": {
             "type": "string"
           },

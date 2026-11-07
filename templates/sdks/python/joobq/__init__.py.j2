@@ -48,6 +48,8 @@ class RetryPolicy:
     initial_ms: int = 1000
     backoff: float = 2.0
     maximum_ms: int = 30000
+    # Error types (the exception's class name, as the worker reports it) that end the step without another attempt.
+    non_retryable: List[str] = field(default_factory=list)
 
 
 def retry_policy(
@@ -55,8 +57,10 @@ def retry_policy(
     initial_ms: int = 1000,
     backoff: float = 2.0,
     maximum_ms: int = 30000,
+    non_retryable: Optional[List[str]] = None,
 ) -> RetryPolicy:
-    return RetryPolicy(attempts=attempts, initial_ms=initial_ms, backoff=backoff, maximum_ms=maximum_ms)
+    return RetryPolicy(attempts=attempts, initial_ms=initial_ms, backoff=backoff, maximum_ms=maximum_ms,
+                       non_retryable=list(non_retryable or []))
 
 
 @dataclass
@@ -262,6 +266,9 @@ class WorkflowStepDef:
     duration_ms: Optional[int] = None
     children: List["WorkflowStepDef"] = field(default_factory=list)
     activity_name: Optional[str] = None
+    after: List[str] = field(default_factory=list)
+    heartbeat_ms: Optional[int] = None
+    schedule_to_start_ms: Optional[int] = None
 
 
 class WorkflowBlueprint:
@@ -272,7 +279,7 @@ class WorkflowBlueprint:
         name: str,
         *,
         version: int = 1,
-        timeout_ms: int = 900_000,
+        timeout_ms: Optional[int] = None,
         task_queue: str = "workflows",
     ) -> None:
         self.name = name
@@ -283,9 +290,12 @@ class WorkflowBlueprint:
         self.queries: Dict[str, DataRef] = {}
         self._declared_steps: set[str] = set()
 
-    def _validate_and_register(self, step_name: str, input_spec: Any) -> None:
+    def _validate_and_register(self, step_name: str, input_spec: Any, after: Optional[List[str]] = None) -> None:
         if step_name in self._declared_steps:
             raise ValueError(f"Duplicate workflow step name '{step_name}' in workflow '{self.name}'")
+        for dep in after or []:
+            if dep not in self._declared_steps:
+                raise ValueError(f"Step '{step_name}' in workflow '{self.name}' waits (after=) for unknown or downstream step '{dep}'")
         for dep in _extract_step_dependencies(input_spec):
             if dep not in self._declared_steps:
                 raise ValueError(
@@ -305,8 +315,15 @@ class WorkflowBlueprint:
         input: Any = None,
         retry: Optional[RetryPolicy] = None,
         compensate: Optional[Compensation] = None,
+        after: Optional[List[str]] = None,
+        timeout_ms: Optional[int] = None,
+        heartbeat_ms: Optional[int] = None,
+        schedule_to_start_ms: Optional[int] = None,
     ) -> "WorkflowBlueprint":
-        self._validate_and_register(name, input)
+        """A step. `after` names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a
+        `parallel` group); `timeout_ms` limits one attempt, `heartbeat_ms` how long the handler may go without calling
+        `ctx.heartbeat()`, `schedule_to_start_ms` how long the step may wait for a worker. The engine enforces them."""
+        self._validate_and_register(name, input, after)
         self.steps.append(
             WorkflowStepDef(
                 kind="step",
@@ -316,20 +333,25 @@ class WorkflowBlueprint:
                 input_spec=input,
                 retry=retry,
                 compensate=compensate,
+                after=list(after or []),
+                timeout_ms=timeout_ms,
+                heartbeat_ms=heartbeat_ms,
+                schedule_to_start_ms=schedule_to_start_ms,
             )
         )
         return self
 
-    def wait_for(self, name: str, *, signal: str, timeout_ms: int = 600_000) -> "WorkflowBlueprint":
-        self._validate_and_register(name, None)
+    def wait_for(self, name: str, *, signal: str, timeout_ms: int = 600_000,
+                 after: Optional[List[str]] = None) -> "WorkflowBlueprint":
+        self._validate_and_register(name, None, after)
         self.steps.append(
-            WorkflowStepDef(kind="wait_for", name=name, signal_name=signal, timeout_ms=timeout_ms)
+            WorkflowStepDef(kind="wait_for", name=name, signal_name=signal, timeout_ms=timeout_ms, after=list(after or []))
         )
         return self
 
-    def timer(self, name: str, *, for_ms: int) -> "WorkflowBlueprint":
-        self._validate_and_register(name, None)
-        self.steps.append(WorkflowStepDef(kind="timer", name=name, duration_ms=for_ms))
+    def timer(self, name: str, *, for_ms: int, after: Optional[List[str]] = None) -> "WorkflowBlueprint":
+        self._validate_and_register(name, None, after)
+        self.steps.append(WorkflowStepDef(kind="timer", name=name, duration_ms=for_ms, after=list(after or [])))
         return self
 
     def parallel(self, build_fn: Callable[["WorkflowBlueprint"], Any]) -> "WorkflowBlueprint":
@@ -362,21 +384,32 @@ class WorkflowBlueprint:
             else:
                 out["activity"] = s.activity_name
                 out["references"] = _collect_references(s.input_spec) if s.input_spec is not None else ["${input}"]
+                for key, value in (("timeout_ms", s.timeout_ms), ("heartbeat_ms", s.heartbeat_ms),
+                                   ("schedule_to_start_ms", s.schedule_to_start_ms)):
+                    if value is not None:
+                        out[key] = value
                 if s.retry is not None:
                     out["retry"] = {"attempts": s.retry.attempts, "initial_ms": s.retry.initial_ms,
                                     "backoff": s.retry.backoff, "maximum_ms": s.retry.maximum_ms}
+                    if s.retry.non_retryable:
+                        out["retry"]["non_retryable"] = list(s.retry.non_retryable)
                 if s.compensate is not None:
                     comp_in = s.compensate.input if s.compensate.input is not None else output(s.name)
                     out["compensate"] = {"activity": s.compensate.activity_name, "references": _collect_references(comp_in)}
+            if s.after:
+                out["after"] = list(s.after)
             return out
 
-        return {
+        blueprint: Dict[str, Any] = {
             "name": self.name,
             "version": self.version,
             "task_queue": self.task_queue,
             "queries": {k: v.to_expr() for k, v in self.queries.items()},
             "nodes": [node(s) for s in self.steps],
         }
+        if self.timeout_ms is not None:
+            blueprint["timeout_ms"] = self.timeout_ms  # the whole run's deadline, enforced by the engine
+        return blueprint
 
     def execute(self, workflow_input: Any, ctx: "ExecutionContext") -> Any:
         completed_compensations: List[tuple[str, Compensation]] = []
@@ -492,9 +525,10 @@ def workflow(
     name: str,
     *,
     version: int = 1,
-    timeout_ms: int = 900_000,
+    timeout_ms: Optional[int] = None,
     task_queue: str = "workflows",
 ) -> WorkflowBlueprint:
+    """A workflow blueprint. `timeout_ms` is the whole run's deadline (none by default), enforced by the engine."""
     return WorkflowBlueprint(name, version=version, timeout_ms=timeout_ms, task_queue=task_queue)
 
 
@@ -514,6 +548,7 @@ class LeasedTask:
     checkpoints: Dict[str, Any] = field(default_factory=dict)
     lease_until_ms: int = 0
     timed_out: List[str] = field(default_factory=list)
+    heartbeat_ms: Optional[int] = None  # an engine step's heartbeat timeout: call ctx.heartbeat() more often than this
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "LeasedTask":
@@ -535,6 +570,8 @@ class ExecutionContext:
         self._transport = transport
         self.checkpoints: Dict[str, Any] = dict(task.checkpoints or {})
         self.context: Dict[str, Any] = dict(task.context or {})
+        self._last_beat_ms = float("-inf")
+        self._beat_cancel = False
 
     @property
     def attempt(self) -> int:
@@ -565,7 +602,20 @@ class ExecutionContext:
 
     def heartbeat(self, lease_ttl_ms: Optional[int] = None) -> bool:
         """True when the run was cancelled. Inside a running worker this asks for a lease renewal and answers what the
-        last one said, without waiting for the gateway; the worker renews every lease on its own anyway."""
+        last one said, without waiting for the gateway; the worker renews every lease on its own anyway. For a step with
+        `heartbeat_ms` it also tells the engine the step is alive (at most every third of `heartbeat_ms`): the worker's
+        own renewals do not, so a handler that stops calling this is timed out."""
+        if self.task.heartbeat_ms:
+            now = time.monotonic() * 1000
+            if now - self._last_beat_ms >= max(100, self.task.heartbeat_ms // 3):
+                self._last_beat_ms = now
+                try:
+                    res = self.client.heartbeat_task(self.task.lease_token, self.worker_id, lease_ttl_ms or self.lease_ttl_ms)
+                    self._beat_cancel = bool(res.get("cancel_requested", False))
+                except Exception:
+                    pass  # the next window's beat tries again; the engine's deadline decides
+            if self._beat_cancel:
+                return True
         if self._transport is not None:
             return self._transport.cancel_requested(self.task.lease_token)
         res = self.client.heartbeat_task(self.task.lease_token, self.worker_id, lease_ttl_ms or self.lease_ttl_ms)

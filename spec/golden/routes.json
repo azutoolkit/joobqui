@@ -2336,6 +2336,10 @@
                 "additionalProperties": {},
                 "type": "string"
               },
+              "heartbeat_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "id": {
                 "type": "string"
               },
@@ -9232,6 +9236,10 @@
                 "additionalProperties": {},
                 "type": "string"
               },
+              "heartbeat_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "id": {
                 "type": "string"
               },
@@ -14424,6 +14432,10 @@
               },
               "context": {
                 "additionalProperties": {},
+                "type": "string"
+              },
+              "heartbeat_ms": {
+                "format": "string",
                 "type": "string"
               },
               "id": {
@@ -21330,6 +21342,10 @@
                 "additionalProperties": {},
                 "type": "string"
               },
+              "heartbeat_ms": {
+                "format": "string",
+                "type": "string"
+              },
               "id": {
                 "type": "string"
               },
@@ -26513,6 +26529,10 @@
               },
               "context": {
                 "additionalProperties": {},
+                "type": "string"
+              },
+              "heartbeat_ms": {
+                "format": "string",
                 "type": "string"
               },
               "id": {
@@ -33409,6 +33429,10 @@
               },
               "context": {
                 "additionalProperties": {},
+                "type": "string"
+              },
+              "heartbeat_ms": {
+                "format": "string",
                 "type": "string"
               },
               "id": {

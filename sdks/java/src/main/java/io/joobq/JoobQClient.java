@@ -117,7 +117,24 @@ public final class JoobQClient {
         Object call() throws Exception;
     }
 
-    public record RetryPolicy(int attempts, long initialMs, double backoff, long maximumMs) {}
+    /**
+     * A step's retry policy. {@code nonRetryable} lists error types (the exception's simple class name, as the worker
+     * reports it in {@code error_class}) that end the step at once, without another attempt; empty by default.
+     */
+    public record RetryPolicy(int attempts, long initialMs, double backoff, long maximumMs, List<String> nonRetryable) {
+        public RetryPolicy {
+            nonRetryable = nonRetryable == null ? List.of() : List.copyOf(nonRetryable);
+        }
+
+        public RetryPolicy(int attempts, long initialMs, double backoff, long maximumMs) {
+            this(attempts, initialMs, backoff, maximumMs, List.of());
+        }
+
+        /** This policy, with these error types ending the step without another attempt (the engine enforces it). */
+        public RetryPolicy nonRetryable(String... errorTypes) {
+            return new RetryPolicy(attempts, initialMs, backoff, maximumMs, List.of(errorTypes));
+        }
+    }
 
     /** A reference to the workflow input or a step's output, resolved when the step runs. */
     public record DataRef(String expr) {}
@@ -129,6 +146,11 @@ public final class JoobQClient {
 
         public static RetryPolicy retryPolicy(int attempts, long initialMs, double backoff, long maximumMs) {
             return new RetryPolicy(attempts, initialMs, backoff, maximumMs);
+        }
+
+        /** A retry policy whose {@code nonRetryable} error types (simple class names) end the step at once. */
+        public static RetryPolicy retryPolicy(int attempts, long initialMs, double backoff, long maximumMs, List<String> nonRetryable) {
+            return new RetryPolicy(attempts, initialMs, backoff, maximumMs, nonRetryable);
         }
 
         public static DataRef input() {
@@ -341,11 +363,19 @@ public final class JoobQClient {
     public record RateLimitResult(boolean allowed, long retryAfterMs) {
     }
 
-    /** Options of a workflow step: its input (references or values), retry policy and compensation. */
+    /**
+     * Options of a workflow step: its input (references or values), retry policy and compensation, and the options the
+     * engine enforces: {@code after} (earlier steps it also waits for), {@code timeoutMs} (one attempt),
+     * {@code heartbeatMs} and {@code scheduleToStartMs}. Unset options are not sent.
+     */
     public static final class StepOptions<TApp> {
         Object input;
         RetryPolicy retry;
         Compensation<TApp> compensate;
+        List<String> after = List.of();
+        Long timeoutMs;
+        Long heartbeatMs;
+        Long scheduleToStartMs;
 
         public static <TApp> StepOptions<TApp> input(Object input) {
             StepOptions<TApp> o = new StepOptions<>();
@@ -356,16 +386,24 @@ public final class JoobQClient {
         public static <TApp> StepOptions<TApp> none() { return new StepOptions<>(); }
         public StepOptions<TApp> retry(RetryPolicy retry) { this.retry = retry; return this; }
         public StepOptions<TApp> compensate(Compensation<TApp> c) { this.compensate = c; return this; }
+        /** Earlier steps this one also waits for, on top of what precedes it (a {@code parallel} branch can name a sibling). */
+        public StepOptions<TApp> after(String... steps) { this.after = List.of(steps); return this; }
+        /** How long one attempt may run (the engine's default is 24 h); a timed-out attempt is retried by the policy. */
+        public StepOptions<TApp> timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
+        /** How long (at least 1000 ms) the handler may go without calling {@link ExecutionContext#heartbeat()}. */
+        public StepOptions<TApp> heartbeatMs(long heartbeatMs) { this.heartbeatMs = heartbeatMs; return this; }
+        /** How long (at least 1000 ms) the step may wait for a worker to take it. */
+        public StepOptions<TApp> scheduleToStartMs(long scheduleToStartMs) { this.scheduleToStartMs = scheduleToStartMs; return this; }
     }
 
     /** A code-first workflow, the same DSL as {@code JoobQPro::Workflows::DSL}. */
     public static final class WorkflowBlueprint<TApp> {
         record Node<TApp>(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal,
-                          long ms, List<Node<TApp>> children) {}
+                          long ms, List<Node<TApp>> children, List<String> after) {}
 
         private final String name;
         private int version = 1;
-        private long timeoutMs = 900_000L;
+        private Long timeoutMs; // none by default: the run has no deadline
         private String taskQueue = "workflows";
         private final List<Node<TApp>> nodes = new ArrayList<>();
         private final Map<String, DataRef> queries = new LinkedHashMap<>();
@@ -381,12 +419,18 @@ public final class JoobQClient {
         }
 
         public WorkflowBlueprint<TApp> version(int version) { this.version = version; return this; }
+        /** The whole run's deadline (none by default): the engine ends the run {@code timed_out} when it passes. */
         public WorkflowBlueprint<TApp> timeoutMs(long timeoutMs) { this.timeoutMs = timeoutMs; return this; }
         public WorkflowBlueprint<TApp> taskQueue(String taskQueue) { this.taskQueue = taskQueue; return this; }
         public WorkflowBlueprint<TApp> query(String name, DataRef expr) { queries.put(name, expr); return this; }
 
-        private void declare(String step, Object input) {
+        private void declare(String step, Object input, List<String> after) {
             if (!declared.add(step)) throw new IllegalArgumentException("Duplicate step '" + step + "' in workflow '" + name + "'");
+            for (String d : after) {
+                if (!declared.contains(d) || d.equals(step)) {
+                    throw new IllegalArgumentException("Step '" + step + "' waits (after) for unknown or later step '" + d + "'");
+                }
+            }
             List<String> deps = new ArrayList<>();
             DSL.dependencies(input, deps);
             for (String d : deps) {
@@ -401,8 +445,8 @@ public final class JoobQClient {
         }
 
         public WorkflowBlueprint<TApp> step(String name, Handler<TApp> handler, StepOptions<TApp> options) {
-            declare(name, options.input);
-            nodes.add(new Node<>("step", name, handler, options, null, 0, List.of()));
+            declare(name, options.input, options.after);
+            nodes.add(new Node<>("step", name, handler, options, null, 0, List.of(), options.after));
             return this;
         }
 
@@ -411,17 +455,20 @@ public final class JoobQClient {
             return step(name, handler, StepOptions.<TApp>none().retry(retry).compensate(compensate));
         }
 
-        /** A durable wait for a signal; its output is the signal's payload. */
-        public WorkflowBlueprint<TApp> waitFor(String name, String signal, long timeoutMs) {
-            declare(name, null);
-            nodes.add(new Node<>("wait_for", name, null, null, signal, timeoutMs, List.of()));
+        /**
+         * A durable wait for a signal; its output is the signal's payload. {@code after} names earlier steps it also
+         * waits for (the engine enforces it).
+         */
+        public WorkflowBlueprint<TApp> waitFor(String name, String signal, long timeoutMs, String... after) {
+            declare(name, null, List.of(after));
+            nodes.add(new Node<>("wait_for", name, null, null, signal, timeoutMs, List.of(), List.of(after)));
             return this;
         }
 
-        /** A durable wait for a time. */
-        public WorkflowBlueprint<TApp> timer(String name, long forMs) {
-            declare(name, null);
-            nodes.add(new Node<>("timer", name, null, null, null, forMs, List.of()));
+        /** A durable wait for a time. {@code after} names earlier steps it also waits for (the engine enforces it). */
+        public WorkflowBlueprint<TApp> timer(String name, long forMs, String... after) {
+            declare(name, null, List.of(after));
+            nodes.add(new Node<>("timer", name, null, null, null, forMs, List.of(), List.of(after)));
             return this;
         }
 
@@ -438,13 +485,14 @@ public final class JoobQClient {
         private WorkflowBlueprint<TApp> group(String kind, Consumer<WorkflowBlueprint<TApp>> build) {
             WorkflowBlueprint<TApp> sub = new WorkflowBlueprint<>(name, declared);
             build.accept(sub);
-            nodes.add(new Node<>(kind, kind + "_" + (nodes.size() + 1), null, null, null, 0, sub.nodes));
+            nodes.add(new Node<>(kind, kind + "_" + (nodes.size() + 1), null, null, null, 0, sub.nodes, List.of()));
             return this;
         }
 
         public String getName() { return name; }
         public int getVersion() { return version; }
-        public long getTimeoutMs() { return timeoutMs; }
+        /** The whole run's deadline, or null when it has none. */
+        public Long getTimeoutMs() { return timeoutMs; }
         public String getTaskQueue() { return taskQueue; }
         public Map<String, DataRef> getQueries() { return Collections.unmodifiableMap(queries); }
 
@@ -458,6 +506,7 @@ public final class JoobQClient {
             out.put("task_queue", taskQueue);
             out.put("queries", q);
             out.put("nodes", blueprintNodes(nodes));
+            if (timeoutMs != null) out.put("timeout_ms", timeoutMs); // the whole run's deadline, enforced by the engine
             return out;
         }
 
@@ -480,13 +529,18 @@ public final class JoobQClient {
                         else DSL.references(n.options().input, refs);
                         node.put("activity", null);
                         node.put("references", refs);
-                        RetryPolicy r = n.options().retry;
+                        StepOptions<TApp> o = n.options();
+                        if (o.timeoutMs != null) node.put("timeout_ms", o.timeoutMs);
+                        if (o.heartbeatMs != null) node.put("heartbeat_ms", o.heartbeatMs);
+                        if (o.scheduleToStartMs != null) node.put("schedule_to_start_ms", o.scheduleToStartMs);
+                        RetryPolicy r = o.retry;
                         if (r != null) {
                             Map<String, Object> retry = new LinkedHashMap<>();
                             retry.put("attempts", r.attempts());
                             retry.put("initial_ms", r.initialMs());
                             retry.put("backoff", r.backoff());
                             retry.put("maximum_ms", r.maximumMs());
+                            if (!r.nonRetryable().isEmpty()) retry.put("non_retryable", r.nonRetryable());
                             node.put("retry", retry);
                         }
                         Compensation<TApp> c = n.options().compensate;
@@ -500,6 +554,7 @@ public final class JoobQClient {
                         }
                     }
                 }
+                if (n.after() != null && !n.after().isEmpty()) node.put("after", n.after());
                 out.add(node);
             }
             return out;
@@ -638,10 +693,14 @@ public final class JoobQClient {
         }
     }
 
-    /** A task as the gateway leases it. */
+    /**
+     * A task as the gateway leases it. {@code heartbeatMs} is set for an engine step with a heartbeat timeout (null
+     * otherwise): call {@link ExecutionContext#heartbeat()} more often than that.
+     */
     public record LeasedTask(String leaseToken, String kind, String id, String queue, String name, long attempt,
                              long maxRetries, Object payload, Map<String, Object> context, String workflowId,
-                             String stepId, Map<String, Object> checkpoints, long leaseUntilMs, List<String> timedOut) {
+                             String stepId, Map<String, Object> checkpoints, long leaseUntilMs, List<String> timedOut,
+                             Long heartbeatMs) {
         @SuppressWarnings("unchecked")
         static LeasedTask from(Map<String, Object> m) {
             List<String> timedOut = new ArrayList<>();
@@ -650,7 +709,7 @@ public final class JoobQClient {
                 str(m.get("name")), num(m.get("attempt")), num(m.get("max_retries")), m.get("payload"),
                 m.get("context") instanceof Map<?, ?> c ? (Map<String, Object>) c : Map.of(), (String) m.get("workflow_id"),
                 (String) m.get("step_id"), m.get("checkpoints") instanceof Map<?, ?> c ? (Map<String, Object>) c : Map.of(),
-                num(m.get("lease_until_ms")), timedOut);
+                num(m.get("lease_until_ms")), timedOut, m.get("heartbeat_ms") instanceof Number h ? h.longValue() : null);
         }
 
         private static String str(Object v) { return v == null ? null : String.valueOf(v); }
@@ -673,6 +732,9 @@ public final class JoobQClient {
         private final JoobQClient client;
         private final long leaseTtlMs;
         private final TaskTransport transport;
+        private long lastBeatNanos;
+        private boolean beaten;
+        private volatile boolean beatCancel;
 
         public ExecutionContext(TApp app, LeasedTask task, String workerId, JoobQClient client, long leaseTtlMs) {
             this(app, task, workerId, client, leaseTtlMs, null);
@@ -735,9 +797,31 @@ public final class JoobQClient {
 
         /**
          * True when cancellation was requested. In a running worker it answers what the last lease renewal said (and
-         * asks for one) without waiting for the gateway; the worker renews every lease on its own.
+         * asks for one) without waiting for the gateway; the worker renews every lease on its own. For a step with
+         * {@code heartbeatMs} it also tells the engine the step is alive ({@code POST /sdk/tasks/:token/heartbeat}, at
+         * most every third of {@code heartbeatMs}): the worker's own renewals do not, so a handler that stops calling
+         * this is timed out.
          */
         public boolean heartbeat() throws IOException, InterruptedException {
+            if (task.heartbeatMs() != null && task.heartbeatMs() > 0 && client != null) {
+                boolean due;
+                synchronized (this) {
+                    long now = System.nanoTime();
+                    due = !beaten || (now - lastBeatNanos) / 1_000_000L >= Math.max(100L, task.heartbeatMs() / 3);
+                    if (due) {
+                        beaten = true;
+                        lastBeatNanos = now;
+                    }
+                }
+                if (due) {
+                    try {
+                        beatCancel = client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs, null);
+                    } catch (IOException | RuntimeException e) {
+                        // the next window's beat tries again; the engine's deadline decides
+                    }
+                }
+                if (beatCancel) return true;
+            }
             if (transport != null) return transport.cancelRequested(task.leaseToken());
             return client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs, null);
         }

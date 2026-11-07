@@ -105,6 +105,41 @@ public final class Worker {
         return map("start_ms", start, "end_ms", System.currentTimeMillis());
     }
 
+    /** A failure the {@code nonretry} workflow lists as non-retryable: the worker reports its simple class name. */
+    static final class CardDeclined extends RuntimeException {
+        CardDeclined(String message) {
+            super(message);
+        }
+    }
+
+    static Object timed(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+        long start = System.currentTimeMillis();
+        Thread.sleep(300);
+        return map("start_ms", start, "end_ms", System.currentTimeMillis());
+    }
+
+    static Object declined(Object i, JoobQClient.ExecutionContext<App> ctx) {
+        throw new CardDeclined("card declined");
+    }
+
+    /** Attempt 1 never beats and is timed out by heartbeat_ms; later attempts beat and finish. */
+    static Object beating(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+        if (ctx.attempt() == 1) {
+            Thread.sleep(6000);
+            return map("attempt", ctx.attempt());
+        }
+        for (int n = 0; n < 10; n++) {
+            ctx.heartbeat();
+            Thread.sleep(200);
+        }
+        return map("attempt", ctx.attempt());
+    }
+
+    static Object sleepy(Object i, JoobQClient.ExecutionContext<App> ctx) throws Exception {
+        Thread.sleep(4000);
+        return map("ok", true);
+    }
+
     public static void main(String[] args) throws Exception {
         JobDefinition<App> sealed = JobDefinition.<App>of("conf.sealed", QUEUE, 3, (p, ctx) -> {
             byte[] sum = MessageDigest.getInstance("SHA-256").digest(((String) m(p).get("card_number")).getBytes(StandardCharsets.UTF_8));
@@ -252,7 +287,13 @@ public final class Worker {
                 .step("first", Worker::ok, StepOptions.<App>none().retry(DSL.retryPolicy(2, 100, 2.0, 1000)))
                 .parallel(b -> b.step("left", Worker::ok).step("right", Worker::ok))
                 .waitFor("gate", "go", 60_000)
-                .step("last", Worker::ok));
+                .step("last", Worker::ok),
+            wf("after").parallel(b -> b.step("a1", Worker::timed).step("a2", Worker::timed, StepOptions.<App>none().after("a1"))),
+            wf("nonretry").step("decline", Worker::declined,
+                StepOptions.<App>none().retry(DSL.retryPolicy(5, 10, 2.0, 30_000, List.of("CardDeclined")))),
+            wf("heartbeat").step("beat", Worker::beating,
+                StepOptions.<App>none().heartbeatMs(2500).retry(DSL.retryPolicy(2, 10, 2.0, 30_000))),
+            wf("deadline").timeoutMs(1500).step("slow", Worker::sleepy));
 
         JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQ_SDK_TOKEN"));
         client.serviceName = "conformance-" + LANG;

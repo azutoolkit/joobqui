@@ -53,7 +53,11 @@ namespace JoobQ
         public GatewayException(int status, string body) : base($"JoobQ Gateway {status}: {(body.Length > 300 ? body[..300] : body)}") => Status = status;
     }
 
-    public sealed record RetryPolicy(int Attempts = 3, long InitialMs = 1000, double Backoff = 2.0, long MaximumMs = 30000);
+    /// <summary>
+    /// A step's retry policy. <c>NonRetryable</c> lists error types (the exception's class name, as the worker reports it
+    /// in <c>error_class</c>) that end the step at once, without another attempt; the engine enforces it.
+    /// </summary>
+    public sealed record RetryPolicy(int Attempts = 3, long InitialMs = 1000, double Backoff = 2.0, long MaximumMs = 30000, IReadOnlyList<string>? NonRetryable = null);
 
     /// <summary>A reference to the workflow input or a step's output, resolved when the step runs.</summary>
     [JsonConverter(typeof(DataRefConverter))]
@@ -91,12 +95,14 @@ namespace JoobQ
             return clean.StartsWith("${") && clean.EndsWith("}") ? new DataRef(clean) : new DataRef($"${{{clean}}}");
         }
 
-        public static RetryPolicy RetryPolicy(int attempts = 3, long initialMs = 1000, double backoff = 2.0, long maximumMs = 30000)
-            => new(attempts, initialMs, backoff, maximumMs);
+        /// <summary>A retry policy; <c>nonRetryable</c> names error types (exception class names) that end the step at once.</summary>
+        public static RetryPolicy RetryPolicy(int attempts = 3, long initialMs = 1000, double backoff = 2.0, long maximumMs = 30000, IEnumerable<string>? nonRetryable = null)
+            => new(attempts, initialMs, backoff, maximumMs, nonRetryable?.ToList() ?? new List<string>());
 
         public static Compensation<TApp> Compensation<TApp>(TaskHandler<TApp> handler, object? input = null) => new(handler, input);
 
-        public static WorkflowBlueprint<TApp> Workflow<TApp>(string name, int version = 1, long timeoutMs = 900000, string taskQueue = "workflows")
+        /// <summary>A workflow blueprint. <c>timeoutMs</c> is the whole run's deadline (none by default), enforced by the engine.</summary>
+        public static WorkflowBlueprint<TApp> Workflow<TApp>(string name, int version = 1, long? timeoutMs = null, string taskQueue = "workflows")
             => new(name, version, timeoutMs, taskQueue);
 
         internal static JsonNode? ToNode(object? value) => value switch
@@ -228,20 +234,22 @@ namespace JoobQ
     public sealed class WorkflowBlueprint<TApp>
     {
         private sealed record Node(string Kind, string Name, TaskHandler<TApp>? Handler = null, object? Input = null, RetryPolicy? Retry = null,
-                                   Compensation<TApp>? Compensate = null, string? Signal = null, long Ms = 0, List<Node>? Children = null);
+                                   Compensation<TApp>? Compensate = null, string? Signal = null, long Ms = 0, List<Node>? Children = null,
+                                   IReadOnlyList<string>? After = null, long? TimeoutMs = null, long? HeartbeatMs = null, long? ScheduleToStartMs = null);
 
         private readonly List<Node> _nodes = new();
         private readonly HashSet<string> _declared;
         public string Name { get; }
         public int Version { get; }
-        public long TimeoutMs { get; }
+        /// <summary>The whole run's deadline (blueprint <c>timeout_ms</c>), enforced by the engine; null means none.</summary>
+        public long? TimeoutMs { get; }
         public string TaskQueue { get; }
         public Dictionary<string, DataRef> Queries { get; } = new();
 
-        public WorkflowBlueprint(string name, int version = 1, long timeoutMs = 900000, string taskQueue = "workflows")
+        public WorkflowBlueprint(string name, int version = 1, long? timeoutMs = null, string taskQueue = "workflows")
             : this(name, version, timeoutMs, taskQueue, new HashSet<string>()) { }
 
-        private WorkflowBlueprint(string name, int version, long timeoutMs, string taskQueue, HashSet<string> declared)
+        private WorkflowBlueprint(string name, int version, long? timeoutMs, string taskQueue, HashSet<string> declared)
         {
             Name = name;
             Version = version;
@@ -250,9 +258,11 @@ namespace JoobQ
             _declared = declared;
         }
 
-        private void Declare(string step, object? input)
+        private void Declare(string step, object? input, IEnumerable<string>? after = null)
         {
             if (!_declared.Add(step)) throw new ArgumentException($"Duplicate step '{step}' in workflow '{Name}'");
+            foreach (var d in after ?? Enumerable.Empty<string>())
+                if (d == step || !_declared.Contains(d)) throw new ArgumentException($"Step '{step}' in workflow '{Name}' waits (after:) for unknown or later step '{d}'");
             var deps = new List<string>();
             Dsl.Dependencies(input, deps);
             foreach (var d in deps)
@@ -266,14 +276,19 @@ namespace JoobQ
         }
 
         /// <summary>The workflow's structure as data, as the worker registers it with the gateway (CONTRACT.md).</summary>
-        public Dictionary<string, object?> ToBlueprint() => new()
+        public Dictionary<string, object?> ToBlueprint()
         {
-            ["name"] = Name,
-            ["version"] = Version,
-            ["task_queue"] = TaskQueue,
-            ["queries"] = Queries.ToDictionary(kv => kv.Key, kv => (object?)kv.Value.Expr),
-            ["nodes"] = BlueprintNodes(_nodes),
-        };
+            var blueprint = new Dictionary<string, object?>
+            {
+                ["name"] = Name,
+                ["version"] = Version,
+                ["task_queue"] = TaskQueue,
+                ["queries"] = Queries.ToDictionary(kv => kv.Key, kv => (object?)kv.Value.Expr),
+                ["nodes"] = BlueprintNodes(_nodes),
+            };
+            if (TimeoutMs is { } deadline) blueprint["timeout_ms"] = deadline; // the whole run's deadline, enforced by the engine
+            return blueprint;
+        }
 
         private static List<Dictionary<string, object?>> BlueprintNodes(List<Node> nodes) => nodes.Select(n =>
         {
@@ -294,8 +309,15 @@ namespace JoobQ
                 default:
                     node["activity"] = Dsl.HandlerName(n.Handler);
                     node["references"] = n.Input == null ? new List<string> { "${input}" } : Dsl.References(n.Input);
+                    if (n.TimeoutMs is { } timeout) node["timeout_ms"] = timeout;
+                    if (n.HeartbeatMs is { } beat) node["heartbeat_ms"] = beat;
+                    if (n.ScheduleToStartMs is { } toStart) node["schedule_to_start_ms"] = toStart;
                     if (n.Retry is { } r)
-                        node["retry"] = new Dictionary<string, object?> { ["attempts"] = r.Attempts, ["initial_ms"] = r.InitialMs, ["backoff"] = r.Backoff, ["maximum_ms"] = r.MaximumMs };
+                    {
+                        var retry = new Dictionary<string, object?> { ["attempts"] = r.Attempts, ["initial_ms"] = r.InitialMs, ["backoff"] = r.Backoff, ["maximum_ms"] = r.MaximumMs };
+                        if (r.NonRetryable is { Count: > 0 } types) retry["non_retryable"] = types.ToList();
+                        node["retry"] = retry;
+                    }
                     if (n.Compensate is { } c)
                         node["compensate"] = new Dictionary<string, object?>
                         {
@@ -304,29 +326,40 @@ namespace JoobQ
                         };
                     break;
             }
+            if (n.After is { Count: > 0 } after) node["after"] = after.ToList();
             return node;
         }).ToList();
 
-        public WorkflowBlueprint<TApp> Step(string name, TaskHandler<TApp> handler, object? input = null, RetryPolicy? retry = null, Compensation<TApp>? compensate = null)
+        /// <summary>
+        /// A step. <c>after</c> names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a
+        /// <c>Parallel</c> group); <c>timeoutMs</c> limits one attempt, <c>heartbeatMs</c> (at least 1000) how long the
+        /// handler may go without calling <c>ctx.HeartbeatAsync()</c>, <c>scheduleToStartMs</c> (at least 1000) how long the
+        /// step may wait for a worker. The engine enforces them; each is sent only when set.
+        /// </summary>
+        public WorkflowBlueprint<TApp> Step(string name, TaskHandler<TApp> handler, object? input = null, RetryPolicy? retry = null, Compensation<TApp>? compensate = null,
+                                            IEnumerable<string>? after = null, long? timeoutMs = null, long? heartbeatMs = null, long? scheduleToStartMs = null)
         {
-            Declare(name, input);
-            _nodes.Add(new Node("step", name, handler, input, retry, compensate));
+            var deps = after?.ToList();
+            Declare(name, input, deps);
+            _nodes.Add(new Node("step", name, handler, input, retry, compensate, After: deps, TimeoutMs: timeoutMs, HeartbeatMs: heartbeatMs, ScheduleToStartMs: scheduleToStartMs));
             return this;
         }
 
-        /// <summary>A durable wait for a signal; its output is the signal's payload.</summary>
-        public WorkflowBlueprint<TApp> WaitFor(string name, string signal, long timeoutMs = 600000)
+        /// <summary>A durable wait for a signal; its output is the signal's payload. <c>after</c> names earlier steps it also waits for.</summary>
+        public WorkflowBlueprint<TApp> WaitFor(string name, string signal, long timeoutMs = 600000, IEnumerable<string>? after = null)
         {
-            Declare(name, null);
-            _nodes.Add(new Node("wait_for", name, Signal: signal, Ms: timeoutMs));
+            var deps = after?.ToList();
+            Declare(name, null, deps);
+            _nodes.Add(new Node("wait_for", name, Signal: signal, Ms: timeoutMs, After: deps));
             return this;
         }
 
-        /// <summary>A durable wait for a time.</summary>
-        public WorkflowBlueprint<TApp> Timer(string name, long forMs)
+        /// <summary>A durable wait for a time. <c>after</c> names earlier steps it also waits for.</summary>
+        public WorkflowBlueprint<TApp> Timer(string name, long forMs, IEnumerable<string>? after = null)
         {
-            Declare(name, null);
-            _nodes.Add(new Node("timer", name, Ms: forMs));
+            var deps = after?.ToList();
+            Declare(name, null, deps);
+            _nodes.Add(new Node("timer", name, Ms: forMs, After: deps));
             return this;
         }
 
@@ -489,6 +522,8 @@ namespace JoobQ
         [JsonPropertyName("lease_until_ms")] public long LeaseUntilMs { get; set; }
         /// <summary><c>WaitFor</c> steps whose signal did not arrive in time.</summary>
         [JsonPropertyName("timed_out")] public List<string> TimedOut { get; set; } = new();
+        /// <summary>An engine step's heartbeat timeout (null for most tasks): call <c>ctx.HeartbeatAsync()</c> more often than this.</summary>
+        [JsonPropertyName("heartbeat_ms")] public long? HeartbeatMs { get; set; }
     }
 
     /// <summary>What a running worker's transport offers a handler: checkpoints and cancellation, without HTTP.</summary>
@@ -505,6 +540,9 @@ namespace JoobQ
         private readonly JoobQClient? _client;
         private readonly long _leaseTtlMs;
         private readonly ITaskTransport? _transport;
+        private readonly object _beatLock = new();
+        private long _lastBeatTicks = long.MinValue;
+        private bool _beatCancel;
 
         public TApp App { get; }
         public LeasedTask Task { get; }
@@ -557,11 +595,44 @@ namespace JoobQ
 
         /// <summary>
         /// True when cancellation was requested. In a running worker it answers what the last lease renewal said (and asks
-        /// for one) without waiting for the gateway; the worker renews every lease on its own.
+        /// for one) without waiting for the gateway; the worker renews every lease on its own. For a step with
+        /// <c>heartbeat_ms</c> it also tells the engine the step is alive (<c>POST /sdk/tasks/:token/heartbeat</c>, at most
+        /// every third of <c>heartbeat_ms</c>): the worker's own renewals do not, so a handler that stops calling this is timed out.
         /// </summary>
-        public Task<bool> HeartbeatAsync(CancellationToken ct = default)
-            => _transport != null ? System.Threading.Tasks.Task.FromResult(_transport.CancelRequested(Task.LeaseToken))
-            : _client?.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, null, ct) ?? System.Threading.Tasks.Task.FromResult(false);
+        public async Task<bool> HeartbeatAsync(CancellationToken ct = default)
+        {
+            if (Task.HeartbeatMs is { } beatMs && beatMs > 0 && _client != null)
+            {
+                var due = false;
+                var now = Stopwatch.GetTimestamp(); // monotonic
+                var interval = Math.Max(100, beatMs / 3) * Stopwatch.Frequency / 1000;
+                lock (_beatLock)
+                {
+                    if (_lastBeatTicks == long.MinValue || now - _lastBeatTicks >= interval)
+                    {
+                        _lastBeatTicks = now;
+                        due = true;
+                    }
+                }
+                if (due)
+                {
+                    try
+                    {
+                        var cancel = await _client.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, null, ct);
+                        lock (_beatLock) _beatCancel = cancel;
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested)
+                    {
+                        // the next window's beat tries again; the engine's deadline decides
+                    }
+                }
+                bool cancelled;
+                lock (_beatLock) cancelled = _beatCancel;
+                if (cancelled) return true;
+            }
+            if (_transport != null) return _transport.CancelRequested(Task.LeaseToken);
+            return _client != null && await _client.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, null, ct);
+        }
 
         private Dictionary<string, object?> Merged(Dictionary<string, object?>? extra)
         {

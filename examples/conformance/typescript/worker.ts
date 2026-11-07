@@ -165,6 +165,22 @@ const wf = (kind: string) => workflow<App>(`conf-${kind}-${LANG}`, { taskQueue: 
 const value = (v: number) => async () => ({ v })
 const ok = async () => ({ ok: true })
 const branch = async () => { const start = Date.now(); await sleep(1500); return { start_ms: start, end_ms: Date.now() } }
+// The `nonretry` workflow lists this as non-retryable: its `name` is the error type (`error_class`) the engine matches.
+class CardDeclined extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CardDeclined'
+  }
+}
+const timed = async () => { const start = Date.now(); await sleep(300); return { start_ms: start, end_ms: Date.now() } }
+const declined = async () => { throw new CardDeclined('card declined') }
+// Attempt 1 never beats and is timed out by heartbeatMs; later attempts beat and finish.
+const beating = async (_i: any, ctx: Ctx) => {
+  if (ctx.attempt === 1) { await sleep(6000); return { attempt: ctx.attempt } }
+  for (let n = 0; n < 10; n++) { await ctx.heartbeat(); await sleep(200) }
+  return { attempt: ctx.attempt }
+}
+const sleepy = async () => { await sleep(4000); return { ok: true } }
 const workflows = [
   wf('steps')
     .step('a', async (i: any, ctx: Ctx) => ({ doubled: i.x * 2, marker: ctx.app.marker, tenant: ctx.context.tenant_id }), { input: { x: input('x') } })
@@ -204,6 +220,10 @@ const workflows = [
     .parallel((b) => { b.step('left', ok).step('right', ok) })
     .waitFor('gate', { signal: 'go', timeoutMs: 60000 })
     .step('last', ok),
+  wf('after').parallel((b) => { b.step('a1', timed).step('a2', timed, { after: ['a1'] }) }),
+  wf('nonretry').step('decline', declined, { retry: retryPolicy({ attempts: 5, initialMs: 10, nonRetryable: ['CardDeclined'] }) }),
+  wf('heartbeat').step('beat', beating, { heartbeatMs: 2500, retry: retryPolicy({ attempts: 2, initialMs: 10 }) }),
+  workflow<App>(`conf-deadline-${LANG}`, { taskQueue: WF_QUEUE, timeoutMs: 1500 }).step('slow', sleepy),
 ]
 
 const client = new JoobQClient(env('JOOBQ_GATEWAY_URL'), env('JOOBQ_SDK_TOKEN'))

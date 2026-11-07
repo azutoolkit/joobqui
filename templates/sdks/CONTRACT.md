@@ -108,6 +108,20 @@ and sends each step to the SDK workers of that queue as its own task:
   `task_queue` is ignored, the blueprint's applies; queue names starting with `wf_activities` are the engine's and
   are refused for jobs, schedules and polls.
 
+Options the engine enforces (they need the engine; a run the worker conducts itself ignores them):
+
+| Option | On | Engine meaning |
+|--------|----|----------------|
+| `after: [step, ...]` | `step`, `wait_for`, `timer` | Also wait for these earlier steps, on top of what precedes the node (the Crystal DSL's `after:`): a `parallel` branch can wait for a sibling. An unknown step or a cycle is refused (422). |
+| `timeout_ms` | `step` | How long one attempt may run (default 24 h); a timed-out attempt is retried by the policy. |
+| `heartbeat_ms` (≥ 1000) | `step` | How long the handler may go without calling `ctx.heartbeat()`. The task carries `heartbeat_ms`; `ctx.heartbeat()` then also sends `POST /sdk/tasks/:token/heartbeat` (at most every third of it). Only that call is a heartbeat to the engine: the worker's own lease renewals (`POST /sdk/tasks/heartbeat`) are not, so a handler that hangs in a live worker is timed out. |
+| `schedule_to_start_ms` (≥ 1000) | `step` | How long the step may wait for a worker to take it. |
+| `retry.non_retryable: [type, ...]` | `step` | Error types that end the step at once, matched exactly against the `error_class` the worker reports: Python, Java, .NET the simple class name; Ruby `error.class.name` and PHP `get_class` (with their module or namespace, e.g. `Billing::CardDeclined`, `App\CardDeclined`); TypeScript `err.name` (set `this.name` in the error's constructor); Go the type's name (pointers removed, no package); Rust the error's `class` (`Error::with_class`). |
+| blueprint `timeout_ms` | workflow | The whole run's deadline: the run ends `timed_out`. None by default. |
+
+Every worker of a task queue whose blueprints use `heartbeat_ms` must run an SDK that beats (this release or later):
+an older worker ignores the task's `heartbeat_ms`, never beats, and its steps are timed out.
+
 Every process that conducts joobq-pro workflows on the same Redis (Crystal workers included) must run joobq-pro 0.4.1
 or later: an older engine ignores the task queue and would send SDK steps to Crystal workers. Runs started before the
 engine conducted SDK workflows (`JOOBQUI_WORKFLOW_ENGINE=off`, or an earlier version) still arrive as one
@@ -139,13 +153,15 @@ At start, before it registers itself, the worker sends each registered workflow'
 `POST /sdk/blueprints` `{name, sdk_language, worker_id, blueprint}`:
 
 ```json
-{"name": "checkout", "version": 1, "task_queue": "workflows",
+{"name": "checkout", "version": 1, "task_queue": "workflows", "timeout_ms": 3600000,
  "queries": {"total": "${steps.charge.output.amount}"},
  "nodes": [
    {"name": "reserve", "kind": "step", "activity": "reserve_stock", "references": ["${input.sku}"],
-    "retry": {"attempts": 3, "initial_ms": 100, "backoff": 2.0, "maximum_ms": 1000},
+    "timeout_ms": 30000, "heartbeat_ms": 5000, "schedule_to_start_ms": 60000,
+    "retry": {"attempts": 3, "initial_ms": 100, "backoff": 2.0, "maximum_ms": 1000, "non_retryable": ["OutOfStock"]},
     "compensate": {"activity": "release_stock", "references": ["${steps.reserve.output}"]}},
-   {"name": "parallel_2", "kind": "parallel", "children": [{"name": "charge", "kind": "step", "references": ["${input}"]}]},
+   {"name": "parallel_2", "kind": "parallel", "children": [{"name": "charge", "kind": "step", "references": ["${input}"]},
+     {"name": "receipt", "kind": "step", "references": ["${input}"], "after": ["charge"]}]},
    {"name": "approval", "kind": "wait_for", "signal": "approve", "timeout_ms": 60000},
    {"name": "cool_off", "kind": "timer", "for_ms": 1000}]}
 ```
@@ -250,7 +266,10 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
   - the **heartbeater** renews every lease the worker holds (buffered, running, waiting for its ack) with one
     `POST /sdk/tasks/heartbeat` every third of the lease (`lease_ttl_ms`, 30 s by default), and sends a workflow
     checkpoint (`ctx.step`) at once with the same call. `ctx.heartbeat()` answers what the last renewal said
-    (`cancel_requested`) and asks for one; it does not wait for the gateway (PHP's still calls it).
+    (`cancel_requested`) and asks for one; it does not wait for the gateway (PHP's still calls it). For a task with
+    `heartbeat_ms` it also calls `POST /sdk/tasks/:token/heartbeat` itself, at most every third of `heartbeat_ms`:
+    that call is made from the handler and waits for the gateway. A failed call is ignored; the beat of the next
+    window tries again, and the engine's deadline decides.
 - How each language runs it: Python, Ruby and Rust threads and queues (`queue.Queue`, `SizedQueue`, `mpsc`), Go
   goroutines and channels, Java threads and `BlockingQueue`s, .NET `Task`s and `Channel<T>`, TypeScript async loops on
   the event loop. PHP: the parent process runs the transport with `curl_multi` and hands tasks to its pool processes over

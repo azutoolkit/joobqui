@@ -545,7 +545,9 @@ module JoobQUI::Api::Resources
     end
 
     def heartbeat_task(token : String, req : Endpoints::Sdk::HeartbeatTaskRequest) : Views::SdkHeartbeatResponse
-      renew_lease(token, req.worker_id, req.lease_ttl_ms, req.checkpoints).tap { touch_worker(req.worker_id) }
+      # A call for one lease is the handler's own `ctx.heartbeat()` (the batch is the worker's lease renewal): only it
+      # pushes an engine step's `heartbeat_ms` deadline back. The task says its `heartbeat_ms`, so the SDK beats in time.
+      renew_lease(token, req.worker_id, req.lease_ttl_ms, req.checkpoints, beat: true).tap { touch_worker(req.worker_id) }
     end
 
     # Renews every lease a worker names in one call (each as `POST /sdk/tasks/:token/heartbeat` would). A lease that is
@@ -564,7 +566,8 @@ module JoobQUI::Api::Resources
       Views::SdkHeartbeatsResponse.new(answers)
     end
 
-    private def renew_lease(token : String, worker_id : String, lease_ttl_ms : Int64, checkpoints : Hash(String, JSON::Any)?) : Views::SdkHeartbeatResponse
+    private def renew_lease(token : String, worker_id : String, lease_ttl_ms : Int64, checkpoints : Hash(String, JSON::Any)?,
+                            beat : Bool = false) : Views::SdkHeartbeatResponse
       lease = load_lease(token, worker_id)
       now = Time.utc.to_unix_ms
       until_ms = now + lease_ttl_ms
@@ -577,9 +580,8 @@ module JoobQUI::Api::Resources
         pipe.set(LEASE_PREFIX + token, updated.to_json, px: lease_ttl_ms + LEASE_GRACE_MS)
         pipe.zadd(LEASES, until_ms, token, xx: true)
       end
-      if engine_step?(lease) # pushes the step's heartbeat deadline back; says whether the run or its scope stopped
-        cancel = JoobQPro::Workflows::RemoteActivities.heartbeat(engine_job(lease), store: @workflows)
-        return Views::SdkHeartbeatResponse.new(cancel, until_ms)
+      if engine_step?(lease) # says whether the run or its scope stopped; a beat also pushes `heartbeat_ms` back
+        return Views::SdkHeartbeatResponse.new(engine_heartbeat(engine_job(lease), beat), until_ms)
       end
       lease.workflow_id.try { |wf_id| record_checkpoints(wf_id, checkpoints, now) }
 
@@ -698,6 +700,14 @@ module JoobQUI::Api::Resources
     rescue ex
       @redis.zadd(LEASES, lease.lease_until_ms, lease.lease_token) rescue nil
       raise ex
+    end
+
+    # The engine's answer to a renewal of a step's lease: whether to stop. Only a beat (the handler's `ctx.heartbeat()`)
+    # is a heartbeat to the engine; the worker's own lease renewals are not, or `heartbeat_ms` could never fire.
+    private def engine_heartbeat(job : JoobQPro::Workflows::ActivityJob, beat : Bool) : Bool
+      return JoobQPro::Workflows::RemoteActivities.heartbeat(job, store: @workflows) if beat
+      JoobQPro::Workflows::ActivityContext.new(job.workflow_id, job.step_id, job.attempt, job.heartbeat_ms,
+        job.build_set, job.build_id, store: @workflows).cancel_requested?
     end
 
     # Ends the lease of an engine step whose outcome went to the engine: "stale" when the engine no longer waited for
@@ -1210,7 +1220,8 @@ module JoobQUI::Api::Resources
         loaded[0].steps.each { |sid, step| checkpoints[sid] = step.output if step.status.completed? }
       end
       Views::SdkLeasedTask.new(lease.lease_token, lease.kind, lease.id, lease.queue, lease.name, job.attempt, lease.max_retries,
-        JSON.parse(job.input_json), context_of(wf_id), wf_id, job.step_id, checkpoints, lease.lease_until_ms, [] of String)
+        JSON.parse(job.input_json), context_of(wf_id), wf_id, job.step_id, checkpoints, lease.lease_until_ms, [] of String,
+        job.heartbeat_ms)
     end
 
     private def unseal_payload(payload : JSON::Any, encrypt_fields : Array(JSON::Any)?, job_type : String) : JSON::Any

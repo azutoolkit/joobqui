@@ -15,19 +15,21 @@ module JoobQUI::Api
     # name => {engine definition hash => blueprint hash}: which blueprint a run's `def_hash` stands for.
     BY_DEF = "joobqui:sdk:blueprint_defs:"
 
-    KINDS            = %w[step wait_for timer parallel sequence]
-    LEAVES           = %w[step wait_for timer]
-    RESERVED_QUERIES = %w[state steps]
-    REFERENCE        = /\A\$\{(input|steps|signals|updates)(?:\.([\w\-:\[\]]+))?(?:\.[\w\-:\[\]]+)*\}\z/
-    NAME             = /\A[\w\-.:]{1,200}\z/
-    MAX_NODES        =        500
-    MAX_DEPTH        =          8
-    MAX_QUERIES      =        100
-    MAX_REFERENCES   =         64
-    MAX_BYTES        =    262_144
-    MAX_VERSIONS     =         50
-    CLAIM_STALE_MS   = 30_000_i64
-    CACHE_SIZE       =      1_000
+    KINDS             = %w[step wait_for timer parallel sequence]
+    LEAVES            = %w[step wait_for timer]
+    RESERVED_QUERIES  = %w[state steps]
+    REFERENCE         = /\A\$\{(input|steps|signals|updates)(?:\.([\w\-:\[\]]+))?(?:\.[\w\-:\[\]]+)*\}\z/
+    NAME              = /\A[\w\-.:]{1,200}\z/
+    MAX_NODES         =        500
+    MAX_DEPTH         =          8
+    MAX_QUERIES       =        100
+    MAX_REFERENCES    =         64
+    MAX_AFTER         =         64
+    MAX_NON_RETRYABLE =         50
+    MAX_BYTES         =    262_144
+    MAX_VERSIONS      =         50
+    CLAIM_STALE_MS    = 30_000_i64
+    CACHE_SIZE        =      1_000
 
     record Record, blueprint_hash : String, name : String, sdk_language : String, registered_at : Int64,
       def_hash : String?, blueprint : JSON::Any do
@@ -162,8 +164,8 @@ module JoobQUI::Api
     # attempt whose worker is alive but never answers (the engine's own default, 10 minutes, would cut long steps).
     STEP_TIMEOUT_MS = 86_400_000_i64
 
-    private def self.place_all(nodes : Array(JSON::Any), before : Array(String), steps : Array(JoobQPro::Workflows::Step),
-                               engine : String? = nil) : Array(String)
+    protected def self.place_all(nodes : Array(JSON::Any), before : Array(String), steps : Array(JoobQPro::Workflows::Step),
+                                 engine : String? = nil) : Array(String)
       nodes.reduce(before) { |preds, node| place(node, preds, steps, engine) }
     end
 
@@ -171,6 +173,9 @@ module JoobQUI::Api
     private def self.place(node : JSON::Any, before : Array(String), steps : Array(JoobQPro::Workflows::Step),
                            engine : String? = nil) : Array(String)
       name = node["name"].as_s
+      if after = node["after"]?.try(&.as_a?) # the engine DSL's `after:`: on top of what precedes the node
+        before = (before + after.map(&.as_s)).uniq
+      end
       case node["kind"].as_s
       when "sequence" then place_all(node["children"].as_a, before, steps, engine)
       when "parallel"
@@ -201,12 +206,16 @@ module JoobQUI::Api
         max_attempts: policy.try(&.["attempts"]?).try(&.as_i?) || 1,
         initial_ms: policy.try(&.["initial_ms"]?).try(&.as_i64?) || 1000_i64,
         backoff: policy.try(&.["backoff"]?).try { |b| b.as_f? || b.as_i?.try(&.to_f) } || 2.0,
-        max_ms: policy.try(&.["maximum_ms"]?).try(&.as_i64?) || 30_000_i64)
+        max_ms: policy.try(&.["maximum_ms"]?).try(&.as_i64?) || 30_000_i64,
+        non_retryable: policy.try(&.["non_retryable"]?).try(&.as_a?).try(&.map(&.as_s)) || [] of String)
       compensate = node["compensate"]?.try(&.as_h?).try do
         JoobQPro::Workflows::Compensation.new(activity_name(workflow, name, compensate: true), ENGINE_INPUT)
       end
       steps << JoobQPro::Workflows::Step.activity(name, activity_name(workflow, name), before.dup,
-        input: ENGINE_INPUT, retry: retry, compensate: compensate, timeout_ms: STEP_TIMEOUT_MS)
+        input: ENGINE_INPUT, retry: retry, compensate: compensate,
+        timeout_ms: node["timeout_ms"]?.try(&.as_i64?) || STEP_TIMEOUT_MS,
+        heartbeat_ms: node["heartbeat_ms"]?.try(&.as_i64?),
+        schedule_to_start_ms: node["schedule_to_start_ms"]?.try(&.as_i64?))
       [name]
     end
 
@@ -238,6 +247,8 @@ module JoobQUI::Api
       leaves = Set(String).new
       collect_leaves(normal_nodes, leaves)
       normal_nodes.each { |node| check_references(node, leaves) }
+      normal_nodes.each { |node| check_after(node, leaves) }
+      check_acyclic!(normal_nodes)
 
       queries = body["queries"]?.try { |q| q.as_h? || raise Invalid.new("blueprint.queries must be an object") } || {} of String => JSON::Any
       raise Invalid.new("blueprint has more than #{MAX_QUERIES} queries") if queries.size > MAX_QUERIES
@@ -260,7 +271,7 @@ module JoobQUI::Api
         "nodes"      => JSON::Any.new(normal_nodes),
       }
       # The workflow-level timeout (the whole run's deadline), kept so it survives normalization and is versioned by
-      # the blueprint hash instead of being dropped. The engine mapping of it lands with the SDK Pro waves.
+      # the blueprint hash instead of being dropped; `compile` gives it to the engine (`Definition#timeout_ms`).
       if timeout = milliseconds(body["timeout_ms"]?, "timeout_ms")
         normal["timeout_ms"] = JSON::Any.new(timeout)
       end
@@ -291,6 +302,11 @@ module JoobQUI::Api
       when "timer"
         fields["for_ms"] = JSON::Any.new(milliseconds(node["for_ms"]?, "#{name}.for_ms") || raise Invalid.new("timer #{name.inspect} needs for_ms"))
       else
+        STEP_LIMITS.each do |field, minimum|
+          ms = milliseconds(node[field]?, "#{name}.#{field}") || next
+          raise Invalid.new("#{name}.#{field} must be at least #{minimum}") if ms < minimum
+          fields[field] = JSON::Any.new(ms)
+        end
         node["activity"]?.try(&.as_s?).try(&.strip.presence).try { |activity| fields["activity"] = JSON::Any.new(Api.clean(activity, 200)) }
         fields["references"] = JSON::Any.new(references(node["references"]?, name))
         node["retry"]?.try(&.as_h?).try { |retry| fields["retry"] = normal_retry(retry, name) }
@@ -300,7 +316,29 @@ module JoobQUI::Api
           fields["compensate"] = object(normal)
         end
       end
+      if after = normal_after(node["after"]?, name)
+        raise Invalid.new("#{name}.after is only for step, wait_for and timer nodes") unless LEAVES.includes?(kind)
+        fields["after"] = after
+      end
       object(fields)
+    end
+
+    # A step's own time limits, in milliseconds, with the smallest value each accepts: `timeout_ms` (one attempt; the
+    # default is a day), `heartbeat_ms` (how often the handler must call `ctx.heartbeat()`; the gateway round trip needs
+    # a second), `schedule_to_start_ms` (how long the step may wait for a worker to take it).
+    STEP_LIMITS = {"timeout_ms" => 1_i64, "heartbeat_ms" => 1_000_i64, "schedule_to_start_ms" => 1_000_i64}
+
+    # `after`: steps (leaves) this one also waits for, on top of what precedes it (as the engine DSL's `after:`).
+    private def normal_after(raw : JSON::Any?, name : String) : JSON::Any?
+      return if raw.nil? || raw.raw.nil?
+      list = raw.as_a? || raise Invalid.new("#{name}.after must be a list of step names")
+      raise Invalid.new("#{name}.after has more than #{MAX_AFTER} steps") if list.size > MAX_AFTER
+      names = list.map do |item|
+        text = item.as_s? || raise Invalid.new("#{name}.after must be a list of step names")
+        raise Invalid.new("#{name}.after cannot name the step itself") if text == name
+        text
+      end.uniq.sort!
+      names.empty? ? nil : JSON::Any.new(names.map { |n| JSON::Any.new(n) })
     end
 
     private def normal_retry(retry : Hash(String, JSON::Any), name : String) : JSON::Any
@@ -308,12 +346,30 @@ module JoobQUI::Api
       raise Invalid.new("#{name}.retry.attempts must be between 1 and 100") unless 1 <= attempts <= 100
       backoff = retry["backoff"]?.try { |b| b.as_f? || b.as_i?.try(&.to_f) } || 2.0
       raise Invalid.new("#{name}.retry.backoff must be between 1 and 10") unless 1.0 <= backoff <= 10.0
-      object({
+      fields = {
         "attempts"   => JSON::Any.new(attempts.to_i64),
         "initial_ms" => JSON::Any.new(milliseconds(retry["initial_ms"]?, "#{name}.retry.initial_ms") || 1_000_i64),
         "backoff"    => JSON::Any.new(backoff),
         "maximum_ms" => JSON::Any.new(milliseconds(retry["maximum_ms"]?, "#{name}.retry.maximum_ms") || 30_000_i64),
-      })
+      }
+      if types = non_retryable(retry["non_retryable"]?, name)
+        fields["non_retryable"] = types
+      end
+      object(fields)
+    end
+
+    # Error types (the `error_class` a worker reports) that end the step at once instead of being retried.
+    private def non_retryable(raw : JSON::Any?, name : String) : JSON::Any?
+      return if raw.nil? || raw.raw.nil?
+      list = raw.as_a? || raise Invalid.new("#{name}.retry.non_retryable must be a list of error types")
+      raise Invalid.new("#{name}.retry.non_retryable has more than #{MAX_NON_RETRYABLE} types") if list.size > MAX_NON_RETRYABLE
+      types = list.map do |item|
+        # cleaned as the type a failing worker reports is (`fail_task`), or it could never match
+        text = item.as_s?.try { |t| Api.clean(t, 200).strip.presence } || raise Invalid.new("#{name}.retry.non_retryable must be a list of error types")
+        raise Invalid.new("#{name}.retry.non_retryable types are at most 200 characters") if text.size > 200
+        text
+      end.uniq.sort!
+      types.empty? ? nil : JSON::Any.new(types.map { |t| JSON::Any.new(t) })
     end
 
     private def references(raw : JSON::Any?, where : String) : Array(JSON::Any)
@@ -342,6 +398,34 @@ module JoobQUI::Api
           into << node["name"].as_s
         end
       end
+    end
+
+    # `after` may close a cycle (`a` after `b`, `b` placed after `a`). The engine would refuse it when it compiles the
+    # blueprint, but a blueprint registered while the engine is off is never compiled: check here for both.
+    private def check_acyclic!(nodes : Array(JSON::Any)) : Nil
+      steps = [] of JoobQPro::Workflows::Step
+      SdkBlueprints.place_all(nodes, [] of String, steps)
+      deps = steps.to_h { |step| {step.id, step.depends_on} }
+      state = {} of String => Symbol
+      visit = uninitialized Proc(String, Nil)
+      visit = ->(id : String) do
+        case state[id]?
+        when :done then return
+        when :open then raise Invalid.new("blueprint has a dependency cycle through #{Api.clean(id, 64).inspect} (check its after:)")
+        end
+        state[id] = :open
+        (deps[id]? || [] of String).each { |dep| visit.call(dep) }
+        state[id] = :done
+        nil
+      end
+      deps.each_key { |id| visit.call(id) }
+    end
+
+    private def check_after(node : JSON::Any, leaves : Set(String)) : Nil
+      node["children"]?.try(&.as_a.each { |child| check_after(child, leaves) })
+      node["after"]?.try(&.as_a.each do |dep|
+        raise Invalid.new("#{node["name"].as_s}.after names an unknown step #{Api.clean(dep.as_s, 64).inspect}") unless leaves.includes?(dep.as_s)
+      end)
     end
 
     private def check_references(node : JSON::Any, leaves : Set(String)) : Nil

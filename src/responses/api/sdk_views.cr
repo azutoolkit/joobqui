@@ -61,7 +61,10 @@ module JoobQUI::Api::Views
     step_id : String?,
     checkpoints : Hash(String, JSON::Any),
     lease_until_ms : Int64,
-    timed_out : Array(String) do
+    timed_out : Array(String),
+    # An engine step's heartbeat timeout (`heartbeat_ms` in the blueprint): the handler must call `ctx.heartbeat()`
+    # more often than this, which the SDK turns into `POST /sdk/tasks/:token/heartbeat`. Nil for every other task.
+    heartbeat_ms : Int64? = nil do
     include JSON::Serializable
   end
 

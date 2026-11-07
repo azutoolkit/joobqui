@@ -282,7 +282,30 @@ BRANCH = lambda { |_i, _ctx|
   { start_ms: start, end_ms: now_ms }
 }
 
-def wf(kind) = JoobQ::WorkflowBlueprint.new("conf-#{kind}-#{LANG}", task_queue: WF_QUEUE)
+# A failure the `nonretry` workflow lists as non-retryable: defined at the top level, so its class name (the error type
+# the worker reports and the engine matches) is exactly "CardDeclined".
+class CardDeclined < StandardError; end
+
+TIMED = lambda { |_i, _ctx|
+  start = now_ms
+  sleep 0.3
+  { start_ms: start, end_ms: now_ms }
+}
+
+# Attempt 1 never beats and is timed out by heartbeat_ms; attempt 2 beats and finishes.
+BEATING = lambda { |_i, ctx|
+  if ctx.attempt == 1
+    sleep 6
+    next { attempt: ctx.attempt }
+  end
+  10.times do
+    ctx.heartbeat
+    sleep 0.2
+  end
+  { attempt: ctx.attempt }
+}
+
+def wf(kind, **opts) = JoobQ::WorkflowBlueprint.new("conf-#{kind}-#{LANG}", task_queue: WF_QUEUE, **opts)
 
 workflows = [
   wf("steps")
@@ -325,6 +348,14 @@ workflows = [
     .parallel { step("left", OK); step("right", OK) }
     .wait_for("gate", signal: "go", timeout_ms: 60_000)
     .step("last", OK),
+  wf("after").parallel { step("a1", TIMED); step("a2", TIMED, after: ["a1"]) },
+  wf("nonretry").step("decline", ->(_i, _ctx) { raise CardDeclined, "card declined" },
+                      retry: retry_policy(attempts: 5, initial_ms: 10, non_retryable: ["CardDeclined"])),
+  wf("heartbeat").step("beat", BEATING, heartbeat_ms: 2500, retry: retry_policy(attempts: 2, initial_ms: 10)),
+  wf("deadline", timeout_ms: 1500).step("slow", lambda { |_i, _ctx|
+    sleep 4
+    { ok: true }
+  }),
 ]
 
 client = JoobQ::Client.new(gateway_url: ENV.fetch("JOOBQ_GATEWAY_URL"), token: ENV.fetch("JOOBQ_SDK_TOKEN"))

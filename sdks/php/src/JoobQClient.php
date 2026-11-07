@@ -81,7 +81,9 @@ final class RetryPolicy
         public readonly int $attempts = 3,
         public readonly int $initialMs = 1000,
         public readonly float $backoff = 2.0,
-        public readonly int $maximumMs = 30000
+        public readonly int $maximumMs = 30000,
+        /** @var list<string> Error types (the exception's class name, as the worker reports it) that end the step without another attempt. */
+        public readonly array $nonRetryable = []
     ) {
     }
 }
@@ -124,9 +126,10 @@ final class DSL
         int $attempts = 3,
         int $initialMs = 1000,
         float $backoff = 2.0,
-        int $maximumMs = 30000
+        int $maximumMs = 30000,
+        array $nonRetryable = []
     ): RetryPolicy {
-        return new RetryPolicy($attempts, $initialMs, $backoff, $maximumMs);
+        return new RetryPolicy($attempts, $initialMs, $backoff, $maximumMs, array_values(array_map('strval', $nonRetryable)));
     }
 
     public static function compensation(callable $handler, mixed $input = null): Compensation
@@ -169,10 +172,11 @@ final class DSL
         return null;
     }
 
+    /** A workflow blueprint. `$timeoutMs` is the whole run's deadline (none by default), enforced by the engine. */
     public static function workflow(
         string $name,
         int $version = 1,
-        int $timeoutMs = 900000,
+        ?int $timeoutMs = null,
         string $taskQueue = 'workflows'
     ): WorkflowBlueprint {
         return new WorkflowBlueprint($name, $version, $timeoutMs, $taskQueue);
@@ -239,17 +243,29 @@ final class WorkflowBlueprint
     public function __construct(
         public readonly string $name,
         public readonly int $version = 1,
-        public readonly int $timeoutMs = 900000,
+        /** The whole run's deadline, enforced by the engine (the run ends `timed_out`); null (the default) is none. */
+        public readonly ?int $timeoutMs = null,
         public readonly string $taskQueue = 'workflows'
     ) {
     }
 
+    /**
+     * A step. The engine enforces the options after `$compensate`: `$after` names earlier steps it also waits for (on top
+     * of what precedes it, e.g. a sibling in a `parallel` group; the gateway refuses an unknown one with 422), `$timeoutMs`
+     * limits one attempt, `$heartbeatMs` how long the handler may go without calling `$ctx->heartbeat()`, and
+     * `$scheduleToStartMs` how long the step may wait for a worker to take it.
+     * @param list<string> $after
+     */
     public function step(
         string $name,
         callable $handler,
         mixed $input = null,
         ?RetryPolicy $retry = null,
-        ?Compensation $compensate = null
+        ?Compensation $compensate = null,
+        array $after = [],
+        ?int $timeoutMs = null,
+        ?int $heartbeatMs = null,
+        ?int $scheduleToStartMs = null
     ): self {
         $this->steps[] = [
             'kind' => 'step',
@@ -258,27 +274,41 @@ final class WorkflowBlueprint
             'input' => $input,
             'retry' => $retry,
             'compensate' => $compensate,
+            'after' => array_values(array_map('strval', $after)),
+            'step_timeout_ms' => $timeoutMs,
+            'heartbeat_ms' => $heartbeatMs,
+            'schedule_to_start_ms' => $scheduleToStartMs,
         ];
         return $this;
     }
 
-    public function waitFor(string $name, string $signal, int $timeoutMs = 600000): self
+    /**
+     * A durable wait for a signal. `$after` names earlier steps it also waits for (engine-enforced).
+     * @param list<string> $after
+     */
+    public function waitFor(string $name, string $signal, int $timeoutMs = 600000, array $after = []): self
     {
         $this->steps[] = [
             'kind' => 'wait_for',
             'name' => $name,
             'signal' => $signal,
             'timeout_ms' => $timeoutMs,
+            'after' => array_values(array_map('strval', $after)),
         ];
         return $this;
     }
 
-    public function timer(string $name, int $forMs): self
+    /**
+     * A durable wait for a time. `$after` names earlier steps it also waits for (engine-enforced).
+     * @param list<string> $after
+     */
+    public function timer(string $name, int $forMs, array $after = []): self
     {
         $this->steps[] = [
             'kind' => 'timer',
             'name' => $name,
             'duration_ms' => $forMs,
+            'after' => array_values(array_map('strval', $after)),
         ];
         return $this;
     }
@@ -297,13 +327,17 @@ final class WorkflowBlueprint
         foreach ($this->queries as $name => $ref) {
             $queries[$name] = $ref->expr;
         }
-        return [
+        $blueprint = [
             'name' => $this->name,
             'version' => $this->version,
             'task_queue' => $this->taskQueue,
             'queries' => (object)$queries,
             'nodes' => array_map([self::class, 'blueprintNode'], $this->steps),
         ];
+        if ($this->timeoutMs !== null) {
+            $blueprint['timeout_ms'] = $this->timeoutMs; // the whole run's deadline, enforced by the engine
+        }
+        return $blueprint;
     }
 
     private static function blueprintNode(array $node): array
@@ -324,9 +358,17 @@ final class WorkflowBlueprint
             default:
                 $out['activity'] = DSL::callableName($node['handler']);
                 $out['references'] = $node['input'] === null ? ['${input}'] : DSL::references($node['input']);
+                foreach (['step_timeout_ms' => 'timeout_ms', 'heartbeat_ms' => 'heartbeat_ms', 'schedule_to_start_ms' => 'schedule_to_start_ms'] as $key => $field) {
+                    if (($node[$key] ?? null) !== null) {
+                        $out[$field] = $node[$key];
+                    }
+                }
                 if ($node['retry'] instanceof RetryPolicy) {
                     $r = $node['retry'];
                     $out['retry'] = ['attempts' => $r->attempts, 'initial_ms' => $r->initialMs, 'backoff' => $r->backoff, 'maximum_ms' => $r->maximumMs];
+                    if ($r->nonRetryable !== []) {
+                        $out['retry']['non_retryable'] = $r->nonRetryable;
+                    }
                 }
                 if ($node['compensate'] instanceof Compensation) {
                     $c = $node['compensate'];
@@ -335,6 +377,9 @@ final class WorkflowBlueprint
                         'references' => DSL::references($c->input ?? DSL::output($node['name'])),
                     ];
                 }
+        }
+        if (!empty($node['after'])) {
+            $out['after'] = $node['after'];
         }
         return $out;
     }
@@ -629,6 +674,15 @@ final class ExecutionContext
      */
     public ?\Closure $reportCheckpoint = null;
 
+    /** When the last engine heartbeat (`heartbeat_ms` tasks) was sent, in monotonic ms, and whether it said cancel. */
+    private float $lastBeatMs = -INF;
+    private bool $beatCancel = false;
+
+    /**
+     * @param array $task the leased task as the gateway sent it (`lease_token`, `name`, `payload`, `attempt`, `checkpoints`,
+     *   `context`, ...; `heartbeat_ms` is an engine step's heartbeat timeout, null for most tasks: call `heartbeat()`
+     *   more often than this)
+     */
     public function __construct(
         public readonly mixed $app,
         public readonly array $task,
@@ -670,8 +724,28 @@ final class ExecutionContext
         return $result;
     }
 
+    /**
+     * Renews this task's lease (`POST /sdk/tasks/:token/heartbeat`) and answers whether the run was cancelled. For a step
+     * with `heartbeat_ms` this call is also what tells the engine the step is alive (the worker's own renewals do not, so
+     * a handler that stops calling it is timed out); it is then sent at most every third of `heartbeat_ms` (in between it
+     * answers what the last one said), and a failed call is ignored: the next one tries again.
+     */
     public function heartbeat(?int $leaseTtlMs = null): bool
     {
+        $beatMs = (int)($this->task['heartbeat_ms'] ?? 0);
+        if ($beatMs > 0) {
+            $now = hrtime(true) / 1e6;
+            if ($now - $this->lastBeatMs >= max(100, intdiv($beatMs, 3))) {
+                $this->lastBeatMs = $now;
+                try {
+                    $res = $this->client->heartbeatTask((string)$this->task['lease_token'], $this->workerId, $leaseTtlMs ?? $this->leaseTtlMs);
+                    $this->beatCancel = (bool)($res['cancel_requested'] ?? false);
+                } catch (\Throwable) {
+                    // the next window's beat tries again; the engine's deadline decides
+                }
+            }
+            return $this->beatCancel;
+        }
         $res = $this->client->heartbeatTask((string)$this->task['lease_token'], $this->workerId, $leaseTtlMs ?? $this->leaseTtlMs);
         return (bool)($res['cancel_requested'] ?? false);
     }
