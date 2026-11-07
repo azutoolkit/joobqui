@@ -23,6 +23,7 @@ const workflows = [
   { text: 'Sagas and compensation', link: '/develop/workflows/sagas' },
   { text: 'Signals and timers', link: '/develop/workflows/signals-timers' },
   { text: 'Queries and client reads', link: '/develop/workflows/queries' },
+  { text: 'Conditions, children, continue-as-new', link: '/develop/workflows/constructs' },
   { text: 'Operating runs', link: '/develop/workflows/operations' },
   { text: 'Coming next', link: '/develop/workflows/coming' },
 ]

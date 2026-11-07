@@ -618,6 +618,8 @@ type StepConfig[TApp any] struct {
 	TimeoutMs         int64
 	HeartbeatMs       int64
 	ScheduleToStartMs int64
+	// OnlyIf runs the node only when the reference is truthy (WithOnlyIf); nil means always.
+	OnlyIf *DataRef
 }
 
 type StepOption[TApp any] func(*StepConfig[TApp])
@@ -657,6 +659,25 @@ func WithScheduleToStart[TApp any](ms int64) StepOption[TApp] {
 	return func(c *StepConfig[TApp]) { c.ScheduleToStartMs = ms }
 }
 
+// WithOnlyIf runs the node (a step, wait, timer or child) only when ref is truthy (not null, false or ""); otherwise
+// the engine marks it skipped and later references to its output are null.
+func WithOnlyIf[TApp any](ref DataRef) StepOption[TApp] {
+	return func(c *StepConfig[TApp]) { c.OnlyIf = &ref }
+}
+
+// ContinueAsNewOptions is the workflow's continue-as-new policy (WorkflowBlueprint.ContinueAsNew); a zero field is
+// not sent.
+type ContinueAsNewOptions struct {
+	// Input is the next run's input, a template the engine resolves (references only: a DataRef, or maps and slices
+	// of them); nil keeps the same input.
+	Input any
+	// OnlyIf continues the run only when this reference is truthy; the zero DataRef means always.
+	OnlyIf DataRef
+	// MaxRuns and MaxEvents bound the chain; 0 leaves them to the engine.
+	MaxRuns   int
+	MaxEvents int
+}
+
 type WorkflowOptions struct {
 	Version int
 	// TimeoutMs is the whole run's deadline, enforced by the engine (the run ends timed_out); 0, the default, is none.
@@ -672,8 +693,9 @@ type workflowStepNode[TApp any] struct {
 	SignalName string
 	DurationMs int64
 	TimeoutMs  int64
-	After      []string // WaitFor and Timer; a step's is in Config
-	Children   []workflowStepNode[TApp]
+	// WorkflowName is the workflow a child node starts.
+	WorkflowName string
+	Children     []workflowStepNode[TApp]
 }
 
 type WorkflowBlueprint[TApp any] struct {
@@ -683,6 +705,87 @@ type WorkflowBlueprint[TApp any] struct {
 	TaskQueue string
 	steps     []workflowStepNode[TApp]
 	queries   map[string]string
+	// continuation is the serialized continue-as-new policy (ContinueAsNew); nil when none.
+	continuation map[string]any
+}
+
+func (wb *WorkflowBlueprint[TApp]) blueprintName() string { return wb.Name }
+
+// inputTemplate is a child's or continued run's input as the engine resolves it: references (Input, Output, Ref) in
+// maps and slices, turned into their ${...} strings. A literal value panics: compute a constant in a step and refer
+// to its output.
+func inputTemplate(spec any, where string) any {
+	switch v := spec.(type) {
+	case DataRef:
+		return v.Expr
+	case *DataRef:
+		if v != nil {
+			return v.Expr
+		}
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, val := range v {
+			out[k] = inputTemplate(val, where+"."+k)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, val := range v {
+			out[i] = inputTemplate(val, fmt.Sprintf("%s[%d]", where, i))
+		}
+		return out
+	default:
+		rv := reflect.ValueOf(spec)
+		switch rv.Kind() {
+		case reflect.Map:
+			if rv.Type().Key().Kind() == reflect.String {
+				out := make(map[string]any, rv.Len())
+				iter := rv.MapRange()
+				for iter.Next() {
+					k := iter.Key().String()
+					out[k] = inputTemplate(iter.Value().Interface(), where+"."+k)
+				}
+				return out
+			}
+		case reflect.Slice, reflect.Array:
+			out := make([]any, rv.Len())
+			for i := range out {
+				out[i] = inputTemplate(rv.Index(i).Interface(), fmt.Sprintf("%s[%d]", where, i))
+			}
+			return out
+		}
+	}
+	panic(fmt.Sprintf("joobq: %s: %#v is not a reference; the engine resolves this input, so only references are sent", where, spec))
+}
+
+// retryBlueprint is a retry policy as a blueprint sends it.
+func retryBlueprint(r *RetryPolicySpec) map[string]any {
+	retry := map[string]any{"attempts": r.Attempts, "initial_ms": r.InitialMs, "backoff": r.Backoff, "maximum_ms": r.MaximumMs}
+	if len(r.NonRetryable) > 0 {
+		retry["non_retryable"] = append([]string{}, r.NonRetryable...)
+	}
+	return retry
+}
+
+// ContinueAsNew sets the workflow's continue-as-new policy: when a run ends (and opts.OnlyIf is truthy) it closes
+// continued_as_new and the engine starts a fresh run of this workflow with opts.Input (references only, resolved by
+// the engine; the same input when nil), at most opts.MaxRuns runs. It panics on a literal value in opts.Input.
+func (wb *WorkflowBlueprint[TApp]) ContinueAsNew(opts ContinueAsNewOptions) *WorkflowBlueprint[TApp] {
+	policy := map[string]any{}
+	if opts.Input != nil {
+		policy["input"] = inputTemplate(opts.Input, "continue_as_new.input")
+	}
+	if opts.OnlyIf.Expr != "" {
+		policy["only_if"] = opts.OnlyIf.Expr
+	}
+	if opts.MaxRuns > 0 {
+		policy["max_runs"] = opts.MaxRuns
+	}
+	if opts.MaxEvents > 0 {
+		policy["max_events"] = opts.MaxEvents
+	}
+	wb.continuation = policy
+	return wb
 }
 
 // Query declares a query: the console and POST /api/v1/workflows/:id/query answer it from the run's input and checkpoints.
@@ -710,6 +813,13 @@ func (wb *WorkflowBlueprint[TApp]) ToBlueprint() map[string]any {
 	if wb.TimeoutMs > 0 {
 		blueprint["timeout_ms"] = wb.TimeoutMs // the whole run's deadline, enforced by the engine
 	}
+	if wb.continuation != nil {
+		policy := make(map[string]any, len(wb.continuation))
+		for k, v := range wb.continuation {
+			policy[k] = v
+		}
+		blueprint["continue_as_new"] = policy
+	}
 	return blueprint
 }
 
@@ -717,7 +827,6 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 	out := make([]map[string]any, 0, len(nodes))
 	for _, n := range nodes {
 		node := map[string]any{"name": n.Name, "kind": n.Kind}
-		after := n.After
 		switch n.Kind {
 		case "parallel", "sequence":
 			node["children"] = blueprintNodes(n.Children)
@@ -726,9 +835,13 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 			node["timeout_ms"] = n.TimeoutMs
 		case "timer":
 			node["for_ms"] = n.DurationMs
+		case "child":
+			node["workflow"] = n.WorkflowName
+			if n.Config.Input != nil {
+				node["input"] = inputTemplate(n.Config.Input, n.Name+".input")
+			}
 		default:
 			node["activity"] = funcName(n.Handler)
-			after = n.Config.After
 			for key, ms := range map[string]int64{"timeout_ms": n.Config.TimeoutMs, "heartbeat_ms": n.Config.HeartbeatMs, "schedule_to_start_ms": n.Config.ScheduleToStartMs} {
 				if ms > 0 {
 					node[key] = ms
@@ -740,12 +853,10 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 				node["references"] = append([]string{}, collectReferences(n.Config.Input, nil)...)
 			}
 			if r := n.Config.Retry; r != nil {
-				retry := map[string]any{"attempts": r.Attempts, "initial_ms": r.InitialMs, "backoff": r.Backoff, "maximum_ms": r.MaximumMs}
-				if len(r.NonRetryable) > 0 {
-					retry["non_retryable"] = append([]string{}, r.NonRetryable...)
-				}
-				node["retry"] = retry
+				node["retry"] = retryBlueprint(r)
 			}
+		}
+		if n.Kind != "parallel" && n.Kind != "sequence" { // a step, wait, timer or child
 			if c := n.Config.Compensate; c != nil {
 				in := c.Input
 				if in == nil {
@@ -753,9 +864,12 @@ func blueprintNodes[TApp any](nodes []workflowStepNode[TApp]) []map[string]any {
 				}
 				node["compensate"] = map[string]any{"activity": funcName(c.Handler), "references": append([]string{}, collectReferences(in, nil)...)}
 			}
-		}
-		if len(after) > 0 {
-			node["after"] = append([]string{}, after...)
+			if n.Config.OnlyIf != nil {
+				node["only_if"] = n.Config.OnlyIf.Expr
+			}
+			if len(n.Config.After) > 0 {
+				node["after"] = append([]string{}, n.Config.After...)
+			}
 		}
 		out = append(out, node)
 	}
@@ -801,13 +915,59 @@ func (wb *WorkflowBlueprint[TApp]) Step(name string, handler func(in map[string]
 // WaitFor is a durable wait for a signal; its output is the signal's payload. after names earlier steps it also waits
 // for (engine-enforced, as WithAfter).
 func (wb *WorkflowBlueprint[TApp]) WaitFor(name string, signal string, timeoutMs int64, after ...string) *WorkflowBlueprint[TApp] {
+	return wb.WaitForWith(name, signal, timeoutMs, WithAfter[TApp](after...))
+}
+
+// WaitForWith is WaitFor with options: WithAfter, WithOnlyIf and WithCompensate (which undoes the wait when the run
+// fails; its input defaults to the signal's payload). The other step options do not apply to a wait.
+func (wb *WorkflowBlueprint[TApp]) WaitForWith(name string, signal string, timeoutMs int64, opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
 	wb.steps = append(wb.steps, workflowStepNode[TApp]{
 		Kind:       "wait_for",
 		Name:       name,
 		SignalName: signal,
 		TimeoutMs:  timeoutMs,
-		After:      append([]string{}, after...),
+		Config:     nodeConfig(opts),
 	})
+	return wb
+}
+
+// nodeConfig applies the options of a wait, timer or child.
+func nodeConfig[TApp any](opts []StepOption[TApp]) StepConfig[TApp] {
+	var cfg StepConfig[TApp]
+	for _, fn := range opts {
+		fn(&cfg)
+	}
+	if len(cfg.After) == 0 {
+		cfg.After = nil
+	}
+	return cfg
+}
+
+// Child runs another workflow as a node: workflow is a *WorkflowBlueprint or a workflow's name (any registered one,
+// SDK or Crystal). The node's output is the child run's output, its failure the node's. Options: WithInput (a
+// template the engine resolves, references only: a DataRef, or maps and slices of them; the parent run's input when
+// not given), WithCompensate, WithAfter and WithOnlyIf. A child is not retried and has no per-node timeout: give the
+// child workflow's own steps WithRetry, and the child workflow a WorkflowOptions.TimeoutMs. It panics on WithRetry or
+// WithTimeout, on a literal value in the input, or on a workflow of another type. The child workflow must be
+// registered before a run reaches the node. A child needs the workflow engine: no handler is registered for it.
+func (wb *WorkflowBlueprint[TApp]) Child(name string, workflow any, opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
+	var childName string
+	switch w := workflow.(type) {
+	case string:
+		childName = w
+	case interface{ blueprintName() string }:
+		childName = w.blueprintName()
+	default:
+		panic(fmt.Sprintf("joobq: child %q: workflow must be a *WorkflowBlueprint or a workflow name, not %T", name, workflow))
+	}
+	cfg := nodeConfig(opts)
+	if cfg.Retry != nil || cfg.TimeoutMs != 0 {
+		panic(fmt.Sprintf("joobq: child %q: the engine does not retry or time out a child: give the child workflow's steps retries / the child a timeout_ms", name))
+	}
+	if cfg.Input != nil {
+		inputTemplate(cfg.Input, name+".input")
+	}
+	wb.steps = append(wb.steps, workflowStepNode[TApp]{Kind: "child", Name: name, WorkflowName: childName, Config: cfg})
 	return wb
 }
 
@@ -831,11 +991,17 @@ func (wb *WorkflowBlueprint[TApp]) group(kind string, build func(b *WorkflowBlue
 // Timer is a durable wait for forMs; its output is {"timer": name, "fired_at": ms}. after names earlier steps it also
 // waits for (engine-enforced, as WithAfter).
 func (wb *WorkflowBlueprint[TApp]) Timer(name string, forMs int64, after ...string) *WorkflowBlueprint[TApp] {
+	return wb.TimerWith(name, forMs, WithAfter[TApp](after...))
+}
+
+// TimerWith is Timer with options: WithAfter, WithOnlyIf and WithCompensate (which undoes the timer when the run
+// fails; its input defaults to the timer's output). The other step options do not apply to a timer.
+func (wb *WorkflowBlueprint[TApp]) TimerWith(name string, forMs int64, opts ...StepOption[TApp]) *WorkflowBlueprint[TApp] {
 	wb.steps = append(wb.steps, workflowStepNode[TApp]{
 		Kind:       "timer",
 		Name:       name,
 		DurationMs: forMs,
-		After:      append([]string{}, after...),
+		Config:     nodeConfig(opts),
 	})
 	return wb
 }
@@ -909,6 +1075,8 @@ func (wb *WorkflowBlueprint[TApp]) Execute(rawPayload json.RawMessage, ec *Execu
 				timeout = 600000
 			}
 			return nil, &WorkflowSuspended{Suspend: map[string]any{"step_id": n.Name, "kind": "signal", "signal": n.SignalName, "timeout_ms": timeout}}
+		case "child":
+			return nil, fmt.Errorf("step %q is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)", n.Name)
 		}
 
 		stepIn := asMap(ResolveReferences(n.Config.Input, wfInput, ec.snapshot()), wfInput)
@@ -981,7 +1149,8 @@ func (wb *WorkflowBlueprint[TApp]) Execute(rawPayload json.RawMessage, ec *Execu
 }
 
 // Activities are the handlers of this workflow's steps, by the activity name the engine sends them under when it
-// conducts the run (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the
+// conducts the run (`<workflow>/<step>`, compensations of steps, waits, timers and children
+// `<workflow>/<node>/compensate`; a child has no handler, the engine runs its workflow). Each runs its step once: the
 // engine retries it, compensates and waits. The step's input is resolved as Execute does, against the run's input
 // (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
 func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
@@ -1000,11 +1169,14 @@ func (wb *WorkflowBlueprint[TApp]) Activities() map[string]TaskHandler[TApp] {
 			switch n.Kind {
 			case "sequence", "parallel":
 				visit(n.Children)
-			case "step":
+			default:
 				node := n
-				found[activityName(wb.Name, node.Name, false)] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
-					return callStep(node.Handler, resolve(node.Config.Input, raw, ec), ec)
+				if node.Kind == "step" {
+					found[activityName(wb.Name, node.Name, false)] = func(raw json.RawMessage, ec *ExecutionContext[TApp]) (any, error) {
+						return callStep(node.Handler, resolve(node.Config.Input, raw, ec), ec)
+					}
 				}
+				// A step, wait, timer or child can be undone; a child itself is run by the engine, not a handler.
 				if comp := node.Config.Compensate; comp != nil {
 					spec := comp.Input
 					if spec == nil {

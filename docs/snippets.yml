@@ -41,6 +41,10 @@ groups:
   - wf-heartbeat
   - wf-heartbeat-activity
   - wf-timeout
+  - wf-only-if
+  - wf-child
+  - wf-continue-as-new
+  - wf-wait-compensation
   - worker
 
 # Regions a language does not have, with the reason shown in place of its tab. The Crystal reasons are the ones

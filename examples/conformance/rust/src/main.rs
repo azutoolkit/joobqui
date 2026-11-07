@@ -1,5 +1,5 @@
 // Rust conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
-use joobq::{input, json, now_ms, output, retry_policy, Compensation, EnqueueOptions, Error, ExecutionContext, JobDef, JoobQClient, ScheduleOptions, StepOptions, Value, Worker, Workflow};
+use joobq::{input, json, now_ms, output, retry_policy, ChildOptions, Compensation, ContinueAsNew, EnqueueOptions, Error, ExecutionContext, JobDef, JoobQClient, ScheduleOptions, StepOptions, Value, WaitOptions, Worker, Workflow};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::env;
@@ -263,6 +263,22 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_secs(4));
         Ok(json!({"ok": true}))
     }
+    fn check(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        Ok(json!({"go": false, "yes": true}))
+    }
+    fn pre(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        Ok(json!({"x": 5}))
+    }
+    fn count(i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        let n = i["n"].as_i64().unwrap_or(0) + 1;
+        Ok(json!({"n": n, "more": n < 3}))
+    }
+    fn release_hold(i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        Ok(json!({"released_hold": i}))
+    }
+    fn charge(_i: Value, _c: &Ctx) -> joobq::Result<Value> {
+        Err(Error::non_retryable("card declined"))
+    }
     let wf = |kind: &str| Workflow::<App>::new(format!("conf-{}-{}", kind, lang)).task_queue(wf_queue.clone());
     let workflows = vec![
         // #region wf-steps
@@ -343,6 +359,31 @@ fn main() {
         // #region wf-timeout
         wf("deadline").timeout_ms(1500).step("slow", sleepy),
         // #endregion wf-timeout
+        // #region wf-only-if
+        wf("cond")
+            .step("check", check)
+            .step_with("skipped", ok, StepOptions { only_if: Some(output("check", Some("go"))), ..Default::default() })
+            .step_with("ran", ok, StepOptions { only_if: Some(output("check", Some("yes"))), ..Default::default() }),
+        // #endregion wf-only-if
+        // #region wf-child
+        wf("parent")
+            .step("pre", pre)
+            .child_with("kid", format!("conf-steps-{}", lang), ChildOptions { input: Some(json!({"x": output("pre", Some("x"))})), ..Default::default() }),
+        // #endregion wf-child
+        // #region wf-continue-as-new
+        wf("loop")
+            .step_with("count", count, StepOptions { input: json!({"n": input(Some("n"))}), ..Default::default() })
+            .continue_as_new(ContinueAsNew {
+                input: Some(json!({"n": output("count", Some("n"))})),
+                only_if: Some(output("count", Some("more"))),
+                ..Default::default()
+            }),
+        // #endregion wf-continue-as-new
+        // #region wf-wait-compensation
+        wf("waitsaga")
+            .timer_with("hold", 300, WaitOptions { compensate: Some(Compensation::new(release_hold, Some(output("hold", None)))), ..Default::default() })
+            .step("charge", charge),
+        // #endregion wf-wait-compensation
     ];
 
     // #region worker

@@ -167,6 +167,18 @@ def _collect_references(spec: Any) -> List[str]:
     return found
 
 
+def _template(spec: Any, where: str) -> Any:
+    """A child's or continued run's input as the engine resolves it: references (`input()`, `output()`, `ref()`) in
+    dicts and lists. Literal values are refused: compute a constant in a step and refer to its output."""
+    if isinstance(spec, DataRef):
+        return spec.expr
+    if isinstance(spec, dict):
+        return {k: _template(v, f"{where}.{k}") for k, v in spec.items()}
+    if isinstance(spec, (list, tuple)):
+        return [_template(v, f"{where}[{i}]") for i, v in enumerate(spec)]
+    raise ValueError(f"{where}: {spec!r} is not a reference; the engine resolves this input, so only references are sent")
+
+
 def _callable_name(target: Any) -> Optional[str]:
     if isinstance(target, type):
         return getattr(target, "job_name", None) or target.__name__
@@ -255,7 +267,7 @@ def job(
 
 @dataclass
 class WorkflowStepDef:
-    kind: str  # "step" | "wait_for" | "timer" | "parallel" | "sequence"
+    kind: str  # "step" | "wait_for" | "timer" | "child" | "parallel" | "sequence"
     name: str
     handler: Optional[Callable[[Any, "ExecutionContext"], Any]] = None
     input_spec: Any = None
@@ -269,6 +281,8 @@ class WorkflowStepDef:
     after: List[str] = field(default_factory=list)
     heartbeat_ms: Optional[int] = None
     schedule_to_start_ms: Optional[int] = None
+    only_if: Optional[DataRef] = None
+    workflow_name: Optional[str] = None
 
 
 class WorkflowBlueprint:
@@ -289,6 +303,7 @@ class WorkflowBlueprint:
         self.steps: List[WorkflowStepDef] = []
         self.queries: Dict[str, DataRef] = {}
         self._declared_steps: set[str] = set()
+        self.continuation: Optional[Dict[str, Any]] = None
 
     def _validate_and_register(self, step_name: str, input_spec: Any, after: Optional[List[str]] = None) -> None:
         if step_name in self._declared_steps:
@@ -319,10 +334,13 @@ class WorkflowBlueprint:
         timeout_ms: Optional[int] = None,
         heartbeat_ms: Optional[int] = None,
         schedule_to_start_ms: Optional[int] = None,
+        only_if: Optional[DataRef] = None,
     ) -> "WorkflowBlueprint":
         """A step. `after` names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a
         `parallel` group); `timeout_ms` limits one attempt, `heartbeat_ms` how long the handler may go without calling
-        `ctx.heartbeat()`, `schedule_to_start_ms` how long the step may wait for a worker. The engine enforces them."""
+        `ctx.heartbeat()`, `schedule_to_start_ms` how long the step may wait for a worker; `only_if` (a reference) runs
+        the step only when it is truthy, else the step is skipped. The engine enforces them."""
+        self._check_condition(name, only_if)  # before the name is declared: a step cannot gate on itself
         self._validate_and_register(name, input, after)
         self.steps.append(
             WorkflowStepDef(
@@ -337,21 +355,73 @@ class WorkflowBlueprint:
                 timeout_ms=timeout_ms,
                 heartbeat_ms=heartbeat_ms,
                 schedule_to_start_ms=schedule_to_start_ms,
+                only_if=only_if,
             )
         )
         return self
 
+    def _check_condition(self, name: str, only_if: Optional[DataRef]) -> None:
+        if only_if is None:
+            return
+        if not isinstance(only_if, DataRef):
+            raise ValueError(f"Step '{name}' in workflow '{self.name}': only_if must be a reference (input(), output(), ref())")
+        for dep in _extract_step_dependencies(only_if):
+            if dep not in self._declared_steps:
+                raise ValueError(f"Step '{name}' in workflow '{self.name}': only_if refers to unknown or downstream step '{dep}'")
+
     def wait_for(self, name: str, *, signal: str, timeout_ms: int = 600_000,
-                 after: Optional[List[str]] = None) -> "WorkflowBlueprint":
+                 after: Optional[List[str]] = None, only_if: Optional[DataRef] = None,
+                 compensate: Optional[Compensation] = None) -> "WorkflowBlueprint":
+        """Waits for a signal. `compensate` undoes it (its input defaults to the signal's payload) when the run fails."""
+        self._check_condition(name, only_if)
         self._validate_and_register(name, None, after)
         self.steps.append(
-            WorkflowStepDef(kind="wait_for", name=name, signal_name=signal, timeout_ms=timeout_ms, after=list(after or []))
+            WorkflowStepDef(kind="wait_for", name=name, signal_name=signal, timeout_ms=timeout_ms, after=list(after or []),
+                            only_if=only_if, compensate=compensate)
         )
         return self
 
-    def timer(self, name: str, *, for_ms: int, after: Optional[List[str]] = None) -> "WorkflowBlueprint":
+    def timer(self, name: str, *, for_ms: int, after: Optional[List[str]] = None, only_if: Optional[DataRef] = None,
+              compensate: Optional[Compensation] = None) -> "WorkflowBlueprint":
+        """Waits for a time. `compensate` undoes it (its input defaults to the timer's output) when the run fails."""
+        self._check_condition(name, only_if)
         self._validate_and_register(name, None, after)
-        self.steps.append(WorkflowStepDef(kind="timer", name=name, duration_ms=for_ms, after=list(after or [])))
+        self.steps.append(WorkflowStepDef(kind="timer", name=name, duration_ms=for_ms, after=list(after or []),
+                                          only_if=only_if, compensate=compensate))
+        return self
+
+    def child(self, name: str, workflow_def: Union["WorkflowBlueprint", str], *, input: Any = None,
+              compensate: Optional[Compensation] = None, after: Optional[List[str]] = None,
+              only_if: Optional[DataRef] = None) -> "WorkflowBlueprint":
+        """Runs another workflow (a blueprint or its name) as a step; its output is the child run's output, its failure
+        the step's. The engine starts the child and resolves `input` (references only: `input()`, `output()`, `ref()`,
+        in dicts and lists; the run's input when omitted). A child is not retried: give the child's own steps retries,
+        and the child workflow a `timeout_ms`. The child workflow must be registered before a run reaches this step."""
+        if input is not None:
+            _template(input, f"{name}.input")
+        self._check_condition(name, only_if)
+        self._validate_and_register(name, input, after)
+        child_name = workflow_def.name if isinstance(workflow_def, WorkflowBlueprint) else str(workflow_def)
+        self.steps.append(WorkflowStepDef(kind="child", name=name, workflow_name=child_name, input_spec=input,
+                                          compensate=compensate, after=list(after or []), only_if=only_if))
+        return self
+
+    def continue_as_new(self, *, input: Any = None, only_if: Optional[DataRef] = None, max_runs: Optional[int] = None,
+                        max_events: Optional[int] = None) -> "WorkflowBlueprint":
+        """When the run ends (and `only_if` is truthy), it closes `continued_as_new` and a fresh run of this workflow starts
+        with `input` (references only, resolved by the engine; the same input when omitted), at most `max_runs` runs."""
+        policy: Dict[str, Any] = {}
+        if input is not None:
+            policy["input"] = _template(input, "continue_as_new.input")
+        if only_if is not None:
+            if not isinstance(only_if, DataRef):
+                raise ValueError("continue_as_new: only_if must be a reference (input(), output(), ref())")
+            policy["only_if"] = only_if.expr
+        if max_runs is not None:
+            policy["max_runs"] = max_runs
+        if max_events is not None:
+            policy["max_events"] = max_events
+        self.continuation = policy
         return self
 
     def parallel(self, build_fn: Callable[["WorkflowBlueprint"], Any]) -> "WorkflowBlueprint":
@@ -381,6 +451,10 @@ class WorkflowBlueprint:
                 out.update({"signal": s.signal_name, "timeout_ms": s.timeout_ms})
             elif s.kind == "timer":
                 out["for_ms"] = s.duration_ms
+            elif s.kind == "child":
+                out["workflow"] = s.workflow_name
+                if s.input_spec is not None:
+                    out["input"] = _template(s.input_spec, f"{s.name}.input")
             else:
                 out["activity"] = s.activity_name
                 out["references"] = _collect_references(s.input_spec) if s.input_spec is not None else ["${input}"]
@@ -393,9 +467,12 @@ class WorkflowBlueprint:
                                     "backoff": s.retry.backoff, "maximum_ms": s.retry.maximum_ms}
                     if s.retry.non_retryable:
                         out["retry"]["non_retryable"] = list(s.retry.non_retryable)
+            if s.kind in ("step", "wait_for", "timer", "child"):
                 if s.compensate is not None:
                     comp_in = s.compensate.input if s.compensate.input is not None else output(s.name)
                     out["compensate"] = {"activity": s.compensate.activity_name, "references": _collect_references(comp_in)}
+                if s.only_if is not None:
+                    out["only_if"] = s.only_if.expr
             if s.after:
                 out["after"] = list(s.after)
             return out
@@ -409,6 +486,8 @@ class WorkflowBlueprint:
         }
         if self.timeout_ms is not None:
             blueprint["timeout_ms"] = self.timeout_ms  # the whole run's deadline, enforced by the engine
+        if self.continuation is not None:
+            blueprint["continue_as_new"] = dict(self.continuation)
         return blueprint
 
     def execute(self, workflow_input: Any, ctx: "ExecutionContext") -> Any:
@@ -422,6 +501,8 @@ class WorkflowBlueprint:
                 with ThreadPoolExecutor(max_workers=max(1, len(node.children))) as pool:
                     running = [(child.name, pool.submit(run_node, child)) for child in node.children]
                     return {name: fut.result() for name, fut in running}
+            if node.kind == "child":
+                raise RuntimeError(f"step {node.name!r} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)")
             if node.kind == "timer":
                 if node.name in ctx.checkpoints:
                     return ctx.checkpoints[node.name]
@@ -507,9 +588,10 @@ class WorkflowBlueprint:
             for node in nodes:
                 if node.kind in ("sequence", "parallel"):
                     visit(node.children)
-                elif node.kind == "step":
-                    found[_activity_name(self.name, node.name)] = step_activity(node)
-                    if node.compensate is not None:
+                else:
+                    if node.kind == "step":
+                        found[_activity_name(self.name, node.name)] = step_activity(node)
+                    if node.compensate is not None:  # a step, wait, timer or child can be undone
                         found[_activity_name(self.name, node.name, True)] = compensation_activity(node, node.compensate)
 
         visit(self.steps)

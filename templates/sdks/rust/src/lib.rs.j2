@@ -248,6 +248,22 @@ fn step_dependencies(spec: &Value, out: &mut Vec<String>) {
     }
 }
 
+fn is_reference(spec: &Value) -> bool {
+    matches!(spec, Value::String(s) if s.starts_with("${") && s.ends_with('}'))
+}
+
+/// A child's or continued run's input as the engine resolves it: references (`input`, `output`, `reference`) in
+/// objects and arrays. A literal value panics when the blueprint is built: compute a constant in a step and refer to
+/// its output.
+fn template(spec: &Value, at: &str) -> Value {
+    match spec {
+        Value::Object(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), template(v, &format!("{}.{}", at, k)))).collect()),
+        Value::Array(a) => Value::Array(a.iter().enumerate().map(|(i, v)| template(v, &format!("{}[{}]", at, i))).collect()),
+        v if is_reference(v) => v.clone(),
+        other => panic!("{}: {} is not a reference; the engine resolves this input, so only references are sent", at, other),
+    }
+}
+
 /// A task as the gateway leases it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct LeasedTask {
@@ -451,7 +467,8 @@ pub type Middleware<TApp> = Arc<dyn Fn(&ExecutionContext<TApp>, &dyn Fn() -> Res
 
 pub struct Compensation<TApp> {
     pub handler: Handler<TApp>,
-    /// The compensation's input (a reference or a value); the step's output when `None`.
+    /// The compensation's input (a reference or a value); the node's output (a step's, wait's, timer's or child's)
+    /// when `None`.
     pub input: Option<Value>,
 }
 
@@ -603,39 +620,143 @@ pub struct StepOptions<TApp> {
     pub heartbeat_ms: Option<u64>,
     /// How long the step may wait for a worker to take it (at least 1000).
     pub schedule_to_start_ms: Option<u64>,
+    /// A reference (`input`, `output`, `reference`): the step runs only when it is truthy (not null, false or "");
+    /// otherwise it is skipped and later references to its output are null.
+    pub only_if: Option<Value>,
 }
 
 impl<TApp> Default for StepOptions<TApp> {
     fn default() -> Self {
-        StepOptions { input: Value::Null, retry: None, compensate: None, after: vec![], timeout_ms: None, heartbeat_ms: None, schedule_to_start_ms: None }
+        StepOptions { input: Value::Null, retry: None, compensate: None, after: vec![], timeout_ms: None, heartbeat_ms: None, schedule_to_start_ms: None, only_if: None }
     }
 }
 
-/// Options of a `wait_for` or `timer` node (`Workflow::wait_for_with`, `Workflow::timer_with`).
-#[derive(Debug, Clone, Default)]
-pub struct WaitOptions {
-    /// Earlier steps this node also waits for, on top of what precedes it (enforced by the engine).
+/// Options of a `wait_for` or `timer` node (`Workflow::wait_for_with`, `Workflow::timer_with`), enforced by the engine.
+pub struct WaitOptions<TApp> {
+    /// Earlier steps this node also waits for, on top of what precedes it.
     pub after: Vec<String>,
+    /// A reference: the node waits only when it is truthy; otherwise it is skipped.
+    pub only_if: Option<Value>,
+    /// Undoes the wait when the run fails after it completed (activity `<workflow>/<node>/compensate`); its input
+    /// defaults to the node's output (the signal's payload, or the timer's `{timer, fired_at}`).
+    pub compensate: Option<Compensation<TApp>>,
+}
+
+impl<TApp> Default for WaitOptions<TApp> {
+    fn default() -> Self {
+        WaitOptions { after: vec![], only_if: None, compensate: None }
+    }
+}
+
+/// Options of a `child` node (`Workflow::child_with`), enforced by the engine. There is no `retry` or `timeout_ms`:
+/// the engine does not retry or time out a child (give the child workflow's steps retries, the child a `timeout_ms`).
+pub struct ChildOptions<TApp> {
+    /// The child run's input, resolved by the engine: a reference, or objects and arrays of references (a literal
+    /// value panics when the blueprint is built). `None` passes the parent run's input.
+    pub input: Option<Value>,
+    /// Undoes the child when the parent run fails after it completed; its input defaults to the child's output.
+    pub compensate: Option<Compensation<TApp>>,
+    /// Earlier steps the child also waits for, on top of what precedes it.
+    pub after: Vec<String>,
+    /// A reference: the child starts only when it is truthy; otherwise it is skipped.
+    pub only_if: Option<Value>,
+}
+
+impl<TApp> Default for ChildOptions<TApp> {
+    fn default() -> Self {
+        ChildOptions { input: None, compensate: None, after: vec![], only_if: None }
+    }
+}
+
+/// The workflow a `child` node starts: a `Workflow` (by its name) or a workflow name (any registered one, SDK or
+/// Crystal).
+pub trait ChildWorkflow {
+    fn workflow_name(&self) -> String;
+}
+
+impl ChildWorkflow for &str {
+    fn workflow_name(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl ChildWorkflow for String {
+    fn workflow_name(&self) -> String {
+        self.clone()
+    }
+}
+
+impl<TApp> ChildWorkflow for &Workflow<TApp> {
+    fn workflow_name(&self) -> String {
+        self.name.clone()
+    }
+}
+
+/// `Workflow::continue_as_new`: when the run ends and `only_if` holds, it closes `continued_as_new` and a fresh run
+/// of the workflow starts with `input`. Enforced by the engine.
+#[derive(Debug, Clone, Default)]
+pub struct ContinueAsNew {
+    /// The next run's input: references only (as `ChildOptions::input`); the same input when `None`.
+    pub input: Option<Value>,
+    /// A reference: continue only when it is truthy; always when `None`.
+    pub only_if: Option<Value>,
+    /// At most this many runs in the chain.
+    pub max_runs: Option<u64>,
+    /// Continue once the run's history holds this many events.
+    pub max_events: Option<u64>,
 }
 
 struct StepLimits {
-    after: Vec<String>,
     timeout_ms: Option<u64>,
     heartbeat_ms: Option<u64>,
     schedule_to_start_ms: Option<u64>,
 }
 
+/// What every runnable node may carry besides its kind: `after`, `only_if` and `compensate`.
+struct NodeExtras<TApp> {
+    after: Vec<String>,
+    only_if: Option<Value>,
+    compensate: Option<Compensation<TApp>>,
+}
+
+impl<TApp> NodeExtras<TApp> {
+    /// Adds `after`, `only_if` and `compensate` (its references, its input defaulting to the node's output).
+    fn apply(&self, name: &str, mut node: Value) -> Value {
+        if !self.after.is_empty() {
+            node["after"] = json!(self.after);
+        }
+        if let Some(c) = &self.compensate {
+            let mut crefs = vec![];
+            collect_references(&c.input.clone().unwrap_or_else(|| output(name, None)), &mut crefs);
+            node["compensate"] = json!({"activity": Value::Null, "references": crefs});
+        }
+        if let Some(cond) = &self.only_if {
+            node["only_if"] = cond.clone();
+        }
+        node
+    }
+}
+
 enum Node<TApp> {
-    Step { name: String, handler: Handler<TApp>, input: Value, retry: Option<RetryPolicy>, compensate: Option<Compensation<TApp>>, limits: StepLimits },
-    WaitFor { name: String, signal: String, timeout_ms: u64, after: Vec<String> },
-    Timer { name: String, duration_ms: u64, after: Vec<String> },
+    Step { name: String, handler: Handler<TApp>, input: Value, retry: Option<RetryPolicy>, limits: StepLimits, extras: NodeExtras<TApp> },
+    WaitFor { name: String, signal: String, timeout_ms: u64, extras: NodeExtras<TApp> },
+    Timer { name: String, duration_ms: u64, extras: NodeExtras<TApp> },
+    Child { name: String, workflow: String, input: Option<Value>, extras: NodeExtras<TApp> },
     Group { name: String, parallel: bool, children: Vec<Node<TApp>> },
+}
+
+fn retry_blueprint(r: &RetryPolicy) -> Value {
+    let mut out = json!({"attempts": r.attempts, "initial_ms": r.initial_ms, "backoff": r.backoff, "maximum_ms": r.maximum_ms});
+    if !r.non_retryable.is_empty() {
+        out["non_retryable"] = json!(r.non_retryable);
+    }
+    out
 }
 
 impl<TApp> Node<TApp> {
     fn blueprint(&self) -> Value {
         match self {
-            Node::Step { name, input, retry, compensate, limits, .. } => {
+            Node::Step { name, input, retry, limits, extras, .. } => {
                 let mut refs = vec![];
                 if input.is_null() {
                     refs.push("${input}".to_string());
@@ -649,23 +770,19 @@ impl<TApp> Node<TApp> {
                     }
                 }
                 if let Some(r) = retry {
-                    node["retry"] = json!({"attempts": r.attempts, "initial_ms": r.initial_ms, "backoff": r.backoff, "maximum_ms": r.maximum_ms});
-                    if !r.non_retryable.is_empty() {
-                        node["retry"]["non_retryable"] = json!(r.non_retryable);
-                    }
+                    node["retry"] = retry_blueprint(r);
                 }
-                if !limits.after.is_empty() {
-                    node["after"] = json!(limits.after);
-                }
-                if let Some(c) = compensate {
-                    let mut crefs = vec![];
-                    collect_references(&c.input.clone().unwrap_or_else(|| output(name, None)), &mut crefs);
-                    node["compensate"] = json!({"activity": Value::Null, "references": crefs});
-                }
-                node
+                extras.apply(name, node)
             }
-            Node::WaitFor { name, signal, timeout_ms, after } => with_after(json!({"name": name, "kind": "wait_for", "signal": signal, "timeout_ms": timeout_ms}), after),
-            Node::Timer { name, duration_ms, after } => with_after(json!({"name": name, "kind": "timer", "for_ms": duration_ms}), after),
+            Node::WaitFor { name, signal, timeout_ms, extras } => extras.apply(name, json!({"name": name, "kind": "wait_for", "signal": signal, "timeout_ms": timeout_ms})),
+            Node::Timer { name, duration_ms, extras } => extras.apply(name, json!({"name": name, "kind": "timer", "for_ms": duration_ms})),
+            Node::Child { name, workflow, input, extras } => {
+                let mut node = json!({"name": name, "kind": "child", "workflow": workflow});
+                if let Some(i) = input {
+                    node["input"] = template(i, &format!("{}.input", name));
+                }
+                extras.apply(name, node)
+            }
             Node::Group { name, parallel, children } => json!({
                 "name": name, "kind": if *parallel { "parallel" } else { "sequence" },
                 "children": children.iter().map(|c| c.blueprint()).collect::<Vec<_>>(),
@@ -675,19 +792,13 @@ impl<TApp> Node<TApp> {
 
     fn name(&self) -> &str {
         match self {
-            Node::Step { name, .. } | Node::WaitFor { name, .. } | Node::Timer { name, .. } | Node::Group { name, .. } => name,
+            Node::Step { name, .. } | Node::WaitFor { name, .. } | Node::Timer { name, .. } | Node::Child { name, .. } | Node::Group { name, .. } => name,
         }
     }
 }
 
-fn with_after(mut node: Value, after: &[String]) -> Value {
-    if !after.is_empty() {
-        node["after"] = json!(after);
-    }
-    node
-}
-
-/// A code-first workflow, the same DSL as `JoobQPro::Workflows::DSL` (step, wait_for, timer, parallel, sequence).
+/// A code-first workflow, the same DSL as `JoobQPro::Workflows::DSL` (step, wait_for, timer, child, parallel,
+/// sequence, continue_as_new).
 pub struct Workflow<TApp> {
     pub name: String,
     pub version: u32,
@@ -697,11 +808,12 @@ pub struct Workflow<TApp> {
     pub queries: HashMap<String, Value>,
     nodes: Vec<Node<TApp>>,
     declared: HashSet<String>,
+    continuation: Option<Value>,
 }
 
 impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     pub fn new(name: impl Into<String>) -> Self {
-        Workflow { name: name.into(), version: 1, timeout_ms: None, task_queue: "workflows".into(), queries: HashMap::new(), nodes: vec![], declared: HashSet::new() }
+        Workflow { name: name.into(), version: 1, timeout_ms: None, task_queue: "workflows".into(), queries: HashMap::new(), nodes: vec![], declared: HashSet::new(), continuation: None }
     }
 
     pub fn version(mut self, version: u32) -> Self {
@@ -729,7 +841,32 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         if let Some(t) = self.timeout_ms {
             blueprint["timeout_ms"] = json!(t);
         }
+        if let Some(c) = &self.continuation {
+            blueprint["continue_as_new"] = c.clone();
+        }
         blueprint
+    }
+
+    /// When the run ends (and `options.only_if` is truthy), it closes `continued_as_new` and a fresh run of this
+    /// workflow starts with `options.input` (references only, resolved by the engine; the same input when `None`),
+    /// at most `max_runs` runs. Panics on a literal input or an `only_if` that is not a reference.
+    pub fn continue_as_new(mut self, options: ContinueAsNew) -> Self {
+        let mut policy = json!({});
+        if let Some(i) = &options.input {
+            policy["input"] = template(i, "continue_as_new.input");
+        }
+        if let Some(cond) = &options.only_if {
+            assert!(is_reference(cond), "continue_as_new: only_if must be a reference (input, output, reference), not {}", cond);
+            policy["only_if"] = cond.clone();
+        }
+        if let Some(n) = options.max_runs {
+            policy["max_runs"] = json!(n);
+        }
+        if let Some(n) = options.max_events {
+            policy["max_events"] = json!(n);
+        }
+        self.continuation = Some(policy);
+        self
     }
 
     pub fn query(mut self, name: impl Into<String>, expr: Value) -> Self {
@@ -749,6 +886,18 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         }
     }
 
+    /// Checks a node's `only_if`: a reference, to the input or to earlier steps only.
+    fn check_condition(&self, name: &str, only_if: &Option<Value>) {
+        if let Some(cond) = only_if {
+            assert!(is_reference(cond), "step {:?} in workflow {:?}: only_if must be a reference (input, output, reference), not {}", name, self.name, cond);
+            let mut deps = vec![];
+            step_dependencies(cond, &mut deps);
+            for d in deps {
+                assert!(d != name && self.declared.contains(&d), "step {:?}: only_if refers to unknown or later step {:?}", name, d);
+            }
+        }
+    }
+
     /// A step that gets the workflow input.
     pub fn step<F>(self, name: impl Into<String>, handler: F) -> Self
     where
@@ -762,9 +911,11 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         F: Fn(Value, &ExecutionContext<TApp>) -> Result<Value> + Send + Sync + 'static,
     {
         let name = name.into();
+        self.check_condition(&name, &options.only_if);
         self.declare(&name, &options.input, &options.after);
-        let limits = StepLimits { after: options.after, timeout_ms: options.timeout_ms, heartbeat_ms: options.heartbeat_ms, schedule_to_start_ms: options.schedule_to_start_ms };
-        self.nodes.push(Node::Step { name, handler: Arc::new(handler), input: options.input, retry: options.retry, compensate: options.compensate, limits });
+        let limits = StepLimits { timeout_ms: options.timeout_ms, heartbeat_ms: options.heartbeat_ms, schedule_to_start_ms: options.schedule_to_start_ms };
+        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate };
+        self.nodes.push(Node::Step { name, handler: Arc::new(handler), input: options.input, retry: options.retry, limits, extras });
         self
     }
 
@@ -773,11 +924,14 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         self.wait_for_with(name, signal, timeout_ms, WaitOptions::default())
     }
 
-    /// `wait_for` with options (`after`: earlier steps it also waits for).
-    pub fn wait_for_with(mut self, name: impl Into<String>, signal: impl Into<String>, timeout_ms: u64, options: WaitOptions) -> Self {
+    /// `wait_for` with options (`after`: earlier steps it also waits for; `only_if`; `compensate`, whose input
+    /// defaults to the signal's payload).
+    pub fn wait_for_with(mut self, name: impl Into<String>, signal: impl Into<String>, timeout_ms: u64, options: WaitOptions<TApp>) -> Self {
         let name = name.into();
+        self.check_condition(&name, &options.only_if);
         self.declare(&name, &Value::Null, &options.after);
-        self.nodes.push(Node::WaitFor { name, signal: signal.into(), timeout_ms, after: options.after });
+        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate };
+        self.nodes.push(Node::WaitFor { name, signal: signal.into(), timeout_ms, extras });
         self
     }
 
@@ -786,11 +940,37 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         self.timer_with(name, duration_ms, WaitOptions::default())
     }
 
-    /// `timer` with options (`after`: earlier steps it also waits for).
-    pub fn timer_with(mut self, name: impl Into<String>, duration_ms: u64, options: WaitOptions) -> Self {
+    /// `timer` with options (`after`: earlier steps it also waits for; `only_if`; `compensate`, whose input
+    /// defaults to the timer's output).
+    pub fn timer_with(mut self, name: impl Into<String>, duration_ms: u64, options: WaitOptions<TApp>) -> Self {
         let name = name.into();
+        self.check_condition(&name, &options.only_if);
         self.declare(&name, &Value::Null, &options.after);
-        self.nodes.push(Node::Timer { name, duration_ms, after: options.after });
+        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate };
+        self.nodes.push(Node::Timer { name, duration_ms, extras });
+        self
+    }
+
+    /// Runs another workflow (a `Workflow` or its name) as a step and waits for it; its output is the child run's
+    /// output, its failure the step's. The engine starts the child with the parent run's input. A child is not
+    /// retried: give the child's own steps retries, and the child workflow a `timeout_ms`. The child workflow must be
+    /// registered before a run reaches this step.
+    pub fn child(self, name: impl Into<String>, workflow: impl ChildWorkflow) -> Self {
+        self.child_with(name, workflow, ChildOptions::default())
+    }
+
+    /// `child` with options: `input` (references only, resolved by the engine), `compensate`, `after`, `only_if`
+    /// (not on itself). Panics on a literal input. Needs the engine:
+    /// no handler is registered for it, and a run the worker conducts itself fails at the child.
+    pub fn child_with(mut self, name: impl Into<String>, workflow: impl ChildWorkflow, options: ChildOptions<TApp>) -> Self {
+        let name = name.into();
+        if let Some(i) = &options.input {
+            template(i, &format!("{}.input", name));
+        }
+        self.check_condition(&name, &options.only_if);
+        self.declare(&name, options.input.as_ref().unwrap_or(&Value::Null), &options.after);
+        let extras = NodeExtras { after: options.after, only_if: options.only_if, compensate: options.compensate };
+        self.nodes.push(Node::Child { name, workflow: workflow.workflow_name(), input: options.input, extras });
         self
     }
 
@@ -844,9 +1024,12 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
     pub fn activities(&self) -> HashMap<String, Handler<TApp>> {
         fn visit<TApp: Send + Sync + 'static>(workflow: &str, nodes: &[Node<TApp>], found: &mut HashMap<String, Handler<TApp>>) {
             for node in nodes {
-                match node {
-                    Node::Group { children, .. } => visit(workflow, children, found),
-                    Node::Step { name, handler, input: spec, compensate, .. } => {
+                let (name, extras) = match node {
+                    Node::Group { children, .. } => {
+                        visit(workflow, children, found);
+                        continue;
+                    }
+                    Node::Step { name, handler, input: spec, extras, .. } => {
                         let (handler, spec) = (handler.clone(), spec.clone());
                         found.insert(
                             activity_name(workflow, name, false),
@@ -854,18 +1037,20 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
                                 handler(resolve_references(&spec, &workflow_input, &ctx.checkpoints()), ctx)
                             }),
                         );
-                        if let Some(c) = compensate {
-                            let comp_handler = c.handler.clone();
-                            let comp_spec = c.input.clone().unwrap_or_else(|| output(name, None));
-                            found.insert(
-                                activity_name(workflow, name, true),
-                                Arc::new(move |workflow_input: Value, ctx: &ExecutionContext<TApp>| {
-                                    comp_handler(resolve_references(&comp_spec, &workflow_input, &ctx.checkpoints()), ctx)
-                                }),
-                            );
-                        }
+                        (name, extras)
                     }
-                    Node::WaitFor { .. } | Node::Timer { .. } => {}
+                    // The engine runs waits, timers and child workflows itself; only their compensations are ours.
+                    Node::WaitFor { name, extras, .. } | Node::Timer { name, extras, .. } | Node::Child { name, extras, .. } => (name, extras),
+                };
+                if let Some(c) = &extras.compensate {
+                    let comp_handler = c.handler.clone();
+                    let comp_spec = c.input.clone().unwrap_or_else(|| output(name, None));
+                    found.insert(
+                        activity_name(workflow, name, true),
+                        Arc::new(move |workflow_input: Value, ctx: &ExecutionContext<TApp>| {
+                            comp_handler(resolve_references(&comp_spec, &workflow_input, &ctx.checkpoints()), ctx)
+                        }),
+                    );
                 }
             }
         }
@@ -922,7 +1107,8 @@ fn run_node<TApp: Send + Sync + 'static>(
             }
             Err(Error::suspended(json!({"step_id": name, "kind": "signal", "signal": signal, "timeout_ms": timeout_ms})))
         }
-        Node::Step { name, handler, input: spec, retry, compensate, .. } => {
+        Node::Child { name, .. } => Err(Error::new(format!("step {:?} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)", name))),
+        Node::Step { name, handler, input: spec, retry, extras, .. } => {
             let step_in = resolve_references(spec, input, &ctx.checkpoints());
             let out = ctx.step(name, || {
                 let attempts = retry.as_ref().map(|r| r.attempts.max(1)).unwrap_or(1);
@@ -943,7 +1129,7 @@ fn run_node<TApp: Send + Sync + 'static>(
                     }
                 }
             })?;
-            if let Some(c) = compensate {
+            if let Some(c) = &extras.compensate {
                 comps.lock().unwrap().push((name.clone(), c.clone()));
             }
             Ok(out)

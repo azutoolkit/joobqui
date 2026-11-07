@@ -354,14 +354,50 @@
   conformance: []
   source: 'spec/golden/openapi.json (/api/v1/workflows/{id}/continue-as-new, /updates/{name}, /scopes/{scope}/cancel, /replay, /migrate)'
 
-- id: wf-sdk-batch2
-  name: 'Child workflows, scopes, updates, continue-as-new, change gates, only_if and compensation on waits in the SDKs'
+- id: wf-only-if
+  name: 'Conditional steps (only_if)'
+  tier: pro
+  page: develop/workflows/constructs.md
+  status: shipped
+  languages: all
+  conformance: [wf_only_if]
+  source: 'templates/sdks/CONTRACT.md (Options the engine enforces), src/services/api/sdk_blueprints.cr (normal_node, check_ancestry!)'
+
+- id: wf-child
+  name: 'Child workflows'
+  tier: pro
+  page: develop/workflows/constructs.md
+  status: shipped
+  languages: all
+  conformance: [wf_child]
+  source: 'templates/sdks/CONTRACT.md (child), src/services/api/sdk_blueprints.cr (template, place), src/services/api/resources/sdk_gateway.cr (run_context)'
+
+- id: wf-continue-as-new
+  name: 'Continue-as-new'
+  tier: pro
+  page: develop/workflows/constructs.md
+  status: shipped
+  languages: all
+  conformance: [wf_continue_as_new]
+  source: 'templates/sdks/CONTRACT.md (continue_as_new), src/services/api/sdk_blueprints.cr (normal_continue, compile)'
+
+- id: wf-wait-compensation
+  name: 'Compensation on waits, timers and children'
+  tier: pro
+  page: develop/workflows/sagas.md
+  status: shipped
+  languages: all
+  conformance: [wf_wait_compensation]
+  source: 'templates/sdks/CONTRACT.md (compensate row), src/services/api/sdk_blueprints.cr (compensation)'
+
+- id: wf-sdk-batch2b
+  name: 'Cancellation scopes, update handlers and change gates in the SDKs'
   tier: pro
   page: develop/workflows/coming.md
   status: coming
   languages: sdks
   conformance: []
-  source: 'not on master at this commit (E3.3 batch 2)'
+  source: 'not on master at this commit (E3.3 batch 2b)'
 
 - id: roles-tokens
   name: 'Roles, API tokens and the SDK token'

@@ -112,12 +112,28 @@ Options the engine enforces (they need the engine; a run the worker conducts its
 
 | Option | On | Engine meaning |
 |--------|----|----------------|
-| `after: [step, ...]` | `step`, `wait_for`, `timer` | Also wait for these earlier steps, on top of what precedes the node (the Crystal DSL's `after:`): a `parallel` branch can wait for a sibling. An unknown step or a cycle is refused (422). |
+| `after: [step, ...]` | `step`, `wait_for`, `timer`, `child` | Also wait for these earlier steps, on top of what precedes the node (the Crystal DSL's `after:`): a `parallel` branch can wait for a sibling. An unknown step or a cycle is refused (422). |
 | `timeout_ms` | `step` | How long one attempt may run (default 24 h); a timed-out attempt is retried by the policy. |
 | `heartbeat_ms` (≥ 1000) | `step` | How long the handler may go without calling `ctx.heartbeat()`. The task carries `heartbeat_ms`; `ctx.heartbeat()` then also sends `POST /sdk/tasks/:token/heartbeat` (at most every third of it). Only that call is a heartbeat to the engine: the worker's own lease renewals (`POST /sdk/tasks/heartbeat`) are not, so a handler that hangs in a live worker is timed out. |
 | `schedule_to_start_ms` (≥ 1000) | `step` | How long the step may wait for a worker to take it. |
 | `retry.non_retryable: [type, ...]` | `step` | Error types that end the step at once, matched exactly against the `error_class` the worker reports: Python, Java, .NET the simple class name; Ruby `error.class.name` and PHP `get_class` (with their module or namespace, e.g. `Billing::CardDeclined`, `App\CardDeclined`); TypeScript `err.name` (set `this.name` in the error's constructor); Go the type's name (pointers removed, no package); Rust the error's `class` (`Error::with_class`). |
 | blueprint `timeout_ms` | workflow | The whole run's deadline: the run ends `timed_out`. None by default. |
+| `only_if: ref` | `step`, `wait_for`, `timer`, `child` | Run the node only when the reference is truthy (not null, false or ""); otherwise it is `skipped` and later references to its output are null. |
+| `compensate:` | `wait_for`, `timer`, `child` (as on `step`) | Undo a wait, timer or child that completed when the run fails; the input defaults to its output. The activity is `<workflow>/<node>/compensate`. |
+| `child(name, workflow, input:)` | node kind `child` | Start another workflow (any registered one, SDK or Crystal) and wait for it; the node's output is the child run's output, its failure the node's (it is not retried: give the child's own steps retries, and the child workflow a `timeout_ms` for a deadline; `retry` and `timeout_ms` on a child are refused). The child must be registered before a run reaches the node, or the engine quarantines the parent run. The child's steps see the parent's `ctx.context`. |
+| `continue_as_new(input:, only_if:, max_runs:, max_events:)` | workflow | When the run ends and `only_if` holds, it closes `continued_as_new` and a fresh run starts with `input` (the same input by default), at most `max_runs` runs; the next runs keep the first run's `ctx.context`. |
+
+A child's `input` and `continue_as_new`'s `input` are resolved by the engine, not by SDK code, so they carry only
+references: a `${...}` string, or objects and lists of them (`{"x": "${steps.pre.output.x}"}`). A literal value is
+refused (422); compute a constant in a step and refer to its output. What the engine resolves when a node starts (its
+`only_if`, a child's `input`) may only read steps that run before it (its dependencies, through order or `after:`): a
+parallel sibling or a later step is refused. `continue_as_new` with `max_events` may continue a run in the middle, so
+its `input` may then only use `${input...}`.
+
+With the engine off (`JOOBQUI_WORKFLOW_ENGINE=off`) the worker conducts runs itself and cannot honour `only_if`,
+`child`, `continue_as_new` or compensation on waits and timers: a blueprint using them is refused (422). The other
+options above are ignored then. An SDK talks to a server of its own version or later: an older server drops the fields
+it does not know.
 
 Every worker of a task queue whose blueprints use `heartbeat_ms` must run an SDK that beats (this release or later):
 an older worker ignores the task's `heartbeat_ms`, never beats, and its steps are timed out.
@@ -154,12 +170,16 @@ At start, before it registers itself, the worker sends each registered workflow'
 
 ```json
 {"name": "checkout", "version": 1, "task_queue": "workflows", "timeout_ms": 3600000,
+ "continue_as_new": {"input": {"cursor": "${steps.reserve.output.next}"}, "only_if": "${steps.reserve.output.more}", "max_runs": 100},
  "queries": {"total": "${steps.charge.output.amount}"},
  "nodes": [
    {"name": "reserve", "kind": "step", "activity": "reserve_stock", "references": ["${input.sku}"],
     "timeout_ms": 30000, "heartbeat_ms": 5000, "schedule_to_start_ms": 60000,
     "retry": {"attempts": 3, "initial_ms": 100, "backoff": 2.0, "maximum_ms": 1000, "non_retryable": ["OutOfStock"]},
     "compensate": {"activity": "release_stock", "references": ["${steps.reserve.output}"]}},
+   {"name": "gift_wrap", "kind": "step", "references": ["${input}"], "only_if": "${input.gift}"},
+   {"name": "invoice", "kind": "child", "workflow": "invoicing", "input": {"order": "${steps.reserve.output}"},
+    "retry": {"attempts": 2, "initial_ms": 1000, "backoff": 2.0, "maximum_ms": 30000}},
    {"name": "parallel_2", "kind": "parallel", "children": [{"name": "charge", "kind": "step", "references": ["${input}"]},
      {"name": "receipt", "kind": "step", "references": ["${input}"], "after": ["charge"]}]},
    {"name": "approval", "kind": "wait_for", "signal": "approve", "timeout_ms": 60000},

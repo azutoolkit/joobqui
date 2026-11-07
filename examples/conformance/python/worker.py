@@ -340,6 +340,23 @@ def sleepy(inp, ctx):
     return {"ok": True}
 
 
+def check(inp, ctx):
+    return {"go": False, "yes": True}
+
+
+def pre(inp, ctx):
+    return {"x": 5}
+
+
+def count(inp, ctx):
+    n = inp["n"] + 1
+    return {"n": n, "more": n < 3}
+
+
+def release_hold(inp, ctx):
+    return {"released_hold": inp}
+
+
 def blueprints():
     def wf(kind):
         return workflow(f"conf-{kind}-{LANG}", task_queue=WF_QUEUE)
@@ -391,6 +408,21 @@ def blueprints():
         # region wf-timeout
         workflow(f"conf-deadline-{LANG}", task_queue=WF_QUEUE, timeout_ms=1500).step("slow", sleepy),
         # endregion wf-timeout
+        # region wf-only-if
+        wf("cond").step("check", check).step("skipped", ok, only_if=output("check", "go"))
+                  .step("ran", ok, only_if=output("check", "yes")),
+        # endregion wf-only-if
+        # region wf-child
+        wf("parent").step("pre", pre).child("kid", f"conf-steps-{LANG}", input={"x": output("pre", "x")}),
+        # endregion wf-child
+        # region wf-continue-as-new
+        wf("loop").step("count", count, input={"n": input("n")})
+                  .continue_as_new(input={"n": output("count", "n")}, only_if=output("count", "more")),
+        # endregion wf-continue-as-new
+        # region wf-wait-compensation
+        wf("waitsaga").timer("hold", for_ms=300, compensate=compensation(release_hold, input=output("hold")))
+                      .step("charge", charge),
+        # endregion wf-wait-compensation
     ]
 
 

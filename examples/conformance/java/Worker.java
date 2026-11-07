@@ -1,5 +1,7 @@
 // Java conformance worker (script/sdk-conformance, templates/sdks/CONTRACT.md).
 import io.joobq.JoobQClient;
+import io.joobq.JoobQClient.ChildOptions;
+import io.joobq.JoobQClient.ContinueAsNewOptions;
 import io.joobq.JoobQClient.DSL;
 import io.joobq.JoobQClient.EnqueueOptions;
 import io.joobq.JoobQClient.ExecutionContext;
@@ -10,6 +12,7 @@ import io.joobq.JoobQClient.NonRetryableException;
 import io.joobq.JoobQClient.RateLimitResult;
 import io.joobq.JoobQClient.ScheduleOptions;
 import io.joobq.JoobQClient.StepOptions;
+import io.joobq.JoobQClient.WaitOptions;
 import io.joobq.JoobQClient.WorkflowBlueprint;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -120,6 +123,28 @@ public final class Worker {
         long start = System.currentTimeMillis();
         Thread.sleep(300);
         return map("start_ms", start, "end_ms", System.currentTimeMillis());
+    }
+
+    /** Fails for good: the saga and waitsaga workflows compensate after it. */
+    static Object charge(Object i, JoobQClient.ExecutionContext<App> ctx) {
+        throw new NonRetryableException("card declined");
+    }
+
+    static Object check(Object i, JoobQClient.ExecutionContext<App> ctx) {
+        return map("go", false, "yes", true);
+    }
+
+    static Object pre(Object i, JoobQClient.ExecutionContext<App> ctx) {
+        return map("x", 5);
+    }
+
+    static Object count(Object i, JoobQClient.ExecutionContext<App> ctx) {
+        long n = num(m(i).get("n")) + 1;
+        return map("n", n, "more", n < 3);
+    }
+
+    static Object releaseHold(Object i, JoobQClient.ExecutionContext<App> ctx) {
+        return map("released_hold", i);
     }
 
     static Object declined(Object i, JoobQClient.ExecutionContext<App> ctx) {
@@ -288,9 +313,7 @@ public final class Worker {
                 .step("reserve", (i, ctx) -> map("reservation", "res-" + m(i).get("probe")),
                     StepOptions.<App>input(map("probe", DSL.input("probe")))
                         .compensate(DSL.compensation((i, ctx) -> map("released", i), DSL.output("reserve", "reservation"))))
-                .step("charge", (i, ctx) -> {
-                    throw new NonRetryableException("card declined");
-                }),
+                .step("charge", Worker::charge),
             // #endregion wf-saga
             // #region wf-parallel
             wf("parallel")
@@ -340,8 +363,26 @@ public final class Worker {
                 StepOptions.<App>none().heartbeatMs(2500).retry(DSL.retryPolicy(2, 10, 2.0, 30_000))),
             // #endregion wf-heartbeat
             // #region wf-timeout
-            wf("deadline").timeoutMs(1500).step("slow", Worker::sleepy));
+            wf("deadline").timeoutMs(1500).step("slow", Worker::sleepy),
             // #endregion wf-timeout
+            // #region wf-only-if
+            wf("cond").step("check", Worker::check)
+                .step("skipped", Worker::ok, StepOptions.<App>none().onlyIf(DSL.output("check", "go")))
+                .step("ran", Worker::ok, StepOptions.<App>none().onlyIf(DSL.output("check", "yes"))),
+            // #endregion wf-only-if
+            // #region wf-child
+            wf("parent").step("pre", Worker::pre)
+                .child("kid", "conf-steps-" + LANG, ChildOptions.input(map("x", DSL.output("pre", "x")))),
+            // #endregion wf-child
+            // #region wf-continue-as-new
+            wf("loop").step("count", Worker::count, StepOptions.input(map("n", DSL.input("n"))))
+                .continueAsNew(ContinueAsNewOptions.input(map("n", DSL.output("count", "n"))).onlyIf(DSL.output("count", "more"))),
+            // #endregion wf-continue-as-new
+            // #region wf-wait-compensation
+            wf("waitsaga")
+                .timer("hold", 300, WaitOptions.<App>none().compensate(DSL.compensation(Worker::releaseHold, DSL.output("hold"))))
+                .step("charge", Worker::charge));
+            // #endregion wf-wait-compensation
 
         // #region worker
         JoobQClient client = new JoobQClient(System.getenv("JOOBQ_GATEWAY_URL"), System.getenv("JOOBQ_SDK_TOKEN"));

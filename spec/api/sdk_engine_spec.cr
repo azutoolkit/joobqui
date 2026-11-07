@@ -5,6 +5,8 @@ require "./access_support"
 # and closes the run from the outcomes the worker reports.
 module EngineSpec
   HEADERS = {"Authorization" => "Bearer #{ApiSpec::TOKEN}"}
+  # The hash `blueprint` had before E3.3: blueprints that use none of the new fields must keep it.
+  BLUEPRINT_HASH = "95c321c26e75d812"
 
   def self.blueprint : NamedTuple
     {name: "eng-flow", version: 1, task_queue: "eng-q", queries: {"doubled" => "${steps.a.output.doubled}"}, nodes: [
@@ -332,6 +334,120 @@ describe "SDK blueprint step options (E3.3)" do
       end
       history = ApiSpec.get("/api/v1/workflows/opt-1/history", headers: EngineSpec::HEADERS, on: server).json["items"].as_a
       history.count { |event| event["type"].as_s == "step_started" && event["step_id"]?.try(&.as_s) == "y" }.should eq(1)
+    ensure
+      conductor.stop
+    end
+  end
+end
+
+describe "SDK blueprint constructs (E3.3 batch 2a)" do
+  before_each do
+    pending!("Redis not reachable") unless ApiSpec.redis_up?
+    AccessSpec.reset
+  end
+
+  constructs = {name: "cons-flow", version: 1, task_queue: "eng-q", queries: {} of String => String,
+                continue_as_new: {input: {n: "${steps.count.output.n}"}, only_if: "${steps.count.output.more}", max_runs: 5},
+                nodes: [
+                  {name: "count", kind: "step", references: ["${input.n}"]},
+                  {name: "hold", kind: "timer", for_ms: 10, compensate: {references: ["${steps.hold.output}"]}},
+                  {name: "maybe", kind: "step", only_if: "${steps.count.output.more}"},
+                  {name: "kid", kind: "child", workflow: "eng-flow", input: {x: "${steps.count.output.n}"}},
+                ]}
+
+  it "compiles child steps, only_if, compensation on waits and continue_as_new into the engine definition" do
+    server = AccessSpec.server(workflow_engine: true)
+    reg = ApiSpec.post("/api/v1/sdk/blueprints", {name: "cons-flow", sdk_language: "python", blueprint: constructs},
+      headers: EngineSpec::HEADERS, on: server)
+    reg.status.should eq(200)
+    definition = JSON.parse(ApiSpec.store.redis.get("joobq_pro:wf:def:cons-flow:#{reg.json["definition"].as_s}").not_nil!)
+    steps = definition["steps"].as_a.to_h { |step| {step["id"].as_s, step} }
+    steps["hold"]["compensate"]["activity"].as_s.should eq("cons-flow/hold/compensate")
+    steps["maybe"]["when"].as_s.should eq("${steps.count.output.more}")
+    kid = steps["kid"]
+    {kid["kind"].as_s, kid["workflow"].as_s, kid["input"]["x"].as_s}.should eq({"child_workflow", "eng-flow", "${steps.count.output.n}"})
+    kid["timeout_ms"]?.try(&.raw).should be_nil
+    policy = definition["continue_as_new"]
+    {policy["input"]["n"].as_s, policy["when"].as_s, policy["max_runs"].as_i}.should eq({"${steps.count.output.n}", "${steps.count.output.more}", 5})
+  end
+
+  it "refuses literal child inputs, conditions that are not references, and constructs on groups" do
+    server = AccessSpec.server(workflow_engine: true)
+    refused = [
+      {name: "lit", version: 1, nodes: [{name: "kid", kind: "child", workflow: "x", input: {mode: "fast"}}]},
+      {name: "lit2", version: 1, nodes: [{name: "kid", kind: "child", workflow: "x", input: 7}]},
+      {name: "unk", version: 1, nodes: [{name: "kid", kind: "child", workflow: "x", input: "${steps.nope.output}"}]},
+      {name: "cond", version: 1, nodes: [{name: "a", kind: "step", only_if: "yes"}]},
+      {name: "grp", version: 1, nodes: [{name: "g", kind: "sequence", only_if: "${input.go}", children: [{name: "a", kind: "step"}]}]},
+      {name: "can", version: 1, continue_as_new: {input: {n: 1}}, nodes: [{name: "a", kind: "step"}]},
+      {name: "can2", version: 1, continue_as_new: {max_runs: 0}, nodes: [{name: "a", kind: "step"}]},
+      {name: "can3", version: 1, continue_as_new: {input: {n: "${steps.a.output.n}"}, max_events: 1000}, nodes: [{name: "a", kind: "step"}]},
+      {name: "can4", version: 1, continue_as_new: {max_events: 2}, nodes: [{name: "a", kind: "step"}, {name: "b", kind: "step"}]},
+      {name: "can5", version: 1, continue_as_new: {max_runs: 99_999_999_999}, nodes: [{name: "a", kind: "step"}]},
+      {name: "kidretry", version: 1, nodes: [{name: "kid", kind: "child", workflow: "x", retry: {attempts: 3}}]},
+      {name: "kidtime", version: 1, nodes: [{name: "kid", kind: "child", workflow: "x", timeout_ms: 1000}]},
+      {name: "unkcond", version: 1, nodes: [{name: "a", kind: "step", only_if: "${steps.nope.output}"}]},
+      {name: "selfcond", version: 1, nodes: [{name: "a", kind: "step", only_if: "${steps.a.output}"}]},
+      {name: "sibcond", version: 1, nodes: [{name: "p", kind: "parallel", children: [
+        {name: "a", kind: "step"}, {name: "b", kind: "step", only_if: "${steps.a.output.ok}"},
+      ]}]},
+      {name: "sibkid", version: 1, nodes: [{name: "p", kind: "parallel", children: [
+        {name: "a", kind: "step"}, {name: "kid", kind: "child", workflow: "x", input: "${steps.a.output}"},
+      ]}]},
+      {name: "grpcomp", version: 1, nodes: [{name: "g", kind: "sequence", compensate: {references: [] of String}, children: [{name: "a", kind: "step"}]}]},
+    ]
+    refused.each do |blueprint|
+      reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: blueprint[:name], sdk_language: "python", blueprint: blueprint},
+        headers: EngineSpec::HEADERS, on: server)
+      {blueprint[:name], reply.status}.should eq({blueprint[:name], 422})
+    end
+    # A sibling may be read once `after:` makes it a dependency; an empty `after` on a group is still accepted.
+    ok = {name: "sibafter", version: 1, nodes: [{name: "p", kind: "parallel", after: [] of String, children: [
+      {name: "a", kind: "step"}, {name: "b", kind: "step", after: ["a"], only_if: "${steps.a.output.ok}"},
+    ]}]}
+    ApiSpec.post("/api/v1/sdk/blueprints", {name: "sibafter", sdk_language: "python", blueprint: ok},
+      headers: EngineSpec::HEADERS, on: server).status.should eq(200)
+  end
+
+  it "refuses the engine-only constructs when the engine is off, which would run a guarded step" do
+    server = AccessSpec.server(workflow_engine: false)
+    [
+      {name: "off-cond", version: 1, nodes: [{name: "a", kind: "step"}, {name: "b", kind: "step", only_if: "${steps.a.output.ok}"}]},
+      {name: "off-kid", version: 1, nodes: [{name: "kid", kind: "child", workflow: "x"}]},
+      {name: "off-can", version: 1, continue_as_new: {max_runs: 2}, nodes: [{name: "a", kind: "step"}]},
+      {name: "off-comp", version: 1, nodes: [{name: "t", kind: "timer", for_ms: 10, compensate: {references: [] of String}}]},
+    ].each do |blueprint|
+      reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: blueprint[:name], sdk_language: "python", blueprint: blueprint},
+        headers: EngineSpec::HEADERS, on: server)
+      {blueprint[:name], reply.status}.should eq({blueprint[:name], 422})
+      reply.json["error"]["message"].as_s.should contain("workflow engine")
+    end
+  end
+
+  it "keeps the hash of a blueprint that uses none of the new fields" do
+    server = AccessSpec.server(workflow_engine: true)
+    reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: "eng-flow", sdk_language: "python", blueprint: EngineSpec.blueprint},
+      headers: EngineSpec::HEADERS, on: server)
+    reply.json["blueprint_hash"].as_s.should eq(EngineSpec::BLUEPRINT_HASH) # changing it re-versions every SDK workflow
+  end
+
+  it "gives a child run the parent's context" do
+    server = AccessSpec.server(workflow_engine: true)
+    conductor = server.conductor.not_nil!
+    conductor.start
+    begin
+      ApiSpec.post("/api/v1/sdk/blueprints", {name: "eng-flow", sdk_language: "python", blueprint: EngineSpec.blueprint},
+        headers: EngineSpec::HEADERS, on: server).status.should eq(200)
+      parent = {name: "ctx-parent", version: 1, task_queue: "eng-q", queries: {} of String => String,
+                nodes: [{name: "kid", kind: "child", workflow: "eng-flow", input: {x: "${input.x}"}}]}
+      ApiSpec.post("/api/v1/sdk/blueprints", {name: "ctx-parent", sdk_language: "python", blueprint: parent},
+        headers: EngineSpec::HEADERS, on: server).status.should eq(200)
+      ApiSpec.post("/api/v1/sdk/workflows", {name: "ctx-parent", id: "ctx-1", input: {x: 4}, context: {tenant_id: "t9"}},
+        headers: EngineSpec::HEADERS, on: server).status.should eq(201)
+      a = EngineSpec.take(server) # the child's first step
+      {a["name"].as_s, a["payload"]["x"].as_i}.should eq({"eng-flow/a", 4})
+      a["workflow_id"].as_s.should_not eq("ctx-1")
+      a["context"]["tenant_id"].as_s.should eq("t9")
     ensure
       conductor.stop
     end

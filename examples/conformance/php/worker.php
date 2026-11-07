@@ -387,6 +387,35 @@ function beating(mixed $i, ExecutionContext $ctx): array
 }
 // #endregion wf-heartbeat-activity
 
+/** The `cond` workflow's first step: one false and one true flag for the next steps' `only_if`. */
+function check(mixed $i, ExecutionContext $ctx): array
+{
+    return ['go' => false, 'yes' => true];
+}
+
+/** The `loop` workflow's step: counts up and asks for another run until n reaches 3. */
+function count_up(mixed $i, ExecutionContext $ctx): array
+{
+    $n = (int)$i['n'] + 1;
+    return ['n' => $n, 'more' => $n < 3];
+}
+
+/** Undoes the `waitsaga` timer: echoes the timer's output it was given. */
+function release_hold(mixed $i, ExecutionContext $ctx): array
+{
+    return ['released_hold' => $i];
+}
+
+function ok(mixed $i, ExecutionContext $ctx): array
+{
+    return ['ok' => true];
+}
+
+function charge(mixed $i, ExecutionContext $ctx): never
+{
+    throw new NonRetryableException('card declined');
+}
+
 function wf(string $kind): \JoobQ\WorkflowBlueprint
 {
     return DSL::workflow('conf-' . $kind . '-' . LANG, taskQueue: WF_QUEUE);
@@ -466,6 +495,21 @@ $workflows = [
         return ['ok' => true];
     }),
     // #endregion wf-timeout
+    // #region wf-only-if
+    wf('cond')->step('check', 'check')->step('skipped', 'ok', onlyIf: DSL::output('check', 'go'))
+        ->step('ran', 'ok', onlyIf: DSL::output('check', 'yes')),
+    // #endregion wf-only-if
+    // #region wf-child
+    wf('parent')->step('pre', fn () => ['x' => 5])->child('kid', 'conf-steps-' . LANG, input: ['x' => DSL::output('pre', 'x')]),
+    // #endregion wf-child
+    // #region wf-continue-as-new
+    wf('loop')->step('count', 'count_up', input: ['n' => DSL::input('n')])
+        ->continueAsNew(input: ['n' => DSL::output('count', 'n')], onlyIf: DSL::output('count', 'more')),
+    // #endregion wf-continue-as-new
+    // #region wf-wait-compensation
+    wf('waitsaga')->timer('hold', 300, compensate: DSL::compensation('release_hold', DSL::output('hold')))
+        ->step('charge', 'charge'),
+    // #endregion wf-wait-compensation
 ];
 
 // #region worker

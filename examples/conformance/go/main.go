@@ -331,6 +331,7 @@ func main() {
 		time.Sleep(300 * time.Millisecond)
 		return map[string]any{"start_ms": start, "end_ms": nowMs()}, nil
 	}
+	charge := func(map[string]any, *EC) (any, error) { return nil, joobq.NewNonRetryableError("card declined") }
 	workflows := []*joobq.WorkflowBlueprint[*App]{
 		// #region wf-steps
 		wf("steps").
@@ -358,7 +359,7 @@ func main() {
 				joobq.WithCompensate[*App](joobq.Compensation[*App](func(in map[string]any, ec *EC) (any, error) {
 					return map[string]any{"released": in["value"]}, nil
 				}, joobq.Output("reserve", "reservation")))).
-			Step("charge", func(map[string]any, *EC) (any, error) { return nil, joobq.NewNonRetryableError("card declined") }),
+			Step("charge", charge),
 		// #endregion wf-saga
 		// #region wf-parallel
 		wf("parallel").
@@ -437,7 +438,37 @@ func main() {
 				return map[string]any{"ok": true}, nil
 			}),
 		// #endregion wf-timeout
+		// #region wf-only-if
+		wf("cond").
+			Step("check", func(map[string]any, *EC) (any, error) { return map[string]any{"go": false, "yes": true}, nil }).
+			Step("skipped", ok, joobq.WithOnlyIf[*App](joobq.Output("check", "go"))).
+			Step("ran", ok, joobq.WithOnlyIf[*App](joobq.Output("check", "yes"))),
+		// #endregion wf-only-if
+		// #region wf-child
+		wf("parent").
+			Step("pre", func(map[string]any, *EC) (any, error) { return map[string]any{"x": 5}, nil }).
+			Child("kid", fmt.Sprintf("conf-steps-%s", lang),
+				joobq.WithInput[*App](map[string]any{"x": joobq.Output("pre", "x")})),
+		// #endregion wf-child
+		// #region wf-continue-as-new
+		wf("loop").
+			Step("count", func(in map[string]any, ec *EC) (any, error) {
+				n := int(num(in["n"])) + 1
+				return map[string]any{"n": n, "more": n < 3}, nil
+			}, joobq.WithInput[*App](map[string]any{"n": joobq.Input("n")})).
+			ContinueAsNew(joobq.ContinueAsNewOptions{
+				Input:  map[string]any{"n": joobq.Output("count", "n")},
+				OnlyIf: joobq.Output("count", "more"),
+			}),
+		// #endregion wf-continue-as-new
+		// #region wf-wait-compensation
+		wf("waitsaga").
+			TimerWith("hold", 300, joobq.WithCompensate[*App](joobq.Compensation[*App](func(in map[string]any, ec *EC) (any, error) {
+				return map[string]any{"released_hold": in}, nil
+			}, joobq.Output("hold")))).
+			Step("charge", charge),
 	}
+		// #endregion wf-wait-compensation
 
 	// #region worker
 	client := joobq.NewClient(os.Getenv("JOOBQ_GATEWAY_URL"), os.Getenv("JOOBQ_SDK_TOKEN"))

@@ -279,6 +279,15 @@ namespace Conformance
                 await Task.Delay(4000);
                 return new { ok = true };
             }
+            static Task<object?> Check(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { go = false, yes = true });
+            static Task<object?> Pre(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { x = 5 });
+            static Task<object?> Count(JsonNode? i, ExecutionContext<App> c)
+            {
+                var n = Num(i?["n"]) + 1;
+                return Task.FromResult<object?>(new { n, more = n < 3 });
+            }
+            static Task<object?> ReleaseHold(JsonNode? i, ExecutionContext<App> c) => Task.FromResult<object?>(new { released_hold = i?.DeepClone() });
+            static Task<object?> Charge(JsonNode? i, ExecutionContext<App> c) => throw new NonRetryableException("card declined");
             var workflows = new List<WorkflowBlueprint<App>>
             {
                 // #region wf-steps
@@ -349,6 +358,19 @@ namespace Conformance
                 // #region wf-timeout
                 Dsl.Workflow<App>($"conf-deadline-{Lang}", timeoutMs: 1500, taskQueue: WfQueue).Step("slow", Sleepy),
                 // #endregion wf-timeout
+                // #region wf-only-if
+                Wf("cond").Step("check", Check).Step("skipped", Ok, onlyIf: Dsl.Output("check", "go")).Step("ran", Ok, onlyIf: Dsl.Output("check", "yes")),
+                // #endregion wf-only-if
+                // #region wf-child
+                Wf("parent").Step("pre", Pre).Child("kid", $"conf-steps-{Lang}", input: new { x = Dsl.Output("pre", "x") }),
+                // #endregion wf-child
+                // #region wf-continue-as-new
+                Wf("loop").Step("count", Count, input: new { n = Dsl.Input("n") })
+                    .ContinueAsNew(input: new { n = Dsl.Output("count", "n") }, onlyIf: Dsl.Output("count", "more")),
+                // #endregion wf-continue-as-new
+                // #region wf-wait-compensation
+                Wf("waitsaga").Timer("hold", 300, compensate: Dsl.Compensation<App>(ReleaseHold, Dsl.Output("hold"))).Step("charge", Charge),
+                // #endregion wf-wait-compensation
             };
 
             // #region worker

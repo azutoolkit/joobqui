@@ -15,8 +15,8 @@ module JoobQUI::Api
     # name => {engine definition hash => blueprint hash}: which blueprint a run's `def_hash` stands for.
     BY_DEF = "joobqui:sdk:blueprint_defs:"
 
-    KINDS             = %w[step wait_for timer parallel sequence]
-    LEAVES            = %w[step wait_for timer]
+    KINDS             = %w[step wait_for timer child parallel sequence]
+    LEAVES            = %w[step wait_for timer child]
     RESERVED_QUERIES  = %w[state steps]
     REFERENCE         = /\A\$\{(input|steps|signals|updates)(?:\.([\w\-:\[\]]+))?(?:\.[\w\-:\[\]]+)*\}\z/
     NAME              = /\A[\w\-.:]{1,200}\z/
@@ -25,6 +25,7 @@ module JoobQUI::Api
     MAX_QUERIES       =        100
     MAX_REFERENCES    =         64
     MAX_AFTER         =         64
+    MAX_TEMPLATE_KEYS =        100
     MAX_NON_RETRYABLE =         50
     MAX_BYTES         =    262_144
     MAX_VERSIONS      =         50
@@ -51,9 +52,11 @@ module JoobQUI::Api
     # Registers a version; `{record, created}`. The stand-in is built (not yet published) by `stand_in`, its hash written
     # here, and only then published by `publish`, so no run can be pinned to a definition this map does not know.
     def register(name : String, sdk_language : String, raw : JSON::Any, stand_in : StandIn,
-                 publish : Proc(JoobQPro::Workflows::Definition, Nil), now : Int64 = Time.utc.to_unix_ms) : {Record, Bool}
+                 publish : Proc(JoobQPro::Workflows::Definition, Nil), now : Int64 = Time.utc.to_unix_ms,
+                 engine : Bool = true) : {Record, Bool}
       raise Invalid.new("name is not a workflow name (letters, digits, _ - . :)") unless NAME.matches?(name)
       normal = normalize(name, raw)
+      refuse_engine_only!(normal) unless engine
       text = canonical(normal)
       raise Invalid.new("blueprint is larger than #{MAX_BYTES} bytes") if text.bytesize > MAX_BYTES
       hash = Digest::SHA256.hexdigest(text)[0, 16]
@@ -148,8 +151,13 @@ module JoobQUI::Api
       # The blueprint's hash rides in the definition (an inert change: no step is gated on it), so two blueprints
       # that compile to the same steps, registered at once, still get definitions of their own.
       changes = [JoobQPro::Workflows::Change.new("blueprint-#{blueprint_hash}")]
+      continuation = blueprint["continue_as_new"]?.try do |policy|
+        JoobQPro::Workflows::ContinuePolicy.new(policy["input"]? || ENGINE_INPUT, policy["only_if"]?.try(&.as_s?),
+          policy["max_events"]?.try(&.as_i?), policy["max_runs"]?.try(&.as_i?))
+      end
       JoobQPro::Workflows::Definition.new(name, steps, version: version, queries: queries, changes: changes,
-        timeout_ms: blueprint["timeout_ms"]?.try(&.as_i64?), task_queue: blueprint["task_queue"]?.try(&.as_s?) || "workflows").validate!
+        timeout_ms: blueprint["timeout_ms"]?.try(&.as_i64?), task_queue: blueprint["task_queue"]?.try(&.as_s?) || "workflows",
+        continue_as_new: continuation).validate!
     rescue ex : JoobQPro::Workflows::DefinitionError
       raise Invalid.new("blueprint cannot run on the workflow engine: #{ex.message}")
     end
@@ -182,37 +190,56 @@ module JoobQUI::Api
         ends = node["children"].as_a.flat_map { |child| place(child, before, steps, engine) }
         ends.empty? ? before : ends
       when "wait_for"
-        steps << JoobQPro::Workflows::Step.signal(name, node["signal"].as_s, before.dup, timeout_ms: node["timeout_ms"]?.try(&.as_i64?))
+        steps << JoobQPro::Workflows::Step.signal(name, node["signal"].as_s, before.dup, timeout_ms: node["timeout_ms"]?.try(&.as_i64?),
+          condition: condition(node), compensate: compensation(node, name, engine))
         [name]
       when "timer"
-        steps << JoobQPro::Workflows::Step.timer(name, node["for_ms"].as_i64, before.dup)
+        steps << JoobQPro::Workflows::Step.timer(name, node["for_ms"].as_i64, before.dup,
+          condition: condition(node), compensate: compensation(node, name, engine))
+        [name]
+      when "child"
+        steps << JoobQPro::Workflows::Step.child(name, node["workflow"].as_s, before.dup, input: node["input"]? || ENGINE_INPUT,
+          condition: condition(node), compensate: compensation(node, name, engine))
         [name]
       else
         return place_step(node, name, before, steps, engine) if engine
 
-        retry = JoobQPro::Workflows::RetryPolicy.new(max_attempts: node["retry"]?.try(&.["attempts"]?).try(&.as_i?) || 1)
-        compensate = node["compensate"]?.try(&.as_h?).try do |comp|
-          JoobQPro::Workflows::Compensation.new(comp["activity"]?.try(&.as_s?) || "#{JoobQPro::Workflows::State::COMPENSATION_PREFIX}#{name}")
-        end
-        steps << JoobQPro::Workflows::Step.activity(name, node["activity"]?.try(&.as_s?) || name, before.dup, retry: retry, compensate: compensate)
+        steps << JoobQPro::Workflows::Step.activity(name, node["activity"]?.try(&.as_s?) || name, before.dup,
+          retry: display_retry(node), compensate: compensation(node, name, engine), condition: condition(node))
         [name]
       end
     end
 
-    private def self.place_step(node : JSON::Any, name : String, before : Array(String),
-                                steps : Array(JoobQPro::Workflows::Step), workflow : String) : Array(String)
+    private def self.condition(node : JSON::Any) : String?
+      node["only_if"]?.try(&.as_s?)
+    end
+
+    # A leaf's compensation: for the engine the SDK activity `<workflow>/<step>/compensate` with the run's input (the SDK
+    # resolves the compensation's references); for the console the activity the blueprint names.
+    private def self.compensation(node : JSON::Any, name : String, engine : String?) : JoobQPro::Workflows::Compensation?
+      comp = node["compensate"]?.try(&.as_h?) || return
+      return JoobQPro::Workflows::Compensation.new(activity_name(engine, name, compensate: true), ENGINE_INPUT) if engine
+      JoobQPro::Workflows::Compensation.new(comp["activity"]?.try(&.as_s?) || "#{JoobQPro::Workflows::State::COMPENSATION_PREFIX}#{name}")
+    end
+
+    private def self.display_retry(node : JSON::Any) : JoobQPro::Workflows::RetryPolicy
+      JoobQPro::Workflows::RetryPolicy.new(max_attempts: node["retry"]?.try(&.["attempts"]?).try(&.as_i?) || 1)
+    end
+
+    private def self.retry_policy(node : JSON::Any) : JoobQPro::Workflows::RetryPolicy
       policy = node["retry"]?.try(&.as_h?)
-      retry = JoobQPro::Workflows::RetryPolicy.new(
+      JoobQPro::Workflows::RetryPolicy.new(
         max_attempts: policy.try(&.["attempts"]?).try(&.as_i?) || 1,
         initial_ms: policy.try(&.["initial_ms"]?).try(&.as_i64?) || 1000_i64,
         backoff: policy.try(&.["backoff"]?).try { |b| b.as_f? || b.as_i?.try(&.to_f) } || 2.0,
         max_ms: policy.try(&.["maximum_ms"]?).try(&.as_i64?) || 30_000_i64,
         non_retryable: policy.try(&.["non_retryable"]?).try(&.as_a?).try(&.map(&.as_s)) || [] of String)
-      compensate = node["compensate"]?.try(&.as_h?).try do
-        JoobQPro::Workflows::Compensation.new(activity_name(workflow, name, compensate: true), ENGINE_INPUT)
-      end
+    end
+
+    private def self.place_step(node : JSON::Any, name : String, before : Array(String),
+                                steps : Array(JoobQPro::Workflows::Step), workflow : String) : Array(String)
       steps << JoobQPro::Workflows::Step.activity(name, activity_name(workflow, name), before.dup,
-        input: ENGINE_INPUT, retry: retry, compensate: compensate,
+        input: ENGINE_INPUT, retry: retry_policy(node), compensate: compensation(node, name, workflow), condition: condition(node),
         timeout_ms: node["timeout_ms"]?.try(&.as_i64?) || STEP_TIMEOUT_MS,
         heartbeat_ms: node["heartbeat_ms"]?.try(&.as_i64?),
         schedule_to_start_ms: node["schedule_to_start_ms"]?.try(&.as_i64?))
@@ -275,6 +302,9 @@ module JoobQUI::Api
       if timeout = milliseconds(body["timeout_ms"]?, "timeout_ms")
         normal["timeout_ms"] = JSON::Any.new(timeout)
       end
+      if continuation = body["continue_as_new"]?.try { |c| c.raw.nil? ? nil : c }
+        normal["continue_as_new"] = normal_continue(continuation, leaves)
+      end
       object(normal)
     end
 
@@ -301,6 +331,17 @@ module JoobQUI::Api
         fields["timeout_ms"] = JSON::Any.new(milliseconds(node["timeout_ms"]?, "#{name}.timeout_ms") || 600_000_i64)
       when "timer"
         fields["for_ms"] = JSON::Any.new(milliseconds(node["for_ms"]?, "#{name}.for_ms") || raise Invalid.new("timer #{name.inspect} needs for_ms"))
+      when "child"
+        workflow = node["workflow"]?.try(&.as_s?).try(&.strip.presence) || raise Invalid.new("child #{name.inspect} needs a workflow")
+        raise Invalid.new("#{name}.workflow is not a workflow name") unless NAME.matches?(workflow)
+        fields["workflow"] = JSON::Any.new(workflow)
+        fields["input"] = node["input"]?.try { |raw| raw.raw.nil? ? nil : template(raw, "#{name}.input", 1) } || ENGINE_INPUT
+        # The engine neither retries nor times out a child run: retries belong to the child's own steps, a deadline to
+        # the child workflow's `timeout_ms`.
+        {"retry", "timeout_ms"}.each do |field|
+          next if node[field]?.nil? || node[field].raw.nil?
+          raise Invalid.new("#{name}.#{field} is not supported on a child: give the child workflow's own steps a retry, or the child workflow a timeout_ms")
+        end
       else
         STEP_LIMITS.each do |field, minimum|
           ms = milliseconds(node[field]?, "#{name}.#{field}") || next
@@ -310,15 +351,86 @@ module JoobQUI::Api
         node["activity"]?.try(&.as_s?).try(&.strip.presence).try { |activity| fields["activity"] = JSON::Any.new(Api.clean(activity, 200)) }
         fields["references"] = JSON::Any.new(references(node["references"]?, name))
         node["retry"]?.try(&.as_h?).try { |retry| fields["retry"] = normal_retry(retry, name) }
+      end
+      if LEAVES.includes?(kind)
+        # Every leaf may be undone (a step, a wait, a timer or a child that completed), run conditionally and wait for
+        # other steps; groups may not.
         node["compensate"]?.try(&.as_h?).try do |comp|
           normal = {"references" => JSON::Any.new(references(comp["references"]?, "#{name}.compensate"))}
           comp["activity"]?.try(&.as_s?).try(&.strip.presence).try { |activity| normal["activity"] = JSON::Any.new(Api.clean(activity, 200)) }
           fields["compensate"] = object(normal)
         end
+        if condition = node["only_if"]?.try { |raw| raw.raw.nil? ? nil : raw }
+          text = condition.as_s? || raise Invalid.new("#{name}.only_if must be a reference string")
+          raise Invalid.new("#{name}.only_if is not a ${...} reference") unless REFERENCE.matches?(text)
+          fields["only_if"] = JSON::Any.new(text)
+        end
+      else
+        {"after", "only_if", "compensate"}.each do |field|
+          value = node[field]?
+          next if value.nil? || value.raw.nil? || value.as_a?.try(&.empty?)
+          raise Invalid.new("#{name}.#{field} is only for step, wait_for, timer and child nodes")
+        end
       end
       if after = normal_after(node["after"]?, name)
-        raise Invalid.new("#{name}.after is only for step, wait_for and timer nodes") unless LEAVES.includes?(kind)
         fields["after"] = after
+      end
+      object(fields)
+    end
+
+    # The input of a child workflow or of a continued run, which the engine resolves (no SDK code runs for it): a
+    # `${...}` reference, or objects and lists of them. Literal values are refused, as everywhere in a blueprint (they
+    # stay in the worker's code; compute a constant in a step and refer to its output).
+    private def template(raw : JSON::Any, where : String, depth : Int32) : JSON::Any
+      raise Invalid.new("#{where} nests deeper than #{MAX_DEPTH} levels") if depth > MAX_DEPTH
+      if text = raw.as_s?
+        raise Invalid.new("#{where}: #{Api.clean(text, 120).inspect} is not a ${...} reference (literal values are not sent)") unless REFERENCE.matches?(text)
+        raw
+      elsif hash = raw.as_h?
+        raise Invalid.new("#{where} has more than #{MAX_TEMPLATE_KEYS} keys") if hash.size > MAX_TEMPLATE_KEYS
+        object(hash.to_h do |key, value|
+          raise Invalid.new("#{where} has a key that is not a name") unless NAME.matches?(key)
+          {key, template(value, "#{where}.#{key}", depth + 1)}
+        end)
+      elsif list = raw.as_a?
+        raise Invalid.new("#{where} has more than #{MAX_TEMPLATE_KEYS} items") if list.size > MAX_TEMPLATE_KEYS
+        JSON::Any.new(list.map_with_index { |value, i| template(value, "#{where}[#{i}]", depth + 1) })
+      else
+        raise Invalid.new("#{where} must be a ${...} reference, or an object or list of them (literal values are not sent)")
+      end
+    end
+
+    # The references a template makes (each checked like a step's references).
+    private def template_references(node : JSON::Any, into : Array(String)) : Nil
+      if text = node.as_s?
+        into << text
+      else
+        node.as_h?.try(&.each_value { |value| template_references(value, into) })
+        node.as_a?.try(&.each { |value| template_references(value, into) })
+      end
+    end
+
+    # The blueprint's `continue_as_new`: when the run ends (and `only_if` holds), it closes `continued_as_new` and a
+    # fresh run starts with `input` (by default the same input), at most `max_runs` runs in the chain.
+    private def normal_continue(raw : JSON::Any, leaves : Set(String)) : JSON::Any
+      policy = raw.as_h? || raise Invalid.new("continue_as_new must be an object")
+      fields = {"input" => policy["input"]?.try { |input| input.raw.nil? ? nil : template(input, "continue_as_new.input", 1) } || ENGINE_INPUT}
+      refs = [] of String
+      template_references(fields["input"], refs)
+      if condition = policy["only_if"]?.try { |c| c.raw.nil? ? nil : c }
+        text = condition.as_s? || raise Invalid.new("continue_as_new.only_if must be a reference string")
+        refs << text
+        fields["only_if"] = JSON::Any.new(text)
+      end
+      refs.each { |ref| check_reference(ref, leaves, "continue_as_new") }
+      if !(policy["max_events"]?.try(&.raw).nil?) && refs.any?(&.starts_with?("${steps."))
+        # max_events continues a run in the middle, when later steps have not run: their outputs would be null
+        raise Invalid.new("continue_as_new cannot refer to steps when max_events is set (the run may continue before they run): use ${input...}")
+      end
+      {"max_runs" => 1..1_000_000, "max_events" => 10..10_000_000}.each do |field, range|
+        value = policy[field]?.try { |v| v.raw.nil? ? nil : (v.as_i64? || raise Invalid.new("continue_as_new.#{field} must be a whole number")) } || next
+        raise Invalid.new("continue_as_new.#{field} must be between #{range.begin} and #{range.end}") unless range.includes?(value)
+        fields[field] = JSON::Any.new(value.to_i64)
       end
       object(fields)
     end
@@ -419,6 +531,57 @@ module JoobQUI::Api
         nil
       end
       deps.each_key { |id| visit.call(id) }
+      check_ancestry!(nodes, deps)
+    end
+
+    # What the engine resolves when a node starts (its `only_if`, a child's input) can only use steps that finished
+    # before it: its dependencies, transitively. A reference to a parallel sibling or a later step would read null.
+    private def check_ancestry!(nodes : Array(JSON::Any), deps : Hash(String, Array(String))) : Nil
+      ancestors = {} of String => Set(String)
+      closure = uninitialized Proc(String, Set(String))
+      closure = ->(id : String) do
+        ancestors[id]? || begin
+          found = Set(String).new
+          (deps[id]? || [] of String).each { |dep| found << dep; found.concat(closure.call(dep)) }
+          ancestors[id] = found
+        end
+      end
+      each_leaf(nodes) do |node|
+        name = node["name"].as_s
+        refs = [] of String
+        node["only_if"]?.try { |ref| refs << ref.as_s }
+        template_references(node["input"], refs) if node["kind"].as_s == "child"
+        refs.each do |ref|
+          step = REFERENCE.match(ref).try { |m| m[1] == "steps" ? m[2]? : nil } || next
+          next if closure.call(name).includes?(step)
+          raise Invalid.new("#{name} refers to #{Api.clean(step, 64).inspect}, which does not run before it (only steps it depends on can be read when it starts)")
+        end
+      end
+    end
+
+    private def each_leaf(nodes : Array(JSON::Any), &block : JSON::Any ->) : Nil
+      nodes.each do |node|
+        if children = node["children"]?
+          each_leaf(children.as_a, &block)
+        else
+          yield node
+        end
+      end
+    end
+
+    # With the engine off the SDK worker conducts runs itself and would ignore these, which can run a step its author
+    # meant to skip: refuse them instead.
+    private def refuse_engine_only!(normal : JSON::Any) : Nil
+      raise Invalid.new("continue_as_new needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if normal["continue_as_new"]?
+      each_leaf(normal["nodes"].as_a) do |node|
+        name = node["name"].as_s
+        kind = node["kind"].as_s
+        raise Invalid.new("#{name} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if kind == "child"
+        raise Invalid.new("#{name}.only_if needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if node["only_if"]?
+        if node["compensate"]? && kind != "step"
+          raise Invalid.new("compensating the #{kind} #{name} needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)")
+        end
+      end
     end
 
     private def check_after(node : JSON::Any, leaves : Set(String)) : Nil
@@ -432,6 +595,12 @@ module JoobQUI::Api
       node["children"]?.try(&.as_a.each { |child| check_references(child, leaves) })
       node["references"]?.try(&.as_a.each { |ref| check_reference(ref.as_s, leaves, "step #{node["name"].as_s}") })
       node["compensate"]?.try(&.["references"].as_a.each { |ref| check_reference(ref.as_s, leaves, "step #{node["name"].as_s}") })
+      node["only_if"]?.try { |ref| check_reference(ref.as_s, leaves, "#{node["name"].as_s}.only_if") }
+      if node["kind"].as_s == "child"
+        refs = [] of String
+        template_references(node["input"], refs)
+        refs.each { |ref| check_reference(ref, leaves, "child #{node["name"].as_s}") }
+      end
     end
 
     # The SDKs' rule for step inputs: `${input...}`, `${steps.<step>.output...}` of a step the blueprint has (or the

@@ -196,6 +196,18 @@ export function collectReferences(spec: unknown): string[] {
   return found
 }
 
+/** A child's or continued run's input as the engine resolves it: references (`input()`, `output()`, `ref()`) in objects
+ * and arrays, turned into their `${...}` strings. Literal values are refused: compute a constant in a step and refer to
+ * its output. */
+function template(spec: unknown, where: string): unknown {
+  if (spec instanceof DataRef) return spec.expr
+  if (Array.isArray(spec)) return spec.map((v, i) => template(v, `${where}[${i}]`))
+  if (spec && typeof spec === 'object' && Object.getPrototypeOf(spec) === Object.prototype) {
+    return Object.fromEntries(Object.entries(spec as Record<string, unknown>).map(([k, v]) => [k, template(v, `${where}.${k}`)]))
+  }
+  throw new Error(`${where}: ${JSON.stringify(spec)} is not a reference; the engine resolves this input, so only references are sent`)
+}
+
 function handlerName(fn: unknown): string | null {
   const name = typeof fn === 'function' ? fn.name : ''
   return name && name !== 'anonymous' ? name : null
@@ -251,10 +263,62 @@ export interface WorkflowStepOption<TApp = Record<string, unknown>> {
   heartbeatMs?: number
   /** How long the step may wait for a worker to take it (at least 1000). */
   scheduleToStartMs?: number
+  /** Run the step only when this reference is truthy (not null, false or ""); otherwise it is skipped. */
+  onlyIf?: DataRef
+}
+
+/** Options of a `waitFor`. */
+export interface WaitForOption<TApp = Record<string, unknown>> {
+  signal: string
+  /** How long to wait for the signal (default 600000). */
+  timeoutMs?: number
+  /** Earlier steps this one also waits for. */
+  after?: string[]
+  /** Wait only when this reference is truthy; otherwise the wait is skipped. */
+  onlyIf?: DataRef
+  /** Undoes the wait when the run fails; its input defaults to the signal's payload. */
+  compensate?: CompensationDef<TApp>
+}
+
+/** Options of a `timer`. */
+export interface TimerOption<TApp = Record<string, unknown>> {
+  forMs: number
+  /** Earlier steps this one also waits for. */
+  after?: string[]
+  /** Wait only when this reference is truthy; otherwise the timer is skipped. */
+  onlyIf?: DataRef
+  /** Undoes the timer when the run fails; its input defaults to the timer's output. */
+  compensate?: CompensationDef<TApp>
+}
+
+/** Options of a `child` workflow node. */
+export interface ChildOption<TApp = Record<string, unknown>> {
+  /** The child run's input, resolved by the engine: references only (`input()`, `output()`, `ref()`), in objects and
+   * arrays. The parent run's input when omitted. */
+  input?: unknown
+  /** Undoes the child when the parent run fails; its input defaults to the child's output. */
+  compensate?: CompensationDef<TApp>
+  /** Earlier steps this one also waits for. */
+  after?: string[]
+  /** Start the child only when this reference is truthy; otherwise the node is skipped. */
+  onlyIf?: DataRef
+}
+
+/** A workflow's `continueAsNew` policy. */
+export interface ContinueAsNewOption {
+  /** The next run's input, resolved by the engine: references only, in objects and arrays (the same input when
+   * omitted). */
+  input?: unknown
+  /** Continue only when this reference is truthy. */
+  onlyIf?: DataRef
+  /** At most this many runs in the chain. */
+  maxRuns?: number
+  /** Continue once the run's history reaches this many events. */
+  maxEvents?: number
 }
 
 interface InternalWorkflowNode<TApp = Record<string, unknown>> {
-  kind: 'step' | 'wait_for' | 'timer' | 'parallel' | 'sequence'
+  kind: 'step' | 'wait_for' | 'timer' | 'child' | 'parallel' | 'sequence'
   name: string
   handler?: TaskHandler<TApp, any, any>
   inputSpec?: unknown
@@ -267,6 +331,9 @@ interface InternalWorkflowNode<TApp = Record<string, unknown>> {
   after?: string[]
   heartbeatMs?: number
   scheduleToStartMs?: number
+  onlyIf?: DataRef
+  /** A child node's workflow name. */
+  workflowName?: string
 }
 
 export class WorkflowBlueprint<TApp = Record<string, unknown>> {
@@ -278,6 +345,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
   private readonly nodes: InternalWorkflowNode<TApp>[] = []
   private readonly queries = new Map<string, DataRef>()
   private readonly declaredSteps = new Set<string>()
+  private continuation?: Record<string, unknown>
 
   constructor(
     name: string,
@@ -306,6 +374,18 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
     this.declaredSteps.add(stepName)
   }
 
+  private checkCondition(stepName: string, onlyIf?: DataRef): void {
+    if (onlyIf === undefined || onlyIf === null) return
+    if (!(onlyIf instanceof DataRef)) {
+      throw new Error(`Step '${stepName}' in workflow '${this.name}': onlyIf must be a reference (input(), output(), ref())`)
+    }
+    for (const dep of extractStepDependencies(onlyIf)) {
+      if (!this.declaredSteps.has(dep)) {
+        throw new Error(`Step '${stepName}' in workflow '${this.name}': onlyIf refers to unknown or downstream step '${dep}'`)
+      }
+    }
+  }
+
   query(name: string, expr: DataRef): this {
     this.queries.set(name, expr)
     return this
@@ -313,12 +393,14 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
 
   /** A step. `after` names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a
    * `parallel` group); `timeoutMs` limits one attempt, `heartbeatMs` how long the handler may go without calling
-   * `ctx.heartbeat()`, `scheduleToStartMs` how long the step may wait for a worker. The engine enforces them. */
+   * `ctx.heartbeat()`, `scheduleToStartMs` how long the step may wait for a worker; `onlyIf` (a reference) runs the
+   * step only when it is truthy, else the step is skipped. The engine enforces them. */
   step<TPayload = any, TResult = unknown>(
     name: string,
     handler: TaskHandler<TApp, TPayload, TResult>,
     options?: WorkflowStepOption<TApp>,
   ): this {
+    this.checkCondition(name, options?.onlyIf)
     this.validateAndRegister(name, options?.input, options?.after)
     this.nodes.push({
       kind: 'step',
@@ -331,12 +413,15 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
       timeoutMs: options?.timeoutMs,
       heartbeatMs: options?.heartbeatMs,
       scheduleToStartMs: options?.scheduleToStartMs,
+      onlyIf: options?.onlyIf,
     })
     return this
   }
 
-  /** A durable wait for `signal`. `after` names earlier steps it also waits for. */
-  waitFor(name: string, options: { signal: string; timeoutMs?: number; after?: string[] }): this {
+  /** A durable wait for `signal`. `after` names earlier steps it also waits for; `onlyIf` waits only when the
+   * reference is truthy; `compensate` undoes it (its input defaults to the signal's payload) when the run fails. */
+  waitFor(name: string, options: WaitForOption<TApp>): this {
+    this.checkCondition(name, options.onlyIf)
     this.validateAndRegister(name, undefined, options.after)
     this.nodes.push({
       kind: 'wait_for',
@@ -344,19 +429,63 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
       signalName: options.signal,
       timeoutMs: options.timeoutMs ?? 600_000,
       after: [...(options.after ?? [])],
+      onlyIf: options.onlyIf,
+      compensate: options.compensate,
     })
     return this
   }
 
-  /** A durable wait of `forMs`. `after` names earlier steps it also waits for. */
-  timer(name: string, options: { forMs: number; after?: string[] }): this {
+  /** A durable wait of `forMs`. `after` names earlier steps it also waits for; `onlyIf` waits only when the
+   * reference is truthy; `compensate` undoes it (its input defaults to the timer's output) when the run fails. */
+  timer(name: string, options: TimerOption<TApp>): this {
+    this.checkCondition(name, options.onlyIf)
     this.validateAndRegister(name, undefined, options.after)
     this.nodes.push({
       kind: 'timer',
       name,
       durationMs: options.forMs,
       after: [...(options.after ?? [])],
+      onlyIf: options.onlyIf,
+      compensate: options.compensate,
     })
+    return this
+  }
+
+  /** Runs another workflow (a blueprint or its name) as a step; its output is the child run's output, its failure the
+   * step's. The engine starts the child and resolves `input` (references only: `input()`, `output()`, `ref()`, in
+   * objects and arrays; the run's input when omitted). A child is not retried: give the child's own steps retries, and
+   * the child workflow a `timeoutMs`. The child workflow must be registered before a run reaches this step. No handler
+   * runs in this worker for it. */
+  child(name: string, workflowDef: WorkflowBlueprint<any> | string, options?: ChildOption<TApp>): this {
+    if (options?.input !== undefined && options.input !== null) template(options.input, `${name}.input`)
+    this.checkCondition(name, options?.onlyIf)
+    this.validateAndRegister(name, options?.input, options?.after)
+    this.nodes.push({
+      kind: 'child',
+      name,
+      workflowName: workflowDef instanceof WorkflowBlueprint ? workflowDef.name : String(workflowDef),
+      inputSpec: options?.input,
+      compensate: options?.compensate,
+      after: [...(options?.after ?? [])],
+      onlyIf: options?.onlyIf,
+    })
+    return this
+  }
+
+  /** When the run ends (and `onlyIf` is truthy), it closes `continued_as_new` and a fresh run of this workflow starts
+   * with `input` (references only, resolved by the engine; the same input when omitted), at most `maxRuns` runs. */
+  continueAsNew(options: ContinueAsNewOption = {}): this {
+    const policy: Record<string, unknown> = {}
+    if (options.input !== undefined && options.input !== null) policy.input = template(options.input, 'continue_as_new.input')
+    if (options.onlyIf !== undefined && options.onlyIf !== null) {
+      if (!(options.onlyIf instanceof DataRef)) {
+        throw new Error('continueAsNew: onlyIf must be a reference (input(), output(), ref())')
+      }
+      policy.only_if = options.onlyIf.expr
+    }
+    if (options.maxRuns !== undefined && options.maxRuns !== null) policy.max_runs = options.maxRuns
+    if (options.maxEvents !== undefined && options.maxEvents !== null) policy.max_events = options.maxEvents
+    this.continuation = policy
     return this
   }
 
@@ -397,23 +526,26 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
         out.timeout_ms = n.timeoutMs
       } else if (n.kind === 'timer') {
         out.for_ms = n.durationMs
+      } else if (n.kind === 'child') {
+        out.workflow = n.workflowName
+        if (n.inputSpec !== undefined && n.inputSpec !== null) out.input = template(n.inputSpec, `${n.name}.input`)
       } else {
         out.activity = handlerName(n.handler)
         out.references = n.inputSpec === undefined || n.inputSpec === null ? ['${input}'] : collectReferences(n.inputSpec)
         if (n.timeoutMs !== undefined && n.timeoutMs !== null) out.timeout_ms = n.timeoutMs
         if (n.heartbeatMs !== undefined && n.heartbeatMs !== null) out.heartbeat_ms = n.heartbeatMs
         if (n.scheduleToStartMs !== undefined && n.scheduleToStartMs !== null) out.schedule_to_start_ms = n.scheduleToStartMs
-        if (n.retry) {
-          const retry: Record<string, unknown> = { attempts: n.retry.attempts, initial_ms: n.retry.initialMs, backoff: n.retry.backoff, maximum_ms: n.retry.maximumMs }
-          if (n.retry.nonRetryable && n.retry.nonRetryable.length > 0) retry.non_retryable = [...n.retry.nonRetryable]
-          out.retry = retry
-        }
+        if (n.retry) out.retry = retryJson(n.retry)
+      }
+      if (n.kind !== 'parallel' && n.kind !== 'sequence') {
+        // A step, wait, timer or child can be undone and made conditional.
         if (n.compensate) {
           out.compensate = {
             activity: handlerName(n.compensate.handler),
             references: collectReferences(n.compensate.input ?? output(n.name)),
           }
         }
+        if (n.onlyIf) out.only_if = n.onlyIf.expr
       }
       if (n.after && n.after.length > 0) out.after = [...n.after]
       return out
@@ -427,6 +559,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
     }
     // The whole run's deadline, enforced by the engine.
     if (this.timeoutMs !== undefined && this.timeoutMs !== null) blueprint.timeout_ms = this.timeoutMs
+    if (this.continuation) blueprint.continue_as_new = { ...this.continuation }
     return blueprint
   }
 
@@ -446,6 +579,9 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
           results[child.name] = await runNode(child)
         }
         return results
+      }
+      if (node.kind === 'child') {
+        throw new Error(`step ${JSON.stringify(node.name)} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)`)
       }
       const has = (name: string) => Object.prototype.hasOwnProperty.call(ctx.checkpoints, name)
       if (node.kind === 'timer') {
@@ -521,11 +657,13 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
       for (const node of nodes) {
         if (node.kind === 'sequence' || node.kind === 'parallel') {
           visit(node.children ?? [])
-        } else if (node.kind === 'step') {
-          found.set(activityName(this.name, node.name), async (workflowInput, ctx) =>
-            node.handler!(resolveReferences(node.inputSpec, workflowInput, checkpointsOf(ctx)), ctx))
+        } else {
+          if (node.kind === 'step') {
+            found.set(activityName(this.name, node.name), async (workflowInput, ctx) =>
+              node.handler!(resolveReferences(node.inputSpec, workflowInput, checkpointsOf(ctx)), ctx))
+          }
           const comp = node.compensate
-          if (comp) {
+          if (comp) { // a step, wait, timer or child can be undone
             found.set(activityName(this.name, node.name, true), async (workflowInput, ctx) =>
               comp.handler(resolveReferences(comp.input ?? output(node.name), workflowInput, checkpointsOf(ctx)), ctx))
           }
@@ -536,6 +674,13 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
     visit(this.nodes)
     return found
   }
+}
+
+/** A retry policy as the blueprint sends it. */
+function retryJson(policy: RetryPolicy): Record<string, unknown> {
+  const retry: Record<string, unknown> = { attempts: policy.attempts, initial_ms: policy.initialMs, backoff: policy.backoff, maximum_ms: policy.maximumMs }
+  if (policy.nonRetryable && policy.nonRetryable.length > 0) retry.non_retryable = [...policy.nonRetryable]
+  return retry
 }
 
 /** The activity the engine sends a step (or its compensation) of an SDK workflow under. */

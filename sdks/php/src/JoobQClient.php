@@ -156,6 +156,26 @@ final class DSL
         return $found;
     }
 
+    /**
+     * A child's or continued run's input as the engine resolves it: references (`input()`, `output()`, `ref()`) in
+     * arrays, converted to their `${...}` strings. A literal value is refused (the engine resolves this input, so only
+     * references are sent): compute a constant in a step and refer to its output.
+     */
+    public static function template(mixed $spec, string $where): mixed
+    {
+        if ($spec instanceof DataRef) {
+            return $spec->expr;
+        }
+        if (is_array($spec)) {
+            $out = [];
+            foreach ($spec as $k => $v) {
+                $out[$k] = self::template($v, array_is_list($spec) ? "{$where}[{$k}]" : "{$where}.{$k}");
+            }
+            return array_is_list($spec) ? $out : (object)$out;
+        }
+        throw new \InvalidArgumentException("{$where}: " . json_encode($spec) . ' is not a reference; the engine resolves this input, so only references are sent');
+    }
+
     /** A readable name for a step's callable: a function or `Class::method`; null for a closure. */
     public static function callableName(mixed $handler): ?string
     {
@@ -238,6 +258,8 @@ final class WorkflowBlueprint
     private array $steps = [];
     /** @var array<string, DataRef> */
     private array $queries = [];
+    /** The `continue_as_new` policy, as sent in the blueprint; null when the workflow does not continue. */
+    private ?array $continuation = null;
     private static bool $warnedSequential = false;
 
     public function __construct(
@@ -253,7 +275,8 @@ final class WorkflowBlueprint
      * A step. The engine enforces the options after `$compensate`: `$after` names earlier steps it also waits for (on top
      * of what precedes it, e.g. a sibling in a `parallel` group; the gateway refuses an unknown one with 422), `$timeoutMs`
      * limits one attempt, `$heartbeatMs` how long the handler may go without calling `$ctx->heartbeat()`, and
-     * `$scheduleToStartMs` how long the step may wait for a worker to take it.
+     * `$scheduleToStartMs` how long the step may wait for a worker to take it, and `$onlyIf` (a reference) runs the step
+     * only when it is truthy (not null, false or ""); otherwise the step is skipped and its output is null.
      * @param list<string> $after
      */
     public function step(
@@ -265,7 +288,8 @@ final class WorkflowBlueprint
         array $after = [],
         ?int $timeoutMs = null,
         ?int $heartbeatMs = null,
-        ?int $scheduleToStartMs = null
+        ?int $scheduleToStartMs = null,
+        ?DataRef $onlyIf = null
     ): self {
         $this->steps[] = [
             'kind' => 'step',
@@ -278,38 +302,110 @@ final class WorkflowBlueprint
             'step_timeout_ms' => $timeoutMs,
             'heartbeat_ms' => $heartbeatMs,
             'schedule_to_start_ms' => $scheduleToStartMs,
+            'only_if' => $onlyIf,
         ];
         return $this;
     }
 
     /**
-     * A durable wait for a signal. `$after` names earlier steps it also waits for (engine-enforced).
+     * A durable wait for a signal. Engine-enforced: `$after` names earlier steps it also waits for, `$onlyIf` (a
+     * reference) waits only when it is truthy, and `$compensate` undoes the wait when the run fails (its input defaults
+     * to the signal's payload; the handler runs as `<workflow>/<name>/compensate`).
      * @param list<string> $after
      */
-    public function waitFor(string $name, string $signal, int $timeoutMs = 600000, array $after = []): self
-    {
+    public function waitFor(
+        string $name,
+        string $signal,
+        int $timeoutMs = 600000,
+        array $after = [],
+        ?DataRef $onlyIf = null,
+        ?Compensation $compensate = null
+    ): self {
         $this->steps[] = [
             'kind' => 'wait_for',
             'name' => $name,
             'signal' => $signal,
             'timeout_ms' => $timeoutMs,
             'after' => array_values(array_map('strval', $after)),
+            'only_if' => $onlyIf,
+            'compensate' => $compensate,
         ];
         return $this;
     }
 
     /**
-     * A durable wait for a time. `$after` names earlier steps it also waits for (engine-enforced).
+     * A durable wait for a time. Engine-enforced: `$after` names earlier steps it also waits for, `$onlyIf` (a reference)
+     * waits only when it is truthy, and `$compensate` undoes the timer when the run fails (its input defaults to the
+     * timer's output; the handler runs as `<workflow>/<name>/compensate`).
      * @param list<string> $after
      */
-    public function timer(string $name, int $forMs, array $after = []): self
+    public function timer(string $name, int $forMs, array $after = [], ?DataRef $onlyIf = null, ?Compensation $compensate = null): self
     {
         $this->steps[] = [
             'kind' => 'timer',
             'name' => $name,
             'duration_ms' => $forMs,
             'after' => array_values(array_map('strval', $after)),
+            'only_if' => $onlyIf,
+            'compensate' => $compensate,
         ];
+        return $this;
+    }
+
+    /**
+     * Runs another workflow (a blueprint or a workflow's name) as a node; its output is the child run's output, its
+     * failure the node's. The engine starts the child and resolves `$input`, which holds references only (`input()`,
+     * `output()`, `ref()`, in arrays; a literal is refused when the blueprint is built); without it the child gets the
+     * run's input. A child is not retried and has no deadline of its own: give the child workflow's steps retries and
+     * the child workflow a `timeoutMs`. `$compensate` undoes it when the run fails (its input defaults to the child's
+     * output), `$after` and `$onlyIf` as on `step`. The child workflow must be registered before a run reaches this
+     * node. No handler runs in this worker for the node itself: it needs the workflow engine.
+     * @param list<string> $after
+     */
+    public function child(
+        string $name,
+        WorkflowBlueprint|string $workflow,
+        mixed $input = null,
+        ?Compensation $compensate = null,
+        array $after = [],
+        ?DataRef $onlyIf = null
+    ): self {
+        if ($input !== null) {
+            DSL::template($input, "{$name}.input");
+        }
+        $this->steps[] = [
+            'kind' => 'child',
+            'name' => $name,
+            'workflow' => $workflow instanceof WorkflowBlueprint ? $workflow->name : $workflow,
+            'input' => $input,
+            'compensate' => $compensate,
+            'after' => array_values(array_map('strval', $after)),
+            'only_if' => $onlyIf,
+        ];
+        return $this;
+    }
+
+    /**
+     * When the run ends (and `$onlyIf`, a reference, is truthy), it closes `continued_as_new` and a fresh run of this
+     * workflow starts with `$input` (references only, resolved by the engine; the same input when omitted), at most
+     * `$maxRuns` runs; `$maxEvents` bounds a run's history. Enforced by the engine.
+     */
+    public function continueAsNew(mixed $input = null, ?DataRef $onlyIf = null, ?int $maxRuns = null, ?int $maxEvents = null): self
+    {
+        $policy = [];
+        if ($input !== null) {
+            $policy['input'] = DSL::template($input, 'continue_as_new.input');
+        }
+        if ($onlyIf !== null) {
+            $policy['only_if'] = $onlyIf->expr;
+        }
+        if ($maxRuns !== null) {
+            $policy['max_runs'] = $maxRuns;
+        }
+        if ($maxEvents !== null) {
+            $policy['max_events'] = $maxEvents;
+        }
+        $this->continuation = $policy;
         return $this;
     }
 
@@ -337,6 +433,9 @@ final class WorkflowBlueprint
         if ($this->timeoutMs !== null) {
             $blueprint['timeout_ms'] = $this->timeoutMs; // the whole run's deadline, enforced by the engine
         }
+        if ($this->continuation !== null) {
+            $blueprint['continue_as_new'] = (object)$this->continuation;
+        }
         return $blueprint;
     }
 
@@ -355,6 +454,12 @@ final class WorkflowBlueprint
             case 'timer':
                 $out['for_ms'] = $node['duration_ms'];
                 break;
+            case 'child':
+                $out['workflow'] = $node['workflow'];
+                if ($node['input'] !== null) {
+                    $out['input'] = DSL::template($node['input'], "{$node['name']}.input");
+                }
+                break;
             default:
                 $out['activity'] = DSL::callableName($node['handler']);
                 $out['references'] = $node['input'] === null ? ['${input}'] : DSL::references($node['input']);
@@ -364,22 +469,31 @@ final class WorkflowBlueprint
                     }
                 }
                 if ($node['retry'] instanceof RetryPolicy) {
-                    $r = $node['retry'];
-                    $out['retry'] = ['attempts' => $r->attempts, 'initial_ms' => $r->initialMs, 'backoff' => $r->backoff, 'maximum_ms' => $r->maximumMs];
-                    if ($r->nonRetryable !== []) {
-                        $out['retry']['non_retryable'] = $r->nonRetryable;
-                    }
+                    $out['retry'] = self::retryOf($node['retry']);
                 }
-                if ($node['compensate'] instanceof Compensation) {
-                    $c = $node['compensate'];
-                    $out['compensate'] = [
-                        'activity' => DSL::callableName($c->handler),
-                        'references' => DSL::references($c->input ?? DSL::output($node['name'])),
-                    ];
-                }
+        }
+        // A step, wait, timer or child can be undone and made conditional.
+        if (($node['compensate'] ?? null) instanceof Compensation) {
+            $c = $node['compensate'];
+            $out['compensate'] = [
+                'activity' => DSL::callableName($c->handler),
+                'references' => DSL::references($c->input ?? DSL::output($node['name'])),
+            ];
+        }
+        if (($node['only_if'] ?? null) instanceof DataRef) {
+            $out['only_if'] = $node['only_if']->expr;
         }
         if (!empty($node['after'])) {
             $out['after'] = $node['after'];
+        }
+        return $out;
+    }
+
+    private static function retryOf(RetryPolicy $r): array
+    {
+        $out = ['attempts' => $r->attempts, 'initial_ms' => $r->initialMs, 'backoff' => $r->backoff, 'maximum_ms' => $r->maximumMs];
+        if ($r->nonRetryable !== []) {
+            $out['non_retryable'] = $r->nonRetryable;
         }
         return $out;
     }
@@ -415,14 +529,14 @@ final class WorkflowBlueprint
         return $found;
     }
 
-    /** The step nodes of the given nodes, in order, walking into `sequence` and `parallel` children. */
-    private static function stepNodesOf(array $nodes): array
+    /** The leaf nodes (steps, waits, timers, children) of the given nodes, in order, walking into `sequence` and `parallel`. */
+    private static function leafNodesOf(array $nodes): array
     {
         $found = [];
         foreach ($nodes as $node) {
             if (isset($node['children'])) {
-                array_push($found, ...self::stepNodesOf($node['children']));
-            } elseif ($node['kind'] === 'step') {
+                array_push($found, ...self::leafNodesOf($node['children']));
+            } else {
                 $found[] = $node;
             }
         }
@@ -431,7 +545,8 @@ final class WorkflowBlueprint
 
     /**
      * The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the run
-     * (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine retries
+     * (`<workflow>/<step>`, compensations `<workflow>/<node>/compensate`, for steps, waits, timers and children; a child
+     * itself has no handler, the engine runs the child workflow). Each runs its step once: the engine retries
      * it, compensates and waits. The step's input is resolved as `execute` does, against the run's input (the task's
      * payload) and the outputs of the steps that completed (the task's checkpoints).
      * @return array<string, \Closure(mixed, ExecutionContext): mixed>
@@ -439,12 +554,14 @@ final class WorkflowBlueprint
     public function activities(): array
     {
         $found = [];
-        foreach (self::stepNodesOf($this->steps) as $node) {
-            $handler = $node['handler'];
-            $spec = $node['input'];
-            $found[self::activityName($this->name, $node['name'])] = static fn (mixed $workflowInput, ExecutionContext $ctx): mixed
-                => $handler(DSL::resolveReferences($spec, $workflowInput, (array)($ctx->task['checkpoints'] ?? [])), $ctx);
-            $comp = $node['compensate'];
+        foreach (self::leafNodesOf($this->steps) as $node) {
+            if ($node['kind'] === 'step') {
+                $handler = $node['handler'];
+                $spec = $node['input'];
+                $found[self::activityName($this->name, $node['name'])] = static fn (mixed $workflowInput, ExecutionContext $ctx): mixed
+                    => $handler(DSL::resolveReferences($spec, $workflowInput, (array)($ctx->task['checkpoints'] ?? [])), $ctx);
+            }
+            $comp = $node['compensate'] ?? null;
             if ($comp instanceof Compensation) {
                 $compSpec = $comp->input ?? DSL::output($node['name']);
                 $found[self::activityName($this->name, $node['name'], true)] = static fn (mixed $workflowInput, ExecutionContext $ctx): mixed
@@ -595,6 +712,9 @@ final class WorkflowBlueprint
                     $out[$child['name']] = $runNode($child, $ctx, $compensations);
                 }
                 return $out;
+            }
+            if ($kind === 'child') {
+                throw new \RuntimeException("step \"{$stepName}\" is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
             }
             if ($kind === 'timer') {
                 if (array_key_exists($stepName, $ctx->checkpoints)) {

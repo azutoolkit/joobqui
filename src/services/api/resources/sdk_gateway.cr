@@ -271,6 +271,45 @@ module JoobQUI::Api::Resources
       @redis.set(CONTEXT_PREFIX + id, context.to_json, ex: CONTEXT_TTL.total_seconds.to_i, nx: true)
     end
 
+    # The context a run's steps see: the one it was started with, else (a run the engine started: a continued run or a
+    # child) that of the first run of its chain, else its parent's, up the tree.
+    # The answer is written for the run itself (even an empty one), so the climb happens once per run, not per step.
+    private def run_context(id : String, state : JoobQPro::Workflows::State?) : Hash(String, JSON::Any)
+      if found = stored_context(id)
+        return found
+      end
+      found = inherited_context(state)
+      @redis.set(CONTEXT_PREFIX + id, found.to_json, ex: CONTEXT_TTL.total_seconds.to_i, nx: true)
+      found
+    end
+
+    private def inherited_context(state : JoobQPro::Workflows::State?) : Hash(String, JSON::Any)
+      MAX_CONTEXT_HOPS.times do
+        state || break
+        root = state.root_id
+        if !root.empty? && root != state.workflow_id && (found = stored_context(root))
+          return found
+        end
+        parent = state.parent_id || break
+        if found = stored_context(parent)
+          return found
+        end
+        state = @workflows.load(parent).try(&.[0])
+      end
+      {} of String => JSON::Any
+    end
+
+    # The stored context of a run: nil when none was stored (a run the engine started), `{}` for one that has none.
+    private def stored_context(id : String) : Hash(String, JSON::Any)?
+      raw = @redis.get(CONTEXT_PREFIX + id) || return
+      @redis.expire(CONTEXT_PREFIX + id, CONTEXT_TTL.total_seconds.to_i)
+      JSON.parse(raw).as_h? || {} of String => JSON::Any
+    rescue JSON::ParseException
+      {} of String => JSON::Any
+    end
+
+    MAX_CONTEXT_HOPS = 8
+
     private def context_of(id : String) : Hash(String, JSON::Any)
       raw = @redis.get(CONTEXT_PREFIX + id) || return({} of String => JSON::Any)
       @redis.expire(CONTEXT_PREFIX + id, CONTEXT_TTL.total_seconds.to_i)
@@ -465,7 +504,7 @@ module JoobQUI::Api::Resources
           # The engine conducts the runs of a compiled definition; a stand-in leaves them to the SDK worker.
           @engine_conducts ? compiled(wf_name, normal, blueprint) : stand_in(wf_name, queries, blueprint)
         },
-        ->(definition : JoobQPro::Workflows::Definition) { client!.register(definition); nil })
+        ->(definition : JoobQPro::Workflows::Definition) { client!.register(definition); nil }, engine: @engine_conducts)
       note.detail = "blueprint #{record.blueprint_hash} #{created ? "registered" : "already known"}"
       Views::SdkBlueprintRegistered.new(name, record.blueprint_hash, created, record.def_hash)
     end
@@ -1216,11 +1255,10 @@ module JoobQUI::Api::Resources
     private def engine_step_task(lease : StoredLease, job : JoobQPro::Workflows::ActivityJob) : Views::SdkLeasedTask
       wf_id = job.workflow_id
       checkpoints = {} of String => JSON::Any
-      if loaded = @workflows.load(wf_id)
-        loaded[0].steps.each { |sid, step| checkpoints[sid] = step.output if step.status.completed? }
-      end
+      loaded = @workflows.load(wf_id)
+      loaded.try &.[0].steps.each { |sid, step| checkpoints[sid] = step.output if step.status.completed? }
       Views::SdkLeasedTask.new(lease.lease_token, lease.kind, lease.id, lease.queue, lease.name, job.attempt, lease.max_retries,
-        JSON.parse(job.input_json), context_of(wf_id), wf_id, job.step_id, checkpoints, lease.lease_until_ms, [] of String,
+        JSON.parse(job.input_json), run_context(wf_id, loaded.try(&.[0])), wf_id, job.step_id, checkpoints, lease.lease_until_ms, [] of String,
         job.heartbeat_ms)
     end
 

@@ -41,7 +41,8 @@ SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
     "schedule_recurring", "job_rate_limited", "job_unique_mode", "worker_middleware",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_signal", "wf_timer",
-    "wf_query", "wf_client_read", "wf_blueprint", "wf_after", "wf_non_retryable", "wf_heartbeat", "wf_timeout", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
+    "wf_query", "wf_client_read", "wf_blueprint", "wf_after", "wf_non_retryable", "wf_heartbeat", "wf_timeout",
+    "wf_only_if", "wf_child", "wf_continue_as_new", "wf_wait_compensation", "wf_resume", "wf_parallel_overlap", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
 # The last five kill, stop or reconnect the worker. Before them, alone: wf_parallel_overlap (each branch is a step
 # task of its own that needs a free worker slot, as on a Crystal worker) and poll_wakeup (times an idle worker).
@@ -633,6 +634,48 @@ class Suite:
         wf = self.start_wf("deadline", {"probe": self.nonce})
         run = self.closed(wf, timeout=30)
         check(run["status"] == "timed_out", f"run is {run['status']}, expected timed_out")
+
+    def wf_only_if(self) -> None:
+        # check returns {go: false, yes: true}: the step gated on go is skipped, the one gated on yes runs.
+        wf = self.start_wf("cond", {"probe": self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
+        check((step_of(run, "skipped") or {}).get("status") == "skipped", f"skipped: {step_of(run, 'skipped')!r}")
+        check((step_of(run, "ran") or {}).get("status") == "completed", f"ran: {step_of(run, 'ran')!r}")
+
+    def wf_child(self) -> None:
+        # The parent runs conf-steps as a child step with x = pre's output (5): the child's b step answers 11.
+        wf = self.start_wf("parent", {"probe": self.nonce})
+        run = self.closed(wf, timeout=60)
+        check(run["status"] == "completed", f"run is {run['status']}: {why(run)}")
+        kid = step_of(run, "kid") or {}
+        check(kid.get("status") == "completed", f"kid: {kid!r}")
+        got = ((kid.get("output") or {}).get("b") or {}).get("plus_one")
+        check(got == 11, f"the child's output b.plus_one is {got!r}, expected 11 (x = 5, doubled, plus one): {kid.get('output')!r}")
+
+    def wf_continue_as_new(self) -> None:
+        # count adds one to n and continues as new while n < 3: three runs, the last completes with n = 3.
+        wf = self.start_wf("loop", {"n": 0, "probe": self.nonce})
+        hops = 0
+        run = self.closed(wf)
+        while run["status"] == "continued_as_new":
+            nxt = run.get("continued_to")
+            check(nxt, f"run {run.get('id')} continued as new but names no successor")
+            hops += 1
+            check(hops <= 5, "the chain did not stop")
+            run = self.closed(nxt)
+        check(run["status"] == "completed", f"the last run is {run['status']}: {why(run)}")
+        n = ((step_of(run, "count") or {}).get("output") or {}).get("n")
+        check(hops == 2 and n == 3, f"the chain had {hops + 1} runs ending with n = {n!r}, expected 3 runs ending with n = 3")
+
+    def wf_wait_compensation(self) -> None:
+        # The timer completed, then charge fails: the timer's compensation runs.
+        wf = self.start_wf("waitsaga", {"probe": self.nonce})
+        run = self.closed(wf)
+        check(run["status"] == "failed", f"run is {run['status']}, expected failed")
+        comp = step_of(run, "compensate:hold")
+        check(comp is not None and comp.get("status") == "completed",
+              f"the timer's compensation did not run: {[s.get('id') for s in run.get('steps', []) + run.get('compensations', [])]}")
 
     def wf_parallel_overlap(self) -> None:
         # Each branch sleeps 1.5 s and reports when it ran: run one after the other they cannot overlap.

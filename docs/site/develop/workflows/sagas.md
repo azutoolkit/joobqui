@@ -14,3 +14,14 @@ the run fails. The engine sends a compensation to the workers as a task of its o
 
 Cancelling a run from the console (`POST /api/v1/workflows/:id/cancel`) also undoes the completed steps that can be undone;
 terminating it (`.../terminate`) ends it at once. See [Operating runs](./operations.md).
+
+## Compensating waits, timers and children
+
+A wait (`wait_for`), a timer or a child node can name a compensation too, written as on a step; its input defaults to
+the node's own output (the signal's payload, the timer's output, the child run's output). It runs with the others, newest
+first, when the run fails after the node completed. A skipped node (`only_if`) is not compensated. With the engine off a
+compensation on a wait or a timer is refused (422).
+
+<!--@include: ../../snippets/wf-wait-compensation.md-->
+
+The timer `hold` completes, then `charge` fails for good: `hold`'s compensation runs and the run is `failed`.

@@ -331,6 +331,16 @@ BEATING = lambda { |_i, ctx|
 }
 # endregion wf-heartbeat-activity
 
+# The `saga` and `waitsaga` workflows' failing step: a non-retryable error, so compensation runs at once.
+CHARGE = ->(_i, _ctx) { raise JoobQ::NonRetryableError, "card declined" }
+CHECK = ->(_i, _ctx) { { go: false, yes: true } }
+PRE = ->(_i, _ctx) { { x: 5 } }
+COUNT = lambda { |i, _ctx|
+  n = i["n"] + 1
+  { n: n, more: n < 3 }
+}
+RELEASE_HOLD = ->(i, _ctx) { { released_hold: i } }
+
 def wf(kind, **opts) = JoobQ::WorkflowBlueprint.new("conf-#{kind}-#{LANG}", task_queue: WF_QUEUE, **opts)
 
 workflows = [
@@ -351,7 +361,7 @@ workflows = [
   wf("saga")
     .step("reserve", ->(i, _ctx) { { reservation: "res-#{i['probe']}" } }, input: { probe: input("probe") },
                                                                            compensate: compensation(->(i, _ctx) { { released: i } }, input: output("reserve", "reservation")))
-    .step("charge", ->(_i, _ctx) { raise JoobQ::NonRetryableError, "card declined" }),
+    .step("charge", CHARGE),
   # endregion wf-saga
   # region wf-parallel
   wf("parallel")
@@ -404,6 +414,21 @@ workflows = [
     { ok: true }
   }),
   # endregion wf-timeout
+  # region wf-only-if
+  wf("cond").step("check", CHECK).step("skipped", OK, only_if: output("check", "go"))
+            .step("ran", OK, only_if: output("check", "yes")),
+  # endregion wf-only-if
+  # region wf-child
+  wf("parent").step("pre", PRE).child("kid", "conf-steps-#{LANG}", input: { x: output("pre", "x") }),
+  # endregion wf-child
+  # region wf-continue-as-new
+  wf("loop").step("count", COUNT, input: { n: input("n") })
+            .continue_as_new(input: { n: output("count", "n") }, only_if: output("count", "more")),
+  # endregion wf-continue-as-new
+  # region wf-wait-compensation
+  wf("waitsaga").timer("hold", for_ms: 300, compensate: compensation(RELEASE_HOLD, input: output("hold")))
+                .step("charge", CHARGE),
+  # endregion wf-wait-compensation
 ]
 
 # region worker

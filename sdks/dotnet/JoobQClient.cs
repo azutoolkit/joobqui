@@ -99,7 +99,7 @@ namespace JoobQ
     /// </summary>
     public delegate Task<object?> Middleware<TApp>(ExecutionContext<TApp> ctx, Func<Task<object?>> next);
 
-    /// <summary>A compensation; <c>Input</c> is a reference or a value (the step's output when null).</summary>
+    /// <summary>A compensation of a step, wait, timer or child; <c>Input</c> is a reference or a value (the node's output when null).</summary>
     public sealed record Compensation<TApp>(TaskHandler<TApp> Handler, object? Input = null);
 
     public static class Dsl
@@ -202,6 +202,23 @@ namespace JoobQ
             return m.DeclaringType != null ? $"{m.DeclaringType.Name}.{m.Name}" : m.Name;
         }
 
+        /// <summary>
+        /// A child's or continued run's input as the engine resolves it: references (<c>Input()</c>, <c>Output()</c>,
+        /// <c>Ref()</c>), or objects and lists of them, as plain JSON (each reference its <c>${...}</c> string). A literal
+        /// value is refused: compute a constant in a step and refer to its output.
+        /// </summary>
+        internal static JsonNode Template(object? spec, string where)
+        {
+            JsonNode Walk(JsonNode? n, string at) => n switch
+            {
+                JsonObject o => new JsonObject(o.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)Walk(kv.Value, $"{at}.{kv.Key}")))),
+                JsonArray a => new JsonArray(a.Select((v, i) => (JsonNode?)Walk(v, $"{at}[{i}]")).ToArray()),
+                JsonValue v when v.TryGetValue<string>(out var s) && s.StartsWith("${") && s.EndsWith("}") => JsonValue.Create(s)!,
+                _ => throw new ArgumentException($"{at}: {n?.ToJsonString() ?? "null"} is not a reference; the engine resolves this input, so only references are sent"),
+            };
+            return Walk(ToNode(spec), where);
+        }
+
         internal static void Dependencies(object? spec, List<string> deps)
         {
             void Walk(JsonNode? n)
@@ -255,7 +272,8 @@ namespace JoobQ
     {
         private sealed record Node(string Kind, string Name, TaskHandler<TApp>? Handler = null, object? Input = null, RetryPolicy? Retry = null,
                                    Compensation<TApp>? Compensate = null, string? Signal = null, long Ms = 0, List<Node>? Children = null,
-                                   IReadOnlyList<string>? After = null, long? TimeoutMs = null, long? HeartbeatMs = null, long? ScheduleToStartMs = null);
+                                   IReadOnlyList<string>? After = null, long? TimeoutMs = null, long? HeartbeatMs = null, long? ScheduleToStartMs = null,
+                                   DataRef? OnlyIf = null, string? Workflow = null);
 
         private readonly List<Node> _nodes = new();
         private readonly HashSet<string> _declared;
@@ -265,6 +283,8 @@ namespace JoobQ
         public long? TimeoutMs { get; }
         public string TaskQueue { get; }
         public Dictionary<string, DataRef> Queries { get; } = new();
+        /// <summary>The blueprint's <c>continue_as_new</c> policy (see <see cref="ContinueAsNew"/>); null means none.</summary>
+        public Dictionary<string, object?>? Continuation { get; private set; }
 
         public WorkflowBlueprint(string name, int version = 1, long? timeoutMs = null, string taskQueue = "workflows")
             : this(name, version, timeoutMs, taskQueue, new HashSet<string>()) { }
@@ -289,6 +309,15 @@ namespace JoobQ
                 if (d == step || !_declared.Contains(d)) throw new ArgumentException($"Step '{step}' references unknown or later step '{d}'");
         }
 
+        private void CheckCondition(string step, DataRef? onlyIf)
+        {
+            if (onlyIf == null) return;
+            var deps = new List<string>();
+            Dsl.Dependencies(onlyIf, deps);
+            foreach (var d in deps)
+                if (d == step || !_declared.Contains(d)) throw new ArgumentException($"Step '{step}' in workflow '{Name}': onlyIf refers to unknown or later step '{d}'");
+        }
+
         public WorkflowBlueprint<TApp> Query(string name, DataRef expr)
         {
             Queries[name] = expr;
@@ -307,6 +336,7 @@ namespace JoobQ
                 ["nodes"] = BlueprintNodes(_nodes),
             };
             if (TimeoutMs is { } deadline) blueprint["timeout_ms"] = deadline; // the whole run's deadline, enforced by the engine
+            if (Continuation != null) blueprint["continue_as_new"] = new Dictionary<string, object?>(Continuation);
             return blueprint;
         }
 
@@ -326,60 +356,130 @@ namespace JoobQ
                 case "timer":
                     node["for_ms"] = n.Ms;
                     break;
+                case "child":
+                    node["workflow"] = n.Workflow;
+                    if (n.Input != null) node["input"] = Dsl.Template(n.Input, $"{n.Name}.input");
+                    break;
                 default:
                     node["activity"] = Dsl.HandlerName(n.Handler);
                     node["references"] = n.Input == null ? new List<string> { "${input}" } : Dsl.References(n.Input);
                     if (n.TimeoutMs is { } timeout) node["timeout_ms"] = timeout;
                     if (n.HeartbeatMs is { } beat) node["heartbeat_ms"] = beat;
                     if (n.ScheduleToStartMs is { } toStart) node["schedule_to_start_ms"] = toStart;
-                    if (n.Retry is { } r)
-                    {
-                        var retry = new Dictionary<string, object?> { ["attempts"] = r.Attempts, ["initial_ms"] = r.InitialMs, ["backoff"] = r.Backoff, ["maximum_ms"] = r.MaximumMs };
-                        if (r.NonRetryable is { Count: > 0 } types) retry["non_retryable"] = types.ToList();
-                        node["retry"] = retry;
-                    }
-                    if (n.Compensate is { } c)
-                        node["compensate"] = new Dictionary<string, object?>
-                        {
-                            ["activity"] = Dsl.HandlerName(c.Handler),
-                            ["references"] = Dsl.References(c.Input ?? Dsl.Output(n.Name)),
-                        };
+                    if (n.Retry is { } r) node["retry"] = RetryJson(r);
                     break;
+            }
+            if (n.Kind is "step" or "wait_for" or "timer" or "child")
+            {
+                if (n.Compensate is { } c)
+                    node["compensate"] = new Dictionary<string, object?>
+                    {
+                        ["activity"] = Dsl.HandlerName(c.Handler),
+                        ["references"] = Dsl.References(c.Input ?? Dsl.Output(n.Name)),
+                    };
+                if (n.OnlyIf is { } cond) node["only_if"] = cond.Expr;
             }
             if (n.After is { Count: > 0 } after) node["after"] = after.ToList();
             return node;
         }).ToList();
 
+        private static Dictionary<string, object?> RetryJson(RetryPolicy r)
+        {
+            var retry = new Dictionary<string, object?> { ["attempts"] = r.Attempts, ["initial_ms"] = r.InitialMs, ["backoff"] = r.Backoff, ["maximum_ms"] = r.MaximumMs };
+            if (r.NonRetryable is { Count: > 0 } types) retry["non_retryable"] = types.ToList();
+            return retry;
+        }
+
         /// <summary>
         /// A step. <c>after</c> names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a
         /// <c>Parallel</c> group); <c>timeoutMs</c> limits one attempt, <c>heartbeatMs</c> (at least 1000) how long the
         /// handler may go without calling <c>ctx.HeartbeatAsync()</c>, <c>scheduleToStartMs</c> (at least 1000) how long the
-        /// step may wait for a worker. The engine enforces them; each is sent only when set.
+        /// step may wait for a worker; <c>onlyIf</c> (a reference) runs the step only when it is truthy (not null, false or
+        /// ""), else the step is skipped. The engine enforces them; each is sent only when set.
         /// </summary>
         public WorkflowBlueprint<TApp> Step(string name, TaskHandler<TApp> handler, object? input = null, RetryPolicy? retry = null, Compensation<TApp>? compensate = null,
-                                            IEnumerable<string>? after = null, long? timeoutMs = null, long? heartbeatMs = null, long? scheduleToStartMs = null)
+                                            IEnumerable<string>? after = null, long? timeoutMs = null, long? heartbeatMs = null, long? scheduleToStartMs = null,
+                                            DataRef? onlyIf = null)
         {
             var deps = after?.ToList();
+            CheckCondition(name, onlyIf);
             Declare(name, input, deps);
-            _nodes.Add(new Node("step", name, handler, input, retry, compensate, After: deps, TimeoutMs: timeoutMs, HeartbeatMs: heartbeatMs, ScheduleToStartMs: scheduleToStartMs));
+            _nodes.Add(new Node("step", name, handler, input, retry, compensate, After: deps, TimeoutMs: timeoutMs, HeartbeatMs: heartbeatMs, ScheduleToStartMs: scheduleToStartMs,
+                                OnlyIf: onlyIf));
             return this;
         }
 
-        /// <summary>A durable wait for a signal; its output is the signal's payload. <c>after</c> names earlier steps it also waits for.</summary>
-        public WorkflowBlueprint<TApp> WaitFor(string name, string signal, long timeoutMs = 600000, IEnumerable<string>? after = null)
+        /// <summary>
+        /// A durable wait for a signal; its output is the signal's payload. <c>after</c> names earlier steps it also waits
+        /// for; <c>onlyIf</c> (a reference) waits only when it is truthy, else the node is skipped; <c>compensate</c> undoes
+        /// the wait (its input defaults to the signal's payload) when the run fails. The engine enforces them.
+        /// </summary>
+        public WorkflowBlueprint<TApp> WaitFor(string name, string signal, long timeoutMs = 600000, IEnumerable<string>? after = null,
+                                               DataRef? onlyIf = null, Compensation<TApp>? compensate = null)
         {
             var deps = after?.ToList();
+            CheckCondition(name, onlyIf);
             Declare(name, null, deps);
-            _nodes.Add(new Node("wait_for", name, Signal: signal, Ms: timeoutMs, After: deps));
+            _nodes.Add(new Node("wait_for", name, Compensate: compensate, Signal: signal, Ms: timeoutMs, After: deps, OnlyIf: onlyIf));
             return this;
         }
 
-        /// <summary>A durable wait for a time. <c>after</c> names earlier steps it also waits for.</summary>
-        public WorkflowBlueprint<TApp> Timer(string name, long forMs, IEnumerable<string>? after = null)
+        /// <summary>
+        /// A durable wait for a time. <c>after</c> names earlier steps it also waits for; <c>onlyIf</c> (a reference) waits
+        /// only when it is truthy, else the node is skipped; <c>compensate</c> undoes the timer (its input defaults to the
+        /// timer's output) when the run fails. The engine enforces them.
+        /// </summary>
+        public WorkflowBlueprint<TApp> Timer(string name, long forMs, IEnumerable<string>? after = null, DataRef? onlyIf = null, Compensation<TApp>? compensate = null)
         {
             var deps = after?.ToList();
+            CheckCondition(name, onlyIf);
             Declare(name, null, deps);
-            _nodes.Add(new Node("timer", name, Ms: forMs, After: deps));
+            _nodes.Add(new Node("timer", name, Compensate: compensate, Ms: forMs, After: deps, OnlyIf: onlyIf));
+            return this;
+        }
+
+        /// <summary>
+        /// Runs another workflow (a blueprint) as a step; its output is the child run's output, its failure the node's.
+        /// See <see cref="Child(string, string, object?, Compensation{TApp}?, IEnumerable{string}?, DataRef?)"/>.
+        /// </summary>
+        public WorkflowBlueprint<TApp> Child<TChild>(string name, WorkflowBlueprint<TChild> workflow, object? input = null,
+                                                     Compensation<TApp>? compensate = null, IEnumerable<string>? after = null, DataRef? onlyIf = null)
+            => Child(name, workflow.Name, input, compensate, after, onlyIf);
+
+        /// <summary>
+        /// Runs another workflow (any registered one, by name) as a step; its output is the child run's output, its failure
+        /// the node's. The engine starts the child and resolves <c>input</c> (references only: <c>Input()</c>,
+        /// <c>Output()</c>, <c>Ref()</c>, in objects and lists; the run's input when null; a literal value is an
+        /// <see cref="ArgumentException"/> here). <c>compensate</c> undoes it (its input defaults to the child's output),
+        /// <c>onlyIf</c> runs it only when truthy. A child is not retried: give the child workflow's own steps retries, and
+        /// the child workflow a <c>timeout_ms</c>. The child workflow must be registered before a run reaches this step. It
+        /// needs the workflow engine: a run the worker conducts itself fails at a child.
+        /// </summary>
+        public WorkflowBlueprint<TApp> Child(string name, string workflow, object? input = null,
+                                             Compensation<TApp>? compensate = null, IEnumerable<string>? after = null, DataRef? onlyIf = null)
+        {
+            if (input != null) Dsl.Template(input, $"{name}.input");
+            var deps = after?.ToList();
+            CheckCondition(name, onlyIf);
+            Declare(name, input, deps);
+            _nodes.Add(new Node("child", name, Input: input, Compensate: compensate, After: deps, OnlyIf: onlyIf, Workflow: workflow));
+            return this;
+        }
+
+        /// <summary>
+        /// When the run ends (and <c>onlyIf</c>, a reference, is truthy), it closes <c>continued_as_new</c> and a fresh run of
+        /// this workflow starts with <c>input</c> (references only, resolved by the engine; the same input when null), at
+        /// most <c>maxRuns</c> runs; <c>maxEvents</c> also continues it once its history has grown past that many events (at a
+        /// point the engine picks). Each is sent only when set.
+        /// </summary>
+        public WorkflowBlueprint<TApp> ContinueAsNew(object? input = null, DataRef? onlyIf = null, int? maxRuns = null, int? maxEvents = null)
+        {
+            var policy = new Dictionary<string, object?>();
+            if (input != null) policy["input"] = Dsl.Template(input, "continue_as_new.input");
+            if (onlyIf != null) policy["only_if"] = onlyIf.Expr;
+            if (maxRuns is { } runs) policy["max_runs"] = runs;
+            if (maxEvents is { } events) policy["max_events"] = events;
+            Continuation = policy;
             return this;
         }
 
@@ -435,7 +535,7 @@ namespace JoobQ
         }
 
         /// <summary>
-        /// The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
+        /// The handlers of this workflow's steps (and of the compensations of its steps, waits, timers and children), by the activity name the engine sends them under when it conducts the
         /// run (<c>&lt;workflow&gt;/&lt;step&gt;</c>, compensations <c>&lt;workflow&gt;/&lt;step&gt;/compensate</c>). Each runs its step
         /// once: the engine retries it, compensates and waits. The step's input is resolved as <c>ExecuteAsync</c> does,
         /// against the run's input (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
@@ -453,10 +553,11 @@ namespace JoobQ
                         case "parallel":
                             Visit(node.Children ?? new List<Node>());
                             break;
-                        case "step":
+                        default:
                             var step = node;
-                            found[ActivityName(Name, step.Name)] = (input, ctx) => step.Handler!(Dsl.Resolve(step.Input, input, ctx.Checkpoints), ctx);
-                            if (step.Compensate is { } comp)
+                            if (step.Kind == "step")
+                                found[ActivityName(Name, step.Name)] = (input, ctx) => step.Handler!(Dsl.Resolve(step.Input, input, ctx.Checkpoints), ctx);
+                            if (step.Compensate is { } comp) // a step, wait, timer or child can be undone
                                 found[ActivityName(Name, step.Name, true)] =
                                     (input, ctx) => comp.Handler(Dsl.Resolve(comp.Input ?? Dsl.Output(step.Name), input, ctx.Checkpoints), ctx);
                             break;
@@ -497,6 +598,8 @@ namespace JoobQ
                     if (ctx.Task.TimedOut.Contains(node.Name))
                         throw new SignalTimeoutException($"No \"{node.Signal}\" signal arrived within {node.Ms} ms at {node.Name}");
                     throw new WorkflowSuspendedException(new() { ["step_id"] = node.Name, ["kind"] = "signal", ["signal"] = node.Signal, ["timeout_ms"] = node.Ms });
+                case "child":
+                    throw new InvalidOperationException($"step '{node.Name}' is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
             }
             var stepIn = Dsl.Resolve(node.Input, input, ctx.Checkpoints);
             var output = await ctx.StepAsync(node.Name, async () =>

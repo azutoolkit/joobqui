@@ -175,6 +175,19 @@ module JoobQ
     end
   end
 
+  # A child's or continued run's input as the engine resolves it: references (`input`, `output`, `ref`) in hashes and
+  # arrays, turned into their `${...}` strings. A literal value is refused (ArgumentError): compute a constant in a step
+  # and refer to its output.
+  def self.template(spec, where)
+    case spec
+    when DataRef then spec.expr
+    when Hash then spec.each_with_object({}) { |(k, v), acc| acc[k.to_s] = template(v, "#{where}.#{k}") }
+    when Array then spec.each_with_index.map { |v, i| template(v, "#{where}[#{i}]") }
+    else
+      raise ArgumentError, "#{where}: #{spec.inspect} is not a reference; the engine resolves this input, so only references are sent"
+    end
+  end
+
   def self.extract_step_dependencies(spec)
     deps = []
     visit = lambda do |node|
@@ -239,7 +252,7 @@ module JoobQ
   class WorkflowBlueprint
     include DSL
 
-    attr_reader :name, :version, :timeout_ms, :task_queue, :steps, :queries
+    attr_reader :name, :version, :timeout_ms, :task_queue, :steps, :queries, :continuation
 
     # `timeout_ms` is the whole run's deadline (none by default), enforced by the engine.
     def initialize(name, version: 1, timeout_ms: nil, task_queue: "workflows")
@@ -250,6 +263,7 @@ module JoobQ
       @steps = []
       @queries = {}
       @declared_steps = {}
+      @continuation = nil
     end
 
     def query(name, expr)
@@ -259,11 +273,13 @@ module JoobQ
 
     # A step. `after` names earlier steps it also waits for (on top of what precedes it, e.g. a sibling in a `parallel`
     # group); `timeout_ms` limits one attempt, `heartbeat_ms` how long the handler may go without calling
-    # `ctx.heartbeat`, `schedule_to_start_ms` how long the step may wait for a worker. The engine enforces them.
+    # `ctx.heartbeat`, `schedule_to_start_ms` how long the step may wait for a worker; `only_if` (a reference) runs the
+    # step only when it is truthy, else the step is skipped. The engine enforces them.
     def step(name, activity = nil, input: nil, retry_policy: nil, retry: nil, compensate: nil, after: [], timeout_ms: nil,
-             heartbeat_ms: nil, schedule_to_start_ms: nil, &block)
+             heartbeat_ms: nil, schedule_to_start_ms: nil, only_if: nil, &block)
       step_name = name.to_s
       after = Array(after).map(&:to_s)
+      check_condition!(step_name, only_if)
       validate_and_register!(step_name, input, after)
       callable = JoobQ.normalize_callable(activity || block)
       @steps << {
@@ -277,26 +293,67 @@ module JoobQ
         after: after,
         timeout_ms: timeout_ms,
         heartbeat_ms: heartbeat_ms,
-        schedule_to_start_ms: schedule_to_start_ms
+        schedule_to_start_ms: schedule_to_start_ms,
+        only_if: only_if
       }
       self
     end
 
-    # Waits for a signal. `after` names earlier steps it also waits for.
-    def wait_for(name, signal:, timeout_ms: 600_000, after: [])
+    # Waits for a signal. `after` names earlier steps it also waits for, `only_if` (a reference) skips the wait unless
+    # it is truthy, `compensate` undoes it when the run fails (its input defaults to the signal's payload).
+    def wait_for(name, signal:, timeout_ms: 600_000, after: [], only_if: nil, compensate: nil)
       step_name = name.to_s
       after = Array(after).map(&:to_s)
+      check_condition!(step_name, only_if)
       validate_and_register!(step_name, nil, after)
-      @steps << { kind: "wait_for", name: step_name, signal: signal.to_s, timeout_ms: timeout_ms, after: after }
+      @steps << { kind: "wait_for", name: step_name, signal: signal.to_s, timeout_ms: timeout_ms, after: after,
+                  only_if: only_if, compensate: compensate }
       self
     end
 
-    # Sleeps `for_ms` durably. `after` names earlier steps it also waits for.
-    def timer(name, for_ms:, after: [])
+    # Sleeps `for_ms` durably. `after` names earlier steps it also waits for, `only_if` (a reference) skips the timer
+    # unless it is truthy, `compensate` undoes it when the run fails (its input defaults to the timer's output).
+    def timer(name, for_ms:, after: [], only_if: nil, compensate: nil)
       step_name = name.to_s
       after = Array(after).map(&:to_s)
+      check_condition!(step_name, only_if)
       validate_and_register!(step_name, nil, after)
-      @steps << { kind: "timer", name: step_name, duration_ms: for_ms, after: after }
+      @steps << { kind: "timer", name: step_name, duration_ms: for_ms, after: after, only_if: only_if, compensate: compensate }
+      self
+    end
+
+    # Runs another workflow (a blueprint or its name) as a node; its output is the child run's output, its failure the
+    # node's. The engine starts the child and resolves `input` (references only: `input`, `output`, `ref`, in hashes and
+    # arrays; the parent run's input when omitted). A child is not retried and has no timeout of its own: give the child
+    # workflow's steps retries, and the child workflow a `timeout_ms`. `compensate` undoes it when the run fails (its
+    # input defaults to the child's output), `after` and `only_if` as on `step`. The child workflow must be registered
+    # before a run reaches this node.
+    def child(name, workflow, input: nil, compensate: nil, after: [], only_if: nil)
+      step_name = name.to_s
+      after = Array(after).map(&:to_s)
+      JoobQ.template(input, "#{step_name}.input") unless input.nil?
+      check_condition!(step_name, only_if)
+      validate_and_register!(step_name, input, after)
+      child_name = workflow.is_a?(WorkflowBlueprint) ? workflow.name : workflow.to_s
+      @steps << { kind: "child", name: step_name, workflow: child_name, input_spec: input, compensate: compensate,
+                  after: after, only_if: only_if }
+      self
+    end
+
+    # When the run ends (and `only_if`, a reference, is truthy), it closes `continued_as_new` and a fresh run of this
+    # workflow starts with `input` (references only, resolved by the engine; the same input when omitted), at most
+    # `max_runs` runs; `max_events` bounds a run's history. The engine enforces it.
+    def continue_as_new(input: nil, only_if: nil, max_runs: nil, max_events: nil)
+      policy = {}
+      policy["input"] = JoobQ.template(input, "continue_as_new.input") unless input.nil?
+      unless only_if.nil?
+        raise ArgumentError, "continue_as_new: only_if must be a reference (input, output, ref)" unless only_if.is_a?(DataRef)
+
+        policy["only_if"] = only_if.expr
+      end
+      policy["max_runs"] = max_runs unless max_runs.nil?
+      policy["max_events"] = max_events unless max_events.nil?
+      @continuation = policy
       self
     end
 
@@ -328,6 +385,7 @@ module JoobQ
         "nodes" => @steps.map { |s| blueprint_node(s) }
       }
       blueprint["timeout_ms"] = @timeout_ms unless @timeout_ms.nil? # the whole run's deadline, enforced by the engine
+      blueprint["continue_as_new"] = @continuation.dup unless @continuation.nil?
       blueprint
     end
 
@@ -340,22 +398,31 @@ module JoobQ
         out.merge!("signal" => node[:signal], "timeout_ms" => node[:timeout_ms])
       when "timer"
         out["for_ms"] = node[:duration_ms]
+      when "child"
+        out["workflow"] = node[:workflow]
+        out["input"] = JoobQ.template(node[:input_spec], "#{node[:name]}.input") unless node[:input_spec].nil?
       else
         out["activity"] = node[:activity]
         out["references"] = node[:input_spec].nil? ? ["${input}"] : JoobQ.collect_references(node[:input_spec])
         %i[timeout_ms heartbeat_ms schedule_to_start_ms].each do |key|
           out[key.to_s] = node[key] unless node[key].nil?
         end
-        if (r = node[:retry])
-          out["retry"] = { "attempts" => r.attempts, "initial_ms" => r.initial_ms, "backoff" => r.backoff, "maximum_ms" => r.maximum_ms }
-          out["retry"]["non_retryable"] = r.non_retryable.map(&:to_s) unless r.non_retryable.nil? || r.non_retryable.empty?
-        end
+        out["retry"] = blueprint_retry(node[:retry]) if node[:retry]
+      end
+      unless %w[parallel sequence].include?(node[:kind]) # a step, wait, timer or child can be undone and skipped
         if (c = node[:compensate])
           out["compensate"] = { "activity" => c.activity,
                                 "references" => JoobQ.collect_references(c.input.nil? ? output(node[:name]) : c.input) }
         end
+        out["only_if"] = node[:only_if].expr unless node[:only_if].nil?
       end
       out["after"] = node[:after].dup unless node[:after].nil? || node[:after].empty?
+      out
+    end
+
+    private def blueprint_retry(r)
+      out = { "attempts" => r.attempts, "initial_ms" => r.initial_ms, "backoff" => r.backoff, "maximum_ms" => r.maximum_ms }
+      out["non_retryable"] = r.non_retryable.map(&:to_s) unless r.non_retryable.nil? || r.non_retryable.empty?
       out
     end
 
@@ -374,6 +441,8 @@ module JoobQ
           out = {}
           threads.each { |(name, t)| out[name] = t.value }
           out
+        when "child"
+          raise "step #{node[:name].inspect} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)"
         when "timer"
           next ctx.checkpoints[node[:name]] if ctx.checkpoints.key?(node[:name])
 
@@ -436,7 +505,8 @@ module JoobQ
     end
 
     # The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
-    # run (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine
+    # run (`<workflow>/<step>`, compensations `<workflow>/<node>/compensate`, for waits, timers and children too; a
+    # child has no handler of its own: the engine runs the child workflow). Each runs its step once: the engine
     # retries it, compensates and waits. The step's input is resolved as `execute` does, against the run's input (the
     # task's payload) and the outputs of the steps that completed (the task's checkpoints).
     def activities
@@ -446,9 +516,9 @@ module JoobQ
           case node[:kind]
           when "sequence", "parallel"
             visit.call(node[:children])
-          when "step"
-            found[JoobQ.activity_task_name(@name, node[:name])] = step_activity(node)
-            if (comp = node[:compensate])
+          else
+            found[JoobQ.activity_task_name(@name, node[:name])] = step_activity(node) if node[:kind] == "step"
+            if (comp = node[:compensate]) # a step, wait, timer or child can be undone
               found[JoobQ.activity_task_name(@name, node[:name], compensate: true)] = compensation_activity(node, comp)
             end
           end
@@ -479,6 +549,20 @@ module JoobQ
 
     def declared_keys
       @declared_steps.keys
+    end
+
+    # `only_if` must be a reference to the input or to an earlier step.
+    def check_condition!(step_name, only_if)
+      return if only_if.nil?
+      unless only_if.is_a?(DataRef)
+        raise ArgumentError, "Step '#{step_name}' in workflow '#{@name}': only_if must be a reference (input, output, ref)"
+      end
+
+      JoobQ.extract_step_dependencies(only_if).each do |dep|
+        unless @declared_steps.key?(dep)
+          raise ArgumentError, "Step '#{step_name}' in workflow '#{@name}': only_if refers to unknown or downstream step '#{dep}'"
+        end
+      end
     end
 
     def validate_and_register!(step_name, input_spec, after = [])

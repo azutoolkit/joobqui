@@ -281,7 +281,32 @@ module Conf
     end
   end
 
-  {% for a in %w[StepA StepB Flaky Reserve Release Charge One Two Join Ok Approved Now First Slow Branch Doubled Timed Declined Beating Sleepy] %}
+  class Check
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({go: false, yes: true})
+    end
+  end
+
+  class Pre
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({x: 5})
+    end
+  end
+
+  class Count
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      n = input["n"].as_i64 + 1
+      Conf.any({n: n, more: n < 3})
+    end
+  end
+
+  class ReleaseHold
+    def perform(input : JSON::Any, ctx : JoobQPro::Workflows::ActivityContext) : JSON::Any
+      Conf.any({released_hold: input})
+    end
+  end
+
+  {% for a in %w[StepA StepB Flaky Reserve Release Charge One Two Join Ok Approved Now First Slow Branch Doubled Timed Declined Beating Sleepy Check Pre Count ReleaseHold] %}
     JoobQPro::Workflows.register_activity Conf::{{ a.id }}, "conf.{{ a.id.underscore }}"
   {% end %}
 
@@ -378,6 +403,31 @@ module Conf
         step "slow", Sleepy
       end,
       # endregion wf-timeout
+      # region wf-only-if
+      workflow "conf-cond-#{LANG}" do
+        step "check", Check
+        step "skipped", Ok, only_if: ref("steps.check.output.go")
+        step "ran", Ok, only_if: ref("steps.check.output.yes")
+      end,
+      # endregion wf-only-if
+      # region wf-child
+      workflow "conf-parent-#{LANG}" do
+        step "pre", Pre
+        child "kid", "conf-steps-#{LANG}", input: {x: ref("steps.pre.output.x")}
+      end,
+      # endregion wf-child
+      # region wf-continue-as-new
+      workflow "conf-loop-#{LANG}" do
+        step "count", Count, input: {n: input(:n)}
+        continue_as_new input: {n: ref("steps.count.output.n")}, only_if: ref("steps.count.output.more")
+      end,
+      # endregion wf-continue-as-new
+      # region wf-wait-compensation
+      workflow "conf-waitsaga-#{LANG}" do
+        timer "hold", for: 300.milliseconds, compensate: compensation(ReleaseHold, input: ref("steps.hold.output"))
+        step "charge", Charge
+      end,
+      # endregion wf-wait-compensation
     ]
   end
 end

@@ -236,6 +236,26 @@ public final class JoobQClient {
             }
         }
 
+        /**
+         * A child's or continued run's input as the engine resolves it: references ({@code input()}, {@code output()},
+         * {@code ref()}) in maps and lists, turned into their {@code ${...}} strings. A literal value is refused: compute a
+         * constant in a step and refer to its output.
+         */
+        static Object template(Object spec, String where) {
+            if (spec instanceof DataRef ref) return ref.expr();
+            if (spec instanceof Map<?, ?> m) {
+                Map<String, Object> out = new LinkedHashMap<>();
+                m.forEach((k, v) -> out.put(String.valueOf(k), template(v, where + "." + k)));
+                return out;
+            }
+            if (spec instanceof List<?> l) {
+                List<Object> out = new ArrayList<>();
+                for (int i = 0; i < l.size(); i++) out.add(template(l.get(i), where + "[" + i + "]"));
+                return out;
+            }
+            throw new IllegalArgumentException(where + ": " + spec + " is not a reference; the engine resolves this input, so only references are sent");
+        }
+
         static void dependencies(Object spec, List<String> out) {
             if (spec instanceof DataRef ref && ref.expr().startsWith("${steps.")) {
                 String name = ref.expr().substring(8, ref.expr().length() - 1).split("\\.")[0];
@@ -366,7 +386,7 @@ public final class JoobQClient {
     /**
      * Options of a workflow step: its input (references or values), retry policy and compensation, and the options the
      * engine enforces: {@code after} (earlier steps it also waits for), {@code timeoutMs} (one attempt),
-     * {@code heartbeatMs} and {@code scheduleToStartMs}. Unset options are not sent.
+     * {@code heartbeatMs}, {@code scheduleToStartMs} and {@code onlyIf}. Unset options are not sent.
      */
     public static final class StepOptions<TApp> {
         Object input;
@@ -376,6 +396,7 @@ public final class JoobQClient {
         Long timeoutMs;
         Long heartbeatMs;
         Long scheduleToStartMs;
+        DataRef onlyIf;
 
         public static <TApp> StepOptions<TApp> input(Object input) {
             StepOptions<TApp> o = new StepOptions<>();
@@ -394,12 +415,115 @@ public final class JoobQClient {
         public StepOptions<TApp> heartbeatMs(long heartbeatMs) { this.heartbeatMs = heartbeatMs; return this; }
         /** How long (at least 1000 ms) the step may wait for a worker to take it. */
         public StepOptions<TApp> scheduleToStartMs(long scheduleToStartMs) { this.scheduleToStartMs = scheduleToStartMs; return this; }
+        /**
+         * Runs the step only when this reference is truthy (not null, false or ""); otherwise the engine marks it
+         * {@code skipped} and later references to its output are null.
+         */
+        public StepOptions<TApp> onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
+    }
+
+    /**
+     * Options of a {@code waitFor} or {@code timer} node, enforced by the engine: {@code after} (earlier steps it also
+     * waits for), {@code onlyIf} (run it only when the reference is truthy) and {@code compensate} (undo it when the run
+     * fails; the compensation's input defaults to the node's output). Unset options are not sent.
+     */
+    public static final class WaitOptions<TApp> {
+        List<String> after = List.of();
+        DataRef onlyIf;
+        Compensation<TApp> compensate;
+
+        public static <TApp> WaitOptions<TApp> none() { return new WaitOptions<>(); }
+        /** Earlier steps this node also waits for, on top of what precedes it. */
+        public WaitOptions<TApp> after(String... steps) { this.after = List.of(steps); return this; }
+        /** Waits only when this reference is truthy (not null, false or ""); otherwise the node is {@code skipped}. */
+        public WaitOptions<TApp> onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
+        /** Undoes the wait or timer when the run fails; the compensation's input defaults to the node's output. */
+        public WaitOptions<TApp> compensate(Compensation<TApp> c) { this.compensate = c; return this; }
+
+        StepOptions<TApp> toStepOptions() {
+            StepOptions<TApp> o = new StepOptions<>();
+            o.after = after;
+            o.onlyIf = onlyIf;
+            o.compensate = compensate;
+            return o;
+        }
+    }
+
+    /**
+     * Options of a {@code child} node: its input (a template the engine resolves: references, or maps and lists of
+     * references; the parent run's input when unset), {@code compensate}, {@code after} and {@code onlyIf}. Unset
+     * options are not sent. There is no retry or timeout: the engine does not retry or time out a child (give the child
+     * workflow's steps retries, and the child workflow a {@code timeoutMs}).
+     */
+    public static final class ChildOptions<TApp> {
+        Object input;
+        Compensation<TApp> compensate;
+        List<String> after = List.of();
+        DataRef onlyIf;
+
+        /** The child's input: references only ({@link DSL#input()}, {@link DSL#output(String)}, {@link DSL#ref(String)}),
+         *  in maps and lists. A literal value is refused when the blueprint is built. */
+        public static <TApp> ChildOptions<TApp> input(Object input) {
+            ChildOptions<TApp> o = new ChildOptions<>();
+            o.input = input;
+            return o;
+        }
+
+        public static <TApp> ChildOptions<TApp> none() { return new ChildOptions<>(); }
+        /** Undoes the child when the parent run fails; the compensation's input defaults to the child's output. */
+        public ChildOptions<TApp> compensate(Compensation<TApp> c) { this.compensate = c; return this; }
+        /** Earlier steps the child also waits for, on top of what precedes it. */
+        public ChildOptions<TApp> after(String... steps) { this.after = List.of(steps); return this; }
+        /** Starts the child only when this reference is truthy (not null, false or ""); otherwise it is {@code skipped}. */
+        public ChildOptions<TApp> onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
+
+        StepOptions<TApp> toStepOptions() {
+            StepOptions<TApp> o = new StepOptions<>();
+            o.input = input;
+            o.compensate = compensate;
+            o.after = after;
+            o.onlyIf = onlyIf;
+            return o;
+        }
+    }
+
+    /**
+     * A workflow's continue-as-new policy: when a run ends and {@code onlyIf} is truthy (always when unset), it closes
+     * {@code continued_as_new} and a fresh run starts with {@code input} (references only, resolved by the engine; the
+     * same input when unset), at most {@code maxRuns} runs; a run whose history grows past {@code maxEvents} also moves
+     * on (once nothing is in flight). Unset options are not sent.
+     */
+    public static final class ContinueAsNewOptions {
+        Object input;
+        DataRef onlyIf;
+        Long maxRuns;
+        Long maxEvents;
+
+        /** The next run's input: references only, in maps and lists. A literal value is refused when it is built. */
+        public static ContinueAsNewOptions input(Object input) {
+            ContinueAsNewOptions o = new ContinueAsNewOptions();
+            o.input = input;
+            return o;
+        }
+
+        public static ContinueAsNewOptions none() { return new ContinueAsNewOptions(); }
+        /** Continues only when this reference is truthy (not null, false or ""). */
+        public ContinueAsNewOptions onlyIf(DataRef condition) { this.onlyIf = condition; return this; }
+        /** At most this many runs in the chain. */
+        public ContinueAsNewOptions maxRuns(long maxRuns) { this.maxRuns = maxRuns; return this; }
+        /** A run whose history grows past this many events moves on to a fresh run (once nothing is in flight). */
+        public ContinueAsNewOptions maxEvents(long maxEvents) { this.maxEvents = maxEvents; return this; }
     }
 
     /** A code-first workflow, the same DSL as {@code JoobQPro::Workflows::DSL}. */
     public static final class WorkflowBlueprint<TApp> {
         record Node<TApp>(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal,
-                          long ms, List<Node<TApp>> children, List<String> after) {}
+                          long ms, List<Node<TApp>> children, List<String> after, String workflow) {
+            Node(String kind, String name, Handler<TApp> handler, StepOptions<TApp> options, String signal, long ms,
+                 List<Node<TApp>> children, List<String> after) {
+                this(kind, name, handler, options, signal, ms, children, after, null);
+            }
+        }
 
         private final String name;
         private int version = 1;
@@ -408,6 +532,7 @@ public final class JoobQClient {
         private final List<Node<TApp>> nodes = new ArrayList<>();
         private final Map<String, DataRef> queries = new LinkedHashMap<>();
         private final Set<String> declared;
+        private Map<String, Object> continuation; // the continue_as_new policy, null when there is none
 
         public WorkflowBlueprint(String name) {
             this(name, new HashSet<>());
@@ -444,7 +569,20 @@ public final class JoobQClient {
             return step(name, handler, StepOptions.none());
         }
 
+        /** Refuses an {@code onlyIf} that refers to an unknown or later step (or to the node itself). */
+        private void checkCondition(String step, DataRef onlyIf) {
+            if (onlyIf == null) return;
+            List<String> deps = new ArrayList<>();
+            DSL.dependencies(onlyIf, deps);
+            for (String d : deps) {
+                if (!declared.contains(d) || d.equals(step)) {
+                    throw new IllegalArgumentException("Step '" + step + "' in workflow '" + name + "': onlyIf refers to unknown or later step '" + d + "'");
+                }
+            }
+        }
+
         public WorkflowBlueprint<TApp> step(String name, Handler<TApp> handler, StepOptions<TApp> options) {
+            checkCondition(name, options.onlyIf);
             declare(name, options.input, options.after);
             nodes.add(new Node<>("step", name, handler, options, null, 0, List.of(), options.after));
             return this;
@@ -460,15 +598,78 @@ public final class JoobQClient {
          * waits for (the engine enforces it).
          */
         public WorkflowBlueprint<TApp> waitFor(String name, String signal, long timeoutMs, String... after) {
-            declare(name, null, List.of(after));
-            nodes.add(new Node<>("wait_for", name, null, null, signal, timeoutMs, List.of(), List.of(after)));
+            return waitFor(name, signal, timeoutMs, WaitOptions.<TApp>none().after(after));
+        }
+
+        /**
+         * A durable wait for a signal with the options the engine enforces: {@code after}, {@code onlyIf} and
+         * {@code compensate} (undoes it when the run fails; its input defaults to the signal's payload).
+         */
+        public WorkflowBlueprint<TApp> waitFor(String name, String signal, long timeoutMs, WaitOptions<TApp> options) {
+            StepOptions<TApp> o = options.toStepOptions();
+            checkCondition(name, o.onlyIf);
+            declare(name, null, o.after);
+            nodes.add(new Node<>("wait_for", name, null, o, signal, timeoutMs, List.of(), o.after));
             return this;
         }
 
         /** A durable wait for a time. {@code after} names earlier steps it also waits for (the engine enforces it). */
         public WorkflowBlueprint<TApp> timer(String name, long forMs, String... after) {
-            declare(name, null, List.of(after));
-            nodes.add(new Node<>("timer", name, null, null, null, forMs, List.of(), List.of(after)));
+            return timer(name, forMs, WaitOptions.<TApp>none().after(after));
+        }
+
+        /**
+         * A durable wait for a time with the options the engine enforces: {@code after}, {@code onlyIf} and
+         * {@code compensate} (undoes it when the run fails; its input defaults to the timer's output).
+         */
+        public WorkflowBlueprint<TApp> timer(String name, long forMs, WaitOptions<TApp> options) {
+            StepOptions<TApp> o = options.toStepOptions();
+            checkCondition(name, o.onlyIf);
+            declare(name, null, o.after);
+            nodes.add(new Node<>("timer", name, null, o, null, forMs, List.of(), o.after));
+            return this;
+        }
+
+        /** Runs another workflow (by its name) as a node, with the parent run's input; see {@link #child(String, String, ChildOptions)}. */
+        public WorkflowBlueprint<TApp> child(String name, String workflow) {
+            return child(name, workflow, ChildOptions.none());
+        }
+
+        /** Runs another workflow (a blueprint) as a node; see {@link #child(String, String, ChildOptions)}. */
+        public WorkflowBlueprint<TApp> child(String name, WorkflowBlueprint<?> workflow, ChildOptions<TApp> options) {
+            return child(name, workflow.getName(), options);
+        }
+
+        /**
+         * Runs another workflow (any registered one, SDK or Crystal) as a node and waits for it: the engine starts the
+         * child run and resolves its input ({@code options.input}: references only, in maps and lists; the parent run's
+         * input when unset). The node's output is the child run's output, its failure the node's. A child is not
+         * retried and has no timeout of its own: give the child workflow's own steps retries, and the child workflow a
+         * {@code timeoutMs}. The child workflow must be registered before a run reaches this node. No handler runs for
+         * it in this worker: it needs the workflow engine.
+         */
+        public WorkflowBlueprint<TApp> child(String name, String workflow, ChildOptions<TApp> options) {
+            if (workflow == null || workflow.isBlank()) throw new IllegalArgumentException("Child '" + name + "' in workflow '" + this.name + "' needs a workflow name");
+            if (options.input != null) DSL.template(options.input, name + ".input");
+            StepOptions<TApp> o = options.toStepOptions();
+            checkCondition(name, o.onlyIf);
+            declare(name, o.input, o.after);
+            nodes.add(new Node<>("child", name, null, o, null, 0, List.of(), o.after, workflow));
+            return this;
+        }
+
+        /**
+         * Continue-as-new: when a run ends and the policy's {@code onlyIf} holds, it closes {@code continued_as_new} and
+         * the engine starts a fresh run of this workflow with the policy's input (references only; the same input when
+         * unset), at most {@code maxRuns} runs. The next runs keep the first run's context.
+         */
+        public WorkflowBlueprint<TApp> continueAsNew(ContinueAsNewOptions options) {
+            Map<String, Object> policy = new LinkedHashMap<>();
+            if (options.input != null) policy.put("input", DSL.template(options.input, "continue_as_new.input"));
+            if (options.onlyIf != null) policy.put("only_if", options.onlyIf.expr());
+            if (options.maxRuns != null) policy.put("max_runs", options.maxRuns);
+            if (options.maxEvents != null) policy.put("max_events", options.maxEvents);
+            this.continuation = policy;
             return this;
         }
 
@@ -507,6 +708,7 @@ public final class JoobQClient {
             out.put("queries", q);
             out.put("nodes", blueprintNodes(nodes));
             if (timeoutMs != null) out.put("timeout_ms", timeoutMs); // the whole run's deadline, enforced by the engine
+            if (continuation != null) out.put("continue_as_new", new LinkedHashMap<>(continuation));
             return out;
         }
 
@@ -523,6 +725,11 @@ public final class JoobQClient {
                         node.put("timeout_ms", n.ms());
                     }
                     case "timer" -> node.put("for_ms", n.ms());
+                    case "child" -> {
+                        StepOptions<TApp> o = n.options();
+                        node.put("workflow", n.workflow());
+                        if (o.input != null) node.put("input", DSL.template(o.input, n.name() + ".input"));
+                    }
                     default -> {
                         List<String> refs = new ArrayList<>();
                         if (n.options().input == null) refs.add("${input}");
@@ -533,31 +740,36 @@ public final class JoobQClient {
                         if (o.timeoutMs != null) node.put("timeout_ms", o.timeoutMs);
                         if (o.heartbeatMs != null) node.put("heartbeat_ms", o.heartbeatMs);
                         if (o.scheduleToStartMs != null) node.put("schedule_to_start_ms", o.scheduleToStartMs);
-                        RetryPolicy r = o.retry;
-                        if (r != null) {
-                            Map<String, Object> retry = new LinkedHashMap<>();
-                            retry.put("attempts", r.attempts());
-                            retry.put("initial_ms", r.initialMs());
-                            retry.put("backoff", r.backoff());
-                            retry.put("maximum_ms", r.maximumMs());
-                            if (!r.nonRetryable().isEmpty()) retry.put("non_retryable", r.nonRetryable());
-                            node.put("retry", retry);
-                        }
-                        Compensation<TApp> c = n.options().compensate;
-                        if (c != null) {
-                            List<String> crefs = new ArrayList<>();
-                            DSL.references(c.input() == null ? DSL.output(n.name()) : c.input(), crefs);
-                            Map<String, Object> comp = new LinkedHashMap<>();
-                            comp.put("activity", null);
-                            comp.put("references", crefs);
-                            node.put("compensate", comp);
-                        }
+                        if (o.retry != null) node.put("retry", retryMap(o.retry));
                     }
+                }
+                StepOptions<TApp> o = n.options();
+                if (o != null) { // a step, wait, timer or child
+                    Compensation<TApp> c = o.compensate;
+                    if (c != null) {
+                        List<String> crefs = new ArrayList<>();
+                        DSL.references(c.input() == null ? DSL.output(n.name()) : c.input(), crefs);
+                        Map<String, Object> comp = new LinkedHashMap<>();
+                        comp.put("activity", null);
+                        comp.put("references", crefs);
+                        node.put("compensate", comp);
+                    }
+                    if (o.onlyIf != null) node.put("only_if", o.onlyIf.expr());
                 }
                 if (n.after() != null && !n.after().isEmpty()) node.put("after", n.after());
                 out.add(node);
             }
             return out;
+        }
+
+        private static Map<String, Object> retryMap(RetryPolicy r) {
+            Map<String, Object> retry = new LinkedHashMap<>();
+            retry.put("attempts", r.attempts());
+            retry.put("initial_ms", r.initialMs());
+            retry.put("backoff", r.backoff());
+            retry.put("maximum_ms", r.maximumMs());
+            if (!r.nonRetryable().isEmpty()) retry.put("non_retryable", r.nonRetryable());
+            return retry;
         }
 
         /**
@@ -576,18 +788,19 @@ public final class JoobQClient {
             for (Node<TApp> node : list) {
                 switch (node.kind()) {
                     case "sequence", "parallel" -> collectActivities(node.children(), found);
-                    case "step" -> {
+                    default -> {
                         StepOptions<TApp> o = node.options();
-                        found.put(activityName(name, node.name(), false), (input, ctx) ->
-                            node.handler().handle(DSL.resolve(o.input, input, ctx.getTask().checkpoints()), ctx));
-                        Compensation<TApp> comp = o.compensate;
+                        if (node.kind().equals("step")) { // wait_for, timer and child: the engine runs them
+                            found.put(activityName(name, node.name(), false), (input, ctx) ->
+                                node.handler().handle(DSL.resolve(o.input, input, ctx.getTask().checkpoints()), ctx));
+                        }
+                        Compensation<TApp> comp = o == null ? null : o.compensate; // a step, wait, timer or child can be undone
                         if (comp != null) {
                             Object spec = comp.input() != null ? comp.input() : DSL.output(node.name());
                             found.put(activityName(name, node.name(), true), (input, ctx) ->
                                 comp.handler().handle(DSL.resolve(spec, input, ctx.getTask().checkpoints()), ctx));
                         }
                     }
-                    default -> { } // wait_for and timer: the engine runs them
                 }
             }
         }
@@ -655,6 +868,7 @@ public final class JoobQClient {
                         pool.shutdown();
                     }
                 }
+                case "child" -> throw new IllegalStateException("Step '" + node.name() + "' is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
                 case "timer" -> {
                     if (ctx.hasCheckpoint(node.name())) return ctx.getCheckpoints().get(node.name());
                     throw new WorkflowSuspended(Map.of("step_id", node.name(), "kind", "timer", "duration_ms", node.ms()));

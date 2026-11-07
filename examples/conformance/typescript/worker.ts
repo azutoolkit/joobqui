@@ -207,6 +207,11 @@ const beating = async (_i: any, ctx: Ctx) => {
 }
 // #endregion wf-heartbeat-activity
 const sleepy = async () => { await sleep(4000); return { ok: true } }
+const charge = async () => { throw new NonRetryableError('card declined') }
+const check = async () => ({ go: false, yes: true })
+const pre = async () => ({ x: 5 })
+const count = async (i: any) => { const n = i.n + 1; return { n, more: n < 3 } }
+const releaseHold = async (i: any) => ({ released_hold: i })
 const workflows = [
   // #region wf-steps
   wf('steps')
@@ -226,7 +231,7 @@ const workflows = [
       input: { probe: input('probe') },
       compensate: compensation(async (i: any) => ({ released: i }), { input: output('reserve', 'reservation') }),
     })
-    .step('charge', async () => { throw new NonRetryableError('card declined') }),
+    .step('charge', charge),
   // #endregion wf-saga
   // #region wf-parallel
   wf('parallel')
@@ -272,6 +277,21 @@ const workflows = [
   // #region wf-timeout
   workflow<App>(`conf-deadline-${LANG}`, { taskQueue: WF_QUEUE, timeoutMs: 1500 }).step('slow', sleepy),
   // #endregion wf-timeout
+  // #region wf-only-if
+  wf('cond').step('check', check).step('skipped', ok, { onlyIf: output('check', 'go') })
+    .step('ran', ok, { onlyIf: output('check', 'yes') }),
+  // #endregion wf-only-if
+  // #region wf-child
+  wf('parent').step('pre', pre).child('kid', `conf-steps-${LANG}`, { input: { x: output('pre', 'x') } }),
+  // #endregion wf-child
+  // #region wf-continue-as-new
+  wf('loop').step('count', count, { input: { n: input('n') } })
+    .continueAsNew({ input: { n: output('count', 'n') }, onlyIf: output('count', 'more') }),
+  // #endregion wf-continue-as-new
+  // #region wf-wait-compensation
+  wf('waitsaga').timer('hold', { forMs: 300, compensate: compensation(releaseHold, { input: output('hold') }) })
+    .step('charge', charge),
+  // #endregion wf-wait-compensation
 ]
 
 // #region worker

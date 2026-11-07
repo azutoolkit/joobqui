@@ -9,13 +9,13 @@ it ships.
 
 Being added to the SDK workflow blueprints, for runs the engine conducts:
 
-- child workflows;
 - cancellation scopes;
 - update handlers;
-- continue-as-new;
-- change gates (versioning) and `only_if` conditional steps;
-- compensation on waits.
+- change gates (versioning).
 
-The engine and the console already support continue-as-new, updates, cancellation scopes, replay and migration for
+Conditional steps, child workflows, continue-as-new and compensation on waits have shipped: see
+[Conditions, child workflows and continue-as-new](./constructs.md) and [Sagas and compensation](./sagas.md).
+
+The engine and the console already support updates, cancellation scopes, replay and migration for
 **Crystal** workflows: see [Operating runs](./operations.md). Batches with completion callbacks from the SDKs are also not
 designed yet: see [Batch enqueue and batches](../batches.md#pro-batches).
