@@ -25,8 +25,6 @@
 # excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
 
 from __future__ import annotations
-import hashlib
-import hmac
 import http.client
 import json
 import os
@@ -885,8 +883,6 @@ class JoobQClient:
         concurrency: int = 4,
         service_name: Optional[str] = None,
         team: Optional[str] = None,
-        delivery_mode: str = "poll",
-        callback_url: Optional[str] = None,
     ) -> Dict[str, Any]:
         return self._post("/api/v1/sdk/workers/register", {
             "worker_id": worker_id,
@@ -898,8 +894,7 @@ class JoobQClient:
             "pid": os.getpid(),
             "task_queues": task_queues,
             "concurrency": concurrency,
-            "delivery_mode": delivery_mode,
-            "callback_url": callback_url,
+            "delivery_mode": "poll",
         })
 
     def deregister_worker(self, worker_id: str) -> Dict[str, Any]:
@@ -972,21 +967,6 @@ class JoobQClient:
         """Renews many leases in one call (`POST /sdk/tasks/heartbeat`): `leases` are `{token, checkpoints?}`."""
         return self._post("/api/v1/sdk/tasks/heartbeat", {"worker_id": worker_id, "lease_ttl_ms": lease_ttl_ms,
                                                           "leases": leases})
-
-    def verify_signature(self, raw_body: str, signature_header: Optional[str], tolerance_ms: int = 300000) -> bool:
-        if not signature_header:
-            return False
-        parts = dict(p.strip().split("=", 1) for p in signature_header.split(",") if "=" in p)
-        try:
-            ts = int(parts.get("t", "0"))
-        except ValueError:
-            return False
-        v1 = parts.get("v1", "")
-        now_ms = int(time.time() * 1000)
-        if not v1 or abs(now_ms - ts) > tolerance_ms:
-            return False
-        expected = hmac.new(self.token.encode("utf-8"), f"{ts}.{raw_body}".encode("utf-8"), hashlib.sha256).hexdigest()
-        return hmac.compare_digest(expected, v1)
 
     def _connection(self) -> http.client.HTTPConnection:
         """This thread's kept-alive connection to the gateway (through the environment's HTTP proxy, if any)."""
@@ -1358,7 +1338,7 @@ class JoobQWorker:
         return {"status": "completed", "output": output}
 
     def _settle(self, task: LeasedTask, item: Dict[str, Any]) -> None:
-        """Hands the outcome to the acker; outside a running worker (push delivery) it is sent here."""
+        """Hands the outcome to the acker; outside a running worker (`process_task` called directly) it is sent here."""
         item = {"token": task.lease_token, **item}
         if self._transport.running:
             self._transport.settle(item)
@@ -1379,12 +1359,6 @@ class JoobQWorker:
                 pass
             time.sleep(delay)
             delay = min(delay * 2, 5.0)
-
-    def handle_push(self, raw_body: str, signature_header: Optional[str]) -> Dict[str, Any]:
-        if not self.client.verify_signature(raw_body, signature_header):
-            raise PermissionError("Invalid X-JoobQ-Signature")
-        task = LeasedTask.from_dict(json.loads(raw_body))
-        return self.process_task(task)
 
     def stop(self) -> None:
         """Stops polling; `start` returns once the running tasks have finished and their outcomes are acknowledged

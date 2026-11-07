@@ -24,9 +24,7 @@
 // NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
 
-use hmac::{Hmac, Mac};
 use serde::Deserialize;
-use sha2::Sha256;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1070,26 +1068,6 @@ impl JoobQClient {
     pub fn heartbeat_tasks(&self, worker_id: &str, leases: &[Value], lease_ttl_ms: u64) -> Result<Vec<Value>> {
         let res = self.post("/api/v1/sdk/tasks/heartbeat", json!({ "worker_id": worker_id, "lease_ttl_ms": lease_ttl_ms, "leases": leases }))?;
         Ok(res["leases"].as_array().cloned().unwrap_or_default())
-    }
-
-    /// Checks `X-JoobQ-Signature` (`t=<ms>,v1=<hex hmac-sha256 of "<t>.<body>">`) of a pushed task.
-    pub fn verify_signature(&self, raw_body: &str, header: &str, tolerance_ms: i64) -> bool {
-        let (mut ts, mut v1) = (None, None);
-        for part in header.split(',') {
-            match part.trim().split_once('=') {
-                Some(("t", v)) => ts = v.parse::<i64>().ok(),
-                Some(("v1", v)) => v1 = Some(v.to_string()),
-                _ => {}
-            }
-        }
-        let (Some(ts), Some(v1)) = (ts, v1) else { return false };
-        if (now_ms() - ts).abs() > tolerance_ms {
-            return false;
-        }
-        let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(self.token.as_bytes()) else { return false };
-        mac.update(format!("{}.{}", ts, raw_body).as_bytes());
-        let Some(expected) = (0..v1.len() / 2).map(|i| u8::from_str_radix(v1.get(i * 2..i * 2 + 2)?, 16).ok()).collect::<Option<Vec<u8>>>() else { return false };
-        mac.verify_slice(&expected).is_ok()
     }
 }
 

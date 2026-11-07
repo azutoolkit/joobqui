@@ -5,8 +5,6 @@
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
 package io.joobq;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
@@ -15,7 +13,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1084,33 +1081,6 @@ public final class JoobQClient {
         body.put("raw_stacktrace", raw.length() > 4000 ? raw.substring(0, 4000) : raw);
         body.put("checkpoints", checkpoints);
         return body;
-    }
-
-    /** Checks {@code X-JoobQ-Signature} ({@code t=<ms>,v1=<hex hmac-sha256 of "<t>.<body>">}) of a pushed task. */
-    public boolean verifySignature(String rawBody, String signatureHeader, long toleranceMs) {
-        if (signatureHeader == null || signatureHeader.isBlank()) return false;
-        long ts = 0;
-        String v1 = null;
-        for (String part : signatureHeader.split(",")) {
-            String[] kv = part.trim().split("=", 2);
-            if (kv.length != 2) continue;
-            if (kv[0].equals("t")) {
-                try { ts = Long.parseLong(kv[1]); } catch (NumberFormatException e) { return false; }
-            } else if (kv[0].equals("v1")) {
-                v1 = kv[1];
-            }
-        }
-        if (ts == 0 || v1 == null || Math.abs(System.currentTimeMillis() - ts) > toleranceMs) return false;
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(token.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            byte[] digest = mac.doFinal((ts + "." + rawBody).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder();
-            for (byte b : digest) hex.append(String.format("%02x", b));
-            return MessageDigest.isEqual(hex.toString().getBytes(StandardCharsets.UTF_8), v1.getBytes(StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private static String enc(String s) {

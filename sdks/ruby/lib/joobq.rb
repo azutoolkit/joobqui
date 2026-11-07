@@ -27,7 +27,6 @@
 
 require "json"
 require "net/http"
-require "openssl"
 require "socket"
 require "uri"
 
@@ -744,7 +743,7 @@ module JoobQ
       })
     end
 
-    def register_worker(worker_id:, task_queues:, concurrency: 4, service_name: nil, team: nil, delivery_mode: "poll", callback_url: nil)
+    def register_worker(worker_id:, task_queues:, concurrency: 4, service_name: nil, team: nil)
       post("/api/v1/sdk/workers/register", {
         worker_id: worker_id,
         sdk_language: "ruby",
@@ -755,8 +754,7 @@ module JoobQ
         pid: Process.pid,
         task_queues: task_queues,
         concurrency: concurrency,
-        delivery_mode: delivery_mode,
-        callback_url: callback_url
+        delivery_mode: "poll"
       })
     end
 
@@ -806,21 +804,6 @@ module JoobQ
     # Renews many leases in one call (POST /sdk/tasks/heartbeat): `leases` are `{token:, checkpoints:}`.
     def heartbeat_tasks(worker_id:, leases:, lease_ttl_ms: 30_000)
       post("/api/v1/sdk/tasks/heartbeat", { worker_id: worker_id, lease_ttl_ms: lease_ttl_ms, leases: leases })
-    end
-
-    def verify_signature(raw_body, signature_header, tolerance_ms: 300_000)
-      return false if signature_header.nil? || signature_header.empty?
-
-      parts = signature_header.split(",").map { |p| p.strip.split("=", 2) }.to_h
-      ts = parts["t"].to_i
-      v1 = parts["v1"].to_s
-      now_ms = (Time.now.to_f * 1000).to_i
-      return false if ts <= 0 || v1.empty? || (now_ms - ts).abs > tolerance_ms
-
-      expected = OpenSSL::HMAC.hexdigest("SHA256", @token, "#{ts}.#{raw_body}")
-      OpenSSL.fixed_length_secure_compare(expected, v1)
-    rescue StandardError
-      false
     end
 
     private
@@ -1137,12 +1120,6 @@ module JoobQ
       { "status" => "completed", "output" => output }
     end
 
-    def handle_push(raw_body, signature_header)
-      raise "Invalid X-JoobQ-Signature" unless @client.verify_signature(raw_body, signature_header)
-
-      process_task(JSON.parse(raw_body))
-    end
-
     # Stops polling; `start` returns once the running tasks have finished and their outcomes are acknowledged (or
     # `drain_timeout` passed).
     def stop
@@ -1235,7 +1212,7 @@ module JoobQ
 
     private
 
-    # Hands the outcome to the acker (waiting while its queue is full); outside `start` (push delivery) it is sent here.
+    # Hands the outcome to the acker (waiting while its queue is full); outside `start` it is sent here.
     def settle(token, item)
       item = item.merge(token: token)
       if @transport

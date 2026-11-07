@@ -878,8 +878,6 @@ final class JoobQClient
         string $workerId,
         array $taskQueues,
         int $concurrency = 4,
-        string $deliveryMode = 'poll',
-        ?string $callbackUrl = null,
         ?string $serviceName = null,
         ?string $team = null
     ): array {
@@ -893,8 +891,7 @@ final class JoobQClient
             'pid' => getmypid() ?: 1,
             'task_queues' => array_values($taskQueues),
             'concurrency' => $concurrency,
-            'delivery_mode' => $deliveryMode,
-            'callback_url' => $callbackUrl,
+            'delivery_mode' => 'poll',
         ]);
     }
 
@@ -984,28 +981,6 @@ final class JoobQClient
             'raw_stacktrace' => mb_substr($raw, 0, 4000),
             'checkpoints' => $checkpoints === null ? null : (object)$checkpoints,
         ];
-    }
-
-    public function verifySignature(string $rawBody, ?string $signatureHeader, int $toleranceMs = 300000): bool
-    {
-        if (!$signatureHeader) {
-            return false;
-        }
-        $parts = [];
-        foreach (explode(',', $signatureHeader) as $segment) {
-            $kv = explode('=', trim($segment), 2);
-            if (count($kv) === 2) {
-                $parts[$kv[0]] = $kv[1];
-            }
-        }
-        $ts = (int)($parts['t'] ?? 0);
-        $v1 = (string)($parts['v1'] ?? '');
-        $nowMs = (int)round(microtime(true) * 1000);
-        if ($ts <= 0 || $v1 === '' || abs($nowMs - $ts) > $toleranceMs) {
-            return false;
-        }
-        $expected = hash_hmac('sha256', $ts . '.' . $rawBody, $this->token);
-        return hash_equals($expected, $v1);
     }
 
     private function resolveContext(array $explicit): array
@@ -1312,15 +1287,6 @@ final class JoobQWorker
             usleep($delay * 1000);
             $delay = min($delay * 2, 5000);
         }
-    }
-
-    public function handlePush(string $rawBody, ?string $signatureHeader): array
-    {
-        if (!$this->client->verifySignature($rawBody, $signatureHeader)) {
-            throw new \RuntimeException('Invalid X-JoobQ-Signature');
-        }
-        $task = json_decode($rawBody, true, 512, JSON_THROW_ON_ERROR);
-        return $this->processTask($task);
     }
 
     /** Stops polling; `run()` returns once the running tasks have finished and their outcomes are acknowledged. */

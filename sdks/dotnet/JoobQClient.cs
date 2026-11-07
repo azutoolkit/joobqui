@@ -32,7 +32,6 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -833,25 +832,6 @@ namespace JoobQ
                 ["raw_stacktrace"] = raw.Length > 4000 ? raw[..4000] : raw,
                 ["checkpoints"] = checkpoints?.ToDictionary(kv => kv.Key, kv => kv.Value?.DeepClone()),
             };
-        }
-
-        /// <summary>Checks <c>X-JoobQ-Signature</c> (<c>t=&lt;ms&gt;,v1=&lt;hex hmac-sha256 of "&lt;t&gt;.&lt;body&gt;"&gt;</c>) of a pushed task.</summary>
-        public bool VerifySignature(string rawBody, string? signatureHeader, long toleranceMs = 300000)
-        {
-            if (string.IsNullOrWhiteSpace(signatureHeader)) return false;
-            long ts = 0;
-            string? v1 = null;
-            foreach (var part in signatureHeader.Split(','))
-            {
-                var kv = part.Trim().Split('=', 2);
-                if (kv.Length != 2) continue;
-                if (kv[0] == "t") long.TryParse(kv[1], out ts);
-                if (kv[0] == "v1") v1 = kv[1];
-            }
-            if (ts == 0 || v1 == null || Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - ts) > toleranceMs) return false;
-            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_token));
-            var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{ts}.{rawBody}"))).ToLowerInvariant();
-            return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(v1));
         }
 
         private Task<JsonNode?> PostAsync(string path, object body, CancellationToken ct) => SendAsync(HttpMethod.Post, path, body, ct);

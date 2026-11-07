@@ -21,6 +21,7 @@
 //   - GET /api/v1/sdk/workflows/{id}/result: The outcome of a workflow, following continue-as-new; waits up to wait_ms for it to close
 //   - POST /api/v1/sdk/workflows/{id}/search-attributes: Set and remove search attributes of a workflow's open run
 //   - POST /api/v1/sdk/workflows/{id}/signal: Deliver an asynchronous signal to a running workflow
+//
 // NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
 package joobq
@@ -28,14 +29,10 @@ package joobq
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"math/rand"
 	"net/http"
 	"net/url"
@@ -44,7 +41,6 @@ import (
 	"reflect"
 	"runtime"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,7 +49,6 @@ import (
 )
 
 const SDKVersion = "0.1.0"
-
 
 type NonRetryableError struct {
 	Reason string
@@ -1322,35 +1317,6 @@ func (c *Client) HeartbeatTasks(ctx context.Context, workerID string, leaseTTLMs
 	return out.Leases, err
 }
 
-func (c *Client) VerifySignature(rawBody []byte, signatureHeader string, tolerance time.Duration) bool {
-	if signatureHeader == "" {
-		return false
-	}
-	var tsStr, v1Str string
-	for _, part := range strings.Split(signatureHeader, ",") {
-		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
-		if len(kv) == 2 {
-			if kv[0] == "t" {
-				tsStr = kv[1]
-			} else if kv[0] == "v1" {
-				v1Str = kv[1]
-			}
-		}
-	}
-	ts, err := strconv.ParseInt(tsStr, 10, 64)
-	if err != nil || v1Str == "" {
-		return false
-	}
-	diff := math.Abs(float64(time.Now().UnixMilli() - ts))
-	if diff > float64(tolerance.Milliseconds()) {
-		return false
-	}
-	mac := hmac.New(sha256.New, []byte(c.Token))
-	fmt.Fprintf(mac, "%d.%s", ts, rawBody)
-	expected := hex.EncodeToString(mac.Sum(nil))
-	return hmac.Equal([]byte(expected), []byte(v1Str))
-}
-
 func (c *Client) post(ctx context.Context, path string, in any, out any) error {
 	payload, err := json.Marshal(in)
 	if err != nil {
@@ -1956,7 +1922,7 @@ func failItem(class string, err error, retryable bool, checkpoints map[string]an
 	return item
 }
 
-// settle hands the outcome to the acker (waiting while its queue is full); outside Run (push delivery) it is sent here.
+// settle hands the outcome to the acker (waiting while its queue is full); outside Run (ProcessTask called directly) it is sent here.
 func (w *Worker[TApp]) settle(ctx context.Context, task LeasedTask, item map[string]any) error {
 	item["token"] = task.LeaseToken
 	if t := w.transport.Load(); t != nil {
@@ -1967,15 +1933,4 @@ func (w *Worker[TApp]) settle(ctx context.Context, task LeasedTask, item map[str
 		_, err := w.Client.AckTasks(ctx, w.WorkerID, []map[string]any{item})
 		return err
 	})
-}
-
-func (w *Worker[TApp]) HandlePush(ctx context.Context, rawBody []byte, signatureHeader string) error {
-	if !w.Client.VerifySignature(rawBody, signatureHeader, 5*time.Minute) {
-		return fmt.Errorf("invalid X-JoobQ-Signature")
-	}
-	var task LeasedTask
-	if err := json.Unmarshal(rawBody, &task); err != nil {
-		return err
-	}
-	return w.ProcessTask(ctx, task)
 }

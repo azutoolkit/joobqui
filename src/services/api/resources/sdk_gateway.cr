@@ -3,9 +3,8 @@ module JoobQUI::Api::Resources
   # Exposes ONLY Producer + Worker Execution operations (zero management routes: pause, resume, redrive,
   # cancel, terminate, and concurrency resizing happen exclusively in `/ui/` and are enforced here).
   class SdkGateway
-    LEASE_PREFIX   = "joobqui:sdk:lease:"
-    ACTIVE_PREFIX  = "joobqui:sdk:active:"
-    PUSH_CB_PREFIX = "joobqui:sdk:callbacks"
+    LEASE_PREFIX  = "joobqui:sdk:lease:"
+    ACTIVE_PREFIX = "joobqui:sdk:active:"
     # Open leases by deadline (token => lease_until_ms): the sweeper queues a task again once its lease has passed.
     LEASES = "joobqui:sdk:leases"
     # Workflow runs waiting durably (wf id => Wait) and their deadlines (wf id => deadline ms).
@@ -209,7 +208,6 @@ module JoobQUI::Api::Resources
       jid = job_id(req)
       api_req.audit("sdk.job.enqueue", "queue #{Api.clean(req.queue, 80)}", "jid #{Api.clean(jid, 64)}")
       written = @writer.store_jobs([{req, jid}])
-      written.announced.each { |queue| dispatch_push_callbacks(queue) }
       written.views[0]
     end
 
@@ -229,7 +227,6 @@ module JoobQUI::Api::Resources
       queues = req.jobs.map(&.queue).uniq!
       api_req.audit("sdk.job.enqueue_batch", "#{req.jobs.size} jobs", "queues #{Api.clean(queues.first(5).join(", "), 200)}#{queues.size > 5 ? ", ..." : ""}")
       written = @writer.store_jobs(req.jobs.map { |job| {job, job_id(job)} })
-      written.announced.each { |queue| dispatch_push_callbacks(queue) }
       Views::SdkJobsEnqueued.new(written.views)
     end
 
@@ -251,7 +248,6 @@ module JoobQUI::Api::Resources
       if created && polyglot?(definition)
         # Polyglot code-first workflow: hand the orchestration task to an SDK worker on `req.task_queue`.
         @workflow_tasks.push(id, req.name, req.input, req.context, req.task_queue)
-        dispatch_push_callbacks(req.task_queue)
       end
 
       Views::SdkWorkflowStarted.new(id, created, "running")
@@ -419,11 +415,10 @@ module JoobQUI::Api::Resources
     def register_worker(req : Endpoints::Sdk::RegisterWorkerRequest) : Views::SdkWorkerRegistered
       lang = req.sdk_language.strip.downcase
       raise Invalid.new("task_queues must not be empty") if req.task_queues.empty?
-      unless %w[poll push].includes?(req.delivery_mode)
-        raise Invalid.new("delivery_mode must be 'poll' or 'push'")
-      end
-      if req.delivery_mode == "push" && req.callback_url.try(&.strip.presence).nil?
-        raise Invalid.new("callback_url is required when delivery_mode is 'push'")
+      # Long-poll is the only delivery: a poll waiting on a queue wakes the moment a task lands (pub/sub), as a JoobQ
+      # worker blocked in BLMOVE does, so there is no HTTP push (templates/sdks/CONTRACT.md, "Worker loop").
+      unless req.delivery_mode == "poll"
+        raise Invalid.new("delivery_mode must be 'poll': workers long-poll POST /sdk/tasks/poll (push delivery is not supported)")
       end
 
       now = Time.utc.to_unix_ms
@@ -452,9 +447,6 @@ module JoobQUI::Api::Resources
       @redis.pipelined do |pipe|
         pipe.set(JoobQ::WorkerRegistry::PREFIX + req.worker_id, info.to_json, ex: ttl_sec)
         pipe.zadd(JoobQ::WorkerRegistry::INDEX, now, req.worker_id)
-        if req.delivery_mode == "push" && (cb = req.callback_url)
-          pipe.hset(PUSH_CB_PREFIX, req.worker_id, {url: cb, queues: req.task_queues}.to_json)
-        end
       end
       Views::SdkWorkerRegistered.new(req.worker_id, "running", JoobQ::WorkerRegistry::TTL.total_milliseconds.to_i64)
     end
@@ -463,7 +455,6 @@ module JoobQUI::Api::Resources
       @redis.pipelined do |pipe|
         pipe.del(JoobQ::WorkerRegistry::PREFIX + worker_id)
         pipe.zrem(JoobQ::WorkerRegistry::INDEX, worker_id)
-        pipe.hdel(PUSH_CB_PREFIX, worker_id)
       end
       Views::SdkWorkerRegistered.new(worker_id, "stopped", 0_i64)
     end
@@ -754,7 +745,6 @@ module JoobQUI::Api::Resources
       drop_wait(wf_id)
       @redis.rpush(wait.queue, wait.raw_task)
       @notifier.notify(wait.queue)
-      dispatch_push_callbacks(wait.queue)
       true
     end
 
@@ -868,7 +858,6 @@ module JoobQUI::Api::Resources
         doc["status"] = JSON::Any.new("retrying")
         @redis.rpush(lease.queue, JSON::Any.new(doc).to_json)
         @notifier.notify(lease.queue)
-        dispatch_push_callbacks(lease.queue)
       else
         doc["retries"] = JSON::Any.new(0_i64)
         doc["status"] = JSON::Any.new("dead")
@@ -1156,68 +1145,6 @@ module JoobQUI::Api::Resources
         pipe.zadd(JoobQ::WorkerRegistry::INDEX, now, worker_id)
       end
     rescue
-    end
-
-    def self.sign_push_payload(body : String, timestamp_ms : Int64, token : String) : String
-      mac = OpenSSL::HMAC.hexdigest(:sha256, token, "#{timestamp_ms}.#{body}")
-      "t=#{timestamp_ms},v1=#{mac}"
-    end
-
-    def self.verify_push_signature(body : String, signature_header : String, token : String,
-                                   now_ms : Int64 = Time.utc.to_unix_ms, tolerance_ms : Int64 = 300_000_i64) : Bool
-      ts_str = nil
-      v1_str = nil
-      signature_header.split(',').each do |part|
-        k, _, v = part.strip.partition('=')
-        ts_str = v if k == "t"
-        v1_str = v if k == "v1"
-      end
-      ts = ts_str.try(&.to_i64?) || return false
-      sig = v1_str.try(&.presence) || return false
-      return false if (now_ms - ts).abs > tolerance_ms
-
-      expected = OpenSSL::HMAC.hexdigest(:sha256, token, "#{ts}.#{body}")
-      return false unless sig.bytesize == expected.bytesize
-      Crypto::Subtle.constant_time_compare(sig.to_slice, expected.to_slice)
-    end
-
-    private def dispatch_push_callbacks(queue : String) : Nil
-      callbacks = @redis.hgetall(PUSH_CB_PREFIX)
-      return if callbacks.empty?
-
-      sdk_token = ENV["JOOBQUI_SDK_TOKEN"]?.try(&.strip.presence)
-      callbacks.each do |worker_id, raw|
-        info = JSON.parse(raw)
-        queues = info["queues"]?.try(&.as_a?).try(&.compact_map(&.as_s?)) || [] of String
-        url = info["url"]?.try(&.as_s?)
-        next unless url && queues.includes?(queue)
-
-        spawn(name: "sdk-push-#{worker_id}") do
-          claimed = claim_tasks(worker_id, [queue], 1, 30_000_i64)
-          if task = claimed.first?
-            begin
-              body = task.to_json
-              uri = URI.parse(url)
-              client = HTTP::Client.new(uri)
-              client.connect_timeout = 2.seconds
-              client.read_timeout = 10.seconds
-              headers = HTTP::Headers{"Content-Type" => "application/json", "X-JoobQ-Worker-Id" => worker_id}
-              if sdk_token
-                headers["X-JoobQ-Signature"] = SdkGateway.sign_push_payload(body, Time.utc.to_unix_ms, sdk_token)
-              end
-              res = client.post(uri.request_target, headers: headers, body: body)
-              client.close
-              unless (200..299).includes?(res.status_code)
-                # Return task to queue if push webhook refused it
-                @redis.lpush(queue, load_lease(task.lease_token, worker_id).raw_job)
-                release_lease(load_lease(task.lease_token, worker_id))
-              end
-            rescue
-            end
-          end
-        end
-      rescue
-      end
     end
   end
 end

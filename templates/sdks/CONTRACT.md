@@ -209,6 +209,11 @@ there.
 
 ## Worker loop
 
+Long-poll is the only delivery. A poll waiting on an empty queue is woken through Redis pub/sub the moment a task lands
+there, the way a JoobQ worker blocked in `BLMOVE` is, so a worker needs no inbound HTTP endpoint and the gateway sends
+nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422). `script/sdk-conformance`
+(`poll_wakeup`) checks that an idle worker starts a new job within 250 ms.
+
 - `start`/`run` registers the worker (language, version, queues, concurrency, service, team), then runs up to
   `concurrency` tasks at once. It registers again every 10 seconds (its heartbeat in the Workers page).
 - **No handler waits for HTTP.** Every gateway call a running worker makes is made beside the handlers, by its
@@ -264,7 +269,8 @@ there.
 - `enqueue` answers once the job is stored. `enqueue_async` (`enqueueAsync`, `EnqueueAsync`) does not make the caller
   wait (a future, a promise, a channel or a thread); TypeScript's and .NET's `enqueue` are asynchronous already, and
   PHP has none.
-- The single-task routes (`/sdk/tasks/:token/heartbeat`, `/complete`, `/fail`) stay, for push delivery and for tools.
+- The single-task routes (`/sdk/tasks/:token/heartbeat`, `/complete`, `/fail`) stay, for tools and for code outside a
+  running worker's transport.
 
 ## Error reports
 

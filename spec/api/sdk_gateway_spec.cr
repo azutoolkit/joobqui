@@ -409,14 +409,15 @@ describe JoobQUI::Api::Resources::SdkGateway do
     end
   end
 
-  it "signs and verifies X-JoobQ-Signature for in-app push webhook task delivery" do
-    body = %({"lease_token":"tok_1","kind":"job","id":"j_1","queue":"default","name":"SendEmail","context":{"tenant_id":"acme"}})
-    now = 1_700_000_000_000_i64
-    sig = JoobQUI::Api::Resources::SdkGateway.sign_push_payload(body, now, "sdk-secret-token")
-    sig.should start_with("t=1700000000000,v1=")
-
-    JoobQUI::Api::Resources::SdkGateway.verify_push_signature(body, sig, "sdk-secret-token", now_ms: now + 5_000).should be_true
-    JoobQUI::Api::Resources::SdkGateway.verify_push_signature(body, sig, "wrong-token", now_ms: now + 5_000).should be_false
-    JoobQUI::Api::Resources::SdkGateway.verify_push_signature(body, sig, "sdk-secret-token", now_ms: now + 600_000).should be_false
+  it "refuses push delivery: workers long-poll, and no callback is ever stored" do
+    reply = ApiSpec.post("/api/v1/sdk/workers/register", {
+      worker_id: "push-worker", sdk_language: "python", sdk_version: "1.0.0", task_queues: ["default"],
+      delivery_mode: "push", callback_url: "http://127.0.0.1:9/joobq",
+    }, headers: headers, on: AccessSpec.api)
+    reply.status.should eq(422)
+    reply.body.should contain("push delivery is not supported")
+    ApiSpec.store.redis.exists("joobqui:sdk:callbacks").should eq(0)
+    ApiSpec.get("/api/v1/workers", headers: headers, on: AccessSpec.api).json["items"].as_a
+      .any? { |w| w["id"].as_s == "push-worker" }.should be_false
   end
 end

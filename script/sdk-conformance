@@ -41,9 +41,10 @@ SCENARIOS = [
     "job_context", "job_retry", "job_dead", "job_retry_exhausted", "job_delayed_sealed", "job_run_at", "job_options",
     "schedule_recurring", "job_rate_limited", "job_unique_mode", "worker_middleware",
     "wf_steps", "wf_step_retry", "wf_compensation", "wf_parallel", "wf_parallel_overlap", "wf_signal", "wf_timer",
-    "wf_query", "wf_client_read", "wf_blueprint", "wf_resume", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
+    "wf_query", "wf_client_read", "wf_blueprint", "wf_resume", "poll_wakeup", "worker_shutdown", "ack_shutdown", "slow_gateway", "ack_backpressure",
 ]
-CONCURRENT = SCENARIOS[:-5]  # the last five kill, stop or reconnect the worker
+# The last five kill, stop or reconnect the worker; poll_wakeup times an idle worker, so it runs alone before them.
+CONCURRENT = SCENARIOS[:-6]
 # The worker transport's defaults (templates/sdks/CONTRACT.md, "Worker loop"): leases held beyond the free slots, outcomes
 # queued before handlers wait, and the most outcomes one `POST /sdk/tasks/ack` carries.
 def PREFETCH(c: int) -> int: return max(1, c // 2)
@@ -830,6 +831,27 @@ class Suite:
         finally:
             proxy.close()
             self.restart()
+
+    WAKEUP_MS = 250  # an idle worker's long-poll starts a new job within this (median of 3)
+
+    def poll_wakeup(self) -> None:
+        # Long-poll is the SDKs' only delivery (CONTRACT.md, "Worker loop"): a poll waiting on an empty queue wakes as
+        # soon as a task lands, as a JoobQ worker blocked in BLMOVE does. The native Crystal produce goes through a
+        # subprocess, so its enqueue time is not measurable here.
+        if self.native:
+            raise NotApplicable("measures the gateway long-poll")
+        latencies = []
+        for i in range(3):
+            time.sleep(1.5)  # let the worker settle into a waiting poll
+            probe = self.probe(f"poll_wakeup-{i}")
+            sent = int(time.time() * 1000)
+            self.enqueue("conf.context", {"probe": probe, "x": 21})
+            started = self.result("context", probe)["payload"].get("now_ms")
+            check(isinstance(started, int), f"conf.context reported no now_ms: {started!r}")
+            latencies.append(started - sent)
+        median = sorted(latencies)[1]
+        check(median <= self.WAKEUP_MS, f"an idle worker started a new job after {latencies} ms (median {median}), "
+                                        f"expected within {self.WAKEUP_MS} ms: the long-poll is not woken at once")
 
     def worker_shutdown(self) -> None:
         probe = self.probe("worker_shutdown")

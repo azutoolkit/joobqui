@@ -4,7 +4,6 @@
 {% endfor %}// NOTE: Queue & workflow management (pause, resume, redrive, cancel, terminate) is intentionally
 // excluded from SDKs and must be performed via the JoobQUI Operator Console (/ui/).
 
-import { createHmac, timingSafeEqual } from 'node:crypto'
 import { hostname } from 'node:os'
 
 export const SDK_VERSION = '{{ version }}'
@@ -908,8 +907,6 @@ export class JoobQClient {
     concurrency?: number
     serviceName?: string
     team?: string
-    deliveryMode?: 'poll' | 'push'
-    callbackUrl?: string
   }): Promise<{ worker_id: string; status: string; ttl_ms: number }> {
     return this.post('/api/v1/sdk/workers/register', {
       worker_id: options.workerId,
@@ -921,8 +918,7 @@ export class JoobQClient {
       pid: process.pid,
       task_queues: options.taskQueues,
       concurrency: options.concurrency ?? 4,
-      delivery_mode: options.deliveryMode ?? 'poll',
-      callback_url: options.callbackUrl,
+      delivery_mode: 'poll',
     })
   }
 
@@ -1003,22 +999,6 @@ export class JoobQClient {
     leaseTtlMs = 30000,
   ): Promise<{ leases: Array<{ lease_token: string; cancel_requested: boolean; lease_until_ms: number; error: unknown }> }> {
     return this.post('/api/v1/sdk/tasks/heartbeat', { worker_id: workerId, lease_ttl_ms: leaseTtlMs, leases })
-  }
-
-  verifySignature(rawBody: string, signatureHeader?: string | null, toleranceMs = 300000): boolean {
-    if (!signatureHeader) return false
-    let tsStr = ''
-    let v1Str = ''
-    for (const part of signatureHeader.split(',')) {
-      const [k, v] = part.trim().split('=', 2)
-      if (k === 't') tsStr = v ?? ''
-      if (k === 'v1') v1Str = v ?? ''
-    }
-    const ts = Number(tsStr)
-    if (!Number.isFinite(ts) || !v1Str || Math.abs(Date.now() - ts) > toleranceMs) return false
-    const expected = createHmac('sha256', this.token).update(`${ts}.${rawBody}`).digest('hex')
-    if (expected.length !== v1Str.length) return false
-    return timingSafeEqual(Buffer.from(expected), Buffer.from(v1Str))
   }
 
   private async post<R>(path: string, body: unknown): Promise<R> {
@@ -1276,14 +1256,6 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     }
   }
 
-  async handlePush(rawBody: string, signatureHeader?: string | null): Promise<{ status: string; output?: unknown }> {
-    if (!this.client.verifySignature(rawBody, signatureHeader)) {
-      throw new Error('Invalid X-JoobQ-Signature')
-    }
-    const task = JSON.parse(rawBody) as LeasedTask
-    return this.processTask(task)
-  }
-
   private async register(): Promise<void> {
     await this.registerBlueprints() // first: a worker that shows up has its blueprints in
     await this.client.registerWorker({
@@ -1292,7 +1264,6 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
       concurrency: this.concurrency,
       serviceName: this.options.serviceName,
       team: this.options.team,
-      deliveryMode: 'poll',
     })
   }
 
