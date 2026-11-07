@@ -24,9 +24,6 @@ import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -48,23 +45,6 @@ public final class JoobQClient {
         }
     }
 
-    /** A {@code waitFor} whose signal did not arrive within its timeout (the run compensates and fails). */
-    public static final class SignalTimeout extends NonRetryableException {
-        public SignalTimeout(String message) {
-            super(message);
-        }
-    }
-
-    /** Thrown inside {@code execute} at a durable wait: the worker hands the run back to the gateway. */
-    public static final class WorkflowSuspended extends RuntimeException {
-        public final Map<String, Object> suspend;
-
-        public WorkflowSuspended(Map<String, Object> suspend) {
-            super("waiting at " + suspend.get("step_id"), null, false, false);
-            this.suspend = suspend;
-        }
-    }
-
     /** The gateway answered with an error status. */
     public static final class GatewayException extends IOException {
         public final int status;
@@ -82,9 +62,9 @@ public final class JoobQClient {
     }
 
     /**
-     * Worker middleware: wraps the handler of one task (a job, or a whole workflow task). It may run code around
+     * Worker middleware: wraps the handler of one task (a job, or a workflow step). It may run code around
      * {@code next.call()}, transform what it returns, or not call it (its own return value is then the task's output).
-     * It must let {@link WorkflowSuspended} propagate. Registered with {@link JoobQWorker#use}.
+     * Registered with {@link JoobQWorker#use}.
      */
     @FunctionalInterface
     public interface Middleware<TApp> {
@@ -729,7 +709,7 @@ public final class JoobQClient {
          * input when unset). The node's output is the child run's output, its failure the node's. A child is not
          * retried and has no timeout of its own: give the child workflow's own steps retries, and the child workflow a
          * {@code timeoutMs}. The child workflow must be registered before a run reaches this node. No handler runs for
-         * it in this worker: it needs the workflow engine.
+         * it in this worker.
          */
         public WorkflowBlueprint<TApp> child(String name, String workflow, ChildOptions<TApp> options) {
             if (workflow == null || workflow.isBlank()) throw new IllegalArgumentException("Child '" + name + "' in workflow '" + this.name + "' needs a workflow name");
@@ -800,7 +780,7 @@ public final class JoobQClient {
          * (from the console or API, or after {@code timeoutMs}) while the rest of the run goes on; a cancelled step counts
          * as finished with a null output. A {@code nonCancellable} scope holds cleanup that still runs when the workflow
          * is cancelled, times out or fails. A running step sees a cancel through {@link ExecutionContext#heartbeat()}.
-         * Scopes do not nest, and a scope needs at least one node. It needs the workflow engine.
+         * Scopes do not nest, and a scope needs at least one node.
          */
         public WorkflowBlueprint<TApp> scope(String name, Consumer<WorkflowBlueprint<TApp>> build, ScopeOptions options) {
             if (inScope) throw new IllegalArgumentException("scope '" + name + "' in workflow '" + this.name + "' is inside another scope: scopes do not nest");
@@ -947,10 +927,10 @@ public final class JoobQClient {
         }
 
         /**
-         * The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
-         * run ({@code <workflow>/<step>}, compensations {@code <workflow>/<step>/compensate}). Each runs its step once:
-         * the engine retries it, compensates and waits. The step's input is resolved as {@link #execute} does, against
-         * the run's input (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
+         * The handlers of this workflow's steps, by the activity name the engine sends them under
+         * ({@code <workflow>/<step>}, compensations {@code <workflow>/<step>/compensate}). Each runs its step once: the
+         * engine conducts the run (it retries, compensates and waits). A step's input is resolved against the run's
+         * input (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
          * Update handlers are under {@code <workflow>/@update/<name>} and get the task's payload as is (the engine
          * resolved their input already).
          */
@@ -993,141 +973,40 @@ public final class JoobQClient {
         static String activityName(String workflowName, String step, boolean compensate) {
             return compensate ? workflowName + "/" + step + "/compensate" : workflowName + "/" + step;
         }
-
-        /**
-         * Runs the workflow from its checkpoints; when a node fails, compensates the finished steps in reverse order
-         * and rethrows. The output is the last top-level node's.
-         */
-        public Object execute(Object input, ExecutionContext<TApp> ctx) throws Exception {
-            List<Object[]> compensations = Collections.synchronizedList(new ArrayList<>());
-            Object last = null;
-            try {
-                for (Node<TApp> node : nodes) {
-                    last = run(node, input, ctx, compensations);
-                }
-                return last;
-            } catch (WorkflowSuspended e) {
-                throw e;
-            } catch (Exception e) {
-                List<Object[]> done = new ArrayList<>(compensations);
-                Collections.reverse(done);
-                for (Object[] entry : done) {
-                    String step = (String) entry[0];
-                    @SuppressWarnings("unchecked") Compensation<TApp> comp = (Compensation<TApp>) entry[1];
-                    Object spec = comp.input() != null ? comp.input() : DSL.output(step);
-                    Object compIn = DSL.resolve(spec, input, ctx.getCheckpoints());
-                    try {
-                        ctx.step("compensate:" + step, () -> comp.handler().handle(compIn, ctx));
-                    } catch (Exception ignored) {
-                        // the run fails with the original error
-                    }
-                }
-                throw e;
-            }
-        }
-
-        private Object run(Node<TApp> node, Object input, ExecutionContext<TApp> ctx, List<Object[]> comps) throws Exception {
-            switch (node.kind()) {
-                case "sequence" -> {
-                    Map<String, Object> out = new LinkedHashMap<>();
-                    for (Node<TApp> c : node.children()) out.put(c.name(), run(c, input, ctx, comps));
-                    return out;
-                }
-                case "parallel" -> {
-                    ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, node.children().size()));
-                    try {
-                        Map<String, Future<Object>> running = new LinkedHashMap<>();
-                        for (Node<TApp> c : node.children()) running.put(c.name(), pool.submit(() -> run(c, input, ctx, comps)));
-                        Map<String, Object> out = new LinkedHashMap<>();
-                        for (Map.Entry<String, Future<Object>> e : running.entrySet()) {
-                            try {
-                                out.put(e.getKey(), e.getValue().get());
-                            } catch (java.util.concurrent.ExecutionException ex) {
-                                if (ex.getCause() instanceof Exception cause) throw cause;
-                                throw ex;
-                            }
-                        }
-                        return out;
-                    } finally {
-                        pool.shutdown();
-                    }
-                }
-                case "scope" -> throw new IllegalStateException("scope '" + node.name() + "' needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
-                case "child" -> throw new IllegalStateException("Step '" + node.name() + "' is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
-                case "timer" -> {
-                    if (ctx.hasCheckpoint(node.name())) return ctx.getCheckpoints().get(node.name());
-                    throw new WorkflowSuspended(Map.of("step_id", node.name(), "kind", "timer", "duration_ms", node.ms()));
-                }
-                case "wait_for" -> {
-                    if (ctx.hasCheckpoint(node.name())) return ctx.getCheckpoints().get(node.name());
-                    if (ctx.getTask().timedOut().contains(node.name())) {
-                        throw new SignalTimeout("No \"" + node.signal() + "\" signal arrived within " + node.ms() + " ms at " + node.name());
-                    }
-                    throw new WorkflowSuspended(Map.of("step_id", node.name(), "kind", "signal", "signal", node.signal(), "timeout_ms", node.ms()));
-                }
-                default -> {
-                    StepOptions<TApp> o = node.options();
-                    Object stepIn = DSL.resolve(o.input, input, ctx.getCheckpoints());
-                    Object out = ctx.step(node.name(), () -> {
-                        int attempts = o.retry != null ? Math.max(1, o.retry.attempts()) : 1;
-                        long delay = o.retry != null ? o.retry.initialMs() : 0;
-                        for (int attempt = 1; ; attempt++) {
-                            try {
-                                return node.handler().handle(stepIn, ctx);
-                            } catch (NonRetryableException | WorkflowSuspended e) {
-                                throw e;
-                            } catch (Exception e) {
-                                if (attempt >= attempts) throw e;
-                                if (delay > 0) {
-                                    Thread.sleep(Math.min(delay, 200));
-                                    delay = Math.min((long) (delay * o.retry.backoff()), o.retry.maximumMs());
-                                }
-                            }
-                        }
-                    });
-                    if (o.compensate != null) comps.add(new Object[] {node.name(), o.compensate});
-                    return out;
-                }
-            }
-        }
     }
 
     /**
-     * A task as the gateway leases it. {@code heartbeatMs} is set for an engine step with a heartbeat timeout (null
-     * otherwise): call {@link ExecutionContext#heartbeat()} more often than that.
+     * A task as the gateway leases it. A workflow step's {@code checkpoints} are the outputs of the run's completed
+     * steps. {@code heartbeatMs} is set for an engine step with a heartbeat timeout (null otherwise): call
+     * {@link ExecutionContext#heartbeat()} more often than that.
      */
     public record LeasedTask(String leaseToken, String kind, String id, String queue, String name, long attempt,
                              long maxRetries, Object payload, Map<String, Object> context, String workflowId,
-                             String stepId, Map<String, Object> checkpoints, long leaseUntilMs, List<String> timedOut,
-                             Long heartbeatMs) {
+                             String stepId, Map<String, Object> checkpoints, long leaseUntilMs, Long heartbeatMs) {
         @SuppressWarnings("unchecked")
         static LeasedTask from(Map<String, Object> m) {
-            List<String> timedOut = new ArrayList<>();
-            if (m.get("timed_out") instanceof List<?> l) l.forEach(v -> timedOut.add(String.valueOf(v)));
             return new LeasedTask(str(m.get("lease_token")), str(m.get("kind")), str(m.get("id")), str(m.get("queue")),
                 str(m.get("name")), num(m.get("attempt")), num(m.get("max_retries")), m.get("payload"),
                 m.get("context") instanceof Map<?, ?> c ? (Map<String, Object>) c : Map.of(), (String) m.get("workflow_id"),
                 (String) m.get("step_id"), m.get("checkpoints") instanceof Map<?, ?> c ? (Map<String, Object>) c : Map.of(),
-                num(m.get("lease_until_ms")), timedOut, m.get("heartbeat_ms") instanceof Number h ? h.longValue() : null);
+                num(m.get("lease_until_ms")), m.get("heartbeat_ms") instanceof Number h ? h.longValue() : null);
         }
 
         private static String str(Object v) { return v == null ? null : String.valueOf(v); }
         private static long num(Object v) { return v instanceof Number n ? n.longValue() : 0; }
     }
 
-    /** What a running worker's transport offers a handler: checkpoints and cancellation, without HTTP. */
+    /** What a running worker's transport offers a handler: cancellation, without HTTP. */
     public interface TaskTransport {
-        void checkpoint(String leaseToken, String stepId, Object output);
         boolean cancelRequested(String leaseToken);
     }
 
-    /** What a handler gets besides its input: the app's container, the request context, the task, checkpoints. */
+    /** What a handler gets besides its input: the app's container, the request context, the task. */
     public static final class ExecutionContext<TApp> {
         private final TApp app;
         private final LeasedTask task;
         private final String workerId;
         private final Map<String, Object> context;
-        private final Map<String, Object> checkpoints;
         private final JoobQClient client;
         private final long leaseTtlMs;
         private final TaskTransport transport;
@@ -1145,8 +1024,6 @@ public final class JoobQClient {
             this.task = task;
             this.workerId = workerId;
             this.context = new LinkedHashMap<>(task.context());
-            this.checkpoints = new ConcurrentHashMap<>();
-            task.checkpoints().forEach((k, v) -> { if (v != null) checkpoints.put(k, v); });
             this.client = client;
             this.leaseTtlMs = leaseTtlMs;
         }
@@ -1158,8 +1035,6 @@ public final class JoobQClient {
         public Map<String, Object> getContext() { return context; }
         public LeasedTask getTask() { return task; }
         public long attempt() { return task.attempt(); }
-        public Map<String, Object> getCheckpoints() { return checkpoints; }
-        public boolean hasCheckpoint(String step) { return checkpoints.containsKey(step); }
 
         public String dedupeKey() {
             String wf = task.workflowId() != null ? task.workflowId() : task.id();
@@ -1167,36 +1042,9 @@ public final class JoobQClient {
             return wf + ":" + step + ":" + task.attempt();
         }
 
-        @FunctionalInterface
-        public interface StepBody {
-            Object run() throws Exception;
-        }
-
         /**
-         * Runs the body once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at
-         * once (by the worker's heartbeat thread, not this one) so a worker that takes the run over resumes after it.
-         */
-        public Object step(String stepId, StepBody body) throws Exception {
-            if (checkpoints.containsKey(stepId)) return checkpoints.get(stepId);
-            Object result = Json.parse(Json.write(body.run()));
-            if (result != null) checkpoints.put(stepId, result);
-            if (task.workflowId() != null && transport != null) {
-                transport.checkpoint(task.leaseToken(), stepId, result);
-            } else if (task.workflowId() != null && client != null) {
-                Map<String, Object> one = new LinkedHashMap<>();
-                one.put(stepId, result);
-                try {
-                    client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs, one);
-                } catch (Exception ignored) {
-                    // reported again with the outcome
-                }
-            }
-            return result;
-        }
-
-        /**
-         * True when cancellation was requested. In a running worker it answers what the last lease renewal said (and
-         * asks for one) without waiting for the gateway; the worker renews every lease on its own. For a step with
+         * True when cancellation was requested. In a running worker it answers what the last lease renewal said without
+         * waiting for the gateway; the worker renews every lease on its own. For a step with
          * {@code heartbeatMs} it also tells the engine the step is alive ({@code POST /sdk/tasks/:token/heartbeat}, at
          * most every third of {@code heartbeatMs}): the worker's own renewals do not, so a handler that stops calling
          * this is timed out.
@@ -1214,7 +1062,7 @@ public final class JoobQClient {
                 }
                 if (due) {
                     try {
-                        beatCancel = client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs, null);
+                        beatCancel = client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs);
                     } catch (IOException | RuntimeException e) {
                         // the next window's beat tries again; the engine's deadline decides
                     }
@@ -1222,7 +1070,7 @@ public final class JoobQClient {
                 if (beatCancel) return true;
             }
             if (transport != null) return transport.cancelRequested(task.leaseToken());
-            return client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs, null);
+            return client.heartbeatTask(task.leaseToken(), workerId, leaseTtlMs);
         }
 
         private Map<String, Object> merged(Map<String, Object> extra) {
@@ -1241,14 +1089,15 @@ public final class JoobQClient {
             return client.enqueueJob(queue, jobType, payload, merged(Map.of()), 3, 0, List.of());
         }
 
-        public String startWorkflow(String name, Object input, String taskQueue) throws IOException, InterruptedException {
-            return client.startWorkflow(name, input, taskQueue, merged(Map.of()));
+        /** Starts a workflow, carrying this handler's context on; the engine runs it on its blueprint's task queue. */
+        public String startWorkflow(String name, Object input) throws IOException, InterruptedException {
+            return client.startWorkflow(name, input, merged(Map.of()));
         }
 
         /** Starts a workflow with an id, search attributes or a build, carrying this handler's context on. */
-        public String startWorkflow(String name, Object input, String taskQueue, StartWorkflowOptions options) throws IOException, InterruptedException {
+        public String startWorkflow(String name, Object input, StartWorkflowOptions options) throws IOException, InterruptedException {
             options.context = merged(options.context);
-            return client.startWorkflow(name, input, taskQueue, options);
+            return client.startWorkflow(name, input, options);
         }
 
         public Map<String, Object> registerSchedule(String name, String jobType, String queue, ScheduleOptions options) throws IOException, InterruptedException {
@@ -1399,16 +1248,19 @@ public final class JoobQClient {
         return String.valueOf(post("/api/v1/sdk/jobs", body).get("jid"));
     }
 
-    public String startWorkflow(String name, Object input, String taskQueue, Map<String, Object> context) throws IOException, InterruptedException {
-        return startWorkflow(name, input, taskQueue, new StartWorkflowOptions().context(context));
+    /** Starts a workflow with a request context and returns its id. */
+    public String startWorkflow(String name, Object input, Map<String, Object> context) throws IOException, InterruptedException {
+        return startWorkflow(name, input, new StartWorkflowOptions().context(context));
     }
 
-    /** Starts a workflow and returns its id; {@code options} may set the id, search attributes (Pro) and build. */
-    public String startWorkflow(String name, Object input, String taskQueue, StartWorkflowOptions o) throws IOException, InterruptedException {
+    /**
+     * Starts a workflow and returns its id; {@code options} may set the id, search attributes (Pro) and build. The engine
+     * runs it on the task queue of the blueprint registered under {@code name}.
+     */
+    public String startWorkflow(String name, Object input, StartWorkflowOptions o) throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", name);
         body.put("input", input);
-        body.put("task_queue", taskQueue);
         body.put("context", context(o.context));
         if (o.id != null) body.put("id", o.id);
         if (o.searchAttributes != null) body.put("search_attributes", o.searchAttributes);
@@ -1575,36 +1427,31 @@ public final class JoobQClient {
         return out;
     }
 
-    public boolean heartbeatTask(String leaseToken, String workerId, long leaseTtlMs, Map<String, Object> checkpoints)
-            throws IOException, InterruptedException {
+    public boolean heartbeatTask(String leaseToken, String workerId, long leaseTtlMs) throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("worker_id", workerId);
         body.put("lease_ttl_ms", leaseTtlMs);
-        body.put("checkpoints", checkpoints);
         return Boolean.TRUE.equals(post("/api/v1/sdk/tasks/" + enc(leaseToken) + "/heartbeat", body).get("cancel_requested"));
     }
 
-    public void completeTask(String leaseToken, String workerId, Object output, Map<String, Object> checkpoints,
-                             Map<String, Object> suspend) throws IOException, InterruptedException {
+    public void completeTask(String leaseToken, String workerId, Object output) throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("worker_id", workerId);
         body.put("output", output);
-        body.put("checkpoints", checkpoints);
-        body.put("suspend", suspend);
         post("/api/v1/sdk/tasks/" + enc(leaseToken) + "/complete", body);
     }
 
-    public void failTask(String leaseToken, String workerId, Throwable error, boolean retryable, Map<String, Object> checkpoints)
+    public void failTask(String leaseToken, String workerId, Throwable error, boolean retryable)
             throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("worker_id", workerId);
-        body.putAll(failure(error, retryable, checkpoints));
+        body.putAll(failure(error, retryable));
         post("/api/v1/sdk/tasks/" + enc(leaseToken) + "/fail", body);
     }
 
     /**
      * Settles up to 100 leases in one call ({@code POST /sdk/tasks/ack}). An item is {@code {token, outcome: "complete",
-     * output, checkpoints, suspend}} or {@code {token, outcome: "fail", ...failure(error)}}; each gets its own result.
+     * output}} or {@code {token, outcome: "fail", ...failure(error)}}; each gets its own result.
      */
     @SuppressWarnings("unchecked")
     public List<Map<String, Object>> ackTasks(String workerId, List<Map<String, Object>> items) throws IOException, InterruptedException {
@@ -1615,7 +1462,7 @@ public final class JoobQClient {
         return results instanceof List<?> l ? (List<Map<String, Object>>) l : List.of();
     }
 
-    /** Renews many leases in one call ({@code POST /sdk/tasks/heartbeat}); {@code leases} are {@code {token, checkpoints?}}. */
+    /** Renews many leases in one call ({@code POST /sdk/tasks/heartbeat}); {@code leases} are {@code {token}}. */
     @SuppressWarnings("unchecked")
     public List<Map<String, Object>> heartbeatTasks(String workerId, List<Map<String, Object>> leases, long leaseTtlMs)
             throws IOException, InterruptedException {
@@ -1628,7 +1475,7 @@ public final class JoobQClient {
     }
 
     /** The fields that report {@code error} to the gateway ({@code fail}, and a {@code fail} item of {@link #ackTasks}). */
-    public static Map<String, Object> failure(Throwable error, boolean retryable, Map<String, Object> checkpoints) {
+    public static Map<String, Object> failure(Throwable error, boolean retryable) {
         List<Object> frames = new ArrayList<>();
         for (StackTraceElement el : error.getStackTrace()) {
             Map<String, Object> f = new LinkedHashMap<>();
@@ -1651,7 +1498,6 @@ public final class JoobQClient {
         body.put("stack_frames", frames);
         String raw = trace.toString();
         body.put("raw_stacktrace", raw.length() > 4000 ? raw.substring(0, 4000) : raw);
-        body.put("checkpoints", checkpoints);
         return body;
     }
 
@@ -1754,9 +1600,7 @@ public final class JoobQClient {
         public JoobQWorker<TApp> register(WorkflowBlueprint<TApp> wf) {
             addQueue(wf.getTaskQueue());
             workflows.put(wf.getName(), wf);
-            // A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
-            // engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
-            handlers.put(wf.getName(), wf::execute);
+            // The engine conducts the workflow's runs and sends each step as its own task.
             handlers.putAll(wf.activities());
             return this;
         }
@@ -1811,37 +1655,28 @@ public final class JoobQClient {
             Handler<TApp> handler = handlers.get(task.name());
             String token = task.leaseToken();
             if (handler == null) {
-                settle(token, failItem(new NonRetryableException("No handler registered for " + task.name()), false, null));
+                settle(token, failItem(new NonRetryableException("No handler registered for " + task.name()), false));
                 return;
             }
             ExecutionContext<TApp> ctx = new ExecutionContext<>(app, task, workerId, client, leaseTtlMs, transport);
             Object output;
             try {
                 output = runChain(List.copyOf(middlewares), 0, handler, task.payload(), ctx);
-            } catch (WorkflowSuspended e) {
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("outcome", "complete");
-                item.put("output", null);
-                item.put("checkpoints", ctx.getCheckpoints());
-                item.put("suspend", e.suspend);
-                settle(token, item);
-                return;
             } catch (Throwable e) {
                 boolean retryable = !(e instanceof NonRetryableException);
-                settle(token, failItem(e, retryable, ctx.getCheckpoints()));
+                settle(token, failItem(e, retryable));
                 return;
             }
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("outcome", "complete");
             item.put("output", output);
-            item.put("checkpoints", ctx.getCheckpoints());
             settle(token, item);
         }
 
-        private static Map<String, Object> failItem(Throwable error, boolean retryable, Map<String, Object> checkpoints) {
+        private static Map<String, Object> failItem(Throwable error, boolean retryable) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("outcome", "fail");
-            item.putAll(failure(error, retryable, checkpoints));
+            item.putAll(failure(error, retryable));
             return item;
         }
 
@@ -1911,7 +1746,6 @@ public final class JoobQClient {
             final ArrayBlockingQueue<Map<String, Object>> acks;
             final Set<String> leased = ConcurrentHashMap.newKeySet();
             final Map<String, Boolean> cancelled = new ConcurrentHashMap<>();
-            final Map<String, Map<String, Object>> checkpoints = new LinkedHashMap<>();
             final Object lock = new Object();
             final Semaphore beatWake = new Semaphore(0);
             int held; // buffered + running, guarded by lock
@@ -1940,25 +1774,13 @@ public final class JoobQClient {
             }
 
             @Override
-            public void checkpoint(String token, String stepId, Object output) {
-                synchronized (checkpoints) {
-                    checkpoints.computeIfAbsent(token, k -> new LinkedHashMap<>()).put(stepId, output);
-                }
-                beatWake.release();
-            }
-
-            @Override
             public boolean cancelRequested(String token) {
-                beatWake.release();
                 return Boolean.TRUE.equals(cancelled.get(token));
             }
 
             void release(String token) {
                 leased.remove(token);
                 cancelled.remove(token);
-                synchronized (checkpoints) {
-                    checkpoints.remove(token);
-                }
             }
 
             void handle() {
@@ -2052,27 +1874,14 @@ public final class JoobQClient {
                     }
                     beatWake.drainPermits();
                     if (beatStop) return;
-                    boolean all = System.currentTimeMillis() >= nextAll;
-                    List<String> tokens = new ArrayList<>();
-                    Map<String, Map<String, Object>> sent = new LinkedHashMap<>();
-                    synchronized (checkpoints) {
-                        if (all) {
-                            tokens.addAll(leased);
-                        } else {
-                            for (String t : checkpoints.keySet()) if (leased.contains(t)) tokens.add(t);
-                        }
-                        for (String t : tokens) {
-                            Map<String, Object> cp = checkpoints.remove(t);
-                            if (cp != null) sent.put(t, cp);
-                        }
-                    }
+                    if (System.currentTimeMillis() < nextAll) continue;
+                    List<String> tokens = new ArrayList<>(leased);
                     for (int start = 0; start < tokens.size(); start += 500) {
                         List<String> chunk = tokens.subList(start, Math.min(start + 500, tokens.size()));
                         List<Map<String, Object>> leases = new ArrayList<>();
                         for (String t : chunk) {
                             Map<String, Object> lease = new LinkedHashMap<>();
                             lease.put("token", t);
-                            if (sent.containsKey(t)) lease.put("checkpoints", sent.get(t));
                             leases.add(lease);
                         }
                         try {
@@ -2085,19 +1894,10 @@ public final class JoobQClient {
                                 }
                             }
                         } catch (Exception e) {
-                            synchronized (checkpoints) { // sent again with the next heartbeat (and with the outcome)
-                                for (String t : chunk) {
-                                    Map<String, Object> old = sent.get(t);
-                                    if (old == null || !leased.contains(t)) continue;
-                                    Map<String, Object> merged = new LinkedHashMap<>(old);
-                                    Map<String, Object> newer = checkpoints.get(t);
-                                    if (newer != null) merged.putAll(newer);
-                                    checkpoints.put(t, merged);
-                                }
-                            }
+                            // renewed with the next heartbeat
                         }
                     }
-                    if (all) nextAll = System.currentTimeMillis() + every;
+                    nextAll = System.currentTimeMillis() + every;
                     if (!stopping.get() && System.currentTimeMillis() - lastRegister > 10_000) {
                         try {
                             registerAll();

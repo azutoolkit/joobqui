@@ -1,7 +1,7 @@
 require "./workflow_support"
 
 # Workstream D1: the SDK gateway's claim/retry/throttle correctness fixes, per-job expiry/timeout, the
-# `POST /sdk/schedules` route, and a scheduled SDK workflow reaching an SDK worker.
+# `POST /sdk/schedules` route, and a scheduled SDK workflow's step reaching an SDK worker.
 private alias Sdk = JoobQUI::Api::Endpoints::Sdk
 private alias Gateway = JoobQUI::Api::Resources::SdkGateway
 
@@ -56,9 +56,9 @@ describe "SDK gateway D1 correctness" do
     redis.zcard(JoobQ::RedisStore::DELAYED_SET).should eq(1)
 
     # Attempt 1 backs off ~2s (2^1 * 1000): not due at +1s, due by +2.5s.
-    gateway.sweep(0_i64, now + 1_000)
+    gateway.sweep(now + 1_000)
     ApiSpec.store.queue_size("backoff-q").should eq(0)
-    gateway.sweep(0_i64, now + 2_500)
+    gateway.sweep(now + 2_500)
     ApiSpec.store.queue_size("backoff-q").should eq(1)
   end
 
@@ -131,7 +131,7 @@ describe "SDK gateway D1 correctness" do
       headers: ApiSpec::HEADER, on: AccessSpec.api).status.should eq(422)
   end
 
-  it "starts a scheduled SDK workflow and hands the run to an SDK worker" do
+  it "starts a scheduled SDK workflow that the engine conducts, its first step reaching an SDK worker" do
     redis = ApiSpec.store.redis
     # An SDK worker registers the workflow's blueprint (its task queue is "sched-wf-q").
     ApiSpec.post("/api/v1/sdk/blueprints", {
@@ -139,23 +139,19 @@ describe "SDK gateway D1 correctness" do
       blueprint: {task_queue: "sched-wf-q", nodes: [{name: "a", kind: "step"}]},
     }, headers: ApiSpec::HEADER, on: AccessSpec.api).status.should eq(200)
 
-    # A schedule client that hands scheduled SDK runs to a worker (as the server wires for the engine scheduler).
+    # Schedules start runs through the plain engine client (as the server wires for the engine scheduler).
     workflows = JoobQPro::Workflows::Store.new(redis)
-    blueprints = JoobQUI::Api::SdkBlueprints.new(redis)
-    notifier = JoobQUI::Api::SdkNotify.new(redis, -> { JoobQUI::RedisConfig.current.client })
-    tasks = JoobQUI::Api::SdkWorkflowTasks.new(redis, notifier, blueprints)
-    client = JoobQUI::Api::SdkScheduleClient.new(workflows, tasks)
-    schedules = JoobQPro::Workflows::Schedules.new(workflows, client)
+    schedules = JoobQPro::Workflows::Schedules.new(workflows, JoobQPro::Workflows::Client.new(workflows))
     schedules.create(JoobQPro::Workflows::Schedule.new("schedwf", "SchedWf", cron: "0 9 * * *"))
 
     launched = schedules.trigger("schedwf")
     launched.outcome.started?.should be_true
     run_id = launched.workflow_id.not_nil!
 
-    # The orchestration task landed on the blueprint's task queue; an SDK worker poll claims it as a workflow task.
-    redis.llen("sched-wf-q").should eq(1)
+    # The engine sends the run's first step to the blueprint's task queue; an SDK worker poll claims it as an activity.
+    WfSpec.decide
     task = new_gateway.poll_tasks(Sdk::PollTasksRequest.new(worker_id: "sdk-w", task_queues: ["sched-wf-q"], max_tasks: 1)).tasks.first
-    task.kind.should eq("workflow")
+    {task.kind, task.name, task.step_id}.should eq({"activity", "SchedWf/a", "a"})
     task.workflow_id.should eq(run_id)
   end
 end

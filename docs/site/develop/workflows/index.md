@@ -57,12 +57,13 @@ sequenceDiagram
 lease, and the engine retries the step if it declares retries.</p>
 
 A blueprint whose name a Crystal workflow already uses is refused with `409`; a reference to an unknown step, a duplicate
-or reserved name (the step `execute`, the signal `joobqui.sdk.execute`) or a query named `state` or `steps` is `422`.
+name or a query named `state` or `steps` is `422`.
 
 ## Start a run
 
-`POST /api/v1/sdk/workflows {name, input?, context?, id?, task_queue?, search_attributes?, build?}` answers
-`201 {id, created, status}`; starting a known id is a no-op (`created: false`). The SDK methods are `start_workflow`
+`POST /api/v1/sdk/workflows {name, input?, context?, id?, search_attributes?, build?}` answers
+`201 {id, created, status}`: a run of the newest registered blueprint (a name no blueprint registered is `422`);
+starting a known id is a no-op (`created: false`). The SDK methods are `start_workflow`
 (Python, Ruby, Rust), `startWorkflow` (TypeScript, Java, PHP), `StartWorkflow` (Go) and `StartWorkflowAsync` (.NET); the
 Python client also has `start(blueprint, input)`. The console starts runs with `POST /api/v1/workflows`.
 
@@ -76,8 +77,7 @@ restarts it, and checks that the finished step is not run again and the interrup
 ## Versions that must match
 
 Every process that conducts joobq-pro workflows on the same Redis (Crystal workers included) must run **joobq-pro 0.4.1 or
-later**. Runs started before the engine conducted SDK workflows (`JOOBQUI_WORKFLOW_ENGINE=false`, or an earlier version)
-still arrive as one `kind: "workflow"` task that the SDK worker conducts itself. Queue names starting with `wf_activities`
+later**. Queue names starting with `wf_activities`
 are the engine's and are refused for jobs, schedules and polls.
 
 ## Without a Pro key

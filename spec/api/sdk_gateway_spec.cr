@@ -147,127 +147,6 @@ describe JoobQUI::Api::Resources::SdkGateway do
     dlq.any? { |d| d["jid"].as_s == jid }.should be_true
   end
 
-  it "executes polyglot workflows with step checkpoints, heartbeats, and structured cross-language stack traces" do
-    start_res = ApiSpec.post("/api/v1/sdk/workflows", {
-      name:       "OrderFulfillment",
-      id:         "wf-polyglot-1",
-      task_queue: "default",
-      input:      {order_id: "ord_99"},
-      context:    {tenant_id: "acme-corp", request_id: "req_abc"},
-    }, headers: headers, on: AccessSpec.api)
-    start_res.status.should eq(201)
-    start_res.json["id"].as_s.should eq("wf-polyglot-1")
-
-    sig_res = ApiSpec.post("/api/v1/sdk/workflows/wf-polyglot-1/signal", {
-      name:    "payment_approved",
-      payload: {tx_id: "tx_123"},
-    }, headers: headers, on: AccessSpec.api)
-    sig_res.status.should eq(200)
-    sig_res.json["accepted"].as_bool.should be_true
-
-    poll = ApiSpec.post("/api/v1/sdk/tasks/poll", {
-      worker_id:   "ts-worker-1",
-      task_queues: ["default"],
-      max_tasks:   1,
-    }, headers: headers, on: AccessSpec.api)
-    task = poll.json["tasks"].as_a.first
-    task["kind"].as_s.should eq("workflow")
-    task["workflow_id"].as_s.should eq("wf-polyglot-1")
-    task["context"]["tenant_id"].as_s.should eq("acme-corp")
-    task["context"]["request_id"].as_s.should eq("req_abc")
-    token = task["lease_token"].as_s
-
-    hb = ApiSpec.post("/api/v1/sdk/tasks/#{token}/heartbeat", {
-      worker_id:    "ts-worker-1",
-      lease_ttl_ms: 30_000,
-    }, headers: headers, on: AccessSpec.api)
-    hb.status.should eq(200)
-    hb.json["cancel_requested"].as_bool.should be_false
-
-    # Fail workflow with checkpoints and TypeScript stack frames
-    fail_wf = ApiSpec.post("/api/v1/sdk/tasks/#{token}/fail", {
-      worker_id:      "ts-worker-1",
-      error_class:    "InventoryShortfallError",
-      error_message:  "SKU-42 out of stock",
-      retryable:      false,
-      sdk_language:   "typescript",
-      stack_frames:   [{file: "src/workflows/order.ts", line: 54, function: "reserveInventory"}],
-      raw_stacktrace: "InventoryShortfallError: SKU-42 out of stock\n    at reserveInventory (src/workflows/order.ts:54:11)",
-      checkpoints:    {"charge_card" => {charged: true, amount: 4999}},
-    }, headers: headers, on: AccessSpec.api)
-    fail_wf.status.should eq(200)
-
-    # Console /ui/workflows/:id shows the completed checkpoint step AND the polyglot failure stack frames!
-    detail = ApiSpec.get("/api/v1/workflows/wf-polyglot-1", headers: headers, on: AccessSpec.api).json
-    detail["status"].as_s.should eq("failed")
-    detail["failure"]["type"].as_s.should eq("InventoryShortfallError")
-    detail["failure"]["sdk_language"].as_s.should eq("typescript")
-    detail["failure"]["stack_frames"][0]["file"].as_s.should eq("src/workflows/order.ts")
-    detail["failure"]["stack_frames"][0]["line"].as_i.should eq(54)
-    steps = detail["steps"].as_a
-    steps.any? { |s| s["id"].as_s == "charge_card" && s["status"].as_s == "completed" }.should be_true
-  end
-
-  it "never hands a code-first SDK workflow to the Crystal activity workers on wf_activities" do
-    start = ApiSpec.post("/api/v1/sdk/workflows", {
-      name:       "CustomerOnboardingWorkflow",
-      id:         "wf-ruby-onboarding-1",
-      task_queue: "crm-ruby",
-      input:      {tenant_id: "acme-enterprise", plan: "enterprise"},
-    }, headers: headers, on: AccessSpec.api)
-    start.status.should eq(201)
-
-    WfSpec.decide # an orchestrator pass, as the --demo-worker process makes
-    redis = ApiSpec.store.redis
-    redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
-    state, _ = WfSpec.engine.load("wf-ruby-onboarding-1").not_nil!
-    state.closed?.should be_false
-    state.step("execute").status.waiting?.should be_true
-    redis.llen("crm-ruby").should eq(1)
-
-    task = ApiSpec.post("/api/v1/sdk/tasks/poll", {
-      worker_id:   "rb-crm-1",
-      task_queues: ["crm-ruby"],
-      max_tasks:   1,
-    }, headers: headers, on: AccessSpec.api).json["tasks"].as_a.first
-    task["kind"].as_s.should eq("workflow")
-    # The reserved signal would close the run while the SDK worker still runs it, from either API.
-    ApiSpec.post("/api/v1/sdk/workflows/wf-ruby-onboarding-1/signal", {name: "joobqui.sdk.execute"},
-      headers: headers, on: AccessSpec.api).status.should eq(422)
-    ApiSpec.post("/api/v1/workflows/wf-ruby-onboarding-1/signal", {name: "joobqui.sdk.execute"},
-      headers: headers, on: AccessSpec.api).status.should eq(422)
-    WfSpec.engine.load("wf-ruby-onboarding-1").not_nil![0].closed?.should be_false
-
-    done = ApiSpec.post("/api/v1/sdk/tasks/#{task["lease_token"].as_s}/complete", {
-      worker_id:   "rb-crm-1",
-      output:      {onboarded: true},
-      checkpoints: {"provision-tenant" => {ok: true}, "execute" => {shadowed: true}},
-    }, headers: headers, on: AccessSpec.api)
-    done.status.should eq(200)
-    ApiSpec.store.redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
-
-    WfSpec.decide
-    detail = ApiSpec.get("/api/v1/workflows/wf-ruby-onboarding-1", headers: headers, on: AccessSpec.api).json
-    detail["status"].as_s.should eq("completed")
-    detail["steps"].as_a.any? { |s| s["id"].as_s == "provision-tenant" && s["status"].as_s == "completed" }.should be_true
-  end
-
-  it "replaces a stand-in definition registered as an activity by an earlier version" do
-    legacy = JoobQPro::Workflows::Definition.new("TreasuryReconciliationWorkflow",
-      [JoobQPro::Workflows::Step.activity("execute", "TreasuryReconciliationWorkflow")])
-    WfSpec.register(legacy)
-
-    ApiSpec.post("/api/v1/sdk/workflows", {
-      name: "TreasuryReconciliationWorkflow", id: "wf-rust-treasury-1", task_queue: "ledger-rust", input: {batch_id: "b1"},
-    }, headers: headers, on: AccessSpec.api).status.should eq(201)
-
-    WfSpec.decide
-    ApiSpec.store.redis.llen(JoobQPro::Workflows::QUEUE).should eq(0)
-    latest = WfSpec.engine.latest_definition("TreasuryReconciliationWorkflow").not_nil!
-    latest.version.should eq(2)
-    latest.steps[0].kind.signal?.should be_true
-  end
-
   describe "workflow blueprints" do
     blueprint = ->(extra_query : Bool) do
       queries = {"total" => "${steps.charge.output.amount}", "customer" => "${input.customer}", "approver" => "${steps.approval.output.by}"}
@@ -317,7 +196,8 @@ describe JoobQUI::Api::Resources::SdkGateway do
       stored.should eq([hash, changed.json["blueprint_hash"].as_s].sort!)
       latest = WfSpec.engine.latest_definition("BlueprintCheckout").not_nil!
       latest.version.should eq(2)
-      latest.steps.map(&.id).should eq(["execute"]) # the engine still only waits: the SDK worker runs the nodes
+      latest.steps.map(&.id).should eq(["reserve", "charge", "notify", "approval", "cool_off", "receipt"])
+      latest.task_queue.should eq("checkout-py")
       latest.queries.has_key?("receipt").should be_true
 
       # Another structure with the same queries is another version, with a definition of its own.
@@ -328,7 +208,7 @@ describe JoobQUI::Api::Resources::SdkGateway do
       third.json["definition"].as_s.should_not eq(changed.json["definition"].as_s)
     end
 
-    it "shows an SDK run with its blueprint's structure and answers its queries from the input and checkpoints" do
+    it "shows an SDK run with its blueprint's structure and answers its queries from the steps' outputs" do
       register.call(blueprint.call(false)).status.should eq(200)
       ApiSpec.post("/api/v1/sdk/workflows", {name: "BlueprintCheckout", id: "wf-blueprint-1", task_queue: "checkout-py",
                                              input: {customer: "cust-7", sku: "sku-1", api_token: "do-not-show"}},
@@ -349,7 +229,7 @@ describe JoobQUI::Api::Resources::SdkGateway do
       by_id["approval"]["kind"].as_s.should eq("signal")
       by_id["approval"]["signal"].as_s.should eq("approve")
       by_id["cool_off"]["kind"].as_s.should eq("timer")
-      by_id["charge"]["activity"].as_s.should eq("charge_card")
+      by_id["charge"]["activity"].as_s.should eq("BlueprintCheckout/charge")
       by_id["charge"]["max_attempts"].as_i.should eq(3)
       detail["queries"].as_a.map(&.as_s).should contain("total")
       detail["queries"].as_a.map(&.as_s).should_not contain("receipt")
@@ -362,26 +242,19 @@ describe JoobQUI::Api::Resources::SdkGateway do
       query.call("total").json["result"].raw.should be_nil # charge has not run yet
       query.call("receipt").status.should eq(404)          # the run keeps the version it started on
 
-      task = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "py-1", task_queues: ["checkout-py"], max_tasks: 1},
-        headers: headers, on: AccessSpec.api).json["tasks"].as_a.first
-      token = task["lease_token"].as_s
-      ApiSpec.post("/api/v1/sdk/tasks/#{token}/heartbeat", {
-        worker_id: "py-1", checkpoints: {"reserve" => {held: true}, "charge" => {amount: 4999}, "notify" => {sent: true}},
-      }, headers: headers, on: AccessSpec.api).status.should eq(200)
-      ApiSpec.post("/api/v1/sdk/tasks/#{token}/complete", {
-        worker_id: "py-1", suspend: {step_id: "approval", kind: "signal", signal: "approve", timeout_ms: 60_000},
-      }, headers: headers, on: AccessSpec.api).json["status"].as_s.should eq("waiting")
-
+      take = ->(step : String) do
+        WfSpec.decide # an orchestrator pass sends the next steps to the task queue
+        tasks = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "py-1", task_queues: ["checkout-py"], max_tasks: 5},
+          headers: headers, on: AccessSpec.api).json["tasks"].as_a
+        tasks.find { |t| t["step_id"].as_s == step }.not_nil!
+      end
+      finish = ->(task : JSON::Any, output : JSON::Any) do
+        ApiSpec.post("/api/v1/sdk/tasks/#{task["lease_token"].as_s}/complete", {worker_id: "py-1", output: output},
+          headers: headers, on: AccessSpec.api).json["status"].as_s.should eq("completed")
+      end
+      finish.call(take.call("reserve"), JSON.parse(%({"held": true})))
+      finish.call(take.call("charge"), JSON.parse(%({"amount": 4999})))
       query.call("total").json["result"].as_i.should eq(4999)
-      detail = ApiSpec.get("/api/v1/workflows/wf-blueprint-1", headers: headers, on: AccessSpec.api).json
-      states = detail["steps"].as_a.to_h { |s| {s["id"].as_s, s["status"].as_s} }
-      states.should eq({"reserve" => "completed", "charge" => "completed", "notify" => "completed", "approval" => "waiting",
-                        "cool_off" => "pending", "receipt" => "pending"})
-
-      ApiSpec.post("/api/v1/workflows/wf-blueprint-1/signal", {name: "approve", payload: {by: "alice"}},
-        headers: headers, on: AccessSpec.api).status.should eq(204)
-      AccessSpec.api.sdk_gateway.sweep(4_i64)
-      query.call("approver").json["result"].as_s.should eq("alice")
       ApiSpec.post("/api/v1/workflows/wf-blueprint-1/query", {name: "state"}, headers: headers, on: AccessSpec.api).status.should eq(200)
     end
 
@@ -399,9 +272,6 @@ describe JoobQUI::Api::Resources::SdkGateway do
       bad.call(ok, {"x" => "not a reference"}).status.should eq(422)
       bad.call([step.call("a", ["${steps.ghost.output}"])], {} of String => String).status.should eq(422)
       bad.call([step.call("a", [] of String), step.call("a", [] of String)], {} of String => String).status.should eq(422)
-      bad.call([step.call("execute", [] of String)], {} of String => String).status.should eq(422)
-      bad.call([{"name" => JSON::Any.new("w"), "kind" => JSON::Any.new("wait_for"), "signal" => JSON::Any.new("joobqui.sdk.execute")}],
-        {} of String => String).status.should eq(422)
       bad.call(ok, {"x" => "${steps.a.output.total}"}).status.should eq(200)
 
       WfSpec.register(JoobQPro::Workflows::Definition.new("NativeOnly", [JoobQPro::Workflows::Step.activity("a", "act")]))

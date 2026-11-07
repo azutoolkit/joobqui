@@ -430,10 +430,6 @@
       },
       "JoobQUI.Api.Endpoints.Sdk.AckItem": {
         "properties": {
-          "checkpoints": {
-            "additionalProperties": {},
-            "type": "object"
-          },
           "error_class": {
             "type": "string"
           },
@@ -459,7 +455,6 @@
             },
             "type": "array"
           },
-          "suspend": {},
           "token": {
             "type": "string"
           }
@@ -539,10 +534,6 @@
       },
       "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
         "properties": {
-          "checkpoints": {
-            "additionalProperties": {},
-            "type": "object"
-          },
           "token": {
             "type": "string"
           }
@@ -2518,12 +2509,6 @@
           "step_id": {
             "type": "string"
           },
-          "timed_out": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "workflow_id": {
             "type": "string"
           }
@@ -2539,8 +2524,7 @@
           "payload",
           "context",
           "checkpoints",
-          "lease_until_ms",
-          "timed_out"
+          "lease_until_ms"
         ],
         "type": "object"
       },
@@ -6444,9 +6428,6 @@
                   "queue": {
                     "type": "string"
                   },
-                  "task_queue": {
-                    "type": "string"
-                  },
                   "timezone": {
                     "type": "string"
                   },
@@ -6577,7 +6558,7 @@
             ]
           }
         ],
-        "summary": "Settle up to 100 task leases in one call, each completed, suspended or failed",
+        "summary": "Settle up to 100 task leases in one call, each completed or failed",
         "tags": [
           "Sdk"
         ],
@@ -6748,7 +6729,7 @@
             ]
           }
         ],
-        "summary": "Claim due job, activity, or workflow tasks from unpaused queues",
+        "summary": "Claim due jobs and workflow steps from unpaused queues",
         "tags": [
           "Sdk"
         ],
@@ -6773,12 +6754,7 @@
             "application/json": {
               "schema": {
                 "properties": {
-                  "checkpoints": {
-                    "additionalProperties": {},
-                    "type": "object"
-                  },
                   "output": {},
-                  "suspend": {},
                   "worker_id": {
                     "maxLength": 200,
                     "minLength": 1,
@@ -6834,7 +6810,7 @@
             ]
           }
         ],
-        "summary": "Commit task completion, checkpoints, and output",
+        "summary": "Commit task completion and output",
         "tags": [
           "Sdk"
         ],
@@ -6859,10 +6835,6 @@
             "application/json": {
               "schema": {
                 "properties": {
-                  "checkpoints": {
-                    "additionalProperties": {},
-                    "type": "object"
-                  },
                   "error_class": {
                     "maxLength": 200,
                     "minLength": 1,
@@ -6970,10 +6942,6 @@
             "application/json": {
               "schema": {
                 "properties": {
-                  "checkpoints": {
-                    "additionalProperties": {},
-                    "type": "object"
-                  },
                   "lease_ttl_ms": {
                     "format": "int64",
                     "maximum": 300000,
@@ -7253,16 +7221,10 @@
                   "search_attributes": {
                     "additionalProperties": {},
                     "type": "object"
-                  },
-                  "task_queue": {
-                    "maxLength": 128,
-                    "minLength": 1,
-                    "type": "string"
                   }
                 },
                 "required": [
-                  "name",
-                  "task_queue"
+                  "name"
                 ],
                 "type": "object"
               }

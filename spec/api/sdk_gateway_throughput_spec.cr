@@ -125,7 +125,7 @@ describe "SDK gateway batched calls" do
     # A retryable failure is re-enqueued through the delayed set with exponential backoff, not straight onto the
     # queue, so it is not claimable until the sweeper promotes it.
     SdkThroughputSpec.poll("tp-ack").should be_empty
-    AccessSpec.api.sdk_gateway.sweep(0_i64, Time.utc.to_unix_ms + 5_000)
+    AccessSpec.api.sdk_gateway.sweep(Time.utc.to_unix_ms + 5_000)
     again = SdkThroughputSpec.poll("tp-ack")
     again.map { |t| t["id"].as_s }.should eq([retried])
     again[0]["attempt"].as_i.should eq(2)
@@ -154,15 +154,6 @@ describe "SDK gateway batched calls" do
     SdkThroughputSpec.post("/api/v1/sdk/tasks/ack", {worker_id: "w-tp", items: [] of String}).status.should eq(422)
     many = (1..101).map { |i| {token: "t#{i}", outcome: "complete"} }
     SdkThroughputSpec.post("/api/v1/sdk/tasks/ack", {worker_id: "w-tp", items: many}).status.should eq(422)
-  end
-
-  it "suspends a workflow task from a batch, as the complete route would" do
-    SdkThroughputSpec.post("/api/v1/sdk/workflows", {name: "tp-wf", id: "tp-wf-1", task_queue: "tp-wf", input: {a: 1}}).status.should eq(201)
-    token = SdkThroughputSpec.poll("tp-wf")[0]["lease_token"].as_s
-    reply = SdkThroughputSpec.post("/api/v1/sdk/tasks/ack", {worker_id: "w-tp", items: [
-      {token: token, outcome: "complete", checkpoints: {"first" => {ok: true}}, suspend: {step_id: "gate", kind: "signal", signal: "go"}},
-    ]})
-    reply.json["results"][0]["status"].as_s.should eq("waiting")
   end
 
   it "renews every lease of a worker in one heartbeat, and reports a lease that is gone" do

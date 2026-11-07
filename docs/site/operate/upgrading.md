@@ -26,5 +26,3 @@ In short: Crystal workers, then the server, then the SDK workers.
 
 - An SDK workflow run keeps the blueprint version it started with: a worker that registers a changed blueprint gets a new
   content hash, and only runs started after that use it.
-- Runs started before the engine conducted SDK workflows (earlier versions, or `JOOBQUI_WORKFLOW_ENGINE=false`) still
-  arrive as one `kind: "workflow"` task that the SDK worker conducts itself.

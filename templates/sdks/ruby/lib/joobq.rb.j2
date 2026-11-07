@@ -16,19 +16,6 @@ module JoobQ
 
   class NonRetryableError < StandardError; end
 
-  # A `wait_for` whose signal did not arrive within its `timeout_ms` (the run compensates and fails).
-  class SignalTimeout < NonRetryableError; end
-
-  # Raised inside `execute` at a durable wait: the worker hands the run back to the gateway until the wait ends.
-  class WorkflowSuspended < StandardError
-    attr_reader :suspend
-
-    def initialize(suspend)
-      super("waiting at #{suspend[:step_id]}")
-      @suspend = suspend
-    end
-  end
-
   # The gateway answered with an error status.
   class GatewayError < StandardError
     attr_reader :status
@@ -521,92 +508,12 @@ module JoobQ
       out
     end
 
-    def execute(workflow_input, ctx)
-      completed_compensations = []
-      comp_lock = Mutex.new
-
-      run_node = lambda do |node|
-        case node[:kind]
-        when "sequence"
-          out = {}
-          node[:children].each { |c| out[c[:name]] = run_node.call(c) }
-          out
-        when "parallel"
-          threads = node[:children].map { |c| [c[:name], Thread.new { run_node.call(c) }] }
-          out = {}
-          threads.each { |(name, t)| out[name] = t.value }
-          out
-        when "scope"
-          raise "scope #{node[:name].inspect} needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)"
-        when "child"
-          raise "step #{node[:name].inspect} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)"
-        when "timer"
-          next ctx.checkpoints[node[:name]] if ctx.checkpoints.key?(node[:name])
-
-          raise WorkflowSuspended.new({ step_id: node[:name], kind: "timer", duration_ms: node[:duration_ms] || 0 })
-        when "wait_for"
-          next ctx.checkpoints[node[:name]] if ctx.checkpoints.key?(node[:name])
-          if Array(ctx.task["timed_out"]).include?(node[:name])
-            raise SignalTimeout, "No #{node[:signal].inspect} signal arrived within #{node[:timeout_ms]} ms at #{node[:name]}"
-          end
-
-          raise WorkflowSuspended.new({ step_id: node[:name], kind: "signal", signal: node[:signal], timeout_ms: node[:timeout_ms] || 600_000 })
-        else
-          step_input = JoobQ.resolve_references(node[:input_spec], workflow_input, ctx.checkpoints)
-          pol = node[:retry]
-          max_attempts = [pol ? pol.attempts : 1, 1].max
-          delay_ms = pol ? pol.initial_ms : 0
-          backoff = pol ? pol.backoff : 2.0
-          max_delay = pol ? pol.maximum_ms : 30_000
-
-          res = ctx.step(node[:name]) do
-            attempt = 0
-            cur_delay = delay_ms
-            loop do
-              attempt += 1
-              begin
-                break node[:handler].call(step_input, ctx)
-              rescue NonRetryableError
-                raise
-              rescue StandardError
-                raise if attempt >= max_attempts
-                if cur_delay.positive?
-                  sleep([cur_delay, 200].min / 1000.0)
-                  cur_delay = [(cur_delay * backoff).to_i, max_delay].min
-                end
-              end
-            end
-          end
-          comp_lock.synchronize { completed_compensations << [node[:name], node[:compensate]] } if node[:compensate]
-          res
-        end
-      end
-
-      last_out = nil
-      begin
-        @steps.each { |s| last_out = run_node.call(s) }
-      rescue WorkflowSuspended
-        raise
-      rescue StandardError => e
-        completed_compensations.reverse_each do |(step_name, comp)|
-          comp_in = JoobQ.resolve_references(comp.input || output(step_name), workflow_input, ctx.checkpoints)
-          begin
-            ctx.step("compensate:#{step_name}") { comp.handler.call(comp_in, ctx) }
-          rescue StandardError
-            nil
-          end
-        end
-        raise e
-      end
-      last_out
-    end
-
-    # The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
-    # run (`<workflow>/<step>`, compensations `<workflow>/<node>/compensate`, for waits, timers and children too; a
-    # child has no handler of its own: the engine runs the child workflow; update handlers `<workflow>/@update/<name>`,
-    # which receive the task's payload as is: the engine resolved their input). Each runs its step once: the engine
-    # retries it, compensates and waits. The step's input is resolved as `execute` does, against the run's input (the
-    # task's payload) and the outputs of the steps that completed (the task's checkpoints).
+    # The handlers of this workflow's steps, by the activity name the engine sends them under (`<workflow>/<step>`,
+    # compensations `<workflow>/<node>/compensate`, for waits, timers and children too; a child has no handler of its
+    # own: the engine runs the child workflow; update handlers `<workflow>/@update/<name>`, which receive the task's
+    # payload as is: the engine resolved their input). Each runs its step once: the engine conducts the run (it
+    # retries, compensates and waits). A step's input is resolved against the run's input (the task's payload) and the
+    # outputs of the steps that completed (the task's checkpoints).
     def activities
       found = {}
       visit = lambda do |nodes|
@@ -711,7 +618,7 @@ module JoobQ
   end
 
   class ExecutionContext
-    attr_reader :app, :task, :worker_id, :client, :checkpoints, :context, :lease_ttl_ms
+    attr_reader :app, :task, :worker_id, :client, :context, :lease_ttl_ms
 
     def initialize(app, task, worker_id, client, lease_ttl_ms = 30_000, transport = nil)
       @transport = transport
@@ -720,8 +627,6 @@ module JoobQ
       @worker_id = worker_id
       @client = client
       @lease_ttl_ms = lease_ttl_ms
-      @lock = Mutex.new
-      @checkpoints = (task["checkpoints"] || {}).dup
       @context = (task["context"] || {}).dup
       @last_beat_ms = nil
       @beat_cancel = false
@@ -737,33 +642,13 @@ module JoobQ
       "#{wf}:#{st}:#{attempt}"
     end
 
-    def step(step_id)
-      key = step_id.to_s
-      return @checkpoints[key] if @checkpoints.key?(key)
-
-      result = yield
-      @lock.synchronize { @checkpoints[key] = result }
-      if @task["workflow_id"] && @transport
-        # Durable progress: a worker that takes the run over resumes after this node. The worker's heartbeat thread
-        # sends it at once; this one does not wait for it.
-        @transport.checkpoint(@task["lease_token"], key, result)
-      elsif @task["workflow_id"]
-        begin
-          @client.heartbeat_task(@task["lease_token"], worker_id: @worker_id, lease_ttl_ms: @lease_ttl_ms, checkpoints: { key => result })
-        rescue StandardError
-          nil
-        end
-      end
-      result
-    end
-
     # An engine step's heartbeat timeout (`task["heartbeat_ms"]`, nil for most tasks): call `heartbeat` more often.
     def heartbeat_ms
       @task["heartbeat_ms"]
     end
 
-    # True when the run was cancelled. In a running worker it answers what the last lease renewal said (and asks for one)
-    # without waiting for the gateway; the worker renews every lease on its own. For a step with `heartbeat_ms` it also
+    # True when the run was cancelled. In a running worker it answers what the last lease renewal said without waiting
+    # for the gateway; the worker renews every lease on its own. For a step with `heartbeat_ms` it also
     # tells the engine the step is alive (at most every third of `heartbeat_ms`): the worker's own renewals do not, so a
     # handler that stops calling this is timed out.
     def heartbeat(lease_ttl_ms: @lease_ttl_ms)
@@ -840,7 +725,7 @@ module JoobQ
   end
 
   # The fields that report `error` to the gateway (`fail_task`, and a "fail" item of `ack_tasks`).
-  def self.failure(error, retryable: true, checkpoints: nil)
+  def self.failure(error, retryable: true)
     frames = Array(error.backtrace).map do |line|
       if line =~ /\A(.+):(\d+):in [`'](.+)'\z/
         { file: Regexp.last_match(1), line: Regexp.last_match(2).to_i, function: Regexp.last_match(3) }
@@ -856,8 +741,7 @@ module JoobQ
       retryable: retryable,
       sdk_language: "ruby",
       stack_frames: frames,
-      raw_stacktrace: Array(error.backtrace).join("\n")[0, 4000],
-      checkpoints: checkpoints
+      raw_stacktrace: Array(error.backtrace).join("\n")[0, 4000]
     }
   end
 
@@ -943,25 +827,23 @@ module JoobQ
       }
     end
 
-    def start(workflow_def, input: nil, context: {}, id: nil, task_queue: nil, search_attributes: nil, build: nil)
+    def start(workflow_def, input: nil, context: {}, id: nil, search_attributes: nil, build: nil)
       start_workflow(
         name: workflow_def.name,
         input: input,
         context: context,
         id: id,
-        task_queue: task_queue || workflow_def.task_queue,
         search_attributes: search_attributes,
         build: build
       )
     end
 
-    def start_workflow(name:, input: nil, context: {}, id: nil, task_queue: "workflows", search_attributes: nil, build: nil)
+    def start_workflow(name:, input: nil, context: {}, id: nil, search_attributes: nil, build: nil)
       post("/api/v1/sdk/workflows", {
         name: name,
         input: input,
         context: resolve_context(context),
         id: id,
-        task_queue: task_queue,
         search_attributes: search_attributes,
         build: build
       })
@@ -1083,35 +965,32 @@ module JoobQ
       res["tasks"] || []
     end
 
-    def heartbeat_task(lease_token, worker_id:, lease_ttl_ms: 30_000, checkpoints: nil)
+    def heartbeat_task(lease_token, worker_id:, lease_ttl_ms: 30_000)
       post("/api/v1/sdk/tasks/#{URI.encode_www_form_component(lease_token)}/heartbeat", {
         worker_id: worker_id,
-        lease_ttl_ms: lease_ttl_ms,
-        checkpoints: checkpoints
+        lease_ttl_ms: lease_ttl_ms
       })
     end
 
-    def complete_task(lease_token, worker_id:, output: nil, checkpoints: nil, suspend: nil)
+    def complete_task(lease_token, worker_id:, output: nil)
       post("/api/v1/sdk/tasks/#{URI.encode_www_form_component(lease_token)}/complete", {
         worker_id: worker_id,
-        output: output,
-        checkpoints: checkpoints,
-        suspend: suspend
+        output: output
       })
     end
 
-    def fail_task(lease_token, worker_id:, error:, retryable: true, checkpoints: nil)
+    def fail_task(lease_token, worker_id:, error:, retryable: true)
       post("/api/v1/sdk/tasks/#{URI.encode_www_form_component(lease_token)}/fail",
-           { worker_id: worker_id }.merge(JoobQ.failure(error, retryable: retryable, checkpoints: checkpoints)))
+           { worker_id: worker_id }.merge(JoobQ.failure(error, retryable: retryable)))
     end
 
-    # Settles up to 100 leases in one call (POST /sdk/tasks/ack): items are `{token:, outcome: "complete", output:,
-    # checkpoints:, suspend:}` or `{token:, outcome: "fail", **JoobQ.failure(error)}`; each gets its own result.
+    # Settles up to 100 leases in one call (POST /sdk/tasks/ack): items are `{token:, outcome: "complete", output:}`
+    # or `{token:, outcome: "fail", **JoobQ.failure(error)}`; each gets its own result.
     def ack_tasks(worker_id:, items:)
       post("/api/v1/sdk/tasks/ack", { worker_id: worker_id, items: items })
     end
 
-    # Renews many leases in one call (POST /sdk/tasks/heartbeat): `leases` are `{token:, checkpoints:}`.
+    # Renews many leases in one call (POST /sdk/tasks/heartbeat): `leases` are `{token:}`.
     def heartbeat_tasks(worker_id:, leases:, lease_ttl_ms: 30_000)
       post("/api/v1/sdk/tasks/heartbeat", { worker_id: worker_id, lease_ttl_ms: lease_ttl_ms, leases: leases })
     end
@@ -1201,14 +1080,19 @@ module JoobQ
       @held = 0 # buffered + running
       @leased = {}
       @cancelled = {}
-      @checkpoints = {}
       @beat_wake = Queue.new
       @ack_done = false
       @give_up = false
       @beat_stop = false
     end
 
-    attr_writer :ack_done, :give_up, :beat_stop
+    attr_writer :ack_done, :give_up
+
+    # Ends the heartbeater at once instead of at its next renewal.
+    def stop_heartbeat
+      @beat_stop = true
+      @beat_wake << true
+    end
 
     def give_up?
       @give_up
@@ -1229,13 +1113,7 @@ module JoobQ
       end
     end
 
-    def checkpoint(token, step_id, output)
-      @lock.synchronize { (@checkpoints[token] ||= {})[step_id] = output }
-      @beat_wake << true
-    end
-
     def cancel_requested?(token)
-      @beat_wake << true
       @lock.synchronize { @cancelled[token] == true }
     end
 
@@ -1243,7 +1121,6 @@ module JoobQ
       @lock.synchronize do
         @leased.delete(token)
         @cancelled.delete(token)
-        @checkpoints.delete(token)
       end
     end
 
@@ -1299,21 +1176,14 @@ module JoobQ
     def heartbeat(client, worker_id, lease_ttl_ms, &register)
       every = [lease_ttl_ms / 3000.0, 0.5].max
       now = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
-      next_all = now.call + every
       last_register = now.call
       until @beat_stop
-        @beat_wake.pop(timeout: [next_all - now.call, 0].max)
-        @beat_wake.clear
+        @beat_wake.pop(timeout: every)
         return if @beat_stop
 
-        all = now.call >= next_all
-        tokens, sent = @lock.synchronize do
-          list = all ? @leased.keys : @checkpoints.keys.select { |t| @leased.key?(t) }
-          [list, list.each_with_object({}) { |t, h| (cp = @checkpoints.delete(t)) && h[t] = cp }]
-        end
+        tokens = @lock.synchronize { @leased.keys }
         tokens.each_slice(500) do |chunk|
-          res = client.heartbeat_tasks(worker_id: worker_id, leases: chunk.map { |t| { token: t, checkpoints: sent[t] } },
-                                       lease_ttl_ms: lease_ttl_ms)
+          res = client.heartbeat_tasks(worker_id: worker_id, leases: chunk.map { |t| { token: t } }, lease_ttl_ms: lease_ttl_ms)
           @lock.synchronize do
             Array(res["leases"]).each do |lease|
               token = lease["lease_token"]
@@ -1325,11 +1195,8 @@ module JoobQ
             end
           end
         rescue StandardError
-          @lock.synchronize do # sent again with the next heartbeat (and with the outcome in any case)
-            chunk.each { |t| @checkpoints[t] = sent[t].merge(@checkpoints[t] || {}) if sent[t] && @leased.key?(t) }
-          end
+          nil # renewed with the next heartbeat
         end
-        next_all = now.call + every if all
         if now.call - last_register > 10
           register.call
           last_register = now.call
@@ -1338,7 +1205,7 @@ module JoobQ
     end
   end
 
-  # In-app worker: runs up to `concurrency` jobs and workflow tasks at once on threads with the app's context (`app:`),
+  # In-app worker: runs up to `concurrency` jobs and workflow steps at once on threads with the app's context (`app:`),
   # and on SIGTERM/SIGINT (or `stop`) drains the running tasks, sends their outcomes and deregisters. Its gateway calls
   # run beside the handlers (`Transport`), never in their way.
   class Worker
@@ -1387,20 +1254,13 @@ module JoobQ
         @task_queues << workflow_def.task_queue
       end
       @workflows[workflow_def.name] = workflow_def
-      # A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
-      # engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
-      @handlers[workflow_def.name] = ->(payload, ctx) { workflow_def.execute(payload, ctx) }
+      # The engine conducts the workflow's runs and sends each step as its own task.
       @handlers.merge!(workflow_def.activities) if workflow_def.respond_to?(:activities)
       self
     end
 
     def handle_job(job_type, &block)
       @handlers[job_type] = block
-      self
-    end
-
-    def handle_workflow(name, &block)
-      @handlers[name] = block
       self
     end
 
@@ -1421,15 +1281,12 @@ module JoobQ
 
       begin
         output = runner.call
-      rescue WorkflowSuspended => e
-        settle(token, { outcome: "complete", output: nil, checkpoints: ctx.checkpoints, suspend: e.suspend })
-        return { "status" => "waiting" }
       rescue StandardError => e
         retryable = !e.is_a?(NonRetryableError)
-        settle(token, { outcome: "fail" }.merge(JoobQ.failure(e, retryable: retryable, checkpoints: ctx.checkpoints)))
+        settle(token, { outcome: "fail" }.merge(JoobQ.failure(e, retryable: retryable)))
         return { "status" => "failed" }
       end
-      settle(token, { outcome: "complete", output: output, checkpoints: ctx.checkpoints })
+      settle(token, { outcome: "complete", output: output })
       { "status" => "completed", "output" => output }
     end
 
@@ -1512,7 +1369,7 @@ module JoobQ
         acker.join(5)
       end
       t.give_up = true
-      t.beat_stop = true
+      t.stop_heartbeat
       beat.join(5)
       @transport = nil
       begin

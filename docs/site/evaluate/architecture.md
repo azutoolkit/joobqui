@@ -36,7 +36,7 @@ the portal, and only to renew its licence and Pro key.</p>
 
 | Process | Command | What it does |
 |---|---|---|
-| Web | `joobqui-selfhosted` | The console's API (`/api/v1`) and static files (`/ui/`), the SDK gateway (`/api/v1/sdk`), the live stream, the schedule runner, retention, alert rules and notifications (with a Pro key), the licence heartbeat. Applies the database migrations at start. With a Pro key it also conducts the SDK workflows (`JOOBQUI_WORKFLOW_ENGINE`, on by default). |
+| Web | `joobqui-selfhosted` | The console's API (`/api/v1`) and static files (`/ui/`), the SDK gateway (`/api/v1/sdk`), the live stream, the schedule runner, retention, alert rules and notifications (with a Pro key), the licence heartbeat. Applies the database migrations at start. With a Pro key it also conducts the SDK workflows. |
 | Queue worker | `joobqui-selfhosted --worker` | JoobQ's queue workers for the Crystal job classes the server defines, and the schedule runner. Serves no HTTP. |
 | Your SDK workers | your own process | Register job and workflow handlers and long-poll the gateway with `JOOBQUI_SDK_TOKEN`. |
 | Your Crystal workers | your own process | Run JoobQ jobs and JoobQ Pro workflows against the same Redis. |
@@ -68,7 +68,7 @@ sessions are needed. Per instance: the telemetry history, the request counters o
 ## Why the SDKs talk to a gateway
 
 Direct Redis access for the SDKs was considered and declined (`templates/sdks/CONTRACT.md`): the rules for retries,
-dead letters, leases, delayed jobs, durable waits and checkpoints have one implementation; joobq-pro's storage format
+dead letters, leases and delayed jobs have one implementation, the workflow rules another (the joobq-pro engine's); joobq-pro's storage format
 stays private; workers never hold the Redis credentials or the sealing keys; enqueues and starts are audited and queue
 pauses and concurrency limits apply. More throughput comes from more server instances, not a separate gateway image.
 

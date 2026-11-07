@@ -422,10 +422,10 @@ Role is the `x-required-role` of the route; `public` routes need no credentials.
 | `POST` | `/api/v1/sdk/jobs` | operator | Enqueue a background job onto a queue |
 | `POST` | `/api/v1/sdk/jobs/batch` | operator | Enqueue up to 500 background jobs in one call |
 | `GET` | `/api/v1/sdk/openapi.json` | public | Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document |
-| `POST` | `/api/v1/sdk/tasks/ack` | operator | Settle up to 100 task leases in one call, each completed, suspended or failed |
+| `POST` | `/api/v1/sdk/tasks/ack` | operator | Settle up to 100 task leases in one call, each completed or failed |
 | `POST` | `/api/v1/sdk/tasks/heartbeat` | operator | Extend every lease a worker holds in one call and check each for cancellation |
-| `POST` | `/api/v1/sdk/tasks/poll` | operator | Claim due job, activity, or workflow tasks from unpaused queues |
-| `POST` | `/api/v1/sdk/tasks/{token}/complete` | operator | Commit task completion, checkpoints, and output |
+| `POST` | `/api/v1/sdk/tasks/poll` | operator | Claim due jobs and workflow steps from unpaused queues |
+| `POST` | `/api/v1/sdk/tasks/{token}/complete` | operator | Commit task completion and output |
 | `POST` | `/api/v1/sdk/tasks/{token}/fail` | operator | Record structured polyglot task failure and stack frames |
 | `POST` | `/api/v1/sdk/tasks/{token}/heartbeat` | operator | Extend an active task lease and check for cancellation |
 | `POST` | `/api/v1/sdk/workers/register` | operator | Register or heartbeat a polyglot SDK worker |
@@ -499,10 +499,10 @@ All take `Authorization: Bearer $JOOBQUI_SDK_TOKEN`, except the document itself.
 | `POST` | `/api/v1/sdk/jobs` | operator | Enqueue a background job onto a queue |
 | `POST` | `/api/v1/sdk/jobs/batch` | operator | Enqueue up to 500 background jobs in one call |
 | `GET` | `/api/v1/sdk/openapi.json` | public | Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document |
-| `POST` | `/api/v1/sdk/tasks/ack` | operator | Settle up to 100 task leases in one call, each completed, suspended or failed |
+| `POST` | `/api/v1/sdk/tasks/ack` | operator | Settle up to 100 task leases in one call, each completed or failed |
 | `POST` | `/api/v1/sdk/tasks/heartbeat` | operator | Extend every lease a worker holds in one call and check each for cancellation |
-| `POST` | `/api/v1/sdk/tasks/poll` | operator | Claim due job, activity, or workflow tasks from unpaused queues |
-| `POST` | `/api/v1/sdk/tasks/{token}/complete` | operator | Commit task completion, checkpoints, and output |
+| `POST` | `/api/v1/sdk/tasks/poll` | operator | Claim due jobs and workflow steps from unpaused queues |
+| `POST` | `/api/v1/sdk/tasks/{token}/complete` | operator | Commit task completion and output |
 | `POST` | `/api/v1/sdk/tasks/{token}/fail` | operator | Record structured polyglot task failure and stack frames |
 | `POST` | `/api/v1/sdk/tasks/{token}/heartbeat` | operator | Extend an active task lease and check for cancellation |
 | `POST` | `/api/v1/sdk/workers/register` | operator | Register or heartbeat a polyglot SDK worker |

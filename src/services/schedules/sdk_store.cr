@@ -7,7 +7,7 @@ module JoobQUI::Schedules
   class SdkStore
     KEY = "joobqui:sdk:declared_schedules"
 
-    # One stored declaration: a job schedule (job_type/queue/payload) or a workflow schedule (workflow/task_queue),
+    # One stored declaration: a job schedule (job_type/queue/payload) or a workflow schedule (workflow),
     # on a cron pattern or an interval.
     struct Entry
       include JSON::Serializable
@@ -26,11 +26,10 @@ module JoobQUI::Schedules
       getter unique_key : String? = nil
       # workflow schedules
       getter workflow : String?
-      getter task_queue : String?
 
       def initialize(@name, @kind, @cron = nil, @interval_seconds = nil, @timezone = "UTC", @queue = nil,
                      @job_type = nil, @payload = JSON::Any.new({} of String => JSON::Any), @max_retries = 3,
-                     @encrypt_fields = [] of String, @unique_key = nil, @workflow = nil, @task_queue = nil)
+                     @encrypt_fields = [] of String, @unique_key = nil, @workflow = nil)
       end
     end
 

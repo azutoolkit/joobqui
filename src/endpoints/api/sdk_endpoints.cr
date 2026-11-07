@@ -243,7 +243,7 @@ module JoobQUI::Api::Endpoints::Sdk
     include Served
 
     post "/sdk/tasks/poll"
-    summary "Claim due job, activity, or workflow tasks from unpaused queues"
+    summary "Claim due jobs and workflow steps from unpaused queues"
 
     def initialize(@gateway : Resources::SdkGateway)
     end
@@ -273,7 +273,7 @@ module JoobQUI::Api::Endpoints::Sdk
     include Served
 
     post "/sdk/tasks/:token/complete"
-    summary "Commit task completion, checkpoints, and output"
+    summary "Commit task completion and output"
 
     def initialize(@gateway : Resources::SdkGateway)
     end
@@ -335,7 +335,7 @@ module JoobQUI::Api::Endpoints::Sdk
     include Served
 
     post "/sdk/tasks/ack"
-    summary "Settle up to 100 task leases in one call, each completed, suspended or failed"
+    summary "Settle up to 100 task leases in one call, each completed or failed"
 
     def initialize(@gateway : Resources::SdkGateway)
     end

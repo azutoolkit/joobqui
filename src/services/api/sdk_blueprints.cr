@@ -5,10 +5,10 @@ module JoobQUI::Api
   # references each step's input makes, its retry and compensation, and its queries. It is normalized (only known fields
   # are kept, so a literal input never reaches Redis), and versioned by the SHA-256 of that normal form.
   #
-  # Each new version gets an engine stand-in definition of its own (the one signal step the engine waits on, plus the
-  # blueprint's queries), so a run is pinned to the version it started on by the engine's own `def_hash`, queries are
-  # answered by the engine (`Client#query`, from the run's input and checkpoints), and the console shows the run with the
-  # blueprint's real structure (`#display`). Registering a known version does nothing; a new one is kept beside the old.
+  # Each new version is compiled into an engine definition of its own (`compile`): the engine conducts its runs and sends
+  # each step to the blueprint's task queue, where SDK workers run it. A run is pinned to the version it started on by
+  # the engine's own `def_hash`, and its queries are answered by the engine (`Client#query`). Registering a known version
+  # does nothing; a new one is kept beside the old.
   class SdkBlueprints
     # name => {blueprint hash => Record}
     PREFIX = "joobqui:sdk:blueprints:"
@@ -35,33 +35,26 @@ module JoobQUI::Api
     MAX_BYTES         =    262_144
     MAX_VERSIONS      =         50
     CLAIM_STALE_MS    = 30_000_i64
-    CACHE_SIZE        =      1_000
 
     record Record, blueprint_hash : String, name : String, sdk_language : String, registered_at : Int64,
       def_hash : String?, blueprint : JSON::Any do
       include JSON::Serializable
     end
 
-    # How the stand-in definition of a new version is made (the gateway's: it knows what a stand-in is), from the
-    # workflow's name, the version's queries and its blueprint hash (which makes each version's definition hash its own).
-    # Builds the engine definition a new blueprint version is published as: `(name, queries, blueprint hash, normalized
-    # blueprint)`. The gateway passes the compiled definition (`SdkBlueprints.compile`) when the engine conducts SDK
-    # runs, else the stand-in of the SDK-conducted model.
-    alias StandIn = Proc(String, Hash(String, String), String, JSON::Any, JoobQPro::Workflows::Definition)
+    # Builds the engine definition a new blueprint version is published as, from the workflow's name, the blueprint hash
+    # (which makes each version's definition hash its own) and the normalized blueprint (the gateway's: `compile` with
+    # the next definition version).
+    alias Compiler = Proc(String, String, JSON::Any, JoobQPro::Workflows::Definition)
 
     def initialize(@redis : ::Redis::PooledClient)
-      @cache = {} of String => JoobQPro::Workflows::Definition?
-      @lock = Sync::Mutex.new
     end
 
-    # Registers a version; `{record, created}`. The stand-in is built (not yet published) by `stand_in`, its hash written
-    # here, and only then published by `publish`, so no run can be pinned to a definition this map does not know.
-    def register(name : String, sdk_language : String, raw : JSON::Any, stand_in : StandIn,
-                 publish : Proc(JoobQPro::Workflows::Definition, Nil), now : Int64 = Time.utc.to_unix_ms,
-                 engine : Bool = true) : {Record, Bool}
+    # Registers a version; `{record, created}`. The definition is built (not yet published) by `compiler`, its hash
+    # written here, and only then published by `publish`, so no run can be pinned to a definition this map does not know.
+    def register(name : String, sdk_language : String, raw : JSON::Any, compiler : Compiler,
+                 publish : Proc(JoobQPro::Workflows::Definition, Nil), now : Int64 = Time.utc.to_unix_ms) : {Record, Bool}
       raise Invalid.new("name is not a workflow name (letters, digits, _ - . :)") unless NAME.matches?(name)
       normal = normalize(name, raw)
-      refuse_engine_only!(normal) unless engine
       text = canonical(normal)
       raise Invalid.new("blueprint is larger than #{MAX_BYTES} bytes") if text.bytesize > MAX_BYTES
       hash = Digest::SHA256.hexdigest(text)[0, 16]
@@ -75,9 +68,8 @@ module JoobQUI::Api
         return {Record.from_json(@redis.hget(key, hash).not_nil!), false} # another worker registers it now
       end
 
-      queries = normal["queries"].as_h.transform_values(&.as_s)
       begin
-        definition = stand_in.call(name, queries, hash, normal)
+        definition = compiler.call(name, hash, normal)
         done = Record.new(hash, name, claim.sdk_language, now, definition.hash_id, normal)
         @redis.pipelined do |pipe|
           pipe.hset(BY_DEF + name, definition.hash_id, hash)
@@ -93,60 +85,16 @@ module JoobQUI::Api
       {done, true}
     end
 
-    # The structure a run shows in the console: a definition built from its blueprint (never registered or run), or nil
-    # for a run that has none (a Crystal workflow, or an SDK run started before its worker registered a blueprint).
-    def display(state : JoobQPro::Workflows::State) : JoobQPro::Workflows::Definition?
-      cache_key = "#{state.name}:#{state.def_hash}"
-      @lock.synchronize { return @cache[cache_key] if @cache.has_key?(cache_key) }
-      found = lookup(state.name, state.def_hash)
-      @lock.synchronize do
-        @cache.clear if @cache.size >= CACHE_SIZE
-        @cache[cache_key] = found # a def_hash names one blueprint for good: safe to keep
-      end
-      found
-    end
-
-    # True when `def_hash` is a definition published for one of `name`'s blueprints (compiled or stand-in): the
+    # True when `def_hash` is a definition published for one of `name`'s blueprints: the
     # workflow belongs to an SDK, not to a Crystal worker.
     def owns?(name : String, def_hash : String) : Bool
       !@redis.hget(BY_DEF + name, def_hash).nil?
     end
 
-    def find(name : String, hash : String) : Record?
-      @redis.hget(PREFIX + name, hash).try { |json| Record.from_json(json) }
-    end
-
-    # The `task_queue` a run of workflow `name` pinned to the engine definition `def_hash` should be orchestrated on,
-    # read from the blueprint that definition stands for; nil when there is no blueprint (a legacy or Crystal run).
-    def task_queue(name : String, def_hash : String) : String?
-      hash = @redis.hget(BY_DEF + name, def_hash) || return
-      record = find(name, hash) || return
-      record.blueprint["task_queue"]?.try(&.as_s?)
-    rescue JSON::ParseException | KeyError | TypeCastError
-      nil
-    end
-
-    private def lookup(name : String, def_hash : String) : JoobQPro::Workflows::Definition?
-      hash = @redis.hget(BY_DEF + name, def_hash) || return
-      record = find(name, hash) || return
-      SdkBlueprints.definition(record.blueprint)
-    rescue JSON::ParseException | KeyError | TypeCastError
-      nil
-    end
-
-    # Steps for the console: the leaves of the blueprint, each depending on the leaves that run before it (a parallel
-    # group's branches all start after what precedes the group, and what follows waits for every branch).
-    def self.definition(blueprint : JSON::Any) : JoobQPro::Workflows::Definition
-      steps = [] of JoobQPro::Workflows::Step
-      place_all(blueprint["nodes"].as_a, [] of String, steps)
-      queries = blueprint["queries"].as_h.transform_values(&.as_s)
-      JoobQPro::Workflows::Definition.new(blueprint["name"].as_s, steps, version: blueprint["version"].as_i, queries: queries,
-        changes: changes(blueprint), scopes: scopes(blueprint["nodes"].as_a))
-    end
-
-    # The definition the engine conducts a blueprint's runs with (`Definition#task_queue`): the same steps and
-    # dependencies as `definition`, with the blueprint's retry policies and timeout, and its activities sent to the
-    # blueprint's task queue for the SDK workers there. Each step's activity is `<workflow>/<step>` (its compensation
+    # The definition the engine conducts a blueprint's runs with (`Definition#task_queue`): the blueprint's leaves as
+    # steps, each depending on the leaves that run before it (a parallel group's branches all start after what precedes
+    # the group, and what follows waits for every branch), with the blueprint's retry policies and timeout, and its
+    # activities sent to the blueprint's task queue for the SDK workers there. Each step's activity is `<workflow>/<step>` (its compensation
     # `<workflow>/<step>/compensate`) and gets the run's input: the SDK resolves the step's own references against it
     # and the outputs the lease carries, as it always has.
     def self.compile(blueprint : JSON::Any, version : Int32, blueprint_hash : String) : JoobQPro::Workflows::Definition
@@ -215,43 +163,38 @@ module JoobQUI::Api
     # attempt whose worker is alive but never answers (the engine's own default, 10 minutes, would cut long steps).
     STEP_TIMEOUT_MS = 86_400_000_i64
 
+    # `workflow`: the workflow's name, which the activities of its steps are named after.
     protected def self.place_all(nodes : Array(JSON::Any), before : Array(String), steps : Array(JoobQPro::Workflows::Step),
-                                 engine : String? = nil, scope : String? = nil) : Array(String)
-      nodes.reduce(before) { |preds, node| place(node, preds, steps, engine, scope) }
+                                 workflow : String, scope : String? = nil) : Array(String)
+      nodes.reduce(before) { |preds, node| place(node, preds, steps, workflow, scope) }
     end
 
-    # `engine`: the workflow's name when placing for `compile` (real activities and policies), nil for the console view.
     private def self.place(node : JSON::Any, before : Array(String), steps : Array(JoobQPro::Workflows::Step),
-                           engine : String? = nil, scope : String? = nil) : Array(String)
+                           workflow : String, scope : String? = nil) : Array(String)
       name = node["name"].as_s
       if after = node["after"]?.try(&.as_a?) # the engine DSL's `after:`: on top of what precedes the node
         before = (before + after.map(&.as_s)).uniq
       end
       case node["kind"].as_s
-      when "sequence" then place_all(node["children"].as_a, before, steps, engine, scope)
-      when "scope"    then place_all(node["children"].as_a, before, steps, engine, name) # its steps, in sequence
+      when "sequence" then place_all(node["children"].as_a, before, steps, workflow, scope)
+      when "scope"    then place_all(node["children"].as_a, before, steps, workflow, name) # its steps, in sequence
       when "parallel"
-        ends = node["children"].as_a.flat_map { |child| place(child, before, steps, engine, scope) }
+        ends = node["children"].as_a.flat_map { |child| place(child, before, steps, workflow, scope) }
         ends.empty? ? before : ends
       when "wait_for"
         steps << JoobQPro::Workflows::Step.signal(name, node["signal"].as_s, before.dup, timeout_ms: node["timeout_ms"]?.try(&.as_i64?),
-          condition: condition(node), compensate: compensation(node, name, engine), gate: gate(node), scope: scope)
+          condition: condition(node), compensate: compensation(node, name, workflow), gate: gate(node), scope: scope)
         [name]
       when "timer"
         steps << JoobQPro::Workflows::Step.timer(name, node["for_ms"].as_i64, before.dup,
-          condition: condition(node), compensate: compensation(node, name, engine), gate: gate(node), scope: scope)
+          condition: condition(node), compensate: compensation(node, name, workflow), gate: gate(node), scope: scope)
         [name]
       when "child"
         steps << JoobQPro::Workflows::Step.child(name, node["workflow"].as_s, before.dup, input: node["input"]? || ENGINE_INPUT,
-          condition: condition(node), compensate: compensation(node, name, engine), gate: gate(node), scope: scope)
+          condition: condition(node), compensate: compensation(node, name, workflow), gate: gate(node), scope: scope)
         [name]
       else
-        return place_step(node, name, before, steps, engine, scope) if engine
-
-        steps << JoobQPro::Workflows::Step.activity(name, node["activity"]?.try(&.as_s?) || name, before.dup,
-          retry: display_retry(node), compensate: compensation(node, name, engine), condition: condition(node),
-          gate: gate(node), scope: scope)
-        [name]
+        place_step(node, name, before, steps, workflow, scope)
       end
     end
 
@@ -265,16 +208,11 @@ module JoobQUI::Api
       JoobQPro::Workflows::VersionGate.new(spec["change"].as_s, spec["min"]?.try(&.as_i?), spec["max"]?.try(&.as_i?))
     end
 
-    # A leaf's compensation: for the engine the SDK activity `<workflow>/<step>/compensate` with the run's input (the SDK
-    # resolves the compensation's references); for the console the activity the blueprint names.
-    private def self.compensation(node : JSON::Any, name : String, engine : String?) : JoobQPro::Workflows::Compensation?
-      comp = node["compensate"]?.try(&.as_h?) || return
-      return JoobQPro::Workflows::Compensation.new(activity_name(engine, name, compensate: true), ENGINE_INPUT) if engine
-      JoobQPro::Workflows::Compensation.new(comp["activity"]?.try(&.as_s?) || "#{JoobQPro::Workflows::State::COMPENSATION_PREFIX}#{name}")
-    end
-
-    private def self.display_retry(node : JSON::Any) : JoobQPro::Workflows::RetryPolicy
-      JoobQPro::Workflows::RetryPolicy.new(max_attempts: node["retry"]?.try(&.["attempts"]?).try(&.as_i?) || 1)
+    # A leaf's compensation: the SDK activity `<workflow>/<step>/compensate` with the run's input (the SDK resolves the
+    # compensation's references).
+    private def self.compensation(node : JSON::Any, name : String, workflow : String) : JoobQPro::Workflows::Compensation?
+      return unless node["compensate"]?.try(&.as_h?)
+      JoobQPro::Workflows::Compensation.new(activity_name(workflow, name, compensate: true), ENGINE_INPUT)
     end
 
     private def self.retry_policy(node : JSON::Any) : JoobQPro::Workflows::RetryPolicy
@@ -326,7 +264,7 @@ module JoobQUI::Api
       collect_leaves(normal_nodes, leaves)
       normal_nodes.each { |node| check_references(node, leaves) }
       normal_nodes.each { |node| check_after(node, leaves) }
-      check_acyclic!(normal_nodes)
+      check_acyclic!(name, normal_nodes)
 
       queries = body["queries"]?.try { |q| q.as_h? || raise Invalid.new("blueprint.queries must be an object") } || {} of String => JSON::Any
       raise Invalid.new("blueprint has more than #{MAX_QUERIES} queries") if queries.size > MAX_QUERIES
@@ -373,7 +311,6 @@ module JoobQUI::Api
       kind = node["kind"]?.try(&.as_s?) || raise Invalid.new("node #{Api.clean(name, 64).inspect} needs a kind")
       raise Invalid.new("node #{Api.clean(name, 64).inspect} has an unknown kind #{Api.clean(kind, 32).inspect}") unless KINDS.includes?(kind)
       raise Invalid.new("node name #{Api.clean(name, 64).inspect} is not valid") unless NAME.matches?(name) && !name.starts_with?(JoobQPro::Workflows::State::COMPENSATION_PREFIX)
-      raise Invalid.new("node name #{name.inspect} is reserved") if name == Resources::SdkGateway::POLYGLOT_STEP
       raise Invalid.new("duplicate node name #{name.inspect}") unless seen.add?(name)
       raise Invalid.new("blueprint has more than #{MAX_NODES} nodes") if seen.size > MAX_NODES
 
@@ -390,7 +327,6 @@ module JoobQUI::Api
         fields["children"] = JSON::Any.new(children.map { |child| normal_node(child, depth + 1, seen, in_scope || kind == "scope") })
       when "wait_for"
         signal = node["signal"]?.try(&.as_s?).try(&.strip.presence) || raise Invalid.new("wait_for #{name.inspect} needs a signal")
-        Resources::SdkGateway.refuse_reserved_signal!(signal)
         fields["signal"] = JSON::Any.new(Api.clean(signal, 200))
         fields["timeout_ms"] = JSON::Any.new(milliseconds(node["timeout_ms"]?, "#{name}.timeout_ms") || 600_000_i64)
       when "timer"
@@ -716,11 +652,11 @@ module JoobQUI::Api
       end
     end
 
-    # `after` may close a cycle (`a` after `b`, `b` placed after `a`). The engine would refuse it when it compiles the
-    # blueprint, but a blueprint registered while the engine is off is never compiled: check here for both.
-    private def check_acyclic!(nodes : Array(JSON::Any)) : Nil
+    # `after` may close a cycle (`a` after `b`, `b` placed after `a`): refused here, in the blueprint's words, before the
+    # engine would refuse the compiled definition.
+    private def check_acyclic!(name : String, nodes : Array(JSON::Any)) : Nil
       steps = [] of JoobQPro::Workflows::Step
-      SdkBlueprints.place_all(nodes, [] of String, steps)
+      SdkBlueprints.place_all(nodes, [] of String, steps, name)
       deps = steps.to_h { |step| {step.id, step.depends_on} }
       state = {} of String => Symbol
       visit = uninitialized Proc(String, Nil)
@@ -769,24 +705,6 @@ module JoobQUI::Api
           each_leaf(children.as_a, &block)
         else
           yield node
-        end
-      end
-    end
-
-    # With the engine off the SDK worker conducts runs itself and would ignore these, which can run a step its author
-    # meant to skip: refuse them instead.
-    private def refuse_engine_only!(normal : JSON::Any) : Nil
-      raise Invalid.new("continue_as_new needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if normal["continue_as_new"]?
-      raise Invalid.new("update handlers need the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if normal["updates"]?
-      raise Invalid.new("changes need the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if normal["changes"]?
-      raise Invalid.new("scopes need the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") unless SdkBlueprints.scopes(normal["nodes"].as_a).empty?
-      each_leaf(normal["nodes"].as_a) do |node|
-        name = node["name"].as_s
-        kind = node["kind"].as_s
-        raise Invalid.new("#{name} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if kind == "child"
-        raise Invalid.new("#{name}.only_if needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)") if node["only_if"]?
-        if node["compensate"]? && kind != "step"
-          raise Invalid.new("compensating the #{kind} #{name} needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)")
         end
       end
     end

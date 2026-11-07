@@ -31,7 +31,8 @@ module JoobQUI::Api
     getter requests : Metrics::Requests
     @retention : Retention?
     @workflow_scheduler : WorkflowScheduler?
-    # The engine conducting SDK workflows here (a conductor-only joobq-pro Worker: it decides runs, runs no step).
+    # The engine conducting workflows here, SDK ones included (a conductor-only joobq-pro Worker: it decides runs, runs
+    # no step). Present whenever there is a Pro licence.
     @conductor : JoobQPro::Workflows::Worker?
     # Alerting is a Pro feature; these are nil without a valid Pro licence.
     @alerts : JoobQPro::Alerting::AlertManager?
@@ -42,7 +43,7 @@ module JoobQUI::Api
     getter app : Azu::App
     getter sdk_gateway : Resources::SdkGateway
 
-    # The engine conducting SDK workflows in this process (`workflow_engine:` with a Pro licence), started by `start`.
+    # The engine conducting workflows in this process (with a Pro licence), started by `start`.
     def conductor : JoobQPro::Workflows::Worker?
       @conductor
     end
@@ -73,7 +74,7 @@ module JoobQUI::Api
                    mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil, identity_info : Sso::Info? = nil,
                    governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
                    @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
-                   workflow_scheduler : Bool = false, workflow_engine : Bool = false, archive : WorkflowArchive? = nil)
+                   workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -88,8 +89,8 @@ module JoobQUI::Api
       # answer 402 (see JoobQUI::Pro). The workflow Store and DefinitionCache do not need a licence to construct.
       @pro_client = pro_client = Pro.try { JoobQPro::Workflows::Client.new(workflows, archive: archive.try(&.archive)) }
       # No scheduler here (JOOBQUI_WORKFLOW_SCHEDULER fires schedules) and no build: SDK runs are never pinned to one.
-      @conductor = conductor = (pro_client && workflow_engine) ? JoobQPro::Workflows::Worker.new(workflows,
-        activity_workers: 0, scheduler: false, build_id: nil, transport: store, archive: archive.try(&.archive)) : nil
+      @conductor = pro_client.try { JoobQPro::Workflows::Worker.new(workflows,
+        activity_workers: 0, scheduler: false, build_id: nil, transport: store, archive: archive.try(&.archive)) }
       definitions = JoobQPro::Workflows::DefinitionCache.new(workflows)
       @telemetry = Resources::Telemetry.new(@sampler, @latency, workflows, dead, workers)
       @alerts = alerting = alerts || Pro.try { JoobQPro::Alerting::AlertManager.instance }
@@ -123,17 +124,9 @@ module JoobQUI::Api
       schedule_state = JoobQUI::Schedules::State.new(redis)
       Resources::Schedules.new(schedules, schedule_state, @store, Resources::SchedulePresenter.new(schedule_state, schedules)).routes(router)
       blueprints = SdkBlueprints.new(redis)
-      # One notifier shared by the gateway and the schedule client, so a scheduled SDK workflow run's task wakes the
-      # gateway's waiting polls in this process at once (and over pub/sub in the others).
-      sdk_notifier = SdkNotify.new(redis, connect)
-      sdk_tasks = SdkWorkflowTasks.new(redis, sdk_notifier, blueprints)
-      # The scheduler (and operator trigger/backfill) start scheduled runs through this client, which hands a code-first
-      # SDK workflow run to an SDK worker; the gateway keeps starting its own `POST /sdk/workflows` runs directly.
-      # It subclasses the Pro workflow client, so it needs a Pro licence; nil (with its schedules) without one.
-      engine_schedules = Pro.try do
-        schedule_client = SdkScheduleClient.new(workflows, sdk_tasks, definitions, archive.try(&.archive))
-        JoobQPro::Workflows::Schedules.new(workflows, schedule_client)
-      end
+      # The scheduler (and operator trigger/backfill) start scheduled runs through the engine client; the engine conducts
+      # them like any other run. Nil (with its schedules) without a Pro licence.
+      engine_schedules = pro_client.try { |client| JoobQPro::Workflows::Schedules.new(workflows, client) }
       @workflow_scheduler = engine_schedules.try { |es| WorkflowScheduler.new(es) } if workflow_scheduler
       # The console's workflow routes drive the joobq-pro engine; they exist only with a Pro licence. Without one the
       # console hides them (capabilities `pro` is false) and the SDK gateway's workflow routes answer 402.
@@ -141,7 +134,7 @@ module JoobQUI::Api
       attribute_routes = nil
       workflow_lifecycle = nil
       if pro_client
-        presenter = Resources::WorkflowPresenter.new(definitions, pro_client.builds, blueprints)
+        presenter = Resources::WorkflowPresenter.new(definitions, pro_client.builds)
         workflow_reads = Resources::Workflows.new(pro_client, workflows, presenter)
         workflow_reads.routes(router)
         Resources::WorkflowDefinitions.new(workflows, redis).routes(router)
@@ -176,8 +169,8 @@ module JoobQUI::Api
 
       Resources::ApiDescription.new(@app, versions["joobqui"]? || "0").routes(router)
       @sdk_gateway = Resources::SdkGateway.new(@store, workflows, pro_client, versions["joobqui"]? || "0.1.0", blueprints,
-        sdk_notifier, JoobQUI::Schedules::SdkStore.new(redis), engine_schedules, workflow_reads, attribute_routes,
-        engine_conducts: !conductor.nil?, workflow_lifecycle: workflow_lifecycle)
+        SdkNotify.new(redis, connect), JoobQUI::Schedules::SdkStore.new(redis), engine_schedules, workflow_reads, attribute_routes,
+        workflow_lifecycle: workflow_lifecycle)
       @sdk_gateway.routes(router)
 
       @hub = Stream::Hub.new(connect, redis)

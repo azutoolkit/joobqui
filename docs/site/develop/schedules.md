@@ -61,5 +61,5 @@ on, or the web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`. Creating schedule
 `GET /api/v1/workflow-scheduler` says whether one is alive.
 
 **From SDK code.** The SDK clients register job schedules only (their `register_schedule` sends `kind: "job"`). The gateway
-route itself accepts `kind: "workflow"` with `workflow`, `input` and `task_queue`, and creates an engine workflow schedule
-whose runs reach the SDK workers; without a Pro key that call answers `402 pro_required`.
+route itself accepts `kind: "workflow"` with `workflow` and `input`, and creates an engine workflow schedule whose runs
+reach the SDK workers (the engine sends their steps to the blueprint's task queue); without a Pro key that call answers `402 pro_required`.

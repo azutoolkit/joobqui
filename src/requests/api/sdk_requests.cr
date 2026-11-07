@@ -92,13 +92,12 @@ module JoobQUI::Api::Endpoints::Sdk
     getter unique_key : String? = nil
     # workflow schedules
     getter workflow : String? = nil
-    getter task_queue : String = "workflows"
     @[URI::Params::Field(ignore: true)]
     getter input : JSON::Any = JSON::Any.new(nil)
 
     def initialize(@name, @kind = "job", @cron = nil, @every = nil, @timezone = "UTC", @queue = nil, @job_type = nil,
                    @payload = JSON::Any.new({} of String => JSON::Any), @max_retries = 3, @encrypt_fields = [] of String,
-                   @unique_key = nil, @workflow = nil, @task_queue = "workflows", @input = JSON::Any.new(nil))
+                   @unique_key = nil, @workflow = nil, @input = JSON::Any.new(nil))
     end
 
     validate name, presence: true, size: 1..200, message: "name is required (1..200 chars)"
@@ -115,17 +114,15 @@ module JoobQUI::Api::Endpoints::Sdk
     @[URI::Params::Field(ignore: true)]
     getter context : Hash(String, JSON::Any) = {} of String => JSON::Any
     getter id : String? = nil
-    getter task_queue : String = "workflows"
     @[URI::Params::Field(ignore: true)]
     getter search_attributes : Hash(String, JSON::Any)? = nil
     getter build : String? = nil
 
     def initialize(@name, @input = JSON::Any.new(nil), @context = {} of String => JSON::Any,
-                   @id = nil, @task_queue = "workflows", @search_attributes = nil, @build = nil)
+                   @id = nil, @search_attributes = nil, @build = nil)
     end
 
     validate name, presence: true, size: 1..200, message: "name is required (1..200 chars)"
-    validate task_queue, presence: true, size: 1..128, message: "task_queue is required (1..128 chars)"
   end
 
   struct SignalWorkflowRequest
@@ -253,11 +250,8 @@ module JoobQUI::Api::Endpoints::Sdk
 
     getter worker_id : String
     getter lease_ttl_ms : Int64 = 30_000_i64
-    # Workflow nodes finished since the last report (durable progress: a run taken over by another worker resumes after them).
-    @[URI::Params::Field(ignore: true)]
-    getter checkpoints : Hash(String, JSON::Any)? = nil
 
-    def initialize(@worker_id, @lease_ttl_ms = 30_000_i64, @checkpoints = nil)
+    def initialize(@worker_id, @lease_ttl_ms = 30_000_i64)
     end
 
     validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
@@ -270,14 +264,8 @@ module JoobQUI::Api::Endpoints::Sdk
     getter worker_id : String
     @[URI::Params::Field(ignore: true)]
     getter output : JSON::Any = JSON::Any.new(nil)
-    @[URI::Params::Field(ignore: true)]
-    getter checkpoints : Hash(String, JSON::Any)? = nil
-    # A workflow task that reached a durable wait: `{step_id, kind: "signal", signal, timeout_ms}` or
-    # `{step_id, kind: "timer", duration_ms}`. The run keeps running; the gateway queues the task again when the wait ends.
-    @[URI::Params::Field(ignore: true)]
-    getter suspend : JSON::Any? = nil
 
-    def initialize(@worker_id, @output = JSON::Any.new(nil), @checkpoints = nil, @suspend = nil)
+    def initialize(@worker_id, @output = JSON::Any.new(nil))
     end
 
     validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
@@ -294,12 +282,10 @@ module JoobQUI::Api::Endpoints::Sdk
     @[URI::Params::Field(ignore: true)]
     getter stack_frames : Array(Views::PolyglotFrame) = [] of Views::PolyglotFrame
     getter raw_stacktrace : String? = nil
-    @[URI::Params::Field(ignore: true)]
-    getter checkpoints : Hash(String, JSON::Any)? = nil
 
     def initialize(@worker_id, @error_class, @error_message, @retryable = true,
                    @sdk_language = "unknown", @stack_frames = [] of Views::PolyglotFrame,
-                   @raw_stacktrace = nil, @checkpoints = nil)
+                   @raw_stacktrace = nil)
     end
 
     validate worker_id, presence: true, size: 1..200, message: "worker_id is required"
@@ -318,14 +304,13 @@ module JoobQUI::Api::Endpoints::Sdk
     end
   end
 
-  # One lease in `POST /sdk/tasks/heartbeat`: its token and the workflow nodes finished since the last report.
+  # One lease in `POST /sdk/tasks/heartbeat`: its token.
   struct LeaseHeartbeat
     include JSON::Serializable
 
     getter token : String
-    getter checkpoints : Hash(String, JSON::Any)? = nil
 
-    def initialize(@token, @checkpoints = nil)
+    def initialize(@token)
     end
   end
 
@@ -353,8 +338,6 @@ module JoobQUI::Api::Endpoints::Sdk
     getter token : String
     getter outcome : String
     getter output : JSON::Any = JSON::Any.new(nil)
-    getter checkpoints : Hash(String, JSON::Any)? = nil
-    getter suspend : JSON::Any? = nil
     getter error_class : String? = nil
     getter error_message : String? = nil
     getter retryable : Bool = true
@@ -362,19 +345,19 @@ module JoobQUI::Api::Endpoints::Sdk
     getter stack_frames : Array(Views::PolyglotFrame) = [] of Views::PolyglotFrame
     getter raw_stacktrace : String? = nil
 
-    def initialize(@token, @outcome, @output = JSON::Any.new(nil), @checkpoints = nil, @suspend = nil, @error_class = nil,
+    def initialize(@token, @outcome, @output = JSON::Any.new(nil), @error_class = nil,
                    @error_message = nil, @retryable = true, @sdk_language = "unknown",
                    @stack_frames = [] of Views::PolyglotFrame, @raw_stacktrace = nil)
     end
 
     def complete_request(worker_id : String) : CompleteTaskRequest
-      CompleteTaskRequest.new(worker_id, output, checkpoints, suspend).tap(&.errors)
+      CompleteTaskRequest.new(worker_id, output).tap(&.errors)
     end
 
     # Checked as the fail route checks its body: an item without an error class or message is refused.
     def fail_request(worker_id : String) : FailTaskRequest
       FailTaskRequest.new(worker_id, error_class.to_s, error_message.to_s, retryable, sdk_language, stack_frames,
-        raw_stacktrace, checkpoints).tap(&.errors)
+        raw_stacktrace).tap(&.errors)
     end
   end
 

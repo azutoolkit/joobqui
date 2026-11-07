@@ -1,6 +1,6 @@
 require "./access_support"
 
-# Wave 3: with `workflow_engine` the joobq-pro engine conducts SDK workflows. A blueprint is compiled into a real
+# The joobq-pro engine conducts every SDK workflow. A blueprint is compiled into a real
 # definition on its task queue; each step reaches the SDK worker as its own task, and the engine retries, compensates
 # and closes the run from the outcomes the worker reports.
 module EngineSpec
@@ -56,7 +56,7 @@ describe "SDK workflows conducted by the engine" do
   end
 
   it "hands each step to the SDK worker and lets the engine retry, compensate and close the run" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     conductor = server.conductor.not_nil!
     conductor.conductor_only?.should be_true
     conductor.start
@@ -103,7 +103,7 @@ describe "SDK workflows conducted by the engine" do
   end
 
   it "fails a step whose worker's lease expired, so its retry policy runs it again" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     conductor = server.conductor.not_nil!
     conductor.start
     begin
@@ -124,8 +124,8 @@ describe "SDK workflows conducted by the engine" do
     end
   end
 
-  it "refuses a suspend from an engine step: the engine runs the waits" do
-    server = AccessSpec.server(workflow_engine: true)
+  it "ignores the fields of the self-conducted model an older SDK still sends: the step completes" do
+    server = AccessSpec.server
     conductor = server.conductor.not_nil!
     conductor.start
     begin
@@ -133,15 +133,20 @@ describe "SDK workflows conducted by the engine" do
         headers: EngineSpec::HEADERS, on: server)
       ApiSpec.post("/api/v1/sdk/workflows", {name: "eng-flow", id: "eng-3", input: {x: 1}}, headers: EngineSpec::HEADERS, on: server)
       a = EngineSpec.take(server)
-      ApiSpec.post("/api/v1/sdk/tasks/#{a["lease_token"].as_s}/complete", {worker_id: "py-eng-1", output: nil,
-                                                                           suspend: {step_id: "a", kind: "timer", duration_ms: 10}}, headers: EngineSpec::HEADERS, on: server).status.should eq(422)
+      reply = ApiSpec.post("/api/v1/sdk/tasks/#{a["lease_token"].as_s}/complete", {worker_id: "py-eng-1", output: {doubled: 2},
+                                                                                   checkpoints: {"b" => 1}, suspend: {step_id: "a", kind: "timer", duration_ms: 10}}, headers: EngineSpec::HEADERS, on: server)
+      reply.status.should eq(200)
+      reply.json["status"].as_s.should eq("completed")
+      b = EngineSpec.take(server)
+      b["step_id"].as_s.should eq("b")
+      b["checkpoints"].as_h.keys.should eq(["a"]) # the engine's own record: a checkpoint a worker sends is not one
     ensure
       conductor.stop
     end
   end
 
   it "runs parallel branches as two step tasks, claimed by one poll and settled by one ack" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     conductor = server.conductor.not_nil!
     conductor.start
     begin
@@ -182,7 +187,7 @@ describe "SDK workflows conducted by the engine" do
   end
 
   it "refuses a blueprint the engine cannot run, and does not leave it registered" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     dotted = {name: "eng-bad", version: 1, task_queue: "eng-q", queries: {} of String => String,
               nodes: [{name: "charge.card", kind: "step", references: ["${input}"]}]}
     2.times do # the second attempt is refused too: the first did not leave a claim behind
@@ -194,7 +199,7 @@ describe "SDK workflows conducted by the engine" do
   end
 
   it "keeps the engine's activity lists out of SDK queues" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     ApiSpec.post("/api/v1/sdk/jobs", {queue: "wf_activities:eng-q", job_type: "T", payload: {a: 1}},
       headers: EngineSpec::HEADERS, on: server).status.should eq(422)
     ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "w", task_queues: ["wf_activities"], max_tasks: 1},
@@ -202,7 +207,7 @@ describe "SDK workflows conducted by the engine" do
   end
 
   it "drops an unreadable entry on a step list instead of holding its lease" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     redis = ApiSpec.store.redis
     redis.rpush("wf_activities:eng-q", %({"jid":"x","workflow_id":"nope","step_id":"s","kind":"activity"}))
     reply = ApiSpec.post("/api/v1/sdk/tasks/poll", {worker_id: "w", task_queues: ["eng-q"], max_tasks: 1},
@@ -228,7 +233,7 @@ describe "SDK blueprint step options (E3.3)" do
   ]}
 
   it "compiles after:, step time limits, non_retryable and the workflow timeout into the engine definition" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     reg = ApiSpec.post("/api/v1/sdk/blueprints", {name: "opt-flow", sdk_language: "python", blueprint: options_blueprint},
       headers: EngineSpec::HEADERS, on: server)
     reg.status.should eq(200)
@@ -244,7 +249,7 @@ describe "SDK blueprint step options (E3.3)" do
   end
 
   it "refuses an after: that names an unknown step or makes a cycle" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     unknown = {name: "bad-after", version: 1, nodes: [{name: "a", kind: "step", after: ["nope"]}]}
     ApiSpec.post("/api/v1/sdk/blueprints", {name: "bad-after", sdk_language: "python", blueprint: unknown},
       headers: EngineSpec::HEADERS, on: server).status.should eq(422)
@@ -260,8 +265,8 @@ describe "SDK blueprint step options (E3.3)" do
       headers: EngineSpec::HEADERS, on: server).status.should eq(422)
   end
 
-  it "refuses an after: cycle also when the engine is off (the blueprint is never compiled then)" do
-    server = AccessSpec.server(workflow_engine: false)
+  it "refuses an after: cycle in the blueprint's own words, before the engine sees it" do
+    server = AccessSpec.server
     cycle = {name: "cyc-off", version: 1, nodes: [{name: "a", kind: "step", after: ["b"]}, {name: "b", kind: "step"}]}
     reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: "cyc-off", sdk_language: "python", blueprint: cycle},
       headers: EngineSpec::HEADERS, on: server)
@@ -270,7 +275,7 @@ describe "SDK blueprint step options (E3.3)" do
   end
 
   it "counts only the single-lease heartbeat as a beat: batch renewals keep the lease but let heartbeat_ms fire" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     conductor = server.conductor.not_nil!
     conductor.start
     begin
@@ -311,7 +316,7 @@ describe "SDK blueprint step options (E3.3)" do
   end
 
   it "ends a step at once on a non_retryable error type, and tells the worker the step's heartbeat_ms" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     conductor = server.conductor.not_nil!
     conductor.start
     begin
@@ -356,7 +361,7 @@ describe "SDK blueprint constructs (E3.3 batch 2a)" do
                 ]}
 
   it "compiles child steps, only_if, compensation on waits and continue_as_new into the engine definition" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     reg = ApiSpec.post("/api/v1/sdk/blueprints", {name: "cons-flow", sdk_language: "python", blueprint: constructs},
       headers: EngineSpec::HEADERS, on: server)
     reg.status.should eq(200)
@@ -372,7 +377,7 @@ describe "SDK blueprint constructs (E3.3 batch 2a)" do
   end
 
   it "refuses literal child inputs, conditions that are not references, and constructs on groups" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     refused = [
       {name: "lit", version: 1, nodes: [{name: "kid", kind: "child", workflow: "x", input: {mode: "fast"}}]},
       {name: "lit2", version: 1, nodes: [{name: "kid", kind: "child", workflow: "x", input: 7}]},
@@ -409,30 +414,15 @@ describe "SDK blueprint constructs (E3.3 batch 2a)" do
       headers: EngineSpec::HEADERS, on: server).status.should eq(200)
   end
 
-  it "refuses the engine-only constructs when the engine is off, which would run a guarded step" do
-    server = AccessSpec.server(workflow_engine: false)
-    [
-      {name: "off-cond", version: 1, nodes: [{name: "a", kind: "step"}, {name: "b", kind: "step", only_if: "${steps.a.output.ok}"}]},
-      {name: "off-kid", version: 1, nodes: [{name: "kid", kind: "child", workflow: "x"}]},
-      {name: "off-can", version: 1, continue_as_new: {max_runs: 2}, nodes: [{name: "a", kind: "step"}]},
-      {name: "off-comp", version: 1, nodes: [{name: "t", kind: "timer", for_ms: 10, compensate: {references: [] of String}}]},
-    ].each do |blueprint|
-      reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: blueprint[:name], sdk_language: "python", blueprint: blueprint},
-        headers: EngineSpec::HEADERS, on: server)
-      {blueprint[:name], reply.status}.should eq({blueprint[:name], 422})
-      reply.json["error"]["message"].as_s.should contain("workflow engine")
-    end
-  end
-
   it "keeps the hash of a blueprint that uses none of the new fields" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: "eng-flow", sdk_language: "python", blueprint: EngineSpec.blueprint},
       headers: EngineSpec::HEADERS, on: server)
     reply.json["blueprint_hash"].as_s.should eq(EngineSpec::BLUEPRINT_HASH) # changing it re-versions every SDK workflow
   end
 
   it "gives a child run the parent's context" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     conductor = server.conductor.not_nil!
     conductor.start
     begin
@@ -474,7 +464,7 @@ describe "SDK blueprint constructs (E3.3 batch 2b)" do
            ]}
 
   it "compiles scopes, change gates and update handlers into the engine definition" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     reg = ApiSpec.post("/api/v1/sdk/blueprints", {name: "b2b-flow", sdk_language: "python", blueprint: gated},
       headers: EngineSpec::HEADERS, on: server)
     reg.status.should eq(200)
@@ -494,7 +484,7 @@ describe "SDK blueprint constructs (E3.3 batch 2b)" do
   end
 
   it "refuses nested scopes, unknown or bad changes, bad gates and bad update handlers, each for its reason" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     [
       { {name: "nest", version: 1, nodes: [{name: "s1", kind: "scope", children: [{name: "s2", kind: "scope", children: [{name: "a", kind: "step"}]}]}]}, "do not nest" },
       { {name: "shieldtime", version: 1, nodes: [{name: "s1", kind: "scope", non_cancellable: true, timeout_ms: 10, children: [{name: "a", kind: "step"}]}]}, "cannot time out" },
@@ -529,7 +519,7 @@ describe "SDK blueprint constructs (E3.3 batch 2b)" do
   end
 
   it "refuses what only the engine rejects (an empty scope inside a group) and releases the claim, so a fixed retry registers" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     bad = {name: "hollow", version: 1, nodes: [{name: "s1", kind: "scope", children: [{name: "g", kind: "sequence", children: [] of String}]}]}
     first = ApiSpec.post("/api/v1/sdk/blueprints", {name: "hollow", sdk_language: "python", blueprint: bad}, headers: EngineSpec::HEADERS, on: server)
     first.status.should eq(422)
@@ -538,22 +528,8 @@ describe "SDK blueprint constructs (E3.3 batch 2b)" do
     again.status.should eq(422) # not "known": the refused version was not kept
   end
 
-  it "refuses scopes, changes and updates when the engine is off" do
-    server = AccessSpec.server(workflow_engine: false)
-    [
-      {name: "off-scope", version: 1, nodes: [{name: "s1", kind: "scope", children: [{name: "a", kind: "step"}]}]},
-      {name: "off-change", version: 1, changes: [{id: "c"}], nodes: [{name: "a", kind: "step"}]},
-      {name: "off-upd", version: 1, updates: {"u" => {handler: true}}, nodes: [{name: "a", kind: "step"}]},
-    ].each do |blueprint|
-      reply = ApiSpec.post("/api/v1/sdk/blueprints", {name: blueprint[:name], sdk_language: "python", blueprint: blueprint},
-        headers: EngineSpec::HEADERS, on: server)
-      {blueprint[:name], reply.status}.should eq({blueprint[:name], 422})
-      reply.json["error"]["message"].as_s.should contain("workflow engine")
-    end
-  end
-
   it "takes the gated step of a new run's version and runs an update handler as an SDK task" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     conductor = server.conductor.not_nil!
     conductor.start
     begin
@@ -592,7 +568,7 @@ describe "SDK blueprint constructs (E3.3 batch 2b)" do
   end
 
   it "answers 404 for an unknown run and 422 for a wait_ms out of range" do
-    server = AccessSpec.server(workflow_engine: true)
+    server = AccessSpec.server
     ApiSpec.post("/api/v1/sdk/workflows/no-such-run/updates", {name: "u"}, headers: EngineSpec::HEADERS, on: server).status.should eq(404)
     # References the engine knows are accepted: update.name, update.id and another declared update.
     ok = {name: "updok", version: 1, updates: {"a" => {result: {n: "${update.name}", i: "${update.id}"}}, "b" => {validate: "${updates.a}", message: "no"}},

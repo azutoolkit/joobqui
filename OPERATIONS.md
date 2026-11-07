@@ -50,7 +50,7 @@ The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_
 | `joobqui:alerts:rules`, `joobqui:alerts:notified:*`, `joobqui:alerts:test:*` | alert rules, notification de-duplication (120 s), the pacing of channel tests |
 | `joobqui:lease:alerts`, `joobqui:lease:retention`, `joobqui:retention:lease` | leader leases (below) and the lease each dead-letter or workflow retention pass takes |
 | `joobqui:mfa:challenge:*`, `joobqui:oidc:state:*` | a sign-in waiting for its second factor (5 minutes); a single sign-on flow in progress (10 minutes) |
-| `joobqui:sdk:blueprints:<workflow>`, `joobqui:sdk:blueprint_defs:<workflow>` | SDK workflow blueprints (the newest 50 versions of each, by content hash) and which engine stand-in definition each version got |
+| `joobqui:sdk:blueprints:<workflow>`, `joobqui:sdk:blueprint_defs:<workflow>` | SDK workflow blueprints (the newest 50 versions of each, by content hash) and which engine definition each version was compiled into |
 
 Sessions themselves are not stored on the server: they are encrypted, signed cookies (`Session::CookieStore`). Only their revocations are in Redis.
 
@@ -200,13 +200,11 @@ Existing migrations: `add_role_to_accounts` (old accounts become operators, the 
 
 ## Workflow schedules, search attributes and updates
 
-**Who conducts SDK workflows.** With a Pro licence every web process runs a conductor-only joobq-pro `Worker`
-(`JOOBQUI_WORKFLOW_ENGINE`, on by default): it decides the runs of SDK workflows compiled from blueprints and sends
-their steps to `wf_activities:<task_queue>`, which SDK workers lease through the gateway. Several instances are safe
-(each decision is an atomic append). It also decides any other run on the same Redis, so every process that conducts
-workflows there, Crystal workers included, must run joobq-pro 0.4.1 or later: an older engine ignores task queues and
-sends SDK steps to Crystal workers. With `JOOBQUI_WORKFLOW_ENGINE=false` on every instance, runs of already compiled
-blueprints are decided by nobody; keep it on on at least one instance.
+**Who conducts SDK workflows.** With a Pro licence every web process runs a conductor-only joobq-pro `Worker`: it
+decides the runs of SDK workflows compiled from blueprints and sends their steps to `wf_activities:<task_queue>`,
+which SDK workers lease through the gateway. Several instances are safe (each decision is an atomic append). It also
+decides any other run on the same Redis, so every process that conducts workflows there, Crystal workers included,
+must run joobq-pro 0.4.1 or later: an older engine ignores task queues and sends SDK steps to Crystal workers.
 
 **Where schedules fire.** `/api/v1/workflow-schedules` stores schedules in Redis; it does not fire them. A schedule fires only in a process that runs the joobq-pro `Worker` with its scheduler on (the default), or in the web process when `JOOBQUI_WORKFLOW_SCHEDULER=true` (off by default; it runs the engine's own scheduler loop, so enabling it on several instances, or next to workers, starts nothing twice: one process holds the lease, and every fire time has one run id). With neither, schedules just wait and `GET /api/v1/workflow-scheduler` shows `leader_alive: false`. These are not the JoobQ `schedulers:` of the YAML, which `./joobqui --worker` fires. The workflow a schedule starts must be registered by some process (a worker's `register`, or the web process's `Server#register`) before the schedule is created.
 
@@ -216,13 +214,12 @@ blueprints are decided by nobody; keep it on on at least one instance.
 
 ## Polyglot SDK workflows
 
-A workflow started through `POST /api/v1/sdk/workflows` that has no Crystal definition runs entirely in the SDK
-worker of its `task_queue`; the engine only holds a stand-in definition whose one step, `execute`, waits on the
-reserved signal `joobqui.sdk.execute` (refused on every signal route), and the SDK task closes the run. Versions
-before this registered that step as an activity, so a Crystal worker on `wf_activities` also ran it and failed with
-`no activity registered as <workflow name>`. The next start of each such workflow replaces the stand-in with a new
-version, but runs already open on the old one stay pinned to it: terminate them in the console (or flush a demo
-Redis). A run whose SDK task is lost stays running until it is terminated: the stand-in step has no timeout.
+Every SDK workflow is conducted by the engine. An SDK worker registers its workflow's blueprint
+(`POST /api/v1/sdk/blueprints`), which the web process compiles into an engine definition on the blueprint's
+`task_queue`; a start (`POST /api/v1/sdk/workflows`, or a workflow schedule) begins a run of the newest one. The engine
+decides every step (waits, timers, retries, compensation, child runs) and sends each step to
+`wf_activities:<task_queue>`, where SDK workers lease it and report its outcome. A workflow name that a Crystal worker
+defines cannot be taken over by a blueprint (`409`). A start of a name nobody registered is refused (`422`).
 
 ## Several instances and leader leases
 

@@ -6,10 +6,10 @@
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
 //   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 //   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
-//   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
+//   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed or failed
 //   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
-//   - POST /api/v1/sdk/tasks/poll: Claim due job, activity, or workflow tasks from unpaused queues
-//   - POST /api/v1/sdk/tasks/{token}/complete: Commit task completion, checkpoints, and output
+//   - POST /api/v1/sdk/tasks/poll: Claim due jobs and workflow steps from unpaused queues
+//   - POST /api/v1/sdk/tasks/{token}/complete: Commit task completion and output
 //   - POST /api/v1/sdk/tasks/{token}/fail: Record structured polyglot task failure and stack frames
 //   - POST /api/v1/sdk/tasks/{token}/heartbeat: Extend an active task lease and check for cancellation
 //   - POST /api/v1/sdk/workers/register: Register or heartbeat a polyglot SDK worker
@@ -38,16 +38,6 @@ export interface PolyglotFrame {
   function: string
 }
 
-/** Thrown inside `execute` at a durable wait: the worker hands the run back to the gateway until the wait ends. */
-export class WorkflowSuspended extends Error {
-  readonly suspend: Record<string, unknown>
-  constructor(suspend: Record<string, unknown>) {
-    super(`waiting at ${String(suspend.step_id)}`)
-    this.name = 'WorkflowSuspended'
-    this.suspend = suspend
-  }
-}
-
 /** The gateway answered with an error status. */
 export class GatewayError extends Error {
   readonly status: number
@@ -62,14 +52,6 @@ export class NonRetryableError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'NonRetryableError'
-  }
-}
-
-/** A `waitFor` whose signal did not arrive within its `timeoutMs` (the run compensates and fails). */
-export class SignalTimeout extends NonRetryableError {
-  constructor(message: string) {
-    super(message)
-    this.name = 'SignalTimeout'
   }
 }
 
@@ -634,7 +616,7 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
    * `timeoutMs` from its first step's start) while the rest of the run goes on; a cancelled step counts as finished
    * with a null output. A `nonCancellable` scope holds cleanup that still runs when the workflow is cancelled, times
    * out or fails (it cannot have a timeout). A running step sees a cancel through `ctx.heartbeat()`. Scopes do not
-   * nest. Needs the workflow engine. */
+   * nest. */
   scope(name: string, build: (b: WorkflowBlueprint<TApp>) => void, options: ScopeOption = {}): this {
     if (this.inScope) {
       throw new Error(`scope '${name}' in workflow '${this.name}' is inside another scope: scopes do not nest`)
@@ -748,96 +730,11 @@ export class WorkflowBlueprint<TApp = Record<string, unknown>> {
     return blueprint
   }
 
-  async execute(workflowInput: any, ctx: ExecutionContext<TApp>): Promise<unknown> {
-    const completedCompensations: Array<{ stepName: string; comp: CompensationDef<TApp> }> = []
-
-    const runNode = async (node: InternalWorkflowNode<TApp>): Promise<unknown> => {
-      if (node.kind === 'parallel') {
-        const entries = await Promise.all(
-          (node.children ?? []).map(async (child) => [child.name, await runNode(child)] as const),
-        )
-        return Object.fromEntries(entries)
-      }
-      if (node.kind === 'scope') {
-        throw new Error(`scope ${JSON.stringify(node.name)} needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)`)
-      }
-      if (node.kind === 'sequence') {
-        const results: Record<string, unknown> = {}
-        for (const child of node.children ?? []) {
-          results[child.name] = await runNode(child)
-        }
-        return results
-      }
-      if (node.kind === 'child') {
-        throw new Error(`step ${JSON.stringify(node.name)} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)`)
-      }
-      const has = (name: string) => Object.prototype.hasOwnProperty.call(ctx.checkpoints, name)
-      if (node.kind === 'timer') {
-        if (has(node.name)) return ctx.checkpoints[node.name]
-        throw new WorkflowSuspended({ step_id: node.name, kind: 'timer', duration_ms: node.durationMs ?? 0 })
-      }
-      if (node.kind === 'wait_for') {
-        if (has(node.name)) return ctx.checkpoints[node.name]
-        if ((ctx.task.timed_out ?? []).includes(node.name)) {
-          throw new SignalTimeout(`No ${JSON.stringify(node.signalName)} signal arrived within ${node.timeoutMs} ms at ${node.name}`)
-        }
-        throw new WorkflowSuspended({ step_id: node.name, kind: 'signal', signal: node.signalName, timeout_ms: node.timeoutMs ?? 600_000 })
-      }
-
-      const stepInput = resolveReferences(node.inputSpec, workflowInput, ctx.checkpoints)
-      const maxAttempts = Math.max(1, node.retry?.attempts ?? 1)
-      let delayMs = node.retry?.initialMs ?? 0
-      const backoff = node.retry?.backoff ?? 2.0
-      const maxDelay = node.retry?.maximumMs ?? 30_000
-
-      const res = await ctx.step(node.name, async () => {
-        let attempt = 0
-        while (true) {
-          attempt += 1
-          try {
-            return await node.handler!(stepInput, ctx)
-          } catch (err) {
-            if (err instanceof NonRetryableError || attempt >= maxAttempts) {
-              throw err
-            }
-            if (delayMs > 0) {
-              await new Promise((r) => setTimeout(r, Math.min(delayMs, 200)))
-              delayMs = Math.min(Math.floor(delayMs * backoff), maxDelay)
-            }
-          }
-        }
-      })
-
-      if (node.compensate) {
-        completedCompensations.push({ stepName: node.name, comp: node.compensate })
-      }
-      return res
-    }
-
-    let lastOutput: unknown = null
-    try {
-      for (const node of this.nodes) {
-        lastOutput = await runNode(node)
-      }
-    } catch (err) {
-      if (err instanceof WorkflowSuspended) throw err
-      for (const { stepName, comp } of [...completedCompensations].reverse()) {
-        const compInput = resolveReferences(comp.input ?? output(stepName), workflowInput, ctx.checkpoints)
-        try {
-          await ctx.step(`compensate:${stepName}`, () => comp.handler(compInput, ctx))
-        } catch {}
-      }
-      throw err
-    }
-
-    return lastOutput
-  }
-
-  /** The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the run
-   * (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`, update handlers `<workflow>/@update/<name>`,
-   * which get their payload as the engine resolved it). Each runs its step once: the engine retries it,
-   * compensates and waits. The step's input is resolved as `execute` does, against the run's input (the task's payload)
-   * and the outputs of the steps that completed (the task's checkpoints). */
+  /** The handlers of this workflow's steps, by the activity name the engine sends them under (`<workflow>/<step>`,
+   * compensations `<workflow>/<step>/compensate`, update handlers `<workflow>/@update/<name>`, which get their payload
+   * as the engine resolved it). Each runs its step once: the engine conducts the run (it retries, compensates and
+   * waits). A step's input is resolved against the run's input (the task's payload) and the outputs of the steps that
+   * completed (the task's checkpoints). */
   activities(): Map<string, TaskHandler<TApp>> {
     const found = new Map<string, TaskHandler<TApp>>()
     const checkpointsOf = (ctx: ExecutionContext<TApp>) => ctx.task.checkpoints ?? {}
@@ -909,7 +806,7 @@ export function workflow<TApp = Record<string, unknown>>(
 
 export interface LeasedTask {
   lease_token: string
-  kind: 'job' | 'workflow' | 'activity' | 'compensation'
+  kind: 'job' | 'activity' | 'compensation' | 'update'
   id: string
   queue: string
   name: string
@@ -919,17 +816,15 @@ export interface LeasedTask {
   context?: RequestContext
   workflow_id?: string | null
   step_id?: string | null
+  /** A step's: the outputs of the run's completed steps. */
   checkpoints?: Record<string, unknown>
   lease_until_ms: number
-  /** `wait_for` steps whose signal did not arrive in time. */
-  timed_out?: string[]
   /** An engine step's heartbeat timeout: call `ctx.heartbeat()` more often than this. Null for most tasks. */
   heartbeat_ms?: number | null
 }
 
-/** What a running worker's transport offers a handler's context: checkpoints and cancellation, without HTTP. */
+/** What a running worker's transport offers a handler's context: cancellation, without HTTP. */
 export interface TaskTransport {
-  checkpoint(leaseToken: string, stepId: string, output: unknown): void
   cancelRequested(leaseToken: string): boolean
 }
 
@@ -938,7 +833,6 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   readonly task: LeasedTask
   readonly workerId: string
   readonly client: JoobQClient
-  readonly checkpoints: Record<string, unknown>
   readonly context: RequestContext
   readonly leaseTtlMs: number
   private readonly transport?: TaskTransport
@@ -959,7 +853,6 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
     this.workerId = workerId
     this.client = client
     this.leaseTtlMs = leaseTtlMs
-    this.checkpoints = { ...(task.checkpoints ?? {}) }
     this.context = { ...(task.context ?? {}) }
   }
 
@@ -973,28 +866,8 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
     return `${wf}:${step}:${this.task.attempt}`
   }
 
-  async step<TResult>(stepId: string, fn: () => TResult | Promise<TResult>): Promise<TResult> {
-    if (Object.prototype.hasOwnProperty.call(this.checkpoints, stepId)) {
-      return this.checkpoints[stepId] as TResult
-    }
-    const result = await fn()
-    this.checkpoints[stepId] = result
-    if (this.task.workflow_id) {
-      // Durable progress: a worker that takes the run over resumes after this node. A running worker's heartbeat
-      // sends it at once; the handler does not wait for it.
-      if (this.transport) {
-        this.transport.checkpoint(this.task.lease_token, stepId, result)
-      } else {
-        try {
-          await this.client.heartbeatTask(this.task.lease_token, this.workerId, this.leaseTtlMs, { [stepId]: result })
-        } catch {}
-      }
-    }
-    return result
-  }
-
-  /** True when the run was cancelled. In a running worker it answers what the last lease renewal said (and asks for
-   * one), without waiting for the gateway. For a step with `heartbeat_ms` it also tells the engine the step is alive
+  /** True when the run was cancelled. In a running worker it answers what the last lease renewal said, without
+   * waiting for the gateway. For a step with `heartbeat_ms` it also tells the engine the step is alive
    * (`POST /sdk/tasks/:token/heartbeat`, at most every third of `heartbeat_ms`): the worker's own renewals do not, so
    * a handler that stops calling this is timed out. */
   async heartbeat(leaseTtlMs = this.leaseTtlMs): Promise<boolean> {
@@ -1020,7 +893,7 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   async enqueue<TPayload>(
     jobDef: JobDefinition<any, TPayload, any>,
     payload: TPayload,
-    options?: { jid?: string; delayMs?: number; runAtMs?: number; expiresMs?: number; timeoutMs?: number; uniqueKey?: string; uniqueMode?: string; context?: RequestContext },
+    options?: { jid?: string; delayMs?: number; runAtMs?: number; expiresMs?: number; timeoutMs?: number; uniqueKey?: string; uniqueMode?: string; uniqueTtlMs?: number; context?: RequestContext },
   ): Promise<{ jid: string; queue: string; status: string }> {
     return this.client.enqueue(jobDef, payload, {
       ...options,
@@ -1038,7 +911,7 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
   async start(
     workflowDef: WorkflowBlueprint<any>,
     inputData?: unknown,
-    options?: { id?: string; taskQueue?: string; searchAttributes?: Record<string, unknown>; build?: string; context?: RequestContext },
+    options?: { id?: string; searchAttributes?: Record<string, unknown>; build?: string; context?: RequestContext },
   ): Promise<{ id: string; created: boolean; status: string }> {
     return this.client.start(workflowDef, inputData, {
       ...options,
@@ -1051,7 +924,6 @@ export class ExecutionContext<TApp = Record<string, unknown>> {
     input?: unknown
     context?: RequestContext
     id?: string
-    taskQueue?: string
     searchAttributes?: Record<string, unknown>
     build?: string
   }): Promise<{ id: string; created: boolean; status: string }> {
@@ -1130,11 +1002,11 @@ export interface EnqueueJobOptions {
   uniqueTtlMs?: number
 }
 
-/** One outcome for `ackTasks`: `complete` (with `suspend` for a durable wait) or `fail` (with `failureFields`). */
+/** One outcome for `ackTasks`: `complete` (with `output`) or `fail` (with `failureFields`). */
 export type AckItem = { token: string; outcome: 'complete' | 'fail' } & Record<string, unknown>
 
 /** The fields that report `error` to the gateway (`failTask`, and a `fail` item of `ackTasks`). */
-export function failureFields(error: unknown, retryable = true, checkpoints?: Record<string, unknown>): Record<string, unknown> {
+export function failureFields(error: unknown, retryable = true): Record<string, unknown> {
   const err = error instanceof Error ? error : new Error(String(error))
   return {
     error_class: err.name || 'Error',
@@ -1143,7 +1015,6 @@ export function failureFields(error: unknown, retryable = true, checkpoints?: Re
     sdk_language: 'typescript',
     stack_frames: parseStackFrames(err.stack),
     raw_stacktrace: err.stack?.slice(0, 4000),
-    checkpoints,
   }
 }
 
@@ -1170,7 +1041,7 @@ export class JoobQClient {
   async enqueue<TPayload>(
     jobDef: JobDefinition<any, TPayload, any>,
     payload: TPayload,
-    options?: { jid?: string; delayMs?: number; runAtMs?: number; expiresMs?: number; timeoutMs?: number; uniqueKey?: string; uniqueMode?: string; context?: RequestContext },
+    options?: { jid?: string; delayMs?: number; runAtMs?: number; expiresMs?: number; timeoutMs?: number; uniqueKey?: string; uniqueMode?: string; uniqueTtlMs?: number; context?: RequestContext },
   ): Promise<{ jid: string; queue: string; status: string }> {
     return this.enqueueJob({
       queue: jobDef.queue,
@@ -1186,7 +1057,7 @@ export class JoobQClient {
       encryptFields: jobDef.encryptedFields,
       uniqueKey: options?.uniqueKey,
       uniqueMode: options?.uniqueMode,
-      uniqueTtlMs: jobDef.uniqueTtlMs,
+      uniqueTtlMs: options?.uniqueTtlMs ?? jobDef.uniqueTtlMs,
     })
   }
 
@@ -1244,14 +1115,13 @@ export class JoobQClient {
   async start(
     workflowDef: WorkflowBlueprint<any>,
     inputData?: unknown,
-    options?: { id?: string; taskQueue?: string; searchAttributes?: Record<string, unknown>; build?: string; context?: RequestContext },
+    options?: { id?: string; searchAttributes?: Record<string, unknown>; build?: string; context?: RequestContext },
   ): Promise<{ id: string; created: boolean; status: string }> {
     return this.startWorkflow({
       name: workflowDef.name,
       input: inputData,
       context: options?.context,
       id: options?.id,
-      taskQueue: options?.taskQueue ?? workflowDef.taskQueue,
       searchAttributes: options?.searchAttributes,
       build: options?.build,
     })
@@ -1262,7 +1132,6 @@ export class JoobQClient {
     input?: unknown
     context?: RequestContext
     id?: string
-    taskQueue?: string
     searchAttributes?: Record<string, unknown>
     build?: string
   }): Promise<{ id: string; created: boolean; status: string }> {
@@ -1271,7 +1140,6 @@ export class JoobQClient {
       input: options.input ?? null,
       context: this.resolveContext(options.context),
       id: options.id,
-      task_queue: options.taskQueue ?? 'workflows',
       search_attributes: options.searchAttributes,
       build: options.build,
     })
@@ -1427,12 +1295,10 @@ export class JoobQClient {
     leaseToken: string,
     workerId: string,
     leaseTtlMs = 30000,
-    checkpoints?: Record<string, unknown>,
   ): Promise<{ cancel_requested: boolean; lease_until_ms: number }> {
     return this.post(`/api/v1/sdk/tasks/${encodeURIComponent(leaseToken)}/heartbeat`, {
       worker_id: workerId,
       lease_ttl_ms: leaseTtlMs,
-      checkpoints,
     })
   }
 
@@ -1440,14 +1306,10 @@ export class JoobQClient {
     leaseToken: string,
     workerId: string,
     output: unknown = null,
-    checkpoints?: Record<string, unknown>,
-    suspend?: Record<string, unknown>,
   ): Promise<{ lease_token: string; status: string }> {
     return this.post(`/api/v1/sdk/tasks/${encodeURIComponent(leaseToken)}/complete`, {
       worker_id: workerId,
       output,
-      checkpoints,
-      suspend,
     })
   }
 
@@ -1456,11 +1318,10 @@ export class JoobQClient {
     workerId: string,
     error: unknown,
     retryable = true,
-    checkpoints?: Record<string, unknown>,
   ): Promise<{ lease_token: string; status: string }> {
     return this.post(`/api/v1/sdk/tasks/${encodeURIComponent(leaseToken)}/fail`, {
       worker_id: workerId,
-      ...failureFields(error, retryable, checkpoints),
+      ...failureFields(error, retryable),
     })
   }
 
@@ -1475,7 +1336,7 @@ export class JoobQClient {
   /** Renews many leases in one call (`POST /sdk/tasks/heartbeat`). */
   async heartbeatTasks(
     workerId: string,
-    leases: Array<{ token: string; checkpoints?: Record<string, unknown> }>,
+    leases: Array<{ token: string }>,
     leaseTtlMs = 30000,
   ): Promise<{ leases: Array<{ lease_token: string; cancel_requested: boolean; lease_until_ms: number; error: unknown }> }> {
     return this.post('/api/v1/sdk/tasks/heartbeat', { worker_id: workerId, lease_ttl_ms: leaseTtlMs, leases })
@@ -1560,7 +1421,7 @@ class Waker {
 }
 
 /**
- * In-app worker: runs up to `concurrency` jobs and workflow tasks at once with the app's context, and on
+ * In-app worker: runs up to `concurrency` jobs and workflow steps at once with the app's context, and on
  * SIGTERM/SIGINT (or `stop()`) drains the running tasks, sends their outcomes and deregisters.
  *
  * Its gateway calls run beside the handlers, never in their way: a poll loop keeps a small buffer of leased tasks (free
@@ -1594,7 +1455,6 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
   private transportOn = false
   private readonly leased = new Map<string, LeasedTask>()
   private readonly cancelled = new Map<string, boolean>()
-  private readonly pendingCheckpoints = new Map<string, Record<string, unknown>>()
   private readonly ready: LeasedTask[] = []
   private readonly acks: AckItem[] = []
   private held = 0 // buffered + running
@@ -1607,16 +1467,7 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
   private readonly ackArrived = new Waker()
   private readonly beatWake = new Waker()
   private readonly taskTransport: TaskTransport = {
-    checkpoint: (token, stepId, output) => {
-      const pending = this.pendingCheckpoints.get(token) ?? {}
-      pending[stepId] = output
-      this.pendingCheckpoints.set(token, pending)
-      this.beatWake.wake()
-    },
-    cancelRequested: (token) => {
-      this.beatWake.wake()
-      return this.cancelled.get(token) ?? false
-    },
+    cancelRequested: (token) => this.cancelled.get(token) ?? false,
   }
 
   constructor(client: JoobQClient, options: WorkerOptions<TApp>) {
@@ -1658,19 +1509,12 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
       this.options.taskQueues.push(workflowDef.taskQueue)
     }
     this.workflows.set(workflowDef.name, workflowDef)
-    // A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the engine
-    // conducted them); a run the engine conducts sends each step as its own task (`activities`).
-    this.handlers.set(workflowDef.name, (payload, ctx) => workflowDef.execute(payload, ctx))
+    // The engine conducts the workflow's runs and sends each step as its own task.
     for (const [name, handler] of workflowDef.activities()) this.handlers.set(name, handler)
     return this
   }
 
   handleJob<TPayload = any, TResult = unknown>(name: string, handler: TaskHandler<TApp, TPayload, TResult>): this {
-    this.handlers.set(name, handler as TaskHandler<TApp>)
-    return this
-  }
-
-  handleWorkflow<TInput = any, TResult = unknown>(name: string, handler: TaskHandler<TApp, TInput, TResult>): this {
     this.handlers.set(name, handler as TaskHandler<TApp>)
     return this
   }
@@ -1700,15 +1544,11 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     try {
       output = await dispatch(0)
     } catch (err) {
-      if (err instanceof WorkflowSuspended) {
-        await this.settle({ token: task.lease_token, outcome: 'complete', output: null, checkpoints: ctx.checkpoints, suspend: err.suspend })
-        return { status: 'waiting' }
-      }
       const retryable = !(err instanceof NonRetryableError)
-      await this.settle({ token: task.lease_token, outcome: 'fail', ...failureFields(err, retryable, ctx.checkpoints) })
+      await this.settle({ token: task.lease_token, outcome: 'fail', ...failureFields(err, retryable) })
       return { status: 'failed' }
     }
-    await this.settle({ token: task.lease_token, outcome: 'complete', output: output ?? null, checkpoints: ctx.checkpoints })
+    await this.settle({ token: task.lease_token, outcome: 'complete', output: output ?? null })
     return { status: 'completed', output }
   }
 
@@ -1767,7 +1607,6 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
   private release(token: string): void {
     this.leased.delete(token)
     this.cancelled.delete(token)
-    this.pendingCheckpoints.delete(token)
   }
 
   /** Starts buffered tasks while slots are free. */
@@ -1866,30 +1705,21 @@ export class JoobQWorker<TApp = Record<string, unknown>> {
     while (!this.beatStop) {
       await this.beatWake.wait(nextAll - Date.now())
       if (this.beatStop) return
-      const all = Date.now() >= nextAll
-      const tokens = all ? [...this.leased.keys()] : [...this.pendingCheckpoints.keys()].filter((t) => this.leased.has(t))
-      const sent = new Map<string, Record<string, unknown>>()
-      for (const t of tokens) {
-        const pending = this.pendingCheckpoints.get(t)
-        if (pending) sent.set(t, pending)
-        this.pendingCheckpoints.delete(t)
-      }
+      if (Date.now() < nextAll) continue
+      const tokens = [...this.leased.keys()]
       for (let i = 0; i < tokens.length; i += 500) {
         const chunk = tokens.slice(i, i + 500)
         try {
-          const res = await this.client.heartbeatTasks(this.options.workerId, chunk.map((t) => ({ token: t, checkpoints: sent.get(t) })), this.leaseTtlMs)
+          const res = await this.client.heartbeatTasks(this.options.workerId, chunk.map((t) => ({ token: t })), this.leaseTtlMs)
           for (const lease of res.leases) {
             if (lease.error) this.leased.delete(lease.lease_token) // gone: its outcome will be refused
             else if (this.leased.has(lease.lease_token)) this.cancelled.set(lease.lease_token, lease.cancel_requested)
           }
         } catch {
-          for (const t of chunk) {
-            const old = sent.get(t)
-            if (old && this.leased.has(t)) this.pendingCheckpoints.set(t, { ...old, ...(this.pendingCheckpoints.get(t) ?? {}) })
-          }
+          // renewed with the next heartbeat
         }
       }
-      if (all) nextAll = Date.now() + every
+      nextAll = Date.now() + every
       if (this.running && Date.now() - lastRegister > 10000) {
         lastRegister = Date.now()
         await this.register().catch(() => {})

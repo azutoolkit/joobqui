@@ -30,18 +30,6 @@ class NonRetryableError(Exception):
     """Raised by a Job or Workflow Activity when a failure is permanent and must not be retried."""
 
 
-class SignalTimeout(NonRetryableError):
-    """A `wait_for` whose signal did not arrive within its `timeout_ms` (the run compensates and fails)."""
-
-
-class WorkflowSuspended(Exception):
-    """Raised inside `execute` at a durable wait: the worker hands the run back to the gateway until it ends."""
-
-    def __init__(self, suspend: Dict[str, Any]) -> None:
-        super().__init__(f"waiting at {suspend.get('step_id')}")
-        self.suspend = suspend
-
-
 @dataclass
 class RetryPolicy:
     attempts: int = 3
@@ -593,88 +581,11 @@ class WorkflowBlueprint:
             blueprint["updates"] = {u.name: _update_spec(u) for u in self.updates.values()}
         return blueprint
 
-    def execute(self, workflow_input: Any, ctx: "ExecutionContext") -> Any:
-        completed_compensations: List[tuple[str, Compensation]] = []
-        comp_lock = threading.Lock()
-
-        def run_node(node: WorkflowStepDef) -> Any:
-            if node.kind in ("sequence", "scope"):
-                if node.kind == "scope":
-                    raise RuntimeError(f"scope {node.name!r} needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)")
-                return {child.name: run_node(child) for child in node.children}
-            if node.kind == "parallel":
-                with ThreadPoolExecutor(max_workers=max(1, len(node.children))) as pool:
-                    running = [(child.name, pool.submit(run_node, child)) for child in node.children]
-                    return {name: fut.result() for name, fut in running}
-            if node.kind == "child":
-                raise RuntimeError(f"step {node.name!r} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)")
-            if node.kind == "timer":
-                if node.name in ctx.checkpoints:
-                    return ctx.checkpoints[node.name]
-                raise WorkflowSuspended({"step_id": node.name, "kind": "timer", "duration_ms": node.duration_ms or 0})
-            if node.kind == "wait_for":
-                if node.name in ctx.checkpoints:
-                    return ctx.checkpoints[node.name]
-                if node.name in (ctx.task.timed_out or []):
-                    raise SignalTimeout(f"No {node.signal_name!r} signal arrived within {node.timeout_ms} ms at {node.name!r}")
-                raise WorkflowSuspended({"step_id": node.name, "kind": "signal", "signal": node.signal_name,
-                                         "timeout_ms": node.timeout_ms or 600_000})
-
-            assert node.handler is not None
-            step_input = resolve_references(node.input_spec, workflow_input, ctx.checkpoints)
-            max_attempts = max(1, node.retry.attempts if node.retry else 1)
-            delay_ms = node.retry.initial_ms if node.retry else 0
-            backoff = node.retry.backoff if node.retry else 2.0
-            max_delay = node.retry.maximum_ms if node.retry else 30_000
-
-            def _invoke_with_retry() -> Any:
-                attempt = 0
-                cur_delay = delay_ms
-                while True:
-                    attempt += 1
-                    try:
-                        return node.handler(step_input, ctx)
-                    except NonRetryableError:
-                        raise
-                    except Exception:
-                        if attempt >= max_attempts:
-                            raise
-                        if cur_delay > 0:
-                            time.sleep(min(cur_delay, 200) / 1000.0)
-                            cur_delay = min(int(cur_delay * backoff), max_delay)
-
-            res = ctx.step(node.name, _invoke_with_retry)
-            if node.compensate is not None:
-                with comp_lock:
-                    completed_compensations.append((node.name, node.compensate))
-            return res
-
-        last_output: Any = None
-        try:
-            for s in self.steps:
-                last_output = run_node(s)
-        except WorkflowSuspended:
-            raise
-        except Exception as err:
-            for step_name, comp in reversed(completed_compensations):
-                comp_input = resolve_references(
-                    comp.input if comp.input is not None else output(step_name),
-                    workflow_input,
-                    ctx.checkpoints,
-                )
-                try:
-                    ctx.step(f"compensate:{step_name}", lambda c=comp, ci=comp_input: c.handler(ci, ctx))
-                except Exception:
-                    pass
-            raise err
-
-        return last_output
-
     def activities(self) -> Dict[str, Callable[[Any, "ExecutionContext"], Any]]:
-        """The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
-        run (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine
-        retries it, compensates and waits. The step's input is resolved as `execute` does, against the run's input
-        (the task's payload) and the outputs of the steps that completed (the task's checkpoints)."""
+        """The handlers of this workflow's steps, by the activity name the engine sends them under (`<workflow>/<step>`,
+        compensations `<workflow>/<step>/compensate`, update handlers `<workflow>/@update/<name>`). Each runs its step
+        once: the engine conducts the run (it retries, compensates and waits). A step's input is resolved against the
+        run's input (the task's payload) and the outputs of the steps that completed (the task's checkpoints)."""
         found: Dict[str, Callable[[Any, "ExecutionContext"], Any]] = {}
 
         def step_activity(node: WorkflowStepDef) -> Callable[[Any, "ExecutionContext"], Any]:
@@ -763,9 +674,8 @@ class LeasedTask:
     context: Dict[str, Any] = field(default_factory=dict)
     workflow_id: Optional[str] = None
     step_id: Optional[str] = None
-    checkpoints: Dict[str, Any] = field(default_factory=dict)
+    checkpoints: Dict[str, Any] = field(default_factory=dict)  # a step's: the outputs of the run's completed steps
     lease_until_ms: int = 0
-    timed_out: List[str] = field(default_factory=list)
     heartbeat_ms: Optional[int] = None  # an engine step's heartbeat timeout: call ctx.heartbeat() more often than this
 
     @classmethod
@@ -775,8 +685,8 @@ class LeasedTask:
 
 
 class ExecutionContext:
-    """Carries the client application's runtime dependencies (`app`), propagated request `context`,
-    memoized workflow `step()` checkpoints, heartbeating, and downstream context-forwarding helpers."""
+    """Carries the client application's runtime dependencies (`app`), propagated request `context`, heartbeating, and
+    downstream context-forwarding helpers."""
 
     def __init__(self, app: Any, task: LeasedTask, worker_id: str, client: "JoobQClient", lease_ttl_ms: int = 30000,
                  transport: Optional["_Transport"] = None) -> None:
@@ -786,7 +696,6 @@ class ExecutionContext:
         self.client = client
         self.lease_ttl_ms = lease_ttl_ms
         self._transport = transport
-        self.checkpoints: Dict[str, Any] = dict(task.checkpoints or {})
         self.context: Dict[str, Any] = dict(task.context or {})
         self._last_beat_ms = float("-inf")
         self._beat_cancel = False
@@ -801,26 +710,9 @@ class ExecutionContext:
         step = self.task.step_id or self.task.name
         return f"{wf}:{step}:{self.task.attempt}"
 
-    def step(self, step_id: str, fn: Callable[[], Any]) -> Any:
-        """Runs `fn` once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at once
-        (by the worker's heartbeat thread, not this one) so a worker that takes the run over resumes after it."""
-        if step_id in self.checkpoints:
-            return self.checkpoints[step_id]
-        result = fn()
-        self.checkpoints[step_id] = result
-        if self.task.workflow_id:
-            if self._transport is not None:
-                self._transport.checkpoint(self.task.lease_token, step_id, result)
-            else:
-                try:
-                    self.client.heartbeat_task(self.task.lease_token, self.worker_id, self.lease_ttl_ms, {step_id: result})
-                except Exception:
-                    pass  # reported again with the outcome
-        return result
-
     def heartbeat(self, lease_ttl_ms: Optional[int] = None) -> bool:
-        """True when the run was cancelled. Inside a running worker this asks for a lease renewal and answers what the
-        last one said, without waiting for the gateway; the worker renews every lease on its own anyway. For a step with
+        """True when the run was cancelled. Inside a running worker this answers what the worker's last lease renewal
+        said, without waiting for the gateway (the worker renews every lease on its own). For a step with
         `heartbeat_ms` it also tells the engine the step is alive (at most every third of `heartbeat_ms`): the worker's
         own renewals do not, so a handler that stops calling this is timed out."""
         if self.task.heartbeat_ms:
@@ -890,7 +782,7 @@ def _seg(value: str) -> str:
     return urllib.parse.quote(str(value), safe="")
 
 
-def failure(exc: BaseException, retryable: bool = True, checkpoints: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def failure(exc: BaseException, retryable: bool = True) -> Dict[str, Any]:
     """The fields that report `exc` to the gateway (`fail`, and a `fail` item of `ack_tasks`)."""
     frames = [
         {"file": f.filename, "line": f.lineno or 0, "function": f.name}
@@ -903,7 +795,6 @@ def failure(exc: BaseException, retryable: bool = True, checkpoints: Optional[Di
         "sdk_language": "python",
         "stack_frames": frames,
         "raw_stacktrace": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-4000:],
-        "checkpoints": checkpoints,
     }
 
 
@@ -1054,7 +945,6 @@ class JoobQClient:
         *,
         context: Optional[Dict[str, Any]] = None,
         workflow_id: Optional[str] = None,
-        task_queue: Optional[str] = None,
         search_attributes: Optional[Dict[str, Any]] = None,
         build: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -1063,7 +953,6 @@ class JoobQClient:
             input_data=input_data,
             context=context,
             workflow_id=workflow_id,
-            task_queue=task_queue or workflow_def.task_queue,
             search_attributes=search_attributes,
             build=build,
         )
@@ -1075,7 +964,6 @@ class JoobQClient:
         *,
         context: Optional[Dict[str, Any]] = None,
         workflow_id: Optional[str] = None,
-        task_queue: str = "workflows",
         search_attributes: Optional[Dict[str, Any]] = None,
         build: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -1084,7 +972,6 @@ class JoobQClient:
             "input": input_data,
             "context": self._resolve_context(context),
             "id": workflow_id,
-            "task_queue": task_queue,
             "search_attributes": search_attributes,
             "build": build,
         })
@@ -1224,12 +1111,10 @@ class JoobQClient:
         lease_token: str,
         worker_id: str,
         lease_ttl_ms: int = 30000,
-        checkpoints: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         return self._post(f"/api/v1/sdk/tasks/{lease_token}/heartbeat", {
             "worker_id": worker_id,
             "lease_ttl_ms": lease_ttl_ms,
-            "checkpoints": checkpoints,
         })
 
     def complete_task(
@@ -1237,14 +1122,10 @@ class JoobQClient:
         lease_token: str,
         worker_id: str,
         output: Any = None,
-        checkpoints: Optional[Dict[str, Any]] = None,
-        suspend: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         return self._post(f"/api/v1/sdk/tasks/{lease_token}/complete", {
             "worker_id": worker_id,
             "output": output,
-            "checkpoints": checkpoints,
-            "suspend": suspend,
         })
 
     def fail_task(
@@ -1254,18 +1135,17 @@ class JoobQClient:
         exc: BaseException,
         *,
         retryable: bool = True,
-        checkpoints: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         return self._post(f"/api/v1/sdk/tasks/{lease_token}/fail",
-                          {"worker_id": worker_id, **failure(exc, retryable, checkpoints)})
+                          {"worker_id": worker_id, **failure(exc, retryable)})
 
     def ack_tasks(self, worker_id: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Settles up to 100 leases in one call (`POST /sdk/tasks/ack`): items are `{token, outcome: "complete", output,
-        checkpoints, suspend}` or `{token, outcome: "fail", **failure(exc)}`; each gets its own result."""
+        """Settles up to 100 leases in one call (`POST /sdk/tasks/ack`): items are `{token, outcome: "complete", output}`
+        or `{token, outcome: "fail", **failure(exc)}`; each gets its own result."""
         return self._post("/api/v1/sdk/tasks/ack", {"worker_id": worker_id, "items": items})
 
     def heartbeat_tasks(self, worker_id: str, leases: List[Dict[str, Any]], lease_ttl_ms: int = 30000) -> Dict[str, Any]:
-        """Renews many leases in one call (`POST /sdk/tasks/heartbeat`): `leases` are `{token, checkpoints?}`."""
+        """Renews many leases in one call (`POST /sdk/tasks/heartbeat`): `leases` are `{token}`."""
         return self._post("/api/v1/sdk/tasks/heartbeat", {"worker_id": worker_id, "lease_ttl_ms": lease_ttl_ms,
                                                           "leases": leases})
 
@@ -1344,7 +1224,7 @@ class _Transport:
       `ack_linger_ms`), retrying while the gateway is unavailable: a task stays leased (and renewed) until its outcome
       is acknowledged. The outcome queue holds `ack_buffer` items: when it is full, handlers wait;
     - the heartbeater renews every lease the worker holds in one call (`POST /sdk/tasks/heartbeat`) every third of the
-      lease, sends new workflow checkpoints at once, and registers the worker every 10 s."""
+      lease, and registers the worker every 10 s."""
 
     def __init__(self, worker: "JoobQWorker") -> None:
         self.worker = worker
@@ -1355,8 +1235,6 @@ class _Transport:
         self.leased: Dict[str, LeasedTask] = {}  # every lease held: buffered, running, or waiting for its ack
         self.held = 0  # buffered + running
         self.cancelled: Dict[str, bool] = {}
-        self.checkpoints: Dict[str, Dict[str, Any]] = {}
-        self.wake_heartbeat = threading.Event()
         self.acker_done = threading.Event()  # set: the acker exits once the outcome queue is empty
         self.give_up = threading.Event()  # set: the drain timeout passed, unsent outcomes are left to their leases
         self.stopped = threading.Event()
@@ -1373,13 +1251,7 @@ class _Transport:
                 if self.give_up.is_set():
                     return  # left to its lease
 
-    def checkpoint(self, token: str, step_id: str, output: Any) -> None:
-        with self.lock:
-            self.checkpoints.setdefault(token, {})[step_id] = output
-        self.wake_heartbeat.set()
-
     def cancel_requested(self, token: str) -> bool:
-        self.wake_heartbeat.set()
         with self.lock:
             return self.cancelled.get(token, False)
 
@@ -1387,7 +1259,6 @@ class _Transport:
         with self.lock:
             self.leased.pop(token, None)
             self.cancelled.pop(token, None)
-            self.checkpoints.pop(token, None)
 
     # -- threads --------------------------------------------------------------------------------------------------
     def handle(self) -> None:
@@ -1475,28 +1346,16 @@ class _Transport:
     def heartbeat(self) -> None:
         w = self.worker
         every = max(0.5, w.lease_ttl_ms / 3000.0)
-        next_all = time.monotonic() + every
         last_reg = time.monotonic()
-        while not self.stopped.is_set():
-            self.wake_heartbeat.wait(max(0.0, next_all - time.monotonic()))
-            self.wake_heartbeat.clear()
-            if self.stopped.is_set():
-                return
-            renew_all = time.monotonic() >= next_all
+        while not self.stopped.wait(every):
             with self.lock:
-                tokens = list(self.leased) if renew_all else [t for t in self.checkpoints if t in self.leased]
-                sent = {t: self.checkpoints.pop(t) for t in tokens if t in self.checkpoints}
+                tokens = list(self.leased)
             for start in range(0, len(tokens), 500):
                 chunk = tokens[start:start + 500]
                 try:
-                    res = self.client.heartbeat_tasks(w.worker_id, [{"token": t, "checkpoints": sent.get(t)} for t in chunk],
-                                                      w.lease_ttl_ms)
+                    res = self.client.heartbeat_tasks(w.worker_id, [{"token": t} for t in chunk], w.lease_ttl_ms)
                 except Exception:
-                    with self.lock:  # sent again with the next heartbeat (and with the outcome in any case)
-                        for t in chunk:
-                            if t in sent and t in self.leased:
-                                self.checkpoints.setdefault(t, {}).update({**sent[t], **self.checkpoints.get(t, {})})
-                    continue
+                    continue  # renewed with the next heartbeat
                 with self.lock:
                     for lease in res.get("leases", []):
                         token = lease.get("lease_token")
@@ -1504,8 +1363,6 @@ class _Transport:
                             self.leased.pop(token, None)  # gone: its outcome will be refused, nothing to renew
                         elif token in self.leased:
                             self.cancelled[token] = bool(lease.get("cancel_requested"))
-            if renew_all:
-                next_all = time.monotonic() + every
             if time.monotonic() - last_reg > 10.0 and not w._stopping.is_set():
                 try:
                     w._register_blueprints()
@@ -1536,13 +1393,12 @@ class _Transport:
             acker.join(5.0)
         self.give_up.set()
         self.stopped.set()
-        self.wake_heartbeat.set()
         beat.join(5.0)
         self.running = False
 
 
 class JoobQWorker:
-    """In-app worker: runs up to `concurrency` jobs and workflow tasks at once with the app's context (`app_context`, or
+    """In-app worker: runs up to `concurrency` jobs and workflow steps at once with the app's context (`app_context`, or
     `scope_factory(task)` per task), and drains on SIGTERM/SIGINT. Its gateway calls (poll, outcomes, heartbeats) run
     on threads of their own (`_Transport`), so a handler never waits for HTTP."""
 
@@ -1601,18 +1457,12 @@ class JoobQWorker:
         if workflow_def.task_queue and workflow_def.task_queue not in self.task_queues:
             self.task_queues.append(workflow_def.task_queue)
         self._workflows[workflow_def.name] = workflow_def
-        # A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
-        # engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
-        self._handlers[workflow_def.name] = workflow_def.execute
+        # The engine conducts the workflow's runs and sends each step as its own task.
         self._handlers.update(workflow_def.activities())
         return self
 
     def handle_job(self, job_type: str, handler: Callable[[Any, ExecutionContext], Any]) -> "JoobQWorker":
         self._handlers[job_type] = handler
-        return self
-
-    def handle_workflow(self, name: str, handler: Callable[[Any, ExecutionContext], Any]) -> "JoobQWorker":
-        self._handlers[name] = handler
         return self
 
     def process_task(self, task: LeasedTask) -> Dict[str, Any]:
@@ -1631,14 +1481,11 @@ class JoobQWorker:
 
         try:
             output = invoke(0)
-        except WorkflowSuspended as wait:
-            self._settle(task, {"outcome": "complete", "output": None, "checkpoints": ctx.checkpoints, "suspend": wait.suspend})
-            return {"status": "waiting"}
         except Exception as exc:
             retryable = not isinstance(exc, NonRetryableError)
-            self._settle(task, {"outcome": "fail", **failure(exc, retryable, ctx.checkpoints)})
+            self._settle(task, {"outcome": "fail", **failure(exc, retryable)})
             return {"status": "failed"}
-        self._settle(task, {"outcome": "complete", "output": output, "checkpoints": ctx.checkpoints})
+        self._settle(task, {"outcome": "complete", "output": output})
         return {"status": "completed", "output": output}
 
     def _settle(self, task: LeasedTask, item: Dict[str, Any]) -> None:

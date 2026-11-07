@@ -29,13 +29,11 @@ no `ctx.app`. PHP forks its worker processes: each has its own copy of the app (
 chain. A middleware is `mw(ctx, next)`:
 
 - the first one registered is the **outermost**; the task's handler is the innermost call;
-- it wraps **one task**: a job, or a whole workflow task the worker conducts itself (once per lease, so once per resume);
-  the steps inside such a task are not wrapped one by one. When the engine conducts the run, each step arrives as a task
-  of its own (`kind: "activity"`); the contract does not yet say whether middleware wraps those, so do not rely on it;
+- it wraps **one task**: a job, or one workflow step (`kind` `activity`, `compensation` or `update`): the engine conducts
+  the run and sends each step as a task of its own;
 - it may run code around `next`, change the output `next` returns, or not call `next` at all: what it returns is
   acknowledged as the task's output;
-- it may catch the handler's errors, but must let the SDK's durable-wait suspension through (`WorkflowSuspended`, or the
-  error of class `WorkflowSuspended` in Rust): swallowing it acknowledges a waiting run as complete.
+- it may catch the handler's errors, and what it returns then is acknowledged as the output.
 
 <!--@include: ../snippets/middleware.md-->
 

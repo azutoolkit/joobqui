@@ -6,10 +6,10 @@
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
 //   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 //   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
-//   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
+//   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed or failed
 //   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
-//   - POST /api/v1/sdk/tasks/poll: Claim due job, activity, or workflow tasks from unpaused queues
-//   - POST /api/v1/sdk/tasks/{token}/complete: Commit task completion, checkpoints, and output
+//   - POST /api/v1/sdk/tasks/poll: Claim due jobs and workflow steps from unpaused queues
+//   - POST /api/v1/sdk/tasks/{token}/complete: Commit task completion and output
 //   - POST /api/v1/sdk/tasks/{token}/fail: Record structured polyglot task failure and stack frames
 //   - POST /api/v1/sdk/tasks/{token}/heartbeat: Extend an active task lease and check for cancellation
 //   - POST /api/v1/sdk/workers/register: Register or heartbeat a polyglot SDK worker
@@ -54,19 +54,6 @@ namespace JoobQ
         public NonRetryableException(string message) : base(message) { }
     }
 
-    /// <summary>A <c>WaitFor</c> whose signal did not arrive within its timeout (the run compensates and fails).</summary>
-    public sealed class SignalTimeoutException : NonRetryableException
-    {
-        public SignalTimeoutException(string message) : base(message) { }
-    }
-
-    /// <summary>Thrown inside <c>ExecuteAsync</c> at a durable wait: the worker hands the run back to the gateway.</summary>
-    public sealed class WorkflowSuspendedException : Exception
-    {
-        public Dictionary<string, object?> Suspend { get; }
-        public WorkflowSuspendedException(Dictionary<string, object?> suspend) : base($"waiting at {suspend["step_id"]}") => Suspend = suspend;
-    }
-
     /// <summary>The gateway answered with an error status.</summary>
     public sealed class GatewayException : Exception
     {
@@ -94,9 +81,9 @@ namespace JoobQ
     public delegate Task<object?> TaskHandler<TApp>(JsonNode? input, ExecutionContext<TApp> ctx);
 
     /// <summary>
-    /// Worker middleware: wraps the handler of one task (a job, or a whole workflow task). <c>next</c> runs the rest of
-    /// the chain and the handler; what the middleware returns is acknowledged as the task's output (it may change what
-    /// <c>next</c> returned, or not call <c>next</c>). It must let <see cref="WorkflowSuspendedException"/> through.
+    /// Worker middleware: wraps the handler of one task (a job, or one workflow step: an activity, compensation or update).
+    /// <c>next</c> runs the rest of the chain and the handler; what the middleware returns is acknowledged as the task's
+    /// output (it may change what <c>next</c> returned, or not call <c>next</c>).
     /// </summary>
     public delegate Task<object?> Middleware<TApp>(ExecutionContext<TApp> ctx, Func<Task<object?>> next);
 
@@ -512,8 +499,7 @@ namespace JoobQ
         /// <c>Output()</c>, <c>Ref()</c>, in objects and lists; the run's input when null; a literal value is an
         /// <see cref="ArgumentException"/> here). <c>compensate</c> undoes it (its input defaults to the child's output),
         /// <c>onlyIf</c> runs it only when truthy, <c>gate</c> only on one side of a change. A child is not retried: give the child workflow's own steps retries, and
-        /// the child workflow a <c>timeout_ms</c>. The child workflow must be registered before a run reaches this step. It
-        /// needs the workflow engine: a run the worker conducts itself fails at a child.
+        /// the child workflow a <c>timeout_ms</c>. The child workflow must be registered before a run reaches this step.
         /// </summary>
         public WorkflowBlueprint<TApp> Child(string name, string workflow, object? input = null,
                                              Compensation<TApp>? compensate = null, IEnumerable<string>? after = null, DataRef? onlyIf = null,
@@ -583,8 +569,7 @@ namespace JoobQ
         /// goes on; a cancelled step counts as finished with a null output, and a running one sees the cancel through
         /// <c>ctx.HeartbeatAsync()</c> (true: stop early). A <paramref name="nonCancellable"/> scope holds cleanup that still
         /// runs when the workflow is cancelled, times out or fails (it cannot have a timeout). Scopes do not nest; an empty
-        /// scope, a nested one or a non-cancellable one with a timeout is an <see cref="ArgumentException"/>. It needs the
-        /// workflow engine.
+        /// scope, a nested one or a non-cancellable one with a timeout is an <see cref="ArgumentException"/>.
         /// </summary>
         public WorkflowBlueprint<TApp> Scope(string name, Action<WorkflowBlueprint<TApp>> build, long? timeoutMs = null, bool nonCancellable = false)
         {
@@ -597,10 +582,10 @@ namespace JoobQ
             return this;
         }
 
-        /// <summary>Runs the branches built on the given blueprint concurrently; its output is {child: output}.</summary>
+        /// <summary>Starts the branches built on the given blueprint together; what follows waits for every branch.</summary>
         public WorkflowBlueprint<TApp> Parallel(Action<WorkflowBlueprint<TApp>> build) => Group("parallel", build);
 
-        /// <summary>Runs the nodes built on the given blueprint in order; its output is {child: output}.</summary>
+        /// <summary>Runs the nodes built on the given blueprint in order.</summary>
         public WorkflowBlueprint<TApp> Sequence(Action<WorkflowBlueprint<TApp>> build) => Group("sequence", build);
 
         private WorkflowBlueprint<TApp> Group(string kind, Action<WorkflowBlueprint<TApp>> build)
@@ -612,47 +597,11 @@ namespace JoobQ
         }
 
         /// <summary>
-        /// Runs the workflow from its checkpoints; when a node fails, compensates the finished steps in reverse order and
-        /// rethrows. The output is the last top-level node's.
-        /// </summary>
-        public async Task<object?> ExecuteAsync(JsonNode? input, ExecutionContext<TApp> ctx)
-        {
-            var compensations = new List<(string Step, Compensation<TApp> Comp)>();
-            JsonNode? last = null;
-            try
-            {
-                foreach (var node in _nodes) last = await RunAsync(node, input, ctx, compensations);
-                return last;
-            }
-            catch (WorkflowSuspendedException)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                List<(string Step, Compensation<TApp> Comp)> done;
-                lock (compensations) done = compensations.AsEnumerable().Reverse().ToList();
-                foreach (var (step, comp) in done)
-                {
-                    var compIn = Dsl.Resolve(comp.Input ?? Dsl.Output(step), input, ctx.Checkpoints);
-                    try
-                    {
-                        await ctx.StepAsync($"compensate:{step}", () => comp.Handler(compIn, ctx));
-                    }
-                    catch (Exception)
-                    {
-                        // the run fails with the original error
-                    }
-                }
-                throw;
-            }
-        }
-
-        /// <summary>
-        /// The handlers of this workflow's steps (and of the compensations of its steps, waits, timers and children), by the activity name the engine sends them under when it conducts the
-        /// run (<c>&lt;workflow&gt;/&lt;step&gt;</c>, compensations <c>&lt;workflow&gt;/&lt;step&gt;/compensate</c>). Each runs its step
-        /// once: the engine retries it, compensates and waits. The step's input is resolved as <c>ExecuteAsync</c> does,
-        /// against the run's input (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
+        /// The handlers of this workflow's steps (and of the compensations of its steps, waits, timers and children, and its
+        /// update handlers), by the activity name the engine sends them under (<c>&lt;workflow&gt;/&lt;step&gt;</c>, compensations
+        /// <c>&lt;workflow&gt;/&lt;step&gt;/compensate</c>, updates <c>&lt;workflow&gt;/@update/&lt;name&gt;</c>). Each runs its step once:
+        /// the engine conducts the run (it retries, compensates and waits). A step's input is resolved against the run's
+        /// input (the task's payload) and the outputs of the steps that completed (the task's checkpoints).
         /// </summary>
         public Dictionary<string, TaskHandler<TApp>> Activities()
         {
@@ -671,10 +620,10 @@ namespace JoobQ
                         default:
                             var step = node;
                             if (step.Kind == "step")
-                                found[ActivityName(Name, step.Name)] = (input, ctx) => step.Handler!(Dsl.Resolve(step.Input, input, ctx.Checkpoints), ctx);
+                                found[ActivityName(Name, step.Name)] = (input, ctx) => step.Handler!(Dsl.Resolve(step.Input, input, Done(ctx)), ctx);
                             if (step.Compensate is { } comp) // a step, wait, timer or child can be undone
                                 found[ActivityName(Name, step.Name, true)] =
-                                    (input, ctx) => comp.Handler(Dsl.Resolve(comp.Input ?? Dsl.Output(step.Name), input, ctx.Checkpoints), ctx);
+                                    (input, ctx) => comp.Handler(Dsl.Resolve(comp.Input ?? Dsl.Output(step.Name), input, Done(ctx)), ctx);
                             break;
                     }
                 }
@@ -695,61 +644,10 @@ namespace JoobQ
         /// <summary>The activity the engine sends an update handler of an SDK workflow under (<c>&lt;workflow&gt;/@update/&lt;name&gt;</c>).</summary>
         public static string UpdateActivityName(string workflowName, string update) => $"{workflowName}/@update/{update}";
 
-        private async Task<JsonNode?> RunAsync(Node node, JsonNode? input, ExecutionContext<TApp> ctx, List<(string, Compensation<TApp>)> comps)
-        {
-            switch (node.Kind)
-            {
-                case "sequence":
-                {
-                    var outObj = new JsonObject();
-                    foreach (var c in node.Children!) outObj[c.Name] = await RunAsync(c, input, ctx, comps);
-                    return outObj;
-                }
-                case "parallel":
-                {
-                    var tasks = node.Children!.Select(c => (c.Name, Task: RunAsync(c, input, ctx, comps))).ToList();
-                    await Task.WhenAll(tasks.Select(t => t.Task));
-                    var outObj = new JsonObject();
-                    foreach (var (name, t) in tasks) outObj[name] = t.Result;
-                    return outObj;
-                }
-                case "timer":
-                    if (ctx.Checkpoints.TryGetValue(node.Name, out var fired)) return fired?.DeepClone();
-                    throw new WorkflowSuspendedException(new() { ["step_id"] = node.Name, ["kind"] = "timer", ["duration_ms"] = node.Ms });
-                case "wait_for":
-                    if (ctx.Checkpoints.TryGetValue(node.Name, out var received)) return received?.DeepClone();
-                    if (ctx.Task.TimedOut.Contains(node.Name))
-                        throw new SignalTimeoutException($"No \"{node.Signal}\" signal arrived within {node.Ms} ms at {node.Name}");
-                    throw new WorkflowSuspendedException(new() { ["step_id"] = node.Name, ["kind"] = "signal", ["signal"] = node.Signal, ["timeout_ms"] = node.Ms });
-                case "child":
-                    throw new InvalidOperationException($"step '{node.Name}' is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
-                case "scope":
-                    throw new InvalidOperationException($"scope '{node.Name}' needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
-            }
-            var stepIn = Dsl.Resolve(node.Input, input, ctx.Checkpoints);
-            var output = await ctx.StepAsync(node.Name, async () =>
-            {
-                var attempts = Math.Max(1, node.Retry?.Attempts ?? 1);
-                var delay = node.Retry?.InitialMs ?? 0;
-                for (var attempt = 1; ; attempt++)
-                {
-                    try
-                    {
-                        return await node.Handler!(stepIn?.DeepClone(), ctx);
-                    }
-                    catch (Exception e) when (e is not NonRetryableException && e is not WorkflowSuspendedException && attempt < attempts)
-                    {
-                        if (delay > 0)
-                        {
-                            await Task.Delay((int)Math.Min(delay, 200));
-                            delay = (long)Math.Min(delay * node.Retry!.Backoff, node.Retry.MaximumMs);
-                        }
-                    }
-                }
-            });
-            if (node.Compensate != null) lock (comps) comps.Add((node.Name, node.Compensate));
-            return output;
-        }
+        private static readonly IReadOnlyDictionary<string, JsonNode?> NoSteps = new Dictionary<string, JsonNode?>();
+
+        /// <summary>The outputs of the run's completed steps, as the step's task carries them.</summary>
+        private static IReadOnlyDictionary<string, JsonNode?> Done(ExecutionContext<TApp> ctx) => ctx.Task.Checkpoints ?? NoSteps;
     }
 
     /// <summary>A task as the gateway leases it.</summary>
@@ -766,25 +664,22 @@ namespace JoobQ
         [JsonPropertyName("context")] public Dictionary<string, JsonNode?>? Context { get; set; }
         [JsonPropertyName("workflow_id")] public string? WorkflowId { get; set; }
         [JsonPropertyName("step_id")] public string? StepId { get; set; }
+        /// <summary>A workflow step's: the outputs of the run's completed steps (its references resolve against them).</summary>
         [JsonPropertyName("checkpoints")] public Dictionary<string, JsonNode?>? Checkpoints { get; set; }
         [JsonPropertyName("lease_until_ms")] public long LeaseUntilMs { get; set; }
-        /// <summary><c>WaitFor</c> steps whose signal did not arrive in time.</summary>
-        [JsonPropertyName("timed_out")] public List<string> TimedOut { get; set; } = new();
         /// <summary>An engine step's heartbeat timeout (null for most tasks): call <c>ctx.HeartbeatAsync()</c> more often than this.</summary>
         [JsonPropertyName("heartbeat_ms")] public long? HeartbeatMs { get; set; }
     }
 
-    /// <summary>What a running worker's transport offers a handler: checkpoints and cancellation, without HTTP.</summary>
+    /// <summary>What a running worker's transport offers a handler: cancellation, without HTTP.</summary>
     public interface ITaskTransport
     {
-        void Checkpoint(string leaseToken, string stepId, JsonNode? output);
         bool CancelRequested(string leaseToken);
     }
 
-    /// <summary>What a handler gets besides its input: the app's container, the request context, the task, checkpoints.</summary>
+    /// <summary>What a handler gets besides its input: the app's container, the request context, the task, heartbeats.</summary>
     public sealed class ExecutionContext<TApp>
     {
-        private readonly ConcurrentDictionary<string, JsonNode?> _checkpoints;
         private readonly JoobQClient? _client;
         private readonly long _leaseTtlMs;
         private readonly ITaskTransport? _transport;
@@ -798,7 +693,6 @@ namespace JoobQ
         /// <summary>The request context the producer attached (tenant_id, request_id, traceparent, ...).</summary>
         public Dictionary<string, JsonNode?> Context { get; }
         public int Attempt => Task.Attempt;
-        public IReadOnlyDictionary<string, JsonNode?> Checkpoints => _checkpoints;
 
         public ExecutionContext(TApp app, LeasedTask task, string workerId, JoobQClient? client, long leaseTtlMs = 30000, ITaskTransport? transport = null)
         {
@@ -807,39 +701,11 @@ namespace JoobQ
             Task = task;
             WorkerId = workerId;
             Context = new Dictionary<string, JsonNode?>(task.Context ?? new());
-            _checkpoints = new ConcurrentDictionary<string, JsonNode?>(task.Checkpoints ?? new());
             _client = client;
             _leaseTtlMs = leaseTtlMs;
         }
 
         public string DedupeKey => $"{Task.WorkflowId ?? Task.Id}:{Task.StepId ?? Task.Name}:{Task.Attempt}";
-
-        /// <summary>
-        /// Runs the action once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at
-        /// once (by the worker's heartbeat loop, not this task) so a worker that takes the run over resumes after it.
-        /// </summary>
-        public async Task<JsonNode?> StepAsync(string stepId, Func<Task<object?>> action)
-        {
-            if (_checkpoints.TryGetValue(stepId, out var existing)) return existing?.DeepClone();
-            var result = Dsl.ToNode(await action());
-            _checkpoints[stepId] = result;
-            if (Task.WorkflowId != null && _transport != null)
-            {
-                _transport.Checkpoint(Task.LeaseToken, stepId, result?.DeepClone());
-            }
-            else if (Task.WorkflowId != null && _client != null)
-            {
-                try
-                {
-                    await _client.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, new Dictionary<string, JsonNode?> { [stepId] = result?.DeepClone() });
-                }
-                catch (Exception)
-                {
-                    // reported again with the outcome
-                }
-            }
-            return result?.DeepClone();
-        }
 
         /// <summary>
         /// True when cancellation was requested. In a running worker it answers what the last lease renewal said (and asks
@@ -866,7 +732,7 @@ namespace JoobQ
                 {
                     try
                     {
-                        var cancel = await _client.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, null, ct);
+                        var cancel = await _client.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, ct);
                         lock (_beatLock) _beatCancel = cancel;
                     }
                     catch (Exception) when (!ct.IsCancellationRequested)
@@ -879,7 +745,7 @@ namespace JoobQ
                 if (cancelled) return true;
             }
             if (_transport != null) return _transport.CancelRequested(Task.LeaseToken);
-            return _client != null && await _client.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, null, ct);
+            return _client != null && await _client.HeartbeatTaskAsync(Task.LeaseToken, WorkerId, _leaseTtlMs, ct);
         }
 
         private Dictionary<string, object?> Merged(Dictionary<string, object?>? extra)
@@ -899,9 +765,9 @@ namespace JoobQ
             => Client.EnqueueJobAsync(queue, jobType, payload, Merged(null), maxRetries, ct);
 
         /// <summary>Starts a workflow, carrying this handler's context on (see <see cref="JoobQClient.StartWorkflowAsync"/>).</summary>
-        public Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", CancellationToken ct = default,
+        public Task<string> StartWorkflowAsync(string name, object? input = null, CancellationToken ct = default,
             string? workflowId = null, Dictionary<string, object?>? searchAttributes = null, string? build = null)
-            => Client.StartWorkflowAsync(name, input, taskQueue, Merged(null), ct, workflowId, searchAttributes, build);
+            => Client.StartWorkflowAsync(name, input, Merged(null), ct, workflowId, searchAttributes, build);
 
         public Task<JsonNode?> RegisterScheduleAsync(string name, string queue, string jobType, string? cron = null, string? every = null,
             string timezone = "UTC", object? payload = null, int maxRetries = 3, string[]? encryptFields = null, string? uniqueKey = null, CancellationToken ct = default)
@@ -1012,14 +878,15 @@ namespace JoobQ
         /// <summary>
         /// Starts a workflow run and answers its id. <paramref name="workflowId"/> picks the id (the gateway makes one
         /// when null), <paramref name="searchAttributes"/> sets the run's search attributes and <paramref name="build"/>
-        /// pins it to a worker build (both Pro).
+        /// pins it to a worker build (both Pro). The engine runs it on the task queue of the blueprint registered as
+        /// <paramref name="name"/>.
         /// </summary>
-        public async Task<string> StartWorkflowAsync(string name, object? input = null, string taskQueue = "workflows", Dictionary<string, object?>? context = null, CancellationToken ct = default,
+        public async Task<string> StartWorkflowAsync(string name, object? input = null, Dictionary<string, object?>? context = null, CancellationToken ct = default,
             string? workflowId = null, Dictionary<string, object?>? searchAttributes = null, string? build = null)
         {
             var res = await PostAsync("/api/v1/sdk/workflows", new Dictionary<string, object?>
             {
-                ["name"] = name, ["input"] = input, ["task_queue"] = taskQueue, ["context"] = ContextOf(context),
+                ["name"] = name, ["input"] = input, ["context"] = ContextOf(context),
                 ["id"] = workflowId, ["search_attributes"] = searchAttributes, ["build"] = build,
             }, ct);
             return res?["id"]?.GetValue<string>() ?? "";
@@ -1125,32 +992,31 @@ namespace JoobQ
             return res?["tasks"]?.Deserialize<List<LeasedTask>>() ?? new List<LeasedTask>();
         }
 
-        public async Task<bool> HeartbeatTaskAsync(string leaseToken, string workerId, long leaseTtlMs = 30000, Dictionary<string, JsonNode?>? checkpoints = null, CancellationToken ct = default)
+        public async Task<bool> HeartbeatTaskAsync(string leaseToken, string workerId, long leaseTtlMs = 30000, CancellationToken ct = default)
         {
             var res = await PostAsync($"/api/v1/sdk/tasks/{Uri.EscapeDataString(leaseToken)}/heartbeat", new Dictionary<string, object?>
             {
-                ["worker_id"] = workerId, ["lease_ttl_ms"] = leaseTtlMs, ["checkpoints"] = checkpoints,
+                ["worker_id"] = workerId, ["lease_ttl_ms"] = leaseTtlMs,
             }, ct);
             return res?["cancel_requested"]?.GetValue<bool>() ?? false;
         }
 
-        public Task CompleteTaskAsync(string leaseToken, string workerId, object? output = null, IReadOnlyDictionary<string, JsonNode?>? checkpoints = null,
-                                      Dictionary<string, object?>? suspend = null, CancellationToken ct = default)
+        public Task CompleteTaskAsync(string leaseToken, string workerId, object? output = null, CancellationToken ct = default)
             => PostAsync($"/api/v1/sdk/tasks/{Uri.EscapeDataString(leaseToken)}/complete", new Dictionary<string, object?>
             {
-                ["worker_id"] = workerId, ["output"] = output, ["checkpoints"] = checkpoints?.ToDictionary(kv => kv.Key, kv => kv.Value?.DeepClone()), ["suspend"] = suspend,
+                ["worker_id"] = workerId, ["output"] = output,
             }, ct);
 
-        public Task FailTaskAsync(string leaseToken, string workerId, Exception ex, bool retryable = true, IReadOnlyDictionary<string, JsonNode?>? checkpoints = null, CancellationToken ct = default)
+        public Task FailTaskAsync(string leaseToken, string workerId, Exception ex, bool retryable = true, CancellationToken ct = default)
         {
-            var body = Failure(ex, retryable, checkpoints);
+            var body = Failure(ex, retryable);
             body["worker_id"] = workerId;
             return PostAsync($"/api/v1/sdk/tasks/{Uri.EscapeDataString(leaseToken)}/fail", body, ct);
         }
 
         /// <summary>
         /// Settles up to 100 leases in one call (<c>POST /sdk/tasks/ack</c>). An item is <c>{token, outcome: "complete",
-        /// output, checkpoints, suspend}</c> or <c>{token, outcome: "fail", ...Failure(ex)}</c>; each gets its own result.
+        /// output}</c> or <c>{token, outcome: "fail", ...Failure(ex)}</c>; each gets its own result.
         /// </summary>
         public async Task<JsonArray> AckTasksAsync(string workerId, IReadOnlyList<Dictionary<string, object?>> items, CancellationToken ct = default)
         {
@@ -1158,7 +1024,7 @@ namespace JoobQ
             return res?["results"] as JsonArray ?? new JsonArray();
         }
 
-        /// <summary>Renews many leases in one call (<c>POST /sdk/tasks/heartbeat</c>); leases are <c>{token, checkpoints?}</c>.</summary>
+        /// <summary>Renews many leases in one call (<c>POST /sdk/tasks/heartbeat</c>); leases are <c>{token}</c>.</summary>
         public async Task<JsonArray> HeartbeatTasksAsync(string workerId, IReadOnlyList<Dictionary<string, object?>> leases, long leaseTtlMs = 30000, CancellationToken ct = default)
         {
             var res = await PostAsync("/api/v1/sdk/tasks/heartbeat", new Dictionary<string, object?>
@@ -1169,7 +1035,7 @@ namespace JoobQ
         }
 
         /// <summary>The fields that report <paramref name="ex"/> to the gateway (fail, and a fail item of <c>AckTasksAsync</c>).</summary>
-        public static Dictionary<string, object?> Failure(Exception ex, bool retryable = true, IReadOnlyDictionary<string, JsonNode?>? checkpoints = null)
+        public static Dictionary<string, object?> Failure(Exception ex, bool retryable = true)
         {
             var frames = new StackTrace(ex, true).GetFrames()
                 .Select(f => new Dictionary<string, object?>
@@ -1185,7 +1051,6 @@ namespace JoobQ
                 ["error_class"] = ex.GetType().Name, ["error_message"] = message.Length > 4000 ? message[..4000] : message,
                 ["retryable"] = retryable, ["sdk_language"] = "dotnet", ["stack_frames"] = frames,
                 ["raw_stacktrace"] = raw.Length > 4000 ? raw[..4000] : raw,
-                ["checkpoints"] = checkpoints?.ToDictionary(kv => kv.Key, kv => kv.Value?.DeepClone()),
             };
         }
 
@@ -1206,7 +1071,7 @@ namespace JoobQ
     }
 
     /// <summary>
-    /// In-app worker: runs up to <c>Concurrency</c> jobs and workflow tasks at once with the app's container, and on
+    /// In-app worker: runs up to <c>Concurrency</c> jobs and workflow steps at once with the app's container, and on
     /// SIGTERM/SIGINT (or cancellation, or <c>Stop</c>) drains, sends the outcomes and deregisters.
     /// Its gateway calls run as tasks of their own, never in a handler's way: a poll loop keeps a small buffer of leased
     /// tasks (free slots plus <c>Prefetch</c>), an ack loop sends the outcomes handlers queue (<c>POST /sdk/tasks/ack</c>,
@@ -1261,9 +1126,7 @@ namespace JoobQ
         {
             AddQueue(wf.TaskQueue);
             _workflows[wf.Name] = wf;
-            // A run the SDK worker conducts arrives as one workflow task (ExecuteAsync, kept for runs started before the
-            // engine conducted them); a run the engine conducts sends each step as its own task (Activities).
-            _handlers[wf.Name] = (input, ctx) => wf.ExecuteAsync(input, ctx);
+            // The engine conducts the workflow's runs and sends each step as its own task.
             foreach (var (name, handler) in wf.Activities()) _handlers[name] = handler;
             return this;
         }
@@ -1331,7 +1194,7 @@ namespace JoobQ
         {
             if (!_handlers.TryGetValue(task.Name, out var handler))
             {
-                await SettleAsync(task, FailItem(new NonRetryableException($"No handler registered for {task.Name}"), false, null));
+                await SettleAsync(task, FailItem(new NonRetryableException($"No handler registered for {task.Name}"), false));
                 return;
             }
             var ctx = new ExecutionContext<TApp>(_app, task, _workerId, _client, LeaseTtlMs, _transport);
@@ -1340,31 +1203,20 @@ namespace JoobQ
             {
                 output = await InvokeAsync(handler, task, ctx);
             }
-            catch (WorkflowSuspendedException e)
-            {
-                await SettleAsync(task, new Dictionary<string, object?>
-                {
-                    ["outcome"] = "complete", ["output"] = null, ["checkpoints"] = Snapshot(ctx.Checkpoints), ["suspend"] = e.Suspend,
-                });
-                return;
-            }
             catch (Exception e)
             {
-                await SettleAsync(task, FailItem(e, e is not NonRetryableException, ctx.Checkpoints));
+                await SettleAsync(task, FailItem(e, e is not NonRetryableException));
                 return;
             }
             await SettleAsync(task, new Dictionary<string, object?>
             {
-                ["outcome"] = "complete", ["output"] = output, ["checkpoints"] = Snapshot(ctx.Checkpoints),
+                ["outcome"] = "complete", ["output"] = output,
             });
         }
 
-        private static Dictionary<string, JsonNode?> Snapshot(IReadOnlyDictionary<string, JsonNode?> checkpoints)
-            => checkpoints.ToDictionary(kv => kv.Key, kv => kv.Value?.DeepClone());
-
-        private static Dictionary<string, object?> FailItem(Exception e, bool retryable, IReadOnlyDictionary<string, JsonNode?>? checkpoints)
+        private static Dictionary<string, object?> FailItem(Exception e, bool retryable)
         {
-            var item = JoobQClient.Failure(e, retryable, checkpoints);
+            var item = JoobQClient.Failure(e, retryable);
             item["outcome"] = "fail";
             return item;
         }
@@ -1434,7 +1286,6 @@ namespace JoobQ
             public readonly Channel<Dictionary<string, object?>> Acks;
             public readonly ConcurrentDictionary<string, bool> Leased = new();
             public readonly ConcurrentDictionary<string, bool> Cancelled = new();
-            public readonly Dictionary<string, Dictionary<string, JsonNode?>> Checkpoints = new();
             public readonly Signal Changed = new();
             public readonly Signal BeatWake = new();
             public readonly CancellationTokenSource GiveUp = new();
@@ -1453,27 +1304,12 @@ namespace JoobQ
                 catch (ChannelClosedException) { }
             }
 
-            public void Checkpoint(string token, string stepId, JsonNode? output)
-            {
-                lock (Checkpoints)
-                {
-                    if (!Checkpoints.TryGetValue(token, out var cp)) Checkpoints[token] = cp = new Dictionary<string, JsonNode?>();
-                    cp[stepId] = output;
-                }
-                BeatWake.Set();
-            }
-
-            public bool CancelRequested(string token)
-            {
-                BeatWake.Set();
-                return Cancelled.TryGetValue(token, out var c) && c;
-            }
+            public bool CancelRequested(string token) => Cancelled.TryGetValue(token, out var c) && c;
 
             public void Release(string token)
             {
                 Leased.TryRemove(token, out _);
                 Cancelled.TryRemove(token, out _);
-                lock (Checkpoints) { Checkpoints.Remove(token); }
             }
         }
 
@@ -1536,23 +1372,10 @@ namespace JoobQ
             {
                 await t.BeatWake.WaitAsync(nextAll - DateTime.UtcNow);
                 if (t.BeatStop) return;
-                var all = DateTime.UtcNow >= nextAll;
-                List<string> tokens;
-                var sent = new Dictionary<string, Dictionary<string, JsonNode?>>();
-                lock (t.Checkpoints)
+                if (DateTime.UtcNow < nextAll) continue;
+                foreach (var chunk in t.Leased.Keys.ToList().Chunk(500))
                 {
-                    tokens = all ? t.Leased.Keys.ToList() : t.Checkpoints.Keys.Where(k => t.Leased.ContainsKey(k)).ToList();
-                    foreach (var token in tokens)
-                    {
-                        if (t.Checkpoints.Remove(token, out var cp)) sent[token] = cp;
-                    }
-                }
-                foreach (var chunk in tokens.Chunk(500))
-                {
-                    var leases = chunk.Select(token => new Dictionary<string, object?>
-                    {
-                        ["token"] = token, ["checkpoints"] = sent.TryGetValue(token, out var cp) ? cp : null,
-                    }).ToList();
+                    var leases = chunk.Select(token => new Dictionary<string, object?> { ["token"] = token }).ToList();
                     try
                     {
                         foreach (var lease in await _client.HeartbeatTasksAsync(_workerId, leases, LeaseTtlMs))
@@ -1564,19 +1387,10 @@ namespace JoobQ
                     }
                     catch (Exception)
                     {
-                        lock (t.Checkpoints) // sent again with the next heartbeat (and with the outcome in any case)
-                        {
-                            foreach (var token in chunk)
-                            {
-                                if (!sent.TryGetValue(token, out var old) || !t.Leased.ContainsKey(token)) continue;
-                                var merged = new Dictionary<string, JsonNode?>(old);
-                                if (t.Checkpoints.TryGetValue(token, out var newer)) foreach (var (k, v) in newer) merged[k] = v;
-                                t.Checkpoints[token] = merged;
-                            }
-                        }
+                        // renewed with the next heartbeat
                     }
                 }
-                if (all) nextAll = DateTime.UtcNow + every;
+                nextAll = DateTime.UtcNow + every;
                 if (!_stop.IsCancellationRequested && lastRegister.Elapsed > TimeSpan.FromSeconds(10))
                 {
                     try { await RegisterAsync(concurrency); } catch (Exception) { }

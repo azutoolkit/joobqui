@@ -2,8 +2,7 @@
 
 <ProNote feature="Workflows" />
 
-These constructs are conducted by the engine (the default, `JOOBQUI_WORKFLOW_ENGINE` on). With the engine off the
-worker conducts runs itself and cannot honour them, so a blueprint that uses them is refused with 422.
+The engine conducts every run, so these constructs work in every SDK: the worker only runs the steps it is sent.
 
 ## Cancellation scopes: `scope`
 

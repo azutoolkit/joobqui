@@ -34,8 +34,7 @@ terminating it (`.../terminate`) ends it at once. See [Operating runs](./operati
 
 A wait (`wait_for`), a timer or a child node can name a compensation too, written as on a step; its input defaults to
 the node's own output (the signal's payload, the timer's output, the child run's output). It runs with the others, newest
-first, when the run fails after the node completed. A skipped node (`only_if`) is not compensated. With the engine off a
-compensation on a wait or a timer is refused (422).
+first, when the run fails after the node completed. A skipped node (`only_if`) is not compensated.
 
 <!--@include: ../../snippets/wf-wait-compensation.md-->
 

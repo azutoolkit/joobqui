@@ -6,10 +6,10 @@
 //   - GET /api/v1/sdk/openapi.json: Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document
 //   - POST /api/v1/sdk/rate-limit: Reserve one slot of a sliding-window rate limit (Pro)
 //   - POST /api/v1/sdk/schedules: Register a code-declared cron/recurring job or workflow schedule, idempotent by name
-//   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed, suspended or failed
+//   - POST /api/v1/sdk/tasks/ack: Settle up to 100 task leases in one call, each completed or failed
 //   - POST /api/v1/sdk/tasks/heartbeat: Extend every lease a worker holds in one call and check each for cancellation
-//   - POST /api/v1/sdk/tasks/poll: Claim due job, activity, or workflow tasks from unpaused queues
-//   - POST /api/v1/sdk/tasks/{token}/complete: Commit task completion, checkpoints, and output
+//   - POST /api/v1/sdk/tasks/poll: Claim due jobs and workflow steps from unpaused queues
+//   - POST /api/v1/sdk/tasks/{token}/complete: Commit task completion and output
 //   - POST /api/v1/sdk/tasks/{token}/fail: Record structured polyglot task failure and stack frames
 //   - POST /api/v1/sdk/tasks/{token}/heartbeat: Extend an active task lease and check for cancellation
 //   - POST /api/v1/sdk/workers/register: Register or heartbeat a polyglot SDK worker
@@ -58,7 +58,6 @@ pub struct Error {
     /// The gateway's status when the gateway refused a call.
     pub status: Option<u16>,
     pub backtrace: String,
-    suspend: Option<Value>,
 }
 
 impl Error {
@@ -84,17 +83,7 @@ impl Error {
             retryable,
             status: None,
             backtrace: std::backtrace::Backtrace::force_capture().to_string(),
-            suspend: None,
         }
-    }
-
-    fn suspended(suspend: Value) -> Self {
-        Error { class: "WorkflowSuspended".into(), message: "waiting".into(), retryable: true, status: None, backtrace: String::new(), suspend: Some(suspend) }
-    }
-
-    /// True for the marker a durable wait raises inside `Workflow::execute` (the worker suspends the run).
-    pub fn is_suspended(&self) -> bool {
-        self.suspend.is_some()
     }
 
     /// The frames of the backtrace, innermost first, without the SDK's own and the runtime's frames.
@@ -313,19 +302,17 @@ pub struct LeasedTask {
     pub workflow_id: Option<String>,
     #[serde(default)]
     pub step_id: Option<String>,
+    /// A step's: the outputs of the run's completed steps, by step name (its input's references resolve against them).
     #[serde(default)]
     pub checkpoints: Map,
     #[serde(default)]
     pub lease_until_ms: i64,
-    /// `wait_for` steps whose signal did not arrive in time.
-    #[serde(default)]
-    pub timed_out: Vec<String>,
     /// An engine step's heartbeat timeout (its `heartbeat_ms`): call `ctx.heartbeat()` more often than this.
     #[serde(default)]
     pub heartbeat_ms: Option<u64>,
 }
 
-/// What a handler gets besides its input: the app's container (`app`), the request context, the task, checkpoints.
+/// What a handler gets besides its input: the app's container (`app`), the request context, the task.
 pub struct ExecutionContext<TApp> {
     pub app: Arc<TApp>,
     pub task: LeasedTask,
@@ -333,7 +320,6 @@ pub struct ExecutionContext<TApp> {
     /// The request context the producer attached (tenant_id, request_id, traceparent, ...).
     pub context: Map,
     client: Option<JoobQClient>,
-    checkpoints: Mutex<Map>,
     lease_ttl_ms: u64,
     transport: Option<Arc<Transport>>,
     /// When `heartbeat` last told the engine the step is alive, and whether that answer asked for cancellation.
@@ -343,8 +329,7 @@ pub struct ExecutionContext<TApp> {
 impl<TApp> ExecutionContext<TApp> {
     pub fn new(app: Arc<TApp>, task: LeasedTask, worker_id: impl Into<String>, client: Option<JoobQClient>, lease_ttl_ms: u64) -> Self {
         let context = task.context.clone();
-        let checkpoints = Mutex::new(task.checkpoints.clone());
-        ExecutionContext { app, task, worker_id: worker_id.into(), context, client, checkpoints, lease_ttl_ms, transport: None, beat: Mutex::new((None, false)) }
+        ExecutionContext { app, task, worker_id: worker_id.into(), context, client, lease_ttl_ms, transport: None, beat: Mutex::new((None, false)) }
     }
 
     pub fn attempt(&self) -> i64 {
@@ -357,37 +342,8 @@ impl<TApp> ExecutionContext<TApp> {
         format!("{}:{}:{}", wf, step, self.task.attempt)
     }
 
-    pub fn checkpoint(&self, step_id: &str) -> Option<Value> {
-        self.checkpoints.lock().unwrap().get(step_id).cloned()
-    }
-
-    pub fn checkpoints(&self) -> Map {
-        self.checkpoints.lock().unwrap().clone()
-    }
-
-    /// Runs `f` once per workflow run: a recorded checkpoint is returned instead, and a new one is reported at once
-    /// (by the worker's heartbeat thread, not this one) so a worker that takes the run over resumes after it.
-    pub fn step<F>(&self, step_id: &str, f: F) -> Result<Value>
-    where
-        F: FnOnce() -> Result<Value>,
-    {
-        if let Some(v) = self.checkpoint(step_id) {
-            return Ok(v);
-        }
-        let value = f()?;
-        self.checkpoints.lock().unwrap().insert(step_id.to_string(), value.clone());
-        if let (Some(transport), Some(_)) = (&self.transport, &self.task.workflow_id) {
-            transport.checkpoint(&self.task.lease_token, step_id, value.clone());
-        } else if let (Some(client), Some(_)) = (&self.client, &self.task.workflow_id) {
-            let mut one = Map::new();
-            one.insert(step_id.to_string(), value.clone());
-            let _ = client.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms, Some(one));
-        }
-        Ok(value)
-    }
-
-    /// True when cancellation was requested. In a running worker it answers what the last lease renewal said (and asks
-    /// for one) without waiting for the gateway; the worker renews every lease on its own. For a step with
+    /// True when cancellation was requested. In a running worker it answers what the last lease renewal said without
+    /// waiting for the gateway; the worker renews every lease on its own. For a step with
     /// `heartbeat_ms` it also tells the engine the step is alive (`POST /sdk/tasks/:token/heartbeat`, at most every
     /// third of `heartbeat_ms`): the worker's own renewals do not, so a handler that stops calling this is timed out.
     pub fn heartbeat(&self) -> Result<bool> {
@@ -404,7 +360,7 @@ impl<TApp> ExecutionContext<TApp> {
             };
             if due {
                 // A failed call is ignored: the next window's beat tries again, the engine's deadline decides.
-                if let Ok(cancel) = client.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms, None) {
+                if let Ok(cancel) = client.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms) {
                     self.beat.lock().unwrap_or_else(|e| e.into_inner()).1 |= cancel;
                 }
             }
@@ -416,7 +372,7 @@ impl<TApp> ExecutionContext<TApp> {
             return Ok(t.cancel_requested(&self.task.lease_token));
         }
         match &self.client {
-            Some(c) => c.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms, None),
+            Some(c) => c.heartbeat_task(&self.task.lease_token, &self.worker_id, self.lease_ttl_ms),
             None => Ok(false),
         }
     }
@@ -592,7 +548,6 @@ pub struct EnqueueJob {
 #[derive(Debug, Clone, Default)]
 pub struct StartOptions {
     pub id: Option<String>,
-    pub task_queue: Option<String>,
     pub context: Map,
     /// Search attributes the run starts with (Pro).
     pub search_attributes: Option<Map>,
@@ -942,12 +897,6 @@ impl<TApp> Node<TApp> {
             }
         }
     }
-
-    fn name(&self) -> &str {
-        match self {
-            Node::Step { name, .. } | Node::WaitFor { name, .. } | Node::Timer { name, .. } | Node::Child { name, .. } | Node::Group { name, .. } | Node::Scope { name, .. } => name,
-        }
-    }
 }
 
 /// A code-first workflow, the same DSL as `JoobQPro::Workflows::DSL` (step, wait_for, timer, child, parallel,
@@ -1218,35 +1167,11 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
         self
     }
 
-    /// Runs the workflow from its checkpoints (see `ExecutionContext::step`); compensates the finished steps in reverse
-    /// order when a node fails. The output is the last top-level node's.
-    pub fn execute(&self, workflow_input: &Value, ctx: &ExecutionContext<TApp>) -> Result<Value> {
-        let compensations: Mutex<Vec<(String, Compensation<TApp>)>> = Mutex::new(vec![]);
-        let mut last = Value::Null;
-        for node in &self.nodes {
-            match run_node(node, workflow_input, ctx, &compensations) {
-                Ok(v) => last = v,
-                Err(e) if e.is_suspended() => return Err(e),
-                Err(e) => {
-                    let done = compensations.lock().unwrap().clone();
-                    for (step, comp) in done.into_iter().rev() {
-                        let spec = comp.input.clone().unwrap_or_else(|| output(&step, None));
-                        let comp_in = resolve_references(&spec, workflow_input, &ctx.checkpoints());
-                        let _ = ctx.step(&format!("compensate:{}", step), || (comp.handler)(comp_in, ctx));
-                    }
-                    return Err(e);
-                }
-            }
-        }
-        Ok(last)
-    }
-
-    /// The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the
-    /// run (`<workflow>/<step>`, compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine
-    /// retries it, compensates and waits. The step's input is resolved as `execute` does, against the run's input
-    /// (the task's payload) and the outputs of the steps that completed (the task's checkpoints). Steps in a scope
-    /// are included; an update handler is `<workflow>/@update/<name>` and gets the task's payload as is (the engine
-    /// resolved its input).
+    /// The handlers of this workflow's steps, by the activity name the engine sends them under (`<workflow>/<step>`,
+    /// compensations `<workflow>/<step>/compensate`). Each runs its step once: the engine conducts the run (it retries,
+    /// compensates and waits). A step's input is resolved against the run's input (the task's payload) and the outputs
+    /// of the steps that completed (the task's checkpoints). Steps in a scope are included; an update handler is
+    /// `<workflow>/@update/<name>` and gets the task's payload as is (the engine resolved its input).
     pub fn activities(&self) -> HashMap<String, Handler<TApp>> {
         fn visit<TApp: Send + Sync + 'static>(workflow: &str, nodes: &[Node<TApp>], found: &mut HashMap<String, Handler<TApp>>) {
             for node in nodes {
@@ -1260,7 +1185,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
                         found.insert(
                             activity_name(workflow, name, false),
                             Arc::new(move |workflow_input: Value, ctx: &ExecutionContext<TApp>| {
-                                handler(resolve_references(&spec, &workflow_input, &ctx.checkpoints()), ctx)
+                                handler(resolve_references(&spec, &workflow_input, &ctx.task.checkpoints), ctx)
                             }),
                         );
                         (name, extras)
@@ -1274,7 +1199,7 @@ impl<TApp: Send + Sync + 'static> Workflow<TApp> {
                     found.insert(
                         activity_name(workflow, name, true),
                         Arc::new(move |workflow_input: Value, ctx: &ExecutionContext<TApp>| {
-                            comp_handler(resolve_references(&comp_spec, &workflow_input, &ctx.checkpoints()), ctx)
+                            comp_handler(resolve_references(&comp_spec, &workflow_input, &ctx.task.checkpoints), ctx)
                         }),
                     );
                 }
@@ -1303,75 +1228,6 @@ fn activity_name(workflow: &str, step: &str, compensate: bool) -> String {
         format!("{}/{}/compensate", workflow, step)
     } else {
         format!("{}/{}", workflow, step)
-    }
-}
-
-fn run_node<TApp: Send + Sync + 'static>(
-    node: &Node<TApp>,
-    input: &Value,
-    ctx: &ExecutionContext<TApp>,
-    comps: &Mutex<Vec<(String, Compensation<TApp>)>>,
-) -> Result<Value> {
-    match node {
-        Node::Group { parallel: false, children, .. } => {
-            let mut out = Map::new();
-            for c in children {
-                out.insert(c.name().to_string(), run_node(c, input, ctx, comps)?);
-            }
-            Ok(Value::Object(out))
-        }
-        Node::Group { parallel: true, children, .. } => {
-            let results: Vec<(String, Result<Value>)> = thread::scope(|s| {
-                let handles: Vec<_> = children.iter().map(|c| (c.name().to_string(), s.spawn(move || run_node(c, input, ctx, comps)))).collect();
-                handles.into_iter().map(|(n, h)| (n, h.join().unwrap_or_else(|_| Err(Error::new("parallel branch panicked"))))).collect()
-            });
-            let mut out = Map::new();
-            for (name, r) in results {
-                out.insert(name, r?);
-            }
-            Ok(Value::Object(out))
-        }
-        Node::Timer { name, duration_ms, .. } => match ctx.checkpoint(name) {
-            Some(v) => Ok(v),
-            None => Err(Error::suspended(json!({"step_id": name, "kind": "timer", "duration_ms": duration_ms}))),
-        },
-        Node::WaitFor { name, signal, timeout_ms, .. } => {
-            if let Some(v) = ctx.checkpoint(name) {
-                return Ok(v);
-            }
-            if ctx.task.timed_out.iter().any(|t| t == name) {
-                return Err(Error::non_retryable(format!("No {:?} signal arrived within {} ms at {}", signal, timeout_ms, name)).with_class("SignalTimeout"));
-            }
-            Err(Error::suspended(json!({"step_id": name, "kind": "signal", "signal": signal, "timeout_ms": timeout_ms})))
-        }
-        Node::Child { name, .. } => Err(Error::new(format!("step {:?} is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)", name))),
-        Node::Scope { name, .. } => Err(Error::new(format!("scope {:?} needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)", name))),
-        Node::Step { name, handler, input: spec, retry, extras, .. } => {
-            let step_in = resolve_references(spec, input, &ctx.checkpoints());
-            let out = ctx.step(name, || {
-                let attempts = retry.as_ref().map(|r| r.attempts.max(1)).unwrap_or(1);
-                let mut delay = retry.as_ref().map(|r| r.initial_ms).unwrap_or(0);
-                let mut attempt = 0;
-                loop {
-                    attempt += 1;
-                    match handler(step_in.clone(), ctx) {
-                        Ok(v) => return Ok(v),
-                        Err(e) if !e.retryable || e.is_suspended() || attempt >= attempts => return Err(e),
-                        Err(_) => {
-                            if delay > 0 {
-                                thread::sleep(Duration::from_millis(delay.min(200)));
-                                let r = retry.as_ref().unwrap();
-                                delay = ((delay as f64 * r.backoff) as u64).min(r.maximum_ms);
-                            }
-                        }
-                    }
-                }
-            })?;
-            if let Some(c) = &extras.compensate {
-                comps.lock().unwrap().push((name.clone(), c.clone()));
-            }
-            Ok(out)
-        }
     }
 }
 
@@ -1491,7 +1347,6 @@ impl JoobQClient {
     pub fn start_workflow(&self, name: &str, input: Value, options: StartOptions) -> Result<String> {
         let res = self.post("/api/v1/sdk/workflows", json!({
             "name": name, "input": input, "context": options.context, "id": options.id,
-            "task_queue": options.task_queue.unwrap_or_else(|| "workflows".into()),
             "search_attributes": options.search_attributes, "build": options.build,
         }))?;
         Ok(res["id"].as_str().unwrap_or_default().to_string())
@@ -1603,35 +1458,33 @@ impl JoobQClient {
         Ok(serde_json::from_value(res["tasks"].clone()).unwrap_or_default())
     }
 
-    pub fn heartbeat_task(&self, token: &str, worker_id: &str, lease_ttl_ms: u64, checkpoints: Option<Map>) -> Result<bool> {
+    pub fn heartbeat_task(&self, token: &str, worker_id: &str, lease_ttl_ms: u64) -> Result<bool> {
         let res = self.post(&format!("/api/v1/sdk/tasks/{}/heartbeat", token), json!({
-            "worker_id": worker_id, "lease_ttl_ms": lease_ttl_ms, "checkpoints": checkpoints,
+            "worker_id": worker_id, "lease_ttl_ms": lease_ttl_ms,
         }))?;
         Ok(res["cancel_requested"].as_bool().unwrap_or(false))
     }
 
-    pub fn complete_task(&self, token: &str, worker_id: &str, output: Value, checkpoints: Option<Map>, suspend: Option<Value>) -> Result<()> {
-        self.post(&format!("/api/v1/sdk/tasks/{}/complete", token), json!({
-            "worker_id": worker_id, "output": output, "checkpoints": checkpoints, "suspend": suspend,
-        }))?;
+    pub fn complete_task(&self, token: &str, worker_id: &str, output: Value) -> Result<()> {
+        self.post(&format!("/api/v1/sdk/tasks/{}/complete", token), json!({ "worker_id": worker_id, "output": output }))?;
         Ok(())
     }
 
-    pub fn fail_task(&self, token: &str, worker_id: &str, error: &Error, checkpoints: Option<Map>) -> Result<()> {
-        let mut body = failure(error, checkpoints);
+    pub fn fail_task(&self, token: &str, worker_id: &str, error: &Error) -> Result<()> {
+        let mut body = failure(error);
         body["worker_id"] = json!(worker_id);
         self.post(&format!("/api/v1/sdk/tasks/{}/fail", token), body)?;
         Ok(())
     }
 
-    /// Settles up to 100 leases in one call (`POST /sdk/tasks/ack`). An item is `{token, outcome: "complete", output,
-    /// checkpoints, suspend}` or `{token, outcome: "fail", ...failure(error)}`; each gets its own result.
+    /// Settles up to 100 leases in one call (`POST /sdk/tasks/ack`). An item is `{token, outcome: "complete", output}`
+    /// or `{token, outcome: "fail", ...failure(error)}`; each gets its own result.
     pub fn ack_tasks(&self, worker_id: &str, items: &[Value]) -> Result<Vec<Value>> {
         let res = self.post("/api/v1/sdk/tasks/ack", json!({ "worker_id": worker_id, "items": items }))?;
         Ok(res["results"].as_array().cloned().unwrap_or_default())
     }
 
-    /// Renews many leases in one call (`POST /sdk/tasks/heartbeat`); `leases` are `{token, checkpoints?}`.
+    /// Renews many leases in one call (`POST /sdk/tasks/heartbeat`); `leases` are `{token}`.
     pub fn heartbeat_tasks(&self, worker_id: &str, leases: &[Value], lease_ttl_ms: u64) -> Result<Vec<Value>> {
         let res = self.post("/api/v1/sdk/tasks/heartbeat", json!({ "worker_id": worker_id, "lease_ttl_ms": lease_ttl_ms, "leases": leases }))?;
         Ok(res["leases"].as_array().cloned().unwrap_or_default())
@@ -1639,12 +1492,12 @@ impl JoobQClient {
 }
 
 /// The fields that report `error` to the gateway (`fail_task`, and a `fail` item of `ack_tasks`).
-pub fn failure(error: &Error, checkpoints: Option<Map>) -> Value {
+pub fn failure(error: &Error) -> Value {
     let message = if error.message.is_empty() { error.class.clone() } else { error.message.chars().take(4000).collect() };
     let raw: String = format!("{}\n{}", error, error.backtrace).chars().take(4000).collect();
     json!({
         "error_class": error.class, "error_message": message, "retryable": error.retryable, "sdk_language": "rust",
-        "stack_frames": error.frames(), "raw_stacktrace": raw, "checkpoints": checkpoints,
+        "stack_frames": error.frames(), "raw_stacktrace": raw,
     })
 }
 
@@ -1680,7 +1533,6 @@ struct TransportState {
     held: usize, // buffered + running
     leased: HashSet<String>,
     cancelled: HashMap<String, bool>,
-    checkpoints: HashMap<String, Map>,
 }
 
 impl Transport {
@@ -1700,13 +1552,7 @@ impl Transport {
         self.beat_wake.notify_all();
     }
 
-    fn checkpoint(&self, token: &str, step_id: &str, output: Value) {
-        self.state.lock().unwrap().checkpoints.entry(token.to_string()).or_default().insert(step_id.to_string(), output);
-        self.wake_beat();
-    }
-
     fn cancel_requested(&self, token: &str) -> bool {
-        self.wake_beat();
         self.state.lock().unwrap().cancelled.get(token).copied().unwrap_or(false)
     }
 
@@ -1714,7 +1560,6 @@ impl Transport {
         let mut st = self.state.lock().unwrap();
         st.leased.remove(token);
         st.cancelled.remove(token);
-        st.checkpoints.remove(token);
     }
 
     fn send_acks(&self, client: &JoobQClient, worker_id: &str, batch: &[Value]) {
@@ -1760,49 +1605,26 @@ impl Transport {
             if self.beat_stop.load(Ordering::SeqCst) {
                 return;
             }
-            let all = Instant::now() >= next_all;
-            let (tokens, sent) = {
-                let mut st = self.state.lock().unwrap();
-                let tokens: Vec<String> = if all {
-                    st.leased.iter().cloned().collect()
-                } else {
-                    st.checkpoints.keys().filter(|t| st.leased.contains(*t)).cloned().collect()
-                };
-                let sent: HashMap<String, Map> = tokens.iter().filter_map(|t| st.checkpoints.remove(t).map(|cp| (t.clone(), cp))).collect();
-                (tokens, sent)
-            };
+            if Instant::now() < next_all {
+                continue;
+            }
+            let tokens: Vec<String> = self.state.lock().unwrap().leased.iter().cloned().collect();
             for chunk in tokens.chunks(500) {
-                let leases: Vec<Value> = chunk.iter().map(|t| json!({"token": t, "checkpoints": sent.get(t)})).collect();
-                match client.heartbeat_tasks(worker_id, &leases, lease_ttl_ms) {
-                    Ok(renewed) => {
-                        let mut st = self.state.lock().unwrap();
-                        for lease in renewed {
-                            let token = lease["lease_token"].as_str().unwrap_or_default().to_string();
-                            if !lease["error"].is_null() {
-                                st.leased.remove(&token); // gone: its outcome will be refused, nothing to renew
-                            } else if st.leased.contains(&token) {
-                                st.cancelled.insert(token, lease["cancel_requested"].as_bool().unwrap_or(false));
-                            }
-                        }
-                    }
-                    Err(_) => {
-                        // sent again with the next heartbeat (and with the outcome in any case)
-                        let mut st = self.state.lock().unwrap();
-                        for t in chunk {
-                            if let (Some(old), true) = (sent.get(t), st.leased.contains(t)) {
-                                let mut merged = old.clone();
-                                if let Some(newer) = st.checkpoints.get(t) {
-                                    merged.extend(newer.clone());
-                                }
-                                st.checkpoints.insert(t.clone(), merged);
-                            }
+                let leases: Vec<Value> = chunk.iter().map(|t| json!({"token": t})).collect();
+                // A failed call is renewed with the next heartbeat.
+                if let Ok(renewed) = client.heartbeat_tasks(worker_id, &leases, lease_ttl_ms) {
+                    let mut st = self.state.lock().unwrap();
+                    for lease in renewed {
+                        let token = lease["lease_token"].as_str().unwrap_or_default().to_string();
+                        if !lease["error"].is_null() {
+                            st.leased.remove(&token); // gone: its outcome will be refused, nothing to renew
+                        } else if st.leased.contains(&token) {
+                            st.cancelled.insert(token, lease["cancel_requested"].as_bool().unwrap_or(false));
                         }
                     }
                 }
             }
-            if all {
-                next_all = Instant::now() + every;
-            }
+            next_all = Instant::now() + every;
             if last_register.elapsed() > Duration::from_secs(10) {
                 register();
                 last_register = Instant::now();
@@ -1811,7 +1633,7 @@ impl Transport {
     }
 }
 
-/// In-app worker: runs up to `concurrency` jobs and workflow tasks at once on threads with the app's container, and on
+/// In-app worker: runs up to `concurrency` jobs and workflow steps at once on threads with the app's container, and on
 /// SIGTERM/SIGINT (or `stop_handle()`) drains them, sends their outcomes and deregisters.
 ///
 /// Its gateway calls run on threads of their own, so a handler never waits for HTTP: a poller keeps a small buffer of
@@ -1877,22 +1699,16 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
 
     pub fn register_workflow(mut self, wf: Workflow<TApp>) -> Self {
         self.add_queue(&wf.task_queue.clone());
-        let name = wf.name.clone();
-        self.blueprints.push((name.clone(), wf.to_blueprint()));
-        // A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
-        // engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
+        self.blueprints.push((wf.name.clone(), wf.to_blueprint()));
+        // The engine conducts the workflow's runs and sends each step as its own task.
         self.handlers.extend(wf.activities());
-        let wf = Arc::new(wf);
-        self.handlers.insert(name, Arc::new(move |payload: Value, ctx: &ExecutionContext<TApp>| wf.execute(&payload, ctx)));
         self
     }
 
-    /// Adds a middleware around the handler of every task (a job, or a whole workflow task, once per lease) and
+    /// Adds a middleware around the handler of every task (a job, or one workflow step, once per lease) and
     /// returns the worker, so calls chain. `mw(ctx, next)`: the first one added is the outermost, the handler the
     /// innermost; `next()` runs the rest of the chain and returns its output. A middleware may run code around `next`,
-    /// change its output, or not call it: what it returns is acknowledged as the task's output. It may catch errors but
-    /// must return an error of class `WorkflowSuspended` (`Error::is_suspended`) unchanged: swallowing it acknowledges
-    /// a waiting run as complete. A panic in a middleware fails the task like a panic in the handler.
+    /// change its output, or not call it: what it returns is acknowledged as the task's output. A panic in a middleware fails the task like a panic in the handler.
     pub fn use_middleware<F>(mut self, mw: F) -> Self
     where
         F: Fn(&ExecutionContext<TApp>, &dyn Fn() -> Result<Value>) -> Result<Value> + Send + Sync + 'static,
@@ -1918,18 +1734,16 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
         let token = task.lease_token.clone();
         let Some(handler) = self.handlers.get(&task.name).cloned() else {
             let err = Error::non_retryable(format!("No handler registered for {}", task.name));
-            self.settle(&token, fail_item(&err, None));
+            self.settle(&token, fail_item(&err));
             return;
         };
         let mut ctx = ExecutionContext::new(self.app.clone(), task, self.worker_id.clone(), Some(self.client.clone()), self.lease_ttl_ms);
         ctx.transport = self.transport.lock().unwrap().as_ref().map(|(t, _)| t.clone());
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_chain(0, &handler, &ctx)))
             .unwrap_or_else(|p| Err(Error::new(p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "panic".into())).with_class("Panic")));
-        let cps = Some(ctx.checkpoints());
         match result {
-            Ok(out) => self.settle(&token, json!({"outcome": "complete", "output": out, "checkpoints": cps})),
-            Err(e) if e.is_suspended() => self.settle(&token, json!({"outcome": "complete", "output": Value::Null, "checkpoints": cps, "suspend": e.suspend.clone()})),
-            Err(e) => self.settle(&token, fail_item(&e, cps)),
+            Ok(out) => self.settle(&token, json!({"outcome": "complete", "output": out})),
+            Err(e) => self.settle(&token, fail_item(&e)),
         }
     }
 
@@ -2110,8 +1924,8 @@ impl<TApp: Send + Sync + 'static> Worker<TApp> {
     }
 }
 
-fn fail_item(error: &Error, checkpoints: Option<Map>) -> Value {
-    let mut item = failure(error, checkpoints);
+fn fail_item(error: &Error) -> Value {
+    let mut item = failure(error);
     item["outcome"] = json!("fail");
     item
 }

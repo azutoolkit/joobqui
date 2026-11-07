@@ -31,8 +31,8 @@ An SDK needs the server's origin and the SDK token (`JOOBQUI_SDK_TOKEN` on the s
 <!--@include: ../snippets/worker.md-->
 
 Register each job and workflow before starting: `register_job` adds a job (its queue joins the worker's queues),
-`register_workflow` a workflow blueprint (its task queue joins them), and `handle_job(job_type, handler)` /
-`handle_workflow(name, handler)` add a bare handler by name (Python names; the other SDKs have the same calls in their
+`register_workflow` a workflow blueprint (its task queue joins them, and its steps' handlers are registered), and
+`handle_job(job_type, handler)` adds a bare job handler by name (Python names; the other SDKs have the same calls in their
 own style, as the tabs show). On start the worker registers its blueprints (`POST /sdk/blueprints`), then itself
 (`POST /sdk/workers/register`), and runs up to `concurrency` tasks at once. It registers again every 10 seconds: that is
 its heartbeat on the **Workers** page. At shutdown it deregisters (`POST /sdk/workers/:id/deregister`).

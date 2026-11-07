@@ -2,6 +2,11 @@ require "./access_support"
 
 # Workstream D2: Core boots and serves non-workflow jobs with no Pro licence; Pro-backed routes answer 402
 # pro_required; /capabilities reports Pro availability; and the control-plane issuer mints keys without holding one.
+private def register_blueprint(server : JoobQUI::Api::Server, name : String) : Nil
+  ApiSpec.post("/api/v1/sdk/blueprints", {name: name, sdk_language: "python", blueprint: {nodes: [{name: "a", kind: "step"}]}},
+    headers: ApiSpec::HEADER, on: server).status.should eq(200)
+end
+
 describe "Pro enforcement (workstream D2)" do
   before_each do
     pending!("Redis not reachable") unless ApiSpec.redis_up?
@@ -59,6 +64,7 @@ describe "Pro enforcement (workstream D2)" do
 
   it "describes a run and waits for its result through the SDK client reads with a valid Pro licence" do
     server = AccessSpec.server
+    register_blueprint(server, "demo-read")
     started = ApiSpec.post("/api/v1/sdk/workflows", {name: "demo-read", input: {} of String => String},
       headers: ApiSpec::HEADER, on: server)
     id = started.json["id"].as_s
@@ -80,6 +86,10 @@ describe "Pro enforcement (workstream D2)" do
 
   it "starts a workflow with a valid Pro licence" do
     server = AccessSpec.server # licensed by default (ProLicense.install at suite start)
+    # A name no blueprint (and no Crystal worker) registered has nothing for the engine to conduct.
+    ApiSpec.post("/api/v1/sdk/workflows", {name: "demo-ok", input: {} of String => String},
+      headers: ApiSpec::HEADER, on: server).status.should eq(422)
+    register_blueprint(server, "demo-ok")
     reply = ApiSpec.post("/api/v1/sdk/workflows", {name: "demo-ok", input: {} of String => String},
       headers: ApiSpec::HEADER, on: server)
     reply.status.should eq(201)

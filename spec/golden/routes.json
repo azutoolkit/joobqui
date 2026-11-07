@@ -618,10 +618,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.AckItem": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "error_class": {
                 "type": "string"
               },
@@ -647,7 +643,6 @@
                 },
                 "type": "string"
               },
-              "suspend": {},
               "token": {
                 "type": "string"
               }
@@ -721,10 +716,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "token": {
                 "type": "string"
               }
@@ -2371,12 +2362,6 @@
                 "type": "string"
               },
               "step_id": {
-                "type": "string"
-              },
-              "timed_out": {
-                "items": {
-                  "type": "string"
-                },
                 "type": "string"
               },
               "workflow_id": {
@@ -5561,9 +5546,6 @@
                       "queue": {
                         "type": "string"
                       },
-                      "task_queue": {
-                        "type": "string"
-                      },
                       "timezone": {
                         "type": "string"
                       },
@@ -5839,12 +5821,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "output": {},
-                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -5906,10 +5883,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "error_class": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -5996,10 +5969,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -6239,11 +6208,6 @@
                       },
                       "search_attributes": {
                         "additionalProperties": {},
-                        "type": "string"
-                      },
-                      "task_queue": {
-                        "maxLength": "integer",
-                        "minLength": "integer",
                         "type": "string"
                       }
                     },
@@ -9097,10 +9061,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.AckItem": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "error_class": {
                 "type": "string"
               },
@@ -9126,7 +9086,6 @@
                 },
                 "type": "string"
               },
-              "suspend": {},
               "token": {
                 "type": "string"
               }
@@ -9200,10 +9159,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "token": {
                 "type": "string"
               }
@@ -9434,12 +9389,6 @@
                 "type": "string"
               },
               "step_id": {
-                "type": "string"
-              },
-              "timed_out": {
-                "items": {
-                  "type": "string"
-                },
                 "type": "string"
               },
               "workflow_id": {
@@ -10029,9 +9978,6 @@
                       "queue": {
                         "type": "string"
                       },
-                      "task_queue": {
-                        "type": "string"
-                      },
                       "timezone": {
                         "type": "string"
                       },
@@ -10307,12 +10253,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "output": {},
-                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -10374,10 +10315,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "error_class": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -10464,10 +10401,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -10707,11 +10640,6 @@
                       },
                       "search_attributes": {
                         "additionalProperties": {},
-                        "type": "string"
-                      },
-                      "task_queue": {
-                        "maxLength": "integer",
-                        "minLength": "integer",
                         "type": "string"
                       }
                     },
@@ -13013,10 +12941,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.AckItem": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "error_class": {
                 "type": "string"
               },
@@ -13042,7 +12966,6 @@
                 },
                 "type": "string"
               },
-              "suspend": {},
               "token": {
                 "type": "string"
               }
@@ -13116,10 +13039,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "token": {
                 "type": "string"
               }
@@ -14766,12 +14685,6 @@
                 "type": "string"
               },
               "step_id": {
-                "type": "string"
-              },
-              "timed_out": {
-                "items": {
-                  "type": "string"
-                },
                 "type": "string"
               },
               "workflow_id": {
@@ -17956,9 +17869,6 @@
                       "queue": {
                         "type": "string"
                       },
-                      "task_queue": {
-                        "type": "string"
-                      },
                       "timezone": {
                         "type": "string"
                       },
@@ -18234,12 +18144,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "output": {},
-                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -18301,10 +18206,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "error_class": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -18391,10 +18292,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -18634,11 +18531,6 @@
                       },
                       "search_attributes": {
                         "additionalProperties": {},
-                        "type": "string"
-                      },
-                      "task_queue": {
-                        "maxLength": "integer",
-                        "minLength": "integer",
                         "type": "string"
                       }
                     },
@@ -21500,10 +21392,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.AckItem": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "error_class": {
                 "type": "string"
               },
@@ -21529,7 +21417,6 @@
                 },
                 "type": "string"
               },
-              "suspend": {},
               "token": {
                 "type": "string"
               }
@@ -21603,10 +21490,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "token": {
                 "type": "string"
               }
@@ -21837,12 +21720,6 @@
                 "type": "string"
               },
               "step_id": {
-                "type": "string"
-              },
-              "timed_out": {
-                "items": {
-                  "type": "string"
-                },
                 "type": "string"
               },
               "workflow_id": {
@@ -22432,9 +22309,6 @@
                       "queue": {
                         "type": "string"
                       },
-                      "task_queue": {
-                        "type": "string"
-                      },
                       "timezone": {
                         "type": "string"
                       },
@@ -22710,12 +22584,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "output": {},
-                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -22777,10 +22646,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "error_class": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -22867,10 +22732,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -23110,11 +22971,6 @@
                       },
                       "search_attributes": {
                         "additionalProperties": {},
-                        "type": "string"
-                      },
-                      "task_queue": {
-                        "maxLength": "integer",
-                        "minLength": "integer",
                         "type": "string"
                       }
                     },
@@ -25400,10 +25256,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.AckItem": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "error_class": {
                 "type": "string"
               },
@@ -25429,7 +25281,6 @@
                 },
                 "type": "string"
               },
-              "suspend": {},
               "token": {
                 "type": "string"
               }
@@ -25503,10 +25354,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "token": {
                 "type": "string"
               }
@@ -27153,12 +27000,6 @@
                 "type": "string"
               },
               "step_id": {
-                "type": "string"
-              },
-              "timed_out": {
-                "items": {
-                  "type": "string"
-                },
                 "type": "string"
               },
               "workflow_id": {
@@ -30343,9 +30184,6 @@
                       "queue": {
                         "type": "string"
                       },
-                      "task_queue": {
-                        "type": "string"
-                      },
                       "timezone": {
                         "type": "string"
                       },
@@ -30621,12 +30459,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "output": {},
-                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -30688,10 +30521,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "error_class": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -30778,10 +30607,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -31021,11 +30846,6 @@
                       },
                       "search_attributes": {
                         "additionalProperties": {},
-                        "type": "string"
-                      },
-                      "task_queue": {
-                        "maxLength": "integer",
-                        "minLength": "integer",
                         "type": "string"
                       }
                     },
@@ -33879,10 +33699,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.AckItem": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "error_class": {
                 "type": "string"
               },
@@ -33908,7 +33724,6 @@
                 },
                 "type": "string"
               },
-              "suspend": {},
               "token": {
                 "type": "string"
               }
@@ -33982,10 +33797,6 @@
           },
           "JoobQUI.Api.Endpoints.Sdk.LeaseHeartbeat": {
             "properties": {
-              "checkpoints": {
-                "additionalProperties": {},
-                "type": "string"
-              },
               "token": {
                 "type": "string"
               }
@@ -34216,12 +34027,6 @@
                 "type": "string"
               },
               "step_id": {
-                "type": "string"
-              },
-              "timed_out": {
-                "items": {
-                  "type": "string"
-                },
                 "type": "string"
               },
               "workflow_id": {
@@ -34811,9 +34616,6 @@
                       "queue": {
                         "type": "string"
                       },
-                      "task_queue": {
-                        "type": "string"
-                      },
                       "timezone": {
                         "type": "string"
                       },
@@ -35089,12 +34891,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "output": {},
-                      "suspend": {},
                       "worker_id": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -35156,10 +34953,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "error_class": {
                         "maxLength": "integer",
                         "minLength": "integer",
@@ -35246,10 +35039,6 @@
                 "application/json": {
                   "schema": {
                     "properties": {
-                      "checkpoints": {
-                        "additionalProperties": {},
-                        "type": "string"
-                      },
                       "lease_ttl_ms": {
                         "format": "string",
                         "maximum": "integer",
@@ -35489,11 +35278,6 @@
                       },
                       "search_attributes": {
                         "additionalProperties": {},
-                        "type": "string"
-                      },
-                      "task_queue": {
-                        "maxLength": "integer",
-                        "minLength": "integer",
                         "type": "string"
                       }
                     },

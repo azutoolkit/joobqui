@@ -751,7 +751,7 @@ class Suite:
         wf = self.start_wf("query", {"x": 21, "who": who})
         wait_for("the hold step to wait", lambda: (step_of(self.api.workflow(wf), "hold") or {}).get("status") == "waiting", 30)
         doubled = self.api.query(wf, "doubled")
-        check(doubled == 42, f"query doubled answered {doubled!r}, expected 42 (from step a's checkpoint)")
+        check(doubled == 42, f"query doubled answered {doubled!r}, expected 42 (from step a's output)")
         got = self.api.query(wf, "who")
         check(got == who, f"query who answered {got!r}, expected the run's input {who!r}")
         check(self.api.query(wf, "released_by") is None, "query released_by answered before the signal")
@@ -831,7 +831,7 @@ class Suite:
 
     def wf_resume(self) -> None:
         wf = self.start_wf("resume", {"probe": self.nonce})
-        first = wait_for("step first to be checkpointed",
+        first = wait_for("step first to complete",
                          lambda: (s := step_of(self.api.workflow(wf), "first")) and s.get("status") == "completed" and s, 30)
         time.sleep(0.5)
         self.worker.signal(signal.SIGKILL)

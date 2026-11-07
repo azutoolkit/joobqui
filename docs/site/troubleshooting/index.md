@@ -37,7 +37,7 @@ production a token shorter than 32 characters stops the server.
 ## 422 on a blueprint (the worker logs a refused blueprint)
 
 The gateway refused the blueprint and the worker does not send it again: a reference to an unknown or a later step, a
-duplicate node name, the reserved step `execute` or signal `joobqui.sdk.execute`, a query named `state` or `steps`, an
+duplicate node name, a query named `state` or `steps`, an
 `after:` naming an unknown step or making a cycle. `409` means a Crystal workflow already uses the name. Fix the
 definition and restart the worker. (A `5xx` or network error is retried with the worker's registration.)
 

@@ -8,25 +8,16 @@ module JoobQUI::Api::Resources
     BUILT_IN_QUERIES = ["state", "steps", "build"]
 
     # `builds` lets a detail say whether the workers of the run's build are there; without it the run's pin is still shown.
-    # `blueprints` shows a code-first SDK run with its blueprint's structure instead of the engine's one stand-in step.
-    def initialize(@definitions : DefinitionCache, @builds : BuildIds? = nil, @blueprints : SdkBlueprints? = nil)
+    def initialize(@definitions : DefinitionCache, @builds : BuildIds? = nil)
     end
 
+    # The definition the run started with (for an SDK workflow, the one compiled from its blueprint).
     def definition(state : State) : Definition?
       @definitions.for(state)
     end
 
-    # What the console shows a run as: the blueprint its SDK worker registered for the run's version, else the definition
-    # the run started with.
-    def shown(state : State) : Definition?
-      definition = @definitions.for(state)
-      return definition unless definition && SdkGateway.stand_in?(definition)
-
-      @blueprints.try(&.display(state)) || definition
-    end
-
     def summary(state : State) : Views::WorkflowSummary
-      definition = shown(state)
+      definition = definition(state)
       Views::WorkflowSummary.new(state.workflow_id, state.name, wire(state.status), state.started_at || 0_i64,
         state.closed_at, state.def_hash, state.seq, state.parent_id, definition.try(&.steps.size) || state.steps.size,
         state.steps.values.count(&.terminal?), attributes(state), state.run, root(state), state.continued_from, state.continued_to,
@@ -85,11 +76,9 @@ module JoobQUI::Api::Resources
 
     # `live: false` for a state that is no longer in Redis (an archived run): nothing is asked about its build's workers.
     def detail(state : State, live : Bool = true) : Views::WorkflowDetail
-      definition = shown(state)
+      definition = definition(state)
       steps = if definition
                 declared_ids = definition.steps.map(&.id)
-                # A blueprint stands for the stand-in step: that one is not shown beside the blueprint's own.
-                declared_ids << SdkGateway::POLYGLOT_STEP unless definition.steps.any? { |step| step.id == SdkGateway::POLYGLOT_STEP }
                 extra = state.steps.compact_map { |id, s| loose_step(id, s) unless declared_ids.includes?(id) }
                 definition.steps.map { |step| step_view(step, state) } + extra
               else

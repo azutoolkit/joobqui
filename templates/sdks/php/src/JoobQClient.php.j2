@@ -16,29 +16,6 @@ class NonRetryableException extends \RuntimeException
 {
 }
 
-/** A `waitFor` whose signal did not arrive within its timeout (the run compensates and fails). */
-final class SignalTimeout extends NonRetryableException
-{
-}
-
-/** Thrown inside `execute` at a durable wait: the worker hands the run back to the gateway until the wait ends. */
-final class WorkflowSuspended extends \RuntimeException
-{
-    public function __construct(public readonly array $suspend)
-    {
-        parent::__construct('waiting at ' . ($suspend['step_id'] ?? '?'));
-    }
-}
-
-/** A failure raised in a forked `parallel` branch, carried back to the workflow's process with its class and trace. */
-final class BranchException extends \RuntimeException
-{
-    public function __construct(public readonly string $errorClass, string $message, public readonly string $rawTrace, public readonly bool $retryable)
-    {
-        parent::__construct($message);
-    }
-}
-
 /** The gateway answered with an error status. */
 final class GatewayException extends \RuntimeException
 {
@@ -338,7 +315,6 @@ final class WorkflowBlueprint
     private array $updates = [];
     /** Whether this blueprint builds the inside of a `scope` (scopes do not nest). */
     private bool $inScope = false;
-    private static bool $warnedSequential = false;
 
     public function __construct(
         public readonly string $name,
@@ -443,7 +419,7 @@ final class WorkflowBlueprint
      * run's input. A child is not retried and has no deadline of its own: give the child workflow's steps retries and
      * the child workflow a `timeoutMs`. `$compensate` undoes it when the run fails (its input defaults to the child's
      * output), `$after`, `$onlyIf` and `$gate` as on `step`. The child workflow must be registered before a run reaches this
-     * node. No handler runs in this worker for the node itself: it needs the workflow engine.
+     * node. No handler runs in this worker for the node itself.
      * @param list<string> $after
      */
     public function child(
@@ -495,7 +471,7 @@ final class WorkflowBlueprint
         return $this;
     }
 
-    /** Declares a query: the console and `POST /api/v1/workflows/:id/query` answer it from the run's input and checkpoints. */
+    /** Declares a query: the console and `POST /api/v1/workflows/:id/query` answer it from the run's input and step outputs. */
     public function query(string $name, DataRef $ref): self
     {
         $this->queries[$name] = $ref;
@@ -551,7 +527,7 @@ final class WorkflowBlueprint
      * console or API, or after `$timeoutMs` from its first step's start) while the rest of the run goes on; a cancelled
      * step counts as finished with a null output, and a running one sees the cancel as `$ctx->heartbeat()` answering
      * true. A `$nonCancellable` scope holds cleanup that still runs when the workflow is cancelled, times out or fails (it
-     * cannot have a timeout). Scopes do not nest. Needs the workflow engine.
+     * cannot have a timeout). Scopes do not nest.
      */
     public function scope(string $name, callable $build, ?int $timeoutMs = null, bool $nonCancellable = false): self
     {
@@ -673,35 +649,16 @@ final class WorkflowBlueprint
         return $out;
     }
 
-    /**
-     * Runs the branches built on the given blueprint, each in a forked process when ext-pcntl is loaded (results come
-     * back over a pipe as JSON); without it, one after another. Its output is [child => output].
-     */
+    /** Starts the branches built on the given blueprint together; what follows waits for every branch. */
     public function parallel(callable $build): self
     {
         return $this->group('parallel', $build);
     }
 
-    /** Runs the nodes built on the given blueprint in order; its output is [child => output]. */
+    /** Runs the nodes built on the given blueprint in order. */
     public function sequence(callable $build): self
     {
         return $this->group('sequence', $build);
-    }
-
-    /** @var array<string, Compensation> */
-    private array $compensationIndex = [];
-
-    private static function compensationsOf(array $nodes): array
-    {
-        $found = [];
-        foreach ($nodes as $node) {
-            if (isset($node['children'])) {
-                $found += self::compensationsOf($node['children']);
-            } elseif (($node['compensate'] ?? null) instanceof Compensation) {
-                $found[$node['name']] = $node['compensate'];
-            }
-        }
-        return $found;
     }
 
     /** The leaf nodes (steps, waits, timers, children) of the given nodes, in order, walking into `sequence`, `parallel` and `scope`. */
@@ -719,12 +676,12 @@ final class WorkflowBlueprint
     }
 
     /**
-     * The handlers of this workflow's steps, by the activity name the engine sends them under when it conducts the run
-     * (`<workflow>/<step>`, compensations `<workflow>/<node>/compensate`, for steps, waits, timers and children; a child
-     * itself has no handler, the engine runs the child workflow; update handlers `<workflow>/@update/<name>`). Each runs
-     * its step once: the engine retries it, compensates and waits. The step's input is resolved as `execute` does, against
-     * the run's input (the task's payload) and the outputs of the steps that completed (the task's checkpoints); an update
-     * handler gets its payload as is (the engine resolved it).
+     * The handlers of this workflow's steps, by the activity name the engine sends them under (`<workflow>/<step>`,
+     * compensations `<workflow>/<node>/compensate`, for steps, waits, timers and children; a child itself has no handler,
+     * the engine runs the child workflow; update handlers `<workflow>/@update/<name>`). Each runs its step once: the
+     * engine conducts the run (it retries, compensates and waits). A step's input is resolved against the run's input
+     * (the task's payload) and the outputs of the steps that completed (the task's checkpoints); an update handler gets
+     * its payload as is (the engine resolved it).
      * @return array<string, \Closure(mixed, ExecutionContext): mixed>
      */
     public function activities(): array
@@ -767,110 +724,6 @@ final class WorkflowBlueprint
         return $compensate ? "{$workflowName}/{$step}/compensate" : "{$workflowName}/{$step}";
     }
 
-    /** Whether this process can fork workers and branches: ext-pcntl and ext-posix (a child ends itself with SIGKILL). */
-    public static function canFork(): bool
-    {
-        return function_exists('pcntl_fork') && function_exists('pcntl_waitpid') && function_exists('posix_kill')
-            && function_exists('stream_socket_pair');
-    }
-
-    /** Said once per process: a `parallel` runs its branches one after another without ext-pcntl. */
-    public static function warnSequential(): void
-    {
-        if (!self::$warnedSequential) {
-            self::$warnedSequential = true;
-            error_log('joobq: ext-pcntl or ext-posix is not loaded; parallel branches run one after another and the worker runs one task at a time');
-        }
-    }
-
-    /**
-     * Forks one process per branch. Each runs its branch with a copy of this process (its own app: from the worker's
-     * app factory, else a copy-on-write copy of the app; state it changes is not seen here), reports its new checkpoints
-     * to the gateway as it goes, and writes `{output, checkpoints, compensated}` or `{error}` / `{suspend}` back as JSON.
-     */
-    private function runBranches(array $children, callable $runNode, array &$compensations, ExecutionContext $ctx): mixed
-    {
-        $running = [];
-        foreach ($children as $child) {
-            $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
-            $pid = $pair === false ? -1 : pcntl_fork();
-            if ($pid === -1) {
-                // Could not fork: this branch runs here, after the ones already started.
-                $running[] = [$child['name'], 0, null, self::branchResult($child, $runNode, $compensations, $ctx)];
-                continue;
-            }
-            if ($pid === 0) {
-                fclose($pair[0]);
-                pcntl_signal(SIGTERM, SIG_IGN); // a draining worker lets the branch finish
-                pcntl_signal(SIGINT, SIG_IGN);
-                $branchCtx = $ctx->forBranch();
-                $mine = [];
-                $result = self::branchResult($child, $runNode, $mine, $branchCtx);
-                $result['checkpoints'] = (object)array_diff_key($branchCtx->checkpoints, $ctx->checkpoints);
-                $result['compensated'] = array_map(fn ($c) => $c[0], $mine);
-                fwrite($pair[1], json_encode($result, JSON_PARTIAL_OUTPUT_ON_ERROR));
-                fclose($pair[1]);
-                // Not exit(): that would run the parent's destructors and close connections it still uses.
-                posix_kill(getmypid(), SIGKILL);
-            }
-            fclose($pair[1]);
-            $running[] = [$child['name'], $pid, $pair[0], null];
-        }
-
-        $out = [];
-        $suspend = null;
-        $error = null;
-        foreach ($running as [$name, $pid, $pipe, $local]) {
-            if ($pipe !== null) {
-                $raw = stream_get_contents($pipe);
-                fclose($pipe);
-                pcntl_waitpid($pid, $status);
-                $result = json_decode((string)$raw, true) ?? ['error' => ['class' => 'BranchLost', 'message' => "parallel branch {$name} ended without an answer", 'trace' => '', 'retryable' => true]];
-            } else {
-                $result = $local;
-            }
-            foreach ((array)($result['checkpoints'] ?? []) as $sid => $value) {
-                $ctx->checkpoints[$sid] = $value;
-            }
-            foreach ((array)($result['compensated'] ?? []) as $sid) {
-                if (isset($this->compensationIndex[$sid])) {
-                    $compensations[] = [$sid, $this->compensationIndex[$sid]];
-                }
-            }
-            if (isset($result['suspend'])) {
-                $suspend ??= $result['suspend'];
-            } elseif (isset($result['error'])) {
-                $error ??= $result['error'];
-            } else {
-                $out[$name] = $result['output'] ?? null;
-            }
-        }
-        if ($error !== null) {
-            if (in_array($error['class'], [SignalTimeout::class, NonRetryableException::class], true) || !$error['retryable']) {
-                throw $error['class'] === SignalTimeout::class ? new SignalTimeout($error['message']) : new BranchException($error['class'], $error['message'], $error['trace'], false);
-            }
-            throw new BranchException($error['class'], $error['message'], $error['trace'], true);
-        }
-        if ($suspend !== null) {
-            throw new WorkflowSuspended($suspend);
-        }
-        return $out;
-    }
-
-    private static function branchResult(array $child, callable $runNode, array &$compensations, ExecutionContext $ctx): array
-    {
-        try {
-            return ['output' => $runNode($child, $ctx, $compensations)];
-        } catch (WorkflowSuspended $e) {
-            return ['suspend' => $e->suspend];
-        } catch (\Throwable $e) {
-            $retryable = !($e instanceof NonRetryableException) && !($e instanceof BranchException && !$e->retryable);
-            $class = $e instanceof BranchException ? $e->errorClass : get_class($e);
-            $trace = $e instanceof BranchException ? $e->rawTrace : $class . ': ' . $e->getMessage() . "\n" . $e->getTraceAsString();
-            return ['error' => ['class' => $class, 'message' => $e->getMessage(), 'trace' => $trace, 'retryable' => $retryable]];
-        }
-    }
-
     /** A blueprint to build a group's nodes on; it knows whether it is inside a scope. */
     private function subBlueprint(bool $inScope): self
     {
@@ -886,114 +739,11 @@ final class WorkflowBlueprint
         $this->steps[] = ['kind' => $kind, 'name' => $kind . '_' . (count($this->steps) + 1), 'children' => $sub->steps];
         return $this;
     }
-
-    public function execute(mixed $workflowInput, ExecutionContext $ctx): mixed
-    {
-        $compensations = [];
-        $lastOut = null;
-        $this->compensationIndex = self::compensationsOf($this->steps);
-
-        // A node runs with the context of the process it runs in (a forked branch has its own) and records the
-        // compensations of the steps it finished in that process's list.
-        $runNode = function (array $node, ExecutionContext $ctx, array &$compensations) use (&$runNode, $workflowInput): mixed {
-            $kind = $node['kind'];
-            $stepName = $node['name'];
-            if ($kind === 'parallel' && count($node['children']) > 1 && self::canFork()) {
-                return $this->runBranches($node['children'], $runNode, $compensations, $ctx);
-            }
-            if ($kind === 'parallel' || $kind === 'sequence') {
-                if ($kind === 'parallel' && count($node['children']) > 1) {
-                    self::warnSequential();
-                }
-                $out = [];
-                foreach ($node['children'] as $child) {
-                    $out[$child['name']] = $runNode($child, $ctx, $compensations);
-                }
-                return $out;
-            }
-            if ($kind === 'scope') {
-                throw new \RuntimeException("scope \"{$stepName}\" needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
-            }
-            if ($kind === 'child') {
-                throw new \RuntimeException("step \"{$stepName}\" is a child workflow: it needs the workflow engine (JOOBQUI_WORKFLOW_ENGINE)");
-            }
-            if ($kind === 'timer') {
-                if (array_key_exists($stepName, $ctx->checkpoints)) {
-                    return $ctx->checkpoints[$stepName];
-                }
-                throw new WorkflowSuspended(['step_id' => $stepName, 'kind' => 'timer', 'duration_ms' => $node['duration_ms']]);
-            }
-            if ($kind === 'wait_for') {
-                if (array_key_exists($stepName, $ctx->checkpoints)) {
-                    return $ctx->checkpoints[$stepName];
-                }
-                if (in_array($stepName, (array)($ctx->task['timed_out'] ?? []), true)) {
-                    throw new SignalTimeout("No \"{$node['signal']}\" signal arrived within {$node['timeout_ms']} ms at {$stepName}");
-                }
-                throw new WorkflowSuspended(['step_id' => $stepName, 'kind' => 'signal', 'signal' => $node['signal'], 'timeout_ms' => $node['timeout_ms']]);
-            }
-            $stepIn = DSL::resolveReferences($node['input'], $workflowInput, $ctx->checkpoints);
-            /** @var RetryPolicy|null $retry */
-            $retry = $node['retry'];
-            $handler = $node['handler'];
-            $out = $ctx->step($stepName, function () use ($handler, $stepIn, $ctx, $retry) {
-                $maxAttempts = $retry ? max(1, $retry->attempts) : 1;
-                $delay = $retry ? $retry->initialMs : 0;
-                $attempt = 0;
-                while (true) {
-                    $attempt++;
-                    try {
-                        return $handler($stepIn, $ctx);
-                    } catch (NonRetryableException $e) {
-                        throw $e;
-                    } catch (\Throwable $e) {
-                        if ($attempt >= $maxAttempts) {
-                            throw $e;
-                        }
-                        if ($delay > 0) {
-                            usleep(min($delay, 200) * 1000);
-                            $delay = (int)min($delay * $retry->backoff, $retry->maximumMs);
-                        }
-                    }
-                }
-            });
-            if ($node['compensate'] instanceof Compensation) {
-                $compensations[] = [$stepName, $node['compensate']];
-            }
-            return $out;
-        };
-
-        try {
-            foreach ($this->steps as $node) {
-                $lastOut = $runNode($node, $ctx, $compensations);
-            }
-            return $lastOut;
-        } catch (WorkflowSuspended $e) {
-            throw $e;
-        } catch (\Throwable $e) {
-            foreach (array_reverse($compensations) as [$stepName, $comp]) {
-                $compIn = DSL::resolveReferences($comp->input ?? DSL::output($stepName), $workflowInput, $ctx->checkpoints);
-                try {
-                    $ctx->step("compensate:{$stepName}", fn () => ($comp->handler)($compIn, $ctx));
-                } catch (\Throwable) {
-                }
-            }
-            throw $e;
-        }
-    }
 }
 
 final class ExecutionContext
 {
-    public array $checkpoints;
     public array $context;
-
-    /**
-     * Set by a pool process: hands a new checkpoint to the worker's parent process, which reports it with its next lease
-     * renewal (at once), so this process does not wait for the gateway.
-     * @var (\Closure(string, string, mixed): void)|null
-     */
-    public ?\Closure $reportCheckpoint = null;
 
     /** When the last engine heartbeat (`heartbeat_ms` tasks) was sent, in monotonic ms, and whether it said cancel. */
     private float $lastBeatMs = -INF;
@@ -1009,40 +759,9 @@ final class ExecutionContext
         public readonly array $task,
         public readonly string $workerId,
         public readonly JoobQClient $client,
-        public readonly int $leaseTtlMs = 30000,
-        private readonly ?\Closure $appFactory = null
+        public readonly int $leaseTtlMs = 30000
     ) {
-        $this->checkpoints = (array)($task['checkpoints'] ?? []);
         $this->context = (array)($task['context'] ?? []);
-    }
-
-    /** The context of a forked `parallel` branch: the same task and checkpoints, its own app when there is a factory. */
-    public function forBranch(): self
-    {
-        $app = $this->appFactory !== null ? ($this->appFactory)() : $this->app;
-        $branch = new self($app, $this->task, $this->workerId, $this->client, $this->leaseTtlMs, $this->appFactory);
-        $branch->checkpoints = $this->checkpoints;
-        $branch->context = $this->context;
-        return $branch;
-    }
-
-    public function step(string $stepId, callable $fn): mixed
-    {
-        if (array_key_exists($stepId, $this->checkpoints)) {
-            return $this->checkpoints[$stepId];
-        }
-        $result = $fn();
-        $this->checkpoints[$stepId] = $result;
-        if (!empty($this->task['workflow_id']) && $this->reportCheckpoint !== null) {
-            // Durable progress: a worker that takes the run over resumes after this node.
-            ($this->reportCheckpoint)((string)$this->task['lease_token'], $stepId, $result);
-        } elseif (!empty($this->task['workflow_id'])) {
-            try {
-                $this->client->heartbeatTask((string)$this->task['lease_token'], $this->workerId, $this->leaseTtlMs, [$stepId => $result]);
-            } catch (\Throwable) {
-            }
-        }
-        return $result;
     }
 
     /**
@@ -1238,7 +957,6 @@ final class JoobQClient
             'input' => $input,
             'context' => (object)$this->resolveContext((array)($options['context'] ?? [])),
             'id' => $options['id'] ?? null,
-            'task_queue' => $options['task_queue'] ?? 'workflows',
             'search_attributes' => $options['search_attributes'] ?? null,
             'build' => $options['build'] ?? null,
         ]);
@@ -1397,55 +1115,47 @@ final class JoobQClient
         return $this->post('/api/v1/sdk/workers/' . rawurlencode($workerId) . '/deregister', []);
     }
 
-    public function heartbeatTask(string $leaseToken, string $workerId, int $leaseTtlMs = 30000, ?array $checkpoints = null): array
+    public function heartbeatTask(string $leaseToken, string $workerId, int $leaseTtlMs = 30000): array
     {
         return $this->post('/api/v1/sdk/tasks/' . rawurlencode($leaseToken) . '/heartbeat', [
             'worker_id' => $workerId,
             'lease_ttl_ms' => $leaseTtlMs,
-            'checkpoints' => $checkpoints === null ? null : (object)$checkpoints,
         ]);
     }
 
-    public function completeTask(string $leaseToken, string $workerId, mixed $output = null, ?array $checkpoints = null, ?array $suspend = null): array
+    public function completeTask(string $leaseToken, string $workerId, mixed $output = null): array
     {
         return $this->post('/api/v1/sdk/tasks/' . rawurlencode($leaseToken) . '/complete', [
             'worker_id' => $workerId,
             'output' => $output,
-            'checkpoints' => $checkpoints === null ? null : (object)$checkpoints,
-            'suspend' => $suspend,
         ]);
     }
 
-    public function failTask(
-        string $leaseToken,
-        string $workerId,
-        \Throwable $error,
-        bool $retryable = true,
-        ?array $checkpoints = null
-    ): array {
+    public function failTask(string $leaseToken, string $workerId, \Throwable $error, bool $retryable = true): array
+    {
         return $this->post('/api/v1/sdk/tasks/' . rawurlencode($leaseToken) . '/fail',
-            ['worker_id' => $workerId] + self::failure($error, $retryable, $checkpoints));
+            ['worker_id' => $workerId] + self::failure($error, $retryable));
     }
 
     /**
-     * Settles up to 100 leases in one call (`POST /sdk/tasks/ack`): items are `['token', 'outcome' => 'complete', 'output',
-     * 'checkpoints', 'suspend']` or `['token', 'outcome' => 'fail'] + JoobQClient::failure($e)`; each gets its own result.
+     * Settles up to 100 leases in one call (`POST /sdk/tasks/ack`): items are `['token', 'outcome' => 'complete', 'output']`
+     * or `['token', 'outcome' => 'fail'] + JoobQClient::failure($e)`; each gets its own result.
      */
     public function ackTasks(string $workerId, array $items): array
     {
         return $this->post('/api/v1/sdk/tasks/ack', ['worker_id' => $workerId, 'items' => array_values($items)]);
     }
 
-    /** Renews many leases in one call (`POST /sdk/tasks/heartbeat`): `$leases` are `['token', 'checkpoints' => ...]`. */
+    /** Renews many leases in one call (`POST /sdk/tasks/heartbeat`): `$leases` are `['token']`. */
     public function heartbeatTasks(string $workerId, array $leases, int $leaseTtlMs = 30000): array
     {
         return $this->post('/api/v1/sdk/tasks/heartbeat', ['worker_id' => $workerId, 'lease_ttl_ms' => $leaseTtlMs, 'leases' => array_values($leases)]);
     }
 
     /** The fields that report `$error` to the gateway (`failTask`, and a `fail` item of `ackTasks`). */
-    public static function failure(\Throwable $error, bool $retryable = true, ?array $checkpoints = null): array
+    public static function failure(\Throwable $error, bool $retryable = true): array
     {
-        $shouldRetry = $retryable && !($error instanceof NonRetryableException) && !($error instanceof BranchException && !$error->retryable);
+        $shouldRetry = $retryable && !($error instanceof NonRetryableException);
         $frames = [];
         foreach ($error->getTrace() as $frame) {
             $frames[] = [
@@ -1454,9 +1164,9 @@ final class JoobQClient
                 'function' => ($frame['class'] ?? '') . ($frame['type'] ?? '') . ($frame['function'] ?? 'unknown'),
             ];
         }
-        $class = $error instanceof BranchException ? $error->errorClass : get_class($error);
+        $class = get_class($error);
         $message = $error->getMessage() !== '' ? $error->getMessage() : $class;
-        $raw = $error instanceof BranchException ? $error->rawTrace : $class . ': ' . $error->getMessage() . "\n" . $error->getTraceAsString();
+        $raw = $class . ': ' . $error->getMessage() . "\n" . $error->getTraceAsString();
         return [
             'error_class' => $class,
             'error_message' => mb_substr($message, 0, 4000),
@@ -1464,7 +1174,6 @@ final class JoobQClient
             'sdk_language' => 'php',
             'stack_frames' => $frames,
             'raw_stacktrace' => mb_substr($raw, 0, 4000),
-            'checkpoints' => $checkpoints === null ? null : (object)$checkpoints,
         ];
     }
 
@@ -1527,7 +1236,7 @@ final class JoobQClient
     private function send(string $path, ?array $body): array
     {
         if (function_exists('curl_init')) {
-            // One kept-alive connection per process: a forked process (pool, branch) must not share its parent's.
+            // One kept-alive connection per process: a pool process must not share its parent's.
             if ($this->curl === null || $this->curlPid !== getmypid()) {
                 $this->curl = curl_init();
                 $this->curlPid = (int)getmypid();
@@ -1648,8 +1357,6 @@ final class JoobQWorker
     private array $blueprintsSent = [];
     private bool $stopping = false;
     private mixed $app;
-    /** In a pool process: the pipe to the parent (checkpoints go up it). */
-    private mixed $parentPipe = null;
     private readonly int $prefetch;
     private readonly int $ackBuffer;
 
@@ -1697,9 +1404,7 @@ final class JoobQWorker
             $this->taskQueues[] = $workflow->taskQueue;
         }
         $this->workflows[$workflow->name] = $workflow;
-        // A run the SDK worker conducts arrives as one workflow task (`execute`, kept for runs started before the
-        // engine conducted them); a run the engine conducts sends each step as its own task (`activities`).
-        $this->handlers[$workflow->name] = fn (mixed $payload, ExecutionContext $ctx) => $workflow->execute($payload, $ctx);
+        // The engine conducts the workflow's runs and sends each step as its own task.
         $this->handlers = $workflow->activities() + $this->handlers;
         return $this;
     }
@@ -1707,12 +1412,6 @@ final class JoobQWorker
     public function handleJob(string $jobType, callable $handler): self
     {
         $this->handlers[$jobType] = $handler;
-        return $this;
-    }
-
-    public function handleWorkflow(string $name, callable $handler): self
-    {
-        $this->handlers[$name] = $handler;
         return $this;
     }
 
@@ -1733,29 +1432,19 @@ final class JoobQWorker
             $item = ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure(new NonRetryableException("No handler registered for {$name}"), false);
             return [['status' => 'failed'], $item];
         }
-        $ctx = new ExecutionContext($this->app, $task, $this->workerId, $this->client, $this->leaseTtlMs, $this->appFactory);
-        if ($this->parentPipe !== null) {
-            $pipe = $this->parentPipe;
-            $ctx->reportCheckpoint = static function (string $token, string $stepId, mixed $output) use ($pipe): void {
-                self::send($pipe, ['checkpoint' => ['token' => $token, 'step' => $stepId, 'output' => $output]]);
-            };
-        }
+        $ctx = new ExecutionContext($this->app, $task, $this->workerId, $this->client, $this->leaseTtlMs);
         $handler = $this->handlers[$name];
         $runner = fn () => $handler($task['payload'] ?? null, $ctx);
         foreach (array_reverse($this->middlewares) as $mw) {
             $next = $runner;
             $runner = fn () => $mw($ctx, $next);
         }
-        $checkpoints = fn () => $ctx->checkpoints === [] ? null : (object)$ctx->checkpoints;
         try {
             $output = $runner();
-        } catch (WorkflowSuspended $e) {
-            return [['status' => 'waiting'], ['token' => $token, 'outcome' => 'complete', 'output' => null, 'checkpoints' => $checkpoints(), 'suspend' => $e->suspend]];
         } catch (\Throwable $e) {
-            $retryable = !($e instanceof NonRetryableException) && !($e instanceof BranchException && !$e->retryable);
-            return [['status' => 'failed'], ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure($e, $retryable, $ctx->checkpoints)];
+            return [['status' => 'failed'], ['token' => $token, 'outcome' => 'fail'] + JoobQClient::failure($e)];
         }
-        return [['status' => 'completed', 'output' => $output], ['token' => $token, 'outcome' => 'complete', 'output' => $output, 'checkpoints' => $checkpoints()]];
+        return [['status' => 'completed', 'output' => $output], ['token' => $token, 'outcome' => 'complete', 'output' => $output]];
     }
 
     /** Sends an outcome, retrying while the gateway is unavailable; a lost outcome is left to the lease. */
@@ -1783,9 +1472,11 @@ final class JoobQWorker
         $this->stopping = true;
     }
 
+    /** Whether this process can fork a pool: ext-pcntl and ext-posix (a pool process ends itself with SIGKILL). */
     private function pooled(): bool
     {
-        return WorkflowBlueprint::canFork();
+        return function_exists('pcntl_fork') && function_exists('pcntl_waitpid') && function_exists('posix_kill')
+            && function_exists('stream_socket_pair');
     }
 
     private function register(): void
@@ -1835,7 +1526,7 @@ final class JoobQWorker
             $this->runPool();
         } else {
             if ($this->concurrency > 1) {
-                WorkflowBlueprint::warnSequential();
+                error_log('joobq: ext-pcntl or ext-posix is not loaded; the worker runs one task at a time');
             }
             $this->pollLoop();
         }
@@ -1897,7 +1588,6 @@ final class JoobQWorker
         if ($this->appFactory !== null) {
             $this->app = ($this->appFactory)();
         }
-        $this->parentPipe = $pipe;
         try {
             while (($line = fgets($pipe)) !== false) {
                 $message = json_decode($line, true);
@@ -1924,7 +1614,6 @@ final class JoobQWorker
         $leased = [];      // every lease held: token => true
         $acks = [];        // outcomes waiting to be sent
         $ackSince = null;  // when the oldest waiting outcome arrived
-        $checkpoints = []; // token => [step => output], to send with the next renewal
         $polling = $acking = $beating = false;
         $ackRetryAt = 0.0;
         $ackMax = 100; // halved while the gateway answers 413 (a batch too large for one call)
@@ -1937,8 +1626,8 @@ final class JoobQWorker
         $capacity = $this->concurrency + $this->prefetch;
         $deadline = null;
 
-        $release = function (string $token) use (&$leased, &$checkpoints): void {
-            unset($leased[$token], $checkpoints[$token]);
+        $release = function (string $token) use (&$leased): void {
+            unset($leased[$token]);
         };
 
         while (true) {
@@ -2032,38 +1721,23 @@ final class JoobQWorker
                     });
             }
 
-            // Renew every lease every third of its time, and new checkpoints at once.
-            if (!$beating && $leased !== [] && ($now >= $nextBeat || $checkpoints !== [])) {
-                $all = $now >= $nextBeat;
-                $tokens = $all ? array_keys($leased) : array_keys(array_intersect_key($checkpoints, $leased));
-                $leases = [];
-                foreach (array_slice($tokens, 0, 500) as $token) {
-                    $leases[] = ['token' => $token, 'checkpoints' => isset($checkpoints[$token]) ? (object)$checkpoints[$token] : null];
-                    unset($checkpoints[$token]);
-                }
-                if ($all) {
-                    $nextBeat = $now + $every;
-                }
-                if ($leases !== []) {
-                    $beating = true;
-                    $calls->start('/api/v1/sdk/tasks/heartbeat', ['worker_id' => $this->workerId, 'lease_ttl_ms' => $this->leaseTtlMs, 'leases' => $leases],
-                        function (?array $answer, ?\Throwable $error) use (&$beating, &$leased, &$checkpoints, $leases): void {
-                            $beating = false;
-                            if ($error !== null) {
-                                foreach ($leases as $lease) { // sent again with the next renewal (and with the outcome in any case)
-                                    if ($lease['checkpoints'] !== null && isset($leased[$lease['token']])) {
-                                        $checkpoints[$lease['token']] = (array)$lease['checkpoints'] + ($checkpoints[$lease['token']] ?? []);
-                                    }
-                                }
-                                return;
+            // Renew every lease every third of its time.
+            if (!$beating && $leased !== [] && $now >= $nextBeat) {
+                $nextBeat = $now + $every;
+                $leases = array_map(fn ($token) => ['token' => $token], array_slice(array_keys($leased), 0, 500));
+                $beating = true;
+                $calls->start('/api/v1/sdk/tasks/heartbeat', ['worker_id' => $this->workerId, 'lease_ttl_ms' => $this->leaseTtlMs, 'leases' => $leases],
+                    function (?array $answer, ?\Throwable $error) use (&$beating, &$leased): void {
+                        $beating = false;
+                        if ($error !== null) {
+                            return; // renewed with the next heartbeat
+                        }
+                        foreach ($answer['leases'] ?? [] as $lease) {
+                            if (!empty($lease['error'])) {
+                                unset($leased[(string)$lease['lease_token']]); // gone: its outcome will be refused
                             }
-                            foreach ($answer['leases'] ?? [] as $lease) {
-                                if (!empty($lease['error'])) {
-                                    unset($leased[(string)$lease['lease_token']]); // gone: its outcome will be refused
-                                }
-                            }
-                        });
-                }
+                        }
+                    });
             }
             if (!$this->stopping && $now - $lastRegister > 10) {
                 $lastRegister = $now;
@@ -2116,17 +1790,8 @@ final class JoobQWorker
                                 $line = substr($children[$pid]['buffer'], 0, $nl);
                                 $children[$pid]['buffer'] = substr($children[$pid]['buffer'], $nl + 1);
                                 $message = json_decode($line, true);
-                                if (isset($message['checkpoint'])) {
-                                    $cp = $message['checkpoint'];
-                                    $checkpoints[(string)$cp['token']][(string)$cp['step']] = $cp['output'];
-                                } elseif (isset($message['outcome'])) {
-                                    $item = $message['outcome'];
-                                    foreach (['checkpoints', 'suspend'] as $key) { // JSON objects again, also when empty
-                                        if (isset($item[$key]) && is_array($item[$key])) {
-                                            $item[$key] = (object)$item[$key];
-                                        }
-                                    }
-                                    $acks[] = $item;
+                                if (isset($message['outcome'])) {
+                                    $acks[] = $message['outcome'];
                                     $ackSince ??= microtime(true);
                                     $children[$pid]['task'] = null;
                                 }

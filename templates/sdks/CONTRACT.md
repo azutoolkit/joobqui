@@ -15,8 +15,8 @@ The 8 SDKs talk only to `/api/v1/sdk`; Crystal workers use JoobQ and JoobQ Pro a
 self-hosted server reads the customer's Redis (`REDIS_URL`). Direct Redis access for the SDKs was considered and
 declined:
 
-- the job and workflow rules (retries, dead letters, leases, delayed jobs, durable waits, checkpoints) have one
-  implementation, the gateway's, checked by one conformance suite;
+- the job rules (retries, dead letters, leases, delayed jobs) have one implementation, the gateway's, and the
+  workflow rules one, the joobq-pro engine's, checked by one conformance suite;
 - joobq-pro's storage format stays private;
 - SDK workers never hold the Redis credentials or the sealing keys (`JOOBQUI_PAYLOAD_KEYS`);
 - licence and audit control stay possible (enqueues and starts are audited; queue pauses and concurrency limits apply).
@@ -94,24 +94,25 @@ starts through its context (`ctx.enqueue*`, `ctx.start*`) carries that context o
 
 ## Workflows
 
-A workflow is code: a blueprint of nodes. **The joobq-pro engine conducts its runs** (as it does a Crystal
-workflow's): the gateway compiles the blueprint into an engine definition on the blueprint's `task_queue`, the engine
-decides every step (dependencies, retries with backoff, compensation, signal waits, timers, the workflow timeout)
+A workflow is code: a blueprint of nodes. **The joobq-pro engine conducts every run** (as it does a Crystal
+workflow's); an SDK worker never runs a workflow, only its steps. The gateway compiles the blueprint into an engine
+definition on the blueprint's `task_queue`, the engine decides every step (dependencies, retries with backoff, compensation, signal waits, timers, the workflow timeout)
 and sends each step to the SDK workers of that queue as its own task:
 
-- `kind: "activity"` with `name: "<workflow>/<step>"`, or `kind: "compensation"` with `name: "<workflow>/<step>/compensate"`;
+- `kind: "activity"` with `name: "<workflow>/<step>"`, `kind: "compensation"` with `name: "<workflow>/<step>/compensate"`,
+  or `kind: "update"` with `name: "<workflow>/@update/<update>"` (an update handler, below);
 - `payload` is the **run's input** and `checkpoints` the outputs of the completed steps: the worker resolves the step's
   references against them (as below) and runs the step's handler **once**, then completes or fails the task like a job
   (`retryable: false` for a non-retryable error, which stops the step's retries);
 - the engine retries a failed attempt by the step's `retry` policy; a worker that dies holding a step loses its lease,
   which fails that attempt as retryable (`LeaseExpired`), so a step is run again after a crash only if it declares
-  retries (as in Crystal); a step task cannot `suspend`;
+  retries (as in Crystal);
 - the run's output is the engine's (each step's output by name);
-- one attempt of a step may run up to 24 hours (a dead worker is noticed sooner, by its lease); a start's
-  `task_queue` is ignored, the blueprint's applies; queue names starting with `wf_activities` are the engine's and
-  are refused for jobs, schedules and polls.
+- one attempt of a step may run up to 24 hours (a dead worker is noticed sooner, by its lease); a run's steps go to
+  its blueprint's `task_queue`; queue names starting with `wf_activities` are the engine's and are refused for jobs,
+  schedules and polls.
 
-Options the engine enforces (they need the engine; a run the worker conducts itself ignores them):
+Options the engine enforces:
 
 | Option | On | Engine meaning |
 |--------|----|----------------|
@@ -137,39 +138,31 @@ refused (422); compute a constant in a step and refer to its output. What the en
 parallel sibling or a later step is refused. `continue_as_new` with `max_events` may continue a run in the middle, so
 its `input` may then only use `${input...}`.
 
-With the engine off (`JOOBQUI_WORKFLOW_ENGINE=off`) the worker conducts runs itself and cannot honour `only_if`,
-`child`, `continue_as_new`, scopes, changes and gates, update handlers or compensation on waits and timers: a blueprint
-using them is refused (422). The other
-options above are ignored then. An SDK talks to a server of its own version or later: an older server drops the fields
-it does not know.
+An SDK talks to a server of its own version or later: an older server drops the fields it does not know.
 
 Every worker of a task queue whose blueprints use `heartbeat_ms` must run an SDK that beats (this release or later):
 an older worker ignores the task's `heartbeat_ms`, never beats, and its steps are timed out.
 
 Every process that conducts joobq-pro workflows on the same Redis (Crystal workers included) must run joobq-pro 0.4.1
-or later: an older engine ignores the task queue and would send SDK steps to Crystal workers. Runs started before the
-engine conducted SDK workflows (`JOOBQUI_WORKFLOW_ENGINE=off`, or an earlier version) still arrive as one
-`kind: "workflow"` task that the worker conducts itself, as the rest of this section describes. Node kinds:
+or later: an older engine ignores the task queue and would send SDK steps to Crystal workers. Node kinds (the engine
+runs the waits, timers and groups; a worker runs only `step`s):
 
 | Node | Behaviour |
 |------|-----------|
-| `step(name, activity, input:, retry:, compensate:)` | Runs the activity with its resolved input. `retry` re-runs it in the worker (attempts, initial delay, backoff, maximum). |
-| `wait_for(name, signal:, timeout_ms:)` | Durable wait for a signal (below). Its output is the signal's payload. |
-| `timer(name, for_ms:)` | Durable wait for a time (below). Its output is `{"timer": name, "fired_at": ms}`. |
-| `parallel { ... }` | Runs the children concurrently (threads, goroutines, tasks or promises; PHP forks a process per branch, see below); its output is `{child: output}`. |
-| `sequence { ... }` | Runs the children in order; its output is `{child: output}`. |
-| `query(name, ref)` | Declares a query, answered by the server from the run's input and checkpoints (below). |
+| `step(name, activity, input:, retry:, compensate:)` | A step task for the worker: its handler runs with the resolved input. The engine retries it by `retry` (attempts, initial delay, backoff, maximum). |
+| `wait_for(name, signal:, timeout_ms:)` | Waits for a signal sent to the run (`POST /sdk/workflows/:id/signal` or the console; one sent before the wait is kept and consumed when it starts). Its output is the signal's payload; past `timeout_ms` the engine times the step out. |
+| `timer(name, for_ms:)` | Waits for a time. |
+| `parallel { ... }` | Its children start together; what follows waits for every branch. |
+| `sequence { ... }` | Its children run in order. |
+| `query(name, ref)` | Declares a query, answered by the server from the run's input and its steps' outputs (below). |
 
-- **References** resolve against the workflow input and the checkpoints: `input()`, `input("k")`, `output("step")`,
-  `output("step", "k")`, `ref("steps.a.output.k")`. A reference to an unknown or later step is an error when the blueprint
-  is built.
-- **Checkpoints:** a node whose name is in `task.checkpoints` is not run again; its recorded output is used. After each
-  node the worker sends the new checkpoint with the lease heartbeat, so a run taken over by another worker (lease expired,
-  worker killed) resumes after the last finished node.
-- **Compensation:** when a node fails, the compensations of the finished steps run in reverse order, each recorded as the
-  checkpoint `compensate:<step>`; the input defaults to the step's output, or is the `compensate` input reference. Then the
-  task fails and the run is `failed`.
-- **Output:** the output of the last top-level node.
+- **References** resolve against the workflow input and the outputs of the completed steps (`task.checkpoints`):
+  `input()`, `input("k")`, `output("step")`, `output("step", "k")`, `ref("steps.a.output.k")`. A reference to an
+  unknown or later step is an error when the blueprint is built.
+- **Compensation:** when the run fails, the engine sends the compensations of the completed steps that declare one, in
+  reverse order, as `compensation` tasks; the input defaults to the step's output, or is the `compensate` input
+  reference.
+- **Output:** the run's output is the engine's.
 
 ### Blueprint registration
 
@@ -202,23 +195,21 @@ At start, before it registers itself, the worker sends each registered workflow'
 - A step sends the references its input makes (`["${input}"]` for the whole input), never the literal values around
   them. `activity` is the handler's name where the language has one (a named function or class), else null.
 - The gateway keeps only these fields, checks them (unique node names, references to steps the blueprint has, query
-  names other than `state` and `steps`, a reserved signal or step name is refused with 422; a name a Crystal workflow
-  uses is refused with 409) and versions the blueprint by the SHA-256 of its canonical JSON (sorted keys):
+  names other than `state` and `steps`, else 422; a name a Crystal workflow uses is refused with 409) and versions the blueprint by the SHA-256 of its canonical JSON (sorted keys):
   `{name, blueprint_hash, created, definition}`. A known hash changes nothing (`created: false`). A new one is kept
-  beside the old ones (`joobqui:sdk:blueprints:<name>`, the newest 50) and gets an engine stand-in definition of its own
-  (`definition`) carrying its queries: runs started from then on are pinned to it, runs in flight keep theirs.
+  beside the old ones (`joobqui:sdk:blueprints:<name>`, the newest 50) and is compiled into an engine definition of its
+  own (`definition`) carrying its queries: runs started from then on are pinned to it, runs in flight keep theirs. A
+  start (`POST /sdk/workflows`) runs the newest one; a name with no blueprint is refused (422).
 - A blueprint the gateway refuses (4xx) is logged and not sent again; a 5xx or a network error is retried with the
   worker's registration.
 - The console then shows an SDK run with the blueprint's structure: every node (also those not run yet), each depending
   on the nodes before it (a parallel group's branches all start after what precedes it, and what follows waits for every
   branch), with its kind, signal, activity and retry attempts.
-- Only runs started after their version was registered get its structure and queries; a run started before any worker
-  registered a blueprint shows the steps it ran, as before.
 
 ### Queries
 
 `POST /api/v1/workflows/:id/query {name}` (the console's query box, operator) answers a blueprint's query on the server:
-the reference is resolved against the run's input and checkpoints with the same rules as a step input
+the reference is resolved against the run's input and its steps' outputs with the same rules as a step input
 (`${input...}`, `${steps.<step>.output...}`), by the engine's `Query.run`, so no worker is asked and a closed run still
 answers. A step that has not run answers `null`; an unknown query is a 404. `state` and `steps` are the built-in queries
 every run answers. Values with secret-looking names are masked, as everywhere in the API. A query that needs code (a
@@ -242,35 +233,16 @@ licence), answers 404 for an unknown run, and masks secret-looking payload field
 `timed_out`, `continued_as_new`); `closed` is true for every status but `pending` and `running`. Ids are sent as one
 URL path segment (percent-encoded).
 
-### Durable waits
-
-A worker never holds a lease while a run waits:
-
-1. The worker reaches a `wait_for` or `timer` without a checkpoint and completes the task with
-   `suspend: {step_id, kind: "signal", signal, timeout_ms}` or `suspend: {step_id, kind: "timer", duration_ms}`.
-   The answer's status is `waiting`.
-2. The gateway records the step (`signal` steps show as waiting for their signal in the console) and keeps the task.
-3. A signal sent to the run (`POST /sdk/workflows/:id/signal` or the console) completes the step with its payload; a
-   signal sent before the wait is kept by the engine and consumed when the wait starts. A timer completes at its deadline.
-4. The gateway queues the workflow task again; a worker resumes it from its checkpoints.
-5. A signal wait whose `timeout_ms` passes fails the step (`SignalTimeout`) and the task is queued with the step in
-   `task.timed_out`: the worker raises a non-retryable `SignalTimeout` there, so compensation runs and the run fails, as
-   in Crystal.
-
-`joobqui.sdk.execute` is reserved (the stand-in step's signal): sending it is refused with 422.
-
 ## Worker middleware
 
 `worker.use(mw)` (`use_middleware` in Rust, where `use` is a keyword) adds a middleware and returns the worker, so calls
 chain. A middleware receives the handler context and a `next` function, `mw(ctx, next)`:
 
 - the first one registered is the outermost; the task's handler is the innermost call;
-- the chain wraps one task: a job, or a whole workflow task (once per lease, so once per resume). Steps, activities
-  and compensations inside a workflow are not wrapped one by one;
+- the chain wraps one task: a job, or one workflow step (an `activity`, `compensation` or `update` task);
 - a middleware may run code around `next`, change the output `next` returns, or not call `next` at all: what it returns
   is acknowledged as the task's output;
-- it may catch the handler's errors, but must let the SDK's durable-wait suspension (`WorkflowSuspended`, or the error
-  of class `WorkflowSuspended` in Rust) through: swallowing it acknowledges a waiting run as complete.
+- it may catch the handler's errors, and what it returns then is acknowledged as the output.
 
 `script/sdk-conformance` (`worker_middleware`) checks the order, the output wrapping and the short-circuit. The Crystal
 reference's JoobQ middleware is a different contract (it wraps each activity and returns no output), so it is not run
@@ -297,9 +269,9 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
     doubling up to 5 s), an item the gateway refuses (its lease is gone) is not. The queue holds `ack_buffer`
     (`4 x concurrency`) outcomes: when it is full, handlers wait for it (back-pressure), nothing grows without limit.
   - the **heartbeater** renews every lease the worker holds (buffered, running, waiting for its ack) with one
-    `POST /sdk/tasks/heartbeat` every third of the lease (`lease_ttl_ms`, 30 s by default), and sends a workflow
-    checkpoint (`ctx.step`) at once with the same call. `ctx.heartbeat()` answers what the last renewal said
-    (`cancel_requested`) and asks for one; it does not wait for the gateway (PHP's still calls it). For a task with
+    `POST /sdk/tasks/heartbeat` every third of the lease (`lease_ttl_ms`, 30 s by default). `ctx.heartbeat()` answers
+    what the last renewal said (`cancel_requested`) without waiting for the gateway (PHP, which runs no heartbeater
+    thread, calls the gateway). For a task with
     `heartbeat_ms` it also calls `POST /sdk/tasks/:token/heartbeat` itself, at most every third of `heartbeat_ms`:
     that call is made from the handler and waits for the gateway. A failed call is ignored; the beat of the next
     window tries again, and the engine's deadline decides.
@@ -319,22 +291,20 @@ nothing to it: `POST /sdk/workers/register` refuses `delivery_mode: "push"` (422
   what is still unsent then is left to its lease.
 - PHP (no threads) forks: with ext-pcntl the worker is a parent and a pool of `concurrency` processes, each running one
   task at a time. The parent makes every gateway call (the transport above, with `curl_multi`), hands each task to a free
-  process over a pipe and gets its outcome and checkpoints back; while the outcome queue is full it hands out none. It
+  process over a pipe and gets its outcome back; while the outcome queue is full it hands out none. It
   replaces a process that died (what it held is left to its lease) and on SIGTERM/SIGINT drains as above (the pool
-  processes ignore the signal; the parent ends them once they are done). A `parallel` runs each branch in a forked
-  process that reports its checkpoints to the gateway and sends its outputs back over a pipe as JSON. Processes share no
+  processes ignore the signal; the parent ends them once they are done). Processes share no
   state: each has its own copy of the app (`appFactory` builds one per process, else the app is copied at the fork, and
   a connection opened before the fork is shared, so open connections lazily or in `appFactory`). Without ext-pcntl the
-  worker runs one task at a time and makes its calls itself, and a `parallel` runs its branches in turn (logged once).
+  worker runs one task at a time and makes its calls itself.
   The other SDKs run `concurrency` tasks concurrently in one process.
 
 ## Batched calls
 
-- `POST /sdk/tasks/ack` `{worker_id, items: [{token, outcome: "complete", output, checkpoints, suspend} |
-  {token, outcome: "fail", error_class, error_message, retryable, sdk_language, stack_frames, raw_stacktrace,
-  checkpoints}]}` (1 to 100): each item is settled as `complete` or `fail` would settle it and gets its own
+- `POST /sdk/tasks/ack` `{worker_id, items: [{token, outcome: "complete", output} |
+  {token, outcome: "fail", error_class, error_message, retryable, sdk_language, stack_frames, raw_stacktrace}]}` (1 to 100): each item is settled as `complete` or `fail` would settle it and gets its own
   `{lease_token, status, error}`; a refused item (`not_found`, `lease_owner_mismatch`, `invalid_request`) changes nothing.
-- `POST /sdk/tasks/heartbeat` `{worker_id, lease_ttl_ms, leases: [{token, checkpoints}]}` (at most 500): each lease
+- `POST /sdk/tasks/heartbeat` `{worker_id, lease_ttl_ms, leases: [{token}]}` (at most 500): each lease
   renewed as `POST /sdk/tasks/:token/heartbeat` would, `{lease_token, cancel_requested, lease_until_ms, error}` each.
 - `POST /sdk/jobs/batch` `{jobs: [...]}` (1 to 500), each what `POST /sdk/jobs` takes; one audit row for the batch.
   Every SDK's client has it as `enqueue_many` (`enqueueMany`, `EnqueueMany`, `EnqueueManyAsync`).
