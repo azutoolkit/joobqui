@@ -10,8 +10,8 @@ beside it. The [Quickstart](/quickstart) runs it with Docker Compose; the full w
 |---|---|
 | `DATABASE_URL` | PostgreSQL: accounts, API tokens, the audit log, notification channels. The database must exist; tables and migrations are applied at start (and by every command-line task). |
 | `SESSION_SECRET` | Signs and encrypts the session cookies. With `CRYSTAL_ENV=production` the server refuses to start unless it is at least 32 characters and not one character repeated (`openssl rand -hex 32`). Changing it signs everybody out. |
-| `REDIS_URL` (or `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASS`) | JoobQ's data, the live stream, session revocations, throttles, leases, schedule state. |
-| `JOOBQUI_LICENSE_FILE` or `JOOBQUI_LICENSE` | The deployment licence (`jq_lic_...`). Setting both stops the start. |
+| `REDIS_URL` (or `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASS`) | JoobQ's data, the live stream, session revocations, throttles, leases, schedule state. Redis 6.2 or newer; no Sentinel or Cluster. Over TLS (`rediss://`) the certificate chain is checked, not the server name. |
+| `JOOBQUI_LICENSE_FILE` or `JOOBQUI_LICENSE` | The deployment licence (`jq_lic_...`) from the portal ([Licences and deployments](/control-plane/deployments)). Setting both stops the start. See [Licence and Pro key](./licence.md). |
 | `JOOBQUI_PUBLIC_ORIGIN` | The HTTPS origin people and workers reach the deployment at; it overrides the origin in the licence key. |
 | `JOOBQUI_SDK_TOKEN` (or `_FILE`) | The bearer token every SDK worker and producer sends. Without it the gateway answers `503 sdk_token_not_configured`. In production a token shorter than 32 characters stops the start. |
 | `CRYSTAL_ENV=production` | Loads `config/joobq.production.yml`, adds HSTS and turns on the start-up checks. Set it on every real deployment. |

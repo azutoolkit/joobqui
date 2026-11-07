@@ -28,22 +28,43 @@ const workflows = [
   { text: 'Coming next', link: '/develop/workflows/coming' },
 ]
 
+const controlPlane = [
+  { text: 'The portal', link: '/control-plane/' },
+  { text: 'Account and organization', link: '/control-plane/account' },
+  { text: 'Licences and deployments', link: '/control-plane/deployments' },
+  { text: 'Trial and developer Pro keys', link: '/control-plane/pro-keys' },
+  { text: 'Admins, settings and audit', link: '/control-plane/organization' },
+  { text: 'Portal security', link: '/control-plane/security' },
+]
+
+// The website (website/, Render service joobq-website) serves this site at /docs (website/scripts/build-docs.mjs sets
+// DOCS_BASE=/docs/). The "joobq.io" nav link goes back to the website's root, outside this site's base.
+const home = (process.env.DOCS_HOME_URL || process.env.SITE_URL || 'https://joobq-website.onrender.com').replace(/\/?$/, '/')
+
 export default defineConfig({
   title: 'JoobQ',
   description: 'Background jobs and durable workflows for nine languages: JoobQ Core, JoobQ Pro and the JoobQUI console.',
-  cleanUrls: true,
+  // Pages are built as page.html and linked so: Render static sites serve no extensionless page.html. Extensionless URLs
+  // (and the old /docs URLs) are redirect stubs written by website/scripts/build-docs.mjs.
+  cleanUrls: false,
   lastUpdated: false,
   srcExclude: ['snippets/**'],
   base: process.env.DOCS_BASE || '/',
   markdown: { lineNumbers: false },
-  head: [['meta', { name: 'theme-color', content: '#4f46e5' }]],
+  head: [
+    ['meta', { name: 'theme-color', content: '#006d6d' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${(process.env.DOCS_BASE || '/').replace(/\/?$/, '/')}joobq-logo.svg` }],
+  ],
   themeConfig: {
+    logo: '/joobq-logo.svg',
     nav: [
+      { text: 'joobq.io / Home', link: home, target: '_self', noIcon: true },
       { text: 'Evaluate', link: '/evaluate/' },
       { text: 'Operate', link: '/operate/' },
       { text: 'Develop', link: '/develop/' },
       { text: 'Reference', link: '/reference/' },
       { text: 'Troubleshooting', link: '/troubleshooting/' },
+      { text: 'Control plane', link: '/control-plane/' },
     ],
     sidebar: [
       { text: 'Start', items: [{ text: 'Introduction', link: '/' }, { text: 'Quickstart', link: '/quickstart' }] },
@@ -70,6 +91,7 @@ export default defineConfig({
           { text: 'Upgrading', link: '/operate/upgrading' },
         ],
       },
+      { text: 'Control plane', items: controlPlane },
       { text: 'Develop', items: develop },
       { text: 'Workflows', badge: 'Pro', items: workflows },
       {

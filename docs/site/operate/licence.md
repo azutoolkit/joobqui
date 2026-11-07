@@ -5,7 +5,7 @@ What the two keys unlock is in [Licensing: Core and Pro](/evaluate/licensing). T
 ## The deployment licence
 
 1. In the portal (app.joobq.io), **Self-Hosted License & Deployments**, register the deployment and mint its key
-   (`jq_lic_...`).
+   (`jq_lic_...`): see [Licences and deployments](/control-plane/deployments).
 2. Give it to the server as a file (`JOOBQUI_LICENSE_FILE=/run/secrets/joobqui_license`, a Docker secret) or as the value
    (`JOOBQUI_LICENSE`), not both. Without either the server reads `/app/config/license.key` (`JOOBQUI_LICENSE_PATH` names
    another file) when the image has one.
@@ -38,5 +38,10 @@ first heartbeat of a new deployment): until then the Pro routes answer `402 pro_
 | Kind of Pro key | Where it runs | How long |
 |---|---|---|
 | Paid | anywhere | until its expiry, set by the portal |
-| Trial | anywhere | at most 14 days |
+| Trial | anywhere | 14 days, once per organization |
 | Developer (free) | anywhere except production (`CRYSTAL_ENV` or `JOOBQ_ENV` is `production`) | until its expiry |
+
+Trial and developer keys come from the portal's **Deployments & licensing** page: see
+[Trial and developer Pro keys](/control-plane/pro-keys). When the portal returns no usable Pro key at a heartbeat (the
+deployment is unpaid or its Pro entitlement is revoked), the server clears the key it stored, and the next start comes up
+without Pro. Core keeps working throughout.

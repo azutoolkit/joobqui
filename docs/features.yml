@@ -470,3 +470,39 @@
   languages: server
   conformance: []
   source: 'src/handlers/licensed_gate.cr, src/services/licensing/client.cr (adopt_pro_token), src/services/api/pro.cr'
+
+- id: portal-account
+  name: 'Control plane: portal account, organization, admins, settings and audit'
+  tier: core
+  page: control-plane/account.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'src/services/control_plane/password_login.cr (sign_up), src/services/control_plane/identity_recovery.cr, src/services/control_plane/postgres_management.cr'
+
+- id: portal-deployments
+  name: 'Control plane: buy a licence, register, rotate and disable deployments'
+  tier: core
+  page: control-plane/deployments.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'src/services/licensing/contracts.cr (Tier), src/services/licensing/ledger.cr (register, rotate_secret, disable, grace_days), src/services/licensing/billing.cr'
+
+- id: portal-pro-keys
+  name: 'Control plane: trial and developer Pro keys'
+  tier: pro
+  page: control-plane/pro-keys.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'src/services/licensing/ledger.cr (issue_account_pro_token: pro.key.trial, pro.key.developer), src/services/licensing/pro_issuer.cr'
+
+- id: portal-security
+  name: 'Control plane: two-factor authentication and automation clients'
+  tier: core
+  page: control-plane/security.md
+  status: shipped
+  languages: console
+  conformance: []
+  source: 'src/services/control_plane/identity_mfa.cr, src/services/identity/clients.cr (SCOPES), src/endpoints/control_plane/identity_endpoints.cr'

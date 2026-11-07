@@ -3,7 +3,8 @@
 ## SDK workers
 
 An SDK worker is your own process. Give it the server's origin (`JOOBQ_GATEWAY_URL` in the examples) and the SDK token,
-register its jobs and workflows, and start it: see [SDKs: install and connect](/develop/). It registers itself every 10
+register its jobs and workflows, and start it: see [SDKs: install and connect](/develop/). It long-polls the gateway over
+HTTPS and never holds the Redis credentials or the payload sealing keys. It registers itself every 10
 seconds, which is its heartbeat on the **Workers** page. Run more processes for more throughput; each runs up to
 `concurrency` tasks at once.
 
@@ -15,7 +16,8 @@ queue as `LeaseExpired`. Delivery is at least once.
 ## Crystal workers
 
 A Crystal application runs JoobQ's queue workers (`JoobQ.forge`) and JoobQ Pro's workflow `Worker` against the same Redis.
-`joobqui-selfhosted --worker` runs the queues of the Crystal job classes the server itself defines and the schedule runner.
+`joobqui-selfhosted --worker` runs the queues of the Crystal job classes the server itself defines and the schedule runner;
+it serves no HTTP. The first worker to claim a schedule's tick in Redis enqueues it, so more workers never double a job.
 
 **Every process that conducts joobq-pro workflows on the same Redis must run joobq-pro 0.4.1 or later**, Crystal workers
 included: an older engine ignores the task queue and would send SDK steps to Crystal workers.
@@ -23,7 +25,7 @@ included: an older engine ignores the task queue and would send SDK steps to Cry
 ## Several server instances
 
 Run more `joobqui-selfhosted` instances behind a load balancer (`JOOBQUI_SELF_HOSTED_REPLICAS` in the Compose file); SDK
-workers can poll any of them. Work that must run once takes a lease in Redis:
+workers can poll any of them and no sticky sessions are needed (leases, waits and delayed jobs are in Redis). Work that must run once takes a lease in Redis:
 
 | Lease | The holder |
 |---|---|
@@ -32,5 +34,7 @@ workers can poll any of them. Work that must run once takes a lease in Redis:
 | `joobqui:retention:lease` | purges dead letters and prunes finished workflows, one pass at a time |
 | `joobq_pro:wf:sched:leader` | fires workflow schedules (a workflow `Worker`, or a web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`) |
 
-A holder that dies is replaced within 30 seconds; an orderly shutdown hands the lease over at once. Each instance opens up
+A holder that dies is replaced within 30 seconds; an orderly shutdown hands the lease over at once. What stays per instance: alert state (what is firing, who acknowledged
+it: an acknowledgement sent to another instance answers `404`), the console's telemetry history and the request metrics;
+if that matters, send console traffic to one instance. Each instance opens up
 to `JOOBQUI_DB_POOL_SIZE` PostgreSQL connections (20 by default): keep instances x pool size under `max_connections`.

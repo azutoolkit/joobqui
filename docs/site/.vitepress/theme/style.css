@@ -23,3 +23,24 @@
   font-size: 13px;
   color: var(--vp-c-text-2);
 }
+
+/* The website's brand (website/src/styles/global.css: --accent, --accent-hover, --accent-ink, --accent-tint), through
+   VitePress's theme variables only. */
+:root {
+  --vp-c-brand-1: #006d6d;
+  --vp-c-brand-2: #005858;
+  --vp-c-brand-3: #006d6d;
+  --vp-c-brand-soft: rgba(0, 109, 109, 0.12);
+  --vp-button-brand-text: #ffffff;
+  --vp-button-brand-hover-text: #ffffff;
+  --vp-button-brand-active-text: #ffffff;
+}
+.dark {
+  --vp-c-brand-1: #19cec6;
+  --vp-c-brand-2: #4fdbd4;
+  --vp-c-brand-3: #19cec6;
+  --vp-c-brand-soft: rgba(25, 206, 198, 0.16);
+  --vp-button-brand-text: #04121d;
+  --vp-button-brand-hover-text: #04121d;
+  --vp-button-brand-active-text: #04121d;
+}
