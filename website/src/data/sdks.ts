@@ -1,5 +1,5 @@
-// How to add JoobQ to a project, in each of the 9 languages. Shown as tabs on the landing page and on
-// /docs/reference/sdk-installation. Every line is checked against the joobqui repository:
+// How to add JoobQ to a project, in each of the 9 languages. Shown as tabs on the landing page (the docs
+// site's SDK page is docs/site/develop/index.md). Every line is checked against the joobqui repository:
 // - Crystal: the shards joobq (MIT) and joobq_pro (commercial, private repository), as in joobqui's shard.yml.
 // - The other 8: the SDKs in sdks/<lang>/, generated from templates/sdks/** by src/services/sdk_generator.cr
 //   (`joobqui-selfhosted sdk:generate [--lang LANG]`). None is published to a package registry: only

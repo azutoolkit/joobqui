@@ -33,13 +33,6 @@ export interface Product {
   name: string;
 }
 
-export interface DocsSection {
-  /** A section of the JoobQ book (tutorials, how-to, reference, explanation) or of src/docs/ (src/lib/site-docs.ts). */
-  dir: string;
-  label: string;
-  blurb: string;
-}
-
 /** A short fact the product backs, shown in the hero and the footer. */
 export interface TrustCue {
   label: string;
@@ -65,19 +58,8 @@ export interface SiteConfig {
   trust: TrustCue[];
   /** The console-style mono line in the footer. */
   footerTagline: string;
-  docsSections: DocsSection[];
   footer: { heading: string; links: NavLink[] }[];
   copyright: string;
-  /** Labels used by the docs layout. */
-  docsUi: {
-    indexTitle: string;
-    indexDescription: string;
-    menu: string;
-    overview: string;
-    previous: string;
-    next: string;
-    onThisPage: string;
-  };
   notFound: { title: string; body: string; home: string; docs: string };
 }
 
@@ -114,16 +96,16 @@ export const site: SiteConfig = {
     { label: 'Console', href: '#console' },
     { label: 'Comparison', href: '#comparison' },
     { label: 'Pricing', href: '#pricing' },
-    { label: 'Docs', href: '/docs' },
+    { label: 'Docs', href: '/docs/' },
   ],
-  navCta: { label: 'Get Started', href: '/docs/tutorials/01-first-10-minutes' },
+  navCta: { label: 'Get Started', href: '/docs/quickstart.html' },
   announcement: {
     enabled: true,
     // joobq-pro v0.4.1 (shard.yml, joobqui shard.lock); its README still calls the typed Crystal DSL "an additive authoring
     // preview" (available since v0.2.2).
     text: 'JoobQ Pro 0.4.1 runs on JoobQ 0.5.6. Typed Crystal workflow DSL: authoring preview.',
     linkLabel: 'Build your first workflow',
-    href: '/docs/tutorials/02-your-first-durable-workflow',
+    href: '/docs/develop/workflows/',
   },
   hero: {
     eyebrow: 'Open source core · Pro workflows · Self-hosted console',
@@ -134,7 +116,7 @@ export const site: SiteConfig = {
     headline: 'Type-safe job queues & durable workflows.',
     subheadline:
       'Start with open-source Redis queues in Crystal, and run workers in Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through the SDK gateway of a self-hosted JoobQUI. Scale to event-sourced sagas, deterministic replay and a real-time operator console.',
-    primary: { label: 'Quickstart Guide', href: '/docs/tutorials/01-first-10-minutes' },
+    primary: { label: 'Quickstart Guide', href: '/docs/quickstart.html' },
     secondary: { label: 'Explore JoobQUI Console', href: '#console' },
   },
   trust: [
@@ -148,15 +130,6 @@ export const site: SiteConfig = {
     { label: 'Audit log', detail: 'A row for every state change.' },
   ],
   footerTagline: 'Open source core · Self-hosted console',
-  docsSections: [
-    { dir: 'tutorials', label: 'Tutorials', blurb: 'Learn by doing, start to finish.' },
-    { dir: 'how-to', label: 'How-To Guides', blurb: 'Steps for one task in production.' },
-    { dir: 'reference', label: 'Reference', blurb: 'Exact names, flags, routes and roles.' },
-    { dir: 'explanation', label: 'Explanation', blurb: 'How it works and why.' },
-    // The website's own sections (src/docs/<dir>/, src/lib/site-docs.ts).
-    { dir: 'self-hosted', label: 'Self-hosted', blurb: 'Install, license, configure, upgrade and run your own JoobQUI server.' },
-    { dir: 'control-plane', label: 'Control plane', blurb: 'The JoobQ portal: your organization, licences, deployments and keys.' },
-  ],
   footer: [
     {
       heading: 'Product',
@@ -170,12 +143,12 @@ export const site: SiteConfig = {
     {
       heading: 'Docs',
       links: [
-        { label: 'Quickstart', href: '/docs/tutorials/01-first-10-minutes' },
-        { label: 'Configuration', href: '/docs/reference/configuration-and-env-vars' },
-        { label: 'REST API & metrics', href: '/docs/reference/api-and-webhooks' },
-        { label: 'Architecture', href: '/docs/explanation/application-architecture' },
-        { label: 'Self-hosted', href: '/docs/self-hosted' },
-        { label: 'Control plane', href: '/docs/control-plane' },
+        { label: 'Quickstart', href: '/docs/quickstart.html' },
+        { label: 'Configuration', href: '/docs/reference/configuration.html' },
+        { label: 'REST API & metrics', href: '/docs/reference/rest-api.html' },
+        { label: 'Architecture', href: '/docs/evaluate/architecture.html' },
+        { label: 'Self-hosted', href: '/docs/operate/' },
+        { label: 'Control plane', href: '/docs/control-plane/' },
       ],
     },
     {
@@ -194,15 +167,6 @@ export const site: SiteConfig = {
     },
   ],
   copyright: 'JoobQ is MIT licensed. JoobQ Pro is commercial software.',
-  docsUi: {
-    indexTitle: 'Documentation',
-    indexDescription: 'Tutorials, how-to guides, reference and explanation for JoobQ, JoobQ Pro and the JoobQUI console.',
-    menu: 'Documentation menu',
-    overview: 'Overview',
-    previous: 'Previous',
-    next: 'Next',
-    onThisPage: 'On this page',
-  },
   notFound: {
     title: 'Page not found',
     body: 'That page does not exist, or it moved.',

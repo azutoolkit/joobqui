@@ -3,27 +3,24 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "Marketing and documentation site for JoobQ, JoobQ Pro and the JoobQUI console.",
+  "description": "Marketing site for JoobQ, JoobQ Pro and the JoobQUI console; serves the documentation site (../docs/site) at /docs.",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
-    "sync-catalog": "node scripts/sync-catalog.mjs",
-    "sync-core-docs": "node scripts/sync-core-docs.mjs",
-    "dev": "node scripts/sync-catalog.mjs && node scripts/sync-core-docs.mjs && astro dev",
-    "build": "node scripts/sync-catalog.mjs && node scripts/sync-core-docs.mjs && astro check && astro build",
+    "dev": "astro dev",
+    "build": "astro check && astro build && node scripts/build-docs.mjs",
+    "build:docs": "node scripts/build-docs.mjs",
     "preview": "astro preview",
-    "check": "node scripts/sync-catalog.mjs && node scripts/sync-core-docs.mjs && astro check",
+    "check": "astro check",
     "check:links": "node scripts/check-links.mjs"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "7.3.3",
     "@fontsource-variable/inter": "5.3.0",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
     "@lucide/astro": "1.68.0",
     "@tailwindcss/vite": "4.3.4",
     "astro": "7.3.3",
-    "mermaid": "12.2.0",
     "tailwindcss": "4.3.4"
   },
   "devDependencies": {

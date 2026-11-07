@@ -137,12 +137,19 @@ services:
     autoDeploy: true
     buildFilter:
       paths:
-        # Includes website/scripts/sync-core-docs.mjs, whose JOOBQ_REF pins the JoobQ book (azutoolkit/joobq docs/):
-        # a change to the book redeploys the site when that pin moves (another repository cannot trigger this build).
         - website/**
-        # The JoobQUI docs are generated from the console's documentation catalog at build time.
-        - frontend/utils/documentation.ts
-        - frontend/utils/documentationCatalog.ts
+        # /docs is the VitePress site in docs/site, built by website/scripts/build-docs.mjs. Its generator
+        # (docs/scripts/generate.mjs, sources.mjs) reads these files: a change to one redeploys the site.
+        - docs/**
+        - examples/conformance/**
+        - spec/golden/openapi.json
+        - src/**
+        - deploy/selfhosted.env.example
+        - frontend/docs/api-contract.md
+        - script/sdk-conformance
+        # Read by the docs gates (script/docs-check), kept so the published pages follow them too.
+        - templates/sdks/**
+        - .env.example
     envVars:
       - key: NODE_VERSION
         value: "22.12.0"

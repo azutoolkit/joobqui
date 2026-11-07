@@ -77,7 +77,7 @@ export const pillars: Pillar[] = [
       'AES-256-GCM `encrypted_property` job fields',
       'A REST management API, off by default, behind bearer tokens',
     ],
-    cta: { label: 'Quickstart', href: '/docs/tutorials/01-first-10-minutes' },
+    cta: { label: 'Quickstart', href: '/docs/quickstart.html' },
   },
   {
     edition: 'pro',
@@ -91,7 +91,7 @@ export const pillars: Pillar[] = [
       'Deterministic replay, versioning gates and worker build ids',
       'Batches with callbacks, unique jobs, rate limits, metrics and alerting',
     ],
-    cta: { label: 'First workflow', href: '/docs/tutorials/02-your-first-durable-workflow' },
+    cta: { label: 'First workflow', href: '/docs/develop/workflows/' },
   },
   {
     edition: 'console',
@@ -105,7 +105,7 @@ export const pillars: Pillar[] = [
       'TOTP two-factor and OpenID Connect single sign-on',
       'The SDK gateway for workers in 8 more languages, `/metrics` and an OpenAPI 3.1 `/api/v1`',
     ],
-    cta: { label: 'Deploy it', href: '/docs/how-to/deploy-licensed-self-hosted' },
+    cta: { label: 'Deploy it', href: '/docs/operate/' },
   },
 ];
 

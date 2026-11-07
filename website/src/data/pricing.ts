@@ -50,7 +50,7 @@ export const pricing: PricingTier[] = [
       'A REST management API (off by default)',
       'Community support on GitHub',
     ],
-    cta: { label: 'Start the quickstart', href: '/docs/tutorials/01-first-10-minutes' },
+    cta: { label: 'Start the quickstart', href: '/docs/quickstart.html' },
   },
   {
     id: 'starter',
