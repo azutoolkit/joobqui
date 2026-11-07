@@ -41,6 +41,10 @@ const light = {
   activationBkgColor: '#c9eceb',
   activationBorderColor: '#006d6d',
   edgeLabelBackground: '#ffffff',
+  attributeBackgroundColorOdd: '#ffffff',
+  attributeBackgroundColorEven: '#f1f7f8',
+  rowOdd: '#ffffff',
+  rowEven: '#f1f7f8',
 }
 const dark = {
   background: '#1b1b1f',
@@ -70,6 +74,10 @@ const dark = {
   activationBkgColor: '#16494d',
   activationBorderColor: '#19cec6',
   edgeLabelBackground: '#1b1b1f',
+  attributeBackgroundColorOdd: '#1b1f24',
+  attributeBackgroundColorEven: '#222a30',
+  rowOdd: '#1b1f24',
+  rowEven: '#222a30',
 }
 
 async function render(): Promise<void> {
