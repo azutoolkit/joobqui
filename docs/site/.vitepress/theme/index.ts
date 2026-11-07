@@ -1,7 +1,14 @@
-import DefaultTheme from 'vitepress/theme'
+import DefaultTheme from 'vitepress/theme-without-fonts'
 import type { Theme } from 'vitepress'
 import { inBrowser } from 'vitepress'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/jetbrains-mono'
 import ProNote from './ProNote.vue'
+import Mermaid from './Mermaid.vue'
+import Screenshot from './Screenshot.vue'
+import Card from './Card.vue'
+import CardGrid from './CardGrid.vue'
+import AudienceTracks from './AudienceTracks.vue'
 import './style.css'
 
 // One language choice for every tabbed sample on every page: picking a tab picks the same language in all the code
@@ -30,6 +37,11 @@ export default {
   extends: DefaultTheme,
   enhanceApp({ app, router }) {
     app.component('ProNote', ProNote)
+    app.component('Mermaid', Mermaid)
+    app.component('Screenshot', Screenshot)
+    app.component('Card', Card)
+    app.component('CardGrid', CardGrid)
+    app.component('AudienceTracks', AudienceTracks)
     if (!inBrowser) return
     document.addEventListener('click', (event) => {
       const tab = (event.target as HTMLElement).closest('.vp-code-group .tabs label') as HTMLLabelElement | null

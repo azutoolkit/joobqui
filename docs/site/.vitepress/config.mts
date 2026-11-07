@@ -50,7 +50,21 @@ export default defineConfig({
   lastUpdated: false,
   srcExclude: ['snippets/**'],
   base: process.env.DOCS_BASE || '/',
-  markdown: { lineNumbers: false },
+  markdown: {
+    lineNumbers: false,
+    // A ```mermaid fence is drawn in the browser by theme/Mermaid.vue (themed for light and dark); the source travels
+    // URI-encoded so no character of it can break the Vue template.
+    config(md) {
+      const fence = md.renderer.rules.fence!
+      md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+        const token = tokens[idx]
+        if (token.info.trim() === 'mermaid') return `<Mermaid code="${encodeURIComponent(token.content)}" />\n`
+        return fence(tokens, idx, options, env, self)
+      }
+    },
+  },
+  // Mermaid and its diagram types load only on pages with a diagram (a dynamic import); its largest chunks are ~680 kB.
+  vite: { optimizeDeps: { include: ['mermaid'] }, build: { chunkSizeWarningLimit: 700 } },
   head: [
     ['meta', { name: 'theme-color', content: '#006d6d' }],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${(process.env.DOCS_BASE || '/').replace(/\/?$/, '/')}joobq-logo.svg` }],
@@ -67,7 +81,16 @@ export default defineConfig({
       { text: 'Control plane', link: '/control-plane/' },
     ],
     sidebar: [
-      { text: 'Start', items: [{ text: 'Introduction', link: '/' }, { text: 'Quickstart', link: '/quickstart' }] },
+      {
+        text: 'Start',
+        items: [
+          { text: 'Introduction', link: '/' },
+          { text: 'Quickstart', link: '/quickstart' },
+          { text: 'For developers', link: '/start/developers' },
+          { text: 'For infra and platform teams', link: '/start/platform' },
+          { text: 'For tech directors and managers', link: '/start/leaders' },
+        ],
+      },
       {
         text: 'Evaluate',
         items: [
