@@ -1,0 +1,36 @@
+# Workers and instances
+
+## SDK workers
+
+An SDK worker is your own process. Give it the server's origin (`JOOBQ_GATEWAY_URL` in the examples) and the SDK token,
+register its jobs and workflows, and start it: see [SDKs: install and connect](/develop/). It registers itself every 10
+seconds, which is its heartbeat on the **Workers** page. Run more processes for more throughput; each runs up to
+`concurrency` tasks at once.
+
+On SIGTERM or SIGINT a worker stops polling, runs what it holds (also the tasks it had prefetched), sends the outcomes and
+deregisters, within 30 seconds by default (`drain_timeout`); what is still unsent then is left to its lease. A lease that
+is not renewed expires: the task is queued again with one retry used, and a job with none left goes to the dead letter
+queue as `LeaseExpired`. Delivery is at least once.
+
+## Crystal workers
+
+A Crystal application runs JoobQ's queue workers (`JoobQ.forge`) and JoobQ Pro's workflow `Worker` against the same Redis.
+`joobqui-selfhosted --worker` runs the queues of the Crystal job classes the server itself defines and the schedule runner.
+
+**Every process that conducts joobq-pro workflows on the same Redis must run joobq-pro 0.4.1 or later**, Crystal workers
+included: an older engine ignores the task queue and would send SDK steps to Crystal workers.
+
+## Several server instances
+
+Run more `joobqui-selfhosted` instances behind a load balancer (`JOOBQUI_SELF_HOSTED_REPLICAS` in the Compose file); SDK
+workers can poll any of them. Work that must run once takes a lease in Redis:
+
+| Lease | The holder |
+|---|---|
+| `joobqui:lease:alerts` | sends alert notifications (every instance evaluates the rules) |
+| `joobqui:lease:retention` | purges the audit log, once a day |
+| `joobqui:retention:lease` | purges dead letters and prunes finished workflows, one pass at a time |
+| `joobq_pro:wf:sched:leader` | fires workflow schedules (a workflow `Worker`, or a web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`) |
+
+A holder that dies is replaced within 30 seconds; an orderly shutdown hands the lease over at once. Each instance opens up
+to `JOOBQUI_DB_POOL_SIZE` PostgreSQL connections (20 by default): keep instances x pool size under `max_connections`.
