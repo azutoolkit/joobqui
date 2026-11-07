@@ -53,7 +53,7 @@ function slugFor(file: string): string {
   return file.replace(/\.md$/, '');
 }
 
-function parsePage(file: string, text: string): CorePage {
+export function parsePage(file: string, text: string): CorePage {
   const front = text.match(/^---\n([\s\S]*?)\n---\n/);
   const description = front?.[1]?.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? '';
   const markdown = front ? text.slice(front[0].length) : text;
@@ -78,7 +78,8 @@ export interface LandingEntry {
 }
 
 export interface Landing {
-  section: (typeof SECTIONS)[number];
+  /** A book section, or a website section (src/lib/site-docs.ts). */
+  section: string;
   page: CorePage;
   /** The landing's text before its first area. */
   intro: string;
@@ -87,9 +88,25 @@ export interface Landing {
 
 const ENTRY = /^\* (?:\[([^\]]+)\]\(([^)\s]+)\)|([^[\]·]+?))((?: · (?:Core|Pro|JoobQUI))+)(?: · (Preview|coming soon))?$/;
 
+/** Where a landing entry's link points: a book file, a site slug, or undefined when the link is not a page. */
+export type LandingLink = (href: string) => LandingEntry['target'];
+
+/** The book's way: a link to this website's /docs is a site page, any other link a page of the book. */
+const bookLink =
+  (section: string): LandingLink =>
+  (href) => {
+    const website = href.match(WEBSITE_DOCS);
+    return website ? { kind: 'site', slug: website[1] ?? '' } : { kind: 'core', file: joinPath(section, href) };
+  };
+
 function parseLanding(section: (typeof SECTIONS)[number]): Landing {
   const page = byFile.get(`${section}/README.md`);
   if (!page) throw new Error(`core docs: the joobq book has no ${section}/README.md`);
+  return parseLandingPage(section, page, bookLink(section));
+}
+
+/** A landing page in the book's format (`## Area`, then `* [Label](link) · Scope ...` entries). */
+export function parseLandingPage(section: string, page: CorePage, link: LandingLink): Landing {
   const lines = page.markdown.split('\n');
   const first = lines.findIndex((line) => line.startsWith('## '));
   const areas: Landing['areas'] = [];
@@ -97,14 +114,9 @@ function parseLanding(section: (typeof SECTIONS)[number]): Landing {
     if (line.startsWith('## ')) areas.push({ area: line.slice(3).trim(), entries: [] });
     else if (line.startsWith('* ')) {
       const match = line.match(ENTRY);
-      if (!match) throw new Error(`core docs: ${section}/README.md: unreadable entry "${line}"`);
+      if (!match) throw new Error(`docs: ${page.file}: unreadable entry "${line}"`);
       const [, linked, href, plain, scopes, status] = match;
-      const website = href?.match(WEBSITE_DOCS);
-      const target = !href
-        ? undefined
-        : website
-          ? ({ kind: 'site', slug: website[1] ?? '' } as const)
-          : ({ kind: 'core', file: joinPath(section, href) } as const);
+      const target = href ? link(href) : undefined;
       areas.at(-1)!.entries.push({
         label: (linked ?? plain)!.trim(),
         target,

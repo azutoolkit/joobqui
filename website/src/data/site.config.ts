@@ -34,7 +34,7 @@ export interface Product {
 }
 
 export interface DocsSection {
-  /** Folder name under src/content/docs. */
+  /** A section of the JoobQ book (tutorials, how-to, reference, explanation) or of src/docs/ (src/lib/site-docs.ts). */
   dir: string;
   label: string;
   blurb: string;
@@ -153,6 +153,9 @@ export const site: SiteConfig = {
     { dir: 'how-to', label: 'How-To Guides', blurb: 'Steps for one task in production.' },
     { dir: 'reference', label: 'Reference', blurb: 'Exact names, flags, routes and roles.' },
     { dir: 'explanation', label: 'Explanation', blurb: 'How it works and why.' },
+    // The website's own sections (src/docs/<dir>/, src/lib/site-docs.ts).
+    { dir: 'self-hosted', label: 'Self-hosted', blurb: 'Install, license, configure, upgrade and run your own JoobQUI server.' },
+    { dir: 'control-plane', label: 'Control plane', blurb: 'The JoobQ portal: your organization, licences, deployments and keys.' },
   ],
   footer: [
     {
@@ -171,6 +174,8 @@ export const site: SiteConfig = {
         { label: 'Configuration', href: '/docs/reference/configuration-and-env-vars' },
         { label: 'REST API & metrics', href: '/docs/reference/api-and-webhooks' },
         { label: 'Architecture', href: '/docs/explanation/application-architecture' },
+        { label: 'Self-hosted', href: '/docs/self-hosted' },
+        { label: 'Control plane', href: '/docs/control-plane' },
       ],
     },
     {

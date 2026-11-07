@@ -7,14 +7,15 @@ cd website
 pnpm install
 pnpm dev       # http://localhost:4321
 pnpm build     # astro check + static build into dist/
+pnpm check:links  # after a build: every internal link and #anchor of dist/ resolves
 pnpm preview   # serve dist/
 ```
 
 Copy lives in `src/data/`; the docs come from the console (below). Components (`src/components/`) only lay it out.
 
-## 1. Docs: the JoobQ book and the console's catalog, built in
+## 1. Docs: the JoobQ book, the console's catalog and two sections of our own
 
-There are no Markdown files to edit here. `/docs` is one set of docs from two sources, read at build time:
+`/docs` is one set of docs from three sources, read at build time:
 
 - **The JoobQ book** (Core and Pro): `docs/` of [azutoolkit/joobq](https://github.com/azutoolkit/joobq), also its
   GitBook. `scripts/sync-core-docs.mjs` downloads it at the commit pinned in `JOOBQ_REF` (the public codeload
@@ -28,6 +29,16 @@ There are no Markdown files to edit here. `/docs` is one set of docs from two so
   which needs Nuxt's generated `.nuxt/` and so fails in a clean checkout.
   The catalog is generated from `docs/*.md` (order and labels from `docs/SUMMARY.md`): after changing a page, run
   `pnpm docs:catalog` in `frontend/` (`scripts/generate-documentation-catalog.mjs`) and commit the result.
+
+- **The website's own sections**, Self-hosted (`/docs/self-hosted`) and Control plane (`/docs/control-plane`): the
+  Markdown in `src/docs/self-hosted/` and `src/docs/control-plane/` (`src/lib/site-docs.ts`), in the catalog's GitBook
+  syntax. They live here because the book's four landings (in azutoolkit/joobq) are the only lists of the other sections,
+  and pages added to the catalog would change the console's documentation, whose tests pin it
+  (`frontend/tests/documentation.test.ts`). Each folder has a `README.md` landing in the book's landing format, listing
+  its pages (`* [Label](page.md) · JoobQUI`); the same checks apply (a page listed nowhere, twice or missing fails the
+  build). Links: `page.md` or `../control-plane/page.md` between these pages (an unknown one fails the build), `/docs/...`
+  to a page of the book or the catalog (checked by `pnpm check:links`). Customer pages only: running the SaaS itself stays
+  out, as below.
 
 `pnpm dev`, `pnpm check` and `pnpm build` run both scripts first; `src/generated/` is git-ignored. Restart `pnpm dev`
 after a change: the sources are read when the content layer loads.
@@ -57,7 +68,7 @@ book lists it: the build fails when a published page is listed nowhere or twice,
 | GitBook syntax | `src/lib/gitbook.ts` turns `{% hint %}`, `{% tabs %}` / `{% tab %}`, `{% stepper %}` / `{% step %}`, `{% code title lineNumbers %}`, `<table data-view="cards">` (with the console's `parseCardsTable`) and `<details>` into HTML; the styles are the `.doc-*` rules in `src/styles/global.css`. Fenced ` ```mermaid ` blocks become diagrams in the browser (see "Mermaid" below). Language tab groups (two or more tabs named Crystal, Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET) follow one choice per page, saved in `localStorage` key `joobq-docs-language` (`src/components/DocsLanguageTabs.astro`) |
 | Links between pages | Written as in GitBook (`../how-to/x.md#anchor`). Catalog pages: resolved with the console's `resolveRelativeDocLink`; a link to a left-out page becomes plain text, and a table row or list item that only links to left-out pages is dropped. Book pages: `coreLinkTarget` in `src/lib/core-docs.ts`; a link out of `docs/` (an example program) goes to the file on GitHub at the pinned commit |
 | The collection | `src/content.config.ts`: a content loader over both sources; Astro's Markdown pipeline (`astro.config.mjs`) renders each page |
-| Sidebar sections | `docsSections` in `src/data/site.config.ts` (labels and blurbs); areas and pages follow the landings |
+| Sidebar sections | `docsSections` in `src/data/site.config.ts` (labels and blurbs); areas and pages follow the landings. The last two (`self-hosted`, `control-plane`) are `SITE_SECTIONS` of `src/lib/site-docs.ts` |
 | Pages of the website's own | `src/pages/docs/...` plus an entry in `extraDocs` (`src/lib/docs-tree.ts`), e.g. `reference/sdk-installation` (from `src/data/sdks.ts`), listed in a landing like any page |
 | Old URLs | `redirects` in `astro.config.mjs`: the hand-written pages' URLs to their catalog pages, and the book's paths before its Diátaxis sections (`/docs/guides/jobs`, ...) to their new pages |
 
@@ -82,7 +93,7 @@ toggled. Until the script runs (or without JavaScript) the source is shown.
 | Pricing tiers, prices, card bullets | `src/data/pricing.ts` (set `placeholder: false` once a price is real) |
 | Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false` or a short string |
 | Feature grid and the three pillars | `src/data/features.ts` (icons: add a lucide name to `IconName` and to `ICONS` in `FeatureGrid.astro`) |
-| Hero code tabs | `src/data/code-examples.ts` |
+| Hero code tabs | `src/data/code-examples.ts`: regions of the conformance workers (`examples/conformance/<lang>/`) and the docs site's Quickstart commands, copied unchanged (dedented), never written for the page |
 | SDK install tabs (landing page and `/docs/reference/sdk-installation`) | `src/data/sdks.ts`: only install methods that work today (path dependencies for the 8 SDKs, none is on a registry) |
 | Console mock-ups | `src/data/console-preview.ts` |
 | FAQ | `src/data/faq.ts` |
