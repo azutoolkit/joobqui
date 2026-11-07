@@ -491,11 +491,11 @@ Role is the `x-required-role` of the route; `public` routes need no credentials.
 
 ## 6. SDK gateway routes
 
-All take `Authorization: Bearer $JOOBQUI_SDK_TOKEN`, except the document itself.
+All take `Authorization: Bearer $JOOBQUI_SDK_TOKEN`, except the document itself. The routes marked Pro answer `402 pro_required` without a JoobQ Pro key on the server (also `/sdk/jobs` and `/sdk/jobs/batch` with `unique_mode` `until_executing` or `until_executed`, and `/sdk/schedules` with `kind: "workflow"`, which the SDK clients do not send).
 
 | Method | Path | Role | Summary |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/sdk/blueprints` | operator | Register a workflow blueprint, versioned by its content hash |
+| `POST` | `/api/v1/sdk/blueprints` | operator | Register a workflow blueprint, versioned by its content hash (Pro) |
 | `POST` | `/api/v1/sdk/jobs` | operator | Enqueue a background job onto a queue |
 | `POST` | `/api/v1/sdk/jobs/batch` | operator | Enqueue up to 500 background jobs in one call |
 | `GET` | `/api/v1/sdk/openapi.json` | public | Describe the Polyglot SDK Gateway API as an OpenAPI 3.1 document |
@@ -507,5 +507,12 @@ All take `Authorization: Bearer $JOOBQUI_SDK_TOKEN`, except the document itself.
 | `POST` | `/api/v1/sdk/tasks/{token}/heartbeat` | operator | Extend an active task lease and check for cancellation |
 | `POST` | `/api/v1/sdk/workers/register` | operator | Register or heartbeat a polyglot SDK worker |
 | `POST` | `/api/v1/sdk/workers/{id}/deregister` | operator | Deregister a polyglot SDK worker on shutdown |
-| `POST` | `/api/v1/sdk/workflows` | operator | Start a durable workflow execution |
-| `POST` | `/api/v1/sdk/workflows/{id}/signal` | operator | Deliver an asynchronous signal to a running workflow |
+| `POST` | `/api/v1/sdk/workflows` | operator | Start a durable workflow execution (Pro) |
+| `POST` | `/api/v1/sdk/workflows/{id}/signal` | operator | Deliver an asynchronous signal to a running workflow (Pro) |
+| `GET` | `/api/v1/sdk/workflows/{id}` | operator | Describe one workflow run: status, output, failure and search attributes (Pro) |
+| `GET` | `/api/v1/sdk/workflows/{id}/result` | operator | The outcome of a workflow, following continue-as-new; waits up to `wait_ms` for it to close (Pro) |
+| `GET` | `/api/v1/sdk/workflows/{id}/history` | operator | The events of a workflow run, after `after_seq`, at most `limit` (Pro) |
+| `POST` | `/api/v1/sdk/workflows/{id}/query` | operator | Ask a workflow run a read-only question (Pro) |
+| `POST` | `/api/v1/sdk/workflows/{id}/search-attributes` | operator | Set and remove search attributes of a workflow's open run (Pro) |
+| `POST` | `/api/v1/sdk/rate-limit` | operator | Reserve one slot of a sliding-window rate limit (Pro) |
+| `POST` | `/api/v1/sdk/schedules` | operator | Register a cron or recurring job schedule, idempotent by name |
