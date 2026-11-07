@@ -79,6 +79,7 @@ config_not_self_hosted:
 pro_gateway_routes:
   "POST /api/v1/sdk/workflows": When the server started without a valid Pro key (the engine client is built at start).
   "POST /api/v1/sdk/workflows/:id/signal": When the server started without a valid Pro key.
+  "POST /api/v1/sdk/workflows/:id/updates": When the server started without a valid Pro key (the update route is built with the engine client).
   "GET /api/v1/sdk/workflows/:id": When the server started without a valid Pro key (client read).
   "GET /api/v1/sdk/workflows/:id/result": When the server started without a valid Pro key (client read).
   "GET /api/v1/sdk/workflows/:id/history": When the server started without a valid Pro key (client read).

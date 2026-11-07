@@ -50,4 +50,6 @@ the first promote or re-pin: older code cannot read the `build_pinned` event.
 ## Crystal workflows: continue-as-new, updates, scopes, replay
 
 The engine and the console support these for Crystal workflows (`POST /api/v1/workflows/:id/continue-as-new`,
-`/updates/:name`, `/scopes/:scope/cancel`, `/replay`, `/migrate`). SDK support is [coming](./coming.md).
+`/updates/:name`, `/scopes/:scope/cancel`, `/replay`, `/migrate`). SDK workflows declare scopes and update handlers in
+their blueprint ([Scopes, updates and change gates](./scopes-updates.md)) and use the same `/updates/:name` and
+`/scopes/:scope/cancel` routes.

@@ -24,6 +24,7 @@ const workflows = [
   { text: 'Signals and timers', link: '/develop/workflows/signals-timers' },
   { text: 'Queries and client reads', link: '/develop/workflows/queries' },
   { text: 'Conditions, children, continue-as-new', link: '/develop/workflows/constructs' },
+  { text: 'Scopes, updates, change gates', link: '/develop/workflows/scopes-updates' },
   { text: 'Operating runs', link: '/develop/workflows/operations' },
   { text: 'Coming next', link: '/develop/workflows/coming' },
 ]

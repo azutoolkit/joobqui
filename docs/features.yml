@@ -390,14 +390,32 @@
   conformance: [wf_wait_compensation]
   source: 'templates/sdks/CONTRACT.md (compensate row), src/services/api/sdk_blueprints.cr (compensation)'
 
-- id: wf-sdk-batch2b
-  name: 'Cancellation scopes, update handlers and change gates in the SDKs'
+- id: wf-scope
+  name: 'Cancellation scopes (scope, non_cancellable)'
   tier: pro
-  page: develop/workflows/coming.md
-  status: coming
-  languages: sdks
-  conformance: []
-  source: 'not on master at this commit (E3.3 batch 2b)'
+  page: develop/workflows/scopes-updates.md
+  status: shipped
+  languages: all
+  conformance: [wf_scope]
+  source: 'templates/sdks/CONTRACT.md (scope row), src/services/api/sdk_blueprints.cr (normal_scope, scopes), src/endpoints/api/workflow_scopes.cr'
+
+- id: wf-update
+  name: 'Update handlers and update_workflow'
+  tier: pro
+  page: develop/workflows/scopes-updates.md
+  status: shipped
+  languages: all
+  conformance: [wf_update]
+  source: 'templates/sdks/CONTRACT.md (update row), src/services/api/sdk_blueprints.cr (normal_updates, updates), src/services/api/resources/sdk_gateway.cr (update_workflow)'
+
+- id: wf-change-gate
+  name: 'Change gates (versioning)'
+  tier: pro
+  page: develop/workflows/scopes-updates.md
+  status: shipped
+  languages: all
+  conformance: [wf_change_gate]
+  source: 'templates/sdks/CONTRACT.md (change/gate row), src/services/api/sdk_blueprints.cr (normal_changes, normal_gate, check_gates)'
 
 - id: roles-tokens
   name: 'Roles, API tokens and the SDK token'
