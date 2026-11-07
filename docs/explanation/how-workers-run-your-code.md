@@ -92,7 +92,7 @@ Sent invoice 1001 (attempt 1)
 {% endhint %}
 
 {% hint style="warning" %}
-SDK workflows resume from per-step checkpoints keyed by step name: a step renamed while runs are open has no checkpoint under its new name, so those runs run it again. Each run keeps the blueprint version it started on.
+With a JoobQ Pro key, SDK workflows are conducted by the joobq-pro engine on the server: it sends each step to a worker as its own leased task and retries it only if the step declares retries. Each run keeps the blueprint version it started on: a changed blueprint (a new content hash) applies to runs started after a worker registers it.
 {% endhint %}
 
 ## Next steps

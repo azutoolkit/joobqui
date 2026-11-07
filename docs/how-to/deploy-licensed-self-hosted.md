@@ -28,7 +28,7 @@ Run the JoobQUI server, its PostgreSQL and your first worker on your own infrast
 
 - An organization **admin** account on the portal, **https://app.joobq.io/ui/**.
 - A host with Docker Engine and Docker Compose v2, and a domain name pointing at it (`queues.example.com` below).
-- Your Redis (version 5 or newer; `noeviction` or a `volatile-*` policy). The Compose file can also start one for a trial (profile `redis`).
+- Your Redis (version 6.2 or newer, since the SDK gateway claims tasks with `LMOVE`; `noeviction` or a `volatile-*` policy). The Compose file can also start one for a trial (profile `redis`).
 - A checkout of the joobqui repository at the release you deploy: it has the Compose file (`deploy/`), the SDKs (`sdks/`) and the example worker.
 
 ---
@@ -308,7 +308,7 @@ Caddy (`deploy/Caddyfile.selfhosted`) sends requests round robin to every replic
 
 ## When the licence lapses
 
-The queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required` while the licence is not paid or the deployment is disabled in the portal. **The SDK gateway (`/api/v1/sdk/*`) keeps serving, so your workers and producers keep running jobs and workflows.** Renew in the portal, then run `./joobqui license:refresh` (or wait up to 15 minutes for the next heartbeat). A portal that cannot be reached does not end a paid period.
+The queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required` while the licence is not paid or the deployment is disabled in the portal. **The SDK gateway (`/api/v1/sdk/*`) keeps serving, so your workers and producers keep running jobs and workflows.** Renew in the portal, then run `./joobqui license:refresh` (or wait up to 15 minutes for the next heartbeat). If the portal cannot be reached, a server that has checked in since it started keeps its licence for up to 7 days after its last successful heartbeat, while the paid period lasts.
 
 ---
 

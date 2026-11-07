@@ -16,7 +16,8 @@ The key is an RS256 JWT, verified **offline** against public keys pinned in the 
 overrides them, for key rotation or a staging portal). A key the server cannot verify is ignored and the deployment is
 unlicensed. The server sends a heartbeat to the portal every 15 minutes and keeps the renewed key in Redis;
 `./joobqui license:refresh` sends one now (and is audited as `license.refresh`). After one successful heartbeat, a portal
-that cannot be reached does not end a paid period.
+that cannot be reached does not end a paid period for up to 7 days after the last successful one (the grace is kept in
+memory: a restarted server has none until it checks in again).
 
 **When it lapses**, the console's operations routes of `/api/v1` (not sign-in, accounts, tokens, `/api/v1/license`,
 `/api/v1/capabilities` or `/api/v1/openapi.json`) and `/metrics` answer `402 paid_license_required`. **The SDK gateway

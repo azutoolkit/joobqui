@@ -13,11 +13,11 @@ export const faqHeading = {
 
 export const faq: FaqItem[] = [
   {
-    // joobq README (Redis URL, TLS), joobq-pro README "Single Redis", joobqui api-contract (Redis 5, eviction),
+    // joobq README (Redis URL, TLS), joobq-pro README "Single Redis", joobqui sdk_gateway.cr (claims with LMOVE: Redis 6.2),
     // joobqui src/initializers/redis/config.cr (the chain is checked, the host name is not).
     question: 'What Redis do I need?',
     answer: [
-      'One Redis server, version 5 or newer, reachable by your Crystal workers and the JoobQUI server (SDK workers never connect to it: they talk to the server over HTTPS). Connect with `REDIS_URL` as `redis://`, `rediss://` or a unix socket; ACL users are supported. Over TLS, JoobQUI checks the certificate chain (`REDIS_CA_FILE` names your own authority) but not the host name.',
+      'One Redis server, version 6.2 or newer (the SDK gateway claims tasks with `LMOVE`), reachable by your Crystal workers and the JoobQUI server (SDK workers never connect to it: they talk to the server over HTTPS). Connect with `REDIS_URL` as `redis://`, `rediss://` or a unix socket; ACL users are supported. Over TLS, JoobQUI checks the certificate chain (`REDIS_CA_FILE` names your own authority) but not the host name.',
       'Redis Cluster is not supported: keys are not hash-tagged. If losing the last second of workflow history on a crash is not acceptable, run Redis with AOF `appendfsync always`. Use a `noeviction` (or `volatile-*`) policy so the console never forgets a session revocation.',
     ],
   },

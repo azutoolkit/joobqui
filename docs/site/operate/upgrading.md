@@ -12,10 +12,12 @@
 ## Order
 
 1. Back up PostgreSQL (see [Backups and retention](./retention.md)).
-2. Upgrade the workers that conduct workflows (Crystal workers with joobq-pro) and the SDK workers.
+2. Upgrade the workers that conduct workflows (Crystal workers with joobq-pro).
 3. Run the new server's migrations (`./joobqui migrate`, or let the first instance apply them at start: the migrator holds a
    PostgreSQL advisory lock, so several instances starting at once do not race).
 4. Replace the server instances one by one; on SIGTERM each one hands its leader leases over.
+5. Upgrade the SDK workers: an SDK talks to a server of its own version or later (an older server drops the blueprint
+   fields it does not know), so they come after the server.
 
 ## Runs in flight
 

@@ -46,7 +46,7 @@ in Redis and adopts at start. So:
   off at the next start. Core keeps working throughout.
 
 The deployment licence is renewed every 15 minutes by a heartbeat to the portal (`license:refresh` runs one now), and a
-portal that cannot be reached does not end a paid period once one heartbeat has succeeded. See
+portal that cannot be reached does not end a paid period for up to 7 days after the last heartbeat that succeeded. See
 [Licence and Pro key](/operate/licence).
 
 ## Crystal applications
