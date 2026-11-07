@@ -1,7 +1,7 @@
 # Wire shapes. They mirror `frontend/types/*.ts`; null fields are emitted (not omitted), as the contract says.
 module JoobQUI::Api::Views
   # `source`: `config` (the JoobQ configuration; change it there) or `console` (set with PUT /queues/:name/throttle).
-  record Throttle, limit : Int32, period_ms : Int64, source : String = "config" do
+  record Throttle, limit : Int32, period_ms : Int64, source : String do
     include JSON::Serializable
   end
 

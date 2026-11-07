@@ -233,7 +233,7 @@ log). Reset and confirmation tokens are 256 random bits, kept in Redis only as a
 account (a reset token dies when the password changes); a reset link expires after 30 minutes, a confirmation link after 24 hours. Links carry the
 token in the URL fragment (`/ui/reset#token=…`). `POST /password/reset` checks the password rules before it uses the token up. If the
 password was changed but Redis could not end the account's sessions (after one retry) the answer is `503 sessions_not_ended`: ask for a
-new reset. Redis 5 or newer is needed (the sign-in/sign-up/recovery throttles are one Lua script that reads the clock with `TIME` and
+new reset. Redis 6.2 or newer is needed, as for JoobQ (the sign-in/sign-up/recovery throttles are one Lua script that reads the clock with `TIME` and
 writes). With `JOOBQUI_REQUIRE_EMAIL_VERIFICATION=true`, open sign-up (not an invite) creates an inactive account; a fresh sign-up with the
 email of an account that never confirmed and whose link has expired replaces it (never a confirmed or switched-off account).
 

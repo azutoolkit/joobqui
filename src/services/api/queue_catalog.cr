@@ -19,7 +19,7 @@ module JoobQUI::Api
 
     def config(name : String) : QueueConfig?
       queue = JoobQ.config.queues[name]? || return
-      throttle = queue.throttle_limit.try { |t| Views::Throttle.new(t[:limit], t[:period].total_milliseconds.to_i64) }
+      throttle = queue.throttle_limit.try { |t| Views::Throttle.new(t[:limit], t[:period].total_milliseconds.to_i64, QueueThrottles::CONFIG_SOURCE) }
       QueueConfig.new(queue.total_workers, throttle)
     end
   end

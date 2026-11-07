@@ -391,7 +391,7 @@ module JoobQUI::Licensing
   # 1. Checks Redis (`joobqui:license:active_token:<deployment_id>`) for an auto-renewed SmartToken
   # 2. Falls back to `JOOBQUI_LICENSE` / `JOOBQUI_LICENSE_FILE` or baked-in `/app/config/license.key`
   # 3. Periodically sends a heartbeat (`POST /v1/licensing/heartbeat`) and persists renewed tokens to Redis
-  # 4. Grants a 24-hour grace window if the Control Plane is temporarily unreachable while `paid_until > Time.utc`
+  # 4. Grants a 7-day grace window (GRACE_WINDOW) if the Control Plane is temporarily unreachable while `paid_until > Time.utc`
   class DeploymentVerifier
     REDIS_PREFIX = "joobqui:license:active_token:"
     # Where the renewed Pro token is published for in-process joobq-pro and local Crystal workers to read.

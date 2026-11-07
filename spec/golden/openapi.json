@@ -2911,7 +2911,8 @@
         },
         "required": [
           "limit",
-          "period_ms"
+          "period_ms",
+          "source"
         ],
         "type": "object"
       },
