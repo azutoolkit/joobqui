@@ -101,6 +101,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     end
 
     it "records usage and flags more instances than licensed servers" do
+      # The listing is capped and ordered by deployment id; earlier runs leave rows in this throwaway database.
+      db.exec("DELETE FROM pro_usage_reports")
       org, dep, secret, ledger, _ = register.call(Time.utc + 30.days, nil) # max_deployments (servers) = 3
       4.times do |i|
         ledger.heartbeat(deployment_id: dep, secret: secret, origin: "https://x.example", active_users: 1, version: "1", instance_id: "inst-#{i}", worker_count: 2, pro_features: "workflows,batches")
@@ -113,6 +115,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
     end
 
     it "flags Pro feature usage reported without an entitlement" do
+      # The listing is capped and ordered by deployment id; earlier runs leave rows in this throwaway database.
+      db.exec("DELETE FROM pro_usage_reports")
       _, dep, secret, ledger, _ = register.call(Time.utc + 30.days, nil)
       ledger.platform_set_pro_revoked(dep, true)
       ledger.heartbeat(deployment_id: dep, secret: secret, origin: "https://x.example", active_users: 1, version: "1", instance_id: "sneaky", worker_count: 1, pro_features: "workflows")

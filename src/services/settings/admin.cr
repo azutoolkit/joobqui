@@ -202,11 +202,12 @@ module JoobQUI::Settings
     # (per field), `Unavailable` or `Busy`. Returns the names it changed.
     def update(changes : Hash(String, JSON::Any), by : String, confirm : Bool = false) : Array(String)
       @update_lock.synchronize do
-        wanted = checked(changes)
+        supplied = checked(changes)
         document = load_document
         saved = @store.read(@sealer)
-        # Only what differs from what is saved now.
-        wanted.select! { |name, value| value != saved_value(name, document, saved) }
+        # Only what differs from what is saved now is written; the destination rule sees every secret the request
+        # brought, so re-entering the saved password to move to another server counts as bringing it.
+        wanted = supplied.reject { |name, value| value == saved_value(name, document, saved) }
         next [] of String if wanted.empty?
         file = wanted.select { |name, _| Catalog[name]?.not_nil!.store.file? }
         database = wanted.reject { |name, _| file.has_key?(name) }
@@ -215,7 +216,7 @@ module JoobQUI::Settings
           errors["DATABASE_URL"] = "needs confirm: true: another database has other accounts and other saved settings (an empty one has none, so nobody could sign in)"
         end
         before, after = effective(document, saved), effective(document, saved, wanted)
-        errors.merge!(Destinations.problems(before, after, wanted, ->locked?(String))) { |_, first, _| first }
+        errors.merge!(Destinations.problems(before, after, supplied, ->locked?(String))) { |_, first, _| first }
         errors.merge!(Checks.introduced(before, after, wanted.keys)) { |_, first, _| first }
         raise Rejected.new(errors) unless errors.empty?
         test_connections(file, document) unless file.empty?

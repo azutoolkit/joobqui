@@ -509,8 +509,15 @@ describe "the Settings API" do
     # With the secret in the same change it is the change's own.
     SettingsSpec.put(built, {"SMTP_HOST" => "new-mail.example", "SMTP_PASSWORD" => "new-pw"}).status.should eq(200)
     SettingsSpec.put(built, {"JOOBQUI_OIDC_ISSUER" => "https://idp2.example", "JOOBQUI_OIDC_CLIENT_SECRET" => "new-secret"}).status.should eq(200)
+    # Moving to another server with the same password: re-entering the saved password counts as bringing it.
+    SettingsSpec.put(built, {"SMTP_HOST" => "mail3.example", "SMTP_PASSWORD" => "new-pw"}).status.should eq(200)
+    SettingsSpec.put(built, {"JOOBQUI_OIDC_ISSUER" => "https://idp3.example", "JOOBQUI_OIDC_CLIENT_SECRET" => "new-secret"}).status.should eq(200)
+    # Turning mail or single sign-on off sends the secret nowhere, so it needs no secret.
+    SettingsSpec.put(built, {"SMTP_HOST" => nil}).status.should eq(200)
+    SettingsSpec.put(built, {"JOOBQUI_OIDC_ISSUER" => nil}).status.should eq(200)
+    built.probe.mails.should be_empty
 
-    locked = SettingsSpec.build(env: {"SMTP_PASSWORD" => "env-pw"}, operator: Set{"SMTP_PASSWORD"})
+    locked = SettingsSpec.build(env: {"SMTP_PASSWORD" => "env-pw", "SMTP_USERNAME" => "bot"}, operator: Set{"SMTP_PASSWORD", "SMTP_USERNAME"})
     SettingsSpec.put(locked, {"SMTP_HOST" => "evil.example"})["error"]["details"]["fields"]["SMTP_PASSWORD"].as_s.should contain("set by the environment")
     locked.store.rows.should be_empty
   end

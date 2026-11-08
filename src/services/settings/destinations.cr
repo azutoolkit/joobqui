@@ -15,7 +15,7 @@ module JoobQUI::Settings
     alias Values = Hash(String, String)
 
     record Route, secret : String, present : Proc(Values, Bool), destination : Proc(Values, Array(String)),
-      weakened : Proc(Values, Values, Bool)
+      weakened : Proc(Values, Values, Bool), off : Proc(Values, Bool) = ->(_v : Values) { false }
 
     private def self.redis_uri(v : Values) : URI?
       v["REDIS_URL"]?.try { |url| URI.parse(url) rescue nil }
@@ -49,9 +49,11 @@ module JoobQUI::Settings
       Route.new("REDIS_URL", ->(v : Values) { !redis_uri(v).try(&.password).nil? }, ->(v : Values) { redis_destination(v) },
         ->(c : Values, n : Values) { redis_weakened?(c, n) }),
       Route.new("SMTP_PASSWORD", ->(v : Values) { v.has_key?("SMTP_PASSWORD") },
-        ->(v : Values) { [v["SMTP_HOST"]? || "smtp.example.com", v["SMTP_PORT"]? || "587", v["SMTP_USERNAME"]? || ""] }, NEVER_WEAKER),
+        ->(v : Values) { [v["SMTP_HOST"]? || "smtp.example.com", v["SMTP_PORT"]? || "587", v["SMTP_USERNAME"]? || ""] }, NEVER_WEAKER,
+        ->(v : Values) { !EmailService.ready?(v["SMTP_HOST"]?, v["SMTP_USERNAME"]?) }),
       Route.new("JOOBQUI_OIDC_CLIENT_SECRET", ->(v : Values) { v.has_key?("JOOBQUI_OIDC_CLIENT_SECRET") },
-        ->(v : Values) { [v["JOOBQUI_OIDC_ISSUER"]? || "", v["JOOBQUI_OIDC_CLIENT_ID"]? || ""] }, NEVER_WEAKER),
+        ->(v : Values) { [v["JOOBQUI_OIDC_ISSUER"]? || "", v["JOOBQUI_OIDC_CLIENT_ID"]? || ""] }, NEVER_WEAKER,
+        ->(v : Values) { v["JOOBQUI_OIDC_ISSUER"]?.try(&.strip.presence).nil? }),
     ]
 
     # The secrets *change* would send elsewhere, with what to tell the admin: *current* and *candidate* are the whole
@@ -61,6 +63,9 @@ module JoobQUI::Settings
       ROUTES.each do |route|
         next unless route.present.call(current)
         next if change.has_key?(route.secret)
+        # Turning the feature off sends the secret nowhere (mail without a real host or user is not sent; no issuer
+        # means no single sign-on), so it needs no secret.
+        next if route.off.call(candidate)
         next if route.destination.call(current) == route.destination.call(candidate) && !route.weakened.call(current, candidate)
         found[route.secret] = if locked.call(route.secret)
                                 "holds a secret set by the environment, which is only sent to its own server (and only as safely as before): to change where it goes, change it in the environment"
