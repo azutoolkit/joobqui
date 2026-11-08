@@ -190,6 +190,8 @@ module JoobQUI::ControlPlane::Records
       # When the platform admin revoked this deployment's Pro entitlement; takes effect at the next renewal (no Pro
       # token is issued). NULL ⇒ not revoked. Core keeps working.
       timestamp :pro_revoked_at, null: true, sql_type: :timestamptz
+      # When the platform admin disabled it. Only the platform enables it again; the organization cannot reconnect it.
+      timestamp :platform_disabled_at, null: true, sql_type: :timestamptz
     end
 
     # Per-renewal Pro usage telemetry, for the platform admin's anomaly detection (advisory only, never blocking).
@@ -219,6 +221,9 @@ module JoobQUI::ControlPlane::Records
       check_constraint "length(code_hash) = 64", name: "licensed_enrollment_codes_code_hash_check"
       check_constraint "length(challenge) = 43", name: "licensed_enrollment_codes_challenge_check"
       index [:expires_at], name: "licensed_enrollment_codes_expiry"
+      # A reconnect's new secret (hash), applied when the code is redeemed, and the admin who asked for it.
+      text :secret_hash, null: true, sql_type: :text
+      bigint :account_id, null: true
     end
 
     table :licensed_oauth_codes do

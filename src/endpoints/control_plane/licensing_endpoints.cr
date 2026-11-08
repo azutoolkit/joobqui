@@ -209,7 +209,9 @@ module JoobQUI::ControlPlane
       deployment_id = UUID.new(parts[0]) rescue raise ApiFailure.new(401, "unauthorized")
       secret = parts[1]
 
-      raise ApiFailure.new(429, "rate_limited") unless limiter.allow?("license:heartbeat:#{deployment_id}", 60)
+      # Per deployment and caller: anyone can name a deployment id, so a bucket of the id alone would let a stranger
+      # spend the deployment's own check-ins with wrong secrets (and, kept up past the grace, end its licence).
+      raise ApiFailure.new(429, "rate_limited") unless limiter.allow?("license:heartbeat:#{deployment_id}:#{ClientAddress.of(context)}", 60)
 
       # Bound the heartbeat body: a deployment is authenticated but still untrusted, and the body now carries an
       # array (pro_features). Cap it at 64 KiB so a large payload cannot amplify memory/CPU.
@@ -533,6 +535,19 @@ module JoobQUI::ControlPlane
 
   # Platform Creator Endpoints
 
+  # Whether *user* may act as the platform admin: a person signed in themselves (a console session or their own
+  # token), never a credential made for automation (a machine client) or scoped to one environment, even when its
+  # owner is a platform admin. Platform actions grant and revoke licences of every organization.
+  def self.platform_admin?(ledger : JoobQUI::Licensing::Ledger, user : Principal) : Bool
+    user.kind == "human" && user.environment_id.nil? && ledger.platform_admin?(user.account_id)
+  end
+
+  def self.platform_admin!(ledger : JoobQUI::Licensing::Ledger, principal) : Principal
+    user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
+    raise ApiFailure.new(403, "forbidden_role") unless platform_admin?(ledger, user)
+    user
+  end
+
   struct PlatformOrganizationsEndpoint
     include Azu::Endpoint(Azu::Request, Json(Array(Records::PlatformOrganization)))
 
@@ -545,8 +560,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : Json(Array(Records::PlatformOrganization))
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      ControlPlane.platform_admin!(@ledger.not_nil!, principal)
       Json(Array(Records::PlatformOrganization)).new(@ledger.not_nil!.platform_organizations)
     end
   end
@@ -564,8 +578,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : Json(Views::EmptyObject)
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      ControlPlane.platform_admin!(@ledger.not_nil!, principal)
       org_id = UUID.new(params.path["id"])
       req = PlatformLicenseOverrideRequest.from_context(context, pre_read: @params.try(&.json))
       @ledger.not_nil!.platform_override_license(org_id, req)
@@ -585,8 +598,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : Json(Array(Records::PlatformDeployment))
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      ControlPlane.platform_admin!(@ledger.not_nil!, principal)
       Json(Array(Records::PlatformDeployment)).new(@ledger.not_nil!.platform_deployments)
     end
   end
@@ -604,8 +616,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : Json(Views::EmptyObject)
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      ControlPlane.platform_admin!(@ledger.not_nil!, principal)
       id = UUID.new(params.path["id"])
       @ledger.not_nil!.platform_set_deployment_disabled(id, true)
       Json(Views::EmptyObject).empty
@@ -625,8 +636,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : Json(Views::EmptyObject)
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      ControlPlane.platform_admin!(@ledger.not_nil!, principal)
       id = UUID.new(params.path["id"])
       @ledger.not_nil!.platform_set_deployment_disabled(id, false)
       Json(Views::EmptyObject).empty
@@ -673,8 +683,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : Json(Views::EmptyObject)
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      user = ControlPlane.platform_admin!(@ledger.not_nil!, principal)
       org_id = UUID.new(params.path["id"])
       req = PlatformProKeyTtlRequest.from_context(context, pre_read: @params.try(&.json))
       begin
@@ -699,8 +708,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : Json(Views::EmptyObject)
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      user = ControlPlane.platform_admin!(@ledger.not_nil!, principal)
       id = UUID.new(params.path["id"])
       begin
         @ledger.not_nil!.platform_set_pro_revoked(id, true, "account:#{user.account_id}")
@@ -724,8 +732,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : Json(Views::EmptyObject)
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      user = ControlPlane.platform_admin!(@ledger.not_nil!, principal)
       id = UUID.new(params.path["id"])
       begin
         @ledger.not_nil!.platform_set_pro_revoked(id, false, "account:#{user.account_id}")
@@ -748,8 +755,7 @@ module JoobQUI::ControlPlane
     end
 
     def call : Json(Array(Records::ProUsageReport))
-      user = principal.as?(Principal) || raise ApiFailure.new(401, "unauthenticated")
-      raise ApiFailure.new(403, "forbidden_role") unless @ledger.not_nil!.platform_admin?(user.account_id)
+      ControlPlane.platform_admin!(@ledger.not_nil!, principal)
       Json(Array(Records::ProUsageReport)).new(@ledger.not_nil!.pro_usage_reports)
     end
   end

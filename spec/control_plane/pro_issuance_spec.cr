@@ -179,6 +179,22 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       client.post("/v1/platform/deployments/#{deployment.id}/pro/restore", headers: platform_headers, body: "{}").status_code.should eq(200)
       client.get("/v1/platform/pro-usage", headers: platform_headers).status_code.should eq(200)
     end
+
+    it "does not lend platform powers to the platform admin's environment-scoped token" do
+      environment = state.environments.create(org.id, "authz-#{Random::Secure.hex(3)}", "Scoped", "secret")
+      scoped = ControlPlaneSpec.headers(auth.issue(org.id, platform, environment.id))
+      client.get("/v1/platform/pro-usage", headers: scoped).status_code.should eq(403)
+      client.post("/v1/platform/deployments/#{deployment.id}/pro/revoke", headers: scoped, body: "{}").status_code.should eq(403)
+      db.query_one("SELECT pro_revoked_at IS NULL FROM licensed_deployments WHERE id=$1", deployment.id, as: Bool).should be_true
+    end
+
+    it "does not lend platform powers to a machine client the platform admin owns" do
+      human = PI::CP::Principal.new(org.id, platform, PI::T::Role::Admin)
+      PI::CP.platform_admin?(ledger, human).should be_true
+      machine = PI::CP::Principal.new(org.id, platform, PI::T::Role::Admin, kind: "machine", credential_id: UUID.random.to_s, scopes: %w[console:read console:write])
+      PI::CP.platform_admin?(ledger, machine).should be_false
+      PI::CP.platform_admin?(ledger, PI::CP::Principal.new(org.id, normal_admin, PI::T::Role::Admin)).should be_false
+    end
   end
 else
   STDERR.puts "Pro issuance specs skipped: set CONTROL_TEST_DATABASE_URL to an isolated database."

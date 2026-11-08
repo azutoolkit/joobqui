@@ -13,11 +13,12 @@ private def with_dir(&)
   end
 end
 
-private def call(server : B::SetupServer, method : String, path : String, body : String? = nil, cookie : String? = nil, csrf = true) : HTTP::Client::Response
+private def call(server : B::SetupServer, method : String, path : String, body : String? = nil, cookie : String? = nil, csrf = true, browser : String? = nil) : HTTP::Client::Response
   headers = HTTP::Headers.new
   headers["X-Requested-With"] = "joobqui" if csrf
   headers["Content-Type"] = "application/json" if body
-  headers["Cookie"] = "#{B::SetupCode::COOKIE}=#{cookie}" if cookie
+  sent = [cookie.try { |value| "#{B::SetupCode::COOKIE}=#{value}" }, browser].compact
+  headers["Cookie"] = sent.join("; ") unless sent.empty?
   request = HTTP::Request.new(method, path, headers, body)
   io = IO::Memory.new
   response = HTTP::Server::Response.new(io)
@@ -25,6 +26,11 @@ private def call(server : B::SetupServer, method : String, path : String, body :
   response.close
   io.rewind
   HTTP::Client::Response.from_io(io)
+end
+
+# The cookie a connect start sets on the browser, as that browser sends it back with the portal's callback.
+private def connect_cookie(response : HTTP::Client::Response) : String
+  "#{B::SetupServer::CONNECT_COOKIE}=#{response.cookies[B::SetupServer::CONNECT_COOKIE].value}"
 end
 
 private def session_cookie(response : HTTP::Client::Response) : String?
@@ -378,13 +384,19 @@ describe JoobQUI::Bootstrap::SetupServer do
       started.headers["Location"].should start_with("https://portal.example/ui/connect?")
       state = URI.parse(started.headers["Location"]).query_params["state"]
 
+      browser = connect_cookie(started)
       # A state this process did not make, and a refused code, send the browser back with a reason.
-      call(server, "GET", "/api/v1/license/connect/callback?code=x&state=#{"z" * 43}").headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
-      back = call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}")
+      call(server, "GET", "/api/v1/license/connect/callback?code=x&state=#{"z" * 43}", browser: browser).headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
+      # The right state from a browser that did not start the connect (it was copied, or the code was sent elsewhere)
+      # is refused, and the admin's own attempt still works.
+      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}").headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
+      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}", browser: "#{B::SetupServer::CONNECT_COOKIE}=#{"x" * 43}").headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
+      connector.verifier_seen.should be_nil
+      back = call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}", browser: browser)
       back.headers["Location"].should eq("/ui/setup")
       connector.verifier_seen.should eq(connector.verifier)
       # The state works once.
-      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}").headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
+      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}", browser: browser).headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
       JSON.parse(call(server, "GET", "/api/v1/setup", cookie: cookie).body)["connected"]["tier"].should eq("team")
       # The licence is kept at once: a wizard left half-way (or restarted) does not lose it.
       store.load.not_nil!.license.should eq("jq_lic_fake")
@@ -403,7 +415,7 @@ describe JoobQUI::Bootstrap::SetupServer do
       B.apply(store.load.not_nil!, env)
       again = B::SetupServer.new(store, env, code: code, restart: -> { }, connector: connector, license_required: true)
       started = call(again, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example", cookie: cookie)
-      call(again, "GET", "/api/v1/license/connect/callback?code=good&state=#{URI.parse(started.headers["Location"]).query_params["state"]}")
+      call(again, "GET", "/api/v1/license/connect/callback?code=good&state=#{URI.parse(started.headers["Location"]).query_params["state"]}", browser: connect_cookie(started))
       call(again, "POST", "/api/v1/setup/complete", {redis: {} of String => String, public_url: "https://q.example"}.to_json, cookie: cookie).status_code.should eq(202)
       reconnected = store.load.not_nil!
       reconnected.license.should eq("jq_lic_fake")
@@ -420,7 +432,7 @@ describe JoobQUI::Bootstrap::SetupServer do
       cookie = session_cookie(call(server, "POST", "/api/v1/setup/code", {code: "ABCD-EFGH-JKLM"}.to_json)).not_nil!
       started = call(server, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example", cookie: cookie)
       state = URI.parse(started.headers["Location"]).query_params["state"]
-      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}").headers["Location"].should eq("/ui/setup?connect_error=paid_license_required")
+      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}", browser: connect_cookie(started)).headers["Location"].should eq("/ui/setup?connect_error=paid_license_required")
     end
   end
 end

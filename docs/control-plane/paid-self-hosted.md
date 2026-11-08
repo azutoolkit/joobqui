@@ -124,9 +124,15 @@ docker compose run --rm \
    `reconnect`). Confirming calls `POST /v1/licensing/enrollments`
    `{origin, name, challenge, state}` (admin, audited as a critical action): the
    portal registers the origin as a deployment or, when the organization already
-   has an active deployment at that origin, reconnects it (new deployment
-   credentials; the old server stops being licensed). It answers a `redirect_uri`
-   of `<origin>/api/v1/license/connect/callback?code&state`.
+   has an active deployment at that origin, prepares a reconnect (new deployment
+   credentials, applied only when the code is redeemed in step 5: a connect page
+   that is never finished leaves the running server licensed; the code row keeps
+   the pending secret's hash and the admin, and the rotation is audited as
+   `license.deployment.rotate_secret` under that admin). It answers a
+   `redirect_uri` of `<origin>/api/v1/license/connect/callback?code&state`. The
+   server accepts that callback only from the browser that started the connect
+   (a SameSite=Lax cookie set by `/api/v1/setup/connect`, matched with the state),
+   so a state copied to a browser signed in to another organization is refused.
 5. The server's callback exchanges the code over the back channel:
    `POST /v1/licensing/enrollments/token` `{code, code_verifier}` (public,
    rate-limited per client, single use, valid 60 seconds) answers
@@ -136,13 +142,24 @@ docker compose run --rm \
 6. The server keeps the licence in its encrypted settings file
    (`/data/joobqui.conf`), asks for Redis and PostgreSQL if the environment does
    not set them, and restarts into the console. It then checks in every 15
-   minutes (`POST /v1/licensing/heartbeat`).
+   minutes (`POST /v1/licensing/heartbeat`, rate-limited per deployment and
+   client address, so calls with a wrong secret from elsewhere cannot use up the
+   deployment's own check-ins).
 
 `POST /v1/licensing/deployments` and `POST /v1/licensing/deployments/:id/rotate`
 are still in the API, but the portal UI no longer uses them. A deployment can
 disable itself with `POST /v1/licensing/self/disable` (Basic
 `deployment_id:secret`); an organization admin disables one from the portal's
-licensing page.
+licensing page (only the organization's own deployments: another organization's
+id answers `404 deployment_not_found` and revokes nothing). A deployment the
+platform admin disabled (`POST /v1/platform/deployments/:id/disable`, recorded in
+`licensed_deployments.platform_disabled_at`) stays disabled until the platform
+enables it: registering or connecting its address again answers
+`403 deployment_disabled`.
+
+The platform routes (`/v1/platform/*`) need the platform admin in person: a
+console session or their own personal token. A machine client they own or a
+token scoped to an environment gets `403 forbidden_role`, whatever its owner.
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml run --rm migrate
@@ -181,6 +198,27 @@ normally reaches a live stream within ten seconds. If a webhook is missing,
 canonical Stripe reconciliation occurs after the one-minute evidence interval.
 There is no indefinite offline grace or production bypass switch.
 
+What the self-hosted server keeps, and why it cannot be moved to another
+licence: it adopts a renewed licence (from a check-in, or from Redis after a
+restart) only when it verifies against the compiled-in keys **and** names its own
+organization, deployment and issuer, and (from Redis) is not older than the one
+it holds. Redis (`joobqui:license:active_token:<deployment>`) holds only the
+signed JWT; the deployment secret stays in the encrypted `/data` file, and a value
+an older version stored with the secret is cut down at the next start. The
+offline grace is measured on the process's monotonic clock, so setting the host
+clock back does not extend it. A check-in the portal refuses (401 credentials
+replaced, 402 unpaid, 403 disabled) also removes the delivered Pro key from Redis
+and from the process at once.
+
+What cannot be prevented for software the customer runs: a copy of `/data` (or
+the settings file and its key) starts on another host with the same credentials.
+The portal detects it: each check-in records an instance id (host and pid) and
+the source address in `pro_usage_reports`, and `GET /v1/platform/pro-usage` flags
+`instances_exceed_servers` and `multiple_networks` from the instances that
+checked in within the last hour (an instance that restarted is not counted
+again). Revoke by disabling the deployment, or have the customer reconnect it
+(new credentials: every copy then gets 401 and stops being licensed).
+
 The gate covers operational APIs, exports, metrics and WebSockets. Local user,
 token, password-reset and MFA mutation endpoints are closed, including to local
 administrators. Access and Security pages explain central ownership instead of
@@ -203,7 +241,8 @@ subscription does not authorize access. Register/revoke/authorize actions and
 entitlement changes are audited without connection URLs, passwords or tokens.
 
 To rotate an instance credential: sign in with JoobQ again from the server at
-the same origin (the portal reconnects it with new credentials). To disconnect a
+the same origin (the portal reconnects it with new credentials once the server
+has redeemed its code). To disconnect a
 server, an organization admin disables it on the portal's licensing page. Other deployments and
 customer workers are unaffected. Rotating the Stripe webhook secret can use
 Stripe's signature overlap window while application replicas roll.

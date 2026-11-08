@@ -45,7 +45,7 @@ useHead({ title: 'Connect a self-hosted server · JoobQUI', meta: [{ name: 'refe
       <p v-if="request.name" class="mt-1 text-xs console-muted">{{ request.name }}</p>
       <p v-if="organizationName" class="mt-3 text-xs">Organization: <strong>{{ organizationName }}</strong> (switch it in the sidebar if this is not the right one)</p>
       <p class="mt-3 text-xs" :class="target.eligible ? 'text-success' : 'text-warning'">{{ target.eligible ? 'Paid self-hosted license active' : 'This organization needs an active paid self-hosted license.' }}</p>
-      <p v-if="target.reconnect" class="alert alert-warning mt-3 text-xs" role="status">This organization already has a server connected at this address. Connecting gives it new credentials: the server running there now stops being licensed until it is this one.</p>
+      <p v-if="target.reconnect" class="alert alert-warning mt-3 text-xs" role="status">This organization already has a server connected at this address. Once this server has finished connecting it gets new credentials, and the server running there now stops being licensed.</p>
     </div>
     <div v-else-if="!error" class="skeleton mt-5 h-24" aria-label="Checking server" />
     <button class="btn btn-primary mt-6 w-full" :disabled="pending || !target?.eligible || !!error" @click="connect">{{ pending ? 'Connecting…' : target?.reconnect ? 'Reconnect this server' : 'Connect this server' }}</button>

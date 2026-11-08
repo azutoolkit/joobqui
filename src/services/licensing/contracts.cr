@@ -336,6 +336,11 @@ module JoobQUI::Licensing
     def expired?(now : Time = Time.utc) : Bool
       @claims.expired?(now)
     end
+
+    # The signed JWT of a licence key, without the prefix and the deployment secret (which stays private).
+    def self.signed_part(raw : String) : String
+      raw.lchop(PREFIX).split('.')[0, 3].join('.')
+    end
   end
 
   struct Identity

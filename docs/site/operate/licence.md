@@ -12,7 +12,8 @@ There is no licence key to copy. The server connects itself to your organization
 3. Sign in at app.joobq.io as an admin of an organization with a paid self-hosted licence and confirm **Connect this
    server**. The portal registers the server as a deployment and sends you back; the server fetches its licence itself
    and keeps it, encrypted, in `/data`. If the organization already has an active server at that address, the button
-   reads **Reconnect this server**: the old server stops being licensed.
+   reads **Reconnect this server**: once this server has fetched its licence, the old one stops being licensed (its Pro
+   key stops too). A connect page that is not finished changes nothing.
 4. Check it: `./joobqui license:status` prints `eligible`, `status`, `tier`, the seats, `sso_allowed` and `paid_until`
    as JSON and exits with status 0 when the deployment is eligible, 1 otherwise.
 

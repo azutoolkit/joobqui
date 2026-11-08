@@ -370,6 +370,9 @@ module JoobQUI::Licensing
     getter source : String
     getter active_token : SmartToken?
     getter last_successful_heartbeat : Time?
+    # When the last check-in succeeded, on the monotonic clock: the grace window is measured with it, so turning the
+    # host's wall clock back cannot stretch the window (`Time.utc` would).
+    @last_successful_check_in : Time::Instant?
     # The claims of the Pro token currently distributed (nil when the deployment has no Pro entitlement).
     @active_pro_token : ProToken::Claims?
     @entitlement : Entitlement
@@ -383,6 +386,7 @@ module JoobQUI::Licensing
       @http : LicenseHTTP = SaaSHTTP.new(settings),
       @public_keys : Hash(String, String) | String? = TrustedKeys.resolve,
       @pro_public_keys : Hash(String, Bytes) = ProTrustedKeys.resolve,
+      @clock : -> Time::Instant = -> { Time.instant },
     )
       @source = @settings.source
       # Only ever trust a token that verifies against the baked keys; a token that cannot be verified (forged, or no
@@ -462,12 +466,34 @@ module JoobQUI::Licensing
     end
 
     # Parses and cryptographically verifies a raw smart token against the baked key ring. Returns nil when there is no
-    # trust root, when the token is forged, or when it is malformed — never a token decoded with JWT alg:none.
+    # trust root, when the token is forged, or when it is malformed — never a token decoded with JWT alg:none. A
+    # genuine licence of another deployment, organization or issuer (one key pair signs every customer's licences) is
+    # refused too: it must not lend this server its tier, seats or expiry.
     private def verify_token(raw : String?) : SmartToken?
       return nil if raw.nil? || raw.empty?
       keys = @public_keys
       return nil if keys.nil?
-      SmartToken.parse?(raw, keys, verify: true)
+      token = SmartToken.parse?(raw, keys, verify: true) || return nil
+      own?(token.claims) ? token : nil
+    end
+
+    private def own?(claims : EntitlementClaims) : Bool
+      claims.org == @settings.organization_id.to_s && claims.cid == @settings.client_id.to_s &&
+        (Licensing.origin(claims.iss) rescue nil) == @settings.issuer
+    end
+
+    # What a renewed licence is kept as in Redis: its signed part only. The deployment secret stays in the encrypted
+    # settings file; Redis is shared state, and the secret is the deployment's check-in credential.
+    private def redis_form(token : SmartToken) : String
+      token.jwt_token
+    end
+
+    # A renewed licence read back from Redis, with this deployment's own secret. Accepts the full key an earlier
+    # version stored (its secret part is ignored).
+    private def from_redis_form(raw : String) : String?
+      parts = SmartToken.signed_part(raw).split('.')
+      return nil unless parts.size == 3 && parts.none?(&.empty?)
+      "#{SmartToken::PREFIX}#{parts.join('.')}.#{@settings.secret}"
     end
 
     private def initial_entitlement : Entitlement
@@ -501,14 +527,20 @@ module JoobQUI::Licensing
     end
 
     def load_from_redis! : SmartToken?
-      raw = JoobQ::RedisStore.instance.redis.get(redis_key)
-      return nil unless raw && !raw.empty?
-      # Redis is shared, untrusted state: a renewed token is adopted only after it verifies against the baked keys.
-      if parsed = verify_token(raw)
-        apply_token!(parsed, "redis")
-        return parsed
+      redis = JoobQ::RedisStore.instance.redis
+      stored = redis.get(redis_key)
+      return nil unless stored && !stored.empty?
+      # An earlier version stored the whole key, secret included: keep only its signed part from now on.
+      redis.set(redis_key, SmartToken.signed_part(stored)) if stored.starts_with?(SmartToken::PREFIX)
+      # Redis is shared, untrusted state: a renewed token is adopted only after it verifies against the baked keys, is
+      # this deployment's own, and is not older than the licence already held (an old key put back must not restore a
+      # tier or limits that have since changed).
+      parsed = verify_token(from_redis_form(stored)) || return nil
+      if (current = @active_token) && parsed.claims.iat < current.claims.iat
+        return nil
       end
-      nil
+      apply_token!(parsed, "redis")
+      parsed
     rescue
       nil
     end
@@ -618,11 +650,12 @@ module JoobQUI::Licensing
 
       @lock.synchronize do
         @last_successful_heartbeat = Time.utc
+        @last_successful_check_in = @clock.call
         @entitlement = updated
         @active_token = verified
         @source = "redis"
         begin
-          JoobQ::RedisStore.instance.redis.set(redis_key, verified.raw)
+          JoobQ::RedisStore.instance.redis.set(redis_key, redis_form(verified))
         rescue
           # Non-fatal if Redis is temporarily unavailable
         end
@@ -630,6 +663,9 @@ module JoobQUI::Licensing
       updated
     rescue ex : Failure
       if ex.http_status.in?(401, 402, 403)
+        # The portal refused this deployment (credentials rotated or wrong, disabled, unpaid): the Pro key it delivered
+        # earlier goes too, here and for the workers, instead of lasting until its own expiry.
+        clear_pro_token!
         @lock.synchronize do
           new_status = ex.http_status == 403 ? "disabled" : "unpaid"
           @entitlement = Entitlement.new(
@@ -654,11 +690,12 @@ module JoobQUI::Licensing
     private def handle_unreachable!(failure : Failure) : Entitlement
       now = Time.utc
       ent = entitlement
-      last_hb = @lock.synchronize { @last_successful_heartbeat }
+      last_check_in = @lock.synchronize { @last_successful_check_in }
       # Grace applies only after at least one successful check-in. With no prior heartbeat there is NO grace: a
       # deployment must reach the portal at least once before it may keep running through an outage. Otherwise a
-      # merely-valid token could run offline forever.
-      within_grace = last_hb ? (now - last_hb) <= GRACE_WINDOW : false
+      # merely-valid token could run offline forever. Measured on the monotonic clock, so a wall clock set back does
+      # not lengthen it.
+      within_grace = last_check_in ? (@clock.call - last_check_in) <= GRACE_WINDOW : false
       if within_grace && ent.eligible && (pu = ent.paid_until) && pu > now
         return ent
       end

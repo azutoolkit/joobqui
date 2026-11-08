@@ -66,7 +66,7 @@ module JoobQUI::Bootstrap
       @ui = Api::StaticUi.new(ui_dir)
       @lock = Sync::Mutex.new
       @completed = false
-      @pending = {} of String => {String, String, Time::Instant} # state => {verifier, origin, started}
+      @pending = {} of String => {String, String, Time::Instant, String} # state => {verifier, origin, started, browser nonce}
       @connected = nil.as(Connector::Connected?)
       @tls = false
       # A licence saved by an earlier run of the wizard (the browser came back, then the wizard was left or the server
@@ -81,6 +81,10 @@ module JoobQUI::Bootstrap
     end
 
     CONNECT_TTL = 10.minutes
+    # Ties a connect callback to the browser that started it (the setup cookie is SameSite=Strict, so it is not sent on
+    # the portal's cross-site return; this one is Lax, which a top-level navigation back does carry).
+    CONNECT_COOKIE      = "joobqui.setup_connect"
+    CONNECT_COOKIE_PATH = "/api/v1/license/connect"
 
     # Prints the code and serves until the wizard finishes (the process is then replaced) or it is stopped.
     def run(host : String = @env["HOST"]? || "0.0.0.0", port : Int32 = (@env["PORT"]? || "4000").to_i) : Nil
@@ -354,22 +358,35 @@ module JoobQUI::Bootstrap
       problems = {} of String => String
       origin = public_url(context.request.query_params["public_url"]?, problems) || return error(response, 422, "invalid_public_url", problems["public_url"])
       started = connector.start(origin, @env["JOOBQUI_DEPLOYMENT_NAME"]? || "")
+      nonce = Random::Secure.urlsafe_base64(32, padding: false)
       @lock.synchronize do
         now = Time.instant
         @pending.reject! { |_, entry| now - entry[2] > CONNECT_TTL }
         @pending.delete(@pending.first_key) if @pending.size >= 16
-        @pending[started.state] = {started.verifier, origin, now}
+        @pending[started.state] = {started.verifier, origin, now, nonce}
       end
+      response.cookies << HTTP::Cookie.new(CONNECT_COOKIE, nonce, path: CONNECT_COOKIE_PATH, http_only: true,
+        secure: secure?(context.request), samesite: HTTP::Cookie::SameSite::Lax, max_age: CONNECT_TTL)
       response.status_code = 303
       response.headers["Location"] = started.url
     end
 
     # The portal sent the browser back with a one-time code. The setup cookie is not sent on this cross-site return
-    # (it is SameSite=Strict); the state, made for this process within the last ten minutes and usable once, is the proof.
+    # (it is SameSite=Strict); the proof is the state (made for this process within the last ten minutes, usable once)
+    # together with the connect cookie set on the browser that started it. A state copied into another browser (one
+    # signed in to another organization) is refused, and does not spend the admin's own attempt.
     private def connect_callback(context : HTTP::Server::Context) : Nil
       params = context.request.query_params
       state = params["state"]?.to_s
-      pending = @lock.synchronize { @pending.delete(state) } if state.bytesize.in?(32..128)
+      nonce = context.request.cookies[CONNECT_COOKIE]?.try(&.value).to_s
+      pending = if state.bytesize.in?(32..128)
+                  @lock.synchronize do
+                    entry = @pending[state]?
+                    @pending.delete(state) if entry && Crypto::Subtle.constant_time_compare(entry[3], nonce)
+                  end
+                end
+      context.response.cookies << HTTP::Cookie.new(CONNECT_COOKIE, "", path: CONNECT_COOKIE_PATH, http_only: true,
+        secure: secure?(context.request), samesite: HTTP::Cookie::SameSite::Lax, max_age: Time::Span.zero) if pending
       outcome =
         if pending.nil? || Time.instant - pending[2] > CONNECT_TTL
           "invalid_login_state"
