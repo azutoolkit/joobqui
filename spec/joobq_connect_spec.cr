@@ -171,6 +171,8 @@ describe JoobQUI::Bootstrap::JoobQConnect do
     end
     sent = headers.not_nil!
     sent["Authorization"].should eq("Basic #{Base64.strict_encode("#{token.claims.deployment_id}:#{token.secret}")}")
+    # The portal refuses a POST to /v1/* without a JSON content type (415), even with an empty body.
+    sent["Content-Type"].should eq("application/json")
     signature = JoobQUI::Licensing::CheckinSignature.new(sent["X-JoobQ-Timestamp"], sent["X-JoobQ-Nonce"], sent["X-JoobQ-Signature"], "/v1/licensing/self/disable", "")
     JoobQUI::Licensing::InstallationKey.refusal(JoobQUI::Licensing::InstallationKey.public_key(seed), token.claims.deployment_id.to_s, "/v1/licensing/self/disable", signature).should be_nil
   end

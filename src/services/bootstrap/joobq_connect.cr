@@ -80,7 +80,8 @@ module JoobQUI::Bootstrap
       path = "/v1/licensing/self/disable"
       offset = Time::Span.zero
       2.times do |attempt|
-        headers = HTTP::Headers{"Authorization" => "Basic #{Base64.strict_encode("#{deployment}:#{token.secret}")}"}
+        # The portal takes only JSON on its /v1 POST routes (415 otherwise), an empty body included.
+        headers = HTTP::Headers{"Authorization" => "Basic #{Base64.strict_encode("#{deployment}:#{token.secret}")}", "Content-Type" => "application/json"}
         if key = seed
           Licensing::InstallationKey.headers(key, deployment, path, "", Time.utc + offset).each { |name, value| headers[name] = value }
         end
