@@ -532,6 +532,61 @@ describe JoobQUI::Bootstrap::Enrollment do
     end
   end
 
+  it "disconnects only with --yes, tells the portal with the saved credentials, then forgets the licence" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      seed = Bytes.new(32, 4_u8)
+      store.save({"A" => "1"}, "jq_lic_fake", Base64.strict_encode(seed))
+      connector = FakeConnector.new([:approve])
+      printed, err = IO::Memory.new, IO::Memory.new
+      B::Enrollment.disconnect_command([] of String, store, connector, printed, err).should eq(2)
+      connector.disconnected.should be_empty
+      connector.refuse_disconnect = "license_service_unavailable"
+      B::Enrollment.disconnect_command(["--yes"], store, connector, printed, err).should eq(1)
+      store.load.not_nil!.license.should eq("jq_lic_fake")
+      connector.refuse_disconnect = nil
+      B::Enrollment.disconnect_command(["--yes"], store, connector, printed, err).should eq(0)
+      connector.disconnected.should eq([{"jq_lic_fake", seed}])
+      kept = store.load.not_nil!
+      kept.license.should be_nil
+      kept.values["A"].should eq("1")
+      B::Enrollment.disconnect_command(["--yes"], store, connector, printed, err).should eq(1)
+    end
+  end
+
+  it "gives the installation one stable id, kept by every later save, and gives an older file one" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      first = store.save({"A" => "1"}, "jq_lic_x")
+      id = first.instance_id.not_nil!
+      UUID.parse?(id).should_not be_nil
+      store.save({"A" => "2"}, nil).instance_id.should eq(id)
+      # A file written by an older version has none: one is made once.
+      File.write(store.path, store.seal(B::Document.new({"A" => "3"}, 7_i64, "jq_lic_x"), store.read_key.not_nil!))
+      store.load.not_nil!.instance_id.should be_nil
+      made = store.ensure_instance_id.not_nil!.instance_id.not_nil!
+      store.ensure_instance_id.not_nil!.instance_id.should eq(made)
+      store.load.not_nil!.license.should eq("jq_lic_x")
+    end
+  end
+
+  it "stops a replaced connect at once instead of after its poll interval" do
+    authorization = B::Connector::Authorization.new(FakeConnector::DEVICE_CODE, "WDJB-MJHT", "https://p/ui/connect", "https://p/ui/connect?user_code=WDJB-MJHT", 600, 60)
+    session = B::DeviceSession.new(FakeConnector.new([:pending]), authorization, "https://q.example", Bytes.new(32))
+    done = Channel(Time::Span).new(1)
+    started = Time.instant
+    spawn { session.run { }; done.send(Time.instant - started) }
+    Fiber.yield
+    session.cancel
+    select
+    when elapsed = done.receive
+      elapsed.should be < 5.seconds
+      session.status.should eq("cancelled")
+    when timeout(10.seconds)
+      fail "the session kept waiting after it was cancelled"
+    end
+  end
+
   it "keeps the installation key when a later save does not give one" do
     with_dir do |dir|
       store = B::Store.new(dir, {} of String => String)
@@ -591,5 +646,15 @@ class FakeConnector < JoobQUI::Bootstrap::Connector
 
   def describe(license_key : String) : Connected?
     license_key == "jq_lic_fake" ? Connected.new(license_key, "org", "team", "https://q.example") : nil
+  end
+
+  getter disconnected = [] of {String, Bytes?}
+  property refuse_disconnect : String? = nil
+
+  def disconnect(license_key : String, seed : Bytes?) : Nil
+    if refusal = @refuse_disconnect
+      raise Refused.new(refusal, "refused")
+    end
+    @disconnected << {license_key, seed}
   end
 end

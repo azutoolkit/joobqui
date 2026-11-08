@@ -2,6 +2,7 @@ require "base64"
 require "json"
 require "openssl"
 require "random/secure"
+require "uuid"
 
 module JoobQUI::Bootstrap
   # The bootstrap file cannot be read or written. The message names the file or the setting, never a value.
@@ -21,8 +22,12 @@ module JoobQUI::Bootstrap
     getter values : Hash(String, String)
     getter license : String? = nil
     getter installation_key : String? = nil
+    # This installation's id in its licence check-ins: random, made once, shared by every process on this data volume,
+    # so restarts and replicas are not counted as more installations.
+    getter instance_id : String? = nil
 
-    def initialize(@values : Hash(String, String), @config_version : Int64 = 1_i64, @license : String? = nil, @installation_key : String? = nil)
+    def initialize(@values : Hash(String, String), @config_version : Int64 = 1_i64, @license : String? = nil, @installation_key : String? = nil,
+                   @instance_id : String? = nil)
     end
 
     # The installation key's seed (32 bytes), or nil when there is none or it is malformed.
@@ -83,13 +88,24 @@ module JoobQUI::Bootstrap
     def save(values : Hash(String, String), license : String? = nil, installation_key : String? = nil) : Document
       current = load
       previous = current.try(&.config_version) || 0_i64
-      document = Document.new(values, previous + 1, license, installation_key || current.try(&.installation_key))
+      document = Document.new(values, previous + 1, license, installation_key || current.try(&.installation_key),
+        current.try(&.instance_id) || UUID.random.to_s)
       Dir.mkdir_p(@dir, 0o700) unless Dir.exists?(@dir)
       key = read_key || create_key
       write_private(path, seal(document, key))
       document
     rescue ex : IO::Error | File::Error
       raise Invalid.new("#{@dir} is not writable (set #{DIR_ENV} to a writable directory, such as a mounted volume)")
+    end
+
+    # The saved document with an instance id, saving one first when an older version saved none; nil without a document.
+    # A data volume that cannot be written keeps the document as it is (the caller then falls back to a process id).
+    def ensure_instance_id : Document?
+      document = load || return nil
+      return document if document.instance_id
+      save(document.values, document.license)
+    rescue Invalid
+      load
     end
 
     # Whether the directory can take the file (the wizard says so before the admin fills it in).

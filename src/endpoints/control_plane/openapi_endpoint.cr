@@ -52,7 +52,7 @@ module JoobQUI::ControlPlane
       endpoint LicensingAuthorizationReadEndpoint.new(nil, nil, nil)
       endpoint LicensingAuthorizeEndpoint.new(nil, nil, nil)
       endpoint LicensingDeviceAuthorizeEndpoint.new(nil, nil)
-      endpoint LicensingDeviceTokenEndpoint.new(nil, nil)
+      endpoint LicensingDeviceTokenEndpoint.new(nil, nil, nil)
       endpoint LicensingDeviceReadEndpoint.new(nil, nil, nil)
       endpoint LicensingDeviceApproveEndpoint.new(nil, nil, nil)
       endpoint LicensingDeviceDenyEndpoint.new(nil, nil, nil)

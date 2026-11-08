@@ -27,7 +27,7 @@ const device = { user_code: 'WDJB-MJHT', origin: 'https://queues.example', name:
 test('approving a device code shows what the server declared, warns about phishing, and approves the code', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
   let looked = ''
-  await page.route('**/v1/licensing/device?*', async route => { looked = new URL(route.request().url()).searchParams.get('user_code') ?? ''; await route.fulfill({ json: device }) })
+  await page.route('**/v1/licensing/device/lookup', async route => { expect(route.request().method()).toBe('POST'); looked = route.request().postDataJSON().user_code; await route.fulfill({ json: device }) })
   let approved: unknown
   await page.route('**/v1/licensing/device/approve', async route => { approved = route.request().postDataJSON(); await route.fulfill({ json: device }) })
   await page.goto(`${base}connect?user_code=wdjb-mjht`)
@@ -45,7 +45,7 @@ test('approving a device code shows what the server declared, warns about phishi
 })
 test('denying a device code tells the server it was refused', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
-  await page.route('**/v1/licensing/device?*', route => route.fulfill({ json: { ...device, reconnect: false, reconnect_name: null } }))
+  await page.route('**/v1/licensing/device/lookup', route => route.fulfill({ json: { ...device, reconnect: false, reconnect_name: null } }))
   let denied: unknown
   await page.route('**/v1/licensing/device/deny', async route => { denied = route.request().postDataJSON(); await route.fulfill({ json: device }) })
   await page.goto(`${base}connect`)
@@ -57,14 +57,14 @@ test('denying a device code tells the server it was refused', async ({ page }) =
 })
 test('an unpaid organization cannot approve a device code', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
-  await page.route('**/v1/licensing/device?*', route => route.fulfill({ json: { ...device, eligible: false, reconnect: false } }))
+  await page.route('**/v1/licensing/device/lookup', route => route.fulfill({ json: { ...device, eligible: false, reconnect: false } }))
   await page.goto(`${base}connect?user_code=WDJB-MJHT`)
   await expect(page.getByText('This organization needs an active paid self-hosted license.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled()
 })
 test('an unknown or expired code is refused without details', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
-  await page.route('**/v1/licensing/device?*', route => route.fulfill({ status: 404, json: { error: { code: 'invalid_user_code' } } }))
+  await page.route('**/v1/licensing/device/lookup', route => route.fulfill({ status: 404, json: { error: { code: 'invalid_user_code' } } }))
   await page.goto(`${base}connect?user_code=BBBB-CCCC`)
   await expect(page.getByText('That code is not valid')).toBeVisible()
   await expect(page.getByTestId('device-request')).toHaveCount(0)

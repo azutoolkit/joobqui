@@ -3318,45 +3318,6 @@
         "x-required-role": "admin"
       }
     },
-    "/v1/licensing/device": {
-      "get": {
-        "operationId": "JoobQUI.ControlPlane.LicensingDeviceReadEndpoint",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingDeviceRequest"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": [
-              "role:admin",
-              "console:read"
-            ]
-          }
-        ],
-        "summary": "What a pending connect request declares, for the admin about to approve or deny its user code",
-        "tags": [
-          "ControlPlane"
-        ],
-        "x-required-permissions": [
-          "console:read"
-        ],
-        "x-required-role": "admin"
-      }
-    },
     "/v1/licensing/device/approve": {
       "post": {
         "operationId": "JoobQUI.ControlPlane.LicensingDeviceApproveEndpoint",
@@ -3564,6 +3525,76 @@
         ],
         "x-required-permissions": [
           "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/device/lookup": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingDeviceReadEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "user_code": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "user_code": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingDeviceRequest"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "What a pending connect request declares, for the admin about to approve or deny its user code",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
         ],
         "x-required-role": "admin"
       }

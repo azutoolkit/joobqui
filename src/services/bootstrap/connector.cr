@@ -44,6 +44,10 @@ module JoobQUI::Bootstrap
 
     # What a licence saved earlier says (organization, tier, address), for the wizard to show; nil when unreadable.
     abstract def describe(license_key : String) : Connected?
+
+    # Tells the portal this server disconnects itself (its deployment is disabled), authenticated by the deployment's
+    # own credentials and, with *seed*, its installation key's signature. Raises `Refused`.
+    abstract def disconnect(license_key : String, seed : Bytes?) : Nil
   end
 
   # One device-code connect, from the codes to the outcome: polls at the portal's interval (longer after `slow_down`,
@@ -64,9 +68,23 @@ module JoobQUI::Bootstrap
     @lock = Sync::Mutex.new
 
     def initialize(@connector : Connector, @authorization : Connector::Authorization, @origin : String, @seed : Bytes,
-                   @pause : Proc(Time::Span, Nil) = ->(span : Time::Span) { sleep span; nil },
+                   @pause : Proc(Time::Span, Nil)? = nil,
                    @clock : Proc(Time::Instant) = -> { Time.instant })
       @started = @clock.call
+    end
+
+    # Woken by `cancel`, so a replaced session stops at once instead of after its poll interval.
+    @wake = ::Channel(Nil).new(1)
+
+    private def wait(span : Time::Span) : Nil
+      if pause = @pause
+        pause.call(span)
+      else
+        select
+        when @wake.receive
+        when timeout(span)
+        end
+      end
     end
 
     # `pending`, `connected`, `denied`, `expired`, `failed` or `cancelled`.
@@ -99,6 +117,10 @@ module JoobQUI::Bootstrap
         @cancelled = true
         @status = "cancelled" if @status == "pending"
       end
+      select
+      when @wake.send(nil)
+      else
+      end
     end
 
     def expires_in : Int32
@@ -110,7 +132,7 @@ module JoobQUI::Bootstrap
     def run(& : Connector::Connected ->) : Nil
       interval = @authorization.interval.clamp(1, 60).seconds
       while status == "pending"
-        @pause.call(interval)
+        wait(interval)
         break unless status == "pending"
         if expires_in <= 0
           finish("expired")

@@ -202,6 +202,8 @@ module JoobQUI::ControlPlane::Records
       text :anomaly_flags, null: true, sql_type: :text
       timestamp :anomaly_seen_at, null: true, sql_type: :timestamptz
       timestamp :anomaly_notified_at, null: true, sql_type: :timestamptz
+      # Consecutive check-ins that saw more instances than the limit: the signal is raised from the second on.
+      integer :limit_exceeded_checkins, default: 0
     end
 
     # Per-renewal Pro usage telemetry, for the platform admin's anomaly detection (advisory only, never blocking).
@@ -218,6 +220,23 @@ module JoobQUI::ControlPlane::Records
       foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "pro_usage_reports_deployment_fkey"
       check_constraint "length(instance_id) BETWEEN 1 AND 128", name: "pro_usage_reports_instance_id_check"
       index [:deployment_id, :reported_at], name: "pro_usage_reports_deployment_time"
+    end
+
+    # The redirect connect's one-time codes: unused since the device-code connect, kept until a later migration drops it
+    # (replicas of the previous release still delete from it during a rolling deploy).
+    table :licensed_enrollment_codes do
+      primary :code_hash, String, auto_increment: false, sql_type: :text
+      column :organization_id, UUID
+      column :deployment_id, UUID
+      text :challenge, sql_type: :text
+      text :sealed_license, sql_type: :text
+      timestamp :expires_at, sql_type: :timestamptz
+      foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "licensed_enrollment_codes_deployment_fkey"
+      check_constraint "length(code_hash) = 64", name: "licensed_enrollment_codes_code_hash_check"
+      check_constraint "length(challenge) = 43", name: "licensed_enrollment_codes_challenge_check"
+      index [:expires_at], name: "licensed_enrollment_codes_expiry"
+      text :secret_hash, null: true, sql_type: :text
+      bigint :account_id, null: true
     end
 
     table :licensed_oauth_codes do

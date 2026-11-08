@@ -31,7 +31,7 @@ module JoobQUI::Bootstrap
                    @restart : Proc(Nil) = -> { SetupServer.restart }, ui_dir : String = SetupServer.ui_dir,
                    @dev_origins : Bool = {{ flag?(:dev_bypass) }}, @connector : Connector? = nil,
                    @license_required : Bool = false, @enrollment_problem : String? = nil,
-                   @pause : Proc(Time::Span, Nil) = ->(span : Time::Span) { sleep span; nil })
+                   @pause : Proc(Time::Span, Nil)? = nil)
       @ui_dir = ui_dir
       @ui = Api::StaticUi.new(ui_dir)
       @lock = Sync::Mutex.new

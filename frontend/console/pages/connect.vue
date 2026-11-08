@@ -19,7 +19,8 @@ async function lookUp() {
   error.value = ''; target.value = null; outcome.value = null; pending.value = true
   const generation = scope.generation()
   try {
-    const result = await scope.api<DeviceRequest>(`/v1/licensing/device?${new URLSearchParams({ user_code: normalized.value })}`)
+    // POST, so the code never lands in an access log or the browser history.
+    const result = await scope.api<DeviceRequest>('/v1/licensing/device/lookup', { method: 'POST', body: JSON.stringify({ user_code: normalized.value }) })
     if (generation === scope.generation()) target.value = result
   } catch (e) { if (generation === scope.generation()) error.value = consoleError(e) }
   finally { pending.value = false }

@@ -517,14 +517,25 @@ module JoobQUI::Licensing
     # Recorded on the deployment for its organization's licensing page, and mailed to the organization's admins and the
     # platform admins at most once a day per deployment. Best effort: never fails a check-in.
     private def watch_instances(org : UUID, deployment_id : UUID, name : String, origin : String, limit : Int32) : Nil
-      instances, networks = @db.query_one(
-        "SELECT count(DISTINCT instance_id), count(DISTINCT source_ip) FROM pro_usage_reports WHERE deployment_id=$1 AND reported_at > now() - make_interval(secs => $2)",
-        deployment_id, CONCURRENT_WINDOW.total_seconds, as: {Int64, Int64})
+      instances = @db.query_one(
+        "SELECT count(DISTINCT instance_id) FROM pro_usage_reports WHERE deployment_id=$1 AND reported_at > now() - make_interval(secs => $2)",
+        deployment_id, CONCURRENT_WINDOW.total_seconds, as: Int64)
+      addresses = @db.query_all(
+        "SELECT DISTINCT source_ip FROM pro_usage_reports WHERE deployment_id=$1 AND reported_at > now() - make_interval(secs => $2) AND source_ip IS NOT NULL",
+        deployment_id, CONCURRENT_WINDOW.total_seconds, as: String)
+      networks = Ledger.networks(addresses)
+      exceeded = limit > 0 && instances > limit
+      # Raised from the second check-in in a row that sees it, so one late report of a stopped instance does not count.
+      streak = @db.query_one(
+        "UPDATE licensed_deployments SET limit_exceeded_checkins=CASE WHEN $2 THEN limit_exceeded_checkins + 1 ELSE 0 END WHERE id=$1 RETURNING limit_exceeded_checkins",
+        deployment_id, exceeded, as: Int32)
       flags = [] of String
-      flags << "instance_limit_exceeded" if limit > 0 && instances > limit
+      flags << "instance_limit_exceeded" if exceeded && streak >= 2
+      # A weak signal (shown, never mailed): one installation can check in from IPv4 and IPv6, or through a NAT pool.
       flags << "multiple_networks" if networks > 1
       return if flags.empty?
       @db.exec("UPDATE licensed_deployments SET anomaly_flags=$2, anomaly_seen_at=now() WHERE id=$1", deployment_id, flags.join(','))
+      return unless flags.includes?("instance_limit_exceeded")
       claimed = @db.exec(
         "UPDATE licensed_deployments SET anomaly_notified_at=now() WHERE id=$1 AND (anomaly_notified_at IS NULL OR anomaly_notified_at < now() - interval '1 day')",
         deployment_id).rows_affected == 1
@@ -532,14 +543,27 @@ module JoobQUI::Licensing
       notices.try &.notify(LicenceNotices::Notice.new("anomaly", org, [
         {"Server", name.presence || "(no name)"},
         {"Address", origin},
-        {"Instances in the last hour", instances.to_s},
-        {"Instance limit", limit > 0 ? limit.to_s : "unlimited"},
-        {"Networks in the last hour", networks.to_s},
-        {"Signals", flags.join(", ")},
+        {"Installations in the last hour", instances.to_s},
+        {"Instance limit", limit.to_s},
         {"Time", Time.utc.to_s("%Y-%m-%d %H:%M UTC")},
       ], platform: true))
     rescue ex
       Log.warn { "instance_watch_failed (#{ex.class.name})" }
+    end
+
+    # Distinct networks among *addresses*, counted per family (IPv4 /24, IPv6 /48), so one installation seen over IPv4
+    # and IPv6, or through addresses of one NAT pool, is one network.
+    def self.networks(addresses : Array(String)) : Int32
+      v4 = Set(String).new
+      v6 = Set(String).new
+      addresses.each do |address|
+        if address.includes?(':')
+          v6 << address.split(':').first(3).join(':').downcase
+        else
+          v4 << address.split('.').first(3).join('.')
+        end
+      end
+      {v4.size, v6.size}.max
     end
 
     def deployments(org : UUID) : Array(Deployment)
@@ -886,7 +910,7 @@ module JoobQUI::Licensing
       rows.map do |r|
         dep_rows = by_dep[r[:deployment_id]]? || [] of typeof(r)
         instance_count = dep_rows.map { |x| x[:instance_id] }.uniq.size
-        network_count = dep_rows.compact_map { |x| x[:source_ip] }.uniq.size
+        network_count = Ledger.networks(dep_rows.compact_map { |x| x[:source_ip] }.uniq)
         flags = [] of String
         flags << "instances_exceed_servers" if r[:servers] > 0 && instance_count > r[:servers]
         flags << "multiple_networks" if network_count > 1

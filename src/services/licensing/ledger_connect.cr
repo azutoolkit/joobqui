@@ -35,15 +35,18 @@ module JoobQUI::Licensing
       end
     end
 
-    DEVICE_LIFETIME  = 600
-    DEVICE_INTERVAL  =   5
-    SLOW_DOWN_STEP   =   5
-    MAX_INTERVAL     =  60
-    PENDING_PER_HOST =  20
+    DEVICE_LIFETIME  =  600
+    DEVICE_INTERVAL  =    5
+    SLOW_DOWN_STEP   =    5
+    MAX_INTERVAL     =   60
+    PENDING_PER_HOST =   20
+    PENDING_TOTAL    = 5000
     # No vowels (no words), no 0/O, 1/I/L confusion: 20^8 ≈ 2.6·10^10 codes.
     USER_CODE_ALPHABET = "BCDFGHJKMNPQRSTVWXZ2"
     TOKEN_PREFIX       = "jq_enroll_"
-    MAX_ACTIVE_TOKENS  = 50
+    # Characters of the random part kept to recognise a token in the list (12 bits of its 256).
+    HINT_CHARS        =  2
+    MAX_ACTIVE_TOKENS = 50
 
     property notices : LicenceNotices? = nil
 
@@ -59,13 +62,20 @@ module JoobQUI::Licensing
     end
 
     # Step 1 (public): a server asks to be connected. Records what it declares and where the request came from.
-    def device_authorize(origin : String, name : String, software_version : String, public_key : String?, client_ip : String?) : DeviceAuthorization
+    # *client_ip* is recorded for the approval page; *trusted_ip* says it really is the caller's (a configured client
+    # address header), and only then caps the pending requests of one address. Without it every caller behind a proxy
+    # would share one address, so only the global ceiling applies.
+    def device_authorize(origin : String, name : String, software_version : String, public_key : String?, client_ip : String?, trusted_ip : Bool = true) : DeviceAuthorization
       normalized = Licensing.origin(origin)
       key = public_key.try(&.presence).try { |raw| InstallationKey.normalize_public_key(raw) || raise Failure.new(422, "invalid_installation_key") }
       ip = client_ip.try { |value| value.bytesize <= 64 ? value : nil }
       @db.exec("DELETE FROM licensed_device_requests WHERE expires_at < now() - interval '1 hour'")
-      pending = @db.query_one("SELECT count(*) FROM licensed_device_requests WHERE client_ip IS NOT DISTINCT FROM $1 AND status='pending' AND expires_at > now()", ip, as: Int64)
-      raise Failure.new(429, "too_many_pending_requests") if pending >= PENDING_PER_HOST
+      if trusted_ip
+        pending = @db.query_one("SELECT count(*) FROM licensed_device_requests WHERE client_ip IS NOT DISTINCT FROM $1 AND status='pending' AND expires_at > now()", ip, as: Int64)
+        raise Failure.new(429, "too_many_pending_requests") if pending >= PENDING_PER_HOST
+      end
+      total = @db.query_one("SELECT count(*) FROM licensed_device_requests WHERE status='pending' AND expires_at > now()", as: Int64)
+      raise Failure.new(429, "too_many_pending_requests") if total >= PENDING_TOTAL
       device_code = Random::Secure.urlsafe_base64(32, padding: false)
       3.times do
         user_code = String.build { |io| 8.times { io << USER_CODE_ALPHABET[Random::Secure.rand(USER_CODE_ALPHABET.size)] } }
@@ -124,7 +134,13 @@ module JoobQUI::Licensing
       step = nil.as(Failure | {Connection, String?, String}?)
       # Pending, slow_down and the like are answers, not errors: the transaction commits what they record (the poll
       # time, a longer interval). A connection that fails (limit reached, disabled) raises and changes nothing.
-      @db.transaction { |tx| step = poll_step(tx.connection, sha(device_code)) }
+      begin
+        @db.transaction { |tx| step = poll_step(tx.connection, sha(device_code)) }
+      rescue ex : Failure
+        # The redemption failed and rolled back; the poll still counts, so polling faster still gets slow_down.
+        @db.exec("UPDATE licensed_device_requests SET last_polled_at=now() WHERE device_hash=$1", sha(device_code))
+        raise ex
+      end
       case result = step
       when Failure
         raise result
@@ -183,9 +199,9 @@ module JoobQUI::Licensing
         created, expires = c.query_one(
           "INSERT INTO licensed_enrollment_tokens(id, organization_id, token_hash, hint, name, allowed_origin, max_uses, expires_at, created_by) " \
           "VALUES ($1,$2,$3,$4,$5,$6,$7, now() + make_interval(hours => $8), $9) RETURNING created_at, expires_at",
-          id, actor.organization_id, sha(token), token[0, TOKEN_PREFIX.size + 4], clean(name, 100), origin, max_uses, hours, actor.account_id, as: {Time, Time})
+          id, actor.organization_id, sha(token), token[0, TOKEN_PREFIX.size + HINT_CHARS], clean(name, 100), origin, max_uses, hours, actor.account_id, as: {Time, Time})
         audit(c, actor, "license.enrollment_token.create", id.to_s)
-        record = EnrollmentToken.new(id, clean(name, 100), token[0, TOKEN_PREFIX.size + 4], origin, max_uses, 0, expires, false, created, nil)
+        record = EnrollmentToken.new(id, clean(name, 100), token[0, TOKEN_PREFIX.size + HINT_CHARS], origin, max_uses, 0, expires, false, created, nil)
       end
       created = record.not_nil!
       email = @db.query_one?("SELECT email FROM accounts WHERE id=$1", actor.account_id, as: String) || "account #{actor.account_id}"
@@ -227,7 +243,8 @@ module JoobQUI::Licensing
       invalid = Failure.new(401, "invalid_enrollment_token")
       raise invalid unless /\A#{TOKEN_PREFIX}[A-Za-z0-9_-]{43}\z/.matches?(token)
       normalized = Licensing.origin(origin)
-      key = public_key.try(&.presence).try { |raw| InstallationKey.normalize_public_key(raw) || raise Failure.new(422, "invalid_installation_key") }
+      # Mandatory here: a server that connects unattended always signs its check-ins.
+      key = InstallationKey.normalize_public_key(public_key) || raise Failure.new(422, "invalid_installation_key")
       connection = nil.as(Connection?)
       hint = ""
       @db.transaction do |tx|
@@ -237,8 +254,9 @@ module JoobQUI::Licensing
           sha(token), as: {UUID, UUID, String?, Bool, String}) || raise invalid
         id, org, allowed, usable, hint = row
         raise invalid unless usable && (allowed.nil? || allowed == normalized)
-        raise Failure.new(402, "paid_license_required") unless eligible?(org)
-        connection = connect_deployment(c, org, "enrollment_token:#{id}", normalized, clean(name, 100), key)
+        # A token for any address only creates servers: replacing the credentials of a running one needs a token made
+        # for that address.
+        connection = connect_deployment(c, org, "enrollment_token:#{id}", normalized, clean(name, 100), key, reconnect_allowed: !allowed.nil?)
         c.exec("UPDATE licensed_enrollment_tokens SET uses=uses+1, last_used_at=now() WHERE id=$1", id)
       end
       result = connection.not_nil!
@@ -250,15 +268,19 @@ module JoobQUI::Licensing
     # sign-ins end), within the caller's transaction, and mints its licence. A deployment the platform disabled stays
     # disabled (403); one the organization disabled is revived. *public_key* becomes the installation key its check-ins
     # must be signed with.
-    def connect_deployment(c : DB::Connection, org : UUID, actor_label : String, origin : String, name : String, public_key : String?) : Connection
-      raise Failure.new(402, "paid_license_required") unless eligible?(org)
+    def connect_deployment(c : DB::Connection, org : UUID, actor_label : String, origin : String, name : String, public_key : String?,
+                           reconnect_allowed : Bool = true) : Connection
+      raise Failure.new(402, "paid_license_required") unless paid?(org, c)
       c.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,74822))", org.to_s)
       secret = Random::Secure.hex(32)
       existing = c.query_one?(
-        "SELECT id, disabled_at IS NULL, platform_disabled_at IS NOT NULL, name FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 FOR UPDATE",
-        org, origin, as: {UUID, Bool, Bool, String})
+        "SELECT id, disabled_at IS NULL, platform_disabled_at IS NOT NULL, name, installation_key IS NOT NULL FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 FOR UPDATE",
+        org, origin, as: {UUID, Bool, Bool, String, Bool})
       raise Failure.new(403, "deployment_disabled") if existing && existing[2]
       reconnect = !existing.nil? && existing[1]
+      raise Failure.new(409, "deployment_already_connected") if reconnect && !reconnect_allowed
+      # A server whose check-ins are signed is never moved back to the secret alone.
+      raise Failure.new(422, "installation_key_required") if existing && existing[4] && public_key.nil?
       unless reconnect
         allowed = c.query_one?("SELECT max_deployments FROM billing_accounts WHERE organization_id=$1", org, as: Int32).try { |n| n > 0 ? n : nil } || @max_deployments
         active = c.query_one("SELECT count(*) FROM licensed_deployments WHERE organization_id=$1 AND disabled_at IS NULL", org, as: Int64)
@@ -277,6 +299,26 @@ module JoobQUI::Licensing
       Records::ControlAudit.insert(c).values(organization_id: org.to_s, actor: actor_label, action: "#{action}:#{id}", outcome: "success").commit
       deployment = Deployment.new(id, org, origin, false, label, signed_checkins: !public_key.nil?)
       Connection.new(deployment, mint_license(c, org, id, origin, secret), reconnect)
+    end
+
+    # Whether *org* may connect a server now, read in the caller's transaction. Unlike `eligible?` it does not need billing
+    # evidence read within the last 90 seconds: a token is redeemed, or an approved code collected, long after an admin
+    # acted, on public routes that refresh billing first when they can (`Billing#refresh`), as a check-in does. It is
+    # the check-in's rule: active, paid until a later time, no financial hold.
+    def paid?(org : UUID, c : DB::Connection | DB::Database = @db) : Bool
+      c.query_one?("SELECT true FROM billing_accounts WHERE organization_id=$1 AND state='active' AND paid_until > now() AND financial_hold=false", org, as: Bool) == true
+    end
+
+    # The organization a token or an approved device code belongs to, so the public routes can refresh its billing
+    # evidence before redeeming. Nil when unknown (the redemption then refuses on its own).
+    def token_organization(token : String) : UUID?
+      return nil unless token.starts_with?(TOKEN_PREFIX) && token.bytesize <= 64
+      @db.query_one?("SELECT organization_id FROM licensed_enrollment_tokens WHERE token_hash=$1", sha(token), as: UUID)
+    end
+
+    def device_organization(device_code : String) : UUID?
+      return nil unless device_code.bytesize <= 64
+      @db.query_one?("SELECT organization_id FROM licensed_device_requests WHERE device_hash=$1 AND status='approved'", sha(device_code), as: UUID)
     end
 
     # The licence key of deployment *id* with *secret*, from the organization's billing row.

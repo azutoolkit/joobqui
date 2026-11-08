@@ -147,6 +147,7 @@ module JoobQUI::Licensing
     # How far the portal's clock is ahead of this host's, learnt from its `Date` header when it refused a signature for
     # the clock: signed check-ins then use the portal's time, so a host clock that drifted does not lose the licence.
     @clock_offset = Time::Span.zero
+    @clock_lock = Sync::Mutex.new
 
     def post_json(path : String, body : String) : JSON::Any
       post_signed(path, body, retry: true)
@@ -160,13 +161,14 @@ module JoobQUI::Licensing
         "Content-Type"  => "application/json",
       }
       if seed = @settings.installation_seed
-        InstallationKey.headers(seed, @settings.client_id.to_s, path, body, Time.utc + @clock_offset).each { |name, value| headers[name] = value }
+        offset = @clock_lock.synchronize { @clock_offset }
+        InstallationKey.headers(seed, @settings.client_id.to_s, path, body, Time.utc + offset).each { |name, value| headers[name] = value }
       end
       headers
     end
 
     def follow_portal_clock(portal_time : Time) : Nil
-      @clock_offset = portal_time - Time.utc
+      @clock_lock.synchronize { @clock_offset = portal_time - Time.utc }
     end
 
     private def post_signed(path : String, body : String, retry : Bool) : JSON::Any
@@ -447,8 +449,13 @@ module JoobQUI::Licensing
       @lock.synchronize { @active_pro_token }
     end
 
-    # A stable per-process instance id for usage telemetry: the host name and pid, cleaned.
+    # The installation id the check-ins report: the one saved in the bootstrap file (shared by restarts and replicas on
+    # the volume), else the host name and pid of this process.
     def instance_id : String
+      if id = Bootstrap.document.try(&.instance_id)
+        return id if /\A[A-Za-z0-9._:-]{1,128}\z/.matches?(id)
+      end
+      # No saved id (a data volume that could not be written): this process.
       base = "#{System.hostname}:#{Process.pid}"
       cleaned = base.gsub(/[^A-Za-z0-9._:-]/, "-")
       cleaned.byte_slice(0, Math.min(cleaned.bytesize, 128))

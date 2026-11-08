@@ -135,6 +135,46 @@ describe JoobQUI::Bootstrap::JoobQConnect do
     ex.code.should eq("license_service_unavailable")
   end
 
+  it "disconnects with the saved credentials, signed with the installation key, and names a refusal" do
+    seed = JoobQUI::Licensing::InstallationKey.generate_seed
+    key = JC.licence("https://q.example")
+    token = JoobQUI::Licensing::SmartToken.parse?(key, nil, verify: false).not_nil!
+    checked = [] of String?
+    routes = {} of String => Proc(String, {Int32, String})
+    JC.portal(routes) do |url, seen|
+      routes["/v1/licensing/self/disable"] = ->(body : String) { {200, "{}"} }
+      server_seen = seen
+      connector = JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS)
+      connector.disconnect(key, seed)
+      server_seen.size.should eq(1)
+      server_seen.first[0].should eq("/v1/licensing/self/disable")
+      checked << nil
+    end
+    checked.size.should eq(1)
+    JC.portal({"/v1/licensing/self/disable" => JC.error(401, "signature_required")}) do |url, _|
+      ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).disconnect(key, nil) }
+      ex.code.should eq("signature_required")
+    end
+    # The request the portal gets: Basic deployment:secret and a signature over the route and the empty body.
+    headers = nil.as(HTTP::Headers?)
+    server = HTTP::Server.new do |context|
+      headers = context.request.headers
+      context.response.content_type = "application/json"
+      context.response.print("{}")
+    end
+    address = server.bind_tcp("127.0.0.1", 0)
+    spawn { server.listen rescue nil }
+    begin
+      JoobQUI::Bootstrap::JoobQConnect.new("http://127.0.0.1:#{address.port}", JC::KEYS).disconnect(key, seed)
+    ensure
+      server.close
+    end
+    sent = headers.not_nil!
+    sent["Authorization"].should eq("Basic #{Base64.strict_encode("#{token.claims.deployment_id}:#{token.secret}")}")
+    signature = JoobQUI::Licensing::CheckinSignature.new(sent["X-JoobQ-Timestamp"], sent["X-JoobQ-Nonce"], sent["X-JoobQ-Signature"], "/v1/licensing/self/disable", "")
+    JoobQUI::Licensing::InstallationKey.refusal(JoobQUI::Licensing::InstallationKey.public_key(seed), token.claims.deployment_id.to_s, "/v1/licensing/self/disable", signature).should be_nil
+  end
+
   it "describes a saved licence only when it can verify it" do
     connector = JoobQUI::Bootstrap::JoobQConnect.new("https://portal.example", JC::KEYS)
     connector.describe(JC.licence("https://q.example")).not_nil!.origin.should eq("https://q.example")

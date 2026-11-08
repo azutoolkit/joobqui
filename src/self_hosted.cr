@@ -30,6 +30,11 @@ bootstrap_document = begin
 rescue ex : JoobQUI::Bootstrap::Invalid
   abort "ERROR: #{ex.message}"
 end
+# Every check-in names this installation by the id saved with it (made once; older files get one now), so restarts and
+# replicas sharing the volume count as one installation.
+if bootstrap_document && bootstrap_document.instance_id.nil? && ARGV.empty?
+  bootstrap_document = bootstrap_store.ensure_instance_id || bootstrap_document
+end
 bootstrap_document.try { |document| JoobQUI::Bootstrap.apply(document) }
 # Development and CI builds only (the rule of `TrustedKeys::OVERRIDE_ALLOWED`; never a release build): store a licence key read from stdin as if the server had
 # connected to JoobQ, for local stacks without a portal (script/dev-console). It is verified like any other.
@@ -51,6 +56,10 @@ bootstrap_document.try { |document| JoobQUI::Bootstrap.apply(document) }
 # this host), in any build.
 if ARGV.first? == "connect"
   exit JoobQUI::Bootstrap::Enrollment.connect_command(ARGV[1..], bootstrap_store, JoobQUI::Bootstrap::JoobQConnect.new, ENV)
+end
+# `joobqui-selfhosted disconnect --yes`: disables this server on the portal and forgets its licence.
+if ARGV.first? == "disconnect"
+  exit JoobQUI::Bootstrap::Enrollment.disconnect_command(ARGV[1..], bootstrap_store, JoobQUI::Bootstrap::JoobQConnect.new)
 end
 
 # A licence is needed except in a development build that skips licensing (`-Ddev_bypass` and

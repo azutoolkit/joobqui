@@ -1,7 +1,7 @@
 module JoobQUI::ControlPlane::Migrations
   # Connecting a self-hosted server by device code (a short code the server shows, approved by an org admin on the
-  # portal) and by enrollment token (unattended installs) replaces the browser-redirect connect, whose one-time codes
-  # table goes. A deployment can register an installation public key that must sign its check-ins; check-in nonces are
+  # portal) and by enrollment token (unattended installs) replaces the browser-redirect connect (whose one-time codes
+  # table is left in place, unused, until a later migration). A deployment can register an installation public key that must sign its check-ins; check-in nonces are
   # kept for the replay window. The portal also records concurrent-instance anomalies per deployment and an optional
   # per-organization instance limit.
   class DeviceFlowEnrollmentTokens < CQL::Migration(20261108000004_i64)
@@ -56,28 +56,11 @@ module JoobQUI::ControlPlane::Migrations
       schema.exec("ALTER TABLE licensed_deployments ADD COLUMN installation_key TEXT, ADD COLUMN anomaly_flags TEXT, " \
                   "ADD COLUMN anomaly_seen_at TIMESTAMPTZ, ADD COLUMN anomaly_notified_at TIMESTAMPTZ")
       schema.exec("ALTER TABLE billing_accounts ADD COLUMN max_instances INTEGER CHECK (max_instances IS NULL OR max_instances >= 0)")
-      # Raw SQL: the table is no longer in the schema mapping.
-      schema.exec("DROP TABLE IF EXISTS licensed_enrollment_codes")
+      # `licensed_enrollment_codes` (the redirect connect's codes) is no longer used but is kept: replicas of the previous
+      # release still delete from it during a rolling deploy. A later migration drops it once no such release runs.
     end
 
     def down
-      # The schema DSL, not raw SQL: the earlier migrations' `down` alter and drop this table through the schema, which
-      # must know it (it is no longer in the mapping).
-      schema.table :licensed_enrollment_codes do
-        primary :code_hash, String, auto_increment: false, sql_type: :text
-        column :organization_id, UUID
-        column :deployment_id, UUID
-        text :challenge, sql_type: :text
-        text :sealed_license, sql_type: :text
-        timestamp :expires_at, sql_type: :timestamptz
-        foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "licensed_enrollment_codes_deployment_fkey"
-        check_constraint "length(code_hash) = 64", name: "licensed_enrollment_codes_code_hash_check"
-        check_constraint "length(challenge) = 43", name: "licensed_enrollment_codes_challenge_check"
-        index [:expires_at], name: "licensed_enrollment_codes_expiry"
-        text :secret_hash, null: true, sql_type: :text
-        bigint :account_id, null: true
-      end
-      schema.licensed_enrollment_codes.create!
       schema.exec("ALTER TABLE billing_accounts DROP COLUMN max_instances")
       schema.exec("ALTER TABLE licensed_deployments DROP COLUMN installation_key, DROP COLUMN anomaly_flags, " \
                   "DROP COLUMN anomaly_seen_at, DROP COLUMN anomaly_notified_at")

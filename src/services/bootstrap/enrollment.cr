@@ -41,7 +41,7 @@ module JoobQUI::Bootstrap
     # host. Prints the code and the link, waits for the admin to approve it on the portal, saves the licence.
     def self.connect_command(args : Array(String), store : Store, connector : Connector, env : Hash(String, String) | ENV.class,
                              stdout : IO = STDOUT, stderr : IO = STDERR,
-                             pause : Proc(Time::Span, Nil) = ->(span : Time::Span) { sleep span; nil }) : Int32
+                             pause : Proc(Time::Span, Nil)? = nil) : Int32
       document = store.load
       url = option(args, "--url") || public_url(env, document)
       unless url
@@ -79,6 +79,31 @@ module JoobQUI::Bootstrap
       1
     rescue ex : Connector::Refused
       stderr.puts "ERROR: connecting to JoobQ failed: #{ex.message} (#{ex.code})"
+      1
+    rescue ex : Invalid
+      stderr.puts "ERROR: #{ex.message}"
+      1
+    end
+
+    # `joobqui-selfhosted disconnect --yes`: disables this server's deployment on the portal (with its own credentials,
+    # signed when it has an installation key) and forgets the saved licence; the server then needs to connect again.
+    def self.disconnect_command(args : Array(String), store : Store, connector : Connector, stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
+      document = store.load
+      license = document.try(&.license)
+      unless document && license
+        stderr.puts "This server is not connected to JoobQ."
+        return 1
+      end
+      unless args.includes?("--yes")
+        stderr.puts "Disconnecting disables this server on the JoobQ portal and removes its licence here: the console stops being licensed. Run it again with --yes to go ahead."
+        return 2
+      end
+      connector.disconnect(license, document.installation_seed)
+      locked(store) { store.save(document.values, nil) }
+      stdout.puts "Disconnected from JoobQ. Connect again with: joobqui-selfhosted connect"
+      0
+    rescue ex : Connector::Refused
+      stderr.puts "ERROR: disconnecting failed: #{ex.message} (#{ex.code}). The licence is kept."
       1
     rescue ex : Invalid
       stderr.puts "ERROR: #{ex.message}"

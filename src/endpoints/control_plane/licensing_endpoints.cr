@@ -466,13 +466,16 @@ module JoobQUI::ControlPlane
     end
   end
 
-  # The OAuth back channel's rate limits (`Identity::OAuthLimits`): per caller address, and per client id and address,
-  # so one deployment's calls never spend another's even when every caller shares a proxy's address.
-  def self.oauth_allowed?(limiter : RateLimiter, context : HTTP::Server::Context, flow : String) : Bool
+  # The OAuth back channel's rate limits (`Identity::OAuthLimits`): an authenticated call counts against its client id
+  # only (so callers sharing a proxy's address never 429 each other, and a stranger cannot spend a client's bucket),
+  # a failed authentication against the caller's address only.
+  def self.oauth_allowed?(limiter : RateLimiter, context : HTTP::Server::Context, flow : String, client_id : String?) : Bool
     per_client, per_address = Identity::OAuthLimits::LIMITS[flow]
-    address = ClientAddress.of(context)
-    client = Digest::SHA256.hexdigest(Identity::OAuthLimits.client_id(context))
-    limiter.allow?("oauth:#{flow}:address:#{address}", per_address) && limiter.allow?("oauth:#{flow}:client:#{client}:#{address}", per_client)
+    if client = client_id
+      limiter.allow?("oauth:#{flow}:client:#{Digest::SHA256.hexdigest(client)}", per_client)
+    else
+      limiter.allow?("oauth:#{flow}:failed:#{ClientAddress.of(context)}", per_address)
+    end
   end
 
   # The licensing actor for *user*: `restricted` for an environment-scoped credential, `person` for a person signed in
@@ -519,6 +522,15 @@ module JoobQUI::ControlPlane
         token.expires_at, token.revoked, token.active?, token.created_at, token.last_used_at)
     end
 
+    # Re-reads the organization's Stripe evidence before a public redemption (a token or an approved code is redeemed
+    # long after an admin acted). Best effort: when Stripe cannot be reached the ledger's own rule decides.
+    private def refresh_billing(billing : JoobQUI::Licensing::Billing?, org : UUID?) : Nil
+      return unless billing && org
+      billing.refresh(org)
+    rescue
+      nil
+    end
+
     private def licensing_failure(& : -> T) : T forall T
       yield
     rescue ex : JoobQUI::Licensing::Failure
@@ -541,9 +553,13 @@ module JoobQUI::ControlPlane
     def call : Json(Views::LicensingDeviceAuthorization)
       ledger = connect_ledger(@ledger)
       address = ClientAddress.of(context)
-      throttle!(@limiter, "license:device:authorize:#{address}", 10)
+      trusted = ClientAddress.trusted?(context)
+      # Per caller only when the address is really the caller's (else everyone behind a proxy shares one bucket), and a
+      # global ceiling always.
+      throttle!(@limiter, "license:device:authorize:#{address}", 10) if trusted
+      throttle!(@limiter, "license:device:authorize:global", 600)
       req = LicensingDeviceAuthorizeRequest.from_context(context, pre_read: @params.try(&.json))
-      grant = licensing_failure { ledger.device_authorize(req.origin, req.name, req.software_version, req.public_key, address) }
+      grant = licensing_failure { ledger.device_authorize(req.origin, req.name, req.software_version, req.public_key, address, trusted) }
       uri = "#{ledger.identity_runtime.settings.issuer}/ui/connect"
       complete = "#{uri}?#{URI::Params{"user_code" => grant.user_code}}"
       Json(Views::LicensingDeviceAuthorization).new(Views::LicensingDeviceAuthorization.new(grant.device_code, grant.user_code, uri, complete, grant.expires_in, grant.interval))
@@ -559,23 +575,25 @@ module JoobQUI::ControlPlane
     csrf_exempt!
     summary "The server polls with its device code: authorization_pending, slow_down, access_denied, expired_token, or its licence once"
 
-    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @limiter : RateLimiter?)
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
     end
 
     def call : Json(Views::LicensingConnected)
       ledger = connect_ledger(@ledger)
       throttle!(@limiter, "license:device:token:#{ClientAddress.of(context)}", 120)
       req = LicensingDeviceTokenRequest.from_context(context, pre_read: @params.try(&.json))
+      refresh_billing(@billing, ledger.device_organization(req.device_code))
       connection, organization = licensing_failure { ledger.device_token(req.device_code) }
       Json(Views::LicensingConnected).new(Views::LicensingConnected.new(connection.license_key, organization))
     end
   end
 
   struct LicensingDeviceReadEndpoint
-    include Azu::Endpoint(Azu::Request, Json(Views::LicensingDeviceRequest))
+    include Azu::Endpoint(LicensingDeviceDecisionRequest, Json(Views::LicensingDeviceRequest))
     include ConnectEndpointAction
 
-    get "/v1/licensing/device"
+    # POST, with the code in the body: a user code never lands in an access log or a browser history.
+    post "/v1/licensing/device/lookup"
     require_role :admin
     require_scopes "console:read"
     summary "What a pending connect request declares, for the admin about to approve or deny its user code"
@@ -587,8 +605,9 @@ module JoobQUI::ControlPlane
       ledger = connect_ledger(@ledger)
       actor = connect_admin(@limiter)
       code_attempt!(@limiter, actor)
+      req = LicensingDeviceDecisionRequest.from_context(context, pre_read: @params.try(&.json))
       @billing.try(&.refresh(actor.organization_id))
-      Json(Views::LicensingDeviceRequest).new(device_view(licensing_failure { ledger.device_lookup(actor, params.query["user_code"]?.to_s) }))
+      Json(Views::LicensingDeviceRequest).new(device_view(licensing_failure { ledger.device_lookup(actor, req.user_code) }))
     end
   end
 
@@ -719,6 +738,7 @@ module JoobQUI::ControlPlane
       address = ClientAddress.of(context)
       throttle!(@limiter, "license:enroll:#{address}", 10)
       req = LicensingTokenEnrollRequest.from_context(context, pre_read: @params.try(&.json))
+      refresh_billing(@billing, ledger.token_organization(req.token))
       connection, organization = licensing_failure { ledger.enroll_with_token(req.token, req.origin, req.name, req.public_key, address) }
       Json(Views::LicensingConnected).new(Views::LicensingConnected.new(connection.license_key, organization))
     end
@@ -989,7 +1009,7 @@ module JoobQUI::ControlPlane
     post "/v1/licensing/authorizations"
     post "/v1/licensing/device/authorize"
     post "/v1/licensing/device/token"
-    get "/v1/licensing/device"
+    post "/v1/licensing/device/lookup"
     post "/v1/licensing/device/approve"
     post "/v1/licensing/device/deny"
     get "/v1/licensing/enrollment-tokens"
@@ -1031,7 +1051,7 @@ module JoobQUI::ControlPlane
   # `Licensing::BillingConfiguration.from_env`.
   def self.register_licensing(app : Azu::App, db : DB::Database, limiter : RateLimiter, identity : Identity::Runtime? = nil, env = ENV) : JoobQUI::Licensing::Billing?
     configure_auth!(app)
-    Identity::OAuthLimits.check = ->(context : HTTP::Server::Context, flow : String) { ControlPlane.oauth_allowed?(limiter, context, flow) }
+    Identity::OAuthLimits.check = ->(context : HTTP::Server::Context, flow : String, client : String?) { ControlPlane.oauth_allowed?(limiter, context, flow, client) }
     billing = nil.as(JoobQUI::Licensing::Billing?)
     if JoobQUI::Licensing::BillingConfiguration.configured?(env)
       settings = JoobQUI::Licensing::BillingConfiguration.from_env(env, identity.try(&.settings.issuer))
@@ -1052,7 +1072,7 @@ module JoobQUI::ControlPlane
         endpoint LicensingAuthorizationReadEndpoint.new(ledger, billing, limiter)
         endpoint LicensingAuthorizeEndpoint.new(ledger, billing, limiter)
         endpoint LicensingDeviceAuthorizeEndpoint.new(ledger, limiter)
-        endpoint LicensingDeviceTokenEndpoint.new(ledger, limiter)
+        endpoint LicensingDeviceTokenEndpoint.new(ledger, billing, limiter)
         endpoint LicensingDeviceReadEndpoint.new(ledger, billing, limiter)
         endpoint LicensingDeviceApproveEndpoint.new(ledger, billing, limiter)
         endpoint LicensingDeviceDenyEndpoint.new(ledger, billing, limiter)
@@ -1089,7 +1109,7 @@ module JoobQUI::ControlPlane
         endpoint LicensingAuthorizationReadEndpoint.new(ledger, nil, limiter)
         endpoint LicensingAuthorizeEndpoint.new(ledger, nil, limiter)
         endpoint LicensingDeviceAuthorizeEndpoint.new(ledger, limiter)
-        endpoint LicensingDeviceTokenEndpoint.new(ledger, limiter)
+        endpoint LicensingDeviceTokenEndpoint.new(ledger, nil, limiter)
         endpoint LicensingDeviceReadEndpoint.new(ledger, nil, limiter)
         endpoint LicensingDeviceApproveEndpoint.new(ledger, nil, limiter)
         endpoint LicensingDeviceDenyEndpoint.new(ledger, nil, limiter)

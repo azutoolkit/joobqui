@@ -74,6 +74,31 @@ module JoobQUI::Bootstrap
       nil
     end
 
+    def disconnect(license_key : String, seed : Bytes?) : Nil
+      token = Licensing::SmartToken.parse?(license_key.strip, nil, verify: false) || raise Refused.new("invalid_license_configuration", "The saved licence cannot be read.")
+      deployment = token.claims.deployment_id.to_s
+      path = "/v1/licensing/self/disable"
+      headers = HTTP::Headers{"Authorization" => "Basic #{Base64.strict_encode("#{deployment}:#{token.secret}")}"}
+      if key = seed
+        Licensing::InstallationKey.headers(key, deployment, path, "").each { |name, value| headers[name] = value }
+      end
+      client = HTTP::Client.new(URI.parse(@portal))
+      client.connect_timeout = 5.seconds
+      client.read_timeout = 10.seconds
+      begin
+        response = client.post(path, headers, "")
+        return if response.status_code.in?(200..299)
+        code = (JSON.parse(response.body)["error"]["code"].as_s rescue "license_service_unavailable")
+        raise Refused.new(code, response.status_code == 401 ? "The portal did not accept this server's credentials (it may be disconnected already)." : "The JoobQ portal refused (#{code}).")
+      ensure
+        client.close
+      end
+    rescue ex : Refused
+      raise ex
+    rescue ex : IO::Error | Socket::Error | OpenSSL::Error | URI::Error
+      raise Refused.new("license_service_unavailable", "The JoobQ portal could not be reached.")
+    end
+
     # Keeps *key* only when it verifies against the compiled-in keys and was issued for *origin*.
     private def verified(key : String, origin : String, organization_name : String) : Connected
       keys = @public_keys || raise Refused.new("untrusted_license_signer", "This binary has no licence verification key.")

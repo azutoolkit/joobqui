@@ -40,6 +40,8 @@ module ConnectFlowsSpec
     end
   end
 
+  KEY = L::InstallationKey.public_key(L::InstallationKey.generate_seed)
+
   def self.origin(name : String) : String
     "https://#{name}-#{Random::Secure.hex(4)}.example"
   end
@@ -203,21 +205,22 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         ledger = CF::L::Ledger.new(db)
         created, token = ledger.create_enrollment_token(actor, "fleet", nil, 24, 1)
         token.should start_with("jq_enroll_")
-        created.hint.should eq(token[0, 14])
+        created.hint.should eq(token[0, 12])
+        created.hint.size.should eq(12)
         db.query_one("SELECT count(*) FROM licensed_enrollment_tokens WHERE token_hash=$1", Digest::SHA256.hexdigest(token), as: Int64).should eq(1)
         db.query_one("SELECT count(*) FROM licensed_enrollment_tokens WHERE token_hash=$1 OR hint=$1 OR name=$1", token, as: Int64).should eq(0)
-        connection, name = ledger.enroll_with_token(token, CF.origin("token"), "Edge", nil, "192.0.2.5")
+        connection, name = ledger.enroll_with_token(token, CF.origin("token"), "Edge", CF::KEY, "192.0.2.5")
         connection.deployment.organization_id.should eq(org)
         name.should eq("token")
-        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(token, CF.origin("token"), "Edge", nil, nil) }
+        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(token, CF.origin("token"), "Edge", CF::KEY, nil) }
       end
 
       it "allows up to max_uses connections" do
         _, actor, _ = paid.call("uses")
         ledger = CF::L::Ledger.new(db)
         _, token = ledger.create_enrollment_token(actor, "", nil, 24, 2)
-        2.times { ledger.enroll_with_token(token, CF.origin("uses"), "", nil, nil) }
-        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(token, CF.origin("uses"), "", nil, nil) }
+        2.times { ledger.enroll_with_token(token, CF.origin("uses"), "", CF::KEY, nil) }
+        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(token, CF.origin("uses"), "", CF::KEY, nil) }
         expect_raises(CF::L::Failure, "invalid_enrollment_token_request") { ledger.create_enrollment_token(actor, "", nil, 24, 11) }
         expect_raises(CF::L::Failure, "invalid_enrollment_token_request") { ledger.create_enrollment_token(actor, "", nil, 169, 1) }
       end
@@ -229,13 +232,13 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         created, token = ledger.create_enrollment_token(actor, "", nil, 1, 3)
         expect_raises(CF::L::Failure, "enrollment_token_not_found") { ledger.revoke_enrollment_token(intruder, created.id) }
         ledger.revoke_enrollment_token(actor, created.id)
-        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(token, CF.origin("revoked"), "", nil, nil) }
+        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(token, CF.origin("revoked"), "", CF::KEY, nil) }
         ledger.enrollment_tokens(actor).find! { |t| t.id == created.id }.active?.should be_false
         ledger.enrollment_tokens(intruder).none? { |t| t.id == created.id }.should be_true
 
         _, stale = ledger.create_enrollment_token(actor, "", nil, 1, 1)
         db.exec("UPDATE licensed_enrollment_tokens SET expires_at=now() - interval '1 second' WHERE token_hash=$1", Digest::SHA256.hexdigest(stale))
-        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(stale, CF.origin("revoked"), "", nil, nil) }
+        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(stale, CF.origin("revoked"), "", CF::KEY, nil) }
       end
 
       it "connects only the address it allows, and a refused connection spends no use" do
@@ -243,8 +246,8 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         ledger = CF::L::Ledger.new(db)
         origin = CF.origin("allowed")
         _, token = ledger.create_enrollment_token(actor, "", origin + "/", 24, 1)
-        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(token, CF.origin("elsewhere"), "", nil, nil) }
-        ledger.enroll_with_token(token, origin, "", nil, nil)[0].deployment.origin.should eq(origin)
+        expect_raises(CF::L::Failure, "invalid_enrollment_token") { ledger.enroll_with_token(token, CF.origin("elsewhere"), "", CF::KEY, nil) }
+        ledger.enroll_with_token(token, origin, "", CF::KEY, nil)[0].deployment.origin.should eq(origin)
       end
 
       it "does not spend a use when the platform disabled the deployment at that address" do
@@ -254,9 +257,9 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         deployment, _, _ = ledger.register(actor, origin, "prod")
         ledger.platform_set_deployment_disabled(deployment.id, true)
         _, token = ledger.create_enrollment_token(actor, "", nil, 24, 1)
-        expect_raises(CF::L::Failure, "deployment_disabled") { ledger.enroll_with_token(token, origin, "", nil, nil) }
+        expect_raises(CF::L::Failure, "deployment_disabled") { ledger.enroll_with_token(token, origin, "", CF::KEY, nil) }
         db.query_one("SELECT uses FROM licensed_enrollment_tokens WHERE token_hash=$1", Digest::SHA256.hexdigest(token), as: Int32).should eq(0)
-        ledger.enroll_with_token(token, CF.origin("token-platform"), "", nil, nil)
+        ledger.enroll_with_token(token, CF.origin("token-platform"), "", CF::KEY, nil)
       end
 
       it "needs a paid licence to make one" do
@@ -336,7 +339,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         mailer.sent.first[1].should contain("enrollment token was created")
         mailer.sent.none? { |sent| sent[2].includes?(token) }.should be_true
         mailer.sent.clear
-        ledger.enroll_with_token(token, CF.origin("notices"), "", nil, nil)
+        ledger.enroll_with_token(token, CF.origin("notices"), "", CF::KEY, nil)
         mailer.sent.first[1].should contain("enrollment token")
         mailer.sent.none? { |sent| sent[2].includes?(token) }.should be_true
 
@@ -359,7 +362,10 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         2.times { |i| ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "replica-#{i}", source_ip: "192.0.2.1") }
         mailer.sent.should be_empty
         ledger.deployments(org).find! { |d| d.id == deployment.id }.anomaly_flags.should be_empty
-        # A third is flagged, and still checks in.
+        # A third installation is flagged from the second check-in in a row that sees it, and still checks in.
+        ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "copy", source_ip: "192.0.2.1").status.should eq("active")
+        ledger.deployments(org).find! { |d| d.id == deployment.id }.anomaly_flags.should be_empty
+        mailer.sent.should be_empty
         ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "copy", source_ip: "192.0.2.1").status.should eq("active")
         ledger.deployments(org).find! { |d| d.id == deployment.id }.anomaly_flags.should eq(["instance_limit_exceeded"])
         recipients = mailer.sent.map(&.[0])
@@ -374,11 +380,19 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         db.exec("UPDATE licensed_deployments SET anomaly_notified_at=now() - interval '25 hours' WHERE id=$1", deployment.id)
         ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "copy", source_ip: "203.0.113.4")
         mailer.sent.map(&.[0]).should contain(email)
-        # The platform override lifts the limit.
+        # The platform override lifts the limit; more than one network alone is shown but never mailed.
         ledger.platform_set_instance_limit(org, 0)
-        db.exec("UPDATE licensed_deployments SET anomaly_flags=NULL, anomaly_seen_at=NULL WHERE id=$1", deployment.id)
+        db.exec("UPDATE licensed_deployments SET anomaly_flags=NULL, anomaly_seen_at=NULL, anomaly_notified_at=NULL WHERE id=$1", deployment.id)
+        mailer.sent.clear
         ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "copy", source_ip: "192.0.2.1")
         ledger.deployments(org).find! { |d| d.id == deployment.id }.anomaly_flags.should eq(["multiple_networks"])
+        mailer.sent.should be_empty
+      end
+
+      it "counts one network for an installation seen over IPv4 and IPv6, or through one NAT pool" do
+        CF::L::Ledger.networks(["192.0.2.10", "192.0.2.77", "2001:db8:1::5", "2001:db8:1:9::1"]).should eq(1)
+        CF::L::Ledger.networks(["192.0.2.10", "198.51.100.1"]).should eq(2)
+        CF::L::Ledger.networks([] of String).should eq(0)
       end
 
       it "withholds the Pro key from an instance above the limit only when the platform enforces it" do
@@ -401,6 +415,77 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       end
     end
 
+    describe "redemption long after the admin acted" do
+      it "redeems an enrollment token and collects an approved code with billing evidence older than 90 seconds" do
+        org, actor, _ = paid.call("late")
+        ledger = CF::L::Ledger.new(db)
+        _, token = ledger.create_enrollment_token(actor, "", nil, 24, 2)
+        grant = ledger.device_authorize(CF.origin("late"), "", "1", nil, nil)
+        ledger.device_decide(actor, grant.user_code, true)
+        # Stripe-billed (no manual override), evidence read 5 minutes ago: not "eligible" for an admin action now.
+        db.exec("UPDATE billing_accounts SET manual_override=false, verified_at=now() - interval '5 minutes' WHERE organization_id=$1", org)
+        ledger.eligible?(org).should be_false
+        ledger.enroll_with_token(token, CF.origin("late"), "", CF::KEY, nil)[0].license_key.should start_with("jq_lic_")
+        ledger.device_token(grant.device_code)[0].license_key.should start_with("jq_lic_")
+        # Not paid (a financial hold): still refused, and the token keeps its use.
+        db.exec("UPDATE billing_accounts SET financial_hold=true WHERE organization_id=$1", org)
+        expect_raises(CF::L::Failure, "paid_license_required") { ledger.enroll_with_token(token, CF.origin("late"), "", CF::KEY, nil) }
+        db.query_one("SELECT uses FROM licensed_enrollment_tokens WHERE token_hash=$1", Digest::SHA256.hexdigest(token), as: Int32).should eq(1)
+      end
+
+      it "records the poll even when the redemption fails, so polling faster still gets slow_down" do
+        _, actor, _ = organization.call("poll-fail", 1, "starter")
+        ledger = CF::L::Ledger.new(db)
+        first = ledger.device_authorize(CF.origin("poll-fail"), "", "1", nil, nil)
+        second = ledger.device_authorize(CF.origin("poll-fail"), "", "1", nil, nil)
+        [first, second].each { |grant| ledger.device_decide(actor, grant.user_code, true) }
+        ledger.device_token(first.device_code)
+        expect_raises(CF::L::Failure, "deployment_limit_reached") { ledger.device_token(second.device_code) }
+        expect_raises(CF::L::Failure, "slow_down") { ledger.device_token(second.device_code) }
+      end
+    end
+
+    describe "keys and reconnects" do
+      it "requires an installation key to enroll with a token" do
+        _, actor, _ = paid.call("token-key")
+        ledger = CF::L::Ledger.new(db)
+        _, token = ledger.create_enrollment_token(actor, "", nil, 24, 1)
+        expect_raises(CF::L::Failure, "invalid_installation_key") { ledger.enroll_with_token(token, CF.origin("token-key"), "", nil, nil) }
+        db.query_one("SELECT uses FROM licensed_enrollment_tokens WHERE token_hash=$1", Digest::SHA256.hexdigest(token), as: Int32).should eq(0)
+      end
+
+      it "lets a token for any address create servers but not take over a running one; one made for the address may" do
+        _, actor, _ = paid.call("takeover")
+        ledger = CF::L::Ledger.new(db)
+        origin = CF.origin("takeover")
+        _, any = ledger.create_enrollment_token(actor, "", nil, 24, 2)
+        ledger.enroll_with_token(any, origin, "", CF::KEY, nil)
+        expect_raises(CF::L::Failure, "deployment_already_connected") { ledger.enroll_with_token(any, origin, "", CF::KEY, nil) }
+        _, pinned = ledger.create_enrollment_token(actor, "", origin, 24, 1)
+        ledger.enroll_with_token(pinned, origin, "", CF::KEY, nil)[1].should eq("takeover")
+      end
+
+      it "never moves a server with an installation key back to the secret alone" do
+        _, actor, _ = paid.call("downgrade")
+        ledger = CF::L::Ledger.new(db)
+        origin = CF.origin("downgrade")
+        keyed = ledger.device_authorize(origin, "", "1", CF::KEY, nil)
+        ledger.device_decide(actor, keyed.user_code, true)
+        ledger.device_token(keyed.device_code)
+        keyless = ledger.device_authorize(origin, "", "1", nil, nil)
+        ledger.device_decide(actor, keyless.user_code, true)
+        expect_raises(CF::L::Failure, "installation_key_required") { ledger.device_token(keyless.device_code) }
+        db.query_one("SELECT installation_key IS NOT NULL FROM licensed_deployments WHERE origin=$1", origin, as: Bool).should be_true
+      end
+
+      it "caps pending requests per address only when the address is really the caller's" do
+        ledger = CF::L::Ledger.new(db)
+        db.exec("DELETE FROM licensed_device_requests WHERE client_ip='unknown'")
+        (CF::L::Ledger::PENDING_PER_HOST + 2).times { ledger.device_authorize(CF.origin("proxy"), "", "1", nil, "unknown", trusted_ip: false) }
+        db.exec("DELETE FROM licensed_device_requests WHERE client_ip='unknown'")
+      end
+    end
+
     describe "over HTTP" do
       ledger = CF::L::Ledger.new(db)
       limiter = CF::CountingLimiter.new
@@ -408,7 +493,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       app = Azu::App.new
       app.routes do
         endpoint CF::CP::LicensingDeviceAuthorizeEndpoint.new(ledger, limiter)
-        endpoint CF::CP::LicensingDeviceTokenEndpoint.new(ledger, limiter)
+        endpoint CF::CP::LicensingDeviceTokenEndpoint.new(ledger, nil, limiter)
         endpoint CF::CP::LicensingDeviceReadEndpoint.new(ledger, nil, limiter)
         endpoint CF::CP::LicensingDeviceApproveEndpoint.new(ledger, nil, limiter)
         endpoint CF::CP::LicensingEnrollmentTokenCreateEndpoint.new(ledger, nil, limiter)
@@ -433,7 +518,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         JSON.parse(poll.body)["error"]["code"].should eq("authorization_pending")
 
         headers = ControlPlaneSpec.headers(auth.issue(org, actor.account_id))
-        client.get("/v1/licensing/device?user_code=#{URI.encode_www_form(body["user_code"].as_s)}", headers: headers).status_code.should eq(200)
+        client.post("/v1/licensing/device/lookup", headers: headers, body: {user_code: body["user_code"]}.to_json).status_code.should eq(200)
         client.post("/v1/licensing/device/approve", headers: headers, body: {user_code: body["user_code"]}.to_json).status_code.should eq(200)
         CF.polled(db)
         done = client.post("/v1/licensing/device/token", headers: json, body: {device_code: body["device_code"]}.to_json)
@@ -460,11 +545,11 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
           from = json.dup.tap { |h| h["X-Spec-Client"] = "198.51.100.77" }
           10.times { client.post("/v1/licensing/device/authorize", headers: from, body: {origin: CF.origin("t")}.to_json).status_code.should eq(200) }
           client.post("/v1/licensing/device/authorize", headers: from, body: {origin: CF.origin("t")}.to_json).status_code.should eq(429)
-          10.times { client.post("/v1/licensing/enroll", headers: from, body: {token: "jq_enroll_#{"x" * 43}", origin: CF.origin("t")}.to_json).status_code.should eq(401) }
-          client.post("/v1/licensing/enroll", headers: from, body: {token: "jq_enroll_#{"x" * 43}", origin: CF.origin("t")}.to_json).status_code.should eq(429)
+          10.times { client.post("/v1/licensing/enroll", headers: from, body: {token: "jq_enroll_#{"x" * 43}", origin: CF.origin("t"), public_key: CF::KEY}.to_json).status_code.should eq(401) }
+          client.post("/v1/licensing/enroll", headers: from, body: {token: "jq_enroll_#{"x" * 43}", origin: CF.origin("t"), public_key: CF::KEY}.to_json).status_code.should eq(429)
           headers = ControlPlaneSpec.headers(auth.issue(org, actor.account_id))
-          10.times { client.get("/v1/licensing/device?user_code=BBBB-CCCC", headers: headers).status_code.should eq(404) }
-          client.get("/v1/licensing/device?user_code=BBBB-CCCC", headers: headers).status_code.should eq(429)
+          10.times { client.post("/v1/licensing/device/lookup", headers: headers, body: {user_code: "BBBB-CCCC"}.to_json).status_code.should eq(404) }
+          client.post("/v1/licensing/device/lookup", headers: headers, body: {user_code: "BBBB-CCCC"}.to_json).status_code.should eq(429)
         ensure
           CF::CP::ClientAddress.header = previous
         end
@@ -483,16 +568,17 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       end
     end
 
-    it "limits the OAuth back channel per client and address" do
+    it "limits the OAuth back channel per authenticated client, and failed authentication per address" do
       limiter = CF::CountingLimiter.new
-      context = ->(client : String) do
-        request = HTTP::Request.new("POST", "/oauth/token", HTTP::Headers{"Authorization" => "Basic #{Base64.strict_encode("#{client}:secret")}"})
-        HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
-      end
-      300.times { CF::CP.oauth_allowed?(limiter, context.call("deployment-a"), "token").should be_true }
-      CF::CP.oauth_allowed?(limiter, context.call("deployment-a"), "token").should be_false
-      CF::CP.oauth_allowed?(limiter, context.call("deployment-b"), "token").should be_true
-      CF::CP.oauth_allowed?(limiter, context.call("deployment-a"), "introspect").should be_true
+      request = HTTP::Request.new("POST", "/oauth/token")
+      context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+      # Failures from one address (a flood, or everyone behind one proxy) never spend a deployment's own bucket.
+      60.times { CF::CP.oauth_allowed?(limiter, context, "token", nil).should be_true }
+      CF::CP.oauth_allowed?(limiter, context, "token", nil).should be_false
+      300.times { CF::CP.oauth_allowed?(limiter, context, "token", "deployment-a").should be_true }
+      CF::CP.oauth_allowed?(limiter, context, "token", "deployment-a").should be_false
+      CF::CP.oauth_allowed?(limiter, context, "token", "deployment-b").should be_true
+      CF::CP.oauth_allowed?(limiter, context, "introspect", "deployment-a").should be_true
     end
   end
 else

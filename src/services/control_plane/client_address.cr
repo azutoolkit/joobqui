@@ -11,6 +11,14 @@ module JoobQUI::ControlPlane
       forwarded || context.request.remote_address.as?(Socket::IPAddress).try(&.address) || "unknown"
     end
 
+    # Whether the address `of` gives is really the caller's: the trusted proxy header is configured and the request
+    # carries a valid one. Otherwise it may be a proxy's address that every caller shares.
+    def self.trusted?(context : HTTP::Server::Context) : Bool
+      name = header || return false
+      value = context.request.headers[name]?.try(&.split(',').first.strip.presence) || return false
+      ip_address?(value)
+    end
+
     private def self.ip_address?(value : String) : Bool
       Socket::IPAddress.new(value, 0)
       true
