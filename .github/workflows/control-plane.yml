@@ -101,7 +101,7 @@ jobs:
           JOOBQ_PRO_TOKEN: ${{ secrets.JOOBQ_PRO_TOKEN }}
         run: |
           docker build -f Dockerfile.selfhosted --secret id=github_token,env=JOOBQ_PRO_TOKEN -t joobqui:selfhosted-ci .
-          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["mode"]=="self-hosted" and value["licensing"]=="smart_token", value; print("Self-hosted image with smart-token licensing verified")'
+          docker run --rm joobqui:selfhosted-ci ./joobqui version | python3 -c 'import json,sys; value=json.load(sys.stdin); assert value["mode"]=="self-hosted" and value["licensing"]=="smart_token" and value["license_keys"]=="compiled", value; print("Self-hosted image with smart-token licensing and compiled-in licence keys verified")'
           test "$(docker inspect -f '{{.Config.User}}' joobqui:selfhosted-ci)" = 10001
           docker inspect -f '{{json .Config.Healthcheck.Test}}' joobqui:selfhosted-ci | grep -q joobq/health/check
       - name: Build test-only integration artifact

@@ -2,13 +2,14 @@ module JoobQUI::Licensing
   # The trust root for self-hosted licence verification.
   #
   # Licence smart tokens (and the shared-login identity JWTs) are RS256-signed by the control plane's identity key.
-  # The self-hosted binary must verify them against a key it already trusts, NOT against anything a customer-settable
-  # URL (`JOOBQUI_SAAS_ISSUER`) can serve. So the verification public keys are pinned here: compiled into the binary,
-  # with an environment override for rotation/staging only.
+  # One key pair serves every customer: licences differ by their claims (organization, deployment, tier, expiry), and
+  # revocation works through the check-in and expiry. The binary verifies them against the public half compiled in
+  # here, never against anything the deployment can supply: a customer who could choose the trust root could sign a
+  # licence of their own.
   #
   # Resolution order (first non-empty wins):
-  #   1. `JOOBQUI_LICENSE_PUBLIC_KEYS`      — JSON object {kid => PEM}
-  #   2. `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE` — a file holding the same JSON (Docker/K8s secret)
+  #   1. `JOOBQUI_LICENSE_PUBLIC_KEYS`      — JSON object {kid => PEM}  } development, test and CI builds only
+  #   2. `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE` — the same JSON in a file   } (OVERRIDE_ALLOWED): ignored by a release build
   #   3. `BAKED`                            — the keys compiled into this binary
   #
   # When none resolve, there is no trust root: every licence token is treated as unverifiable, so licensed routes
@@ -16,21 +17,32 @@ module JoobQUI::Licensing
   module TrustedKeys
     # Compiled-in licence-verification public keys, keyed by `kid`.
     #
-    # TODO(workstream-C): embed the production licence public key here, e.g.
+    # TODO(go-live): embed the production licence public key here before the first release image, e.g.
     #   BAKED = {"<prod-kid>" => "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"}
-    # The matching Ed25519/RSA private key stays in the control plane (`JOOBQUI_AUTH_SIGNING_KEY`, `JOOBQUI_AUTH_KEY_ID`);
-    # only the public half is ever baked here. Until it is embedded, a production deployment MUST supply the keys through
-    # `JOOBQUI_LICENSE_PUBLIC_KEYS`/`_FILE`, otherwise the licensed gate fails closed (see `boot_problems`).
+    # The matching RSA private key stays in the control plane (`JOOBQUI_AUTH_SIGNING_KEY`, `JOOBQUI_AUTH_KEY_ID`); only
+    # the public half is ever baked here. Until it is, a release build trusts no key and its licensed gate fails closed
+    # (see `boot_problems`).
     BAKED = {} of String => String
 
     MAX_KEYS = 16
 
+    # Whether this binary reads the environment override: a `--release` build (the shipped image) does not, unless it
+    # was also built with `-Ddev_bypass` (local benchmarks), which is never shipped.
+    OVERRIDE_ALLOWED = {{ !flag?(:release) || flag?(:dev_bypass) }}
+
+    ENV_NAMES = {"JOOBQUI_LICENSE_PUBLIC_KEYS", "JOOBQUI_LICENSE_PUBLIC_KEYS_FILE"}
+
     # The verification key ring, or nil when no trust root is configured.
-    def self.resolve(env = ENV) : Hash(String, String)?
-      if override = from_env(env)
+    def self.resolve(env = ENV, override_allowed : Bool = OVERRIDE_ALLOWED) : Hash(String, String)?
+      if override_allowed && (override = from_env(env))
         return override
       end
       BAKED.empty? ? nil : BAKED.dup
+    end
+
+    # Whether the deployment sets an override this build ignores (worth a start-up warning).
+    def self.ignored_override?(env = ENV, override_allowed : Bool = OVERRIDE_ALLOWED) : Bool
+      !override_allowed && ENV_NAMES.any? { |name| env[name]?.try(&.strip.presence) }
     end
 
     # Reads and validates the environment override, or nil when it is absent.

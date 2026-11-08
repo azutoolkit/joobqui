@@ -74,7 +74,7 @@ describe "session settings" do
             "SMTP_USERNAME" => "mailer", "JOOBQUI_PUBLIC_URL" => "https://q.example.org", "JOOBQUI_CLIENT_IP_HEADER" => "Fly-Client-IP"}
     refusals, warnings = JoobQUI.boot_problems(base, false)
     refusals.should be_empty
-    warnings.join.should contain("No licence verification keys are configured")
+    warnings.join.should contain("no licence verification key compiled in")
     # With a key ring supplied, the warning goes away.
     JoobQUI.boot_problems(base.merge({"JOOBQUI_LICENSE_PUBLIC_KEYS" => LICENSE_PUBLIC_KEYS_JSON}), false).should eq({[] of String, [] of String})
     # A broken trust root refuses rather than silently running unlicensed.

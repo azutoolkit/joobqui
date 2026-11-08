@@ -1,6 +1,7 @@
 require "json"
 require "base64"
 require "./pro_crypto"
+require "./trusted_keys"
 
 module JoobQUI::Licensing
   # The JoobQ Pro entitlement token: a second, independent token the control plane mints alongside the RS256
@@ -188,8 +189,9 @@ module JoobQUI::Licensing
   end
 
   # The embedded Ed25519 public keys Pro tokens are verified against, by `kid`. Must match joobq-pro's
-  # `Licensing::PUBLIC_KEYS`, so a token the portal signs verifies in both. An environment override
-  # (`JOOBQ_PRO_PUBLIC_KEYS`, JSON `{kid => base64url}`) is for rotation/staging only.
+  # `Licensing::PUBLIC_KEYS`, so a token the portal signs verifies in both. The environment override
+  # (`JOOBQ_PRO_PUBLIC_KEYS`, JSON `{kid => base64url}`) is read only where `TrustedKeys::OVERRIDE_ALLOWED` (not by a
+  # release build).
   #
   # NOTE: `joobq-pro-2026-11` is the THROWAWAY dev/CI key (joobq-pro#22). Before go-live a real Ed25519 keypair is
   # generated; its public half replaces this and its private half becomes the portal's `JOOBQ_PRO_LICENSE_SIGNING_KEY`.
@@ -201,8 +203,12 @@ module JoobQUI::Licensing
     MAX_KEYS = 16
 
     # Raw ed25519 public keys by kid, from the env override when present, else the baked set.
-    def self.resolve(env = ENV) : Hash(String, Bytes)
-      decode(from_env(env) || BAKED)
+    def self.resolve(env = ENV, override_allowed : Bool = TrustedKeys::OVERRIDE_ALLOWED) : Hash(String, Bytes)
+      decode((override_allowed ? from_env(env) : nil) || BAKED)
+    end
+
+    def self.ignored_override?(env = ENV, override_allowed : Bool = TrustedKeys::OVERRIDE_ALLOWED) : Bool
+      !override_allowed && !env["JOOBQ_PRO_PUBLIC_KEYS"]?.try(&.strip.presence).nil?
     end
 
     def self.from_env(env = ENV) : Hash(String, String)?

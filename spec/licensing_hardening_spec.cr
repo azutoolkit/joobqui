@@ -220,4 +220,30 @@ describe "Self-hosted licence hardening" do
     # The default build (and every CI run) compiles without -Ddev_bypass, so the escape hatch is absent entirely.
     LH::L::Settings.dev_bypass?({"JOOBQUI_LICENSE_DEV_BYPASS" => "true"}).should be_false
   end
+
+  it "trusts only the compiled-in keys in a release build, whatever the environment supplies" do
+    # A release build has OVERRIDE_ALLOWED false: a customer-chosen key ring would let them sign their own licence.
+    {
+      {"JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON},
+      {"JOOBQUI_LICENSE_PUBLIC_KEYS_FILE" => "/nonexistent/keys.json"},
+    }.each do |env|
+      LH::L::TrustedKeys.resolve(env, override_allowed: false).should eq(LH::L::TrustedKeys::BAKED.empty? ? nil : LH::L::TrustedKeys::BAKED)
+      LH::L::TrustedKeys.ignored_override?(env, override_allowed: false).should be_true
+    end
+    LH::L::TrustedKeys.ignored_override?({} of String => String, override_allowed: false).should be_false
+    # The spec build (not --release) still reads the override, which these specs rely on.
+    {% unless flag?(:release) %}
+      LH::L::TrustedKeys::OVERRIDE_ALLOWED.should be_true
+    {% end %}
+    LH::L::TrustedKeys.resolve({"JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}).should eq(LH::PUBLIC_KEYS)
+
+    # So a licence the customer signed with the key they supplied verifies against nothing.
+    (LH::L::TrustedKeys.resolve({"JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}, override_allowed: false) || {} of String => String)
+      .has_key?(LH::KID).should be_false
+
+    forged = {"forged-kid" => "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}.to_json
+    pro = LH::L::ProTrustedKeys.resolve({"JOOBQ_PRO_PUBLIC_KEYS" => forged}, override_allowed: false)
+    pro.has_key?("forged-kid").should be_false
+    LH::L::ProTrustedKeys.ignored_override?({"JOOBQ_PRO_PUBLIC_KEYS" => forged}, override_allowed: false).should be_true
+  end
 end

@@ -32,9 +32,12 @@ module JoobQUI
     rescue JoobQUI::Licensing::Failure
       :invalid
     end
+    if JoobQUI::Licensing::TrustedKeys.ignored_override?(env) || JoobQUI::Licensing::ProTrustedKeys.ignored_override?(env)
+      warnings << "JOOBQUI_LICENSE_PUBLIC_KEYS / _FILE and JOOBQ_PRO_PUBLIC_KEYS are ignored by this build: licences are verified only against the keys compiled into the binary. Unset them."
+    end
     case keys_state
     when :unconfigured
-      warnings << "No licence verification keys are configured (JOOBQUI_LICENSE_PUBLIC_KEYS / _FILE, or a key baked into the binary). Licence tokens cannot be verified, so this deployment is unlicensed and the licensed routes will refuse. Core, health checks and local sign-in are unaffected."
+      warnings << "This binary has no licence verification key compiled in, so licence tokens cannot be verified: this deployment is unlicensed and the licensed routes will refuse. Core, health checks and local sign-in are unaffected."
     when :invalid
       refusals << "JOOBQUI_LICENSE_PUBLIC_KEYS / _FILE is set but unusable (malformed JSON, an unreadable file, both set at once, or a key that is not a 2048-bit-or-larger RSA public key). Fix the value or unset it."
     end

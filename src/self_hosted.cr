@@ -8,6 +8,9 @@ if ARGV == ["version"]
     mode:           "self-hosted",
     authentication: "local",
     licensing:      "smart_token",
+    # "compiled": licences verify only against keys compiled in (the rule of `Licensing::TrustedKeys::OVERRIDE_ALLOWED`,
+    # repeated here because this path runs before anything is loaded). The release image build asserts it.
+    license_keys: {{ (!flag?(:release) || flag?(:dev_bypass)) ? "overridable" : "compiled" }},
   }.to_json)
   exit 0
 end

@@ -113,12 +113,9 @@ sdk_methods_transport:
 
 # The public site (docs/site) is for customers: these keep maintainer-only and security-sensitive detail off its generated
 # pages. The gates still compare the full sources with the code; only the rendering skips them.
-# Variables of deploy/selfhosted.env.example left out of the configuration page: the licence trust-root override, the
-# development bypass (a build flag of maintainers' binaries) and the older OAuth licence mode of the control plane.
+# Variables of deploy/selfhosted.env.example left out of the configuration page: the older OAuth licence mode of the
+# control plane.
 config_site_hidden:
-  - JOOBQUI_LICENSE_PUBLIC_KEYS
-  - JOOBQUI_LICENSE_PUBLIC_KEYS_FILE
-  - JOOBQUI_LICENSE_DEV_BYPASS
   - JOOBQUI_SAAS_ISSUER
   - JOOBQUI_SAAS_ORGANIZATION_ID
   - JOOBQUI_SAAS_CLIENT_ID

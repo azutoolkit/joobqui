@@ -109,6 +109,7 @@ export REDIS_PORT="6392"
 export SSL_CERT_FILE="secrets/local-development/ca.pem"
 export JOOBQUI_LICENSE="$(jq -r .license_token secrets/local-development/environment.json)"
 export JOOBQUI_LICENSE_ISSUER="https://localhost:4443"
+# Read only by a non-release build (a --release binary trusts only its compiled-in keys).
 export JOOBQUI_LICENSE_PUBLIC_KEYS_FILE="secrets/local-development/authly_public_keys.json"
 export JOOBQUI_PUBLIC_ORIGIN="https://localhost:4444"
 

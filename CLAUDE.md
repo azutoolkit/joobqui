@@ -339,7 +339,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 | `JOOBQ_PRO_LICENSE` | | Read by joobq-pro. Self-hosted sets it in-process from the portal's renewed Pro entitlement token (written to `joobqui:license:pro_token:<client_id>` in Redis); set by hand only when running joobq-pro without the portal |
 | `JOOBQ_PRO_LICENSE_SIGNING_KEY` / `_FILE` | | Control plane only: Ed25519 PKCS#8 private key (PEM) the portal signs Pro entitlement tokens (EdDSA) with. Absent ⇒ no Pro token issued; invalid ⇒ refused, never minted. Never commit it |
 | `JOOBQ_PRO_LICENSE_SIGNING_KID` | `joobq-pro-2026-11` | Control plane only: the `kid` of the Pro signing key's public half (embedded in `Licensing::ProTrustedKeys` and joobq-pro) |
-| `JOOBQ_PRO_PUBLIC_KEYS` | baked | JSON `{kid => base64url}` overriding the embedded Ed25519 Pro verification keys; rotation/staging only |
+| `JOOBQ_PRO_PUBLIC_KEYS` | baked | JSON `{kid => base64url}` overriding the embedded Ed25519 Pro verification keys; development/test/CI builds only (a `--release` build ignores it, as it ignores `JOOBQUI_LICENSE_PUBLIC_KEYS`/`_FILE`) |
 | `JOOBQUI_PRO_KEY_TTL_DAYS` | 30 | Control plane only: platform-wide default Pro key lifetime (days, 1–3650). Per-customer override `pro_key_ttl_days` is platform-admin only (CLI `platform:pro-key-ttl ORG DAYS`); a paid key's `exp` = issue + TTL, capped at `paid_until` + grace |
 
 Also read: `USER`/`LOGNAME` (the actor of a command-line task), `FLY_APP_NAME` (a start-up warning only). Nothing reads `STRIPE_*`, `BETA_*` or the pricing variables any more. If you set Stripe secrets on Fly, `fly secrets unset` removes them.
