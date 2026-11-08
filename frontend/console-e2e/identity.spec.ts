@@ -8,8 +8,6 @@ test('MFA preserves challenge details after a wrong code without storing credent
   await page.route('**/auth/login', r => r.fulfill({ status: 401, json: { error: { code: 'mfa_required', details: { challenge: 'single-use-challenge', expires_in: 300 } } } }))
   let attempts = 0
   await page.route('**/auth/login/mfa', async r => { expect(r.request().postDataJSON().challenge).toBe('single-use-challenge'); attempts++; await r.fulfill(attempts === 1 ? { status: 401, json: { error: { code: 'mfa_code_invalid' } } } : { json: identity }) })
-  await page.route('**/v1/environments?*', r => r.fulfill({ json: { environments: [], next_offset: null } }))
-  await page.route('**/v1/fleet?*', r => r.fulfill({ json: { environments: [], partial_failure: false, observed_at: new Date().toISOString() } }))
   await page.goto(base)
   await expect(page.getByRole('button', { name: 'Use an access credential' })).toHaveCount(0)
   await page.getByLabel('Email', { exact: true }).fill('person@example.test')
@@ -30,7 +28,6 @@ test('required MFA enrollment blocks license loading until recovery codes are sa
   await page.route('**/auth/mfa', r => r.fulfill({ json: { enabled: enrolled, required: true, recovery_codes: enrolled ? 10 : 0 } }))
   await page.route('**/auth/mfa/setup', r => r.fulfill({ json: { secret: 'TEST-ENROLLMENT-KEY', uri: 'otpauth://totp/test' } }))
   await page.route('**/auth/mfa/enable', async r => { enrolled = true; await r.fulfill({ json: { recovery_codes: ['TEST-RECOVERY-CODE'] } }) })
-  await page.route('**/v1/environments?*', r => r.fulfill({ json: { environments: [], next_offset: null } }))
   await page.route('**/v1/licensing', async r => { reads++; await r.fulfill({ json: { eligible: false, status: 'unlicensed', deployments: [] } }) })
   await page.goto(base)
   await expect(page.getByRole('heading', { name: 'Set up two-factor authentication' })).toBeVisible()
@@ -61,8 +58,6 @@ test('SSO MFA continuation preserves OIDC consent and logout clears the browser 
     expect(r.request().postDataJSON()).toEqual({ challenge: 'browser', code: '123456' })
     authenticated = true; await r.fulfill({ json: identity })
   })
-  await page.route('**/v1/environments?*', r => r.fulfill({ json: { environments: [], next_offset: null } }))
-  await page.route('**/v1/fleet?*', r => r.fulfill({ json: { environments: [], partial_failure: false, observed_at: new Date().toISOString() } }))
   await page.route('**/v1/licensing/authorization?*', r => r.fulfill({ json: { origin: 'https://queues.example', callback_uri: 'https://queues.example/api/v1/saas/callback', eligible: true } }))
   await page.route('**/v1/licensing/authorizations', async r => {
     expect(r.request().postDataJSON()).toMatchObject({ scope: 'selfhost:operate openid', nonce: 'oidc-nonce', state: 'browser-state', challenge: 'pkce-challenge' })

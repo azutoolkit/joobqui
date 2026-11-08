@@ -42,7 +42,7 @@ Redis with isolated fixture data. They do not show customer production data.
 Hosted customers use this tenant UI. The licensed self-hosted entrypoint now requires shared SaaS login and paid
 Stripe eligibility. Earlier self-hosted screenshots show the preserved original
 navigation in explicit mock mode, not evidence of live license activation.
-See [tenant operations](../tenant-operations.md) for controls and limitations.
+These pages were removed from the portal; [tenant management](../tenant-operations.md) describes what it has now.
 
 ## Eight completed tenant pages
 
@@ -61,7 +61,7 @@ payment activation evidence or customer production data.
 
 Every original navigation destination is now clickable. The active item scrolls
 into view on shorter screens. The archive and workflow-engine views have explicit
-read-only boundaries documented in the [tenant operations guide](../tenant-operations.md).
+read-only boundaries (history: these hosted pages were later removed, see [tenant management](../tenant-operations.md)).
 
 ## Azu-branded shell and dashboard
 

@@ -836,7 +836,7 @@ onBeforeUnmount(() => {
                 v-for="quick in [
                   { id: 'tutorials/01-first-10-minutes', label: '🚀 Quick Start (10 min)' },
                   { id: 'tutorials/02-your-first-durable-workflow', label: '🔄 First Durable Workflow' },
-                  { id: 'how-to/connect-your-environment', label: '🔌 Connect Environment' },
+                  { id: 'how-to/connect-your-environment', label: '🔌 Connect SDK workers' },
                   { id: 'reference/worker-sdk', label: '💎 Worker SDK Reference' },
                   { id: 'runbooks/local-development', label: '🏗️ Monorepo Architecture' },
                 ]"

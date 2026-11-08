@@ -3,7 +3,7 @@ import { LayoutDashboard, KeyRound, ScrollText, ShieldCheck, Settings2, BookOpen
 export const operationalNavigation = [
   { path: '/', label: 'Overview', icon: LayoutDashboard, available: true, section: 'workspace' as const },
   { path: '/licensing', label: 'Deployments & licensing', icon: ShieldCheck, available: true, section: 'workspace' as const },
-  { path: '/access', label: 'Organization admins', icon: KeyRound, available: true, section: 'workspace' as const },
+  { path: '/access', label: 'Members', icon: KeyRound, available: true, section: 'workspace' as const },
   { path: '/audit', label: 'Audit', icon: ScrollText, available: true, section: 'workspace' as const },
   { path: '/security', label: 'Security', icon: ShieldCheck, available: true, section: 'workspace' as const },
   { path: '/settings', label: 'Settings', icon: Settings2, available: true, section: 'workspace' as const },

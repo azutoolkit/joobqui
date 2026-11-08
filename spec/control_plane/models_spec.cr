@@ -58,12 +58,6 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         ControlModelSpec::R::BillingEvent.insert(c).values(event_id: event_id).commit
         ControlModelSpec::R::BillingEvent.on(c).where(event_id: event_id).first!.event_id.should eq(event_id)
 
-        rule = UUID.random
-        ControlModelSpec::R::ControlAlertRule.insert(c).values(id: rule.to_s, organization_id: org.to_s, environment_id: env.to_s, definition: %({"enabled":true})).commit
-        alert = ControlModelSpec::R::ControlAlertRule.on(c).where(id: rule.to_s).first!
-        alert.definition["enabled"].as_bool.should be_true
-        alert.observation.as_h.should be_empty
-        alert.observed_at.should be_nil
         ControlModelSpec::R::ControlAudit.insert(c).values(organization_id: org.to_s, actor: "spec", action: "cql.test", outcome: "success", environment_id: env.to_s).commit
         audit = ControlModelSpec::R::ControlAudit.on(c).where(organization_id: org.to_s).first!
         audit.id!.should be_a(Int64)

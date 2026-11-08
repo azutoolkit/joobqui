@@ -9,7 +9,6 @@ async function signedIn(page: Page, seen: string[] = []) {
     const current = identity.organizations.find(item => item.id === organization) ?? identity.organizations[0]!
     return route.fulfill({ json: { ...identity, organization_id: current.id, role: current.role } })
   })
-  await page.route('**/v1/environments?*', route => route.fulfill({ json: { environments: [], next_offset: null } }))
   await page.route('**/v1/licensing', route => route.fulfill({ json: { eligible: false, status: 'unlicensed', deployments: [] } }))
 }
 
@@ -35,7 +34,7 @@ test('the collapsed sidebar keeps every destination reachable and the command pa
   await expect(page.getByRole('button', { name: 'Expand sidebar', exact: true })).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByRole('complementary', { name: 'Workspace navigation' }).getByText('License Portal', { exact: true })).toHaveCount(0)
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  for (const label of ['Overview', 'Deployments & licensing', 'Organization admins', 'Audit', 'Security', 'Settings']) await expect(navigation.getByRole('link', { name: label, exact: true })).toBeVisible()
+  for (const label of ['Overview', 'Deployments & licensing', 'Members', 'Audit', 'Security', 'Settings']) await expect(navigation.getByRole('link', { name: label, exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Switch workspace', exact: true }).click()
   await expect(page.getByLabel('Organization', { exact: true })).toBeFocused()
   await expect(page.getByRole('button', { name: 'Collapse sidebar', exact: true })).toHaveAttribute('aria-expanded', 'true')

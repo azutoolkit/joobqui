@@ -112,18 +112,6 @@ module JoobQUI::ControlPlane::Records
       index [:organization_id, :environment_id, :created_at], name: "control_audit_environment"
     end
 
-    table :control_alert_rules do
-      primary :id, UUID
-      column :organization_id, UUID
-      column :environment_id, UUID
-      json :definition
-      foreign_key [:organization_id, :environment_id], references: :environments, references_columns: [:organization_id, :id], name: "control_alert_rules_organization_id_environment_id_fkey"
-      bigint :revision, default: 1
-      json :observation, default: "{}"
-      timestamp :observed_at, null: true, sql_type: :timestamptz
-      index [:organization_id, :environment_id, :id], name: "control_alert_rules_scope"
-    end
-
     table :control_tokens do
       primary :token_hash, String, auto_increment: false, sql_type: :text
       column :organization_id, UUID

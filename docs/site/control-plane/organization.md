@@ -1,15 +1,22 @@
-# Admins, settings and audit
+# Members, settings and audit
 
-## Organization admins
+## Organization members
 
-Every member of a portal organization is an admin of it: the **Organization admins** page lists them.
+The **Members** page lists the people in a portal organization and their role. An admin manages them:
 
-- **Add one**: enter the email of an existing, active portal account (the person signs up first) and save. A wrong or
-  unknown email answers `422 account_not_found`.
-- **Remove one**: their API tokens are deleted and their browser sessions end. The last admin cannot be removed
-  (`409 last_admin_required`), and you cannot change your own membership (`409 self_membership_change`).
+- **viewer**: reads the overview, deployments and licensing, the settings and its own access tokens, and can authorize
+  a licensed server to use the portal sign-in;
+- **operator**: also reads the audit trail;
+- **admin**: also manages members, settings, access tokens, deployments and licensing.
 
-These changes are critical: each is written to the audit trail.
+- **Add one or change a role**: enter the email of an existing, active portal account (the person signs up first),
+  pick the role and save. A wrong or unknown email answers `422 account_not_found`. A role takes effect on the member's
+  next request; a demoted member also loses its API tokens and browser sessions in the organization.
+- **Remove one**: their API tokens are deleted and their browser sessions end. You cannot change your own membership
+  (`409 self_membership_change`), so an organization always keeps an admin.
+
+These changes are critical: each is written to the audit trail with the member's account id and the roles
+(`access.add:<id>:<role>`, `access.role:<id>:<old>-><new>`, `access.remove:<id>`).
 
 ::: info
 The people who use your self-hosted console are not portal members. Their accounts and roles (viewer, operator, admin)
@@ -24,6 +31,6 @@ someone else saved a change since you opened the page, saving answers `409 setti
 ## Audit
 
 **Audit** lists what was done in the organization, newest first, 25 at a time: the actor (`account:<id>`), the action
-and its outcome. It records sign-up, changes to the admins, the settings and the access tokens, two-factor changes,
+and its outcome. It records sign-up, changes to members and roles, the settings and the access tokens, two-factor changes,
 deployment registrations, key rotations and disables, and trial and developer Pro keys. Reading it needs the operator role
 or higher.

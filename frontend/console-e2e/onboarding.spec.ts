@@ -8,8 +8,6 @@ const paid = { ...unpaid, eligible: true, status: 'active', tier: 'starter', pai
 async function shell(page: Page, signedIn: () => boolean) {
   await page.route('**/auth/capabilities', r => r.fulfill({ json: capabilities }))
   await page.route('**/v1/console/session', r => r.fulfill(signedIn() ? { json: identity } : { status: 401, json: { error: { code: 'unauthenticated' } } }))
-  await page.route('**/v1/environments?*', r => r.fulfill({ json: { environments: [], next_offset: null } }))
-  await page.route('**/v1/fleet?*', r => r.fulfill({ json: { environments: [], partial_failure: false, observed_at: new Date().toISOString() } }))
 }
 
 test('sign-up from a pricing button, check your email, verify, sign in, and find the plan preselected', async ({ page }) => {

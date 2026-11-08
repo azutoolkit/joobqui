@@ -76,10 +76,10 @@ PKCE replay, serialized billing updates and outage recovery.
 Stripe API keys, recurring price and webhook configuration were not supplied in
 this workspace. Real Stripe checkout/renewal remain an external activation check;
 missing configuration fails closed. Local images are validation artifacts, not a
-published release. The original sidebar remains visible, and the eight formerly pending tenant pages are now implemented; see the
-[tenant operations guide](tenant-operations.md) for authorization and read-only boundaries.
+published release. (History: the hosted operations pages described below were later removed from the portal; see
+[tenant management](tenant-operations.md) for what it has now.)
 
-## Eight-page tenant milestone
+## Eight-page tenant milestone (history)
 
 The eight formerly pending SaaS pages now use organization/environment-scoped
 APIs. Worker builds, workflow archive metadata and workflow schedules are
@@ -98,4 +98,4 @@ Run one-shot migration `20261031000007` before the application rollout. The
 locally built `joobqui:tenant-pages` image includes the API and prebuilt SPA and
 is serving the local preview. No public image or Git release was published.
 See [screenshots](previews/README.md#eight-completed-tenant-pages) and
-[operating boundaries](tenant-operations.md#complete-saas-navigation).
+[tenant management](tenant-operations.md).

@@ -93,7 +93,43 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       state.organizations.membership(other.id, member).not_nil!.role.should eq(MT::Role::Admin)
       client.delete("/v1/tenant/access/#{member}", headers: headers, body: "{}").status_code.should eq(404)
       rows = JSON.parse(client.get("/v1/tenant/audit", headers: headers).body)["items"].as_a
-      rows.any? { |r| r["action"].as_s == "access.remove" }.should be_true
+      rows.any? { |r| r["action"].as_s == "access.remove:#{member}" }.should be_true
+      rows.any? { |r| r["action"].as_s == "access.role:#{member}:viewer->operator" }.should be_true
+    end
+
+    it "stores and lists the role an admin gives a member, and ends its sessions when it is demoted" do
+      member_row = ->(page : String) { JSON.parse(page)["items"].as_a.find! { |r| r["id"].as_s == member.to_s } }
+      client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "operator"}.to_json).status_code.should eq(200)
+      row = member_row.call(client.get("/v1/tenant/access", headers: headers).body)
+      row["role"].as_s.should eq("operator")
+      row["role_locked"].as_bool.should be_true
+      state.organizations.membership(org.id, member).not_nil!.role.should eq(MT::Role::Operator)
+      state.organizations.membership(other.id, member).not_nil!.role.should eq(MT::Role::Admin)
+
+      operator_token = auth.issue(org.id, member)
+      client.get("/v1/tenant/access", headers: ControlPlaneSpec.headers(operator_token)).status_code.should eq(403)
+      client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "viewer"}.to_json).status_code.should eq(200)
+      auth.authenticate(operator_token, nil).should be_nil
+      member_row.call(client.get("/v1/tenant/access", headers: headers).body)["role"].as_s.should eq("viewer")
+
+      kept = auth.issue(org.id, member)
+      client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "viewer"}.to_json).status_code.should eq(200)
+      auth.authenticate(kept, nil).should_not be_nil # an unchanged role keeps the member's sessions
+      client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "operator"}.to_json).status_code.should eq(200)
+      auth.authenticate(kept, nil).should_not be_nil # so does a promotion
+      client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "viewer"}.to_json).status_code.should eq(200)
+      auth.authenticate(kept, nil).should be_nil
+
+      client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email}.to_json).status_code.should eq(422)
+      client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "owner"}.to_json).status_code.should eq(422)
+      member_row.call(client.get("/v1/tenant/access", headers: headers).body)["role"].as_s.should eq("viewer")
+    end
+
+    it "demotes an administrator while another admin remains" do
+      client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "admin"}.to_json).status_code.should eq(200)
+      state.organizations.membership(org.id, member).not_nil!.role.should eq(MT::Role::Admin)
+      client.put("/v1/tenant/access/#{member}", headers: headers, body: {email: member_email, role: "viewer"}.to_json).status_code.should eq(200)
+      state.organizations.membership(org.id, member).not_nil!.role.should eq(MT::Role::Viewer)
     end
 
     it "bounds mutation bodies, rejects unknown fields, validates paging and rate limits" do

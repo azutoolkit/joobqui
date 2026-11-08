@@ -28,13 +28,11 @@ export function useConsoleShell(toggleTheme: () => void, actions: Readonly<Ref<C
     return { label: 'License Portal', detail: 'Self-service license & deployment management', tone: 'success' }
   })
   function setCollapsed(value: boolean) { collapsed.value = value; localStorage.setItem('joobqui.sidebar', value ? 'collapsed' : 'expanded') }
-  async function focusSwitcher(kind: string) { setCollapsed(false); if (window.innerWidth < 1024) mobileOpen.value = true; await nextTick(); document.getElementById(kind === 'workspace' ? 'org-switch' : 'env-switch')?.focus() }
+  async function focusSwitcher() { setCollapsed(false); if (window.innerWidth < 1024) mobileOpen.value = true; await nextTick(); document.getElementById('org-switch')?.focus() }
   async function execute(item?: CommandItem) {
     if (!item) return
     commandOpen.value = false
-    if (item.kind === 'environment') scope.switchEnvironment(item.value)
-    else if (item.kind === 'theme') toggleTheme()
-    else if (item.kind === 'job-search') await navigateTo({ path: '/jobs', query: { ...(scope.demo.value ? { demo: '1' } : {}), q: item.value } })
+    if (item.kind === 'theme') toggleTheme()
     else if (item.kind === 'action') {
       if (item.value === '__clear_scope__') ns.clearFilter()
       else if (item.value.startsWith('__team__:')) ns.setTeam(item.value.slice('__team__:'.length))

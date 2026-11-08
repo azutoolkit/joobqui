@@ -5,8 +5,6 @@ test('SaaS password sign-in clears the password and uses the shared session', as
   await page.route('**/v1/console/session', route => route.fulfill({ status: 401, json: { error: { code: 'unauthenticated' } } }))
   let submitted: unknown
   await page.route('**/auth/login', async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: identity }) })
-  await page.route('**/v1/environments?*', route => route.fulfill({ json: { environments: [], next_offset: null } }))
-  await page.route('**/v1/fleet?*', route => route.fulfill({ json: { environments: [], partial_failure: false, observed_at: new Date().toISOString() } }))
   await page.goto(base)
   await page.getByLabel('Email', { exact: true }).fill('person@example.test')
   await page.getByLabel('Password', { exact: true }).fill('test-password-only')
@@ -17,7 +15,6 @@ test('SaaS password sign-in clears the password and uses the shared session', as
 })
 test('only eligible administrators can register deployments and the secret disappears on a scope change', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
-  await page.route('**/v1/environments?*', route => route.fulfill({ json: { environments: [], next_offset: null } }))
   await page.route('**/v1/licensing', route => route.fulfill({ json: { eligible: true, status: 'active', deployments: [] } }))
   await page.route('**/v1/licensing/deployments', route => route.fulfill({ status: 201, json: { deployment_id: 'deployment-a', organization_id: 'org-a', client_secret: 'private-secret-test-only', callback_uri: 'https://queues.example/api/v1/saas/callback' } }))
   await page.goto(`${base}licensing`)
@@ -31,7 +28,6 @@ test('only eligible administrators can register deployments and the secret disap
 })
 test('unpaid organizations cannot authorize a self-hosted deployment', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
-  await page.route('**/v1/environments?*', route => route.fulfill({ json: { environments: [], next_offset: null } }))
   await page.route('**/v1/licensing/authorization?*', route => route.fulfill({ json: { origin: 'https://queues.example', callback_uri: 'https://queues.example/api/v1/saas/callback', eligible: false } }))
   await page.goto(`${base}authorize?client_id=instance&organization_id=org-a&challenge=test&state=test&redirect_uri=https%3A%2F%2Fqueues.example%2Fapi%2Fv1%2Fsaas%2Fcallback`)
   await expect(page.getByText('This organization needs an active paid self-hosted license.')).toBeVisible()

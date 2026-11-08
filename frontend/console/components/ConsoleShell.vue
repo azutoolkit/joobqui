@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { BookOpen, Boxes, ChevronRight, ChevronsLeft, ChevronsRight, Cpu, FlaskConical, Layers3, LogOut, Menu, Moon, Search, ShieldCheck, Sun, Users, X } from 'lucide-vue-next'
-import type { Environment, Identity } from '../types/console'
+import type { Identity } from '../types/console'
 import { operationalNavigation, platformCreatorNavigation } from '../utils/navigation'
 import type { Tone } from '../types/presentation'
-const props = defineProps<{ identity: Identity; environments: Environment[]; environmentsLoading: boolean; organization: string; environment: string; demo: boolean; selfHosted?: boolean; dark: boolean; path: string; collapsed: boolean; mobileOpen: boolean; profileOpen: boolean; health: { label: string; detail: string; tone: Tone } }>()
-const emit = defineEmits<{ organization: [id: string]; environment: [id: string]; theme: []; logout: []; collapsed: [value: boolean]; mobile: [value: boolean]; profile: [value: boolean]; command: []; switcher: [kind: string] }>()
+const props = defineProps<{ identity: Identity; organization: string; demo: boolean; selfHosted?: boolean; dark: boolean; path: string; collapsed: boolean; mobileOpen: boolean; profileOpen: boolean; health: { label: string; detail: string; tone: Tone } }>()
+const emit = defineEmits<{ organization: [id: string]; theme: []; logout: []; collapsed: [value: boolean]; mobile: [value: boolean]; profile: [value: boolean]; command: []; switcher: [kind: string] }>()
 const ns = useNamespaceFilter()
 const navigation = ref<HTMLElement | null>(null)
 watch(() => [props.path, props.collapsed, props.mobileOpen], async () => {

@@ -12,7 +12,7 @@ This repository builds three products from one source tree (targets in `shard.ym
 
 | Product | Target / entry | Image | What it is |
 |---------|----------------|-------|------------|
-| SaaS control plane | `joobqui` / `src/control.cr` | `Dockerfile` (`CMD serve`) | Multi-tenant console backend: `src/endpoints/control_plane/`, `src/handlers/control_plane/`, `src/services/control_plane/` (organizations, environments, fleet, tenant operations, `ControlPlane::CLI`), `src/services/identity/` (Authly sign-in), `src/services/licensing/` (billing, deployments). Uses `Azu::Auth` + `Authly` and `Azu::Endpoint` structs on `app.router` |
+| SaaS control plane | `joobqui` / `src/control.cr` | `Dockerfile` (`CMD serve`) | Multi-tenant console backend: `src/endpoints/control_plane/`, `src/handlers/control_plane/`, `src/services/control_plane/` (organizations, members and roles, tenant management, `ControlPlane::CLI`), `src/services/identity/` (Authly sign-in), `src/services/licensing/` (billing, deployments). Uses `Azu::Auth` + `Authly` and `Azu::Endpoint` structs on `app.router` |
 | Licensed self-hosted | `joobqui-selfhosted` / `src/self_hosted.cr` (builds on `src/app.cr`) | `Dockerfile.selfhosted` | The `/api/v1` stack (`src/endpoints/api/`, `src/handlers/api/`, `src/services/api/`) behind `Licensing::LicensedGate` (`src/handlers/licensed_gate.cr`); accounts in PostgreSQL (`JOOBQ_DB`, `src/db/schema.cr`) |
 | Operations agent | `joobqui-agent` / `src/operations_agent.cr`, plus `joobqui-worker` / `src/queue_worker.cr` | `Dockerfile.agent` | The same `Api::Server` behind `Operations::Gate` (`src/handlers/operations_gate.cr`) without browser login, static console or license gate; the worker runs JoobQ queues (`--worker`) |
 

@@ -1,18 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 const base = process.env.CONSOLE_E2E_PATH ?? '/ui/'
-const environments = [{ id: 'env-a', organization_id: 'org-a', slug: 'production', name: 'Production', status: 'connected', credential_revision: 1, observation: {} }]
-async function setup(page: Page, role = 'admin') {
+type Member = { id: string; email: string; name: string; role: string; role_locked: boolean; active: boolean }
+async function setup(page: Page, role = 'admin', members: Member[] = [{ id: '7', email: 'admin@example.test', name: 'Admin', role: 'admin', role_locked: true, active: true }, { id: '8', email: 'viewer@example.test', name: 'Viewer', role: 'viewer', role_locked: false, active: true }]) {
   await page.route('**/v1/console/session', route => route.fulfill({ json: { account_id: 7, organization_id: 'org-a', organization_locked: true, environment_id: null, role, organizations: [{ id: 'org-a', name: 'Northstar Labs', slug: 'northstar', role }] } }))
-  await page.route('**/v1/environments?*', route => route.fulfill({ json: { environments, next_offset: null } }))
   await page.route('**/v1/tenant/*?*', route => {
     const resource = new URL(route.request().url()).pathname.split('/').pop()
     const observed_at = new Date().toISOString()
-    const items = resource === 'access' ? [{ id: '7', email: 'admin@example.test', name: 'Admin', role: 'admin', active: true }, { id: '8', email: 'viewer@example.test', name: 'Viewer', role: 'viewer', active: true }] : resource === 'audit' ? [{ id: '42', actor: 'account:7', action: 'settings.save', outcome: 'success', created_at: observed_at }] : resource === 'alerts' ? [{ id: 'rule-a', revision: 1, definition: { name: 'DLQ pressure', metric: 'dead', threshold: 10, enabled: true }, observation: { status: 'healthy', value: 0 }, observed_at }] : []
-    return route.fulfill({ json: { observed_at, items, next_offset: null, ...(resource === 'settings' ? { organization: { id: 'org-a', slug: 'northstar', name: 'Northstar Labs', revision: 2 }, environments: [{ ...environments[0], revision: 1 }] } : {}) } })
-  })
-  await page.route('**/v1/environments/*/workflow-*?*', route => {
-    const resource = new URL(route.request().url()).pathname.split('/').pop()
-    return route.fulfill({ json: { items: [{ id: 'record-42', name: 'Order processing', status: 'active', workers: 3, pinned: 12, backlog: 2, events: 24, timezone: 'UTC', expression: '0 2 * * *' }], total: 1, next_offset: null, skipped: 0, queues: [], queue: '', catalog_status: 'published', schedule_controls: false, observed_at: new Date().toISOString(), resource } })
+    const items = resource === 'access' ? members : resource === 'audit' ? [{ id: '42', actor: 'account:7', action: 'settings.save', outcome: 'success', created_at: observed_at }] : []
+    return route.fulfill({ json: { observed_at, items, next_offset: null, ...(resource === 'settings' ? { organization: { id: 'org-a', slug: 'northstar', name: 'Northstar Labs', revision: 2 } } : {}) } })
   })
 }
 test('viewer sees explicit access boundaries and cannot issue tokens or mutate settings', async ({ page }) => {
@@ -30,12 +25,16 @@ test('viewer sees explicit access boundaries and cannot issue tokens or mutate s
 })
 test('settings carries revisions and preserves the previous view on a conflict', async ({ page }) => {
   await setup(page)
-  let submitted: unknown
-  await page.route('**/v1/tenant/settings', async route => { submitted = route.request().postDataJSON(); await route.fulfill({ status: 409, json: { error: { code: 'settings_changed' } } }) })
+  let submitted: unknown, method = ''
+  await page.route('**/v1/tenant/settings', async route => { method = route.request().method(); submitted = route.request().postDataJSON(); await route.fulfill({ status: 409, json: { error: { code: 'settings_changed' } } }) })
   await page.goto(`${base}settings`)
+  await expect(page.getByText('slug northstar')).toBeVisible()
+  await expect(page.getByText('Environment availability')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Register a self-hosted deployment/ })).toHaveAttribute('href', /\/licensing$/)
   await page.getByLabel('Organization display name').fill('Renamed workspace')
   await page.getByRole('button', { name: 'Save organization', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('This record changed')
+  expect(method).toBe('PUT')
   expect(submitted).toEqual({ name: 'Renamed workspace', revision: 2 })
   await expect(page.getByLabel('Organization display name')).toHaveValue('Renamed workspace')
 })
@@ -50,4 +49,32 @@ test('automation credentials are shown once and cleared when leaving the page', 
   await page.getByRole('link', { name: 'Security', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Security', exact: true })).toBeVisible()
   await expect(page.getByLabel('Automation token · shown once')).toHaveCount(0)
+})
+test('member roles are sent as chosen and shown as the server keeps them', async ({ page }) => {
+  const members: Member[] = [{ id: '7', email: 'admin@example.test', name: 'Admin', role: 'admin', role_locked: true, active: true }, { id: '8', email: 'ops@example.test', name: 'Ops', role: 'viewer', role_locked: false, active: true }]
+  await setup(page, 'admin', members)
+  const saves: { method: string; path: string; body: { email: string; role: string } }[] = []
+  await page.route('**/v1/tenant/access/*', async route => {
+    const request = route.request(), body = request.postDataJSON()
+    saves.push({ method: request.method(), path: new URL(request.url()).pathname, body })
+    const known = members.find(m => m.email === body.email)
+    if (known) Object.assign(known, { role: body.role, role_locked: true })
+    else members.push({ id: '9', email: body.email, name: 'New', role: body.role, role_locked: true, active: true })
+    await route.fulfill({ json: {} })
+  })
+  await page.goto(`${base}access`)
+  const role = page.getByLabel('Role for ops@example.test')
+  await expect(role).toHaveValue('viewer')
+  await role.selectOption('operator')
+  await expect(page.getByRole('status').filter({ hasText: 'Changes saved' })).toBeVisible()
+  expect(saves.at(-1)).toEqual({ method: 'PUT', path: '/v1/tenant/access/8', body: { email: 'ops@example.test', role: 'operator' } })
+  await expect(role).toHaveValue('operator')
+  await page.reload()
+  await expect(page.getByLabel('Role for ops@example.test')).toHaveValue('operator')
+  await page.getByLabel('Existing SaaS account email').fill('new@example.test')
+  await page.getByLabel('Membership role').selectOption('operator')
+  await page.getByRole('button', { name: 'Add or update member' }).click()
+  await expect(page.getByLabel('Role for new@example.test')).toHaveValue('operator')
+  expect(saves.at(-1)).toEqual({ method: 'PUT', path: '/v1/tenant/access/new', body: { email: 'new@example.test', role: 'operator' } })
+  await expect(page.locator('[data-testid="member-role"]')).toHaveText('admin')
 })

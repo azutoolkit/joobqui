@@ -91,7 +91,6 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       updated.credential_revision.should eq(2)
       expect_raises(Tenancy::Conflict) { state.environments.rotate(scope, "stale", 1) }
       expect_raises(Tenancy::Conflict) { state.environments.rotate(Tenancy::Scope.new(b.id, env.id), "wrong", 2) }
-      state.alerts.rules(scope).should be_empty
       state.audit.append(a.id, "spec", "environment.test", "success")
     end
 

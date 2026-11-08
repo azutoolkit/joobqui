@@ -1,7 +1,7 @@
 import { consoleError } from '../utils/errors'
-import type { Environment, Identity, Fleet } from '../types/console'
+import type { Environment, Identity } from '../types/console'
 import { ScopeGate } from '../utils/scope'
-import { demoEnvironments, demoIdentity } from '../utils/fixtures'
+import { demoIdentity } from '../utils/fixtures'
 export class IdentityError extends Error {
   constructor(public code: string, public details?: { challenge?: string; expires_in?: number }) { super(code) }
 }
@@ -10,15 +10,12 @@ export function useEnvironment() {
   const identity = useState<Identity | null>('console:identity', () => null)
   const organization = useState('console:organization', () => '')
   const environment = useState('console:environment', () => '')
+  // The SaaS portal has no environments (customers register licensed deployments instead); in self-hosted mode the one
+  // environment is the server's own Redis.
   const environments = useState<Environment[]>('console:environments', () => [])
-  const offset = useState('console:offset', () => 0)
-  const nextOffset = useState<number | null>('console:next', () => null)
   const demo = useState('console:demo', () => false)
   const ready = useState('console:ready', () => false)
   const error = useState('console:error', () => '')
-  const lastFleet = useState<Fleet | null>('console:last-fleet', () => null)
-  const fleetError = useState('console:fleet-error', () => '')
-  const environmentsLoading = useState('console:environments-loading', () => false)
   const mfaChallenge = useState('console:mfa-challenge', () => '')
   const capabilities = useState('console:capabilities', () => ({ sign_up: 'closed' as 'open' | 'closed', access_credential_login: false, mfa: false, recovery: false, sso: { enabled: false, name: 'Single sign-on', only: false } }))
   const pending = useState('console:pending', () => false)
@@ -48,7 +45,6 @@ export function useEnvironment() {
       observation: { level: 'Durable', connected: true, observed_at: nowIso, reasons: ['private_operations_service'] },
     }]
     environment.value = 'local'
-    nextOffset.value = null
   }
   async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
     const version = gate.generation
@@ -71,10 +67,7 @@ export function useEnvironment() {
     }
     return data as T
   }
-  async function loadEnvironments() {
-    environmentsLoading.value = false
-  }
-  function resetScope() { gate.reset(); lastFleet.value = null; fleetError.value = ''; environment.value = ''; environments.value = []; offset.value = 0; nextOffset.value = null }
+  function resetScope() { gate.reset(); environment.value = ''; environments.value = [] }
   // The control plane answers 202 {verification: "sent"}: no session until the mailed link is followed.
   async function signup(email: string, username: string, password: string, organizationName: string) {
     pending.value = true; error.value = ''; signupSent.value = ''; resetScope()
@@ -122,7 +115,6 @@ export function useEnvironment() {
         }
       }
     }
-    if (identity.value) await loadEnvironments()
     ready.value = true
   }
   async function login(token: string, org: string) {
@@ -136,7 +128,6 @@ export function useEnvironment() {
       identity.value = await api<Identity>('/v1/console/session', { method: 'POST', headers: { Authorization: `Bearer ${token.trim()}` }, body: '{}' })
       organization.value = identity.value.organization_id
       sessionStorage.setItem('joobqui.organization', organization.value)
-      await loadEnvironments()
     } catch (e) { if ((e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { pending.value = false }
   }
@@ -154,7 +145,6 @@ export function useEnvironment() {
       mfaChallenge.value = ''
       organization.value = identity.value.organization_id
       sessionStorage.setItem('joobqui.organization', organization.value)
-      await loadEnvironments()
     } catch (e) {
       if (e instanceof IdentityError && e.code === 'mfa_required' && e.details?.challenge) mfaChallenge.value = e.details.challenge
       else if ((e as Error).name !== 'AbortError') error.value = consoleError(e)
@@ -185,14 +175,7 @@ export function useEnvironment() {
       identity.value = await api<Identity>('/v1/console/session')
       sessionStorage.setItem('joobqui.organization', id)
     }
-    await loadEnvironments()
   }
-  function switchEnvironment(id: string) {
-    if (id && !environments.value.some(item => item.id === id)) return
-    if (environment.value === id) return
-    gate.reset(); lastFleet.value = null; fleetError.value = ''; environment.value = id
-  }
-  async function page(value: number) { gate.reset(); lastFleet.value = null; fleetError.value = '';  environment.value = ''; environments.value = []; offset.value = value; await loadEnvironments() }
   async function logout() {
     if (!demo.value) {
       if (selfHosted.value) {
@@ -204,5 +187,5 @@ export function useEnvironment() {
     }
     resetScope(); identity.value = null; error.value = ''; sessionStorage.removeItem('joobqui.organization'); return true
   }
-  return { signupSent, selfHosted, mfaChallenge, capabilities, loginMfa, lastFleet, fleetError, environmentsLoading, identity, organization, environment, environments, demo, ready, error, pending, offset, nextOffset, api, initialize, login, loginPassword, signup, logout, switchOrganization, switchEnvironment, page, loadEnvironments, generation: () => gate.generation }
+  return { signupSent, selfHosted, mfaChallenge, capabilities, loginMfa, identity, organization, environment, environments, demo, ready, error, pending, api, initialize, login, loginPassword, signup, logout, switchOrganization, generation: () => gate.generation }
 }

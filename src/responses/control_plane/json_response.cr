@@ -499,6 +499,7 @@ module JoobQUI::ControlPlane
       getter email : String
       getter name : String
       getter role : String
+      getter role_locked : Bool
       getter active : Bool
 
       def initialize(
@@ -506,6 +507,7 @@ module JoobQUI::ControlPlane
         @email : String,
         @name : String,
         @role : String,
+        @role_locked : Bool,
         @active : Bool,
       )
       end
@@ -566,41 +568,13 @@ module JoobQUI::ControlPlane
       end
     end
 
-    struct EnvironmentSettingsItem
-      include JSON::Serializable
-
-      getter id : UUID
-      getter slug : String
-      getter name : String
-      getter status : String
-      getter revision : Int64
-      getter credential_revision : Int64
-
-      def initialize(
-        @id : UUID,
-        @slug : String,
-        @name : String,
-        @status : String,
-        @revision : Int64,
-        @credential_revision : Int64,
-      )
-      end
-    end
-
     struct SettingsView
       include JSON::Serializable
 
       getter organization : OrganizationSettingsSummary
-      getter environments : Array(EnvironmentSettingsItem)
-      getter environments_limit : Int32
       getter observed_at : Time
 
-      def initialize(
-        @organization : OrganizationSettingsSummary,
-        @environments : Array(EnvironmentSettingsItem),
-        @environments_limit : Int32,
-        @observed_at : Time,
-      )
+      def initialize(@organization : OrganizationSettingsSummary, @observed_at : Time)
       end
     end
 
@@ -668,50 +642,6 @@ module JoobQUI::ControlPlane
       getter id : UUID
 
       def initialize(@token : String, @id : UUID)
-      end
-    end
-
-    struct AlertRuleDefinition
-      include JSON::Serializable
-
-      getter name : String
-      getter metric : String
-      getter threshold : Int64
-      getter enabled : Bool
-
-      def initialize(@name : String, @metric : String, @threshold : Int64, @enabled : Bool)
-      end
-    end
-
-    struct AlertRuleItem
-      include JSON::Serializable
-
-      getter id : UUID
-      getter environment_id : UUID
-      getter definition : AlertRuleDefinition
-      getter revision : Int64
-      getter observation : Hash(String, JSON::Any)
-      getter observed_at : Time?
-
-      def initialize(
-        @id : UUID,
-        @environment_id : UUID,
-        @definition : AlertRuleDefinition,
-        @revision : Int64,
-        @observation : Hash(String, JSON::Any),
-        @observed_at : Time?,
-      )
-      end
-    end
-
-    struct AlertRulePage
-      include JSON::Serializable
-
-      getter items : Array(AlertRuleItem)
-      getter next_offset : Int32?
-      getter observed_at : Time
-
-      def initialize(@items : Array(AlertRuleItem), @next_offset : Int32?, @observed_at : Time)
       end
     end
 

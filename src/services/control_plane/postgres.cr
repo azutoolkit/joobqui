@@ -100,14 +100,6 @@ module JoobQUI::ControlPlane
     end
   end
 
-  class PostgresAlerts < T::AlertStore
-    def initialize(@db : DB::Database); end
-
-    def rules(scope : T::Scope) : Array(String)
-      Records::ControlAlertRule.on(@db).where(organization_id: scope.organization_id.to_s, environment_id: scope.environment_id.to_s).order(:id).all.map(&.definition.to_json)
-    end
-  end
-
   class PostgresAudit < T::AuditStore
     def initialize(@db : DB::Database); end
 
@@ -132,7 +124,6 @@ module JoobQUI::ControlPlane
     getter organizations : PostgresOrganizations
     getter environments : PostgresEnvironments
     getter idempotency : PostgresIdempotency
-    getter alerts : PostgresAlerts
     getter audit : PostgresAudit
     getter leadership : PostgresLeadership
 
@@ -140,7 +131,6 @@ module JoobQUI::ControlPlane
       @organizations = PostgresOrganizations.new(db)
       @environments = PostgresEnvironments.new(db, box)
       @idempotency = PostgresIdempotency.new(db)
-      @alerts = PostgresAlerts.new(db)
       @audit = PostgresAudit.new(db)
       @leadership = PostgresLeadership.new(db)
     end

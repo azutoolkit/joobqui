@@ -52,10 +52,6 @@ module JoobQPro::Tenancy
     abstract def complete(request : IdempotencyRequest, claim : Claim, status : Int32, body : String) : Nil
   end
 
-  abstract class AlertStore
-    abstract def rules(scope : Scope) : Array(String)
-  end
-
   abstract class AuditStore
     abstract def append(organization_id : UUID, actor : String, action : String, outcome : String, environment_id : UUID? = nil, job_id : UUID? = nil) : Nil
   end
@@ -69,7 +65,6 @@ module JoobQPro::Tenancy
     abstract def organizations : OrganizationStore
     abstract def environments : EnvironmentStore
     abstract def idempotency : IdempotencyStore
-    abstract def alerts : AlertStore
     abstract def audit : AuditStore
     abstract def leadership : Leadership
   end

@@ -407,40 +407,6 @@
         "properties": {},
         "type": "object"
       },
-      "JoobQUI.ControlPlane.Views.EnvironmentSettingsItem": {
-        "properties": {
-          "credential_revision": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "revision": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "slug",
-          "name",
-          "status",
-          "revision",
-          "credential_revision"
-        ],
-        "type": "object"
-      },
       "JoobQUI.ControlPlane.Views.HealthStatus": {
         "properties": {
           "status": {
@@ -739,6 +705,9 @@
           },
           "role": {
             "type": "string"
+          },
+          "role_locked": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -746,6 +715,7 @@
           "email",
           "name",
           "role",
+          "role_locked",
           "active"
         ],
         "type": "object"
@@ -1192,16 +1162,6 @@
       },
       "JoobQUI.ControlPlane.Views.SettingsView": {
         "properties": {
-          "environments": {
-            "items": {
-              "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EnvironmentSettingsItem"
-            },
-            "type": "array"
-          },
-          "environments_limit": {
-            "format": "int32",
-            "type": "integer"
-          },
           "observed_at": {
             "format": "date-time",
             "type": "string"
@@ -1212,8 +1172,6 @@
         },
         "required": [
           "organization",
-          "environments",
-          "environments_limit",
           "observed_at"
         ],
         "type": "object"

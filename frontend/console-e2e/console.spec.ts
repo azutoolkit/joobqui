@@ -5,7 +5,6 @@ const licensing = { eligible: true, status: 'active', tier: 'team', max_users: 2
 
 test('the license portal shows the live organization license, never demo fixtures', async ({ page }) => {
   await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
-  await page.route('**/v1/environments?*', route => route.fulfill({ json: { environments: [], next_offset: null } }))
   await page.route('**/v1/licensing', route => route.fulfill({ json: licensing }))
   await page.goto(base)
   await expect(page.getByRole('heading', { name: 'Organization license overview' })).toBeVisible()
@@ -14,7 +13,7 @@ test('the license portal shows the live organization license, never demo fixture
   await expect(sidebar.locator('svg[viewBox="0 0 32 32"]').first()).toBeVisible()
   await expect(sidebar.getByText('License Portal', { exact: true })).toBeVisible()
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  for (const label of ['Overview', 'Deployments & licensing', 'Organization admins', 'Audit', 'Security', 'Settings']) await expect(navigation.getByRole('link', { name: label, exact: true })).toHaveCount(1)
+  for (const label of ['Overview', 'Deployments & licensing', 'Members', 'Audit', 'Security', 'Settings']) await expect(navigation.getByRole('link', { name: label, exact: true })).toHaveCount(1)
   await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(navigation.getByRole('link', { name: 'Platform creator', exact: true })).toHaveCount(0)
   await expect(page.locator('tbody')).toContainText('https://queues.example')

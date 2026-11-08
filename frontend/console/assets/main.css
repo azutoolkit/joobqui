@@ -63,9 +63,6 @@ button, a, input, select { outline-offset: 4px; }
 .console-panel { border: 1px solid var(--color-base-300); background: var(--color-base-100); border-radius: var(--radius-box); }
 .console-muted { color: var(--azu-muted); }
 .console-grid { background-image: linear-gradient(color-mix(in oklch, var(--color-base-content) 5%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklch, var(--color-base-content) 5%, transparent) 1px, transparent 1px); background-size: 28px 28px; }
-.vue-flow__edge-path { stroke: var(--color-primary); stroke-width: 2; }
-.vue-flow__minimap { background: var(--color-base-100); }
-.vue-flow__controls-button { background: var(--color-base-100); color: var(--color-base-content); border-color: var(--color-base-300); fill: currentColor; }
 
 .table thead { color: color-mix(in oklch, var(--color-base-content) 82%, var(--color-base-100)); }
 /* Theme swaps keep text and surfaces in sync instead of tweening contrast. */
@@ -196,22 +193,3 @@ html.console-theme-changing *, html.console-theme-changing *::before, html.conso
 .azu-code-number { color: var(--azu-code-number); }
 .azu-code-literal { color: var(--azu-code-literal); }
 .azu-code-punctuation { color: var(--azu-code-punctuation); }
-@media (hover: hover) and (pointer: fine) {
-  .operation-quick-actions { opacity: 0; transition: opacity 160ms ease-out; }
-  .operation-row:hover .operation-quick-actions, .operation-row:focus-within .operation-quick-actions { opacity: 1; }
-}
-.operation-row:focus { scroll-margin: 40px; }
-.workflow-hardware-node { background-image: linear-gradient(145deg, color-mix(in srgb, var(--color-base-content) 3%, transparent), transparent 65%); box-shadow: 0 3px 10px color-mix(in srgb, var(--color-base-content) 6%, transparent); }
-.workflow-status-led { box-shadow: 0 0 7px color-mix(in srgb, currentColor 25%, transparent); }
-.workflow-canvas .vue-flow__controls { overflow: hidden; border: 1px solid var(--color-base-300); border-radius: 8px; box-shadow: none; }
-.workflow-canvas .vue-flow__controls-button { width: 30px; height: 30px; background: var(--color-base-100); color: var(--color-base-content); fill: currentColor; border-color: var(--color-base-300); }
-.workflow-canvas .vue-flow__minimap { overflow: hidden; border: 1px solid var(--color-base-300); border-radius: 8px; box-shadow: none; background: var(--color-base-100); }
-.workflow-canvas .vue-flow__minimap svg { background: var(--color-base-100); }
-.workflow-canvas .vue-flow__handle { width: 6px; height: 6px; border: 1px solid var(--color-base-300); background: var(--color-primary); }
-@media (prefers-reduced-motion: reduce) { .vue-flow__edge.animated path { animation: none !important; } .operation-quick-actions { transition: none; } }
-.row-action-menu { position: fixed; inset: auto; margin: 0; width: 176px; height: 80px; }
-.row-action-menu:popover-open { display: flex; flex-direction: column; }
-.row-action-menu::backdrop { background: transparent; }
-.operation-row:has([popover]:popover-open) .operation-quick-actions { opacity: 1; }
-
-.workflow-canvas .vue-flow__controls-button:hover, .workflow-canvas .vue-flow__controls-button:focus-visible { background: var(--color-base-300); color: var(--color-base-content); }

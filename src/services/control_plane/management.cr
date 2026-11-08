@@ -15,16 +15,11 @@ module JoobQUI::ControlPlane
     abstract def security(principal : Principal, offset : Int32) : String
   end
 
-  module AlertRules
-    abstract def alerts(principal : Principal, environment : UUID, offset : Int32) : String
-  end
-
   abstract class ManagementStore
     include MembershipManagement
     include AuditReader
     include TenantSettings
     include TenantSecurity
-    include AlertRules
 
     abstract def change(principal : Principal, resource : String, action : String, id : String, body : JSON::Any) : String
   end
@@ -47,11 +42,10 @@ module JoobQUI::ControlPlane
         when "audit"    then @store.audit(principal, offset.to_i)
         when "settings" then @store.settings(principal)
         when "security" then @store.security(principal, offset.to_i)
-        when "alerts"   then @store.alerts(principal, UUID.new(query["environment"]), offset.to_i)
         else                 raise ApiFailure.new(404, "resource_not_found")
         end
       else
-        raise ApiFailure.new(403, "admin_required") unless admin || resource == "alerts" && principal.role == T::Role::Operator
+        raise ApiFailure.new(403, "admin_required") unless admin
         validate(resource, action, body)
         @store.change(principal, resource, action, id, body)
       end
@@ -61,15 +55,12 @@ module JoobQUI::ControlPlane
 
     private def validate(resource, action, body)
       case {resource, action}
-      when {"access", "save"}          then ManagementAccessSaveRequest.from_payload(body)
-      when {"access", "remove"}        then ManagementRequest.validate_empty!(body)
-      when {"settings", "save"}        then ManagementSettingsSaveRequest.from_payload(body)
-      when {"settings", "environment"} then ManagementEnvironmentSettingsRequest.from_payload(body)
-      when {"security", "create"}      then ManagementTokenCreateRequest.from_payload(body)
-      when {"security", "revoke"}      then ManagementRequest.validate_empty!(body)
-      when {"alerts", "save"}          then ManagementAlertSaveRequest.from_payload(body)
-      when {"alerts", "remove"}        then ManagementAlertRemoveRequest.from_payload(body)
-      else                                  raise ApiFailure.new(404, "resource_not_found")
+      when {"access", "save"}     then ManagementAccessSaveRequest.from_payload(body)
+      when {"access", "remove"}   then ManagementRequest.validate_empty!(body)
+      when {"settings", "save"}   then ManagementSettingsSaveRequest.from_payload(body)
+      when {"security", "create"} then ManagementTokenCreateRequest.from_payload(body)
+      when {"security", "revoke"} then ManagementRequest.validate_empty!(body)
+      else                             raise ApiFailure.new(404, "resource_not_found")
       end
     end
   end

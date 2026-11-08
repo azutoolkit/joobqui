@@ -5,7 +5,7 @@ Portal). It is where you buy a licence for self-hosted JoobQUI, register the dep
 Your console, API, workers, Redis and data stay on your servers: the portal only issues and renews licences and Pro keys,
 and each licensed server checks in with it every 15 minutes.
 
-The portal's pages are **Overview**, **Deployments & licensing**, **Organization admins**, **Audit**, **Security** and
+The portal's pages are **Overview**, **Deployments & licensing**, **Members**, **Audit**, **Security** and
 **Settings**. What you do with the keys on your own server is in [Self-hosted server](/operate/) and
 [Licence and Pro key](/operate/licence).
 

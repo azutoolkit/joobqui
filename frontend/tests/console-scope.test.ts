@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ScopeGate } from '../console/utils/scope'
-import { demoEnvironments, demoFleet, demoIdentity, demoWorkflows } from '../console/utils/fixtures'
+import { demoIdentity } from '../console/utils/fixtures'
+import { managementFixture } from '../console/utils/managementFixtures'
 describe('console tenant scope boundaries', () => {
   it('aborts outstanding work and rejects a response that finished before an environment switch', async () => {
     const scope = new ScopeGate()
@@ -18,12 +19,8 @@ describe('console tenant scope boundaries', () => {
     expect(scope.current(original)).toBe(false)
   })
   it('keeps synthetic fixtures deterministic and scoped to the selected organization', () => {
-    const first = demoEnvironments(demoIdentity.organization_id)
-    const other = demoEnvironments('other')
-    expect(first).toEqual(demoEnvironments(demoIdentity.organization_id))
-    expect(first.every(e => e.organization_id === demoIdentity.organization_id)).toBe(true)
-    expect(first.map(e => e.id).some(id => other.some(e => e.id === id))).toBe(false)
-    expect(demoFleet(first).partial_failure).toBe(true)
-    expect(demoWorkflows[0]!.nodes.every(node => node.dependsOn.every(id => demoWorkflows[0]!.nodes.some(n => n.id === id)))).toBe(true)
+    expect(managementFixture('settings', demoIdentity.organization_id)).toEqual(managementFixture('settings', demoIdentity.organization_id))
+    expect(managementFixture('settings', 'demo-labs').organization).toMatchObject({ id: 'demo-labs', name: 'Acme Labs' })
+    expect(managementFixture('settings')).not.toHaveProperty('environments')
   })
 })

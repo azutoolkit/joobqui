@@ -40,6 +40,6 @@
 
 * [Monorepo & Local Dev](local-development.md)
 * [SaaS Control Plane](control-plane-operations.md)
-* [Tenant Gateway](tenant-operations.md)
+* [Tenant management](tenant-operations.md)
 * [Operations Agent](operations-services.md)
 * [Licensing Engine](paid-self-hosted.md)

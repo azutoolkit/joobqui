@@ -80,7 +80,7 @@ export const QUADRANT_META: Record<DocQuadrant, QuadrantMeta> = {
     id: 'how-to',
     label: 'Develop & Integrate',
     shortLabel: 'How-To Guides',
-    tagline: 'Connect environments, signals, builds, encryption & SSO',
+    tagline: 'SDK workers, signals, builds, encryption & SSO',
     badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
   },
   explanation: {
@@ -101,7 +101,7 @@ export const QUADRANT_META: Record<DocQuadrant, QuadrantMeta> = {
     id: 'runbooks',
     label: 'Creator Architecture',
     shortLabel: 'Creator Docs',
-    tagline: 'Internal monorepo, SaaS control plane, agent & licensing engine',
+    tagline: 'Internal monorepo, license portal, licensed deployments & agent',
     badgeClass: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
   },
 }
@@ -115,7 +115,7 @@ export const ROLE_META: Record<DocRole, { id: DocRole; label: string; descriptio
   operator: {
     id: 'operator',
     label: 'Operator / SRE',
-    description: 'Connecting environments, rolling out worker builds & triaging DLQ',
+    description: 'Deploying licensed servers, connecting SDK workers, rolling out worker builds & triaging DLQ',
   },
   admin: {
     id: 'admin',

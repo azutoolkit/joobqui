@@ -2,7 +2,7 @@
 
 This milestone updates only the SaaS shell and fleet dashboard. It retains the
 existing Nuxt 4 / Vue 3 / Tailwind 4 / DaisyUI stack and tenant-safe API contracts.
-The subsequent tenant operations milestone is now implemented; see [tenant operations](tenant-operations.md) for its pages, controls and remaining workflow limits.
+The hosted operations pages that followed were later removed from the portal; see [tenant management](tenant-operations.md) for what it has now.
 
 ## Implementation
 
