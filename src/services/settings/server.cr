@@ -24,14 +24,16 @@ module JoobQUI::Settings
 
     # Starts the same binary again with the operator's original environment (`Bootstrap.original_environment`), not this
     # process's: that one also holds what the bootstrap file and the saved settings filled in at the start.
+    #
+    # The original environment holds `JOOBQUI_BOOTSTRAP_KEY` when the operator set it: the new start needs it to open the
+    # bootstrap file, which is why it is kept in memory although the running process removed it from its own ENV.
+    # Without a remembered environment (it is always remembered at start) the process exits instead of starting again
+    # with its current one, in which saved values would pass for the operator's own; its supervisor starts it again.
     def self.exec!(env : Hash(String, String) = Bootstrap.original_environment) : NoReturn
       STDOUT.flush
       STDERR.flush
-      if env.empty?
-        Process.exec(Process.executable_path || PROGRAM_NAME, ARGV)
-      else
-        Process.exec(Process.executable_path || PROGRAM_NAME, ARGV, env: env, clear_env: true)
-      end
+      abort "ERROR: the restart cannot start again with the operator's environment (none was remembered); exiting so the supervisor starts the server." if env.empty?
+      Process.exec(Process.executable_path || PROGRAM_NAME, ARGV, env: env, clear_env: true)
     end
   end
 
@@ -43,13 +45,14 @@ module JoobQUI::Settings
       connector: connector,
       runtime: -> { Runtime.new(verifier.status, verifier.eligible?, verifier.tier, verifier.last_successful_heartbeat).as(Runtime?) },
       notify: -> { redis.incr(Live::VERSION_KEY); nil },
-      restart: -> { Restart.request })
+      restart: -> { Restart.request },
+      board: RedisBoard.new(redis))
     admin.reload = -> { Live.replace(admin.live_values) }
     admin
   end
 
   # Applies the live settings now and whenever another instance saves (the version key changes).
-  def self.watch_live(admin : Admin, redis : ::Redis::PooledClient = JoobQ::RedisStore.instance.redis) : Atomic(Bool)
+  def self.watch_live(admin : Admin, redis : ::Redis::PooledClient = JoobQ::RedisStore.instance.redis) : Live::Watcher
     Live.on_change { Api::Request.client_ip_header = Live.value("JOOBQUI_CLIENT_IP_HEADER").try(&.strip.presence) }
     Live.watch(-> { redis.get(Live::VERSION_KEY) }, admin.reload)
   end

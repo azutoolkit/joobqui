@@ -51,14 +51,27 @@ module JoobQUI::Bootstrap
 
     # Runs *block* in a fiber and gives up after TIMEOUT. An error's text is kept (it names the cause, such as a refused
     # password or an unknown database) with every secret it might echo removed.
+    @@running = Atomic(Int32).new(0)
+
+    # Checks started and not yet ended, including those `within` stopped waiting for (their fiber still runs until the
+    # client's own timeouts end it): callers cap how many they start.
+    def self.running : Int32
+      @@running.get
+    end
+
     def self.within(what : String, secrets : Array(String) = [] of String, &block : -> Result) : Result
       done = ::Channel(Result).new(1)
+      @@running.add(1)
       spawn do
-        done.send(begin
-          block.call
-        rescue ex
-          Result.new(false, "#{what}: #{scrub(ex.message || ex.class.name, secrets)}")
-        end)
+        begin
+          done.send(begin
+            block.call
+          rescue ex
+            Result.new(false, "#{what}: #{scrub(ex.message || ex.class.name, secrets)}")
+          end)
+        ensure
+          @@running.sub(1)
+        end
       end
       select
       when result = done.receive

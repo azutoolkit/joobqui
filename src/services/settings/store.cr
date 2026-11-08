@@ -65,6 +65,11 @@ module JoobQUI::Settings
       saved
     end
 
+    # Saves every row (already in stored form) or none.
+    def put_all(rows : Array({String, String?}), by : String) : Nil
+      rows.each { |name, value| put(name, value, by) }
+    end
+
     def write(sealer : Sealer, name : String, value : String?, by : String) : Nil
       entry = Catalog[name]? || raise ArgumentError.new("unknown setting")
       stored = value.try { |plain| entry.secret? ? sealer.seal(plain, Sealer.binding(name)) : plain }
@@ -75,6 +80,16 @@ module JoobQUI::Settings
   class MemoryStore < Store
     @rows = {} of String => Row
     @lock = Sync::Mutex.new
+    # Specs: the next `put_all` raises this, having written nothing.
+    property fail_next : Exception? = nil
+
+    def put_all(rows : Array({String, String?}), by : String) : Nil
+      if failure = @fail_next
+        @fail_next = nil
+        raise failure
+      end
+      super
+    end
 
     def rows : Array(Row)
       @lock.synchronize { @rows.values }

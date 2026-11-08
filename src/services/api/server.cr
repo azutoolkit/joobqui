@@ -160,7 +160,7 @@ module JoobQUI::Api
       directory.try { |known| Resources::Users.new(known).routes(router) }
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
       # The Settings page and the Licence card: the self-hosted server only.
-      settings.try { |admin| Resources::ServerSettings.new(admin).routes(router) }
+      settings.try { |admin| Resources::ServerSettings.new(admin, @audit).routes(router) }
       @retention = retention.try do |settings|
         # Workflow pruning/archiving needs the engine client; the retention of audit and dead letters does not, so
         # retention still runs with no Pro licence, just without the workflow lambdas (nil is accepted).

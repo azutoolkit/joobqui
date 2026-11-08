@@ -1,8 +1,9 @@
 module JoobQUI::Api::Endpoints::ServerSettings
-  # `{values: {NAME: value | null}}`: null puts a setting back to its default.
+  # `{values: {NAME: value | null}, confirm?: true}`: null puts a setting back to its default; `confirm` is needed to
+  # change `DATABASE_URL`.
   struct UpdateRequest
     include Contract
-    AdminBody.fields values
+    AdminBody.fields values, confirm
   end
 
   # `{values?: {NAME: value}, to?: "address"}`: unsaved values to try; `to` is where the test mail goes.

@@ -1,3 +1,4 @@
+require "log"
 require "sync/mutex"
 
 module JoobQUI::Settings
@@ -47,15 +48,33 @@ module JoobQUI::Settings
       end
     end
 
-    # Polls *version* every `POLL` and calls *reload* when it changed (also once at start). Returns the fiber's stop
-    # switch. A reload that fails keeps the previous values and is tried again at the next change.
-    def self.watch(version : -> String?, reload : -> Nil, every : Time::Span = POLL) : Atomic(Bool)
-      stop = Atomic(Bool).new(false)
+    # The reloader's fiber: `stop` ends it at once (it waits on a channel, not a sleep).
+    class Watcher
+      def initialize(@stop : ::Channel(Nil))
+      end
+
+      def stop : Nil
+        @stop.close
+      end
+    end
+
+    # Polls *version* every `POLL` and calls *reload* when it changed (also once at start). Any other value counts as a
+    # change, a smaller one too (Redis was flushed or replaced) and a vanished key. A reload that fails keeps the previous
+    # values and is tried again at the next poll.
+    def self.watch(version : -> String?, reload : -> Nil, every : Time::Span = POLL) : Watcher
+      stop = ::Channel(Nil).new
       seen = version.call rescue nil
-      reload.call rescue nil
+      begin
+        reload.call
+      rescue
+      end
       spawn(name: "joobqui-settings-live") do
-        until stop.get
-          sleep every
+        loop do
+          select
+          when stop.receive?
+            break
+          when timeout(every)
+          end
           begin
             current = version.call
             if current != seen
@@ -67,7 +86,7 @@ module JoobQUI::Settings
           end
         end
       end
-      stop
+      Watcher.new(stop)
     end
   end
 end

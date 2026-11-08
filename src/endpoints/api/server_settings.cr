@@ -1,10 +1,11 @@
 module JoobQUI::Api::Endpoints::ServerSettings
   alias Listing = Json(Views::SettingsList)
 
-  # Every route here is for an admin in a console session: an API token (even an admin's) gets `403 session_required`.
+  # Every route here is for an admin in a console session: an API token, even an environment admin token allowed to
+  # manage access, gets `403 session_required`.
   macro session_only
     def precheck(context : HTTP::Server::Context) : Nil
-      Api.require_admin_session(context.joobqui_api_request.not_nil!.principal)
+      Resources::ServerSettings.require_console_session(context.joobqui_api_request.not_nil!.principal)
     end
   end
 
@@ -37,7 +38,7 @@ module JoobQUI::Api::Endpoints::ServerSettings
     put "/settings"
     require_role :admin
     summary "Change settings (a partial update; connections are tested before they are saved)"
-    description "422 invalid_settings names each field that cannot be saved in details.fields; nothing is saved then."
+    description "422 invalid_settings names each field that cannot be saved in details.fields; nothing is saved then. A DATABASE_URL change needs confirm: true."
 
     def initialize(@settings : Resources::ServerSettings)
     end
@@ -46,7 +47,8 @@ module JoobQUI::Api::Endpoints::ServerSettings
 
     def call : Listing
       header "Cache-Control", "no-store"
-      Listing.new(@settings.update(api, ServerSettings.values(update_request.values)))
+      body = update_request
+      Listing.new(@settings.update(api, ServerSettings.values(body.values), body.confirm.try(&.as_bool?) || false))
     end
   end
 

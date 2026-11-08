@@ -18,7 +18,9 @@ module JoobQUI::Licensing
     LOCAL_SESSION_COOKIE = "joobqui.session"
     LOCAL_IDENTITY       = %r{\A/api/v1/(accounts|password|email|mfa|users|tokens|auth/oidc|sso)(/|$)}
     SSO_ROUTES           = %r{\A/api/v1/(auth/oidc|sso)(/|$)}
-    EXEMPT_ROUTES        = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens|settings)(/|$)}
+    # `settings`: a server whose licence lapsed or was disconnected must still let an admin fix its connections and
+    # reconnect it, so every `/settings` route stays reachable (it is admin-only and needs a console session anyway).
+    EXEMPT_ROUTES = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens|settings)(/|$)}
 
     @verifier : DeploymentVerifier?
     @identity : RemoteIdentity?

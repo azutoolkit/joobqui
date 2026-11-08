@@ -43,12 +43,19 @@ function reset(name: string) {
 
 const changeOf = (group: string) => changeFor(groups.value.find((g) => g.id === group)?.items ?? [], draft)
 
-async function save(group: string) {
+// A new PostgreSQL URL points the server at another database: asked for explicitly (`confirm`).
+const databaseChange = ref<string | null>(null)
+
+async function save(group: string, confirm = false) {
   const change = changeOf(group)
   if (Object.keys(change).length === 0) return
+  if ('DATABASE_URL' in change && !confirm) {
+    databaseChange.value = group
+    return
+  }
   saving.value = group
   try {
-    list.value = await api().settings.update(change)
+    list.value = await api().settings.update(change, confirm)
     for (const name of Object.keys(change)) delete draft[name]
     const live = list.value.items.filter((i) => i.name in change && i.apply === 'live').length
     toast.success(live === Object.keys(change).length ? 'Saved; it applies within seconds.' : 'Saved. Restart to apply the changes marked "restart to apply".')
@@ -76,20 +83,25 @@ const TEST_LABEL: Record<SettingTestKind, string> = { redis: 'Test Redis', postg
 async function restart() {
   restarting.value = true
   try {
+    const before = list.value?.boot_id
     await api().settings.restart()
     toast.info('Restarting this instance…')
-    // The server stops, then starts again with the saved settings: wait until it answers.
-    for (let i = 0; i < 60; i++) {
+    // The server stops, then starts again with the saved settings: wait until an answer comes from the new start.
+    let restarted = false
+    for (let i = 0; i < 90 && !restarted; i++) {
       await new Promise((r) => setTimeout(r, 1000))
       try {
-        await api().capabilities()
-        await load()
-        if (list.value) break
+        const fresh = await api().settings.list()
+        if (fresh.boot_id !== before) {
+          list.value = fresh
+          restarted = true
+        }
       } catch {
         // still restarting
       }
     }
-    toast.success('Restarted with the saved settings.')
+    if (restarted) toast.success('Restarted with the saved settings.')
+    else toast.warning('The server has not come back yet. Reload the page in a moment.')
   } catch (e) {
     toastFailure('Could not restart', e)
   } finally {
@@ -124,6 +136,23 @@ async function restart() {
     </p>
 
     <LicenceCard @changed="load" />
+
+    <AlertDialog :open="databaseChange !== null" @update:open="(v: boolean) => !v && (databaseChange = null)">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Point the server at another database?</AlertDialogTitle>
+          <AlertDialogDescription>
+            After the restart the server keeps its accounts, tokens, audit log, notification channels and these settings in the new
+            database. An empty database has none of them: nobody could sign in until an account is made from the command line. The
+            connection is tested before it is saved.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep the current database</AlertDialogCancel>
+          <AlertDialogAction @click="() => { const g = databaseChange!; databaseChange = null; save(g, true) }">Use the new database</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
 
     <template v-if="list">
       <Card v-for="g in groups" :key="g.id" :data-testid="`settings-group-${g.id}`">

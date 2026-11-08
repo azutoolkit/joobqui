@@ -1,6 +1,7 @@
 require "db"
 require "log"
 require "./store"
+require "./checks"
 require "../bootstrap"
 
 module JoobQUI::Settings
@@ -23,13 +24,20 @@ module JoobQUI::Settings
 
     # Fills *env* from *saved* (names the environment, the file or an earlier step already set are kept), then records
     # what every catalogued setting starts with. Returns the names it filled.
-    def self.apply(saved : Hash(String, Saved), env : Hash(String, String) | ENV.class = ENV) : Array(String)
+    def self.apply(saved : Hash(String, Saved), env : Hash(String, String) | ENV.class = ENV,
+                   warn : Proc(String, Nil) = ->(text : String) { STDERR.puts "WARNING: #{text}"; nil }) : Array(String)
       filled = [] of String
       saved.each do |name, item|
         entry = Catalog[name]? || next
         next unless entry.store.database? && !Bootstrap.set?(env, name)
         env[name] = item.value
         filled << name
+      end
+      # A saved value that would stop the start (the console checks before saving, but the rules or the environment may
+      # have changed since) is left out, so the server starts and an admin can fix it in the console.
+      Checks.drop_failing(env, filled).each do |name|
+        filled.delete(name)
+        warn.call("the setting #{name} saved in the console was not applied: with it the server would not start. Fix it on the Settings page.")
       end
       remember(env)
       filled

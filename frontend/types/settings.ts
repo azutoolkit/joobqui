@@ -46,6 +46,8 @@ export interface SettingsList {
   pending_restart: { name: string; label: string }[]
   /** Saved secrets the current key cannot open: they read as unset until entered again. */
   unreadable: string[]
+  /** Changes with every start of the instance that answered: after a restart, the console waits for a new one. */
+  boot_id: string
 }
 
 /** A partial change: a value, or null to go back to the default. */

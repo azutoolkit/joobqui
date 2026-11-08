@@ -57,7 +57,7 @@ JoobQUI.start licensed_stack
 # The server has stopped (SIGINT or SIGTERM): stop the API's background work, the workflow workers, JoobQ's schedulers and
 # queues, then give the leases back so another instance takes over (see JoobQUI::Shutdown). Exit 3 when a step failed or
 # ran out of time, like a `--worker` process that had to abandon jobs.
-stopped = JoobQUI::Shutdown.run(JoobQUI::Shutdown.steps(-> { settings_watch.set(true); license_verifier.stop_background_heartbeat!; schedule_runner.stop; api.stop }))
+stopped = JoobQUI::Shutdown.run(JoobQUI::Shutdown.steps(-> { settings_watch.stop; license_verifier.stop_background_heartbeat!; schedule_runner.stop; api.stop }))
 # A restart asked for on the Settings page: the same binary starts again, with the saved settings.
 JoobQUI::Settings::Restart.exec! if JoobQUI::Settings::Restart.requested?
 exit 3 unless stopped

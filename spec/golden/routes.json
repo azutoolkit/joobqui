@@ -2740,6 +2740,9 @@
           },
           "JoobQUI.Api.Views.SettingsList": {
             "properties": {
+              "boot_id": {
+                "type": "string"
+              },
               "groups": {
                 "items": {
                   "$ref": "string"
@@ -7044,6 +7047,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "confirm": {},
                       "values": {}
                     },
                     "type": "string"
@@ -11683,9 +11687,9 @@
   "admin GET /settings": {
     "body": {
       "error": {
-        "code": "env_token_admin",
+        "code": "session_required",
         "details": null,
-        "message": "Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token."
+        "message": "Server settings need a signed-in session in the console, not an API token."
       }
     },
     "cache-control": "no-store",
@@ -11696,9 +11700,9 @@
   "admin GET /settings/licence": {
     "body": {
       "error": {
-        "code": "env_token_admin",
+        "code": "session_required",
         "details": null,
-        "message": "Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token."
+        "message": "Server settings need a signed-in session in the console, not an API token."
       }
     },
     "cache-control": "no-store",
@@ -11709,9 +11713,9 @@
   "admin GET /settings/licence/reconnect": {
     "body": {
       "error": {
-        "code": "env_token_admin",
+        "code": "session_required",
         "details": null,
-        "message": "Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token."
+        "message": "Server settings need a signed-in session in the console, not an API token."
       }
     },
     "cache-control": "no-store",
@@ -12480,9 +12484,9 @@
   "admin POST /settings/licence/disconnect": {
     "body": {
       "error": {
-        "code": "env_token_admin",
+        "code": "session_required",
         "details": null,
-        "message": "Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token."
+        "message": "Server settings need a signed-in session in the console, not an API token."
       }
     },
     "cache-control": "no-store",
@@ -12493,9 +12497,9 @@
   "admin POST /settings/licence/reconnect": {
     "body": {
       "error": {
-        "code": "env_token_admin",
+        "code": "session_required",
         "details": null,
-        "message": "Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token."
+        "message": "Server settings need a signed-in session in the console, not an API token."
       }
     },
     "cache-control": "no-store",
@@ -12506,9 +12510,9 @@
   "admin POST /settings/restart": {
     "body": {
       "error": {
-        "code": "env_token_admin",
+        "code": "session_required",
         "details": null,
-        "message": "Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token."
+        "message": "Server settings need a signed-in session in the console, not an API token."
       }
     },
     "cache-control": "no-store",
@@ -12519,9 +12523,9 @@
   "admin POST /settings/test/:kind": {
     "body": {
       "error": {
-        "code": "env_token_admin",
+        "code": "session_required",
         "details": null,
-        "message": "Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token."
+        "message": "Server settings need a signed-in session in the console, not an API token."
       }
     },
     "cache-control": "no-store",
@@ -12922,9 +12926,9 @@
   "admin PUT /settings": {
     "body": {
       "error": {
-        "code": "env_token_admin",
+        "code": "session_required",
         "details": null,
-        "message": "Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token."
+        "message": "Server settings need a signed-in session in the console, not an API token."
       }
     },
     "cache-control": "no-store",
@@ -15732,6 +15736,9 @@
           },
           "JoobQUI.Api.Views.SettingsList": {
             "properties": {
+              "boot_id": {
+                "type": "string"
+              },
               "groups": {
                 "items": {
                   "$ref": "string"
@@ -20036,6 +20043,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "confirm": {},
                       "values": {}
                     },
                     "type": "string"
@@ -28716,6 +28724,9 @@
           },
           "JoobQUI.Api.Views.SettingsList": {
             "properties": {
+              "boot_id": {
+                "type": "string"
+              },
               "groups": {
                 "items": {
                   "$ref": "string"
@@ -33020,6 +33031,7 @@
                 "application/json": {
                   "schema": {
                     "properties": {
+                      "confirm": {},
                       "values": {}
                     },
                     "type": "string"

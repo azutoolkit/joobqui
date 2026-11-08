@@ -173,7 +173,7 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
     },
     settings: {
       list: () => http<SettingsList>('GET', v1('/settings')),
-      update: (change) => http<SettingsList>('PUT', v1('/settings'), { body: { values: change } }),
+      update: (change, confirm) => http<SettingsList>('PUT', v1('/settings'), { body: { values: change, ...(confirm ? { confirm: true } : {}) } }),
       test: (kind, values, to) => post<SettingTest>(`/settings/test/${kind}`, { values, ...(to ? { to } : {}) }),
       restart: () => post('/settings/restart'),
       licence: () => http<Licence>('GET', v1('/settings/licence')),

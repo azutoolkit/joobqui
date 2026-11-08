@@ -213,7 +213,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
     admin: createMockAdmin(now, jitter),
     settings: {
       list: () => read(() => (adminOnly(), settings.list())),
-      update: (change) => read(() => (adminOnly(), settings.update(change))),
+      update: (change, confirm) => read(() => (adminOnly(), settings.update(change, confirm))),
       test: (kind, values, to) => read(() => (adminOnly(), settings.test(kind, values, to))),
       restart: () => read(() => (adminOnly(), settings.restart())),
       licence: () => read(() => (adminOnly(), settings.licence())),

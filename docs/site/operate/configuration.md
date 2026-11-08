@@ -5,8 +5,9 @@ connections, sign-up and sessions, single sign-on and two-factor rules, mail, se
 alert options. Every variable is still described in [Configuration](/reference/configuration); the page shows the same
 names.
 
-The page is for admins signed in to the console. An API token, even an admin's, cannot read or change settings, and
-other roles see "Admins only".
+The page is for admins signed in to the console. No API token can read or change settings (an environment admin token
+neither, even with `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN`), and other roles see "Admins only". The page stays available when the
+licence has lapsed or the server was disconnected, so its connections can be fixed and it can be connected again.
 
 ## Where a value comes from
 
@@ -25,14 +26,23 @@ never shown or sent back, only whether one is **set**. **Replace** enters a new 
 secrets are sealed with the server's secrets key (`JOOBQUI_SECRETS_KEY`, generated at setup); if that key changes, the
 page lists the saved secrets it can no longer open, and they must be entered again.
 
-Read-only values (listen address and port, `CRYSTAL_ENV`, `JOOBQ_ENV`, `LOG_LEVEL`) are shown for reference.
+Read-only values (listen address and port, `CRYSTAL_ENV`, `JOOBQ_ENV`, `LOG_LEVEL`) are shown for reference, and so are
+the paths on the server's disk (`JOOBQUI_UI_DIR`, `JOOBQUI_WORKFLOW_ARCHIVE_DIR`): set those in the environment.
 
 ## Saving, live settings and restarts
 
 Each group has its own **Save**. Nothing in a group is saved unless every value in it is valid: a value outside its
-rules is named under its field. Connections are tested before they are saved (Redis answers `PING`, PostgreSQL a query),
-so a typo cannot lock the server out of its own data. **Test Redis**, **Test PostgreSQL** and **Send a test message** try
-the values in the form without saving them, and give up after 5 seconds; their messages never contain a password.
+rules is named under its field, and so is a change the server would refuse at its next start (single sign-on without
+its client id, a weak SDK token, more idle database connections than the pool, email verification without mail in
+production). Connections are tested before they are saved (Redis answers `PING`, PostgreSQL a query), so a typo cannot
+lock the server out of its own data. A new PostgreSQL URL is asked for again: another database has other accounts and
+settings, and an empty one has none. If a saved value would still stop a start (an environment changed meanwhile), the
+server skips it, says which setting in its log, and starts.
+
+**Test Redis**, **Test PostgreSQL** and **Send a test message** try the values in the form without saving them, give up
+after 5 seconds and answer in plain words (unreachable, timed out, authentication failed, TLS failed). A saved password
+is only sent to its own server: to test another host, port or user, type its password too. Ten tests a minute are
+allowed.
 
 Settings marked **live** take effect within seconds on every web instance, without a restart: mail (SMTP), the client
 address header, the SDK gateway token and whether environment admin tokens may manage access. They are read for every
@@ -48,8 +58,8 @@ The public address cannot change while the server is connected, because the lice
 the Licence card first, change the address, restart, and connect again.
 
 Every change is in the [audit log](./auditing.md) by setting name, never by value (`settings.update`, `settings.test`,
-`settings.restart`). Changes to connections, access, sign-in and security settings are critical: the audit row is
-written first, and the change is refused if it cannot be.
+`settings.restart`). Changes in every group but Workflows and Runtime are critical: the audit row is written first, and
+the change is refused if it cannot be. The audit log keeps at least 30 days when its retention is set here.
 
 ## The Licence card
 
@@ -57,7 +67,7 @@ The **Licence** card shows the organization and deployment the server is connect
 successful check-in, and whether its check-ins are signed with its installation key. It never shows the licence key.
 
 - **Reconnect** shows a short code and a link to app.joobq.io, as the setup page does. An admin of the organization
-  approves it there; the server saves its new licence on the data volume and restarts by itself to use it (the portal
+  approves it there (every instance shows the code and how it is going); the server saves its new licence on the data volume and restarts by itself to use it (the portal
   replaced its credentials, so the old ones stop working). Other instances sharing the volume show "restart to apply"
   for the licence: restart them too. People signed in with JoobQ sign in again after the restart (their sign-in was
   made with the old credentials); local accounts stay signed in. Reconnect from the instance you started it on: the code is shown there.

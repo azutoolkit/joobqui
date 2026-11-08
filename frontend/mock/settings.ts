@@ -66,6 +66,8 @@ export class MockSettings {
   private connected = true
   private licenceStarted = true
   private session: (Reconnect & { at: number }) | null = null
+  private bootId = 'mock-boot-1'
+  private boots = 1
 
   constructor(private readonly now: () => number) {
     for (const e of CATALOG) this.started.set(e.name, this.current(e))
@@ -92,10 +94,10 @@ export class MockSettings {
     })
     const pending = items.filter((i) => i.pending_restart).map((i) => ({ name: i.name, label: i.label }))
     if (this.connected !== this.licenceStarted) pending.push({ name: 'licence', label: 'Licence' })
-    return { groups: GROUPS, items, pending_restart: pending, unreadable: [] }
+    return { groups: GROUPS, items, pending_restart: pending, unreadable: [], boot_id: this.bootId }
   }
 
-  update(change: SettingsChange): SettingsList {
+  update(change: SettingsChange, confirm = false): SettingsList {
     const fields: Record<string, string> = {}
     const wanted: Record<string, string | null> = {}
     for (const [name, raw] of Object.entries(change)) {
@@ -111,7 +113,8 @@ export class MockSettings {
       }
     }
     if ('JOOBQUI_PUBLIC_URL' in wanted && this.connected) fields.JOOBQUI_PUBLIC_URL = 'cannot change while the server is connected: disconnect it on the Licence card first'
-    if ('REDIS_URL' in wanted && wanted.REDIS_URL?.includes('unreachable')) fields.REDIS_URL = 'was not saved: Redis did not answer within 5 seconds.'
+    if ('DATABASE_URL' in wanted && !confirm) fields.DATABASE_URL = 'needs confirm: true: another database has other accounts and other saved settings (an empty one has none, so nobody could sign in)'
+    if ('REDIS_URL' in wanted && wanted.REDIS_URL?.includes('unreachable')) fields.REDIS_URL = 'was not saved: Redis: timed out.'
     if (Object.keys(fields).length) throw new ApiError('invalid_settings', `Settings cannot be saved: ${Object.entries(fields).map(([n, m]) => `${n} ${m}`).join('; ')}`, 422, { fields })
     for (const [name, value] of Object.entries(wanted)) {
       if (value === null) this.saved.delete(name)
@@ -130,10 +133,11 @@ export class MockSettings {
       return /^postgres(ql)?:\/\//.test(url) ? { ok: true, message: 'Connected to PostgreSQL 16.4.' } : { ok: false, message: 'The PostgreSQL URL must start with postgres:// or postgresql://.' }
     }
     const url = values.REDIS_URL ?? ''
-    return url.includes('unreachable') ? { ok: false, message: 'Redis did not answer within 5 seconds.' } : { ok: true, message: 'Connected to Redis 7.4.1.' }
+    return url.includes('unreachable') ? { ok: false, message: 'Redis: timed out.' } : { ok: true, message: 'Connected to Redis 7.4.1.' }
   }
 
   restart(): void {
+    this.bootId = `mock-boot-${++this.boots}`
     for (const e of CATALOG) this.started.set(e.name, this.current(e))
     this.licenceStarted = this.connected
   }

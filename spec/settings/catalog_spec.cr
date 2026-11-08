@@ -36,7 +36,8 @@ describe JoobQUI::Settings::Catalog do
 
   it "keeps what the server needs before PostgreSQL in the bootstrap file, the rest in the database" do
     Catalog.names(JoobQUI::Settings::Storage::File).sort.should eq(%w[DATABASE_URL JOOBQUI_PUBLIC_URL REDIS_CA_FILE REDIS_HOST REDIS_PASS REDIS_PORT REDIS_TLS REDIS_TLS_VERIFY REDIS_URL REDIS_USER])
-    Catalog.names(JoobQUI::Settings::Storage::None).sort.should eq(%w[CRYSTAL_ENV HOST JOOBQ_ENV LOG_LEVEL PORT])
+    # Read-only: what the process decides, and paths on the server's disk (the console directory is served to anyone).
+    Catalog.names(JoobQUI::Settings::Storage::None).sort.should eq(%w[CRYSTAL_ENV HOST JOOBQUI_UI_DIR JOOBQUI_WORKFLOW_ARCHIVE_DIR JOOBQ_ENV LOG_LEVEL PORT])
     # The settings read for every request or message are the only live ones.
     Catalog.live_names.sort.should eq(%w[JOOBQUI_ALLOW_ENV_TOKEN_ADMIN JOOBQUI_CLIENT_IP_HEADER JOOBQUI_SDK_TOKEN SMTP_FROM SMTP_FROM_NAME SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_USERNAME])
     %w[JOOBQUI_SECRETS_KEY SESSION_SECRET JOOBQUI_PAYLOAD_KEYS JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS].each { |name| Catalog[name]?.should be_nil }
@@ -46,6 +47,11 @@ describe JoobQUI::Settings::Catalog do
   it "normalizes values to one canonical form and names the rule a bad value breaks" do
     Catalog.normalize(entry("REDIS_TLS"), " Yes ").should eq("true")
     Catalog.normalize(entry("SMTP_PORT"), "2525").should eq("2525")
+    Catalog.normalize(entry("REDIS_HOST"), "10.0.0.7").should eq("10.0.0.7")
+    Catalog.normalize(entry("SMTP_HOST"), "smtp.example.com").should eq("smtp.example.com")
+    Catalog.normalize(entry("JOOBQUI_CLIENT_IP_HEADER"), "Fly-Client-IP").should eq("Fly-Client-IP")
+    # Only the workflow and runtime groups are not critical.
+    JoobQUI::Settings::Group.values.reject(&.critical?).should eq([JoobQUI::Settings::Group::Workflows, JoobQUI::Settings::Group::Runtime])
     Catalog.normalize(entry("JOOBQUI_SIGNUP"), "OPEN").should eq("open")
     Catalog.normalize(entry("JOOBQUI_MFA_REQUIRED_ROLES"), "Admin, operator,admin").should eq("admin,operator")
     Catalog.normalize(entry("JOOBQUI_PUBLIC_URL"), "https://q.example:8443/").should eq("https://q.example:8443")
@@ -57,7 +63,10 @@ describe JoobQUI::Settings::Catalog do
       {"JOOBQUI_PUBLIC_URL", "http://q.example", "must be a https:// address"},
       {"JOOBQUI_PUBLIC_URL", "https://q.example/console", "must be only the scheme and host (and port), without a path"},
       {"DATABASE_URL", "mysql://u:secret-pw@h/db", "must be a postgres:// or postgresql:// address"},
-      {"SMTP_HOST", "a\nb", "must be one line, without control characters"}, {"SMTP_HOST", "  ", "must not be empty (clear it to use the default)"},
+      {"SMTP_HOST", "a\nb", "must be one line, without control characters"},
+      {"SMTP_HOST", "mail.example.com/x", "must be a host name or an IP address"}, {"REDIS_HOST", "-bad", "must be a host name or an IP address"},
+      {"JOOBQUI_CLIENT_IP_HEADER", "X Real IP", "must be an HTTP header name (letters, digits and - only)"},
+      {"JOOBQUI_AUDIT_RETENTION_DAYS", "29", "must be from 30 to 36500"}, {"SMTP_HOST", "  ", "must not be empty (clear it to use the default)"},
     }.each do |name, value, message|
       error = expect_raises(JoobQUI::Settings::Invalid) { Catalog.normalize(entry(name), value) }
       error.message.should eq(message)

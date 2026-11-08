@@ -187,8 +187,8 @@ export interface AdminApi {
 /** The self-hosted server's settings and licence (admins in a console session; capability `server_settings`). Never returns a secret. */
 export interface ServerSettingsApi {
   list(): Promise<SettingsList>
-  /** A partial change. 422 `invalid_settings` names each field in `details.fields`, and nothing is saved; connections are tested first. */
-  update(change: SettingsChange): Promise<SettingsList>
+  /** A partial change. 422 `invalid_settings` names each field in `details.fields`, and nothing is saved; connections are tested first, and a `DATABASE_URL` change needs `confirm`. */
+  update(change: SettingsChange, confirm?: boolean): Promise<SettingsList>
   /** Tries a connection with unsaved values over the saved ones (5 s); a failure is `ok: false`. `smtp` sends a test message to `to`. */
   test(kind: SettingTestKind, values: SettingsChange, to?: string): Promise<SettingTest>
   /** Restarts the instance that answers (202), gracefully, to apply what waits for a restart. */

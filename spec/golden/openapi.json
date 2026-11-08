@@ -2973,6 +2973,9 @@
       },
       "JoobQUI.Api.Views.SettingsList": {
         "properties": {
+          "boot_id": {
+            "type": "string"
+          },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/JoobQUI.Api.Views.SettingGroup"
@@ -3002,7 +3005,8 @@
           "groups",
           "items",
           "pending_restart",
-          "unreadable"
+          "unreadable",
+          "boot_id"
         ],
         "type": "object"
       },
@@ -8253,13 +8257,14 @@
         "x-required-role": "admin"
       },
       "put": {
-        "description": "422 invalid_settings names each field that cannot be saved in details.fields; nothing is saved then.",
+        "description": "422 invalid_settings names each field that cannot be saved in details.fields; nothing is saved then. A DATABASE_URL change needs confirm: true.",
         "operationId": "JoobQUI.Api.Endpoints.ServerSettings.UpdateEndpoint",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "properties": {
+                  "confirm": {},
                   "values": {}
                 },
                 "type": "object"

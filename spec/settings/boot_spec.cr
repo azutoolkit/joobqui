@@ -16,6 +16,30 @@ describe JoobQUI::Settings::Boot do
     started.has_key?("SESSION_SECRET").should be_false
   end
 
+  it "leaves out a saved value that would stop the start, naming the setting only, and keeps the rest" do
+    env = {"CRYSTAL_ENV" => "production", "JOOBQUI_PUBLIC_URL" => "https://q.example"}
+    warnings = [] of String
+    filled = JoobQUI::Settings::Boot.apply(saved({"JOOBQUI_SDK_TOKEN" => "weak-token-value", "JOOBQUI_OIDC_ISSUER" => "https://idp.example",
+                                                  "JOOBQUI_SIGNUP" => "invite", "JOOBQUI_DB_POOL_SIZE" => "5", "JOOBQUI_DB_IDLE_POOL_SIZE" => "9"}), env, ->(text : String) { warnings << text; nil })
+    filled.sort.should eq(["JOOBQUI_SIGNUP"])
+    env.has_key?("JOOBQUI_SDK_TOKEN").should be_false
+    env.has_key?("JOOBQUI_OIDC_ISSUER").should be_false
+    env.has_key?("JOOBQUI_DB_IDLE_POOL_SIZE").should be_false
+    env["JOOBQUI_SIGNUP"].should eq("invite")
+    warnings.size.should eq(4)
+    warnings.join.should contain("JOOBQUI_SDK_TOKEN")
+    warnings.join.should_not contain("weak-token-value")
+    JoobQUI::Settings::Boot.started["JOOBQUI_SDK_TOKEN"].should be_nil
+  end
+
+  it "keeps a saved value when the environment, not the value, breaks the check" do
+    # The environment sets a client id but no secret: single sign-on fails with or without the saved name.
+    env = {"JOOBQUI_OIDC_ISSUER" => "https://idp.example", "JOOBQUI_OIDC_CLIENT_ID" => "c", "JOOBQUI_PUBLIC_URL" => "https://q.example"}
+    filled = JoobQUI::Settings::Boot.apply(saved({"JOOBQUI_OIDC_NAME" => "Okta"}), env, ->(_text : String) { nil })
+    filled.should eq(["JOOBQUI_OIDC_NAME"])
+    env["JOOBQUI_OIDC_NAME"].should eq("Okta")
+  end
+
   it "remembers the names the operator's environment sets, before anything fills the rest" do
     JoobQUI::Bootstrap.remember_environment({"DATABASE_URL" => "postgres://x", "EMPTY" => " ", "JOOBQUI_ENROLLMENT_TOKEN" => "once"})
     JoobQUI::Bootstrap.operator_environment.should eq(Set{"DATABASE_URL", "JOOBQUI_ENROLLMENT_TOKEN"})

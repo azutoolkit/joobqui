@@ -107,7 +107,12 @@ each instance compares what is saved with what it started with and shows "Restar
 `POST /api/v1/settings/restart` restarts only the instance that answers (graceful stop in the shutdown order, then the
 process executes itself again); restart the others one at a time, or roll the deployment. To undo a bad saved value
 without the console, delete its row (`DELETE FROM settings WHERE name = '...'`) or set the variable in the environment,
-then restart. Connection changes are written to the bootstrap file under its lock, after a successful test.
+then restart. Connection changes are written to the bootstrap file under its lock, after a successful test. A saved
+value that would stop the start (the console refuses those, but the environment can change under them) is skipped at
+start with `WARNING: the setting NAME saved in the console was not applied`, so the server comes up and an admin fixes it.
+The routes need a console session made by signing in (no token) and stay open when the licence lapsed. A reconnect's
+status is kept in Redis (`joobqui:settings:reconnect`, no device code) for every instance to show; the instance that
+started it polls the portal. Re-authentication before these changes (a step-up) is a possible follow-up.
 
 The Licence card's **Disconnect** is `joobqui-selfhosted disconnect --yes` (and **Remove the licence anyway** its
 `--force`); **Reconnect** runs the device-code connect from the console, saves the new licence in the bootstrap file and

@@ -23,8 +23,9 @@ module JoobQUI::Api::Views
   end
 
   @[JSON::Serializable::Options(emit_nulls: true)]
+  # `boot_id` changes with every start of the instance that answered (the console waits for it after a restart).
   record SettingsList, groups : Array(SettingGroup), items : Array(Setting), pending_restart : Array(PendingSetting),
-    unreadable : Array(String) do
+    unreadable : Array(String), boot_id : String do
     include JSON::Serializable
   end
 

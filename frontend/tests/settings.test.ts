@@ -66,6 +66,16 @@ describe('mock settings', () => {
     expect((await api.list()).pending_restart).toEqual([])
   })
 
+  it('needs confirm to point the server at another database, and starts with a new boot id', async () => {
+    const api = mock().settings
+    await expect(api.update({ DATABASE_URL: 'postgres://u:p@other/db' })).rejects.toMatchObject({ code: 'invalid_settings', details: { fields: { DATABASE_URL: expect.stringContaining('confirm') } } })
+    const saved = await api.update({ DATABASE_URL: 'postgres://u:p@other/db' }, true)
+    expect(saved.pending_restart.map((p) => p.name)).toContain('DATABASE_URL')
+    const before = saved.boot_id
+    await api.restart()
+    expect((await api.list()).boot_id).not.toBe(before)
+  })
+
   it('disconnects and reconnects the licence by code', async () => {
     let t = 1_000_000
     const api = createMockDriver({ latencyMs: [0, 0], failureRate: 0, now: () => t }).settings
@@ -89,6 +99,7 @@ describe('live settings driver', () => {
     const api = createLiveDriver(http, () => ({}) as never).settings
     await api.list()
     await api.update({ SMTP_HOST: 'mail', JOOBQUI_SIGNUP: null })
+    await api.update({ DATABASE_URL: 'postgres://x' }, true)
     await api.test('smtp', { SMTP_HOST: 'mail' }, 'ada@example.com')
     await api.restart()
     await api.licence()
@@ -98,6 +109,7 @@ describe('live settings driver', () => {
     expect(calls).toEqual([
       'GET /api/v1/settings null',
       'PUT /api/v1/settings {"values":{"SMTP_HOST":"mail","JOOBQUI_SIGNUP":null}}',
+      'PUT /api/v1/settings {"values":{"DATABASE_URL":"postgres://x"},"confirm":true}',
       'POST /api/v1/settings/test/smtp {"values":{"SMTP_HOST":"mail"},"to":"ada@example.com"}',
       'POST /api/v1/settings/restart null',
       'GET /api/v1/settings/licence null',

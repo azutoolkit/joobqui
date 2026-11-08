@@ -24,10 +24,11 @@ module JoobQUI::Settings
       to_s.underscore
     end
 
-    # A change in these groups changes who gets in, what protects the data, or where it lives: its audit row is
-    # written first (`critical`), and the change is refused when it cannot be.
+    # A change in these groups changes who gets in, what protects the data, where it lives or goes (mail), how long the
+    # evidence is kept (retention) or who is told (alerts): its audit row is written first (`critical`), and the change is
+    # refused when it cannot be.
     def critical? : Bool
-      connections? || access? || sign_in? || security?
+      !(workflows? || runtime?)
     end
   end
 
@@ -177,7 +178,7 @@ module JoobQUI::Settings
 
       # --- Retention ----------------------------------------------------------------------------------------------
       Entry.new("JOOBQUI_AUDIT_RETENTION_DAYS", Group::Retention, "Audit events kept (days)", Kind::Int, Storage::Database, Apply::Restart,
-        "Purged at start and then daily.", default: "365", min: 1_i64, max: 36500_i64),
+        "Purged at start and then daily. At least 30 days from the console (the environment may set less).", default: "365", min: 30_i64, max: 36500_i64),
       Entry.new("JOOBQUI_DLQ_RETENTION_DAYS", Group::Retention, "Dead letters kept (days)", Kind::Int, Storage::Database, Apply::Restart,
         "Empty or 0 keeps them for ever.", min: 0_i64, max: 36500_i64),
       Entry.new("JOOBQUI_WORKFLOW_RETENTION_DAYS", Group::Retention, "Finished workflows kept (days)", Kind::Int, Storage::Database, Apply::Restart,
@@ -186,8 +187,9 @@ module JoobQUI::Settings
         "Dead letters removed per step.", default: "500", min: 1_i64, max: 5000_i64),
       Entry.new("JOOBQUI_RETENTION_INTERVAL_MINUTES", Group::Retention, "Minutes between passes", Kind::Int, Storage::Database, Apply::Restart,
         "How often retention runs.", default: "60", min: 1_i64, max: 1440_i64),
-      Entry.new("JOOBQUI_WORKFLOW_ARCHIVE_DIR", Group::Retention, "Workflow archive directory", Kind::String, Storage::Database, Apply::Restart,
-        "A directory on a persistent volume: retention writes each finished run there before deleting it. Empty: no archive."),
+      # A path on the server's disk: set in the environment only (from the browser it could point at the data volume).
+      Entry.new("JOOBQUI_WORKFLOW_ARCHIVE_DIR", Group::Retention, "Workflow archive directory", Kind::String, Storage::None, Apply::Restart,
+        "Set in the environment: a directory on a persistent volume where retention writes each finished run before deleting it."),
       Entry.new("JOOBQUI_WORKFLOW_ARCHIVE_MAX_RUNS", Group::Retention, "Archived runs kept", Kind::Int, Storage::Database, Apply::Restart,
         "Oldest archived runs are dropped beyond this many.", default: "50000", min: 1_i64, max: 200000_i64),
       Entry.new("JOOBQUI_WORKFLOW_ARCHIVE_MAX_BYTES", Group::Retention, "Largest run archived (bytes)", Kind::Int, Storage::Database, Apply::Restart,
@@ -212,8 +214,9 @@ module JoobQUI::Settings
         "How long start-up waits for PostgreSQL and Redis before it gives up.", default: "60", min: 0_i64, max: 3600_i64),
       Entry.new("JOOBQUI_DEPLOYMENT_NAME", Group::Runtime, "Server name", Kind::String, Storage::Database, Apply::Restart,
         "The name the server proposes for itself when it connects to JoobQ (the portal's list of servers)."),
-      Entry.new("JOOBQUI_UI_DIR", Group::Runtime, "Console directory", Kind::String, Storage::Database, Apply::Restart,
-        "Where the built console is served from (under /ui/).", default: "public/ui"),
+      # Served to anyone under /ui/: set in the environment only (from the browser it could expose the data volume).
+      Entry.new("JOOBQUI_UI_DIR", Group::Runtime, "Console directory", Kind::String, Storage::None, Apply::Restart,
+        "Set in the environment: where the built console is served from (under /ui/).", default: "public/ui"),
       # Shown, never changed here: the process or the image decides them.
       Entry.new("HOST", Group::Runtime, "Listen address", Kind::String, Storage::None, Apply::Restart, "Set in the environment.", default: "0.0.0.0"),
       Entry.new("PORT", Group::Runtime, "Listen port", Kind::String, Storage::None, Apply::Restart, "Set in the environment.", default: "4000"),
@@ -264,6 +267,12 @@ module JoobQUI::Settings
       ENTRIES.select { |entry| entry.live? && entry.editable? }.map(&.name)
     end
 
+    HOSTS   = %w[REDIS_HOST SMTP_HOST]
+    HOST    = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\[?[0-9A-Fa-f:.]+\]?)\z/
+    HEADERS = %w[JOOBQUI_CLIENT_IP_HEADER]
+    # An HTTP field name (RFC 9110 token), narrowed to what proxies use.
+    HEADER = /\A[A-Za-z0-9][A-Za-z0-9-]{0,63}\z/
+
     MAX_TEXT   =  500
     MAX_SECRET = 4096
 
@@ -307,6 +316,8 @@ module JoobQUI::Settings
         joined
       in .string?
         raise Invalid.new("must be at most #{MAX_TEXT} characters") if text.size > MAX_TEXT
+        raise Invalid.new("must be a host name or an IP address") if HOSTS.includes?(entry.name) && !HOST.matches?(text)
+        raise Invalid.new("must be an HTTP header name (letters, digits and - only)") if HEADERS.includes?(entry.name) && !HEADER.matches?(text)
         text
       end
     end

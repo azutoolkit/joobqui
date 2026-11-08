@@ -43,9 +43,7 @@ module JoobQUI
     end
 
     if sdk_token = env["JOOBQUI_SDK_TOKEN"]?.try(&.strip.presence)
-      if sdk_token.size < 32 || sdk_token.chars.uniq.size == 1
-        refusals << "JOOBQUI_SDK_TOKEN is too weak for production: every SDK worker and producer authenticates with it. Use at least 32 random characters (openssl rand -hex 32)."
-      end
+      Settings::Checks.sdk_token_problem(sdk_token).try { |problem| refusals << problem.sub("too weak:", "too weak for production:") }
     else
       warnings << "JOOBQUI_SDK_TOKEN is not set: the SDK gateway (/api/v1/sdk/*) answers 503 and no SDK worker can run jobs or workflows. Set it if you use the SDKs."
     end

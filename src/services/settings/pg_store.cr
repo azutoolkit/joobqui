@@ -7,6 +7,10 @@ module JoobQUI::Settings
       SettingRecord.all.map { |record| Row.new(record.id!, record.value, record.updated_at, record.updated_by) }
     end
 
+    def put_all(rows : Array({String, String?}), by : String) : Nil
+      JOOBQ_DB.transaction { rows.each { |name, value| put(name, value, by) } }
+    end
+
     def put(name : String, value : String?, by : String) : Nil
       if value
         JOOBQ_DB.insert.into(:settings).values(name: name, value: value, updated_at: Time.utc, updated_by: by[0, Math.min(by.size, 255)])
