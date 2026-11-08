@@ -29,6 +29,9 @@ Every connect is mailed to all admins of the organization; if one is not yours, 
 The browser does not need to reach the server for this, only the server needs to reach app.joobq.io. The code expires
 after 10 minutes; **Get a new code** starts again.
 
+**To disconnect** a server: `./joobqui disconnect --yes` disables it on the portal and removes its licence (or an admin
+disables it on the licensing page).
+
 **From a terminal**, when no browser can open the server: `./joobqui connect --url https://jobs.example.com` (in the container: `docker compose ... exec app ./joobqui connect --url ...`)
 prints the code and the link, waits until an admin approved it and saves the licence. `--reconnect` connects a server
 that already has a licence again.
@@ -77,7 +80,7 @@ read when a process starts, so restart the processes you set it on. `GET /api/v1
 
 | Kind of Pro key | Where it runs | How long |
 |---|---|---|
-| Paid | the licensed deployment it was issued to | 8 days by default, never past the paid period plus 7 days; renewed with each check-in |
+| Paid | the licensed deployment it was issued to | 8 days by default (it was 30), never past the paid period plus 7 days; renewed with each check-in. A server that cannot reach the portal loses Pro after 8 days |
 | Trial | the deployments of the organization it was issued to | 14 days, once per organization |
 
 The trial key comes from **Start 14-day trial** on the portal's **Deployments & licensing** page. There are no free or
@@ -87,8 +90,8 @@ throughout.
 
 ## Several instances of one server
 
-Replicas and blue/green deploys of one server share its licence. Each web process that checks in counts as an instance
-(`--worker` processes do not), and a restarted process counts as a new one for up to an hour. Each tier expects a number of instances running at
-the same time (Starter 2, Team 5, Enterprise any); more than that, or check-ins from more than one network, is shown on
+Replicas and blue/green deploys of one server share its licence, and must share its data volume. Every process on one
+volume reports the same installation, so restarts and replicas count once. Each tier expects a number of installations
+running at the same time (Starter 2, Team 5, Enterprise any); more than that, seen on two check-ins in a row, is shown on
 the portal's licensing page and mailed to your admins once a day. Check-ins are not refused. If your deployment needs
 more instances, ask us to raise the limit.

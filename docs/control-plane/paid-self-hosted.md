@@ -121,7 +121,8 @@ docker compose run --rm \
    connect --url ...`). The server generates its installation key (Ed25519; the
    seed stays in its bootstrap file) and calls
    `POST /v1/licensing/device/authorize` `{origin, name, software_version,
-   public_key}` (public; 10 a minute and 20 pending per client address). The
+   public_key}` (public; a global ceiling, and 10 a minute and 20 pending per
+   client address when `JOOBQUI_CLIENT_IP_HEADER` names the caller). The
    portal records the declared origin, name, version, the requesting address and
    the public key, and answers a device code (32 random bytes, kept by the server
    only) and a user code (8 characters of `BCDFGHJKMNPQRSTVWXZ2`), both stored as
@@ -129,7 +130,7 @@ docker compose run --rm \
    `https://<portal>/ui/connect?user_code=…`, and prints them in its log.
 4. On `/ui/connect` an organization admin, signed in themselves (an
    environment-scoped token or a machine client gets `403`), looks the code up
-   (`GET /v1/licensing/device?user_code=`: declared name and address, requesting
+   (`POST /v1/licensing/device/lookup` `{user_code}`: declared name and address, requesting
    address, version, whether it reconnects the organization's active deployment
    at that address, eligibility) and approves or denies it
    (`POST /v1/licensing/device/approve|deny`, audited critical). Lookups and
@@ -170,11 +171,15 @@ docker compose run --rm \
    leaked on its own no longer checks in. A full copy of `/data` copies the key
    too; copies are what the instance signals below are for. Deployments connected
    by an older version have no key and check in with Basic until they reconnect.
+   Only the heartbeat and self-disable are signed: the deployment secret alone
+   still authenticates `/oauth/token` and `/oauth/introspect`.
 
 `POST /v1/licensing/deployments` and `POST /v1/licensing/deployments/:id/rotate`
 are still in the API, but the portal UI no longer uses them. A deployment can
 disable itself with `POST /v1/licensing/self/disable` (Basic
-`deployment_id:secret`); an organization admin disables one from the portal's
+`deployment_id:secret`, plus the installation key's signature once one is
+registered; `joobqui-selfhosted disconnect --yes` calls it and forgets the saved
+licence); an organization admin disables one from the portal's
 licensing page (only the organization's own deployments: another organization's
 id answers `404 deployment_not_found` and revokes nothing). A deployment the
 platform admin disabled (`POST /v1/platform/deployments/:id/disable`, recorded in
@@ -237,15 +242,18 @@ and from the process at once.
 
 What cannot be prevented for software the customer runs: a copy of `/data` (or
 the settings file and its key) starts on another host with the same credentials.
-The portal detects it: each check-in records an instance id (host and pid) and
-the source address in `pro_usage_reports`, and `GET /v1/platform/pro-usage` flags
+The portal detects it: each check-in records the installation's instance id (a
+random id saved once in the bootstrap file: restarts and replicas sharing the
+volume are one installation) and the source address in `pro_usage_reports`, and `GET /v1/platform/pro-usage` flags
 `instances_exceed_servers`, `instance_limit_exceeded` and `multiple_networks`
 from the instances that checked in within the last hour (an instance that
 restarted is not counted again). Each check-in also evaluates its own deployment:
 above the licence's soft instance limit (starter 2, team 5, enterprise unlimited;
-`billing_accounts.max_instances`, `platform:instance-limit ORG N|default`) or from
-more than one network it is flagged on the organization's licensing page and the
-org and platform admins are mailed, at most once a day per deployment. Nothing is
+`billing_accounts.max_instances`, `platform:instance-limit ORG N|default`) on two
+check-ins in a row it is flagged on the organization's licensing page and the org
+and platform admins are mailed, at most once a day per deployment; more than one
+network (IPv4 /24, IPv6 /48) is shown but not mailed. A copy of the whole volume
+reports the same instance id, so it shows only as more than one network. Nothing is
 refused unless `JOOBQUI_INSTANCE_LIMIT_ENFORCE=true`, which withholds the Pro key
 from instances above the limit (the licence still renews). Revoke by disabling the
 deployment, or have the customer reconnect it (new credentials and a new

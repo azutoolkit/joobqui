@@ -353,17 +353,25 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
 
 ## Connecting servers, copy signals and limits (portal)
 
-- **Device code.** `POST /v1/licensing/device/authorize` (public, 10 a minute per address, at most 20 pending per address)
+- **Device code.** `POST /v1/licensing/device/authorize` (public; 600 a minute and 5000 pending in all; per caller only when
+  `JOOBQUI_CLIENT_IP_HEADER` names the caller: 10 a minute and 20 pending per address, never a proxy's shared address)
   hands a server a device code (it keeps it) and a user code (`XXXX-XXXX`, 10 minutes, single use); an org admin, signed
-  in themselves (no environment-scoped token, no machine client), looks it up and approves or denies it on `/ui/connect`
-  (lookups and decisions: 10 a minute per account, 30 per address); the server polls `POST /v1/licensing/device/token`
+  in themselves (no environment-scoped token, no machine client), looks it up (`POST /v1/licensing/device/lookup`, so the
+  code is never in a URL) and approves or denies it on `/ui/connect` (lookups and decisions: 10 a minute per account, 30
+  per address); the server polls `POST /v1/licensing/device/token`
   (RFC 8628 answers: `authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `invalid_grant`). The
   deployment is registered or reconnected only when the server collects its licence; an approval never redeemed takes no
   slot and rotates nothing. Rows are purged an hour after they expire.
 - **Enrollment tokens** (`/v1/licensing/enrollment-tokens`, org admin, audited): hash-only, 1 to 168 hours, 1 to 10 uses,
   optionally one allowed address, revocable. `POST /v1/licensing/enroll` (public, 10 a minute per address) spends one
   use in the same transaction that connects the deployment; a refused connection spends nothing. A token can only
-  register or reconnect a server of its organization: it signs nobody in and reads nothing.
+  register a server of its organization (it signs nobody in and reads nothing); it replaces the credentials of a running
+  server only when it was made for that server's address. The server must send its installation key. Replicas of one
+  server must share its data volume (one licence, one installation key); started apart, each would enroll as a new server
+  or replace the other's credentials.
+- **Redemptions refresh billing.** The token and device-code redemptions are public and happen long after an admin acted:
+  they re-read the organization's Stripe evidence first, and connect when the subscription is active, paid and not on
+  hold, as a check-in does (no 90-second freshness rule).
 - **Notices.** With `SMTP_HOST` set, every connect, reconnect, enrollment by token and token creation is mailed to all
   admins of the organization (server name, address, requesting address, time, who approved it, a link to the licensing
   page). Best effort: a mail failure is logged as `licence_notice_delivery_failed` (no addresses) and fails nothing.
@@ -373,22 +381,33 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
   deployment). A refused signature answers `401 signature_required | signature_invalid | signature_replayed |
   signature_clock_skew`; the server follows the portal's `Date` once on a clock skew. Servers connected by an older
   version have no key and keep checking in with the secret alone until they reconnect. This protects a deployment secret
-  that leaked on its own (logs, Redis or its backups, environment dumps); a full copy of `/data` copies the key too.
-- **Copy signals.** Each check-in counts the deployment's distinct instances (instance id = host and pid of a process that
-  checks in: web processes and `license:refresh`, not `--worker`; a restart is a new one for up to an hour) and source
-  networks of the last hour. Above
-  the licence's soft instance limit (starter 2, team 5, enterprise unlimited; `platform:instance-limit ORG N|default` or
-  `PATCH /v1/platform/organizations/:id/instance-limit`) or from more than one network, the deployment is flagged on the
-  organization's licensing page and the org and platform admins are mailed, at most once a day per deployment. The
+  that leaked on its own (logs, Redis or its backups, environment dumps) from being used for check-ins; a full copy of
+  `/data` copies the key too. Only the heartbeat and self-disable are signed: the deployment secret alone still
+  authenticates the server at `/oauth/token` and `/oauth/introspect` (sign-in of its users), so a leaked secret must still
+  be replaced by reconnecting the server. A server can disconnect itself with `joobqui-selfhosted disconnect --yes`.
+  A server with a key is never moved back to the secret alone (a reconnect without a key answers
+  `422 installation_key_required`).
+- **Copy signals.** Each check-in counts the deployment's distinct installations of the last hour (the instance id is a
+  random id saved once in the bootstrap file, so restarts and replicas sharing the volume are one installation;
+  `--worker` processes do not check in) and its source networks (IPv4 /24, IPv6 /48). Above the licence's soft instance
+  limit (starter 2, team 5, enterprise unlimited; `platform:instance-limit ORG N|default` or
+  `PATCH /v1/platform/organizations/:id/instance-limit`) on two check-ins in a row, the deployment is flagged on the
+  organization's licensing page and the org and platform admins are mailed, at most once a day per deployment. More
+  than one network is shown as a weak signal and never mailed (one installation can use IPv4 and IPv6). The
   check-in is never refused. `JOOBQUI_INSTANCE_LIMIT_ENFORCE=true` (off by default) withholds the Pro key from instances
   above the limit (the licence still renews): raise the limit of customers with many replicas before turning it on.
-- **Rate limits** are per client address (`JOOBQUI_CLIENT_IP_HEADER`); `/oauth/token` (300 a minute) and `/oauth/introspect`
-  (6000 a minute) are counted per client id and address too (1200 and 20000 per address), so deployments behind one proxy address do not share a
-  bucket. In production the portal warns at start-up when `JOOBQUI_CLIENT_IP_HEADER` is unset.
+- **Rate limits** are per client address (`JOOBQUI_CLIENT_IP_HEADER`). `/oauth/token` (300 a minute) and
+  `/oauth/introspect` (6000 a minute) count an authenticated call against its client id only, and a failed
+  authentication against the caller's address (60 a minute): a flood, or everyone behind one proxy address, cannot
+  429 a deployment. In production the portal warns at start-up when `JOOBQUI_CLIENT_IP_HEADER` is unset.
 - **Pro keys** last `JOOBQUI_PRO_KEY_TTL_DAYS` (default 8: the 7-day grace plus one), capped at the paid period plus grace.
+  Release note: this was 30 days; a Pro install that cannot reach the portal (offline, air-gapped) now loses Pro after
+  8 days instead of 30. Set a longer per-organization lifetime (`platform:pro-key-ttl`) for such customers.
 - **Upgrading from the redirect connect.** Already connected servers keep working untouched (same licence, Basic
   check-ins). The old `/v1/licensing/enrollments*` routes and the server's `/api/v1/license/connect/callback` are gone:
-  a server of an older version that is not connected yet must be upgraded before it can connect.
+  a server of an older version that is not connected yet must be upgraded before it can connect. The table
+  `licensed_enrollment_codes` is kept, unused, so replicas of the previous release keep working during a rolling deploy;
+  a later migration drops it.
 
 ## Commands
 
