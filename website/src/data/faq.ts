@@ -35,7 +35,7 @@ export const faq: FaqItem[] = [
     question: 'Can I write workers in languages other than Crystal?',
     answer: [
       'Yes, in 8 more: Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET. Each SDK is a small client of the SDK gateway (`/api/v1/sdk`) of a self-hosted JoobQUI server: it registers the worker, long-polls for tasks, renews their leases and completes or fails them with a structured stack trace. Workers never connect to Redis. Jobs are Core; workflows need a JoobQ Pro key on the server, whose engine conducts them step by step.',
-      'Crystal stays first-class: the JoobQ and JoobQ Pro shards run jobs and workflows natively, without the gateway. The SDKs are not on package registries yet; copy `sdks/<language>` from the joobqui repository and reference it by path. `script/sdk-conformance` runs the same scenarios in all 9 languages against a real server.',
+      'Crystal stays first-class: the JoobQ and JoobQ Pro shards run jobs and workflows natively, without the gateway. The SDKs are not on package registries yet; copy `sdks/<language>` from the joobqui repository and reference it by path. Every language is tested against a real server.',
     ],
   },
   {

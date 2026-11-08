@@ -21,4 +21,4 @@ Trial and developer keys need an organization admin, need no paid licence, and a
 3. Restart those processes: Pro objects are built at start, from the key there is then.
 
 A licensed self-hosted deployment does not need this: its server gets a paid Pro key with its licence. See
-[Licence and Pro key](/operate/licence) and [Licensing: Core and Pro](/evaluate/licensing).
+[Licence and Pro key](../../site/operate/licence.md) and [Licensing: Core and Pro](../../site/evaluate/licensing.md).

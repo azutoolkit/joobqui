@@ -6,7 +6,7 @@ JoobQ is three things that work together:
 |---|---|---|
 | **JoobQ Core** (`azutoolkit/joobq`, a Crystal shard) | Redis-backed queues and jobs: retries with backoff, a dead letter queue, delayed and scheduled jobs, cron schedules, throttling, middleware, field encryption | MIT |
 | **JoobQ Pro** (`azutoolkit/joobq-pro`, a Crystal shard) | A durable workflow engine (event-sourced histories in Redis), workflow schedules, rate limiting, unique jobs, batches, timeouts, metrics and alerting | Needs a licence key |
-| **JoobQUI** (this repository) | The operator console and its API (`/api/v1`), and the SDK gateway (`/api/v1/sdk`) that the eight non-Crystal SDKs talk to | Self-hosted with a deployment licence |
+| **JoobQUI** | The operator console and its API (`/api/v1`), and the SDK gateway (`/api/v1/sdk`) that the eight non-Crystal SDKs talk to | Self-hosted with a deployment licence |
 
 ## How a job runs
 
@@ -20,8 +20,8 @@ the JoobQUI server's SDK gateway over HTTP(S) with one shared token (`JOOBQUI_SD
 3. The worker runs the handler and reports the outcome; the gateway retries a failure with backoff, sends an exhausted
    or non-retryable one to the dead letter queue, and re-queues a task whose lease expired (at least once delivery).
 
-The gateway keeps the job and workflow rules in one implementation, checked by one conformance suite
-(`script/sdk-conformance`) in every language. SDK workers never hold the Redis credentials or the sealing keys.
+The gateway keeps the job and workflow rules in one implementation, tested against a real server in every language. SDK
+workers never hold the Redis credentials or the sealing keys.
 
 ## Workflows
 

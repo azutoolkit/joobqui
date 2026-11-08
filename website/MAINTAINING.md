@@ -33,7 +33,8 @@ Any failing step fails the build. `pnpm build:docs` reruns only that script (aft
   gates and the VitePress build); `cd docs && npm run dev` serves it alone. The rules (every claim checked against the
   code, samples from the conformance workers, `docs/features.yml` rows, `<ProNote />` on Pro pages) are in `docs/PLAN.md`.
 - **Old URLs**: `scripts/docs-redirects.json` maps every URL the earlier `/docs` had (the JoobQ book, the console catalog,
-  `/docs/self-hosted/*`, `/docs/control-plane/*`, `/docs/reference/sdk-installation`) to its page in the new site,
+  `/docs/self-hosted/*`, `/docs/reference/sdk-installation`; the portal pages `/docs/control-plane/*`, which are not
+  published, go to the licence page) to its page in the new site,
   else `/docs/`. Keep the keys: links to them exist. When a page of `docs/site` moves, add its old path here; a target
   that does not exist fails the build.
 - **Look**: the docs site takes the website's logo (`docs/site/public/joobq-logo.svg`, a copy of `public/favicon.svg`)
@@ -84,7 +85,7 @@ The output is plain files in `dist/`. Two environment variables control URLs at 
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `SITE_URL` | `https://joobq-website.onrender.com` | Canonical origin |
+| `SITE_URL` | `https://joobq.io` | Canonical origin |
 | `BASE_PATH` | `/` | Sub-path the site is served from |
 
 - **Render** (the live host): the `joobq-website` static site in `render.yaml` at the repository root. Render rebuilds

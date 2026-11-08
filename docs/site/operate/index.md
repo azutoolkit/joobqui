@@ -1,15 +1,14 @@
 # Self-hosted server
 
 A self-hosted JoobQUI is one binary, `joobqui-selfhosted` (`./joobqui` inside the image), with PostgreSQL and Redis
-beside it. The [Quickstart](/quickstart) runs it with Docker Compose; the full walkthrough is
-[Deploy self-hosted JoobQUI](https://github.com/azutoolkit/joobqui/blob/master/docs/how-to/deploy-licensed-self-hosted.md).
+beside it. The [Quickstart](/quickstart) runs it with Docker Compose; every variable is in
+[Configuration](/reference/configuration).
 
 <Screenshot name="overview" alt="The console's Overview page: active workflows, jobs per second, failed jobs, worker nodes, p99 latency, throughput and latency charts." caption="The console a self-hosted server serves at /ui/ (mock data)." />
 
 ## The Compose deployment
 
-[`deploy/selfhosted.compose.yml`](https://github.com/azutoolkit/joobqui/blob/master/deploy/selfhosted.compose.yml), the
-file the [Quickstart](/quickstart) runs:
+The deployment bundle's `selfhosted.compose.yml`, the file the [Quickstart](/quickstart) runs:
 
 ```mermaid
 flowchart TB
@@ -33,14 +32,13 @@ flowchart TB
 | `DATABASE_URL` | PostgreSQL: accounts, API tokens, the audit log, notification channels. The database must exist; tables and migrations are applied at start (and by every command-line task). |
 | `SESSION_SECRET` | Signs and encrypts the session cookies. With `CRYSTAL_ENV=production` the server refuses to start unless it is at least 32 characters and not one character repeated (`openssl rand -hex 32`). Changing it signs everybody out. |
 | `REDIS_URL` (or `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASS`) | JoobQ's data, the live stream, session revocations, throttles, leases, schedule state. Redis 6.2 or newer; no Sentinel or Cluster. Over TLS (`rediss://`) the certificate chain is checked, not the server name. |
-| `JOOBQUI_LICENSE_FILE` or `JOOBQUI_LICENSE` | The deployment licence (`jq_lic_...`) from the portal ([Licences and deployments](/control-plane/deployments)). Setting both stops the start. See [Licence and Pro key](./licence.md). |
+| `JOOBQUI_LICENSE_FILE` or `JOOBQUI_LICENSE` | The deployment licence (`jq_lic_...`): sign in at app.joobq.io, buy a licence, register your deployment and copy its key. Setting both stops the start. See [Licence and Pro key](./licence.md). |
 | `JOOBQUI_PUBLIC_ORIGIN` | The HTTPS origin people and workers reach the deployment at; it overrides the origin in the licence key. |
 | `JOOBQUI_SDK_TOKEN` (or `_FILE`) | The bearer token every SDK worker and producer sends. Without it the gateway answers `503 sdk_token_not_configured`. In production a token shorter than 32 characters stops the start. |
 | `CRYSTAL_ENV=production` | Loads `config/joobq.production.yml`, adds HSTS and turns on the start-up checks. Set it on every real deployment. |
 
 Every other variable is in [Configuration](/reference/configuration). Secrets can be files: `NAME_FILE=/run/secrets/name`
-works for `DATABASE_URL`, `SESSION_SECRET`, `REDIS_URL`, `JOOBQUI_LICENSE`, `JOOBQUI_SAAS_CLIENT_SECRET` and
-`JOOBQUI_SDK_TOKEN`.
+works for `DATABASE_URL`, `SESSION_SECRET`, `REDIS_URL`, `JOOBQUI_LICENSE` and `JOOBQUI_SDK_TOKEN`.
 
 ## Start, check, stop
 

@@ -28,7 +28,7 @@ dispute ends it at once.
    (`402 paid_license_required`) and a free deployment slot of your tier (`409 deployment_limit_reached`; disabled
    deployments do not count).
 3. Click **Copy Smart License Key**. The key starts with `jq_lic_` and is shown once: store it in your secret manager.
-4. Give it to the server ([Licence and Pro key](/operate/licence)) and start it.
+4. Give it to the server ([Licence and Pro key](../../site/operate/licence.md)) and start it.
 
 The server then checks in every 15 minutes. Each check-in renews its licence and, for a licensed deployment, hands it a
 JoobQ Pro key. The deployment's row shows when it last checked in, its reported number of accounts and its version.
@@ -45,5 +45,5 @@ Every one of these actions is recorded in the organization's **Audit** page (`li
 
 ::: info
 Workers keep running when a licence lapses or a deployment is disabled: the server's SDK gateway (`/api/v1/sdk/*`) keeps
-serving. See [Licence and Pro key](/operate/licence).
+serving. See [Licence and Pro key](../../site/operate/licence.md).
 :::

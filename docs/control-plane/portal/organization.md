@@ -20,7 +20,7 @@ These changes are critical: each is written to the audit trail with the member's
 
 ::: info
 The people who use your self-hosted console are not portal members. Their accounts and roles (viewer, operator, admin)
-live on your own server: see [Accounts, SSO, 2FA, roles](/operate/access).
+live on your own server: see [Accounts, SSO, 2FA, roles](../../site/operate/access.md).
 :::
 
 ## Settings

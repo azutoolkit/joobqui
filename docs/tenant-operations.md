@@ -12,7 +12,7 @@ customer's Redis and runs no queue, job or workflow operations: hosted environme
 fleet telemetry and portal alert rules were removed. Customers operate their queues and workflows in their licensed
 self-hosted console (`joobqui-selfhosted`), which they connect by registering a deployment under **Deployments &
 licensing** (`POST /v1/licensing/deployments`, a one-time `jq_lic_` key). The public description is
-`docs/site/control-plane/`.
+`docs/control-plane/portal/` (maintainer documentation; not on the website).
 
 ## Pages and roles
 

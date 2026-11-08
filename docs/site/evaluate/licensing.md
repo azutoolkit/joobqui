@@ -1,12 +1,11 @@
 # Licensing: Core and Pro
 
-A self-hosted deployment deals with two keys. They are checked offline: no call to the portal decides whether a request
-is served.
+A self-hosted deployment deals with two keys. The server checks them itself: no request waits on the portal.
 
 | Key | Where it comes from | What it unlocks | Without it |
 |---|---|---|---|
 | **Deployment licence** (`jq_lic_...`, `JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`) | app.joobq.io, Self-Hosted License & Deployments | The console and `/api/v1` of a self-hosted server; single sign-on when the tier includes it | The console's operations routes and `/metrics` answer `402 paid_license_required`; single sign-on answers `402 sso_upgrade_required`. The SDK gateway keeps serving |
-| **JoobQ Pro key** (`JOOBQ_PRO_LICENSE`, or handed out by the portal) | The portal: paid, trial (at most 14 days) or developer (free, refused in production) | Every Pro feature | Core keeps working; the Pro routes of the SDK gateway answer `402 pro_required`, the console's Pro routes are not served |
+| **JoobQ Pro key** (`JOOBQ_PRO_LICENSE`, or handed out by the portal) | The portal: paid, trial (at most 14 days) or developer (free, for development only) | Every Pro feature | Core keeps working; the Pro routes of the SDK gateway answer `402 pro_required`, the console's Pro routes are not served |
 
 ## Which answer a request gets
 
@@ -55,47 +54,42 @@ The full list, with the exact routes and fields, is the [Pro features index](/re
 
 ## When the key changes
 
-The server builds its Pro objects (the workflow engine client, the alert manager, workflow schedules) **when it starts**,
-from the key it has then: `JOOBQ_PRO_LICENSE`, or the key the portal handed out on an earlier run, which the server keeps
-in Redis and adopts at start. So:
+The server turns its Pro features on **when it starts**, with the key it has then. So:
 
-- a key that arrives later, for example on the first licence heartbeat of a new deployment, serves the Pro routes after
-  the next restart;
-- objects built while the key was valid keep running after it expires (joobq-pro checks the key when an object is built),
-  but the checks made on every call stop: `rate-limit` and the unique release modes answer `402` from the key's expiry,
-  and the next start comes up without Pro;
-- when the portal returns no usable key at a heartbeat (revoked, unpaid), the server clears the stored key, so Pro is
-  off at the next start. Core keeps working throughout.
+- a key that arrives later, for example on the first check-in of a new deployment, serves the Pro routes after the next
+  restart;
+- when a key expires, `rate-limit` and the unique release modes answer `402`, and the next start comes up without Pro;
+- when the deployment is unpaid or its Pro entitlement is revoked, the server drops its Pro key, so Pro is off at the next
+  start. Core keeps working throughout.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Eligible: the jq_lic key verifies offline
+  [*] --> Eligible: a valid jq_lic key
   [*] --> Unlicensed: no key, or one that does not verify
-  Eligible --> Eligible: heartbeat every 15 min renews the key
-  Eligible --> Grace: portal unreachable (after a successful heartbeat)
-  Grace --> Eligible: a heartbeat succeeds
-  Grace --> Lapsed: 7 days without a successful heartbeat, or paid_until passed
-  Eligible --> Lapsed: unpaid or disabled, or unreachable before a first heartbeat
-  Lapsed --> Eligible: renewed, then a refresh or the next heartbeat
+  Eligible --> Eligible: a check-in every 15 min renews the key
+  Eligible --> Grace: portal unreachable (after a successful check-in)
+  Grace --> Eligible: a check-in succeeds
+  Grace --> Lapsed: 7 days without a successful check-in, or paid_until passed
+  Eligible --> Lapsed: unpaid or disabled
+  Lapsed --> Eligible: renewed, then a refresh or the next check-in
   note right of Lapsed
     console operations and /metrics answer 402 paid_license_required;
     the SDK gateway keeps serving
   end note
 ```
 
-<p class="diagram-caption">The deployment licence over time. The grace is kept in memory: a restarted server has none until
-it checks in again.</p>
+<p class="diagram-caption">The deployment licence over time.</p>
 
-The deployment licence is renewed every 15 minutes by a heartbeat to the portal (`license:refresh` runs one now), and a
-portal that cannot be reached does not end a paid period for up to 7 days after the last heartbeat that succeeded. See
-[Licence and Pro key](/operate/licence).
+The deployment licence is renewed every 15 minutes when the server checks in with the portal (`license:refresh` checks
+in now), and a portal that cannot be reached does not end a paid period for up to 7 days after the last successful
+check-in. See [Licence and Pro key](/operate/licence).
 
 ## Crystal applications
 
 JoobQ Core needs no key. Every JoobQ Pro entry point checks the key itself and raises `JoobQPro::LicenseError` without
 one: `Workflows::Client.new`, `Workflows::Worker.new`, `Workflows::Schedules.new`, `RateLimiter.reserve`, the unique-job
 and batch services, `JoobQ::Timeout.run`, the metrics and the alert manager. Pro reads the key from
-`JoobQPro::Licensing.key=`, else `JOOBQ_PRO_LICENSE`, else the file named by `JOOBQ_PRO_LICENSE_FILE`, and verifies it
-offline. A developer key is refused where `CRYSTAL_ENV` or `JOOBQ_ENV` is `production`.
+`JoobQPro::Licensing.key=`, else `JOOBQ_PRO_LICENSE`, else the file named by `JOOBQ_PRO_LICENSE_FILE`. A developer key is
+for development only and is not licensed for production.
 
 [Troubleshooting: 402 pro_required](/troubleshooting/#_402-pro-required)

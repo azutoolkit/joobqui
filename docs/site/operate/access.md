@@ -15,9 +15,9 @@ worker builds). The table of every route and its role is [Roles and permissions]
   character; a username is 3 to 30 letters, digits or underscores.
 - `JOOBQUI_SIGNUP` decides who may sign up through the API: `closed` (default, `403 sign_up_closed`), `invite` (a one-use
   code from `invites:create`, `403 invite_required` without one) or `open` (anyone, as a viewer). Under `open` and
-  `invite` each client may try 10 times in 10 minutes. Behind a reverse proxy set `JOOBQUI_CLIENT_IP_HEADER`, or every
-  visitor counts as one client.
-- After five failed sign-ins for one user from one client, further attempts get `429 rate_limited` with `Retry-After`.
+  `invite` sign-up attempts are rate-limited per client. Behind a reverse proxy set `JOOBQUI_CLIENT_IP_HEADER` to the
+  header your proxy sets to the caller's address, or every visitor counts as one client.
+- Repeated failed sign-ins are rate-limited: further attempts get `429 rate_limited` with `Retry-After`.
 - Command-line tasks change accounts directly: `accounts:create`, `accounts:role` (ends the account's sessions),
   `accounts:erase EMAIL --yes`, `accounts:mfa:reset`. See [Command line](/reference/cli).
 
@@ -27,7 +27,8 @@ worker builds). The table of every route and its role is [Roles and permissions]
   at once. Creating or revoking tokens and changing users needs a console session (`403 session_required` for a token).
 - **Environment tokens**: `JOOBQUI_API_TOKENS` lists SHA-256 hashes (`echo -n "$TOKEN" | shasum -a 256`), each optionally
   `:viewer`, `:operator` (the default) or `:admin`. They belong to no account, so they cannot create tokens or change
-  users (`403 env_token_admin`) unless the token is an admin one and `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true`.
+  users (`403 env_token_admin`) unless the token is an admin one and `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true`. Leave that
+  off: what such a token creates cannot be revoked through an account.
 - **The SDK token** (`JOOBQUI_SDK_TOKEN`) is separate: it is accepted on `/api/v1/sdk/*` only. Rotating it means
   restarting the workers with the new value.
 

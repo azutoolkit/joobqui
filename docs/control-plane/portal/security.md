@@ -25,5 +25,5 @@ acts for the admin who made it, with that person's current role, and they must s
 ::: warning
 These keys open your organization's licences and deployments. Keep them in a secret manager, never in a repository, and
 revoke what you no longer use. The keys of your self-hosted server (its licence key, the SDK token, its API tokens) are
-separate: see [Self-hosted server](/operate/) and [Accounts, SSO, 2FA, roles](/operate/access).
+separate: see [Self-hosted server](../../site/operate/index.md) and [Accounts, SSO, 2FA, roles](../../site/operate/access.md).
 :::

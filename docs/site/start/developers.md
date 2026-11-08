@@ -8,8 +8,8 @@ title: For developers
 
 You write the handlers; the server keeps the rules. Jobs and workflows are code in your own language: Crystal on the JoobQ
 libraries, or Python, TypeScript, Ruby, Go, Rust, Java, PHP or .NET through a thin SDK that talks to the server's SDK
-gateway over HTTPS. Every code sample on this site is a region of a conformance worker that `script/sdk-conformance` runs
-against a real server, so what you copy is what is tested.
+gateway over HTTPS. Every example on this site is tested against a real server in all nine languages, so what you copy
+is what is tested.
 
 ## Your first hour
 
@@ -22,8 +22,8 @@ against a real server, so what you copy is what is tested.
 
 ## Pick your language
 
-Each SDK is a copy of `sdks/<language>/` referenced by path (none is on a package registry yet). This is how the
-conformance worker of each language references it:
+Each SDK is a copy of `sdks/<language>/` referenced by path (none is on a package registry yet). This is how a
+worker in each language references it:
 
 <!--@include: ../snippets/sdk-install.md-->
 

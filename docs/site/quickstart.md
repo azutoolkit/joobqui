@@ -1,17 +1,16 @@
 # Quickstart
 
 This runs a licensed self-hosted JoobQUI server with Docker Compose, creates the first admin and connects a worker.
-The files are in the repository: [`deploy/selfhosted.compose.yml`](https://github.com/azutoolkit/joobqui/blob/master/deploy/selfhosted.compose.yml)
-and [`deploy/selfhosted.env.example`](https://github.com/azutoolkit/joobqui/blob/master/deploy/selfhosted.env.example).
-The full walkthrough, with every secret explained, is
-[Deploy self-hosted JoobQUI](https://github.com/azutoolkit/joobqui/blob/master/docs/how-to/deploy-licensed-self-hosted.md).
+It uses the deployment bundle of your release: `selfhosted.compose.yml` and `selfhosted.env.example`, in a `deploy/`
+folder. Every variable is explained in [Configuration](/reference/configuration).
 
-You need Docker with Compose, a licence key (`jq_lic_...`) from [app.joobq.io](https://app.joobq.io), and the image of
-your release (`JOOBQUI_SELF_HOSTED_IMAGE`).
+You need Docker with Compose, a licence key (`jq_lic_...`), and the image of your release (`JOOBQUI_SELF_HOSTED_IMAGE`).
+To get the key, sign in at [app.joobq.io](https://app.joobq.io/ui/), buy a licence, register your deployment and copy its
+key.
 
 ## 1. Create the secrets
 
-From the root of a joobqui checkout (the Compose file reads `../secrets/` relative to `deploy/`; the container runs as
+From the folder that holds `deploy/` (the Compose file reads `../secrets/` relative to `deploy/`; the container runs as
 UID 10001, so the files must be readable by it):
 
 ```sh
@@ -56,7 +55,7 @@ It asks for the password twice (or reads `JOOBQUI_ACCOUNT_PASSWORD`). Sign in at
 
 ## 4. Connect a worker
 
-The `worker` profile runs the example Python worker (`examples/polyglot-demo/python`) with the SDK token:
+The `worker` profile runs an example Python worker with the SDK token:
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile redis --profile https --profile worker up -d

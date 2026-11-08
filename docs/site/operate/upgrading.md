@@ -8,7 +8,7 @@
 | Every SDK worker of a task queue whose blueprints use `heartbeat_ms` runs an SDK release that beats | An older worker ignores the task's `heartbeat_ms`, never beats, and its steps are timed out |
 | An SDK talks to a server of its own version or later | An older server drops the blueprint fields it does not know |
 | Upgrade every process before the first worker build promote or re-pin, and before a definition with scopes is registered | Older code cannot read `build_pinned` events or fold scope events |
-| Redis 6.2 or newer | The gateway claims tasks with `LMOVE`; JoobQ's FIFO claims use `BLMOVE`/`LMOVE` |
+| Redis 6.2 or newer | The SDK gateway and JoobQ need it |
 
 ## Order
 

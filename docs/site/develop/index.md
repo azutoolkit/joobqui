@@ -1,9 +1,8 @@
 # SDKs: install and connect
 
 Crystal applications use the JoobQ shards directly (`joobq`, and `joobq_pro` for Pro). The other eight languages use a
-thin SDK in the joobqui repository (`sdks/<language>/`, generated from `templates/sdks/<language>/` by
-`joobqui-selfhosted sdk:generate`). **None is published to a package registry yet**: copy the SDK into your project and
-reference it by path, as `examples/polyglot-demo/` does.
+thin SDK in the joobqui repository (`sdks/<language>/`). **None is published to a package registry yet**: copy the SDK
+into your project and reference it by path.
 
 | Language | What to copy | How to reference it |
 |---|---|---|
@@ -19,14 +18,14 @@ reference it by path, as `examples/polyglot-demo/` does.
 
 ## Reference the SDK
 
-How each conformance worker references its SDK (the Crystal worker uses the shards of the repository's `shard.yml`):
+How a worker in each language references its SDK (the Crystal worker uses the `joobq` and `joobq_pro` shards):
 
 <!--@include: ../snippets/sdk-install.md-->
 
 ## Connect
 
 An SDK needs the server's origin and the SDK token (`JOOBQUI_SDK_TOKEN` on the server). Every call carries
-`Authorization: Bearer <token>`. The conformance workers read them from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`:
+`Authorization: Bearer <token>`. The examples read them from `JOOBQ_GATEWAY_URL` and `JOOBQ_SDK_TOKEN`:
 
 <!--@include: ../snippets/worker.md-->
 
@@ -51,7 +50,7 @@ sequenceDiagram
   W->>G: POST /sdk/workers/register
   loop the poller
     W->>G: POST /sdk/tasks/poll (timeout_ms 5000, up to concurrency + prefetch)
-    G->>R: claim: LMOVE into processing, record the lease
+    G->>R: claim the task, record the lease
     Note over G,R: on an empty queue the poll waits, woken through pub/sub when a task lands
     G-->>W: leased tasks
   end
@@ -87,5 +86,4 @@ ext-pcntl the worker is a parent that makes the gateway calls and a pool of `con
 time (open connections lazily or in `appFactory`, since each process has its own copy of the app); without ext-pcntl it
 runs one task at a time.
 
-The rules every SDK follows are the [SDK worker contract](https://github.com/azutoolkit/joobqui/blob/master/templates/sdks/CONTRACT.md);
-`script/sdk-conformance` checks them in every language.
+Every SDK follows the same rules, and every language is tested against a real server.

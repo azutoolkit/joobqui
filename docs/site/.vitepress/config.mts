@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitepress'
 
 // The JoobQ documentation site. Pages are Markdown under docs/site/; the reference pages and the code-sample partials are
-// generated (docs/scripts/generate.mjs) before every build. Every code sample is a region of a conformance worker.
+// generated (docs/scripts/generate.mjs) before every build. Every code sample is a region of a worker the docs gates run.
 const develop = [
   { text: 'SDKs: install and connect', link: '/develop/' },
   { text: 'Jobs', link: '/develop/jobs' },
@@ -29,18 +29,10 @@ const workflows = [
   { text: 'Coming next', link: '/develop/workflows/coming' },
 ]
 
-const controlPlane = [
-  { text: 'The portal', link: '/control-plane/' },
-  { text: 'Account and organization', link: '/control-plane/account' },
-  { text: 'Licences and deployments', link: '/control-plane/deployments' },
-  { text: 'Trial and developer Pro keys', link: '/control-plane/pro-keys' },
-  { text: 'Admins, settings and audit', link: '/control-plane/organization' },
-  { text: 'Portal security', link: '/control-plane/security' },
-]
 
-// The website (website/, Render service joobq-website) serves this site at /docs (website/scripts/build-docs.mjs sets
-// DOCS_BASE=/docs/). The "joobq.io" nav link goes back to the website's root, outside this site's base.
-const home = (process.env.DOCS_HOME_URL || process.env.SITE_URL || 'https://joobq-website.onrender.com').replace(/\/?$/, '/')
+// The website (website/) serves this site at /docs (website/scripts/build-docs.mjs sets DOCS_BASE=/docs/). The
+// "joobq.io" nav link goes back to the website's root, outside this site's base.
+const home = (process.env.DOCS_HOME_URL || process.env.SITE_URL || 'https://joobq.io').replace(/\/?$/, '/')
 
 export default defineConfig({
   title: 'JoobQ',
@@ -79,7 +71,6 @@ export default defineConfig({
       { text: 'Develop', link: '/develop/' },
       { text: 'Reference', link: '/reference/' },
       { text: 'Troubleshooting', link: '/troubleshooting/' },
-      { text: 'Control plane', link: '/control-plane/' },
     ],
     sidebar: [
       {
@@ -115,7 +106,6 @@ export default defineConfig({
           { text: 'Upgrading', link: '/operate/upgrading' },
         ],
       },
-      { text: 'Control plane', items: controlPlane },
       { text: 'Develop', items: develop },
       { text: 'Workflows', badge: 'Pro', items: workflows },
       {

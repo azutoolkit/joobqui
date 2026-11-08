@@ -68,7 +68,7 @@ sources:
 # script/sdk-conformance gives for its n/a cells.
 missing:
   crystal:
-    job-run-at: "JoobQ Core schedules a Crystal job with `delay(for:)`; the conformance worker uses it for this scenario too."
+    job-run-at: "JoobQ Core schedules a Crystal job with `delay(for:)`, which serves for a run-at too."
     job-options: "Gateway-mediated enqueue options (expires/timeout/unique): a Crystal job sets `@expires` and JoobQ Pro's unique jobs itself."
     job-unique-mode: "Gateway-mediated Pro unique_mode: Crystal uses JoobQ Pro's `UniqueJobs` library directly."
     rate-limit: "Gateway-mediated Pro rate limiter: Crystal calls `JoobQPro::RateLimiter` directly."

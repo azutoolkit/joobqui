@@ -37,6 +37,5 @@ chain. A middleware is `mw(ctx, next)`:
 
 <!--@include: ../snippets/middleware.md-->
 
-`script/sdk-conformance` (`worker_middleware`) checks the order (`m1`, `m2`, handler), the output wrapping and the
-short-circuit. JoobQ Core's own middleware for Crystal jobs (`JoobQ::Middleware`: `matches?` and `call`) is a different
+Every SDK is tested for the order (`m1`, `m2`, handler), the output wrapping and the short-circuit. JoobQ Core's own middleware for Crystal jobs (`JoobQ::Middleware`: `matches?` and `call`) is a different
 contract: it wraps each job and returns no output.

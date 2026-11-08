@@ -27,7 +27,7 @@ stateDiagram-v2
   [*] --> Queued: enqueue
   [*] --> Delayed: delay_ms or run_at_ms
   Delayed --> Queued: due, promoted by the gateway's sweeper
-  Queued --> Leased: a poll claims it (LMOVE into processing, a lease)
+  Queued --> Leased: a poll claims it (a lease)
   Leased --> Completed: ack complete
   Leased --> Delayed: fail, retryable, retries left (backoff 2^attempt s, at most 1 h)
   Leased --> Dead: fail non-retryable, or no retry left

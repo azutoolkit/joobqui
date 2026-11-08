@@ -27,14 +27,15 @@ included: an older engine ignores the task queue and would send SDK steps to Cry
 ## Several server instances
 
 Run more `joobqui-selfhosted` instances behind a load balancer (`JOOBQUI_SELF_HOSTED_REPLICAS` in the Compose file); SDK
-workers can poll any of them and no sticky sessions are needed (leases, waits and delayed jobs are in Redis). Work that must run once takes a lease in Redis:
+workers can poll any of them and no sticky sessions are needed (leases, waits and delayed jobs are in Redis). Work that
+must run once is done by one instance at a time, which holds a lease in Redis:
 
-| Lease | The holder |
+| Work | Done by |
 |---|---|
-| `joobqui:lease:alerts` | sends alert notifications (every instance evaluates the rules) |
-| `joobqui:lease:retention` | purges the audit log, once a day |
-| `joobqui:retention:lease` | purges dead letters and prunes finished workflows, one pass at a time |
-| `joobq_pro:wf:sched:leader` | fires workflow schedules (a workflow `Worker`, or a web process with `JOOBQUI_WORKFLOW_SCHEDULER=true`) |
+| Sending alert notifications | one instance (every instance evaluates the rules) |
+| Purging the audit log | one instance, once a day |
+| Purging dead letters and pruning finished workflows | one instance per pass, one pass at a time |
+| Firing workflow schedules | one process: a workflow `Worker`, or a web process with `JOOBQUI_WORKFLOW_SCHEDULER=true` |
 
 A holder that dies is replaced within 30 seconds; an orderly shutdown hands the lease over at once. What stays per instance: alert state (what is firing, who acknowledged
 it: an acknowledgement sent to another instance answers `404`), the console's telemetry history and the request metrics;

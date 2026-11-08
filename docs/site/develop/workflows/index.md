@@ -71,8 +71,8 @@ Python client also has `start(blueprint, input)`. The console starts runs with `
 
 A worker that dies holding a step loses its lease, which fails that attempt as retryable (`LeaseExpired`): the step runs
 again after a crash **only if it declares retries**, as in Crystal. One attempt of a step may run up to 24 hours (a dead
-worker is noticed sooner, by its lease). `script/sdk-conformance` (`wf_resume`) kills a worker (SIGKILL) in the middle of a step,
-restarts it, and checks that the finished step is not run again and the interrupted one completes on a later attempt.
+worker is noticed sooner, by its lease). Every language is tested by killing a worker (SIGKILL) in the middle of a step and
+restarting it: the finished step is not run again and the interrupted one completes on a later attempt.
 
 ## Versions that must match
 

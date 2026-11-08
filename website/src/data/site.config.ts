@@ -148,7 +148,6 @@ export const site: SiteConfig = {
         { label: 'REST API & metrics', href: '/docs/reference/rest-api.html' },
         { label: 'Architecture', href: '/docs/evaluate/architecture.html' },
         { label: 'Self-hosted', href: '/docs/operate/' },
-        { label: 'Control plane', href: '/docs/control-plane/' },
       ],
     },
     {

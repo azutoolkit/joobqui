@@ -1,13 +1,16 @@
 # Control plane
 
+> Maintainer documentation: these pages describe the portal (app.joobq.io) and are not published on the website. They
+> were moved here from `docs/site/control-plane/`; the public site keeps one sentence on getting a licence key.
+
 The control plane is the JoobQ portal, **[app.joobq.io](https://app.joobq.io/ui/)** (the console calls itself the License
 Portal). It is where you buy a licence for self-hosted JoobQUI, register the deployments it covers, and get their keys.
 Your console, API, workers, Redis and data stay on your servers: the portal only issues and renews licences and Pro keys,
 and each licensed server checks in with it every 15 minutes.
 
 The portal's pages are **Overview**, **Deployments & licensing**, **Members**, **Audit**, **Security** and
-**Settings**. What you do with the keys on your own server is in [Self-hosted server](/operate/) and
-[Licence and Pro key](/operate/licence).
+**Settings**. What you do with the keys on your own server is in [Self-hosted server](../../site/operate/index.md) and
+[Licence and Pro key](../../site/operate/licence.md).
 
 ::: info
 At this release the portal does not connect to your Redis or run anything in your network: there is no environment

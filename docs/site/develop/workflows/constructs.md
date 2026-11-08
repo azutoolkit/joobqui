@@ -55,6 +55,6 @@ flowchart LR
   r3 --> done(["completed<br/>n = 3"])
 ```
 
-<p class="diagram-caption">The chain the conformance worker's <code>loop</code> workflow makes. Each finished run's
+<p class="diagram-caption">The chain the example's <code>loop</code> workflow makes. Each finished run's
 <code>continued_to</code> names the next one; <code>workflow_result</code> answers for the run at the end of the chain
 (<a href="./queries.html">Queries and client reads</a>).</p>

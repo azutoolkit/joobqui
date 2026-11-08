@@ -6,8 +6,8 @@
   least role; a route that names none needs `viewer` for a `GET` and `operator` for anything else. Too low a role is
   `403 forbidden_role`. The full table is [Roles and permissions](/reference/roles).
 - **Credentials**, tried in order: a bearer token whose SHA-256 is in `JOOBQUI_API_TOKENS` (with an optional
-  `:viewer`, `:operator` or `:admin`; no role means `operator`), a token an admin created in the console (`jq_...`, kept
-  only as a hash and looked up on every request, so revoking it works at once), then the console's session cookie.
+  `:viewer`, `:operator` or `:admin`; no role means `operator`), a token an admin created in the console (kept only
+  as a hash and looked up on every request, so revoking it works at once), then the console's session cookie.
 - **Browser sessions** are encrypted, signed cookies that stop working `JOOBQUI_SESSION_TTL_MINUTES` after sign-in
   (60 by default). A cookie must send `X-Requested-With: joobqui` on every state-changing request; bearer tokens are
   exempt. Signing out revokes the session on the server.
@@ -30,9 +30,8 @@ schedule and blueprint registrations through the SDK gateway are audited too (`s
 ## What is hidden
 
 - **Secret-looking values are masked** in every answer: job payloads, schedule arguments, stream events, workflow
-  inputs, outputs and query results. A key is secret-looking when, compared without case, it contains one of `password`,
-  `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `authorization`, `auth`, `bearer`, `cookie`, `credential`,
-  `private_key` or `dsn` (so `author` is masked: it contains `auth`).
+  inputs, outputs and query results. A key is secret-looking when its name looks like a credential (passwords, secrets, tokens,
+  keys, authorization headers, cookies and the like). The match is generous, so some harmless names are masked too.
 - **Sealed job fields** (`encrypt_fields` in the SDKs, `encrypted_property` in Crystal) are encrypted with
   `JOOBQUI_PAYLOAD_KEYS` before the job is stored; Redis never holds them in plain text. See
   [Payload encryption](/develop/encryption).

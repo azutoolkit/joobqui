@@ -17,4 +17,4 @@ In this blueprint `a2` is a branch of the same parallel group as `a1`, but start
 <!--@include: ../../snippets/wf-after.md-->
 
 Each branch of a parallel group is a step task of its own and needs a free worker slot to overlap with the others, as on a
-Crystal worker (`script/sdk-conformance`, `wf_parallel_overlap`).
+Crystal worker.

@@ -28,7 +28,7 @@ features:
     link: /develop/workflows/
   - icon: <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
     title: Nine languages
-    details: Crystal runs on the JoobQ libraries; Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET use thin SDKs over the gateway. Every sample here is code the conformance suite runs.
+    details: Crystal runs on the JoobQ libraries; Python, TypeScript, Ruby, Go, Rust, Java, PHP and .NET use thin SDKs over the gateway. Every example on this site is tested against a real server in all nine languages.
     link: /reference/feature-matrix
   - icon: <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
     title: The console

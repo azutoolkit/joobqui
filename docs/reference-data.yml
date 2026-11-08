@@ -10,7 +10,7 @@ commands:
     match: "JoobQUI.start licensed_stack"
     description: >-
       Runs the server: the console API (`/api/v1`), the SDK gateway (`/api/v1/sdk`), the static console (`/ui/`), the
-      live stream, the schedule runner, retention, alerts (with a Pro key) and the licence heartbeat. Applies the database
+      live stream, the schedule runner, retention, alerts (with a Pro key) and the licence check-in. Applies the database
       migrations first.
   - command: "joobqui-selfhosted --worker"
     file: src/initializers/joobq.cr
@@ -110,3 +110,26 @@ sdk_methods_transport:
   - fail_task            # POST /sdk/tasks/:token/fail
   - ack_tasks            # POST /sdk/tasks/ack
   - process_task         # runs one leased task through the middleware chain (the worker loop calls it)
+
+# The public site (docs/site) is for customers: these keep maintainer-only and security-sensitive detail off its generated
+# pages. The gates still compare the full sources with the code; only the rendering skips them.
+# Variables of deploy/selfhosted.env.example left out of the configuration page: the licence trust-root override, the
+# development bypass (a build flag of maintainers' binaries) and the older OAuth licence mode of the control plane.
+config_site_hidden:
+  - JOOBQUI_LICENSE_PUBLIC_KEYS
+  - JOOBQUI_LICENSE_PUBLIC_KEYS_FILE
+  - JOOBQUI_LICENSE_DEV_BYPASS
+  - JOOBQUI_SAAS_ISSUER
+  - JOOBQUI_SAAS_ORGANIZATION_ID
+  - JOOBQUI_SAAS_CLIENT_ID
+  - JOOBQUI_SAAS_CLIENT_SECRET_FILE
+# CLI tasks of the USAGE text left out of the command-line page (sdk:generate renders the SDKs from the repository's
+# templates: a maintainer task), and the customer wording of tasks whose USAGE text names internals.
+cli_site_hidden:
+  - sdk:generate
+cli_site_text:
+  license:refresh: Check in with the licence portal now and keep the renewed licence
+# Error codes of the SaaS (control plane) mode, which a self-hosted deployment never answers.
+errors_site_hidden:
+  - saas_login_required
+  - saas_managed_identity

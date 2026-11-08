@@ -53,8 +53,7 @@ The command-line tasks (`accounts:create`, `license:status`, `doctor`, ...) run 
   workflow histories, SDK leases and waits, session revocations, throttles, invites, schedule state and leader leases.
   Nothing in Redis is the only copy of an account, a token or the audit trail.
 
-Redis 5 or newer is needed by the server's own throttles; the SDK gateway claims tasks with `LMOVE`, which needs Redis
-6.2. Use a `noeviction` or `volatile-*` policy (the bundled Compose file runs Redis with `--appendonly yes` and
+Redis 6.2 or newer is required. Use a `noeviction` or `volatile-*` policy (the bundled Compose file runs Redis with `--appendonly yes` and
 `--maxmemory-policy noeviction`). Sentinel and Cluster are not supported.
 
 ## Several instances
@@ -67,15 +66,13 @@ sessions are needed. Per instance: the telemetry history, the request counters o
 
 ## Why the SDKs talk to a gateway
 
-Direct Redis access for the SDKs was considered and declined (`templates/sdks/CONTRACT.md`): the rules for retries,
+Direct Redis access for the SDKs was considered and declined: the rules for retries,
 dead letters, leases and delayed jobs have one implementation, the workflow rules another (the joobq-pro engine's); joobq-pro's storage format
 stays private; workers never hold the Redis credentials or the sealing keys; enqueues and starts are audited and queue
 pauses and concurrency limits apply. More throughput comes from more server instances, not a separate gateway image.
 
-## Deployment models
+## Deployment model
 
-| Product | Entry point | What it is |
-|---|---|---|
-| Self-hosted | `joobqui-selfhosted` (`Dockerfile.selfhosted`) | The console API and the SDK gateway behind the deployment licence gate; accounts in your PostgreSQL. This site documents it. |
-| Operations agent | `joobqui-agent` (`Dockerfile.agent`) | The same API behind an operations gate, without browser login, the static console or the licence gate, plus a queue worker. |
-| SaaS control plane | `joobqui` (`Dockerfile`) | The multi-tenant portal at app.joobq.io: organizations, licences, Pro keys. Documented for maintainers in `docs/control-plane/`. |
+You run one product: the self-hosted server, `joobqui-selfhosted` (`./joobqui` inside its container image). It serves
+the console, its API and the SDK gateway behind the deployment licence gate, and keeps accounts in your PostgreSQL.
+This site documents it.

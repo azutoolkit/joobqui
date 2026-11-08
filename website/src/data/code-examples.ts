@@ -42,13 +42,13 @@ export const heroExamples: CodeExample[] = [
   {
     id: 'job',
     label: 'Define a Job',
-    caption: 'A typed Crystal job with an AES-256-GCM sealed field, and a delayed enqueue of it. MIT licensed; from the conformance worker.',
+    caption: 'A typed Crystal job with an AES-256-GCM sealed field, and a delayed enqueue of it. MIT licensed; tested against a real server.',
     product: 'oss',
     files: [
       {
-        filename: 'examples/conformance/crystal/worker.cr',
+        filename: 'worker.cr',
         lang: 'crystal',
-        code: `# examples/conformance/crystal/worker.cr (excerpt): a job with a sealed field
+        code: `# worker.cr (excerpt): a job with a sealed field
 struct SealedJob
   include JoobQ::Job
 
@@ -87,9 +87,9 @@ when "conf.produce"
     product: 'console',
     files: [
       {
-        filename: 'examples/conformance/python/worker.py',
+        filename: 'worker.py',
         lang: 'python',
-        code: `# examples/conformance/python/worker.py (excerpt): jobs through the SDK gateway
+        code: `# worker.py (excerpt): jobs through the SDK gateway
 @job("conf.retry", queue=QUEUE, retries=3)
 def retry_job(payload, ctx):
     if ctx.attempt < 3:
@@ -119,9 +119,9 @@ def produce_job(payload, ctx):
     product: 'pro',
     files: [
       {
-        filename: 'examples/conformance/crystal/worker.cr',
+        filename: 'worker.cr',
         lang: 'crystal',
-        code: `# examples/conformance/crystal/worker.cr (excerpt of Conf.blueprints)
+        code: `# worker.cr (excerpt): two workflows
 workflow "conf-saga-#{LANG}" do
   step "reserve", Reserve, input: {probe: input(:probe)}, compensate: compensation(Release, input: ref("steps.reserve.output.reservation"))
   step "charge", Charge
@@ -134,9 +134,9 @@ workflow "conf-signal-#{LANG}" do
 end,`,
       },
       {
-        filename: 'examples/conformance/python/worker.py',
+        filename: 'worker.py',
         lang: 'python',
-        code: `# examples/conformance/python/worker.py (excerpt of blueprints())
+        code: `# worker.py (excerpt): the same workflows as blueprints
 wf("saga").step("reserve", reserve, input={"probe": input("probe")},
                 compensate=compensation(release, input=output("reserve", "reservation")))
           .step("charge", charge),

@@ -22,7 +22,6 @@ const GENERATED = (source) =>
 // A link to a hand-written page, or its label alone while the page does not exist yet.
 const pageLink = (page, label = 'page') =>
   existsSync(join(S.SITE, page)) ? `[${label}](../${page.replace(/\.md$/, '').replace(/index$/, '')})` : label;
-const github = (path) => `https://github.com/azutoolkit/joobqui/blob/master/${path}`;
 
 // --- Snippets ----------------------------------------------------------------------------------------------------------
 function writeSnippets() {
@@ -44,19 +43,23 @@ function writeSnippets() {
     }
     let text = `::: code-group\n\n${tabs.join('\n\n')}\n\n:::\n`;
     if (notes.length) text += `\n::: details Not in every language\n${notes.map((n) => `- ${S.md(n)}`).join('\n')}\n:::\n`;
-    text += `\n<p class="snippet-source">From the conformance workers in <a href="${github('examples/conformance')}"><code>examples/conformance/</code></a>, which <code>script/sdk-conformance</code> runs against a real server.</p>\n`;
+    text += `\n<p class="snippet-source">Tested against a real server in every language shown.</p>\n`;
     out(`snippets/${group}.md`, text);
   }
 }
 
 // --- Configuration ------------------------------------------------------------------------------------------------------
 function writeConfiguration() {
-  const rows = S.envFile('deploy/selfhosted.env.example');
+  // config_site_hidden: variables of the example file that the public site leaves out (docs/reference-data.yml says why).
+  const hidden = new Set(S.referenceData().config_site_hidden || []);
+  const rows = S.envFile('deploy/selfhosted.env.example')
+    .map((r) => ({ ...r, vars: r.vars.filter((v) => !hidden.has(v.name)) }))
+    .filter((r) => r.vars.length);
   const extra = S.referenceData().config_extra;
   const sections = [...new Set(rows.map((r) => r.section))];
   let text = `---\ntitle: Configuration\noutline: [2, 2]\n---\n${GENERATED('deploy/selfhosted.env.example and docs/reference-data.yml')}`;
-  text += `# Configuration\n\nEvery environment variable a self-hosted JoobQUI server reads. The descriptions are the comments of [\`deploy/selfhosted.env.example\`](${github('deploy/selfhosted.env.example')}), the file to copy when you deploy. A variable written without \`#\` there is one you are expected to set; the others show their default or an example.\n\n`;
-  text += `Secrets can also be given as files: \`DATABASE_URL\`, \`SESSION_SECRET\`, \`REDIS_URL\`, \`JOOBQUI_LICENSE\`, \`JOOBQUI_SAAS_CLIENT_SECRET\` and \`JOOBQUI_SDK_TOKEN\` each accept \`NAME_FILE=/run/secrets/name\` (setting both forms stops the start).\n\n`;
+  text += `# Configuration\n\nThe environment variables of a self-hosted JoobQUI server. The descriptions are the comments of \`selfhosted.env.example\`, the file of the deployment bundle to copy when you deploy. A variable written without \`#\` there is one you are expected to set; the others show their default or an example.\n\n`;
+  text += `Secrets can also be given as files: \`DATABASE_URL\`, \`SESSION_SECRET\`, \`REDIS_URL\`, \`JOOBQUI_LICENSE\` and \`JOOBQUI_SDK_TOKEN\` each accept \`NAME_FILE=/run/secrets/name\` (setting both forms stops the start).\n\n`;
   for (const section of sections) {
     text += `## ${S.md(section)}\n\n| Variable | In the example file | What it does |\n|---|---|---|\n`;
     for (const r of rows.filter((x) => x.section === section)) {
@@ -66,8 +69,8 @@ function writeConfiguration() {
     }
     text += '\n';
   }
-  text += `## Also read\n\nThese are read by the code but not listed in the example file.\n\n| Variable | Default | What it does | Read in |\n|---|---|---|---|\n`;
-  for (const e of extra) text += `| \`${e.name}\` | ${S.cell(e.default)} | ${S.cell(e.description)} | \`${e.file}\` |\n`;
+  text += `## Also read\n\nThese are read by the server but not listed in the example file.\n\n| Variable | Default | What it does |\n|---|---|---|\n`;
+  for (const e of extra) text += `| \`${e.name}\` | ${S.cell(e.default)} | ${S.cell(e.description)} |\n`;
   out('reference/configuration.md', text);
 }
 
@@ -88,7 +91,7 @@ function writeRestApi(pro) {
     (groups[key] ||= []).push(o);
   }
   let text = `---\ntitle: REST API\noutline: [2, 3]\n---\n${GENERATED('spec/golden/openapi.json')}`;
-  text += `# REST API\n\nEvery operation of \`/api/v1\`, from the OpenAPI document the server publishes at \`GET /api/v1/openapi.json\` (the golden copy in [\`spec/golden/openapi.json\`](${github('spec/golden/openapi.json')}) is generated under a Pro licence, so it lists the Pro routes too). The SDK gateway has its own document at \`GET /api/v1/sdk/openapi.json\`.\n\n`;
+  text += `# REST API\n\nEvery operation of \`/api/v1\`, from the OpenAPI document the server serves at \`GET /api/v1/openapi.json\` (this page lists the Pro routes too; a server without a Pro key leaves them out of its document). The SDK gateway has its own document at \`GET /api/v1/sdk/openapi.json\`.\n\n`;
   text += `- **Authentication.** \`Authorization: Bearer <token>\`, or the console's session cookie plus \`X-Requested-With: joobqui\` on state-changing calls. The \`/api/v1/sdk/*\` routes take \`Authorization: Bearer $JOOBQUI_SDK_TOKEN\` instead.\n`;
   text += `- **Role.** The least role of each operation (\`viewer\` < \`operator\` < \`admin\`); too low a role answers \`403 forbidden_role\`. See [Roles and permissions](./roles.md).\n`;
   text += `- **Errors.** Always \`{"error": {code, message, details, request_id}}\`; see [Error codes](./errors.md).\n`;
@@ -131,19 +134,26 @@ function writeRoles() {
 
 // --- CLI ----------------------------------------------------------------------------------------------------------------
 function writeCli() {
-  const { tasks } = S.cliTasks();
-  const commands = S.referenceData().commands;
+  const data = S.referenceData();
+  const hidden = new Set(data.cli_site_hidden || []);
+  const wording = data.cli_site_text || {};
+  const tasks = S.cliTasks().tasks.filter((t) => !hidden.has(t.usage.split(' ')[0]));
+  const commands = data.commands;
   let text = `---\ntitle: Command line\n---\n${GENERATED('src/cli/self_hosted_cli.cr (USAGE) and docs/reference-data.yml')}`;
   text += `# Command line\n\nThe self-hosted binary is \`bin/joobqui-selfhosted\` (\`./joobqui\` inside the image). Run a task with the same environment as the server: it reads the same database and Redis. Any first argument shaped like \`task:name\` that is not a task is refused (exit status 1) instead of starting the server.\n\n## Commands\n\n| Command | What it does |\n|---|---|\n`;
   for (const c of commands) text += `| \`${c.command}\` | ${S.cell(c.description)} |\n`;
-  text += `\n## Tasks\n\nThe tasks of \`JoobQUI::Cli\`, as its usage text describes them.\n\n| Task | What it does |\n|---|---|\n`;
-  for (const t of tasks) text += `| \`${t.usage}\` | ${S.cell(t.text.charAt(0).toUpperCase() + t.text.slice(1))} |\n`;
+  text += `\n## Tasks\n\nThe tasks of the binary, as its usage text describes them.\n\n| Task | What it does |\n|---|---|\n`;
+  for (const t of tasks) {
+    const what = wording[t.usage.split(' ')[0]] || t.text;
+    text += `| \`${t.usage}\` | ${S.cell(what.charAt(0).toUpperCase() + what.slice(1))} |\n`;
+  }
   out('reference/cli.md', text);
 }
 
 // --- Errors ---------------------------------------------------------------------------------------------------------------
 function writeErrors() {
-  const codes = S.errorCodes();
+  const hidden = new Set(S.referenceData().errors_site_hidden || []);
+  const codes = S.errorCodes().filter((c) => !hidden.has(c.code));
   const merged = [];
   for (const c of codes) {
     const same = merged.find((m) => m.code === c.code && m.status === c.status);
@@ -165,7 +175,7 @@ function writeMatrix() {
   const { nativeNa, gaps } = S.conformance();
   const head = S.LANGS.map((l) => S.LABEL[l]).join(' | ');
   let text = `---\ntitle: Feature matrix\n---\n${GENERATED('docs/features.yml and script/sdk-conformance')}`;
-  text += `# Feature matrix\n\nWhat each feature is, which edition it needs and where it is available. **Core** runs without a key; **Pro** needs a JoobQ Pro key (see ${pageLink('evaluate/licensing.md', 'Licensing')}). In the language columns, ✓ means the SDK (or the Crystal library) has it and \`script/sdk-conformance\` checks it in that language; ○ means it is there but no conformance scenario checks it; – means not available; n/a means the scenario does not apply to the Crystal reference, which uses the JoobQ libraries directly.\n\n`;
+  text += `# Feature matrix\n\nWhat each feature is, which edition it needs and where it is available. **Core** runs without a key; **Pro** needs a JoobQ Pro key (see ${pageLink('evaluate/licensing.md', 'Licensing')}). In the language columns, ✓ means the SDK (or the Crystal library) has it and it is tested against a real server in that language; ○ means it is there but not tested in that language yet; – means not available; n/a means the test does not apply to Crystal, which uses the JoobQ libraries directly.\n\n`;
   text += `| Feature | Edition | Status | ${head} | Page |\n|---|---|---|${S.LANGS.map(() => ':-:').join('|')}|---|\n`;
   for (const r of rows) {
     const langs = new Set(S.languagesOf(r));
@@ -202,8 +212,8 @@ function writeProIndex() {
   text += `## SDK gateway routes that answer 402\n\nThese routes always exist. Without a valid Pro key they answer \`402 Payment Required\` with the error code \`pro_required\` in the usual envelope (\`{"error": {"code": "pro_required", ...}}\`), as the table says. The Core routes beside them are never gated.\n\n`;
   text += `| Route | When it answers 402 |\n|---|---|\n`;
   for (const g of gated) text += `| \`${g.route}\` | ${S.cell(notes[g.route] || '')} |\n`;
-  text += `\n## Console and API routes that exist only with a key\n\nThe server registers these routes when it starts with a valid Pro key. Started without one, they are not there: they answer like any unknown path (\`401\` to a caller that is not signed in, \`404 not_found\` otherwise) and \`GET /api/v1/capabilities\` reports \`features.pro: false\`, so the console hides them.\n\n| Route | Resource |\n|---|---|\n`;
-  for (const r of consoleRoutes) text += `| \`${r.verb} ${r.path}\` | \`${r.resource}\` |\n`;
+  text += `\n## Console and API routes that exist only with a key\n\nThe server registers these routes when it starts with a valid Pro key. Started without one, they are not there: they answer like any unknown path (\`401\` to a caller that is not signed in, \`404 not_found\` otherwise) and \`GET /api/v1/capabilities\` reports \`features.pro: false\`, so the console hides them.\n\n| Route |\n|---|\n`;
+  for (const r of consoleRoutes) text += `| \`${r.verb} ${r.path}\` |\n`;
   text += `\n## Pro fields and values\n\n| Field | Where | Pro when |\n|---|---|---|\n`;
   text += `| \`unique_mode\` | \`POST /api/v1/sdk/jobs\`, each job of \`POST /api/v1/sdk/jobs/batch\` | \`until_executing\` or \`until_executed\` together with a \`unique_key\`; \`while_locked\` (the default) is Core |\n`;
   text += `| \`kind\` | \`POST /api/v1/sdk/schedules\` | \`workflow\`; \`job\` is Core. The SDKs register \`job\` schedules only |\n`;

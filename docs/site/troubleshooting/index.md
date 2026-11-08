@@ -11,8 +11,9 @@ The console has no workflow or alert pages.
 **What to do.**
 1. `GET /api/v1/capabilities` (no sign-in needed): `features.pro` says whether this server has Pro on.
 2. Give the server a key: connected to the portal it arrives with the licence heartbeat (`./joobqui license:refresh` runs
-   one); otherwise set `JOOBQ_PRO_LICENSE` or `JOOBQ_PRO_LICENSE_FILE`. A developer key is refused in production.
-3. Restart the server: it builds the workflow engine client and the alert manager when it starts.
+   one); otherwise set `JOOBQ_PRO_LICENSE` or `JOOBQ_PRO_LICENSE_FILE`. A developer key is for development only and is
+   not licensed for production.
+3. Restart the server: it turns its Pro features on when it starts.
 
 See [Licensing: Core and Pro](/evaluate/licensing).
 
