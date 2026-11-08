@@ -25,6 +25,7 @@ watch(() => props.item.set, () => (replacing.value = false))
         <Badge v-else-if="!item.editable" variant="muted">read-only</Badge>
         <Badge v-if="item.apply === 'live' && item.editable" variant="success"><Zap aria-hidden="true" /> live</Badge>
         <Badge v-if="item.pending_restart" variant="warning">restart to apply</Badge>
+        <Badge v-if="item.not_applied" variant="danger">saved but not applied</Badge>
       </Label>
       <p class="font-mono text-xs text-muted-foreground">{{ item.name }}</p>
       <p class="text-xs text-muted-foreground">{{ item.help }}</p>
@@ -57,6 +58,7 @@ watch(() => props.item.set, () => (replacing.value = false))
         :inputmode="item.type === 'int' ? 'numeric' : undefined" :model-value="modelValue" :placeholder="placeholder" :aria-invalid="!!error"
         autocomplete="off" @update:model-value="(v) => emit('update:modelValue', String(v))" />
       <p v-if="error" class="text-xs text-danger" role="alert">{{ item.name }} {{ error }}</p>
+      <p v-if="item.not_applied" class="text-xs text-danger">Saved but not applied at this start: {{ item.not_applied }}. Fix it, then restart.</p>
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{{ sourceLabel(item) }}</span>
         <span v-if="item.updated_at">· changed {{ formatRelative(item.updated_at, now) }}{{ item.updated_by ? ` by ${item.updated_by}` : '' }}</span>

@@ -115,11 +115,12 @@ module JoobQUI::Settings
                    @notify : Proc(Nil) = -> { },
                    @reload : Proc(Nil) = -> { },
                    @restart : Proc(Nil) = -> { },
-                   @redis_check : Proc(Values, Result) = ->(values : Values) { Bootstrap::ConnectionCheck.redis(values) },
+                   @redis_check : Proc(Values, Result) = ->(values : Values) { Bootstrap::ConnectionCheck.redis(values, cap: MAX_CHECKS) },
                    @postgres_check : Proc(String, Result) = ->Admin.check_postgres(String),
                    @smtp_check : Proc(Values, String, Result) = ->(values : Values, to : String) { Admin.send_test_mail(values, to) },
                    @pause : Proc(Time::Span, Nil)? = nil,
-                   @board : ReconnectBoard = MemoryBoard.new)
+                   @board : ReconnectBoard = MemoryBoard.new,
+                   @not_applied : Array(Checks::Skipped) = Boot.not_applied)
     end
 
     # This process's id: it changes with every start, so the console can tell a restart has happened.
@@ -138,11 +139,13 @@ module JoobQUI::Settings
       document = load_document
       unreadable = [] of String
       saved = @store.read(@sealer, unreadable)
-      items = Catalog::ENTRIES.map { |entry| view(entry, document, saved) }
+      skipped = @not_applied.to_h { |item| {item.name, item} }
+      items = Catalog::ENTRIES.map { |entry| view(entry, document, saved, skipped[entry.name]?) }
       pending = items.select(&.pending_restart).map { |item| Api::Views::PendingSetting.new(item.name, item.label) }
       pending << Api::Views::PendingSetting.new("licence", "Licence") if licence_pending?(document)
       groups = Group.values.map { |group| Api::Views::SettingGroup.new(group.wire, group.label, group.critical?) }
-      Api::Views::SettingsList.new(groups, items, pending, unreadable, BOOT_ID)
+      Api::Views::SettingsList.new(groups, items, pending, unreadable, BOOT_ID,
+        @not_applied.map { |item| Api::Views::NotApplied.new(item.name, item.reason, item.effect) })
     end
 
     # The values the live settings have now (every live name the environment does not set; nil: the default).
@@ -151,14 +154,16 @@ module JoobQUI::Settings
       Catalog.live_names.reject { |name| locked?(name) }.to_h { |name| {name, saved[name]?.try(&.value)} }
     end
 
-    private def view(entry : Entry, document : Bootstrap::Document?, saved : Hash(String, Saved)) : Api::Views::Setting
+    private def view(entry : Entry, document : Bootstrap::Document?, saved : Hash(String, Saved), skipped : Checks::Skipped?) : Api::Views::Setting
       locked = entry.editable? && locked?(entry.name)
       record = entry.store.database? && !locked ? saved[entry.name]? : nil
       source, value = current(entry, document, saved)
-      pending = entry.editable? && !locked && entry.apply.restart? && canonical(entry, value) != canonical(entry, @started[entry.name]?)
+      # A value the start left out is not waiting for a restart: it would be left out again until it is fixed.
+      pending = entry.editable? && !locked && entry.apply.restart? && skipped.nil? && canonical(entry, value) != canonical(entry, @started[entry.name]?)
       Api::Views::Setting.new(entry.name, entry.group.wire, entry.label, entry.kind.wire, entry.help, entry.store.to_s.underscore,
         entry.apply.to_s.underscore, entry.editable? && !locked, locked, entry.secret?, !value.nil?, entry.secret? ? nil : value,
-        entry.default, source, entry.options, entry.min, entry.max, pending, record.try(&.updated_at.to_unix_ms), record.try(&.updated_by))
+        entry.default, source, entry.options, entry.min, entry.max, pending, record.try(&.updated_at.to_unix_ms), record.try(&.updated_by),
+        skipped.try { |item| "#{item.reason}; #{item.effect}" })
     end
 
     # A value in its stored form, so `True` and `true` (or ` 60`) are the same; one that does not pass stays as it is.
@@ -212,18 +217,39 @@ module JoobQUI::Settings
         raise Rejected.new(errors) unless errors.empty?
         test_connections(file, document) unless file.empty?
         rows = database.map { |name, value| {name, value.try { |plain| stored(name, plain) }} }
-        begin
-          @store.put_all(rows, by)
-        rescue ex : DB::Error | IO::Error
-          raise Unavailable.new("settings_unavailable", "The settings could not be saved: PostgreSQL did not take them. Nothing was changed.")
+        if file.empty?
+          commit(rows, by)
+        else
+          # The file's lock is taken, and the file read and its directory checked, before the rows are committed: a
+          # data volume that cannot take the change fails it before anything is saved.
+          committed = false
+          begin
+            @bootstrap.locked do
+              current = @bootstrap.load
+              raise Bootstrap::Invalid.new("#{@bootstrap.dir} is not writable") unless @bootstrap.writable?
+              commit(rows, by)
+              committed = true
+              values = current.try(&.values.dup) || Values.new
+              file.each { |name, value| value ? (values[name] = value) : values.delete(name) }
+              @bootstrap.save(values, current.try(&.license))
+            end
+          rescue ex : Bootstrap::Invalid
+            after_save if committed # what was saved (the rows) still reaches the instances
+            raise Unavailable.new("data_dir_not_writable", ex.message.to_s)
+          end
         end
-        save_file(file) unless file.empty?
         after_save
         wanted.keys
       end
     end
 
     @update_lock = Sync::Mutex.new
+
+    private def commit(rows : Array({String, String?}), by : String) : Nil
+      @store.put_all(rows, by)
+    rescue ex : DB::Error | IO::Error
+      raise Unavailable.new("settings_unavailable", "The settings could not be saved: PostgreSQL did not take them. Nothing was changed.")
+    end
 
     # Tells the other instances (their next poll reloads) and reloads here. A failure here does not undo the save: the
     # instances pick it up at their next reload or restart.
@@ -303,6 +329,8 @@ module JoobQUI::Settings
       end
       candidate = connections(document, file)
       if changed = REDIS_NAMES.find { |name| file.has_key?(name) }
+        # Before anything connects: a saved password is never sent to a server the change points at.
+        guard_redis!(connections(document, {} of String => String?), candidate, file)
         result = Admin.coarse("Redis", guarded { @redis_check.call(candidate) })
         errors[changed] = "was not saved: #{result.message}" unless result.ok
       end
@@ -358,9 +386,7 @@ module JoobQUI::Settings
       case kind
       when "redis"
         current, candidate = connections(document, {} of String => String?), connections(document, wanted)
-        if redis_destination(candidate) != redis_destination(current) && !wanted.has_key?("REDIS_PASS") && redis_secret?(current)
-          raise Rejected.new({"REDIS_PASS" => "enter the password to test a different server: the saved one is only sent to its own server"})
-        end
+        guard_redis!(current, candidate, wanted)
         Admin.coarse("Redis", guarded { @redis_check.call(candidate) })
       when "postgres"
         url = connections(document, wanted)["DATABASE_URL"]? || return Result.new(false, "Enter the PostgreSQL URL.")
@@ -371,7 +397,7 @@ module JoobQUI::Settings
         current, candidate = mail({} of String => String?), mail(wanted)
         destination = ->(v : Values) { {v["SMTP_HOST"]?, v["SMTP_PORT"]?, v["SMTP_USERNAME"]?} }
         if destination.call(candidate) != destination.call(current) && !wanted.has_key?("SMTP_PASSWORD") && current.has_key?("SMTP_PASSWORD")
-          raise Rejected.new({"SMTP_PASSWORD" => "enter the password to test a different server: the saved one is only sent to its own server"})
+          raise Rejected.new({"SMTP_PASSWORD" => password_needed("SMTP_PASSWORD")})
         end
         Admin.coarse("Mail", guarded { @smtp_check.call(candidate, address) })
       end
@@ -384,16 +410,34 @@ module JoobQUI::Settings
        values["REDIS_USER"]? || uri.try(&.user) || ""}
     end
 
-    private def redis_secret?(values : Values) : Bool
-      values.has_key?("REDIS_PASS") || !(values["REDIS_URL"]?.try { |url| URI.parse(url).password rescue nil }).nil?
+    # A saved or environment Redis secret that would go to another server than its own is refused (`Rejected`) before
+    # anything connects: the password in `REDIS_PASS` (which also overrides a URL's) and the one inside `REDIS_URL`,
+    # unless the change itself replaces it.
+    private def guard_redis!(current : Values, candidate : Values, change : Hash(String, String?)) : Nil
+      return if redis_destination(candidate) == redis_destination(current)
+      leaking = [] of String
+      leaking << "REDIS_PASS" if current.has_key?("REDIS_PASS") && !change.has_key?("REDIS_PASS")
+      leaking << "REDIS_URL" if !change.has_key?("REDIS_URL") && !(current["REDIS_URL"]?.try { |url| URI.parse(url).password rescue nil }).nil?
+      return if leaking.empty?
+      raise Rejected.new(leaking.to_h { |name| {name, password_needed(name)} })
     end
 
+    private def password_needed(name : String) : String
+      if locked?(name)
+        "holds a password set by the environment, which is only sent to its own server: to use another server, change it in the environment"
+      else
+        "needs the password for the other server: the saved one is only sent to its own server"
+      end
+    end
+
+    # At most this many connection checks at once, counting the ones that gave up waiting but have not ended yet: the
+    # default checks claim a slot atomically (`ConnectionCheck.within` with `cap`) and refuse when none is free.
     MAX_CHECKS = 4
 
-    # At most `MAX_CHECKS` connection tests at once, counting the ones that gave up waiting but have not ended yet.
     private def guarded(& : -> Result) : Result
-      raise Busy.new if Bootstrap::ConnectionCheck.running >= MAX_CHECKS
       yield
+    rescue Bootstrap::ConnectionCheck::Busy
+      raise Busy.new
     end
 
     # A failed check in coarse words; what it found when it worked (the server's version) is kept.
@@ -428,7 +472,7 @@ module JoobQUI::Settings
     end
 
     def self.check_postgres(url : String) : Result
-      Bootstrap::ConnectionCheck.postgres(url)
+      Bootstrap::ConnectionCheck.postgres(url, cap: MAX_CHECKS)
     end
 
     # Sends one test message with *values*, giving up after `ConnectionCheck::TIMEOUT`.
@@ -436,7 +480,7 @@ module JoobQUI::Settings
       host, user = values["SMTP_HOST"]?, values["SMTP_USERNAME"]?
       return Result.new(false, "Enter the SMTP host and user name: mail is sent only with both.") unless EmailService.ready?(host, user)
       password = values["SMTP_PASSWORD"]? || ""
-      Bootstrap::ConnectionCheck.within("Mail", [password]) do
+      Bootstrap::ConnectionCheck.within("Mail", [password], cap: MAX_CHECKS) do
         client = SmtpClient.new(host.not_nil!, (values["SMTP_PORT"]? || "587").to_i, user.not_nil!, password,
           values["SMTP_FROM"]? || "noreply@joobq.io", values["SMTP_FROM_NAME"]? || "JoobQ")
         client.deliver(to, "JoobQ test message", "<p>This is a test message from your JoobQ server's Settings page. Mail works.</p>")
@@ -492,12 +536,13 @@ module JoobQUI::Settings
       state
     end
 
-    # The reconnect started on this instance, else the one another instance started (from the board).
+    # The reconnect started on this instance while it is pending; otherwise the newest on the board (another instance may
+    # have started one since this one ended), else this instance's finished one.
     def reconnect_state : Api::Views::Reconnect?
-      if session = @lock.synchronize { @session }
-        return state_of(session)
-      end
-      @board.get
+      session = @lock.synchronize { @session }
+      local = session.try { |s| state_of(s) }
+      return local if local && local.status == "pending"
+      @board.get || local
     rescue ex
       ::Log.for("joobqui.settings").warn { "The reconnect status could not be read (#{ex.class.name})." }
       nil

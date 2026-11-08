@@ -37,7 +37,12 @@ its client id, a weak SDK token, more idle database connections than the pool, e
 production). Connections are tested before they are saved (Redis answers `PING`, PostgreSQL a query), so a typo cannot
 lock the server out of its own data. A new PostgreSQL URL is asked for again: another database has other accounts and
 settings, and an empty one has none. If a saved value would still stop a start (an environment changed meanwhile), the
-server skips it, says which setting in its log, and starts.
+server leaves out as little as it can (a bad role map, not the whole provider), says which setting and what that means
+in its log, shows it in a red banner on this page ("saved but not applied"), and starts. Two cases fail closed: if email
+verification is left out while sign-up is open, sign-up is closed until the next start; if single sign-on is left out
+while "single sign-on only" is on, passwords keep working for everyone (otherwise nobody could sign in) and the banner
+says so. Pointing Redis at another server needs that server's password in the same change: a saved password is never
+sent anywhere else (one set by the environment must be changed there).
 
 **Test Redis**, **Test PostgreSQL** and **Send a test message** try the values in the form without saving them, give up
 after 5 seconds and answer in plain words (unreachable, timed out, authentication failed, TLS failed). A saved password

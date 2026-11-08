@@ -131,6 +131,13 @@ async function restart() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    <div v-if="list && list.not_applied.length" class="space-y-1 rounded-xl border border-danger/40 bg-danger/10 p-4 text-sm" role="alert" data-testid="not-applied-banner">
+      <p class="font-medium">Saved settings this start left out</p>
+      <p class="text-muted-foreground">With them the server would not have started, so it runs without them. Fix them below, then restart.</p>
+      <ul class="list-disc pl-5">
+        <li v-for="n in list.not_applied" :key="n.name"><code class="font-mono text-xs">{{ n.name }}</code>: {{ n.effect }} ({{ n.reason }})</li>
+      </ul>
+    </div>
     <p v-if="list && list.unreadable.length" class="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm" role="alert">
       These saved secrets cannot be opened with the current secrets key and read as not set: {{ list.unreadable.join(', ') }}. Enter them again.
     </p>

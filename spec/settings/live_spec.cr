@@ -22,6 +22,25 @@ describe JoobQUI::Settings::Live do
     reloads.get.should eq(3)
   end
 
+  it "waits for a reload under way when it stops" do
+    entered = Channel(Nil).new
+    finish = Channel(Nil).new
+    finished = Atomic(Int32).new(0)
+    calls = Atomic(Int32).new(0)
+    watcher = JoobQUI::Settings::Live.watch(-> { calls.add(1).to_s.as(String?) }, -> {
+      if calls.get > 1
+        entered.send(nil)
+        finish.receive
+        finished.add(1)
+      end
+      nil
+    }, every: 5.milliseconds)
+    entered.receive # a reload is under way
+    spawn { sleep 20.milliseconds; finish.send(nil) }
+    watcher.stop
+    finished.get.should eq(1)
+  end
+
   it "reads the environment until it has values, then those, with nil meaning the default" do
     ENV["JOOBQUI_LIVE_SPEC"] = "from-env"
     JoobQUI::Settings::Live.value("JOOBQUI_LIVE_SPEC").should eq("from-env")

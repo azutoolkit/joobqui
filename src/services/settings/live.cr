@@ -48,13 +48,14 @@ module JoobQUI::Settings
       end
     end
 
-    # The reloader's fiber: `stop` ends it at once (it waits on a channel, not a sleep).
+    # The reloader's fiber: `stop` ends it at once (it waits on a channel, not a sleep), after a reload under way.
     class Watcher
-      def initialize(@stop : ::Channel(Nil))
+      def initialize(@stop : ::Channel(Nil), @done : ::Channel(Nil))
       end
 
       def stop : Nil
         @stop.close
+        @done.receive?
       end
     end
 
@@ -63,12 +64,22 @@ module JoobQUI::Settings
     # values and is tried again at the next poll.
     def self.watch(version : -> String?, reload : -> Nil, every : Time::Span = POLL) : Watcher
       stop = ::Channel(Nil).new
+      done = ::Channel(Nil).new
       seen = version.call rescue nil
       begin
         reload.call
       rescue
       end
       spawn(name: "joobqui-settings-live") do
+        watch_loop(stop, version, reload, every, seen)
+      ensure
+        done.close
+      end
+      Watcher.new(stop, done)
+    end
+
+    private def self.watch_loop(stop : ::Channel(Nil), version : -> String?, reload : -> Nil, every : Time::Span, seen : String?) : Nil
+      begin
         loop do
           select
           when stop.receive?
@@ -86,7 +97,6 @@ module JoobQUI::Settings
           end
         end
       end
-      Watcher.new(stop)
     end
   end
 end

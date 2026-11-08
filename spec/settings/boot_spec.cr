@@ -21,15 +21,46 @@ describe JoobQUI::Settings::Boot do
     warnings = [] of String
     filled = JoobQUI::Settings::Boot.apply(saved({"JOOBQUI_SDK_TOKEN" => "weak-token-value", "JOOBQUI_OIDC_ISSUER" => "https://idp.example",
                                                   "JOOBQUI_SIGNUP" => "invite", "JOOBQUI_DB_POOL_SIZE" => "5", "JOOBQUI_DB_IDLE_POOL_SIZE" => "9"}), env, ->(text : String) { warnings << text; nil })
-    filled.sort.should eq(["JOOBQUI_SIGNUP"])
+    # The fewest values are left out: the idle size, not the pool size saved with it.
+    filled.sort.should eq(["JOOBQUI_DB_POOL_SIZE", "JOOBQUI_SIGNUP"])
     env.has_key?("JOOBQUI_SDK_TOKEN").should be_false
     env.has_key?("JOOBQUI_OIDC_ISSUER").should be_false
     env.has_key?("JOOBQUI_DB_IDLE_POOL_SIZE").should be_false
     env["JOOBQUI_SIGNUP"].should eq("invite")
-    warnings.size.should eq(4)
+    warnings.size.should eq(3)
+    warnings.join.should contain("single sign-on is OFF")
+    JoobQUI::Settings::Boot.not_applied.map(&.name).sort.should eq(%w[JOOBQUI_DB_IDLE_POOL_SIZE JOOBQUI_OIDC_ISSUER JOOBQUI_SDK_TOKEN])
     warnings.join.should contain("JOOBQUI_SDK_TOKEN")
     warnings.join.should_not contain("weak-token-value")
     JoobQUI::Settings::Boot.started["JOOBQUI_SDK_TOKEN"].should be_nil
+  end
+
+  it "leaves out only a bad role map, keeping the issuer and client it was saved with" do
+    env = {"JOOBQUI_PUBLIC_URL" => "https://q.example"}
+    sso = {"JOOBQUI_OIDC_ISSUER" => "https://idp.example", "JOOBQUI_OIDC_CLIENT_ID" => "c", "JOOBQUI_OIDC_CLIENT_SECRET" => "s", "JOOBQUI_OIDC_ROLE_MAP" => "admins=root"}
+    filled = JoobQUI::Settings::Boot.apply(saved(sso), env, ->(_text : String) { nil })
+    filled.sort.should eq(%w[JOOBQUI_OIDC_CLIENT_ID JOOBQUI_OIDC_CLIENT_SECRET JOOBQUI_OIDC_ISSUER])
+    env.has_key?("JOOBQUI_OIDC_ROLE_MAP").should be_false
+  end
+
+  it "fails closed: sign-up closes when email verification is left out, and single sign-on only is said loudly" do
+    env = {"CRYSTAL_ENV" => "production", "JOOBQUI_PUBLIC_URL" => "https://q.example"}
+    errors = [] of String
+    JoobQUI::Settings::Boot.apply(saved({"JOOBQUI_REQUIRE_EMAIL_VERIFICATION" => "true", "JOOBQUI_SIGNUP" => "open",
+                                         "JOOBQUI_OIDC_ISSUER" => "https://idp.example", "JOOBQUI_OIDC_ONLY" => "true"}), env, ->(text : String) { errors << text; nil })
+    env["JOOBQUI_SIGNUP"].should eq("closed")
+    env.has_key?("JOOBQUI_REQUIRE_EMAIL_VERIFICATION").should be_false
+    env["JOOBQUI_OIDC_ONLY"].should eq("true") # kept, but single sign-on is off, so passwords keep working
+    errors.join.should contain("email verification is OFF")
+    errors.join.should contain("sign-up is CLOSED for this run")
+    errors.join.should contain("passwords work for EVERY account")
+    skipped = JoobQUI::Settings::Boot.not_applied.to_h { |item| {item.name, item.effect} }
+    skipped["JOOBQUI_SIGNUP"].should eq("sign-up is CLOSED for this run")
+    skipped.has_key?("JOOBQUI_OIDC_ONLY").should be_true
+    # With sign-up not open nothing is forced.
+    closed = {"CRYSTAL_ENV" => "production"}
+    JoobQUI::Settings::Boot.apply(saved({"JOOBQUI_REQUIRE_EMAIL_VERIFICATION" => "true", "JOOBQUI_SIGNUP" => "invite"}), closed, ->(_text : String) { nil })
+    closed["JOOBQUI_SIGNUP"].should eq("invite")
   end
 
   it "keeps a saved value when the environment, not the value, breaks the check" do

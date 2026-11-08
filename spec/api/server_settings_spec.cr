@@ -63,10 +63,12 @@ module SettingsSpec
 
   def self.build(env = {} of String => String, operator = Set(String).new, started = {} of String => String?,
                  license : String? = OLD_KEY, file = {"DATABASE_URL" => DB_URL, "REDIS_HOST" => "redis.internal", "JOOBQUI_PUBLIC_URL" => "https://q.example"},
-                 sealer : JoobQUI::Settings::Sealer = SEALER, board : JoobQUI::Settings::ReconnectBoard = JoobQUI::Settings::MemoryBoard.new) : Built
+                 sealer : JoobQUI::Settings::Sealer = SEALER, board : JoobQUI::Settings::ReconnectBoard = JoobQUI::Settings::MemoryBoard.new,
+                 not_applied = [] of JoobQUI::Settings::Checks::Skipped,
+                 redis_check : Proc(Hash(String, String), Result)? = nil, bootstrap_dir : String? = nil) : Built
     # What the process started with: the file's values (as the bootstrap step put them in its environment), then *started*.
     started = file.transform_values(&.as(String?)).merge(started)
-    dir = File.tempname("joobqui-settings-spec")
+    dir = bootstrap_dir || File.tempname("joobqui-settings-spec")
     bootstrap = JoobQUI::Bootstrap::Store.new(dir, {} of String => String)
     bootstrap.save(file, license, INSTALLKEY)
     store = JoobQUI::Settings::MemoryStore.new
@@ -77,10 +79,10 @@ module SettingsSpec
       runtime: -> { JoobQUI::Settings::Runtime.new("active", true, "team", Time.unix(1_800_000_000)).as(JoobQUI::Settings::Runtime?) },
       notify: -> { raise "redis down" if probe.notify_fails; probe.notified += 1; nil },
       restart: -> { probe.restarted += 1; nil },
-      redis_check: ->(values : Hash(String, String)) { probe.redis << values; Result.new(probe.redis_ok, probe.redis_ok ? "Connected to Redis 7.4." : "Redis: connection refused") },
+      redis_check: redis_check || ->(values : Hash(String, String)) { probe.redis << values; Result.new(probe.redis_ok, probe.redis_ok ? "Connected to Redis 7.4." : "Redis: connection refused") },
       postgres_check: ->(url : String) { probe.postgres << url; Result.new(probe.postgres_ok, probe.postgres_ok ? "Connected to PostgreSQL 16." : "PostgreSQL: password authentication failed") },
       smtp_check: ->(values : Hash(String, String), to : String) { probe.mails << {values, to}; Result.new(true, "Sent a test message to #{to}.") },
-      pause: ->(_span : Time::Span) { sleep 5.milliseconds }, board: board)
+      pause: ->(_span : Time::Span) { sleep 5.milliseconds }, board: board, not_applied: not_applied)
     Built.new(AccessSpec.server(settings: admin), admin, store, bootstrap, portal, probe)
   end
 
@@ -431,14 +433,14 @@ describe "the Settings API" do
     built.store.write(SettingsSpec::SEALER, "SMTP_USERNAME", "bot", "ada")
     built.store.write(SettingsSpec::SEALER, "SMTP_PASSWORD", SettingsSpec::SMTP_PASS, "ada")
     elsewhere = ApiSpec.post("/api/v1/settings/test/redis", {values: {"REDIS_HOST" => "attacker.example"}}, headers: SettingsSpec.admin, on: built.server)
-    elsewhere["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("enter the password")
+    elsewhere["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("needs the password")
     built.probe.redis.should be_empty
     ApiSpec.post("/api/v1/settings/test/redis", {values: {"REDIS_HOST" => "attacker.example", "REDIS_PASS" => "typed"}}, headers: SettingsSpec.admin, on: built.server)["ok"].as_bool.should be_true
     built.probe.redis.last["REDIS_PASS"].should eq("typed")
     # The same server keeps its saved password.
     ApiSpec.post("/api/v1/settings/test/redis", {} of String => String, headers: SettingsSpec.admin, on: built.server)
     built.probe.redis.last["REDIS_PASS"].should eq("stored-redis-pw")
-    ApiSpec.post("/api/v1/settings/test/smtp", {values: {"SMTP_HOST" => "attacker.example"}, to: "a@example.com"}, headers: SettingsSpec.admin, on: built.server)["error"]["details"]["fields"]["SMTP_PASSWORD"].as_s.should contain("enter the password")
+    ApiSpec.post("/api/v1/settings/test/smtp", {values: {"SMTP_HOST" => "attacker.example"}, to: "a@example.com"}, headers: SettingsSpec.admin, on: built.server)["error"]["details"]["fields"]["SMTP_PASSWORD"].as_s.should contain("needs the password")
     built.probe.mails.should be_empty
 
     # Ten tests a minute per client.
@@ -446,15 +448,103 @@ describe "the Settings API" do
     ApiSpec.post("/api/v1/settings/test/postgres", {} of String => String, headers: SettingsSpec.admin, on: built.server).status.should eq(429)
   end
 
-  it "refuses a test while too many are still running, counting the ones it stopped waiting for" do
+  it "never sends a saved password to the server a save points at, and says when the environment holds it" do
+    built = SettingsSpec.build(file: {"DATABASE_URL" => SettingsSpec::DB_URL, "REDIS_HOST" => "redis.internal", "REDIS_PASS" => "stored-redis-pw"})
+    refused = SettingsSpec.put(built, {"REDIS_HOST" => "evil.example"})
+    refused["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("needs the password for the other server")
+    built.probe.redis.should be_empty # nothing connected
+    built.bootstrap.load.not_nil!.values["REDIS_HOST"].should eq("redis.internal")
+    SettingsSpec.put(built, {"REDIS_HOST" => "evil.example", "REDIS_PASS" => "its-own-pw"}).status.should eq(200)
+    built.probe.redis.last["REDIS_PASS"].should eq("its-own-pw")
+
+    # A password inside a saved URL counts too, unless the change brings its own URL.
+    url = SettingsSpec.build(file: {"DATABASE_URL" => SettingsSpec::DB_URL, "REDIS_URL" => "redis://:url-pw@redis.internal:6379"})
+    SettingsSpec.put(url, {"REDIS_PORT" => "6380"})["error"]["details"]["fields"]["REDIS_URL"].as_s.should contain("needs the password")
+    url.probe.redis.should be_empty
+
+    locked = SettingsSpec.build(env: {"REDIS_PASS" => "env-pw"}, operator: Set{"REDIS_PASS"})
+    message = SettingsSpec.put(locked, {"REDIS_HOST" => "evil.example"})["error"]["details"]["fields"]["REDIS_PASS"].as_s
+    message.should contain("set by the environment")
+    ApiSpec.post("/api/v1/settings/test/redis", {values: {"REDIS_HOST" => "evil.example"}}, headers: SettingsSpec.admin, on: locked.server)["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("set by the environment")
+    locked.probe.redis.should be_empty
+  end
+
+  it "shows saved values the start left out, with why, and does not count them as waiting for a restart" do
+    skipped = [JoobQUI::Settings::Checks::Skipped.new("JOOBQUI_SIGNUP", "email verification could not be applied", "sign-up is CLOSED for this run")]
+    built = SettingsSpec.build(not_applied: skipped, started: {"JOOBQUI_SIGNUP" => "closed".as(String?)})
+    built.store.write(SettingsSpec::SEALER, "JOOBQUI_SIGNUP", "open", "ada")
+    listed = ApiSpec.get("/api/v1/settings", headers: SettingsSpec.admin, on: built.server)
+    listed["not_applied"].as_a.map { |n| {n["name"].as_s, n["effect"].as_s} }.should eq([{"JOOBQUI_SIGNUP", "sign-up is CLOSED for this run"}])
+    signup = SettingsSpec.item(listed, "JOOBQUI_SIGNUP")
+    signup["not_applied"].as_s.should contain("sign-up is CLOSED")
+    signup["pending_restart"].as_bool.should be_false
+    listed["pending_restart"].as_a.should be_empty
+  end
+
+  it "refuses a mixed change whose file cannot be written before it commits any row" do
     built = SettingsSpec.build
+    # The data directory cannot take the file's lock (its lock file is a directory): as root a read-only mode would not stop it.
+    Dir.mkdir(File.join(built.bootstrap.dir, JoobQUI::Bootstrap::Store::LOCK_FILE))
+    failed = SettingsSpec.put(built, {"JOOBQUI_SIGNUP" => "invite", "REDIS_HOST" => "other-redis"})
+    {failed.status, failed["error"]["code"].as_s}.should eq({503, "data_dir_not_writable"})
+    built.store.rows.should be_empty
+    built.probe.notified.should eq(0)
+  end
+
+  it "refuses an environment token list holding a token instead of its hash" do
+    built = SettingsSpec.build
+    SettingsSpec.put(built, {"JOOBQUI_API_TOKENS" => "my-plain-token"})["error"]["details"]["fields"]["JOOBQUI_API_TOKENS"].as_s.should contain("SHA-256")
+    SettingsSpec.put(built, {"JOOBQUI_API_TOKENS" => "#{"a" * 64}:viewer,#{"b" * 64}"}).status.should eq(200)
+  end
+
+  it "shows a newer reconnect from the board over this instance's finished one" do
+    board = JoobQUI::Settings::MemoryBoard.new
+    built = SettingsSpec.build(board: board)
+    built.portal.approve = false
+    ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: built.server)
+    built.admin.reconnect_state.not_nil!.status.should eq("pending")
+    # Another instance starts a new code while this one is still pending: this one is shown.
+    board.put(JoobQUI::Api::Views::Reconnect.new("pending", "NEWC-ODE1", "https://portal.example/ui/connect", "https://portal.example/ui/connect?code=NEWC-ODE1", 600, nil))
+    built.admin.reconnect_state.not_nil!.user_code.should eq("ABCD-EFGH") # still pending here: this one
+    built.portal.approve = true
+    50.times { break if board.get.try(&.status) == "connected"; sleep 20.milliseconds }
+    # This one finished; a newer one started elsewhere wins.
+    board.put(JoobQUI::Api::Views::Reconnect.new("pending", "NEWC-ODE1", "https://portal.example/ui/connect", "https://portal.example/ui/connect?code=NEWC-ODE1", 600, nil))
+    built.admin.reconnect_state.not_nil!.user_code.should eq("NEWC-ODE1")
+  end
+
+  it "takes the last test slot atomically when many ask at once" do
+    JoobQUI::Bootstrap::ConnectionCheck.running.should eq(0)
+    release = Channel(Nil).new
+    started = Atomic(Int32).new(0)
+    busy = Atomic(Int32).new(0)
+    20.times do
+      spawn do
+        begin
+          JoobQUI::Bootstrap::ConnectionCheck.within("Hang", cap: 4) { started.add(1); release.receive; JoobQUI::Bootstrap::ConnectionCheck::Result.new(true, "") }
+        rescue JoobQUI::Bootstrap::ConnectionCheck::Busy
+          busy.add(1)
+        end
+      end
+    end
+    sleep 50.milliseconds
+    {started.get, busy.get, JoobQUI::Bootstrap::ConnectionCheck.running}.should eq({4, 16, 4})
+    4.times { release.send(nil) }
+    sleep 20.milliseconds
+    JoobQUI::Bootstrap::ConnectionCheck.running.should eq(0)
+  end
+
+  it "refuses a test while too many are still running, counting the ones it stopped waiting for" do
+    built = SettingsSpec.build(redis_check: ->(_values : Hash(String, String)) {
+      JoobQUI::Bootstrap::ConnectionCheck.within("Redis", cap: JoobQUI::Settings::Admin::MAX_CHECKS) { JoobQUI::Bootstrap::ConnectionCheck::Result.new(true, "Connected.") }
+    })
     release = Channel(Nil).new
     JoobQUI::Settings::Admin::MAX_CHECKS.times do
       spawn { JoobQUI::Bootstrap::ConnectionCheck.within("Hang") { release.receive; JoobQUI::Bootstrap::ConnectionCheck::Result.new(true, "") } }
     end
     Fiber.yield
     JoobQUI::Bootstrap::ConnectionCheck.running.should eq(JoobQUI::Settings::Admin::MAX_CHECKS)
-    busy = ApiSpec.post("/api/v1/settings/test/postgres", {} of String => String, headers: SettingsSpec.admin, on: built.server)
+    busy = ApiSpec.post("/api/v1/settings/test/redis", {} of String => String, headers: SettingsSpec.admin, on: built.server)
     {busy.status, busy.headers["Retry-After"]?}.should eq({429, "10"})
     JoobQUI::Settings::Admin::MAX_CHECKS.times { release.send(nil) }
     sleep 20.milliseconds

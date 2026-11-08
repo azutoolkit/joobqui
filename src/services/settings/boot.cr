@@ -14,6 +14,31 @@ module JoobQUI::Settings
 
     @@started = {} of String => String?
 
+    @@not_applied = [] of Checks::Skipped
+
+    # The saved values this start left out (shown on the Settings page), and what it did instead.
+    def self.not_applied : Array(Checks::Skipped)
+      @@not_applied
+    end
+
+    # What a left-out value must not open up. Email verification left out while sign-up is open: sign-up is closed for
+    # this run, or anyone could make an active account without proving the address. Single sign-on left out while
+    # "single sign-on only" is saved: passwords keep working (else nobody could sign in), loudly.
+    private def self.fail_closed(env : Hash(String, String) | ENV.class, saved : Hash(String, Saved), skipped : Array(Checks::Skipped),
+                                 error : Proc(String, Nil)) : Array(Checks::Skipped)
+      extra = [] of Checks::Skipped
+      if skipped.any? { |item| item.name == "JOOBQUI_REQUIRE_EMAIL_VERIFICATION" } && env["JOOBQUI_SIGNUP"]?.try(&.strip.downcase) == "open"
+        env["JOOBQUI_SIGNUP"] = "closed"
+        extra << Checks::Skipped.new("JOOBQUI_SIGNUP", "email verification could not be applied", "sign-up is CLOSED for this run")
+        error.call("sign-up is CLOSED for this run: it is open, but email verification could not be applied. Fix email verification or mail on the Settings page, then restart.")
+      end
+      if skipped.any? { |item| Checks::SSO_NAMES.includes?(item.name) } && Api::Sso::Config.truthy?(env["JOOBQUI_OIDC_ONLY"]?, false)
+        extra << Checks::Skipped.new("JOOBQUI_OIDC_ONLY", "single sign-on could not be applied", "passwords work for EVERY account until single sign-on is fixed")
+        error.call("single sign-on only (JOOBQUI_OIDC_ONLY) is set, but single sign-on could not be applied: passwords work for EVERY account until it is fixed on the Settings page.")
+      end
+      extra
+    end
+
     # The bootstrap file as the Settings page writes it, with its key kept before the key leaves the environment.
     class_property bootstrap_store : Bootstrap::Store? = nil
 
@@ -25,7 +50,7 @@ module JoobQUI::Settings
     # Fills *env* from *saved* (names the environment, the file or an earlier step already set are kept), then records
     # what every catalogued setting starts with. Returns the names it filled.
     def self.apply(saved : Hash(String, Saved), env : Hash(String, String) | ENV.class = ENV,
-                   warn : Proc(String, Nil) = ->(text : String) { STDERR.puts "WARNING: #{text}"; nil }) : Array(String)
+                   error : Proc(String, Nil) = ->(text : String) { Log.error { text }; STDERR.puts "ERROR: #{text}"; nil }) : Array(String)
       filled = [] of String
       saved.each do |name, item|
         entry = Catalog[name]? || next
@@ -34,11 +59,15 @@ module JoobQUI::Settings
         filled << name
       end
       # A saved value that would stop the start (the console checks before saving, but the rules or the environment may
-      # have changed since) is left out, so the server starts and an admin can fix it in the console.
-      Checks.drop_failing(env, filled).each do |name|
-        filled.delete(name)
-        warn.call("the setting #{name} saved in the console was not applied: with it the server would not start. Fix it on the Settings page.")
+      # have changed since) is left out, so the server starts and an admin can fix it in the console. Said at ERROR level
+      # with what it means, and shown on the Settings page (`not_applied`).
+      skipped = Checks.drop_failing(env, filled)
+      skipped.each do |item|
+        filled.delete(item.name)
+        error.call("the setting #{item.name} saved in the console was not applied (with it the server would not start): #{item.effect}. Fix it on the Settings page.")
       end
+      skipped.concat(fail_closed(env, saved, skipped, error))
+      @@not_applied = skipped
       remember(env)
       filled
     end

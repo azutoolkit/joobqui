@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createMockDriver } from '~/services/api/mockDriver'
+import { MockSettings } from '~/mock/settings'
 import { createLiveDriver } from '~/services/api/liveDriver'
 import type { Http } from '~/services/api/http'
 import { ApiError } from '~/types/api'
@@ -40,6 +41,18 @@ describe('settings drafts', () => {
     const items = [setting({ name: 'REDIS_HOST', value: 'a' }), setting({ name: 'DATABASE_URL', secret: true }), setting({ name: 'SMTP_HOST' })]
     expect(testValues('redis', items, { REDIS_HOST: 'b', DATABASE_URL: 'postgres://x', SMTP_HOST: 'm' })).toEqual({ REDIS_HOST: 'b' })
     expect(testValues('postgres', items, { DATABASE_URL: 'postgres://x' })).toEqual({ DATABASE_URL: 'postgres://x' })
+  })
+})
+
+describe('settings that a start left out', () => {
+  it('are listed with their effect and never wait for a restart', () => {
+    const settings = new MockSettings(() => 0)
+    expect(settings.list().not_applied).toEqual([])
+    settings.update({ JOOBQUI_SIGNUP: 'open' })
+    settings.notApplied = [{ name: 'JOOBQUI_SIGNUP', reason: 'email verification could not be applied', effect: 'sign-up is CLOSED for this run' }]
+    const list = settings.list()
+    expect(list.items.find((i) => i.name === 'JOOBQUI_SIGNUP')).toMatchObject({ pending_restart: false, not_applied: expect.stringContaining('CLOSED') })
+    expect(list.pending_restart).toEqual([])
   })
 })
 

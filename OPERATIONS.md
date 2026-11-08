@@ -109,7 +109,10 @@ process executes itself again); restart the others one at a time, or roll the de
 without the console, delete its row (`DELETE FROM settings WHERE name = '...'`) or set the variable in the environment,
 then restart. Connection changes are written to the bootstrap file under its lock, after a successful test. A saved
 value that would stop the start (the console refuses those, but the environment can change under them) is skipped at
-start with `WARNING: the setting NAME saved in the console was not applied`, so the server comes up and an admin fixes it.
+start with `ERROR: the setting NAME saved in the console was not applied ...: <effect>` (for example "single sign-on is OFF",
+"email verification is OFF"), so the server comes up, the Settings page shows it in a banner, and an admin fixes it. If
+email verification is left out while sign-up is open, sign-up is closed for that run; if single sign-on is left out while
+JOOBQUI_OIDC_ONLY is on, passwords keep working for everyone and the log says so.
 The routes need a console session made by signing in (no token) and stay open when the licence lapsed. A reconnect's
 status is kept in Redis (`joobqui:settings:reconnect`, no device code) for every instance to show; the instance that
 started it polls the portal. Re-authentication before these changes (a step-up) is a possible follow-up.

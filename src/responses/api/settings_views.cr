@@ -13,7 +13,13 @@ module JoobQUI::Api::Views
   record Setting, name : String, group : String, label : String, type : String, help : String, store : String,
     apply : String, editable : Bool, locked : Bool, secret : Bool, set : Bool, value : String?, default : String?,
     source : String, options : Array(String), min : Int64?, max : Int64?, pending_restart : Bool,
-    updated_at : Int64?, updated_by : String? do
+    updated_at : Int64?, updated_by : String?, not_applied : String? = nil do
+    include JSON::Serializable
+  end
+
+  # A saved value this start left out (with it the server would not have started), or a value the start changed to fail
+  # closed because of one: why, and what that means for this run.
+  record NotApplied, name : String, reason : String, effect : String do
     include JSON::Serializable
   end
 
@@ -25,7 +31,7 @@ module JoobQUI::Api::Views
   @[JSON::Serializable::Options(emit_nulls: true)]
   # `boot_id` changes with every start of the instance that answered (the console waits for it after a restart).
   record SettingsList, groups : Array(SettingGroup), items : Array(Setting), pending_restart : Array(PendingSetting),
-    unreadable : Array(String), boot_id : String do
+    unreadable : Array(String), boot_id : String, not_applied : Array(NotApplied) = [] of NotApplied do
     include JSON::Serializable
   end
 

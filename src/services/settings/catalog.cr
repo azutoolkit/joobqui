@@ -270,6 +270,8 @@ module JoobQUI::Settings
     HOSTS   = %w[REDIS_HOST SMTP_HOST]
     HOST    = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\[?[0-9A-Fa-f:.]+\]?)\z/
     HEADERS = %w[JOOBQUI_CLIENT_IP_HEADER]
+    # One entry of JOOBQUI_API_TOKENS: the token's SHA-256, never the token.
+    TOKEN_HASH = /\A[0-9a-fA-F]{64}(?::(?:viewer|operator|admin))?\z/
     # An HTTP field name (RFC 9110 token), narrowed to what proxies use.
     HEADER = /\A[A-Za-z0-9][A-Za-z0-9-]{0,63}\z/
 
@@ -307,6 +309,9 @@ module JoobQUI::Settings
       in .list?
         items = text.split(',').map(&.strip).reject(&.empty?)
         raise Invalid.new("must list at least one item (clear it to use the default)") if items.empty?
+        if entry.name == "JOOBQUI_API_TOKENS" && !items.all? { |item| TOKEN_HASH.matches?(item) }
+          raise Invalid.new("items must be SHA-256 hashes (64 hex digits), each optionally :viewer, :operator or :admin; never the tokens themselves")
+        end
         unless entry.options.empty?
           items = items.map(&.downcase)
           raise Invalid.new("items must be among #{entry.options.join(", ")}") unless items.all? { |item| entry.options.includes?(item) }

@@ -17,10 +17,10 @@ module JoobQUI::Bootstrap
 
     REDIS_NAMES = %w[REDIS_URL REDIS_HOST REDIS_PORT REDIS_USER REDIS_PASS REDIS_TLS REDIS_TLS_VERIFY REDIS_CA_FILE]
 
-    def self.redis(values : Hash(String, String)) : Result
+    def self.redis(values : Hash(String, String), cap : Int32? = nil) : Result
       config = RedisConfig.from_env(values.select(REDIS_NAMES))
       secrets = [values["REDIS_PASS"]?, values["REDIS_URL"]?].compact
-      within("Redis", secrets) do
+      within("Redis", secrets, cap: cap) do
         client = config.client(connect_timeout: TIMEOUT, command_timeout: TIMEOUT)
         begin
           client.ping
@@ -38,10 +38,10 @@ module JoobQUI::Bootstrap
       Result.new(false, ex.message.to_s)
     end
 
-    def self.postgres(url : String) : Result
+    def self.postgres(url : String, cap : Int32? = nil) : Result
       uri = URI.parse(url) rescue nil
       return Result.new(false, "The PostgreSQL URL must start with postgres:// or postgresql://.") unless uri && {"postgres", "postgresql"}.includes?(uri.scheme)
-      within("PostgreSQL", secrets: [url, uri.password.to_s]) do
+      within("PostgreSQL", secrets: [url, uri.password.to_s], cap: cap) do
         DB.open(url) do |db|
           version = db.scalar("SHOW server_version").to_s
           Result.new(true, "Connected to PostgreSQL #{version}.")
@@ -59,9 +59,27 @@ module JoobQUI::Bootstrap
       @@running.get
     end
 
-    def self.within(what : String, secrets : Array(String) = [] of String, &block : -> Result) : Result
+    # Too many checks are running (`within` with *cap*).
+    class Busy < Exception
+    end
+
+    # Takes one of *cap* slots at once (increment and check in one step); false when none is free.
+    def self.claim(cap : Int32) : Bool
+      loop do
+        current = @@running.get
+        return false if current >= cap
+        return true if @@running.compare_and_set(current, current + 1)[1]
+      end
+    end
+
+    # With *cap*, raises `Busy` instead of starting when that many checks are running already.
+    def self.within(what : String, secrets : Array(String) = [] of String, cap : Int32? = nil, &block : -> Result) : Result
       done = ::Channel(Result).new(1)
-      @@running.add(1)
+      if limit = cap
+        raise Busy.new unless claim(limit)
+      else
+        @@running.add(1)
+      end
       spawn do
         begin
           done.send(begin

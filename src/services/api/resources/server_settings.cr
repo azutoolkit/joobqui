@@ -88,9 +88,15 @@ module JoobQUI::Api::Resources
     # fiber that polls the portal, as `licence.reconnect.finish` in the name of the admin who started it.
     def reconnect(req : Request) : Views::Reconnect
       req.audit("licence.reconnect", "", nil, critical: true)
-      actor, role, client, request_id = req.principal.name, req.principal.role.wire, req.client, req.context.response.headers["X-Request-Id"]? || ""
-      audit = @audit
-      finished = ->(status : String, error : String?) {
+      # Plain values only: the callback runs long after this request (and its context) is gone.
+      request_id = req.context.response.headers["X-Request-Id"]? || ""
+      finished = Resources::ServerSettings.reconnect_auditor(@audit, req.principal.name, req.principal.role.wire, req.client, request_id)
+      translate { @admin.reconnect(finished) }
+    end
+
+    # The audit row of how a reconnect ended, written later by the fiber that polls the portal.
+    def self.reconnect_auditor(audit : AuditLog, actor : String, role : String, client : String, request_id : String) : Proc(String, String?, Nil)
+      ->(status : String, error : String?) {
         outcome = status == "connected" ? "success" : (status == "denied" ? "denied" : "failure")
         begin
           audit.record(actor, role, client, "licence.reconnect.finish", "", Api.clean("#{status}#{error ? " (#{error})" : ""}", 200), outcome, request_id)
@@ -99,7 +105,6 @@ module JoobQUI::Api::Resources
         end
         nil
       }
-      translate { @admin.reconnect(finished) }
     end
 
     def reconnect_state : Views::Reconnect

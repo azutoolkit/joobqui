@@ -66,6 +66,8 @@ export class MockSettings {
   private connected = true
   private licenceStarted = true
   private session: (Reconnect & { at: number }) | null = null
+  /** Saved values the (simulated) start left out; empty unless a test sets it. */
+  notApplied: { name: string; reason: string; effect: string }[] = []
   private bootId = 'mock-boot-1'
   private boots = 1
 
@@ -79,6 +81,7 @@ export class MockSettings {
   }
 
   list(): SettingsList {
+    const skipped = (name: string) => this.notApplied.find((n) => n.name === name)
     const items = CATALOG.map((e): Setting => {
       const locked = !e.readonly && e.name in ENVIRONMENT
       const value = this.current(e)
@@ -88,13 +91,14 @@ export class MockSettings {
         editable: !e.readonly && !locked, locked, secret: e.secret, set: value !== null, value: e.secret ? null : value,
         default: e.default, source: e.readonly || locked ? (value === null ? 'default' : 'environment') : value === null ? 'default' : e.store === 'file' ? 'file' : 'database',
         options: e.options, min: e.min, max: e.max,
-        pending_restart: !e.readonly && !locked && e.apply === 'restart' && value !== (this.started.get(e.name) ?? null),
+        pending_restart: !e.readonly && !locked && e.apply === 'restart' && !skipped(e.name) && value !== (this.started.get(e.name) ?? null),
         updated_at: record?.updated_at || null, updated_by: record?.updated_by ?? null,
+        not_applied: skipped(e.name) ? `${skipped(e.name)!.reason}; ${skipped(e.name)!.effect}` : null,
       }
     })
     const pending = items.filter((i) => i.pending_restart).map((i) => ({ name: i.name, label: i.label }))
     if (this.connected !== this.licenceStarted) pending.push({ name: 'licence', label: 'Licence' })
-    return { groups: GROUPS, items, pending_restart: pending, unreadable: [], boot_id: this.bootId }
+    return { groups: GROUPS, items, pending_restart: pending, unreadable: [], boot_id: this.bootId, not_applied: this.notApplied }
   }
 
   update(change: SettingsChange, confirm = false): SettingsList {

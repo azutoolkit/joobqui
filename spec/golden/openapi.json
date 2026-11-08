@@ -1781,6 +1781,25 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.NotApplied": {
+        "properties": {
+          "effect": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason",
+          "effect"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.Option": {
         "properties": {
           "id": {
@@ -2884,6 +2903,9 @@
           "name": {
             "type": "string"
           },
+          "not_applied": {
+            "type": "string"
+          },
           "options": {
             "items": {
               "type": "string"
@@ -2985,6 +3007,12 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/JoobQUI.Api.Views.Setting"
+            },
+            "type": "array"
+          },
+          "not_applied": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.NotApplied"
             },
             "type": "array"
           },

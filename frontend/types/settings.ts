@@ -37,6 +37,15 @@ export interface Setting {
   pending_restart: boolean
   updated_at: number | null
   updated_by: string | null
+  /** Saved, but this start left it out (with it the server would not have started): why, and what that means. */
+  not_applied?: string | null
+}
+
+/** A saved value this start left out, or one it changed to fail closed because of it. */
+export interface NotApplied {
+  name: string
+  reason: string
+  effect: string
 }
 
 export interface SettingsList {
@@ -48,6 +57,7 @@ export interface SettingsList {
   unreadable: string[]
   /** Changes with every start of the instance that answered: after a restart, the console waits for a new one. */
   boot_id: string
+  not_applied: NotApplied[]
 }
 
 /** A partial change: a value, or null to go back to the default. */
