@@ -50,6 +50,8 @@ module JoobQUI::Api::Endpoints::SaasAuth
     getter sso_allowed : Bool
     getter paid_until : String?
     getter source : String
+    # "Sign in with JoobQ" is offered: the server is connected with a verified licence.
+    getter joobq_sign_in : Bool
 
     def initialize(
       @shared_login : Bool,
@@ -63,6 +65,7 @@ module JoobQUI::Api::Endpoints::SaasAuth
       @sso_allowed : Bool = false,
       @paid_until : String? = nil,
       @source : String = "env",
+      @joobq_sign_in : Bool = false,
     )
     end
   end
@@ -88,7 +91,8 @@ module JoobQUI::Api::Endpoints::SaasAuth
             active_users: verifier.active_users_count,
             sso_allowed: verifier.sso_allowed?,
             paid_until: verifier.paid_until.try(&.to_rfc3339),
-            source: verifier.source
+            source: verifier.source,
+            joobq_sign_in: @settings.verified?
           )
         )
       else

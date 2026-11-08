@@ -21,7 +21,7 @@ module ProKeyBindingSpec
         origin: "https://q.example", tier: "team", max_users: 5, max_deployments: 1, sso_allowed: false,
         iat: Time.utc.to_unix, exp: (Time.utc + 30.days).to_unix)
       token = L::SmartToken.mint(claims, "a" * 64, @rsa.to_pem)
-      L::Settings.from_env({"JOOBQUI_LICENSE" => token}, public_keys: {"test" => @rsa.public_key.to_pem})
+      L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: token), public_keys: {"test" => @rsa.public_key.to_pem})
     end
 
     def pro(type = L::ProToken::Type::Paid, org : String = @org.to_s, dep : String = @dep.to_s, exp : Time = Time.utc + 10.days) : String

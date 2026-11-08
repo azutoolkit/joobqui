@@ -59,15 +59,8 @@ module LicHardeningSpec
   end
 
   # Settings built from legacy SAAS_* client credentials carry no token at all.
-  def self.no_token_env : Hash(String, String)
-    {
-      "JOOBQUI_SAAS_ISSUER"          => ISSUER,
-      "JOOBQUI_PUBLIC_ORIGIN"        => ORIGIN,
-      "JOOBQUI_SAAS_ORGANIZATION_ID" => ORG.to_s,
-      "JOOBQUI_SAAS_CLIENT_ID"       => DEP.to_s,
-      "JOOBQUI_SAAS_CLIENT_SECRET"   => SECRET,
-      "JOOBQUI_LICENSE_PUBLIC_KEYS"  => PUBLIC_KEYS_JSON,
-    }
+  def self.stored(token : String) : L::Settings
+    L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: token), {"JOOBQUI_LICENSE_PUBLIC_KEYS" => PUBLIC_KEYS_JSON})
   end
 
   # Make the baked verification keys resolvable through the normal (default) path, the way a shipped binary would,
@@ -129,35 +122,26 @@ end
 alias LH = LicHardeningSpec
 
 describe "Self-hosted licence hardening" do
-  it "refuses a forged alg:none token supplied in JOOBQUI_LICENSE" do
-    env = {"JOOBQUI_LICENSE" => LH.alg_none_token, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}
-    expect_raises(LH::L::Failure) { LH::L::Settings.from_env(env) }
-  end
-
-  it "refuses a forged alg:none token baked into the licence file" do
-    file = File.tempfile("license", ".key")
-    begin
-      File.write(file.path, LH.alg_none_token)
-      env = {"JOOBQUI_LICENSE_PATH" => file.path, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}
-      expect_raises(LH::L::Failure) { LH::L::Settings.from_env(env) }
-    ensure
-      file.delete
-    end
+  it "refuses a forged alg:none token saved as the licence" do
+    expect_raises(LH::L::Failure) { LH.stored(LH.alg_none_token) }
   end
 
   it "refuses an algorithm-confusion token (RS256 public key used as an HS256 secret)" do
-    env = {"JOOBQUI_LICENSE" => LH.alg_confusion_token, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}
-    expect_raises(LH::L::Failure) { LH::L::Settings.from_env(env) }
+    expect_raises(LH::L::Failure) { LH.stored(LH.alg_confusion_token) }
   end
 
   it "refuses a token signed by a key outside the baked ring" do
-    env = {"JOOBQUI_LICENSE" => LH.wrong_key_token, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON}
-    expect_raises(LH::L::Failure) { LH::L::Settings.from_env(env) }
+    expect_raises(LH::L::Failure) { LH.stored(LH.wrong_key_token) }
+  end
+
+  it "ignores the removed licence variables: a server is licensed only by signing in with JoobQ" do
+    env = {"JOOBQUI_LICENSE" => LH.valid_token, "JOOBQUI_LICENSE_PUBLIC_KEYS" => LH::PUBLIC_KEYS_JSON, "JOOBQUI_SAAS_CLIENT_SECRET" => LH::SECRET}
+    expect_raises(LH::L::Failure, "license_not_connected") { LH::L::Settings.from_store(nil, env) }
   end
 
   it "ignores a forged renewed token planted in Redis" do
     LH.with_baked_keys do
-      settings = LH::L::Settings.from_env({"JOOBQUI_LICENSE" => LH.valid_token})
+      settings = LH.stored(LH.valid_token)
       verifier = LH::L::DeploymentVerifier.new(settings, LH::DeadHTTP.new)
       # Plant a forged (alg:none) renewed token at the key the verifier reads.
       JoobQ::RedisStore.instance.redis.set(verifier.redis_key, LH.alg_none_token)
@@ -174,7 +158,7 @@ describe "Self-hosted licence hardening" do
 
   it "does not adopt an entitlement from a forged heartbeat response" do
     LH.with_baked_keys do
-      settings = LH::L::Settings.from_env({"JOOBQUI_LICENSE" => LH.valid_token})
+      settings = LH.stored(LH.valid_token)
       forged_body = {
         eligible:        true,
         status:          "active",
@@ -198,7 +182,7 @@ describe "Self-hosted licence hardening" do
 
   it "grants no grace when the portal is unreachable and there was never a successful check-in" do
     LH.with_baked_keys do
-      settings = LH::L::Settings.from_env({"JOOBQUI_LICENSE" => LH.valid_token})
+      settings = LH.stored(LH.valid_token)
       verifier = LH::L::DeploymentVerifier.new(settings, LH::DeadHTTP.new)
       verifier.last_successful_heartbeat.should be_nil
       expect_raises(LH::L::Failure) { verifier.heartbeat! }
@@ -208,7 +192,7 @@ describe "Self-hosted licence hardening" do
 
   it "treats a deployment with no licence token as unlicensed, not Starter" do
     LH.with_baked_keys do
-      settings = LH::L::Settings.from_env(LH.no_token_env)
+      settings = LH::L::Settings.new(LH::ISSUER, LH::ORIGIN, LH::ORG, LH::DEP, LH::SECRET)
       settings.smart_token.should be_nil
       verifier = LH::L::DeploymentVerifier.new(settings, LH::DeadHTTP.new)
       verifier.eligible?.should be_false

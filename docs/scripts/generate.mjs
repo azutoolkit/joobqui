@@ -59,7 +59,7 @@ function writeConfiguration() {
   const sections = [...new Set(rows.map((r) => r.section))];
   let text = `---\ntitle: Configuration\noutline: [2, 2]\n---\n${GENERATED('deploy/selfhosted.env.example and docs/reference-data.yml')}`;
   text += `# Configuration\n\nThe environment variables of a self-hosted JoobQUI server. The descriptions are the comments of \`selfhosted.env.example\`, the file of the deployment bundle to copy when you deploy. A variable written without \`#\` there is one you are expected to set; the others show their default or an example.\n\n`;
-  text += `Secrets can also be given as files: \`DATABASE_URL\`, \`SESSION_SECRET\`, \`REDIS_URL\`, \`JOOBQUI_LICENSE\` and \`JOOBQUI_SDK_TOKEN\` each accept \`NAME_FILE=/run/secrets/name\` (setting both forms stops the start).\n\n`;
+  text += `Secrets can also be given as files: \`DATABASE_URL\`, \`SESSION_SECRET\`, \`REDIS_URL\` and \`JOOBQUI_SDK_TOKEN\` each accept \`NAME_FILE=/run/secrets/name\` (setting both forms stops the start).\n\n`;
   for (const section of sections) {
     text += `## ${S.md(section)}\n\n| Variable | In the example file | What it does |\n|---|---|---|\n`;
     for (const r of rows.filter((x) => x.section === section)) {

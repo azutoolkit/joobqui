@@ -405,6 +405,13 @@ module JoobQUI::Licensing
   end
 
   # Exact origins: callbacks cannot smuggle credentials, a path, query or fragment.
+  # Where a self-hosted server receives the portal's one-time code after its admin signed in with JoobQ (connect).
+  CONNECT_CALLBACK_PATH = "/api/v1/license/connect/callback"
+
+  def self.connect_callback(origin : String) : String
+    "#{origin}#{CONNECT_CALLBACK_PATH}"
+  end
+
   def self.origin(value : String) : String
     raise Failure.new(422, "https_origin_required") if value.bytesize > 500
     uri = URI.parse(value)

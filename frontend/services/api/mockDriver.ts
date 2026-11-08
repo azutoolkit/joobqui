@@ -100,11 +100,11 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
     },
     // The mock server is always set up; the wizard can still be tried at /setup (any 12-character code is right).
     setup: {
-      status: () => read(() => ({ setup_required: true as const, code_verified: setupVerified, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [] })),
+      status: () => read(() => ({ setup_required: true as const, code_verified: setupVerified, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], license_required: false, connect_available: false, connected: null })),
       verifyCode: (code) => read(() => {
         if (code.replace(/[^A-Za-z0-9]/g, '').length !== 12) throw new ApiError('invalid_setup_code', 'That is not the setup code. It is printed in the server\'s log, and changes on every restart.', 422)
         setupVerified = true
-        return { setup_required: true as const, code_verified: true, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [] }
+        return { setup_required: true as const, code_verified: true, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [], license_required: false, connect_available: false, connected: null }
       }),
       test: (connections) => read(() => ({
         redis: connections.redis.url || connections.redis.host ? { ok: true, message: 'Connected to Redis 7.4.1.' } : { ok: false, message: 'Enter the Redis host or URL.' },

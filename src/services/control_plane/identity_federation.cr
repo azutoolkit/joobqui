@@ -36,7 +36,7 @@ module JoobQUI::ControlPlane
         metadata = provider.remote.metadata
         state, nonce, verifier, binding = Random::Secure.hex(32), Random::Secure.hex(32), Random::Secure.urlsafe_base64(48), Random::Secure.hex(32)
         continuation = params["continue"]?.to_s
-        continuation = "/ui/" unless continuation.bytesize <= 4096 && (continuation == "/ui/" || continuation.starts_with?("/ui/authorize?")) && !continuation.includes?('\r') && !continuation.includes?('\n') && !continuation.includes?('\\')
+        continuation = "/ui/" unless continuation.bytesize <= 4096 && (continuation == "/ui/" || continuation.starts_with?("/ui/authorize?") || continuation.starts_with?("/ui/connect?")) && !continuation.includes?('\r') && !continuation.includes?('\n') && !continuation.includes?('\\')
         payload = {return_to: continuation, purpose: "sso", organization_id: org.to_s, nonce: nonce, verifier: verifier, binding: Digest::SHA256.hexdigest(binding)}
         Records::AuthlyState.insert(@db).values(key_hash: Digest::SHA256.hexdigest(state), payload: JSON.parse(payload.to_json), expires_at: Records.database_time(@db) + 5.minutes).commit
         context.response.cookies << JoobQUI::SessionCookies.oidc_binding(binding)

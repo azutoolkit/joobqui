@@ -1,7 +1,7 @@
 ---
 description: >-
-  Buy a self-hosted JoobQUI licence on the JoobQ portal, register your
-  deployment, and give the licence key to your server.
+  Buy a self-hosted JoobQUI licence on the JoobQ portal and connect your
+  server to it with Sign in with JoobQ: no key to copy.
 icon: key
 ---
 
@@ -9,25 +9,24 @@ icon: key
 
 *How-to · JoobQUI*
 
-The JoobQ portal at **https://app.joobq.io/ui/** is where you buy a self-hosted licence and register the deployment it is for. Your console, API and workers run on your own servers; the portal only issues and renews the licence.
+The JoobQ portal at **https://app.joobq.io/ui/** is where you buy a self-hosted licence. Your console, API and workers run on your own servers; the portal only issues and renews the licence. There is no licence key to copy or paste: the server connects itself when an admin chooses **Sign in with JoobQ** on its setup page.
 
 ## Prerequisites
 
 - An organization **admin** account on the portal.
-- The HTTPS origin people will use to reach your console, for example `https://queues.example.com`.
-- A JoobQUI server you can restart (see [Deploy self-hosted JoobQUI](deploy-licensed-self-hosted.md)).
+- The HTTPS address people will use to reach your console, for example `https://queues.example.com`, with a TLS proxy in front of the server.
+- A JoobQUI server started with a volume at `/data` (see [Deploy self-hosted JoobQUI](deploy-licensed-self-hosted.md)).
 
 ## Steps
 
-1. Sign in to the portal and open **Self-Hosted License & Deployments**.
-2. Choose a tier and click **Purchase _tier_ license**. Payment is a Stripe-hosted checkout; the page shows **Paid license active** once it is confirmed.
-3. Under the deployments, enter the **Deployment HTTPS origin** exactly as people reach the console (for example `https://queues.example.com`) and a **Deployment label**, then click **Register deployment & mint Smart License Key**.
-4. Click **Copy Smart License Key**. The key starts with `jq_lic_` and is shown once: store it in your secret manager.
-5. Give the key to the server in one of these ways (not both of the first two):
-   - `JOOBQUI_LICENSE`: the key itself;
-   - `JOOBQUI_LICENSE_FILE`: a file that holds it (the Compose file in `deploy/` uses `/run/secrets/joobqui_license`);
-   - a file at `/app/config/license.key`, or at `JOOBQUI_LICENSE_PATH`.
-6. Restart the server.
+1. Sign in to the portal and open **Deployments & licensing**. Choose a tier and click **Purchase _tier_ license**. Payment is a Stripe-hosted checkout; the page shows **Paid license active** once it is confirmed.
+2. Start the server. Until it has a licence it prints a one-time setup code in its log (`JoobQ is not set up yet ...`) and serves a setup page; the code changes on every restart until setup is finished.
+3. Open the server at its HTTPS address and enter the code. (The setup page itself is plain HTTP: open it through your TLS proxy or from a trusted network.)
+4. Enter the public address and choose **Sign in with JoobQ**. Sign in at app.joobq.io as an organization admin and confirm **Connect this server**.
+5. The portal registers the server as a deployment and sends the browser back; the server fetches its licence over its own connection to the portal and keeps it in its encrypted settings file in `/data`. If the organization already has an active server at that address, the portal says so and the button reads **Reconnect this server**: reconnecting gives this server new credentials and the old one stops being licensed.
+6. If the server is not configured by its environment, the setup page then asks for Redis and PostgreSQL (**Test** checks them). **Save and start** restarts it into the console.
+
+The server appears under **Connected self-hosted servers** on the portal's **Deployments & licensing** page.
 
 ## Verify
 
@@ -35,15 +34,23 @@ The JoobQ portal at **https://app.joobq.io/ui/** is where you buy a self-hosted 
 ./joobqui-selfhosted license:status   # in the container image, ./joobqui is the same binary
 ```
 
-It prints the active tier, the seat usage and the expiry. The server then sends a licence heartbeat to the portal every 15 minutes.
+It prints the active tier, the seat usage and the expiry. The server then checks in with the portal every 15 minutes (renewals, revocation, the Pro key); if the portal cannot be reached, a paid period is not ended for up to 7 days after the last successful check-in.
 
 {% hint style="warning" %}
-Lost the key? Click **Rotate key** on the deployment's row to mint a new one, replace it on the server and restart. Setting both `JOOBQUI_LICENSE` and `JOOBQUI_LICENSE_FILE` makes the server refuse the configuration.
+Back up `/data` with the database. It holds the licence and the secrets the server generated (two-factor secrets, notification-channel secrets, payload sealing keys). If it is lost, sign in with JoobQ again on the setup page to get a new licence; the generated secrets cannot be recovered.
 {% endhint %}
+
+## Disconnect a server
+
+An organization admin clicks **Disable** on the server's row in **Deployments & licensing**. The server stops being licensed at its next check-in.
+
+## Sign-in for your team
+
+Members of the organization can use **Sign in with JoobQ** on the console's login page; their role on the server is their portal role (viewer, operator or admin). Local accounts on the server keep working beside it.
 
 ## When the licence lapses
 
-the queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required`; the SDK gateway (`/api/v1/sdk/*`) keeps serving, so your workers keep running jobs. Renew in the portal, then run `./joobqui-selfhosted license:refresh`, or wait for the next heartbeat.
+The queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required`; the SDK gateway (`/api/v1/sdk/*`) keeps serving, so your workers keep running jobs. Renew in the portal, then run `./joobqui-selfhosted license:refresh`, or wait for the next heartbeat.
 
 ## See also
 

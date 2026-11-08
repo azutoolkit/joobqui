@@ -12,21 +12,30 @@ module JoobQUI::Licensing
 
   class LicensedGate
     include HTTP::Handler
-    STATE_COOKIE   = "joobqui.saas_state"
-    ACCESS_COOKIE  = "joobqui.saas"
-    LOCAL_IDENTITY = %r{\A/api/v1/(accounts|password|email|mfa|users|tokens|auth/oidc|sso)(/|$)}
-    SSO_ROUTES     = %r{\A/api/v1/(auth/oidc|sso)(/|$)}
-    EXEMPT_ROUTES  = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens)(/|$)}
+    STATE_COOKIE  = "joobqui.saas_state"
+    ACCESS_COOKIE = "joobqui.saas"
+    # The server's own (local account) session cookie.
+    LOCAL_SESSION_COOKIE = "joobqui.session"
+    LOCAL_IDENTITY       = %r{\A/api/v1/(accounts|password|email|mfa|users|tokens|auth/oidc|sso)(/|$)}
+    SSO_ROUTES           = %r{\A/api/v1/(auth/oidc|sso)(/|$)}
+    EXEMPT_ROUTES        = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens)(/|$)}
 
     @verifier : DeploymentVerifier?
     @identity : RemoteIdentity?
     @authenticator : LicensedAuthenticator?
     @login : LoginState
 
-    def initialize(@settings : Settings, @verifier : DeploymentVerifier)
-      @identity = nil
-      @authenticator = nil
+    # The self-hosted server: licence checks, plus "Sign in with JoobQ" beside local accounts once its licence is
+    # verified (the portal vouches for the person and their role in the organization).
+    def initialize(@settings : Settings, @verifier : DeploymentVerifier, identity : RemoteIdentity? = nil, joobq_sign_in : Bool = true)
+      identity ||= LicensedGate.joobq_identity(@settings) if joobq_sign_in && !Settings.dev_bypass?
+      @identity = identity
+      @authenticator = identity.try { |remote| LicensedAuthenticator.new(remote) }
       @login = LoginState.new(@settings)
+    end
+
+    def self.joobq_identity(settings : Settings) : RemoteIdentity?
+      settings.verified? ? SaaSIdentity.new(settings, SaaSHTTP.new(settings)) : nil
     end
 
     def initialize(@settings : Settings, @identity : RemoteIdentity, @authenticator : LicensedAuthenticator)
@@ -50,6 +59,49 @@ module JoobQUI::Licensing
         elsif path == "/api/v1/sdk" || path.starts_with?("/api/v1/sdk/")
           authenticate_sdk_token!(context)
           return call_next(context)
+        end
+
+        if remote = @identity
+          if path == "/api/v1/saas/start" && method == "GET"
+            context.request.body = nil
+            Api::Endpoints::SaasAuth::StartEndpoint.new(@login).call(context)
+            return
+          elsif path == "/api/v1/saas/callback" && method == "GET"
+            context.request.body = nil
+            Api::Endpoints::SaasAuth::CallbackEndpoint.new(@login, remote).call(context)
+            return
+          elsif path == "/api/v1/session" && method == "DELETE" && (saas = context.request.cookies[ACCESS_COOKIE]?)
+            if context.request.cookies[LOCAL_SESSION_COOKIE]?
+              # Signed in both ways: drop the JoobQ sign-in here, and let the server end its own session as usual.
+              Api::Endpoints::SaasAuth.clear_cookie(context, ACCESS_COOKIE, "/")
+              begin
+                remote.revoke(saas.value)
+              rescue Failure
+                # The portal token still expires; the cookie is gone either way.
+              end
+            else
+              context.request.body = nil
+              Api::Endpoints::SaasAuth::SignOutEndpoint.new(remote).call(context)
+              return
+            end
+          end
+          # A JoobQ sign-in cookie makes its member the caller; otherwise the local session (or token) is. Only the
+          # cookie is looked at here, so a local API token in Authorization never goes to the portal, and a portal
+          # that cannot be reached leaves a local session working.
+          if (path.starts_with?("/api/v1/") || path == "/metrics") && (saas = context.request.cookies[ACCESS_COOKIE]?) &&
+             context.request.headers["Authorization"]?.nil?
+            begin
+              remote.identity(saas.value).try do |member|
+                Api::Role.from_wire?(member.role).try do |role|
+                  token = saas.value
+                  context.principal = Api::Principal.new("saas:#{member.organization_id}:#{member.subject}", cookie: true, role: role,
+                    alive: still_signed_in(remote, token))
+                end
+              end
+            rescue ex : Failure
+              raise ex if ex.code == "paid_license_required"
+            end
+          end
         end
 
         if SSO_ROUTES.matches?(path)
@@ -118,6 +170,11 @@ module JoobQUI::Licensing
       end
       # Never log provider errors, query strings, authorization codes or tokens.
       json(context, {error: {code: ex.code, message: message(ex.code)}}.to_json, ex.http_status)
+    end
+
+    # Whether a JoobQ sign-in is still current (asked again by long-lived calls such as the live stream).
+    private def still_signed_in(remote : RemoteIdentity, token : String) : -> Bool
+      -> { !(remote.identity(token) rescue nil).nil? }
     end
 
     private def authenticate_sdk_token!(context : HTTP::Server::Context) : Nil

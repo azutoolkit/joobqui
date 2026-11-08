@@ -244,7 +244,7 @@ module JoobQUI
     end
 
     def self.license_status(stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
-      settings = Licensing::Settings.from_env
+      settings = Licensing::Settings.from_store
       verifier = Licensing::DeploymentVerifier.new(settings)
       payload = {
         eligible:        verifier.eligible?,
@@ -270,7 +270,7 @@ module JoobQUI
     end
 
     def self.license_refresh(stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
-      settings = Licensing::Settings.from_env
+      settings = Licensing::Settings.from_store
       verifier = Licensing::DeploymentVerifier.new(settings)
       entitlement = verifier.heartbeat!
       audit("license.refresh", settings.client_id.to_s, "tier=#{entitlement.tier} status=#{entitlement.status}")
@@ -307,7 +307,7 @@ module JoobQUI
       end
       secret_ok = (ENV["SESSION_SECRET"]?.try(&.bytesize) || 0) >= 32
       license_ok = begin
-        settings = Licensing::Settings.from_env
+        settings = Licensing::Settings.from_store
         Licensing::DeploymentVerifier.new(settings).eligible?
       rescue
         false

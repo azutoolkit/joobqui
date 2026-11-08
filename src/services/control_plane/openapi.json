@@ -493,6 +493,40 @@
         ],
         "type": "object"
       },
+      "JoobQUI.ControlPlane.Views.LicensingEnrollment": {
+        "properties": {
+          "callback_uri": {
+            "type": "string"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "reconnect": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "origin",
+          "eligible",
+          "reconnect",
+          "callback_uri"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.ControlPlane.Views.LicensingEnrollmentToken": {
+        "properties": {
+          "license_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "license_key"
+        ],
+        "type": "object"
+      },
       "JoobQUI.ControlPlane.Views.LicensingHeartbeat": {
         "properties": {
           "deployment_id": {
@@ -3124,6 +3158,210 @@
         "x-required-role": "admin"
       }
     },
+    "/v1/licensing/enrollment": {
+      "get": {
+        "operationId": "JoobQUI.ControlPlane.LicensingEnrollmentReadEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingEnrollment"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:read"
+            ]
+          }
+        ],
+        "summary": "Preview connecting a self-hosted server at an address (eligibility, whether it reconnects one)",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:read"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/enrollments": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingEnrollEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "origin",
+                  "challenge",
+                  "state"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "origin",
+                  "challenge",
+                  "state"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingRedirect"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin",
+              "console:write"
+            ]
+          }
+        ],
+        "summary": "Connect a self-hosted server: register or reconnect its deployment and return the redirect with a one-time code",
+        "tags": [
+          "ControlPlane"
+        ],
+        "x-required-permissions": [
+          "console:write"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/enrollments/token": {
+      "post": {
+        "operationId": "JoobQUI.ControlPlane.LicensingEnrollmentTokenEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "code_verifier": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "code_verifier"
+                ],
+                "type": "object"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "code_verifier": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "code_verifier"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.LicensingEnrollmentToken"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [],
+        "summary": "Redeem a connect code for the self-hosted server's licence key (once, within 60 seconds, with the PKCE verifier)",
+        "tags": [
+          "ControlPlane"
+        ]
+      }
+    },
     "/v1/licensing/heartbeat": {
       "post": {
         "description": "Authenticates deployment via Basic Auth (deployment_id:secret), updates telemetry, and returns an Entitlement with a renewed smart token.",
@@ -3341,6 +3579,29 @@
           "console:write"
         ],
         "x-required-role": "admin"
+      }
+    },
+    "/v1/licensing/self/disable": {
+      "post": {
+        "description": "Authenticates via Basic Auth (deployment_id:secret).",
+        "operationId": "JoobQUI.ControlPlane.LicensingSelfDisableEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.ControlPlane.Views.EmptyObject"
+                }
+              }
+            },
+            "description": "Successful response"
+          }
+        },
+        "security": [],
+        "summary": "Disable the calling deployment (its Disconnect), authenticated by its own credentials",
+        "tags": [
+          "ControlPlane"
+        ]
       }
     },
     "/v1/openapi.json": {

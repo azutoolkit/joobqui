@@ -270,4 +270,50 @@ module JoobQUI::ControlPlane
       raise ApiFailure.new(422, "invalid_license_request")
     end
   end
+
+  # "Sign in with JoobQ" from a self-hosted server: the portal registers (or reconnects) the deployment at `origin`
+  # and sends the browser back to it with a one-time code for the PKCE `challenge`.
+  struct LicensingEnrollRequest
+    include Azu::Request
+    include JSON::Serializable::Strict
+
+    getter origin : String = ""
+    getter name : String = ""
+    getter challenge : String = ""
+    getter state : String = ""
+
+    def initialize(@origin : String = "", @name : String = "", @challenge : String = "", @state : String = "")
+    end
+
+    validate origin, required: true, message: "invalid_enrollment_request"
+    validate challenge, required: true, message: "invalid_enrollment_request"
+    validate state, required: true, message: "invalid_enrollment_request"
+
+    def self.from_payload(body : JSON::Any) : self
+      keys = body.as_h.keys
+      raise ApiFailure.new(422, "invalid_enrollment_request") unless (keys - %w[origin name challenge state]).empty?
+      req = from_json(body.to_json)
+      raise ApiFailure.new(422, "invalid_enrollment_request") unless req.valid? && /\A[A-Za-z0-9_-]{32,128}\z/.matches?(req.state) && req.name.size <= 100
+      req
+    rescue ex : ApiFailure
+      raise ex
+    rescue JSON::ParseException | TypeCastError | KeyError
+      raise ApiFailure.new(422, "invalid_enrollment_request")
+    end
+  end
+
+  # The server's back-channel half of the connect flow: the code from the redirect and the PKCE verifier.
+  struct LicensingEnrollmentTokenRequest
+    include Azu::Request
+    include JSON::Serializable
+
+    getter code : String = ""
+    getter code_verifier : String = ""
+
+    def initialize(@code : String = "", @code_verifier : String = "")
+    end
+
+    validate code, required: true, message: "invalid_enrollment_code"
+    validate code_verifier, required: true, message: "invalid_enrollment_code"
+  end
 end

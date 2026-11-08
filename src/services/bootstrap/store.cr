@@ -9,16 +9,22 @@ module JoobQUI::Bootstrap
   end
 
   # What the setup wizard saved: the settings a process needs before it can reach PostgreSQL or Redis (the
-  # connections, the public URL, the generated secrets, the JoobQ licence credentials), as environment names and
-  # values. `config_version` grows with every save, so a `--worker` that joined by token can tell its copy is stale.
+  # connections, the public URL, the generated secrets) as environment names and values, and the licence key the
+  # server got by signing in with JoobQ (`license`, never put in the environment). `config_version` grows with every
+  # save, so a `--worker` that joined by token can tell its copy is stale.
   struct Document
     include JSON::Serializable
 
     getter version : Int32 = 1
     getter config_version : Int64
     getter values : Hash(String, String)
+    getter license : String? = nil
 
-    def initialize(@values : Hash(String, String), @config_version : Int64 = 1_i64)
+    def initialize(@values : Hash(String, String), @config_version : Int64 = 1_i64, @license : String? = nil)
+    end
+
+    def inspect(io : IO) : Nil
+      io << "Bootstrap::Document(version " << @config_version << ", [redacted])"
     end
   end
 
@@ -61,10 +67,10 @@ module JoobQUI::Bootstrap
       raise Invalid.new("#{path} cannot be read")
     end
 
-    # Writes *values* (atomically, mode 0600), with the next config version. Returns the saved document.
-    def save(values : Hash(String, String)) : Document
+    # Writes *values* and *license* (atomically, mode 0600), with the next config version. Returns the saved document.
+    def save(values : Hash(String, String), license : String? = nil) : Document
       previous = load.try(&.config_version) || 0_i64
-      document = Document.new(values, previous + 1)
+      document = Document.new(values, previous + 1, license)
       Dir.mkdir_p(@dir, 0o700) unless Dir.exists?(@dir)
       key = read_key || create_key
       write_private(path, seal(document, key))

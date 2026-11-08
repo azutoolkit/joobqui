@@ -120,6 +120,18 @@ module JoobQUI::ControlPlane
         raw_id = params.path["id"]? || context.request.path.split('/')[-2]
         ledger.disable(actor, UUID.new(raw_id))
         JsonResponse.empty
+      when "enrollment"
+        active = billing ? billing.refresh(actor.organization_id) : ledger.eligible?(actor.organization_id)
+        led = ledger.as?(JoobQUI::Licensing::Ledger) || raise ApiFailure.new(503, "licensing_unavailable")
+        origin, reconnect = led.enrollment_preview(actor, params.query["origin"]?.to_s)
+        JsonResponse.new(Views::LicensingEnrollment.new(origin: origin, eligible: active, reconnect: reconnect, callback_uri: JoobQUI::Licensing.connect_callback(origin)))
+      when "enroll"
+        enroll_req = LicensingEnrollRequest.from_payload(body)
+        billing.try(&.refresh(actor.organization_id))
+        led = ledger.as?(JoobQUI::Licensing::Ledger) || raise ApiFailure.new(503, "licensing_unavailable")
+        code = led.enroll(actor, enroll_req.origin, enroll_req.name, enroll_req.challenge)
+        target = JoobQUI::Licensing.connect_callback(JoobQUI::Licensing.origin(enroll_req.origin))
+        JsonResponse.new(Views::LicensingRedirect.new(redirect_uri: "#{target}?#{URI::Params{"code" => code, "state" => enroll_req.state}}"))
       when "authorization"
         id = UUID.new(params.query["client_id"]?.to_s)
         target = ledger.deployment(actor, id)
@@ -140,6 +152,40 @@ module JoobQUI::ControlPlane
       raise ex
     rescue ex : ArgumentError | TypeCastError | KeyError | JSON::ParseException
       raise ApiFailure.new(422, "invalid_license_request")
+    end
+
+    # The back-channel half of "Sign in with JoobQ" (public: the one-time code and the PKCE verifier are the proof).
+    private def execute_enrollment_token(ledger : JoobQUI::Licensing::LicenseStore?, limiter : RateLimiter?) : JsonResponse
+      header "Cache-Control", "no-store"
+      header "Pragma", "no-cache"
+      led = ledger.as?(JoobQUI::Licensing::Ledger) || raise ApiFailure.new(503, "licensing_unavailable")
+      limiter = limiter || raise ApiFailure.new(503, "licensing_unavailable")
+      raise ApiFailure.new(429, "rate_limited") unless limiter.allow?("license:enroll:#{ClientAddress.of(context)}", 30)
+      body = JSON.parse(bounded_body(4096))
+      code = body["code"]?.try(&.as_s?) || raise ApiFailure.new(400, "invalid_enrollment_code")
+      verifier = body["code_verifier"]?.try(&.as_s?) || raise ApiFailure.new(400, "invalid_enrollment_code")
+      JsonResponse.new(Views::LicensingEnrollmentToken.new(license_key: led.redeem_enrollment(code, verifier)))
+    rescue ex : JoobQUI::Licensing::Failure
+      raise ApiFailure.new(ex.http_status, ex.code)
+    rescue JSON::ParseException | TypeCastError
+      raise ApiFailure.new(400, "invalid_enrollment_code")
+    end
+
+    # A deployment disabling itself with its own credentials (Basic deployment_id:secret).
+    private def execute_self_disable(ledger : JoobQUI::Licensing::LicenseStore?, limiter : RateLimiter?) : JsonResponse
+      header "Cache-Control", "no-store"
+      led = ledger.as?(JoobQUI::Licensing::Ledger) || raise ApiFailure.new(503, "licensing_unavailable")
+      auth = header["Authorization"]?.to_s
+      raise ApiFailure.new(401, "unauthorized") unless auth.starts_with?("Basic ")
+      parts = (Base64.decode_string(auth.lchop("Basic ").strip) rescue "").split(':', 2)
+      raise ApiFailure.new(401, "unauthorized") unless parts.size == 2
+      id = UUID.parse?(parts[0]) || raise ApiFailure.new(401, "unauthorized")
+      limiter = limiter || raise ApiFailure.new(503, "licensing_unavailable")
+      raise ApiFailure.new(429, "rate_limited") unless limiter.allow?("license:self_disable:#{id}", 10)
+      led.self_disable(id, parts[1])
+      JsonResponse.empty
+    rescue ex : JoobQUI::Licensing::Failure
+      raise ApiFailure.new(ex.http_status, ex.code)
     end
 
     private def execute_heartbeat(
@@ -390,6 +436,76 @@ module JoobQUI::ControlPlane
 
     def call : Json(Views::LicensingRedirect)
       Json(Views::LicensingRedirect).new(execute_licensing(@ledger, @billing, @limiter, "authorize"))
+    end
+  end
+
+  struct LicensingEnrollmentReadEndpoint
+    include Azu::Endpoint(Azu::Request, Json(Views::LicensingEnrollment))
+    include LicensingEndpointAction
+
+    get "/v1/licensing/enrollment"
+    require_role :admin
+    require_scopes "console:read"
+    summary "Preview connecting a self-hosted server at an address (eligibility, whether it reconnects one)"
+
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
+    end
+
+    def call : Json(Views::LicensingEnrollment)
+      Json(Views::LicensingEnrollment).new(execute_licensing(@ledger, @billing, @limiter, "enrollment"))
+    end
+  end
+
+  struct LicensingEnrollEndpoint
+    include Azu::Endpoint(LicensingEnrollRequest, Json(Views::LicensingRedirect))
+    include LicensingEndpointAction
+
+    post "/v1/licensing/enrollments"
+    require_role :admin
+    require_scopes "console:write"
+    audit! critical: true
+    summary "Connect a self-hosted server: register or reconnect its deployment and return the redirect with a one-time code"
+
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @billing : JoobQUI::Licensing::Billing?, @limiter : RateLimiter?)
+    end
+
+    def call : Json(Views::LicensingRedirect)
+      Json(Views::LicensingRedirect).new(execute_licensing(@ledger, @billing, @limiter, "enroll"))
+    end
+  end
+
+  struct LicensingEnrollmentTokenEndpoint
+    include Azu::Endpoint(LicensingEnrollmentTokenRequest, Json(Views::LicensingEnrollmentToken))
+    include LicensingEndpointAction
+
+    post "/v1/licensing/enrollments/token"
+    public!
+    csrf_exempt!
+    summary "Redeem a connect code for the self-hosted server's licence key (once, within 60 seconds, with the PKCE verifier)"
+
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @limiter : RateLimiter?)
+    end
+
+    def call : Json(Views::LicensingEnrollmentToken)
+      Json(Views::LicensingEnrollmentToken).new(execute_enrollment_token(@ledger, @limiter))
+    end
+  end
+
+  struct LicensingSelfDisableEndpoint
+    include Azu::Endpoint(Azu::Request, Json(Views::EmptyObject))
+    include LicensingEndpointAction
+
+    post "/v1/licensing/self/disable"
+    public!
+    csrf_exempt!
+    summary "Disable the calling deployment (its Disconnect), authenticated by its own credentials"
+    description "Authenticates via Basic Auth (deployment_id:secret)."
+
+    def initialize(@ledger : JoobQUI::Licensing::LicenseStore?, @limiter : RateLimiter?)
+    end
+
+    def call : Json(Views::EmptyObject)
+      Json(Views::EmptyObject).new(execute_self_disable(@ledger, @limiter))
     end
   end
 
@@ -649,6 +765,10 @@ module JoobQUI::ControlPlane
     post "/v1/licensing/deployments/:id/disable"
     get "/v1/licensing/authorization"
     post "/v1/licensing/authorizations"
+    get "/v1/licensing/enrollment"
+    post "/v1/licensing/enrollments"
+    post "/v1/licensing/enrollments/token"
+    post "/v1/licensing/self/disable"
     post "/billing/stripe/webhook"
     public!
     csrf_exempt!
@@ -701,6 +821,10 @@ module JoobQUI::ControlPlane
         endpoint LicensingDisableDeploymentEndpoint.new(ledger, billing, limiter)
         endpoint LicensingAuthorizationReadEndpoint.new(ledger, billing, limiter)
         endpoint LicensingAuthorizeEndpoint.new(ledger, billing, limiter)
+        endpoint LicensingEnrollmentReadEndpoint.new(ledger, billing, limiter)
+        endpoint LicensingEnrollEndpoint.new(ledger, billing, limiter)
+        endpoint LicensingEnrollmentTokenEndpoint.new(ledger, limiter)
+        endpoint LicensingSelfDisableEndpoint.new(ledger, limiter)
         endpoint LicensingStripeWebhookEndpoint.new(ledger, billing, limiter, signature)
         endpoint PlatformOrganizationsEndpoint.new(ledger)
         endpoint PlatformLicenseOverrideEndpoint.new(ledger)
@@ -726,6 +850,10 @@ module JoobQUI::ControlPlane
         endpoint LicensingDisableDeploymentEndpoint.new(ledger, nil, limiter)
         endpoint LicensingAuthorizationReadEndpoint.new(ledger, nil, limiter)
         endpoint LicensingAuthorizeEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingEnrollmentReadEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingEnrollEndpoint.new(ledger, nil, limiter)
+        endpoint LicensingEnrollmentTokenEndpoint.new(ledger, limiter)
+        endpoint LicensingSelfDisableEndpoint.new(ledger, limiter)
         endpoint LicensingWebhookUnavailable.new("billing_not_configured")
         endpoint PlatformOrganizationsEndpoint.new(ledger)
         endpoint PlatformLicenseOverrideEndpoint.new(ledger)

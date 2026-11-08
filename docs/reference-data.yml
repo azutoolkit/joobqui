@@ -71,7 +71,6 @@ config_not_self_hosted:
   - JOOBQUI_REVOKE_TOKEN
   - JOOBQUI_STRIPE_SECRET_KEY
   - JOOBQUI_STRIPE_WEBHOOK_SECRET
-  - JOOBQUI_SAAS_CLIENT_SECRET
   - JOOBQ_PRO_LICENSE_SIGNING_KEY
 
 # When each gated SDK gateway route answers 402 pro_required. The generator finds the gated routes in the code
@@ -113,13 +112,8 @@ sdk_methods_transport:
 
 # The public site (docs/site) is for customers: these keep maintainer-only and security-sensitive detail off its generated
 # pages. The gates still compare the full sources with the code; only the rendering skips them.
-# Variables of deploy/selfhosted.env.example left out of the configuration page: the older OAuth licence mode of the
-# control plane.
-config_site_hidden:
-  - JOOBQUI_SAAS_ISSUER
-  - JOOBQUI_SAAS_ORGANIZATION_ID
-  - JOOBQUI_SAAS_CLIENT_ID
-  - JOOBQUI_SAAS_CLIENT_SECRET_FILE
+# Variables of deploy/selfhosted.env.example left out of the configuration page (none at present).
+config_site_hidden: []
 # CLI tasks of the USAGE text left out of the command-line page (sdk:generate renders the SDKs from the repository's
 # templates: a maintainer task), and the customer wording of tasks whose USAGE text names internals.
 cli_site_hidden:

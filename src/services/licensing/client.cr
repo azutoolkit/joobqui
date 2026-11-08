@@ -1,7 +1,7 @@
+require "../bootstrap"
+
 module JoobQUI::Licensing
   class Settings
-    DEFAULT_BAKED_PATH = "/app/config/license.key"
-
     getter issuer : String
     getter origin : String
     getter organization_id : UUID
@@ -10,7 +10,7 @@ module JoobQUI::Licensing
     getter smart_token : SmartToken?
     getter source : String
     # True only for a licence key whose signature was checked against the trusted keys: its organization and deployment
-    # ids are the portal's. The older `JOOBQUI_SAAS_*` mode and an unverifiable key name ids anyone could type.
+    # ids are the portal's. A licence that was not verified names ids anyone could type.
     getter? verified : Bool
 
     def initialize(
@@ -58,44 +58,19 @@ module JoobQUI::Licensing
       raise Failure.new(503, "invalid_license_configuration")
     end
 
-    # Resolves license configuration in priority order:
-    # 1. Renewed token in Redis (`joobqui:license:active_token:<deployment_id>`) when a base token supplies deployment_id
-    # 2. `JOOBQUI_LICENSE` / `JOOBQUI_LICENSE_FILE` environment variable override
-    # 3. Baked-in `/app/config/license.key` (or `JOOBQUI_LICENSE_PATH`)
-    # 4. `JOOBQUI_LICENSE_DEV_BYPASS=1` (local bypass; only honoured in a binary built with `-Ddev_bypass`)
-    # 5. Legacy `JOOBQUI_SAAS_*` environment variables
-    def self.from_env(env = ENV, baked_path : String? = nil, public_keys : Hash(String, String) | String? = TrustedKeys.resolve(env)) : Settings
-      origin_override = env["JOOBQUI_PUBLIC_ORIGIN"]?.try(&.strip.presence)
-
-      # Check JOOBQUI_LICENSE / JOOBQUI_LICENSE_FILE
-      lic_val, lic_file = env["JOOBQUI_LICENSE"]?, env["JOOBQUI_LICENSE_FILE"]?
-      raise Failure.new(503, "ambiguous_license_configuration") if lic_val && lic_file
-      env_token_str = if lic_file
-                        begin
-                          File.read(lic_file).strip
-                        rescue IO::Error
-                          raise Failure.new(503, "unreadable_license_secret")
-                        end
-                      else
-                        lic_val.try(&.strip)
-                      end
-
-      if env_token_str && !env_token_str.empty?
-        return from_smart_token(env_token_str, source: "env", origin_override: origin_override, public_keys: public_keys)
+    # The licence this process runs under: the key the server got by signing in with JoobQ, kept in the setup
+    # wizard's encrypted file (`Bootstrap.document`), verified against the keys compiled into the binary. A build made
+    # with `-Ddev_bypass` and `JOOBQUI_LICENSE_DEV_BYPASS=1` runs without one. Raises `license_not_connected` when
+    # there is none.
+    def self.from_store(document : Bootstrap::Document? = Bootstrap.document, env = ENV,
+                        public_keys : Hash(String, String) | String? = TrustedKeys.resolve(env)) : Settings
+      if key = document.try(&.license)
+        return from_smart_token(key, source: "joobq", public_keys: public_keys)
       end
 
-      # Check baked-in license file (/app/config/license.key or JOOBQUI_LICENSE_PATH)
-      resolved_baked_path = baked_path || env["JOOBQUI_LICENSE_PATH"]?.try(&.strip.presence) || DEFAULT_BAKED_PATH
-      if File.file?(resolved_baked_path)
-        baked_str = File.read(resolved_baked_path).strip rescue ""
-        if !baked_str.empty?
-          return from_smart_token(baked_str, source: "baked", origin_override: origin_override, public_keys: public_keys)
-        end
-      end
-
-      if dev_bypass?(env) && env["JOOBQUI_SAAS_ISSUER"]?.try(&.strip.presence).nil?
+      if dev_bypass?(env)
         port = env["PORT"]?.try(&.strip.presence) || "8080"
-        origin = origin_override || "https://localhost:#{port}"
+        origin = "https://localhost:#{port}"
         return new(
           origin,
           origin,
@@ -106,28 +81,7 @@ module JoobQUI::Licensing
         )
       end
 
-      new(
-        required(env, "JOOBQUI_SAAS_ISSUER"),
-        required(env, "JOOBQUI_PUBLIC_ORIGIN"),
-        UUID.new(required(env, "JOOBQUI_SAAS_ORGANIZATION_ID")),
-        UUID.new(required(env, "JOOBQUI_SAAS_CLIENT_ID")),
-        required(env, "JOOBQUI_SAAS_CLIENT_SECRET"),
-        source: "env"
-      )
-    rescue ex : Failure
-      raise ex
-    rescue ArgumentError
-      raise Failure.new(503, "invalid_license_configuration")
-    end
-
-    def self.required(env, name : String) : String
-      value, file = env[name]?, env["#{name}_FILE"]?
-      raise Failure.new(503, "ambiguous_license_configuration") if value && file
-      text = file ? File.read(file).strip : value.to_s
-      raise Failure.new(503, "missing_#{name.downcase}") if text.empty?
-      text
-    rescue IO::Error
-      raise Failure.new(503, "unreadable_license_secret")
+      raise Failure.new(503, "license_not_connected")
     end
 
     def inspect(io : IO) : Nil
@@ -249,7 +203,7 @@ module JoobQUI::Licensing
     # Five-second cache bounds revocation latency. Expired entries are never
     # returned after a provider failure, and the cache has a fixed capacity.
     @cache = {} of String => {Identity, Time::Instant}
-    @lock = Mutex.new
+    @lock = Sync::Mutex.new
 
     def initialize(@settings : Settings, @http : LicenseHTTP, @clock : -> Time::Instant = -> { Time.instant }, @public_keys : Hash(String, String) | String? = TrustedKeys.resolve); end
 
@@ -394,7 +348,7 @@ module JoobQUI::Licensing
 
   # Verifies and refreshes the self-hosted deployment's license entitlements:
   # 1. Checks Redis (`joobqui:license:active_token:<deployment_id>`) for an auto-renewed SmartToken
-  # 2. Falls back to `JOOBQUI_LICENSE` / `JOOBQUI_LICENSE_FILE` or baked-in `/app/config/license.key`
+  # 2. Falls back to the key the server got by signing in with JoobQ (`Settings.from_store`)
   # 3. Periodically sends a heartbeat (`POST /v1/licensing/heartbeat`) and persists renewed tokens to Redis
   # 4. Grants a 7-day grace window (GRACE_WINDOW) if the Control Plane is temporarily unreachable while `paid_until > Time.utc`
   class DeploymentVerifier

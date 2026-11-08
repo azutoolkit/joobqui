@@ -17,24 +17,16 @@ x-selfhosted: &selfhosted
     DATABASE_URL_FILE: /run/secrets/database_url
     SESSION_SECRET_FILE: /run/secrets/session_secret
     REDIS_URL_FILE: /run/secrets/redis_url
-    JOOBQUI_PUBLIC_ORIGIN: ${JOOBQUI_SELF_HOSTED_PUBLIC_ORIGIN:?Set the HTTPS deployment origin}
-    # The licence key (jq_lic_...) from app.joobq.io, Self-Hosted License & Deployments.
-    JOOBQUI_LICENSE_FILE: /run/secrets/joobqui_license
+    # No licence key: on first start open the console and Sign in with JoobQ; the licence is saved in the data volume.
     # The bearer token every SDK worker and producer sends (at least 32 random characters).
     JOOBQUI_SDK_TOKEN_FILE: /run/secrets/sdk_token
     # Only if your jobs have sealed fields: id:key entries, the same on every process that seals or opens them.
     JOOBQUI_PAYLOAD_KEYS: ${JOOBQUI_PAYLOAD_KEYS:-}
     # Caddy (deploy/Caddyfile.selfhosted) sets X-Real-IP to the caller's address, so rate limits count callers, not Caddy.
     JOOBQUI_CLIENT_IP_HEADER: X-Real-IP
-    # Older deployments registered for the OAuth licence mode use these instead of JOOBQUI_LICENSE_FILE
-    # (src/services/licensing/client.cr reads them when no licence key is set):
-    # JOOBQUI_SAAS_ISSUER: https://app.joobq.io
-    # JOOBQUI_SAAS_ORGANIZATION_ID: <organization uuid>
-    # JOOBQUI_SAAS_CLIENT_ID: <deployment uuid>
-    # JOOBQUI_SAAS_CLIENT_SECRET_FILE: /run/secrets/saas_client_secret
-  secrets: [database_url, session_secret, redis_url, joobqui_license, sdk_token]
+  secrets: [database_url, session_secret, redis_url, sdk_token]
   read_only: true
-  # The setup wizard's saved settings (unused while the environment above configures everything).
+  # The setup wizard's saved settings: the licence from Sign in with JoobQ (the environment above sets the rest).
   volumes: ['selfhosted_data:/data']
   # Quoted: in a flow sequence the commas would split the options into separate mounts.
   tmpfs: ['/tmp:size=16m,noexec,nosuid']
@@ -112,7 +104,6 @@ secrets:
   database_url: {file: ../secrets/selfhosted_database_url}
   session_secret: {file: ../secrets/selfhosted_session_secret}
   redis_url: {file: ../secrets/selfhosted_redis_url}
-  joobqui_license: {file: ../secrets/joobqui_license}
   sdk_token: {file: ../secrets/selfhosted_sdk_token}
 volumes:
   selfhosted_data:

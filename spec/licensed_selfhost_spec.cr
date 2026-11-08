@@ -107,7 +107,7 @@ alias LS = LicensedSelfhostSpec
 
 describe "Mandatory shared login and license enforcement" do
   it "rejects missing or unsafe production settings and redacts the instance secret" do
-    expect_raises(LS::L::Failure) { LS::L::Settings.from_env({} of String => String) }
+    expect_raises(LS::L::Failure, "license_not_connected") { LS::L::Settings.from_store(nil, {} of String => String) }
     expect_raises(LS::L::Failure) { LS::L::Settings.new("http://issuer.example", "https://queues.example", UUID.random, UUID.random, "b" * 64) }
     settings = LS::L::Settings.new("https://issuer.example", "https://queues.example", UUID.random, UUID.random, "b" * 64)
     settings.inspect.should_not contain("b" * 64)
@@ -200,6 +200,62 @@ describe "Mandatory shared login and license enforcement" do
     ensure
       client.close
     end
+  end
+
+  it "offers Sign in with JoobQ beside local accounts on a connected server" do
+    remote = LS::Remote.new
+    rsa = OpenSSL::PKey::RSA.new(2048)
+    claims = LS::L::EntitlementClaims.new(iss: "https://issuer.example", org: remote.organization_id.to_s, cid: remote.deployment_id.to_s,
+      origin: "https://queues.example", tier: "team", max_users: 5, max_deployments: 1, sso_allowed: false,
+      iat: Time.utc.to_unix, exp: (Time.utc + 30.days).to_unix)
+    keys = {"test" => rsa.public_key.to_pem}
+    settings = LS::L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: LS::L::SmartToken.mint(claims, "a" * 64, rsa.to_pem)), public_keys: keys)
+    verifier = LS::L::DeploymentVerifier.new(settings, public_keys: keys)
+    app = Azu::App.new
+    seen = [] of String?
+    probe = LS::Endpoint.new
+    app.router.get("/api/v1/queues", probe)
+    app.router.post("/api/v1/session", probe)
+    recorder = ->(context : HTTP::Server::Context) { seen << context.principal?.try(&.as?(JoobQUI::Api::Principal)).try(&.name); nil }
+    spy = SpyHandler.new(recorder)
+    client = Azu::Testing::Client.new(app, [LS::L::LicensedGate.new(settings, verifier, remote), spy] of HTTP::Handler)
+    begin
+      JSON.parse(client.get("/api/v1/license").body)["joobq_sign_in"].as_bool.should be_true
+      start = client.get("/api/v1/saas/start")
+      start.status_code.should eq(303)
+      start.headers["Location"].should start_with("https://issuer.example/ui/authorize?")
+      # Local sign-in still reaches the server's own accounts.
+      client.post("/api/v1/session", headers: HTTP::Headers{"Content-Type" => "application/json"}, body: "{}").status_code.should eq(200)
+      # A JoobQ sign-in cookie makes its member the caller.
+      client.get("/api/v1/queues", headers: HTTP::Headers{"Cookie" => "joobqui.saas=#{remote.token}"}).status_code.should eq(200)
+      seen.last.not_nil!.should start_with("saas:")
+      client.get("/api/v1/queues").status_code.should eq(200)
+      seen.last.should be_nil
+      # A local API token is never sent to the portal, even beside a JoobQ cookie.
+      client.get("/api/v1/queues", headers: HTTP::Headers{"Cookie" => "joobqui.saas=#{remote.token}", "Authorization" => "Bearer local-token"}).status_code.should eq(200)
+      seen.last.should be_nil
+      # A stale JoobQ cookie, or a portal that cannot be reached, leaves the local session in charge.
+      remote.active = false
+      client.get("/api/v1/queues", headers: HTTP::Headers{"Cookie" => "joobqui.saas=#{remote.token}"}).status_code.should eq(200)
+      seen.last.should be_nil
+      remote.active = true
+      remote.failed = true
+      client.get("/api/v1/queues", headers: HTTP::Headers{"Cookie" => "joobqui.saas=#{remote.token}"}).status_code.should eq(200)
+      seen.last.should be_nil
+      remote.failed = false
+      # Signed in both ways: signing out drops the JoobQ cookie and still ends the local session (the server's route runs).
+      app.router.delete("/api/v1/session", probe)
+      before = probe.calls
+      both = client.delete("/api/v1/session", headers: HTTP::Headers{"X-Requested-With" => "joobqui", "Cookie" => "joobqui.saas=#{remote.token}; joobqui.session=local"})
+      both.status_code.should eq(200)
+      probe.calls.should eq(before + 1)
+      both.headers.get("Set-Cookie").join.downcase.should contain("joobqui.saas=")
+    ensure
+      client.close
+    end
+    # Without a verified licence (a development build) there is no JoobQ sign-in.
+    unverified = LS::L::Settings.new("https://issuer.example", "https://queues.example", remote.organization_id, remote.deployment_id, "b" * 64)
+    LS::L::LicensedGate.joobq_identity(unverified).should be_nil
   end
 
   it "binds the callback to the browser and clears the local session on sign-out even during a provider outage" do
@@ -410,10 +466,10 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
     raw_token = JoobQUI::Licensing::SmartToken.mint(claims, secret, rsa.to_pem)
     baked_keys = {"test" => rsa.public_key.to_pem}
 
-    settings = JoobQUI::Licensing::Settings.from_env({"JOOBQUI_LICENSE" => raw_token}, public_keys: baked_keys)
+    settings = JoobQUI::Licensing::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: raw_token), public_keys: baked_keys)
     settings.organization_id.should eq(org_id)
     settings.client_id.should eq(dep_id)
-    settings.source.should eq("env")
+    settings.source.should eq("joobq")
 
     verifier = JoobQUI::Licensing::DeploymentVerifier.new(settings, public_keys: baked_keys)
     verifier.eligible?.should be_true
@@ -478,5 +534,17 @@ describe "Self-hosted SmartToken DeploymentVerifier, Local Identity & Seat Limit
       JoobQUI::AccountService.check_seat_available!(active_count: 5, max_users: 5)
     end
     JoobQUI::AccountService.check_seat_available!(active_count: 500, max_users: 0)
+  end
+end
+
+class SpyHandler
+  include HTTP::Handler
+
+  def initialize(@record : Proc(HTTP::Server::Context, Nil))
+  end
+
+  def call(context : HTTP::Server::Context) : Nil
+    @record.call(context)
+    call_next(context)
   end
 end

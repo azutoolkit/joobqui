@@ -8,10 +8,11 @@ icon: key
 
 # 🔑 Self-Hosted Licensing & Entitlement Engine (`LicensedGate`)
 
-Self-hosted operational access requires **both a SaaS user identity and a paid
-organization license**. Every user signs in through JoobQUI SaaS. Local passwords,
-old session cookies and legacy environment/database API tokens cannot authorize
-the shipped self-hosted server. The original operational navigation is retained.
+Self-hosted operational access requires **a paid organization license**, which the
+server obtains itself: an organization admin chooses **Sign in with JoobQ** on the
+server's setup page and the portal enrolls it (no licence key is copied or pasted).
+Members of the organization then sign in with **Sign in with JoobQ** (their portal
+role); local accounts on the server keep working beside it.
 
 Stripe subscriptions determine paid eligibility. The SaaS process never hosts
 customer Redis or workers, and Stripe keys never reach the browser or self-hosted
@@ -107,39 +108,41 @@ docker compose run --rm \
 
 ## Customer purchase and deployment activation
 
-1. Sign in to the SaaS console as the organization's administrator.
-2. Open **Self-hosted licenses** and use **Purchase license**. Checkout and billing
-   management stay on Stripe-hosted HTTPS pages. Repeated initial checkout
-   attempts share a server-derived Stripe idempotency key; the client cannot
-   substitute a price or customer identifier.
-3. After Stripe confirms the payment, refresh the license view. An active login
-   by itself never grants a paid license.
-4. Register the exact deployment HTTPS origin, for example
-   `https://queues.example.com`. Paths, queries and embedded credentials are
-   rejected; the callback is fixed to `/api/v1/saas/callback`.
-5. Save the returned client secret immediately. Only its hash is stored in SaaS,
-   and the plaintext is shown once. If the response was lost, revoke the listed
-   deployment and register that origin again to generate a new credential.
+1. Sign in to the portal as the organization's administrator, open **Deployments &
+   licensing** and use **Purchase license**. Checkout and billing management stay
+   on Stripe-hosted HTTPS pages. Repeated initial checkout attempts share a
+   server-derived Stripe idempotency key; the client cannot substitute a price or
+   customer identifier. An active login by itself never grants a paid license.
+2. Start the self-hosted image with a volume at `/data`. With no licence it prints
+   a one-time setup code and serves its setup page (plain HTTP: a TLS proxy goes
+   in front).
+3. On the setup page the admin enters the code and the server's public HTTPS
+   origin and chooses **Sign in with JoobQ**. The server sends the browser to the
+   portal's `/ui/connect` page with a PKCE challenge (S256) and a state value.
+4. `/ui/connect` previews the enrollment with
+   `GET /v1/licensing/enrollment?origin=` (admin; answers `eligible` and
+   `reconnect`). Confirming calls `POST /v1/licensing/enrollments`
+   `{origin, name, challenge, state}` (admin, audited as a critical action): the
+   portal registers the origin as a deployment or, when the organization already
+   has an active deployment at that origin, reconnects it (new deployment
+   credentials; the old server stops being licensed). It answers a `redirect_uri`
+   of `<origin>/api/v1/license/connect/callback?code&state`.
+5. The server's callback exchanges the code over the back channel:
+   `POST /v1/licensing/enrollments/token` `{code, code_verifier}` (public,
+   rate-limited per client, single use, valid 60 seconds) answers
+   `{license_key}`. The table `licensed_enrollment_codes` stores only the code's
+   hash, and the licence is sealed under a key derived from the code, so a
+   database read alone yields no licence.
+6. The server keeps the licence in its encrypted settings file
+   (`/data/joobqui.conf`), asks for Redis and PostgreSQL if the environment does
+   not set them, and restarts into the console. It then checks in every 15
+   minutes (`POST /v1/licensing/heartbeat`).
 
-Configure the licensed installation:
-
-```dotenv
-JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/YOUR_ORGANIZATION/joobqui-selfhosted:YOUR_RELEASE
-JOOBQUI_SELF_HOSTED_PUBLIC_ORIGIN=https://queues.example.com
-JOOBQUI_SELF_HOSTED_DOMAIN=queues.example.com
-JOOBQUI_SAAS_ISSUER=https://console.example.com
-JOOBQUI_SAAS_ORGANIZATION_ID=YOUR_ORGANIZATION_UUID
-JOOBQUI_SAAS_CLIENT_ID=YOUR_DEPLOYMENT_UUID
-```
-
-The reference file `deploy/selfhosted.compose.yml` reads these secret files from
-`secrets/`: `selfhosted_postgres_password`, `selfhosted_database_url`,
-`selfhosted_session_secret`, `selfhosted_redis_url`, and `saas_client_secret`.
-The database URL addresses that Compose project's `postgres` service. The Redis
-URL addresses **customer-operated Redis**; the deployment starts no queue service
-or customer worker. Generate a strong session secret as described in the existing
-self-hosted operator guide. Keep the parent directory private and secret files
-readable by the non-root application user.
+`POST /v1/licensing/deployments` and `POST /v1/licensing/deployments/:id/rotate`
+are still in the API, but the portal UI no longer uses them. A deployment can
+disable itself with `POST /v1/licensing/self/disable` (Basic
+`deployment_id:secret`); an organization admin disables one from the portal's
+licensing page.
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml run --rm migrate
@@ -151,7 +154,8 @@ Use the published tagged image, not the local development tag. CI builds and
 publishes separate SaaS and licensed self-hosted images on release tags. The
 self-hosted runtime contains Crystal and generated static assets, with no Node
 server or private shard credentials. Settings accept secret files and reject
-ambiguous direct-plus-file values.
+ambiguous direct-plus-file values. Back up the `/data` volume with the database:
+it holds the licence and the secrets the server generated.
 
 ## Shared sign-in and enforcement
 
@@ -198,9 +202,9 @@ only through the paid period; a canceled, unpaid or disputed canonical
 subscription does not authorize access. Register/revoke/authorize actions and
 entitlement changes are audited without connection URLs, passwords or tokens.
 
-To rotate an instance credential: revoke the deployment in SaaS, register that
-origin again, replace the private secret on every replica, and restart them.
-Old issued access tokens are revoked; users sign in again. Other deployments and
+To rotate an instance credential: sign in with JoobQ again from the server at
+the same origin (the portal reconnects it with new credentials). To disconnect a
+server, an organization admin disables it on the portal's licensing page. Other deployments and
 customer workers are unaffected. Rotating the Stripe webhook secret can use
 Stripe's signature overlap window while application replicas roll.
 

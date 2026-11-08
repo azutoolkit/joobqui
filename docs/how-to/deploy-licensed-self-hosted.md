@@ -1,7 +1,8 @@
 ---
 description: >-
   From purchase to a running worker: buy a self-hosted licence on app.joobq.io,
-  deploy joobqui-selfhosted with Docker Compose, create the first admin, and
+  deploy joobqui-selfhosted with Docker Compose, connect it with Sign in with
+  JoobQ, create the first admin, and
   connect your first SDK worker in any of 9 languages.
 icon: server
 layout:
@@ -35,9 +36,9 @@ Run the JoobQUI server, its PostgreSQL and your first worker on your own infrast
 
 {% stepper %}
 {% step %}
-### Get your licence key
+### Buy the licence
 
-Buy the licence and register this deployment's HTTPS origin on the portal, then copy its Smart License Key (`jq_lic_...`): follow [Get a licence and connect your deployment](get-a-licence-and-connect.md), steps 1 to 4.
+Buy a self-hosted licence on the portal's **Deployments & licensing** page ([Get a licence and connect your deployment](get-a-licence-and-connect.md), step 1). There is no key to copy: the server fetches its licence when you sign in with JoobQ after it starts.
 {% endstep %}
 
 {% step %}
@@ -49,20 +50,17 @@ From the root of the joobqui checkout, create `secrets/` (the Compose file reads
 ```sh
 mkdir -p secrets && chmod 700 secrets
 
-# 1. The licence key from the portal
-printf "%s" "jq_lic_paste-your-key-here" > secrets/joobqui_license
-
-# 2. The SDK token every worker and producer sends (at least 32 random characters)
+# 1. The SDK token every worker and producer sends (at least 32 random characters)
 openssl rand -hex 32 > secrets/selfhosted_sdk_token
 
-# 3. The session secret (signs and encrypts the console's cookies)
+# 2. The session secret (signs and encrypts the console's cookies)
 openssl rand -hex 32 > secrets/selfhosted_session_secret
 
-# 4. PostgreSQL for the console's accounts and audit trail (the Compose file starts it)
+# 3. PostgreSQL for the console's accounts and audit trail (the Compose file starts it)
 openssl rand -hex 24 > secrets/selfhosted_postgres_password
 printf "postgres://joobqui:%s@postgres:5432/joobqui" "$(cat secrets/selfhosted_postgres_password)" > secrets/selfhosted_database_url
 
-# 5. Your Redis: rediss:// for TLS. For a trial with the bundled Redis (profile redis): redis://redis:6379/0
+# 4. Your Redis: rediss:// for TLS. For a trial with the bundled Redis (profile redis): redis://redis:6379/0
 printf "%s" "rediss://default:your-redis-password@redis.internal:6379/0" > secrets/selfhosted_redis_url
 
 chmod 444 secrets/*
@@ -75,7 +73,6 @@ Then create `deploy/.env` with the values Compose fills in:
 ```dotenv
 # The licensed self-hosted image of your release (published as ghcr.io/azutoolkit/joobqui-selfhosted:<tag>)
 JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/azutoolkit/joobqui-selfhosted:v0.1.0
-JOOBQUI_SELF_HOSTED_PUBLIC_ORIGIN=https://queues.example.com
 JOOBQUI_SELF_HOSTED_DOMAIN=queues.example.com
 # Only if your jobs have sealed fields: the same id:key entries on every process that seals or opens them
 # JOOBQUI_PAYLOAD_KEYS=k1:base64-of-32-bytes
@@ -96,6 +93,22 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile
 {% endcode %}
 
 Add `--profile redis` to both commands if you use the bundled Redis. The `https` profile starts Caddy in front of the server; it obtains the certificate for `JOOBQUI_SELF_HOSTED_DOMAIN` from Let's Encrypt, so ports 80 and 443 must be reachable from the internet. Behind your own load balancer, leave the profile out and send its traffic to the `app` service's port 4000.
+
+The server keeps its saved settings (the licence) in the `selfhosted_data` volume at `/data`: back it up with the database.
+{% endstep %}
+
+{% step %}
+### Sign in with JoobQ
+
+Until it has a licence, the server serves only its setup page and prints a one-time setup code in its log (it changes on every restart until setup is finished):
+
+{% code title="The setup code" %}
+```sh
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app | grep -A4 "not set up yet"
+```
+{% endcode %}
+
+Open **https://queues.example.com/**, enter the code and the public address (`https://queues.example.com`), and choose **Sign in with JoobQ**. Sign in at app.joobq.io as an organization admin and confirm **Connect this server**. The server fetches its licence, saves it encrypted in `/data` and restarts into the console. The Compose file sets the database, Redis and session secret in the environment, so the setup page asks for nothing else. See [Get a licence and connect your deployment](get-a-licence-and-connect.md) for what the portal does.
 
 Check the server:
 
@@ -319,9 +332,10 @@ The queue, job, workflow and other operations routes of `/api/v1` (not sign-in, 
 | A worker or producer gets `503 sdk_token_not_configured` | The server has no `JOOBQUI_SDK_TOKEN` | Create `secrets/selfhosted_sdk_token` and restart `app` |
 | `401 sdk_token_required` | The worker sends no token, or not the server's | Set the worker's `JOOBQUI_SDK_TOKEN` to the content of `secrets/selfhosted_sdk_token` (no newline added) |
 | The queue, job, workflow and other operations routes of `/api/v1` (not sign-in, accounts, tokens or `/api/v1/license`) and `/metrics` answer `402 paid_license_required` | The licence is unpaid, expired or the deployment is disabled | `./joobqui license:status`; renew or re-enable it in the portal, then `./joobqui license:refresh` |
-| The server exits with `ERROR: the license configuration is not usable (invalid_license_configuration)` | The key is not a complete `jq_lic_...` key | Copy the key again (no spaces or line breaks inside), or rotate it in the portal |
-| `... (ambiguous_license_configuration)` | Both `JOOBQUI_LICENSE` and `JOOBQUI_LICENSE_FILE` are set | Keep one |
-| `... (unreadable_license_secret)` | The secret file is missing or not readable by UID 10001 | Check `secrets/joobqui_license` exists and is mode 444 |
+| The server serves only the setup page (`JoobQ is not set up yet` in its log) | It has no licence: never connected, a new or lost `/data` volume, or another server was connected at the same address | Enter the setup code and **Sign in with JoobQ** again; check that `selfhosted_data` is mounted at `/data` |
+| With `JOOBQUI_SETUP=off`: `ERROR: this server is not connected to JoobQ` | The same, with the setup page turned off | Start it without `JOOBQUI_SETUP=off` and sign in with JoobQ |
+| `ERROR: the saved licence cannot be used (...)` | The saved licence does not verify for this server | Start the server and sign in with JoobQ again on the setup page |
+| The portal's connect page says the organization needs an active paid self-hosted licence | No paid self-hosted licence yet | Buy the licence on **Deployments & licensing**, or ask an admin to connect the server |
 | `ERROR: JOOBQUI_SDK_TOKEN is too weak for production` | The token is shorter than 32 characters | `openssl rand -hex 32 > secrets/selfhosted_sdk_token` |
 | `ERROR: JOOBQUI_LICENSE_DEV_BYPASS is on` | The development bypass is set in production | Remove it |
 | The server exits after a minute naming PostgreSQL or Redis | It could not reach them for `JOOBQUI_BOOT_WAIT_SECONDS` (60 s) | Check `secrets/selfhosted_database_url` / `selfhosted_redis_url` and the network |

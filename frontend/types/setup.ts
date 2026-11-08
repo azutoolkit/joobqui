@@ -10,6 +10,12 @@ export interface SetupStatus {
   data_dir_persistent: boolean
   /** Settings the server's environment already sets: shown, not asked for. */
   locked: string[]
+  /** The server needs a licence: the admin signs in with JoobQ before saving. */
+  license_required: boolean
+  /** This build can connect to JoobQ (GET /api/v1/setup/connect). */
+  connect_available: boolean
+  /** The organization the sign-in connected this server to, once done. */
+  connected: { organization_id: string; tier: string; origin: string } | null
 }
 
 /** Redis by URL (redis://, rediss://, unix://) or by host and port. */

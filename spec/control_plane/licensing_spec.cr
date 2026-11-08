@@ -838,5 +838,52 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(PL::CP::ApiFailure, "rate_limited") { login.call(email, password, org.id.to_s, "127.0.0.1") }
       limiter.enabled = true
     end
+
+    it "connects a self-hosted server: one-time code for the PKCE holder, reconnect rotates, self-disable" do
+      ledger.attach_customer(org.id, gateway.customer_id)
+      ledger.update(gateway.subscription(gateway.subscription_id))
+      # The organization's one deployment slot is taken by the earlier example: free it for this one, give it back after.
+      parked = db.query_all("UPDATE licensed_deployments SET disabled_at=now() WHERE organization_id=$1 AND disabled_at IS NULL RETURNING id", org.id, as: UUID)
+      origin = "https://connect-#{Random::Secure.hex(4)}.example"
+      verifier = Random::Secure.urlsafe_base64(48, padding: false)
+      challenge = Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)
+
+      expect_raises(PL::L::Failure, "admin_required") { ledger.enroll(viewer, origin, "", challenge) }
+      expect_raises(PL::L::Failure, "invalid_enrollment_request") { ledger.enroll(actor, origin, "", "short") }
+      expect_raises(PL::L::Failure, "https_origin_required") { ledger.enroll(actor, "http://plain.example", "", challenge) }
+      ledger.enrollment_preview(actor, origin).should eq({origin, false})
+
+      code = ledger.enroll(actor, origin, "Prod", challenge)
+      db.query_one("SELECT count(*) FROM licensed_enrollment_codes WHERE sealed_license LIKE '%jq_lic_%'", as: Int64).should eq(0)
+      expect_raises(PL::L::Failure, "invalid_enrollment_code") { ledger.redeem_enrollment(code, Random::Secure.urlsafe_base64(48, padding: false)) }
+      # A wrong verifier spends the code: it works once, whoever presents it.
+      expect_raises(PL::L::Failure, "invalid_enrollment_code") { ledger.redeem_enrollment(code, verifier) }
+
+      code = ledger.enroll(actor, origin, "Prod", challenge)
+      key = ledger.redeem_enrollment(code, verifier)
+      key.should start_with("jq_lic_")
+      expect_raises(PL::L::Failure, "invalid_enrollment_code") { ledger.redeem_enrollment(code, verifier) }
+      first = PL::L::SmartToken.parse?(key, nil, verify: false).not_nil!
+      first.claims.origin.should eq(origin)
+      ledger.heartbeat(first.claims.deployment_id, first.secret, origin, 1, "1").status.should eq("active")
+
+      # Signing in again from the same address reconnects the same deployment with new credentials.
+      ledger.enrollment_preview(actor, origin).should eq({origin, true})
+      again = PL::L::SmartToken.parse?(ledger.redeem_enrollment(ledger.enroll(actor, origin, "Prod", challenge), verifier), nil, verify: false).not_nil!
+      again.claims.deployment_id.should eq(first.claims.deployment_id)
+      expect_raises(PL::L::Failure, "unauthorized") { ledger.heartbeat(first.claims.deployment_id, first.secret, origin, 1, "1") }
+
+      # An expired code is refused.
+      stale = ledger.enroll(actor, origin, "Prod", challenge)
+      db.exec("UPDATE licensed_enrollment_codes SET expires_at = now() - interval '1 second'")
+      expect_raises(PL::L::Failure, "invalid_enrollment_code") { ledger.redeem_enrollment(stale, verifier) }
+
+      current = PL::L::SmartToken.parse?(ledger.redeem_enrollment(ledger.enroll(actor, origin, "Prod", challenge), verifier), nil, verify: false).not_nil!
+      expect_raises(PL::L::Failure, "unauthorized") { ledger.self_disable(current.claims.deployment_id, "0" * 64) }
+      ledger.self_disable(current.claims.deployment_id, current.secret)
+      expect_raises(PL::L::Failure, "deployment_disabled") { ledger.heartbeat(current.claims.deployment_id, current.secret, origin, 1, "1") }
+    ensure
+      parked.try &.each { |id| db.exec("UPDATE licensed_deployments SET disabled_at=NULL WHERE id=$1", id) }
+    end
   end
 end

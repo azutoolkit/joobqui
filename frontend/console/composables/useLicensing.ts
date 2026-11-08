@@ -34,13 +34,6 @@ export interface LicenseStatus {
 /** After Stripe Checkout returns (`?checkout=complete`), how often and how long the status is re-read. */
 export const CHECKOUT_POLL_MS = 2000
 export const CHECKOUT_POLL_LIMIT_MS = 60_000
-export interface InstanceCredential {
-  deployment_id: string
-  organization_id: string
-  client_secret: string
-  callback_uri: string
-  license_key?: string
-}
 /** A Pro key minted on request: always the organization's one 14-day trial key (paid keys arrive through the licence check-in). */
 export interface ProKey {
   token: string
@@ -49,7 +42,7 @@ export interface ProKey {
   expires_at: string
 }
 export function useLicensing() {
-  const scope = useEnvironment(), data = ref<LicenseStatus | null>(null), credential = ref<InstanceCredential | null>(null)
+  const scope = useEnvironment(), data = ref<LicenseStatus | null>(null)
   const proKey = ref<ProKey | null>(null)
   const error = ref(''), pending = ref(false), notice = ref(''), confirming = ref(false)
   // The plan picked on the website before sign-up, offered first at checkout until one starts.
@@ -79,7 +72,7 @@ export function useLicensing() {
     catch (e) { if (id === request && generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { if (id === request) pending.value = false }
   }
-  async function command(action: 'checkout' | 'portal' | 'register' | 'disable' | 'rotate' | 'pro-key', value = '', extra = '') {
+  async function command(action: 'checkout' | 'portal' | 'disable' | 'pro-key', value = '') {
     if (!canAdmin.value || pending.value) return
     if (action === 'pro-key') {
       const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
@@ -99,25 +92,12 @@ export function useLicensing() {
       } else if (action === 'portal') {
         const result = await scope.api<{ url: string }>('/v1/licensing/portal', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: '{}' })
         if (generation === scope.generation()) { const url = new URL(result.url); if (url.protocol !== 'https:' || !['checkout.stripe.com', 'billing.stripe.com'].includes(url.hostname)) throw new Error('billing_redirect_invalid'); window.location.assign(url.href) }
-      } else if (action === 'register') {
-        const result = await scope.api<InstanceCredential>('/v1/licensing/deployments', { method: 'POST', body: JSON.stringify({ origin: value, name: extra }) })
-        if (generation === scope.generation()) { credential.value = result; notice.value = 'Deployment registered. Copy your Smart License Key (`jq_lic_...`) now — it is shown once.'; await refresh() }
-      } else if (action === 'rotate') {
-        const result = await scope.api<InstanceCredential>(`/v1/licensing/deployments/${encodeURIComponent(value)}/rotate`, { method: 'POST', body: '{}' })
-        if (generation === scope.generation()) { credential.value = result; notice.value = 'Deployment secret rotated and a fresh Smart License Key (`jq_lic_...`) was issued.'; await refresh() }
       } else {
         await scope.api(`/v1/licensing/deployments/${encodeURIComponent(value)}/disable`, { method: 'POST', body: '{}' })
-        if (generation === scope.generation()) { credential.value = null; await refresh() }
+        if (generation === scope.generation()) await refresh()
       }
     } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
     finally { if (generation === scope.generation()) pending.value = false }
-  }
-  async function copy() {
-    if (credential.value) {
-      const tokenToCopy = credential.value.license_key || credential.value.client_secret
-      await navigator.clipboard.writeText(tokenToCopy)
-      notice.value = 'Smart License Key copied. Embed it in /app/config/license.key or set JOOBQUI_LICENSE.'
-    }
   }
   async function copyProKey() {
     if (proKey.value) {
@@ -137,14 +117,14 @@ export function useLicensing() {
     const tick = async () => {
       if (generation !== scope.generation()) { confirming.value = false; return }
       await refresh()
-      if (data.value?.eligible) { confirming.value = false; notice.value = 'Your licence is active. Register a deployment to get its licence key.'; return }
+      if (data.value?.eligible) { confirming.value = false; notice.value = 'Your licence is active. Open your self-hosted server and sign in with JoobQ to connect it.'; return }
       if (Date.now() - started + CHECKOUT_POLL_MS > CHECKOUT_POLL_LIMIT_MS) { confirming.value = false; notice.value = 'Stripe has not confirmed the payment yet. Refresh this page in a few minutes; you were not charged twice.'; return }
       poll = setTimeout(() => { void tick() }, CHECKOUT_POLL_MS)
     }
     await tick()
   }
-  watch([scope.organization, scope.identity, scope.demo], () => { ++request; credential.value = null; proKey.value = null; data.value = null; notice.value = ''; void refresh() })
+  watch([scope.organization, scope.identity, scope.demo], () => { ++request; proKey.value = null; data.value = null; notice.value = ''; void refresh() })
   onMounted(() => { if (!scope.demo.value && new URLSearchParams(window.location.search).get('checkout') === 'complete') void confirmCheckout(); else void refresh() })
-  onScopeDispose(() => { ++request; credential.value = null; clearTimeout(poll) })
-  return { scope, data, credential, proKey, error, pending, notice, confirming, preferredPlan, canAdmin, refresh, command, copy, copyProKey }
+  onScopeDispose(() => { ++request; clearTimeout(poll) })
+  return { scope, data, proKey, error, pending, notice, confirming, preferredPlan, canAdmin, refresh, command, copyProKey }
 }

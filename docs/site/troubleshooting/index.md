@@ -17,7 +17,7 @@ deployment or organization does not count: the server ignores it and logs a line
 3. Restart the web process if it started before it had the key: it turns its Pro features on when it starts (a first
    start checks in for the key first).
 4. `joobqui-selfhosted --worker` processes get the Pro key from the web process through Redis, and only when they run
-   with the same licence key (`JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`); they look for it every minute until they have
+   with the same `/data` volume and environment as the web process; they look for it every minute until they have
    one, then every 15 minutes, with no restart.
 
 See [Licensing: Core and Pro](/evaluate/licensing).
@@ -33,6 +33,17 @@ gateway is not gated by the licence.
 **What to do.** `./joobqui license:status` (prints `eligible`, `status`, `paid_until`); renew or re-enable it in the portal,
 then `./joobqui license:refresh` (or wait up to 15 minutes for the next heartbeat). `402 sso_upgrade_required` means the
 tier does not include single sign-on.
+
+## The server opens the setup page, or will not start without a licence
+
+**What you see.** The log says "JoobQ is not set up yet" and the server serves only the setup page; or, with
+`JOOBQUI_SETUP=off`, it exits saying it is not connected to JoobQ or that the saved licence cannot be used.
+
+**Why.** The server has no licence: it was never connected, its `/data` volume is new or was lost, or another server
+was connected at the same address and replaced it.
+
+**What to do.** Start it without `JOOBQUI_SETUP=off`, enter the setup code from the log and choose **Sign in with
+JoobQ** as an admin of your organization. Check that `/data` is a mounted volume that outlives the container.
 
 ## 503 sdk_token_not_configured, 401 sdk_token_required
 

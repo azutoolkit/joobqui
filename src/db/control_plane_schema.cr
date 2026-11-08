@@ -208,6 +208,19 @@ module JoobQUI::ControlPlane::Records
       index [:deployment_id, :reported_at], name: "pro_usage_reports_deployment_time"
     end
 
+    table :licensed_enrollment_codes do
+      primary :code_hash, String, auto_increment: false, sql_type: :text
+      column :organization_id, UUID
+      column :deployment_id, UUID
+      text :challenge, sql_type: :text
+      text :sealed_license, sql_type: :text
+      timestamp :expires_at, sql_type: :timestamptz
+      foreign_key [:organization_id, :deployment_id], references: :licensed_deployments, references_columns: [:organization_id, :id], on_delete: :cascade, name: "licensed_enrollment_codes_deployment_fkey"
+      check_constraint "length(code_hash) = 64", name: "licensed_enrollment_codes_code_hash_check"
+      check_constraint "length(challenge) = 43", name: "licensed_enrollment_codes_challenge_check"
+      index [:expires_at], name: "licensed_enrollment_codes_expiry"
+    end
+
     table :licensed_oauth_codes do
       primary :code_hash, String, auto_increment: false, sql_type: :text
       column :organization_id, UUID

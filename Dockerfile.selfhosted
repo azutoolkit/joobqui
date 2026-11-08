@@ -46,18 +46,6 @@ RUN ln -s /app/joobqui-selfhosted /app/joobqui
 COPY --from=builder --chown=joobqui:joobqui /app/public ./public
 COPY --from=builder --chown=joobqui:joobqui /app/config ./config
 COPY --from=console --chown=joobqui:joobqui /frontend/.output/public ./public/ui
-# Optional custom image license baking via --build-arg JOOBQUI_LICENSE or BuildKit secret joobqui_license.
-# Runtime JOOBQUI_LICENSE / JOOBQUI_LICENSE_FILE or Redis auto-renewed tokens override /app/config/license.key.
-ARG JOOBQUI_LICENSE=""
-RUN --mount=type=secret,id=joobqui_license \
-    set -eu; \
-    mkdir -p /app/config; \
-    if [ -s /run/secrets/joobqui_license ]; then \
-      cp /run/secrets/joobqui_license /app/config/license.key; \
-    elif [ -n "$JOOBQUI_LICENSE" ]; then \
-      printf "%s" "$JOOBQUI_LICENSE" > /app/config/license.key; \
-    fi; \
-    chown -R joobqui:joobqui /app/config
 USER 10001
 EXPOSE 4000
 # The web process answers GET /joobq/health/check without credentials (JoobQGuard lets only it through to JoobQ's API).

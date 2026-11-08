@@ -1,13 +1,13 @@
 # Licensing: Core and Pro
 
-A self-hosted deployment deals with two keys. The server checks them itself: no request waits on the portal.
+A self-hosted deployment deals with two keys, and you copy neither. The server checks them itself: no request waits on the portal.
 
 The free offering is the open-source JoobQ Core library. The self-hosted console needs a paid deployment licence, and
 JoobQ Pro can be tried with one 14-day trial key per organization.
 
 | Key | Where it comes from | What it unlocks | Without it |
 |---|---|---|---|
-| **Deployment licence** (`jq_lic_...`, `JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`) | app.joobq.io, Self-Hosted License & Deployments | The console and `/api/v1` of a self-hosted server; single sign-on when the tier includes it | The console's operations routes and `/metrics` answer `402 paid_license_required`; single sign-on answers `402 sso_upgrade_required`. The SDK gateway keeps serving |
+| **Deployment licence** | **Sign in with JoobQ** on the server's setup page: the server fetches it from app.joobq.io and keeps it in its data volume | The console and `/api/v1` of a self-hosted server; single sign-on when the tier includes it | The console's operations routes and `/metrics` answer `402 paid_license_required`; single sign-on answers `402 sso_upgrade_required`. The SDK gateway keeps serving |
 | **JoobQ Pro key** (arrives with the licence check-in, or `JOOBQ_PRO_LICENSE`) | The portal: paid (with the deployment's licence) or trial (14 days, once per organization). A Pro key works only for the deployment and organization it was issued to | Every Pro feature | Core keeps working; the Pro routes of the SDK gateway answer `402 pro_required`, the console's Pro routes are not served |
 
 ## Which answer a request gets
@@ -67,8 +67,8 @@ The server turns its Pro features on **when it starts**, with the key it has the
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Eligible: a valid jq_lic key
-  [*] --> Unlicensed: no key, or one that does not verify
+  [*] --> Eligible: connected with Sign in with JoobQ
+  [*] --> Unlicensed: not connected, or a licence that does not verify
   Eligible --> Eligible: a check-in every 15 min renews the key
   Eligible --> Grace: portal unreachable (after a successful check-in)
   Grace --> Eligible: a check-in succeeds

@@ -22,6 +22,28 @@ const databaseUrl = ref('')
 const checks = ref<{ redis: SetupCheck; database: SetupCheck } | null>(null)
 const restarting = ref(false)
 
+const route = useRoute()
+const connectErrors: Record<string, string> = {
+  invalid_login_state: 'That sign-in expired or was started elsewhere. Sign in again.',
+  invalid_enrollment_code: 'That sign-in expired or was already used. Sign in again.',
+  paid_license_required: 'Your organization needs an active paid self-hosted licence.',
+  untrusted_license_signer: 'The licence could not be verified by this server. Update the server, then sign in again.',
+  license_origin_mismatch: 'The licence was issued for another address. Check the public address and sign in again.',
+  license_service_unavailable: 'The JoobQ portal could not be reached. Try again.',
+  connect_unavailable: 'This build cannot connect to JoobQ.',
+}
+const connectError = computed(() => {
+  const code = String(route.query.connect_error ?? '')
+  return code ? (connectErrors[code] ?? 'Signing in with JoobQ did not complete. Try again.') : null
+})
+// The connect step comes first when a licence is needed; the connections after it.
+const needsConnect = computed(() => !!status.value?.license_required && !status.value?.connected)
+
+function signInWithJoobQ() {
+  const base = String(useRuntimeConfig().public.apiBase ?? '')
+  window.location.href = `${base}/api/v1/setup/connect?${new URLSearchParams({ public_url: publicUrl.value.trim() })}`
+}
+
 const locked = (name: string) => status.value?.locked.includes(name) ?? false
 const redisLocked = computed(() => ['REDIS_URL', 'REDIS_HOST', 'REDIS_PORT', 'REDIS_PASS'].some(locked))
 
@@ -56,7 +78,7 @@ function input(): SetupInput {
   const r = redisMode.value === 'url'
     ? { url: redis.url.trim(), tls_verify: redis.tls_verify }
     : { host: redis.host.trim(), port: Number(redis.port) || 6379, user: redis.user.trim() || undefined, password: redis.password || undefined, tls: redis.tls, tls_verify: redis.tls_verify }
-  return { public_url: publicUrl.value.trim(), redis: r, database_url: databaseUrl.value.trim() }
+  return { public_url: status.value?.connected?.origin ?? publicUrl.value.trim(), redis: r, database_url: databaseUrl.value.trim() }
 }
 
 async function test() {
@@ -120,6 +142,7 @@ async function waitForServer() {
           <Badge variant="outline" class="ml-auto font-mono text-[10px] uppercase">SELF-HOSTED</Badge>
         </div>
         <CardDescription v-if="!status?.code_verified">Enter the setup code printed in the server's log to continue.</CardDescription>
+        <CardDescription v-else-if="needsConnect">Sign in with your JoobQ account to connect this server to your organization's licence.</CardDescription>
         <CardDescription v-else>Tell the server where its Redis and PostgreSQL are. You can change these later in Settings.</CardDescription>
       </CardHeader>
       <CardContent>
@@ -144,7 +167,21 @@ async function waitForServer() {
           <Button type="submit" :disabled="busy || !code.trim()">Continue</Button>
         </form>
 
+        <div v-else-if="status && needsConnect" class="grid gap-5">
+          <section class="grid gap-1.5">
+            <Label for="public-url">Public address</Label>
+            <Input id="public-url" v-model="publicUrl" :disabled="locked('JOOBQUI_PUBLIC_URL')" required placeholder="https://jobs.example.com" />
+            <p class="text-xs text-muted-foreground">The https address people open the console at. JoobQ sends you back here after you sign in, and the licence is issued for it.</p>
+          </section>
+          <p v-if="connectError" class="text-sm text-danger" role="alert">{{ connectError }}</p>
+          <Button type="button" :disabled="!status?.connect_available || !publicUrl.trim()" @click="signInWithJoobQ">Sign in with JoobQ</Button>
+          <p class="text-xs text-muted-foreground">You need to be an admin of an organization with a paid self-hosted licence. No licence key to copy: the server fetches it.</p>
+        </div>
+
         <form v-else-if="status" class="grid gap-5" @submit.prevent="finish">
+          <p v-if="status.connected" class="flex items-center gap-2 rounded border border-success/40 p-3 text-sm" role="status">
+            <CheckCircle2 class="size-4 shrink-0 text-success" /> Connected to JoobQ ({{ status.connected.tier }} licence) for {{ status.connected.origin }}.
+          </p>
           <p v-if="!status.data_dir_writable" class="rounded border border-danger/40 p-3 text-sm text-danger" role="alert">
             {{ status.data_dir }} cannot be written. Mount a volume there (or set JOOBQUI_DATA_DIR) and restart the server.
           </p>
@@ -153,7 +190,7 @@ async function waitForServer() {
             {{ status.data_dir }} is not a mounted volume: these settings, and the secrets the server generates, would be lost when the container is recreated. Mount a volume there before you continue.
           </p>
 
-          <section class="grid gap-1.5">
+          <section v-if="!status.connected" class="grid gap-1.5">
             <Label for="public-url">Public address</Label>
             <Input id="public-url" v-model="publicUrl" :disabled="locked('JOOBQUI_PUBLIC_URL')" required placeholder="https://jobs.example.com" />
             <p class="text-xs text-muted-foreground">{{ locked('JOOBQUI_PUBLIC_URL') ? 'Set by the server\'s environment.' : 'The https address people open the console at. Sign-in links and emails use it.' }}</p>

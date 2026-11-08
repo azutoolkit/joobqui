@@ -98,19 +98,32 @@ describe JoobQUI::Bootstrap do
     B.from_environment.includes?("DATABASE_URL").should be_true
   end
 
-  it "runs the wizard only for the web process with nothing saved and nothing configured" do
+  it "runs the wizard only for the web process with nothing saved and nothing configured (no licence needed)" do
     empty = {} of String => String
-    B.setup_required?(nil, [] of String, empty).should be_true
-    B.setup_required?(nil, ["--worker"], empty).should be_false
-    B.setup_required?(nil, ["accounts:create"], empty).should be_false
-    B.setup_required?(nil, [] of String, {"DATABASE_URL" => "postgres://x/y"}).should be_false
+    none = [] of String
+    B.setup_required?(nil, none, empty, license_required: false).should be_true
+    B.setup_required?(nil, ["--worker"], empty, license_required: false).should be_false
+    B.setup_required?(nil, ["accounts:create"], empty, license_required: false).should be_false
+    B.setup_required?(nil, none, {"DATABASE_URL" => "postgres://x/y"}, license_required: false).should be_false
     # A Redis-only deployment (no PostgreSQL) keeps starting from its environment.
-    B.setup_required?(nil, [] of String, {"REDIS_HOST" => "redis"}).should be_false
-    B.setup_required?(nil, [] of String, {"REDIS_URL" => "redis://redis"}).should be_false
-    B.setup_required?(nil, [] of String, {"JOOBQUI_SETUP" => "off"}).should be_false
-    B.setup_required?(B::Document.new({"DATABASE_URL" => "postgres://x/y"}), [] of String, empty).should be_false
+    B.setup_required?(nil, none, {"REDIS_HOST" => "redis"}, license_required: false).should be_false
+    B.setup_required?(nil, none, {"REDIS_URL" => "redis://redis"}, license_required: false).should be_false
+    B.setup_required?(nil, none, {"JOOBQUI_SETUP" => "off"}, license_required: false).should be_false
+    B.setup_required?(B::Document.new({"DATABASE_URL" => "postgres://x/y"}), none, empty, license_required: false).should be_false
     # An empty variable (compose's ${NAME:-}) is not a setting.
-    B.setup_required?(nil, [] of String, {"DATABASE_URL" => "", "REDIS_HOST" => " "}).should be_true
+    B.setup_required?(nil, none, {"DATABASE_URL" => "", "REDIS_HOST" => " "}, license_required: false).should be_true
+  end
+
+  it "runs the wizard to connect a server that has no licence, whatever else configures it" do
+    none = [] of String
+    configured = {"DATABASE_URL" => "postgres://x/y"}
+    B.setup_required?(nil, none, configured).should be_true
+    B.setup_required?(B::Document.new({"DATABASE_URL" => "postgres://x/y"}), none, {} of String => String).should be_true
+    B.setup_required?(B::Document.new({"DATABASE_URL" => "postgres://x/y"}, license: "jq_lic_x"), none, {} of String => String).should be_false
+    B.setup_required?(nil, ["--worker"], configured).should be_false
+    B.setup_required?(nil, none, configured.merge({"JOOBQUI_SETUP" => "off"})).should be_false
+    # A licence saved before the connections were: the wizard is not done yet.
+    B.setup_required?(B::Document.new({} of String => String, license: "jq_lic_x"), none, {} of String => String).should be_true
   end
 
   it "fills a variable the environment set empty" do
@@ -345,5 +358,94 @@ describe JoobQUI::Bootstrap::SetupServer do
       File.write(info, "1 0 0:1 / / rw - overlay overlay rw\n6 1 8:1 /var/lib/docker/volumes/joobq_data/_data /data rw - ext4 /dev/sda1 rw\n")
       server.persistent?(info, container: true).should be_true
     end
+  end
+
+  it "connects with JoobQ before it saves, keeps the licence out of the environment, and reconnects keeping the rest" do
+    with_dir do |dir|
+      connector = FakeConnector.new
+      code = B::SetupCode.new("ABCD-EFGH-JKLM")
+      store = B::Store.new(dir, {} of String => String)
+      server = B::SetupServer.new(store, {} of String => String, code: code, restart: -> { }, connector: connector, license_required: true)
+      cookie = session_cookie(call(server, "POST", "/api/v1/setup/code", {code: "ABCD-EFGH-JKLM"}.to_json)).not_nil!
+      body = {redis: redis_values, database_url: database_url, public_url: "https://q.example"}.to_json
+      response = call(server, "POST", "/api/v1/setup/complete", body, cookie: cookie)
+      response.status_code.should eq(422)
+      JSON.parse(response.body)["error"]["code"].should eq("connect_required")
+
+      call(server, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example").status_code.should eq(401)
+      started = call(server, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example", cookie: cookie)
+      started.status_code.should eq(303)
+      started.headers["Location"].should start_with("https://portal.example/ui/connect?")
+      state = URI.parse(started.headers["Location"]).query_params["state"]
+
+      # A state this process did not make, and a refused code, send the browser back with a reason.
+      call(server, "GET", "/api/v1/license/connect/callback?code=x&state=#{"z" * 43}").headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
+      back = call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}")
+      back.headers["Location"].should eq("/ui/setup")
+      connector.verifier_seen.should eq(connector.verifier)
+      # The state works once.
+      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}").headers["Location"].should eq("/ui/setup?connect_error=invalid_login_state")
+      JSON.parse(call(server, "GET", "/api/v1/setup", cookie: cookie).body)["connected"]["tier"].should eq("team")
+      # The licence is kept at once: a wizard left half-way (or restarted) does not lose it.
+      store.load.not_nil!.license.should eq("jq_lic_fake")
+      restarted = B::SetupServer.new(store, {} of String => String, code: code, restart: -> { }, connector: connector, license_required: true)
+      JSON.parse(call(restarted, "GET", "/api/v1/setup", cookie: cookie).body)["connected"]["tier"].should eq("team")
+
+      call(server, "POST", "/api/v1/setup/complete", body, cookie: cookie).status_code.should eq(202)
+      saved = store.load.not_nil!
+      saved.license.should eq("jq_lic_fake")
+      saved.values.values.any?(&.includes?("jq_lic_")).should be_false
+      saved.values["JOOBQUI_PUBLIC_URL"].should eq("https://q.example")
+
+      # Disconnected later: the saved settings stay, only the licence is asked for again.
+      store.save(saved.values, nil)
+      env = {} of String => String
+      B.apply(store.load.not_nil!, env)
+      again = B::SetupServer.new(store, env, code: code, restart: -> { }, connector: connector, license_required: true)
+      started = call(again, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example", cookie: cookie)
+      call(again, "GET", "/api/v1/license/connect/callback?code=good&state=#{URI.parse(started.headers["Location"]).query_params["state"]}")
+      call(again, "POST", "/api/v1/setup/complete", {redis: {} of String => String, public_url: "https://q.example"}.to_json, cookie: cookie).status_code.should eq(202)
+      reconnected = store.load.not_nil!
+      reconnected.license.should eq("jq_lic_fake")
+      reconnected.values["SESSION_SECRET"].should eq(saved.values["SESSION_SECRET"])
+      reconnected.values["DATABASE_URL"].should eq(database_url)
+    end
+  end
+
+  it "shows why connecting failed" do
+    with_dir do |dir|
+      connector = FakeConnector.new(refuse: "paid_license_required")
+      code = B::SetupCode.new("ABCD-EFGH-JKLM")
+      server = B::SetupServer.new(B::Store.new(dir, {} of String => String), {} of String => String, code: code, restart: -> { }, connector: connector, license_required: true)
+      cookie = session_cookie(call(server, "POST", "/api/v1/setup/code", {code: "ABCD-EFGH-JKLM"}.to_json)).not_nil!
+      started = call(server, "GET", "/api/v1/setup/connect?public_url=https%3A%2F%2Fq.example", cookie: cookie)
+      state = URI.parse(started.headers["Location"]).query_params["state"]
+      call(server, "GET", "/api/v1/license/connect/callback?code=good&state=#{state}").headers["Location"].should eq("/ui/setup?connect_error=paid_license_required")
+    end
+  end
+end
+
+class FakeConnector < JoobQUI::Bootstrap::Connector
+  getter verifier : String = Random::Secure.urlsafe_base64(48)
+  getter verifier_seen : String? = nil
+
+  def initialize(@refuse : String? = nil)
+  end
+
+  def start(origin : String, name : String) : Started
+    state = Random::Secure.urlsafe_base64(32, padding: false)
+    Started.new("https://portal.example/ui/connect?#{URI::Params{"origin" => origin, "state" => state}}", state, @verifier)
+  end
+
+  def describe(license_key : String) : Connected?
+    license_key == "jq_lic_fake" ? Connected.new(license_key, "org", "team", "https://q.example") : nil
+  end
+
+  def finish(code : String, verifier : String, origin : String) : Connected
+    @verifier_seen = verifier
+    if refusal = @refuse
+      raise Refused.new(refusal, "refused")
+    end
+    Connected.new("jq_lic_fake", UUID.random.to_s, "team", origin)
   end
 end

@@ -1,4 +1,5 @@
 require "./pro_issuer"
+require "./enrollment_seal"
 
 module JoobQUI::Licensing
   # One bounded control-plane pool. All ownership predicates are explicit;
@@ -323,6 +324,71 @@ module JoobQUI::Licensing
       smart_token = SmartToken.mint(claims, new_secret, @identity_runtime.settings.signing_key, @identity_runtime.settings.key_id)
 
       {Deployment.new(id, actor.organization_id, origin, false, name), new_secret, smart_token}
+    end
+
+    # "Sign in with JoobQ" from a self-hosted server that has no licence yet: registers the deployment for *origin* (or,
+    # when this organization already has an active one there, rotates its secret: the server is being reconnected, and
+    # the old credentials stop working) and returns a one-time code the server redeems for its licence key with the
+    # PKCE verifier of *challenge* (`redeem_enrollment`). The key itself never travels in the browser.
+    def enroll(actor : Actor, origin : String, name : String, challenge : String) : String
+      raise Failure.new(422, "invalid_enrollment_request") unless /\A[A-Za-z0-9_-]{43}\z/.matches?(challenge)
+      normalized = Licensing.origin(origin)
+      admin(actor)
+      existing = @db.query_one?(
+        "SELECT id FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 AND disabled_at IS NULL",
+        actor.organization_id, normalized, as: UUID
+      )
+      deployment, _secret, license_key = existing ? rotate_secret(actor, existing) : register(actor, normalized, name)
+      code = Random::Secure.urlsafe_base64(32, padding: false)
+      @db.transaction do |tx|
+        c = tx.connection
+        c.exec("DELETE FROM licensed_enrollment_codes WHERE expires_at < now()")
+        c.exec(
+          "INSERT INTO licensed_enrollment_codes(code_hash, organization_id, deployment_id, challenge, sealed_license, expires_at) VALUES ($1, $2, $3, $4, $5, now() + interval '60 seconds')",
+          sha(code), actor.organization_id, deployment.id, challenge, EnrollmentSeal.seal(license_key, code)
+        )
+        audit(c, actor, existing ? "license.deployment.reconnect" : "license.deployment.enroll", deployment.id.to_s)
+      end
+      code
+    end
+
+    # What the connect page shows before the admin confirms: the normalized address and whether this organization
+    # already has an active deployment there (connecting then replaces its credentials).
+    def enrollment_preview(actor : Actor, origin : String) : {String, Bool}
+      raise Failure.new(403, "organization_credential_required") if actor.restricted
+      normalized = Licensing.origin(origin)
+      reconnect = @db.query_one(
+        "SELECT count(*) FROM licensed_deployments WHERE organization_id=$1 AND origin=$2 AND disabled_at IS NULL",
+        actor.organization_id, normalized, as: Int64
+      ) > 0
+      {normalized, reconnect}
+    end
+
+    # A deployment turning itself off ("Disconnect" in its console), authenticated by its own credentials.
+    def self_disable(deployment_id : UUID, secret : String) : Nil
+      row = @db.query_one?("SELECT organization_id, secret_hash FROM licensed_deployments WHERE id=$1 AND disabled_at IS NULL", deployment_id, as: {UUID, String})
+      raise Failure.new(401, "unauthorized") unless row && Crypto::Subtle.constant_time_compare(sha(secret), row[1])
+      @db.transaction do |tx|
+        c = tx.connection
+        c.exec("UPDATE licensed_deployments SET disabled_at=now() WHERE id=$1", deployment_id)
+        c.exec("UPDATE authly_tokens SET revoked=true WHERE payload->>'cid'=$1 AND revoked=false", deployment_id.to_s)
+        c.exec("DELETE FROM licensed_enrollment_codes WHERE deployment_id=$1", deployment_id)
+        Records::ControlAudit.insert(c).values(organization_id: row[0].to_s, actor: "deployment:#{deployment_id}", action: "license.deployment.self_disable:#{deployment_id}", outcome: "success").commit
+      end
+    end
+
+    # The licence key for a code from `enroll`, once, within 60 seconds, for the holder of the PKCE verifier.
+    def redeem_enrollment(code : String, verifier : String) : String
+      invalid = Failure.new(400, "invalid_enrollment_code")
+      raise invalid unless /\A[A-Za-z0-9_-]{43}\z/.matches?(code) && /\A[A-Za-z0-9_-]{43,128}\z/.matches?(verifier)
+      row = @db.query_one?(
+        "DELETE FROM licensed_enrollment_codes WHERE code_hash=$1 RETURNING challenge, sealed_license, expires_at > now()",
+        sha(code), as: {String, String, Bool}
+      ) || raise invalid
+      challenge, sealed, fresh = row
+      expected = Base64.urlsafe_encode(Digest::SHA256.digest(verifier), padding: false)
+      raise invalid unless fresh && Crypto::Subtle.constant_time_compare(expected, challenge)
+      EnrollmentSeal.open(sealed, code) || raise invalid
     end
 
     def heartbeat(

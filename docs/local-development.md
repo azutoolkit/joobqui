@@ -49,7 +49,7 @@ flowchart TB
 
 ## 🚀 Start the Full Local Stack (`script/dev`)
 
-`script/dev` (`script/dev-console`) starts **both** the Control Plane License Portal and a Licensed Self-Hosted JoobQUI instance (connected with a real `jq_lic_<jwt>.<secret>` Smart License Token), along with Redis, queue workers (`--worker`), and workflow workers (`--demo-worker`).
+`script/dev` (`script/dev-console`) starts **both** the Control Plane License Portal and a Licensed Self-Hosted JoobQUI instance (connected with a real `jq_lic_<jwt>.<secret>` Smart License Token, which `script/dev` saves in the instance's data directory `tmp/console-dev/selfhosted-data` with the development-only `setup:import-license` task, as **Sign in with JoobQ** would), along with Redis, queue workers (`--worker`), and workflow workers (`--demo-worker`).
 
 ### Prerequisites
 - Crystal `1.22.2`, installed shards (`shards install`)
@@ -70,6 +70,7 @@ script/dev
 Useful flags:
 - `script/dev --build` rebuilds the Crystal binaries and both Nuxt UI bundles after source changes.
 - `script/dev --setup-only` prepares builds, databases, and the local `jq_lic_...` token without starting services.
+- To try the real **Sign in with JoobQ** flow, start a second non-release self-hosted build with an empty `JOOBQUI_DATA_DIR`, `JOOBQUI_PORTAL_URL=https://localhost:4443`, `SSL_CERT_FILE=secrets/local-development/ca.pem`, another `PORT` and the same `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE`: it prints a setup code and its setup page sends you to the local portal's `/ui/connect`.
 - `Ctrl-C` stops all stack processes cleanly.
 
 ---
@@ -78,9 +79,9 @@ Useful flags:
 
 | Service | Address | Purpose |
 | :--- | :--- | :--- |
-| **Control Plane License Portal** | `https://localhost:4443` | License tiers, `jq_lic_` token minting, deployment registration, `/v1/licensing/heartbeat`, `/ui/platform` |
+| **Control Plane License Portal** | `https://localhost:4443` | License tiers, Sign in with JoobQ enrollment (`/ui/connect`, `/v1/licensing/enrollment*`), `/v1/licensing/heartbeat`, `/ui/platform` |
 | **Licensed Self-Hosted Console** | `https://localhost:4444` | Full `/api/v1/*` operator console, local accounts/seats, queue & workflow management |
-| **Redis** | `127.0.0.1:6392` | Self-hosted queues, workflows, and cached license token (`joobqui:license:active_token:<id>`) |
+| **Redis** | `127.0.0.1:6392` | Self-hosted queues, workflows, and the current Pro key the `--worker` processes read |
 | **PostgreSQL** | `localhost:5432` | `joobqui_local_issuer` (Control Plane) and `joobqui_local_selfhost` (Self-Hosted) |
 
 ---
@@ -96,16 +97,16 @@ export SESSION_SECRET="$(cat secrets/local-development/session_secret)"
 export REDIS_HOST="127.0.0.1"
 export REDIS_PORT="6392"
 export SSL_CERT_FILE="secrets/local-development/ca.pem"
-export JOOBQUI_LICENSE="$(jq -r .license_token secrets/local-development/environment.json)"
-export JOOBQUI_LICENSE_ISSUER="https://localhost:4443"
-# Read only by a non-release build (a --release binary trusts only its compiled-in keys).
+# The licence: script/dev saved it in this data directory, as Sign in with JoobQ would (setup:import-license).
+export JOOBQUI_DATA_DIR="tmp/console-dev/selfhosted-data"
+# Read only by a non-release build (a --release binary ignores both and trusts only its compiled-in keys / app.joobq.io).
 export JOOBQUI_LICENSE_PUBLIC_KEYS_FILE="secrets/local-development/authly_public_keys.json"
-export JOOBQUI_PUBLIC_ORIGIN="https://localhost:4444"
+export JOOBQUI_PORTAL_URL="https://localhost:4443"
 
 # Inspect license tier, seat usage, and expiry
 ./bin/joobqui-selfhosted license:status
 
-# Trigger an online heartbeat and cache any rotated token into Redis
+# Trigger an online heartbeat and keep the renewed licence
 ./bin/joobqui-selfhosted license:refresh
 
 # Run connectivity and license diagnostics

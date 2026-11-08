@@ -11,10 +11,10 @@ if ARGV == ["doctor"]
 end
 
 license_settings = begin
-  (JoobQUI::Cli.task?(ARGV) || ARGV == ["migrate"]) ? (JoobQUI::Licensing::Settings.from_env rescue nil) : JoobQUI::Licensing::Settings.from_env
+  (JoobQUI::Cli.task?(ARGV) || ARGV == ["migrate"]) ? (JoobQUI::Licensing::Settings.from_store rescue nil) : JoobQUI::Licensing::Settings.from_store
 rescue ex : JoobQUI::Licensing::Failure
-  # One line naming what is wrong (no stack trace, no secret): JOOBQUI_LICENSE*, JOOBQUI_SAAS_* (see deploy/selfhosted.env.example).
-  STDERR.puts "ERROR: the license configuration is not usable (#{ex.code}). Check JOOBQUI_LICENSE / JOOBQUI_LICENSE_FILE or the JOOBQUI_SAAS_* settings."
+  # One line naming what is wrong (no stack trace, no secret).
+  STDERR.puts(ex.code == "license_not_connected" ? "ERROR: this server is not connected to JoobQ. Start it without JOOBQUI_SETUP=off and sign in with JoobQ in the setup page." : "ERROR: the saved licence cannot be used (#{ex.code}). Start the server and sign in with JoobQ again in the setup page.")
   exit 1
 end
 if ls = license_settings

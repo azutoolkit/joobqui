@@ -36,7 +36,7 @@ shards build joobqui-control-plane joobqui-selfhosted
 
 ## 2. Start Control Plane + Licensed Self-Hosted Stack (`./script/dev`)
 
-`./script/dev` (`script/dev-console`) provisions two isolated PostgreSQL databases (`joobqui_local_issuer` and `joobqui_local_selfhost`), generates a local TLS CA (`secrets/local-development/ca.pem`), mints a real `jq_lic_<jwt>.<secret>` Enterprise Smart License Token, and starts:
+`./script/dev` (`script/dev-console`) provisions two isolated PostgreSQL databases (`joobqui_local_issuer` and `joobqui_local_selfhost`), generates a local TLS CA (`secrets/local-development/ca.pem`), mints a real `jq_lic_<jwt>.<secret>` Enterprise Smart License Token, saves it in the self-hosted instance's data directory (`tmp/console-dev/selfhosted-data`, with the development-only `setup:import-license` task, as **Sign in with JoobQ** would), and starts:
 
 - **Control Plane License Portal** on `https://localhost:4443/ui/`
 - **Licensed Self-Hosted Console** on `https://localhost:4444/ui/`
@@ -80,8 +80,7 @@ sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keyc
 1. Open **https://localhost:4443/ui/** and sign in with `developer@example.test` and the password from `secrets/local-development/password`.
 2. **Customer License & Deployments (`/ui/licensing`)**:
    - View your active **Enterprise** subscription, seat usage, and the registered `https://localhost:4444` deployment (`Local Self-Hosted`).
-   - Register an additional self-hosted origin (e.g., `https://staging.internal.example.com`) to mint a new `jq_lic_<jwt>.<secret>` Smart Token and inspect the generated **Docker Run**, **Docker Compose**, and **Self-Hosted CLI** snippets.
-   - Click **Rotate Secret** on a deployment to issue a new `jq_lic_` token.
+   - Connect another server with **Sign in with JoobQ**: start a second non-release self-hosted build with an empty `JOOBQUI_DATA_DIR`, `JOOBQUI_PORTAL_URL=https://localhost:4443`, `SSL_CERT_FILE=secrets/local-development/ca.pem`, another `PORT` and `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE=secrets/local-development/authly_public_keys.json`, enter the setup code from its log, and confirm **Connect this server** on the portal's `/ui/connect` page. It appears under **Connected self-hosted servers**; **Disable** disconnects it.
 3. **Creator Platform Admin (`/ui/platform`)**:
    - Because `developer@example.test` is bootstrapped with `platform_admin = true`, open **Platform Admin** in the left navigation.
    - Inspect all customer organizations, seat limits, and deployment heartbeat telemetry.
@@ -107,16 +106,16 @@ export SESSION_SECRET="$(cat secrets/local-development/session_secret)"
 export REDIS_HOST="127.0.0.1"
 export REDIS_PORT="6392"
 export SSL_CERT_FILE="secrets/local-development/ca.pem"
-export JOOBQUI_LICENSE="$(jq -r .license_token secrets/local-development/environment.json)"
-export JOOBQUI_LICENSE_ISSUER="https://localhost:4443"
-# Read only by a non-release build (a --release binary trusts only its compiled-in keys).
+# The licence: script/dev saved it in this data directory, as Sign in with JoobQ would (setup:import-license).
+export JOOBQUI_DATA_DIR="tmp/console-dev/selfhosted-data"
+# Read only by a non-release build (a --release binary ignores both and trusts only its compiled-in keys / app.joobq.io).
 export JOOBQUI_LICENSE_PUBLIC_KEYS_FILE="secrets/local-development/authly_public_keys.json"
-export JOOBQUI_PUBLIC_ORIGIN="https://localhost:4444"
+export JOOBQUI_PORTAL_URL="https://localhost:4443"
 
 # 1. Inspect current license tier, active seats, and expiry
 ./bin/joobqui-selfhosted license:status
 
-# 2. Force an online heartbeat to Control Plane and cache the refreshed token in Redis
+# 2. Force an online heartbeat to the Control Plane and keep the renewed licence
 ./bin/joobqui-selfhosted license:refresh
 
 # 3. Run full self-hosted diagnostics (PostgreSQL, Redis, Migrations, License)

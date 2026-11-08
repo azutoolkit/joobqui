@@ -277,6 +277,28 @@ module JoobQUI::ControlPlane
       end
     end
 
+    struct LicensingEnrollment
+      include JSON::Serializable
+
+      getter origin : String
+      getter eligible : Bool
+      # This organization already has an active deployment at this address: connecting replaces its credentials.
+      getter reconnect : Bool
+      getter callback_uri : String
+
+      def initialize(@origin : String, @eligible : Bool, @reconnect : Bool, @callback_uri : String)
+      end
+    end
+
+    struct LicensingEnrollmentToken
+      include JSON::Serializable
+
+      getter license_key : String
+
+      def initialize(@license_key : String)
+      end
+    end
+
     struct LicensingRedirect
       include JSON::Serializable
 

@@ -43,7 +43,7 @@ module ProDistributionSpec
     end
 
     def settings : L::Settings
-      L::Settings.from_env({"JOOBQUI_LICENSE" => licence_token}, public_keys: @licence_keys)
+      L::Settings.from_store(JoobQUI::Bootstrap::Document.new({} of String => String, license: licence_token), public_keys: @licence_keys)
     end
 
     def verifier(http : L::LicenseHTTP) : L::DeploymentVerifier

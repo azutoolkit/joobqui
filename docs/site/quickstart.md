@@ -1,12 +1,19 @@
 # Quickstart
 
-This runs a licensed self-hosted JoobQUI server with Docker Compose, creates the first admin and connects a worker.
+This runs a licensed self-hosted JoobQUI server with Docker Compose, connects it to your organization, creates the first
+admin and connects a worker.
 It uses the deployment bundle of your release: `selfhosted.compose.yml` and `selfhosted.env.example`, in a `deploy/`
 folder. Every variable is explained in [Configuration](/reference/configuration).
 
-You need Docker with Compose, a licence key (`jq_lic_...`), and the image of your release (`JOOBQUI_SELF_HOSTED_IMAGE`).
-To get the key, sign in at [app.joobq.io](https://app.joobq.io/ui/), buy a licence, register your deployment and copy its
-key.
+You need Docker with Compose, the image of your release (`JOOBQUI_SELF_HOSTED_IMAGE`), and an admin account of an
+organization with a paid self-hosted licence at [app.joobq.io](https://app.joobq.io/ui/). There is no licence key to copy:
+the server fetches its licence when you **Sign in with JoobQ** in step 3.
+
+::: tip Just trying it?
+`docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-selfhosted:latest` starts a server with
+nothing configured: its setup page asks for the licence (Sign in with JoobQ), Redis and PostgreSQL. See
+[Self-hosted server](/operate/#first-start-the-setup-page).
+:::
 
 ## 1. Create the secrets
 
@@ -15,7 +22,6 @@ UID 10001, so the files must be readable by it):
 
 ```sh
 mkdir -p secrets
-printf "%s" "jq_lic_paste-your-key-here" > secrets/joobqui_license
 openssl rand -hex 32 > secrets/selfhosted_sdk_token
 openssl rand -hex 32 > secrets/selfhosted_session_secret
 openssl rand -hex 24 > secrets/selfhosted_postgres_password
@@ -28,7 +34,6 @@ Then `deploy/.env`:
 
 ```dotenv
 JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/azutoolkit/joobqui-selfhosted:<your release tag>
-JOOBQUI_SELF_HOSTED_PUBLIC_ORIGIN=https://queues.example.com
 JOOBQUI_SELF_HOSTED_DOMAIN=queues.example.com
 ```
 
@@ -37,13 +42,31 @@ JOOBQUI_SELF_HOSTED_DOMAIN=queues.example.com
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile redis run --rm migrate
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile redis --profile https up -d
-docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
 ```
 
 The `https` profile puts Caddy in front and gets a certificate for `JOOBQUI_SELF_HOSTED_DOMAIN` from Let's Encrypt
-(ports 80 and 443 must be reachable). `doctor` checks the database, Redis, the session secret and the licence.
+(ports 80 and 443 must be reachable). The server's settings are kept in the `selfhosted_data` volume (`/data`): back it
+up with the database.
 
-## 3. Create the first admin
+## 3. Sign in with JoobQ
+
+Until it has a licence the server serves only its setup page. Find the one-time setup code in its log:
+
+```sh
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app | grep -A4 "not set up yet"
+```
+
+Open `https://queues.example.com/`, enter the code and the public address, and choose **Sign in with JoobQ**. Sign in at
+app.joobq.io as an organization admin and confirm **Connect this server**. The server saves its licence in `/data` and
+restarts into the console. Then check it:
+
+```sh
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
+```
+
+`doctor` checks the database, Redis, the session secret and the licence.
+
+## 4. Create the first admin
 
 Sign-up is closed by default. The first account made from the command line is an admin:
 
@@ -53,7 +76,7 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app 
 
 It asks for the password twice (or reads `JOOBQUI_ACCOUNT_PASSWORD`). Sign in at `https://queues.example.com/ui/`.
 
-## 4. Connect a worker
+## 5. Connect a worker
 
 The `worker` profile runs an example Python worker with the SDK token:
 

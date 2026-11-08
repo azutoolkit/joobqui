@@ -1,4 +1,5 @@
 require "http/server"
+require "openssl"
 require "json"
 require "log"
 require "sync/mutex"
@@ -9,6 +10,38 @@ require "./connection_check"
 require "../../handlers/static_ui_handler"
 
 module JoobQUI::Bootstrap
+  # How the wizard connects the server to the admin's JoobQ organization ("Sign in with JoobQ"): `start` gives the
+  # portal address to send the browser to, `finish` turns the one-time code the portal sent back into the licence key.
+  # The real one is `JoobQConnect`; specs use a fake.
+  abstract class Connector
+    record Started, url : String, state : String, verifier : String do
+      def inspect(io : IO) : Nil
+        io << "Connector::Started([redacted])"
+      end
+    end
+
+    record Connected, license_key : String, organization_id : String, tier : String, origin : String do
+      def inspect(io : IO) : Nil
+        io << "Connector::Connected(" << organization_id << ", " << tier << ", " << origin << ", [redacted])"
+      end
+    end
+
+    # A refusal with a code the wizard shows (never a secret).
+    class Refused < Exception
+      getter code : String
+
+      def initialize(@code : String, message : String)
+        super(message)
+      end
+    end
+
+    abstract def start(origin : String, name : String) : Started
+    abstract def finish(code : String, verifier : String, origin : String) : Connected
+
+    # What a licence saved earlier says (organization, tier, address), for the wizard to show; nil when unreadable.
+    abstract def describe(license_key : String) : Connected?
+  end
+
   # The server a self-hosted web process runs while it has no configuration: no Redis, no PostgreSQL, no Azu stack.
   # It serves the console (whose /setup page is the wizard), the health check (as `setup_required`) and
   # `/api/v1/setup*`; every other API call answers 503 `setup_required` and every other path redirects to the wizard.
@@ -27,17 +60,46 @@ module JoobQUI::Bootstrap
 
     def initialize(@store : Store, @env : Hash(String, String) | ENV.class = ENV, @code : SetupCode = SetupCode.new,
                    @restart : Proc(Nil) = -> { SetupServer.restart }, ui_dir : String = SetupServer.ui_dir,
-                   @dev_origins : Bool = {{ flag?(:dev_bypass) }})
+                   @dev_origins : Bool = {{ flag?(:dev_bypass) }}, @connector : Connector? = nil,
+                   @license_required : Bool = false)
       @ui_dir = ui_dir
       @ui = Api::StaticUi.new(ui_dir)
       @lock = Sync::Mutex.new
       @completed = false
+      @pending = {} of String => {String, String, Time::Instant} # state => {verifier, origin, started}
+      @connected = nil.as(Connector::Connected?)
+      @tls = false
+      # A licence saved by an earlier run of the wizard (the browser came back, then the wizard was left or the server
+      # restarted) counts: the admin does not have to sign in again.
+      if (key = (@store.load rescue nil).try(&.license)) && (connector = @connector)
+        @connected = connector.describe(key)
+      end
     end
+
+    private def connected : Connector::Connected?
+      @lock.synchronize { @connected }
+    end
+
+    CONNECT_TTL = 10.minutes
 
     # Prints the code and serves until the wizard finishes (the process is then replaced) or it is stopped.
     def run(host : String = @env["HOST"]? || "0.0.0.0", port : Int32 = (@env["PORT"]? || "4000").to_i) : Nil
       server = HTTP::Server.new([self.handler])
-      server.bind_tcp(host, port)
+      cert, key = @env["SSL_CERT"]?.try(&.strip.presence), @env["SSL_KEY"]?.try(&.strip.presence)
+      if cert && key
+        # The same certificate the server uses once set up (Azu reads SSL_CERT and SSL_KEY too).
+        context = OpenSSL::SSL::Context::Server.new
+        begin
+          context.certificate_chain = cert
+          context.private_key = key
+        rescue ex : OpenSSL::Error
+          abort "ERROR: SSL_CERT or SSL_KEY cannot be used (#{ex.class.name}); fix them or unset both."
+        end
+        server.bind_tls(host, port, context)
+        @tls = true
+      else
+        server.bind_tcp(host, port)
+      end
       announce(host, port)
       server.listen
     end
@@ -45,15 +107,17 @@ module JoobQUI::Bootstrap
     def announce(host : String, port : Int32, io : IO = STDOUT) : Nil
       line = "=" * 64
       io.puts line
-      io.puts "  JoobQ is not set up yet. Open http://#{host == "0.0.0.0" ? "<this host>" : host}:#{port}/ in a browser"
+      io.puts "  JoobQ is not set up yet. Open #{@tls ? "https" : "http"}://#{host == "0.0.0.0" ? "<this host>" : host}:#{port}/ in a browser"
       io.puts "  and enter this setup code:"
       io.puts
       io.puts "      #{@code.code}"
       io.puts
       io.puts "  The code changes every time the server starts until setup is finished."
       io.puts "  Settings are saved in #{@store.path}."
-      io.puts "  This page is plain HTTP: put a TLS proxy in front, or open it only from a trusted network,"
-      io.puts "  since the code and the database passwords cross the network."
+      unless @tls
+        io.puts "  This page is plain HTTP: put a TLS proxy in front (or set SSL_CERT and SSL_KEY), or open it"
+        io.puts "  only from a trusted network, since the code and the database passwords cross the network."
+      end
       unless persistent?
         io.puts "  WARNING: #{@store.dir} is not a mounted volume. Mount one there, or the settings (and the"
         io.puts "  secrets the server generates) are lost when the container is recreated."
@@ -105,6 +169,9 @@ module JoobQUI::Bootstrap
       if path == PREFIX || path.starts_with?("#{PREFIX}/")
         return api(context, path[PREFIX.size..])
       end
+      if path == "/api/v1/license/connect/callback" && request.method == "GET"
+        return connect_callback(context)
+      end
       if path.starts_with?("/api/")
         return error(response, 503, "setup_required", "This server is not set up yet: open it in a browser and follow the setup.")
       end
@@ -123,6 +190,9 @@ module JoobQUI::Bootstrap
 
       if request.method == "GET" && rest.empty?
         return json(response, 200, status(verified))
+      end
+      if request.method == "GET" && rest == "/connect"
+        return connect_start(context, verified)
       end
       return error(response, 405, "method_not_allowed", "Use POST.") unless request.method == "POST"
       return error(response, 403, "csrf_header_missing", "Send the X-Requested-With: joobqui header.") unless request.headers["X-Requested-With"]? == "joobqui"
@@ -159,15 +229,24 @@ module JoobQUI::Bootstrap
     end
 
     private def complete_once(response : HTTP::Server::Response, body : JSON::Any) : Nil
-      if @completed || @store.exists?
+      existing = begin
+        @store.load
+      rescue Invalid
+        nil
+      end
+      if @completed || (existing && !Bootstrap.setup_required?(existing, [] of String, @env, @license_required))
         # Already saved (a repeated call, or another replica on the same volume): restart into it.
         json(response, 202, {restarting: true})
         schedule_restart(response) unless @completed
         @completed = true
         return
       end
+      connected = @connected # under @lock (complete holds it)
+      if @license_required && connected.nil?
+        return error(response, 422, "connect_required", "Sign in with JoobQ first: the server needs your organization's licence.")
+      end
       problems = {} of String => String
-      public_url = public_url(body["public_url"]?.try(&.as_s?), problems)
+      public_url = connected ? connected.origin : public_url(body["public_url"]?.try(&.as_s?), problems)
       values = connection_values(body)
       redis = ConnectionCheck.redis(values)
       database = postgres_check(values)
@@ -180,12 +259,16 @@ module JoobQUI::Bootstrap
         return error(response, 422, "data_dir_not_writable", "#{@store.dir} is not writable: mount a volume there, or set #{Store::DIR_ENV} to a writable directory.")
       end
 
-      saved = {} of String => String
-      saved["JOOBQUI_PUBLIC_URL"] = public_url.not_nil! unless Bootstrap.set?(@env, "JOOBQUI_PUBLIC_URL")
-      values.each { |name, value| saved[name] = value unless Bootstrap.set?(@env, name) }
-      Bootstrap.secrets_to_generate(@env).each { |name, value| saved[name] = value }
+      # A reconnect keeps what was saved before (the environment of this process holds it too, so it is not "set by
+      # the environment" here).
+      saved = existing.try(&.values.dup) || {} of String => String
+      unless Bootstrap.set?(@env, "JOOBQUI_PUBLIC_URL") && !saved.has_key?("JOOBQUI_PUBLIC_URL")
+        saved["JOOBQUI_PUBLIC_URL"] = public_url.not_nil!
+      end
+      values.each { |name, value| saved[name] = value unless Bootstrap.set?(@env, name) && !saved.has_key?(name) }
+      Bootstrap.secrets_to_generate(@env).each { |name, value| saved[name] ||= value }
       begin
-        @store.save(saved)
+        @store.save(saved, connected.try(&.license_key) || existing.try(&.license))
       rescue ex : Invalid
         return error(response, 422, "data_dir_not_writable", ex.message.to_s)
       end
@@ -246,7 +329,7 @@ module JoobQUI::Bootstrap
 
     # An https origin (http only for localhost in development builds), without a path.
     private def public_url(raw : String?, problems : Hash(String, String)) : String?
-      return @env["JOOBQUI_PUBLIC_URL"] if Bootstrap.set?(@env, "JOOBQUI_PUBLIC_URL")
+      raw = @env["JOOBQUI_PUBLIC_URL"] if Bootstrap.set?(@env, "JOOBQUI_PUBLIC_URL")
       uri = raw.try(&.strip.presence).try { |text| URI.parse(text) rescue nil }
       host = uri.try(&.host).presence
       local = host.in?("localhost", "127.0.0.1", "::1", "[::1]")
@@ -262,6 +345,64 @@ module JoobQUI::Bootstrap
       "#{uri.scheme}://#{host}#{uri.port ? ":#{uri.port}" : ""}"
     end
 
+    # Sends the browser to the portal to sign in and pick the organization. The public address it names is where the
+    # portal sends the browser back, and the address the licence is issued for.
+    private def connect_start(context : HTTP::Server::Context, verified : Bool) : Nil
+      response = context.response
+      return error(response, 401, "setup_code_required", "Enter the setup code first.") unless verified
+      connector = @connector || return error(response, 404, "connect_unavailable", "This build does not connect to JoobQ.")
+      problems = {} of String => String
+      origin = public_url(context.request.query_params["public_url"]?, problems) || return error(response, 422, "invalid_public_url", problems["public_url"])
+      started = connector.start(origin, @env["JOOBQUI_DEPLOYMENT_NAME"]? || "")
+      @lock.synchronize do
+        now = Time.instant
+        @pending.reject! { |_, entry| now - entry[2] > CONNECT_TTL }
+        @pending.delete(@pending.first_key) if @pending.size >= 16
+        @pending[started.state] = {started.verifier, origin, now}
+      end
+      response.status_code = 303
+      response.headers["Location"] = started.url
+    end
+
+    # The portal sent the browser back with a one-time code. The setup cookie is not sent on this cross-site return
+    # (it is SameSite=Strict); the state, made for this process within the last ten minutes and usable once, is the proof.
+    private def connect_callback(context : HTTP::Server::Context) : Nil
+      params = context.request.query_params
+      state = params["state"]?.to_s
+      pending = @lock.synchronize { @pending.delete(state) } if state.bytesize.in?(32..128)
+      outcome =
+        if pending.nil? || Time.instant - pending[2] > CONNECT_TTL
+          "invalid_login_state"
+        elsif (connector = @connector).nil?
+          "connect_unavailable"
+        else
+          begin
+            result = connector.finish(params["code"]?.to_s, pending[0], pending[1])
+            keep_license(result)
+            Log.info { "Connected to JoobQ (organization #{result.organization_id})." }
+            nil
+          rescue ex : Invalid
+            Log.error { "Connected to JoobQ, but the licence could not be saved: #{ex.message}" }
+            "data_dir_not_writable"
+          rescue ex : Connector::Refused
+            Log.warn { "Connecting to JoobQ failed: #{ex.code}" }
+            ex.code
+          end
+        end
+      context.response.status_code = 303
+      context.response.headers["Location"] = outcome ? "/ui/setup?#{URI::Params{"connect_error" => outcome}}" : "/ui/setup"
+    end
+
+    # Saves the licence at once (with whatever was saved before), so a wizard left half-way keeps it: the portal has
+    # already registered the deployment, and its secret exists nowhere else.
+    private def keep_license(result : Connector::Connected) : Nil
+      @lock.synchronize do
+        existing = @store.load rescue nil
+        @store.save(existing.try(&.values) || {} of String => String, result.license_key)
+        @connected = result
+      end
+    end
+
     def status(verified : Bool) : NamedTuple
       locked = WIZARD_NAMES.select { |name| Bootstrap.set?(@env, name) }
       {
@@ -271,6 +412,9 @@ module JoobQUI::Bootstrap
         data_dir_writable:   @store.writable?,
         data_dir_persistent: persistent?,
         locked:              verified ? locked : [] of String,
+        license_required:    @license_required,
+        connect_available:   !@connector.nil?,
+        connected:           verified ? connected.try { |c| {organization_id: c.organization_id, tier: c.tier, origin: c.origin} } : nil,
       }
     end
 
@@ -301,7 +445,7 @@ module JoobQUI::Bootstrap
     end
 
     private def secure?(request : HTTP::Request) : Bool
-      request.headers["X-Forwarded-Proto"]?.try(&.downcase) == "https"
+      @tls || request.headers["X-Forwarded-Proto"]?.try(&.downcase) == "https"
     end
 
     private def read_json(request : HTTP::Request) : JSON::Any?

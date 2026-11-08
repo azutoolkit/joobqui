@@ -4,17 +4,26 @@ What the two keys unlock is in [Licensing: Core and Pro](/evaluate/licensing). T
 
 ## The deployment licence
 
-1. Sign in at [app.joobq.io](https://app.joobq.io/ui/), buy a licence, register your deployment and copy its key
-   (`jq_lic_...`).
-2. Give it to the server as a file (`JOOBQUI_LICENSE_FILE=/run/secrets/joobqui_license`, a Docker secret) or as the value
-   (`JOOBQUI_LICENSE`), not both. You can also mount the key file at `/app/config/license.key` in the container
-   (`JOOBQUI_LICENSE_PATH` names another file).
-3. Check it: `./joobqui license:status` prints `eligible`, `status`, `tier`, the seats, `sso_allowed` and `paid_until`
+There is no licence key to copy. The server connects itself to your organization at app.joobq.io:
+
+1. Start the server with a volume at `/data` (see [Self-hosted server](./index.md#first-start-the-setup-page)). Until it
+   has a licence it prints a one-time setup code in its log ("JoobQ is not set up yet ...") and serves a setup page.
+2. Open the server, enter the code, enter its public address (`https://...`) and choose **Sign in with JoobQ**.
+3. Sign in at app.joobq.io as an admin of an organization with a paid self-hosted licence and confirm **Connect this
+   server**. The portal registers the server as a deployment and sends you back; the server fetches its licence itself
+   and keeps it, encrypted, in `/data`. If the organization already has an active server at that address, the button
+   reads **Reconnect this server**: the old server stops being licensed.
+4. Check it: `./joobqui license:status` prints `eligible`, `status`, `tier`, the seats, `sso_allowed` and `paid_until`
    as JSON and exits with status 0 when the deployment is eligible, 1 otherwise.
 
-A key the server cannot verify is ignored and the deployment is unlicensed. The server checks in with the portal every 15
-minutes to renew the key; `./joobqui license:refresh` checks in now (and is audited as `license.refresh`). If the portal
-cannot be reached, a paid period is not ended for up to 7 days after the last successful check-in.
+The server checks in with the portal every 15 minutes to renew the licence; `./joobqui license:refresh` checks in now
+(and is audited as `license.refresh`). If the portal cannot be reached, a paid period is not ended for up to 7 days after
+the last successful check-in. To disconnect a server, an admin of the organization disables it on the portal's
+licensing page.
+
+**Back up `/data` with the database.** It holds the licence and the secrets the server generated (two-factor secrets,
+notification-channel secrets, payload sealing keys). If it is lost, start the server and sign in with JoobQ again to get a
+licence; the generated secrets cannot be recovered.
 
 **When it lapses**, the console's operations routes of `/api/v1` (not sign-in, accounts, tokens, `/api/v1/license`,
 `/api/v1/capabilities` or `/api/v1/openapi.json`) and `/metrics` answer `402 paid_license_required`. **The SDK gateway
@@ -28,10 +37,8 @@ only for the deployment and organization it was issued to**: a key from another 
 paid key, is ignored and the server logs a line.
 
 - **`joobqui-selfhosted --worker` processes** get the key from the web process, which keeps the current one in Redis;
-  they look for it every minute until they have one, then every 15 minutes. Give each worker the same licence key as
-  the web process (`JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`): without it a worker runs Core only.
-- **Pro needs a licence key** (`JOOBQUI_LICENSE`, `JOOBQUI_LICENSE_FILE` or the key file in the image); a deployment
-  still configured with the older `JOOBQUI_SAAS_*` settings runs Core only.
+  they look for it every minute until they have one, then every 15 minutes. Run workers with the same `/data` volume
+  and environment as the web process: without the saved licence a worker runs Core only.
 - **A key set by hand** in `JOOBQ_PRO_LICENSE` (or `JOOBQ_PRO_LICENSE_FILE`) is used only if it belongs to the licence,
   which in practice means your organization's trial key. You rarely need it: the paid key arrives by itself.
 

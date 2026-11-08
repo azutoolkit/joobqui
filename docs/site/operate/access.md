@@ -10,7 +10,10 @@ worker builds). The table of every route and its role is [Roles and permissions]
 
 ## Accounts and sign-up
 
-- Sign-in is by email (`POST /api/v1/session {user, password}`); emails are stored trimmed and lower-cased.
+- Members of the organization the server is connected to can use **Sign in with JoobQ** on the login page; their role
+  on the server is their portal role (viewer, operator or admin).
+- Local accounts keep working beside it. Their sign-in is by email (`POST /api/v1/session {user, password}`); emails are
+  stored trimmed and lower-cased.
 - A password needs 8 or more characters (at most 72 bytes) with upper and lower case letters, a digit and a special
   character; a username is 3 to 30 letters, digits or underscores.
 - `JOOBQUI_SIGNUP` decides who may sign up through the API: `closed` (default, `403 sign_up_closed`), `invite` (a one-use

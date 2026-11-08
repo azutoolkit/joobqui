@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { LicenseStatus, InstanceCredential, ProKey } from '../composables/useLicensing'
-const props = withDefaults(defineProps<{ data: LicenseStatus | null; credential: InstanceCredential | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null })
-const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; register: [origin: string, name: string]; rotate: [id: string]; disable: [id: string]; copy: []; mintProKey: []; copyProKey: [] }>()
-const origin = ref(''), deploymentName = ref(''), selectedTier = ref('starter')
+import type { LicenseStatus, ProKey } from '../composables/useLicensing'
+const props = withDefaults(defineProps<{ data: LicenseStatus | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null })
+const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; disable: [id: string]; mintProKey: []; copyProKey: [] }>()
+const selectedTier = ref('starter')
 const tierOptions = [
   { id: 'starter', name: 'Starter', seats: '5 active users · 1 deployment', sso: 'Local auth + 2FA' },
   { id: 'team', name: 'Team', seats: '25 active users · 3 deployments', sso: 'OIDC SSO included' },
@@ -21,50 +21,19 @@ function purchase() {
   if (props.data?.eligible && props.data.billing_portal) emit('portal')
   else emit('checkout', selectedTier.value)
 }
-const smartToken = computed(() => props.credential?.license_key || props.credential?.client_secret || '')
 const proKeyType = computed(() => props.data?.pro_key_type ?? 'none')
 const proActive = computed(() => proKeyType.value !== 'none')
 const proKeyTtl = computed(() => {
   const days = props.data?.pro_key_ttl_days
   return days ? `${days} days (set by the JoobQ team)` : 'platform default'
 })
-const dockerfileSnippet = computed(() => {
-  if (!smartToken.value) return ''
-  return [
-    'FROM ghcr.io/azutoolkit/joobqui-selfhosted:latest',
-    'ARG JOOBQUI_LICENSE',
-    'RUN mkdir -p /app/config && printf "%s" "$JOOBQUI_LICENSE" > /app/config/license.key',
-  ].join('\n')
-})
-const dockerSnippet = computed(() => {
-  if (!smartToken.value) return ''
-  return [
-    'docker run -d --name joobqui-selfhosted \\',
-    '  -p 8080:8080 \\',
-    `  -e JOOBQUI_LICENSE="${smartToken.value}" \\`,
-    '  -e DATABASE_URL="postgres://postgres@your-db:5432/joobqui" \\',
-    '  -e REDIS_URL="redis://your-vpc-redis:6379/0" \\',
-    '  -e SESSION_SECRET="$(openssl rand -hex 32)" \\',
-    '  ghcr.io/azutoolkit/joobqui-selfhosted:latest'
-  ].join('\n')
-})
-async function copyDocker() {
-  if (dockerSnippet.value && typeof navigator !== 'undefined' && navigator.clipboard) {
-    await navigator.clipboard.writeText(dockerSnippet.value)
-  }
-}
-async function copyDockerfile() {
-  if (dockerfileSnippet.value && typeof navigator !== 'undefined' && navigator.clipboard) {
-    await navigator.clipboard.writeText(dockerfileSnippet.value)
-  }
-}
 </script>
 <template>
   <section class="space-y-5">
     <div>
       <p class="text-[10px] uppercase tracking-wider text-primary">Self-Hosted License & Deployments</p>
       <h1 class="mt-2 text-2xl font-semibold">Deployments & licensing</h1>
-      <p class="console-muted mt-2 text-xs">Purchase or upgrade your seat-based license, register self-hosted deployments, and embed or override your Smart License Key (`jq_lic_...`) for pain-free renewals.</p>
+      <p class="console-muted mt-2 text-xs">Purchase or upgrade your seat-based license, and see the self-hosted servers connected to it.</p>
     </div>
     <p v-if="error" class="alert alert-error text-xs" role="alert">{{ error }}<button class="link" @click="emit('refresh')">Retry</button></p>
     <p v-if="notice" role="status" class="rounded-lg border border-success/25 bg-success/10 p-3 text-xs text-success">{{ notice }}</p>
@@ -116,7 +85,7 @@ async function copyDockerfile() {
         <div><dt class="console-muted">Tier</dt><dd class="font-mono uppercase">{{ data.tier ?? 'starter' }}</dd></div>
         <div><dt class="console-muted">Next-renewal expiry</dt><dd class="font-mono">{{ data.pro_key_expires_at ? new Date(data.pro_key_expires_at).toLocaleString() : '—' }}</dd></div>
       </dl>
-      <p class="console-muted text-[11px]">Key lifetime: {{ proKeyTtl }}. Use “Rotate key” on a deployment below to force a fresh Pro token on its next renewal.</p>
+      <p class="console-muted text-[11px]">Key lifetime: {{ proKeyTtl }}. Each connected server receives a fresh Pro key with its licence check-in.</p>
       <div v-if="canAdmin" class="flex flex-wrap gap-2 pt-1">
         <button class="btn btn-outline btn-xs" type="button" :disabled="pending" @click="emit('mintProKey')">Start 14-day trial</button>
       </div>
@@ -126,37 +95,13 @@ async function copyDockerfile() {
         <button class="btn btn-primary btn-xs" type="button" @click="emit('copyProKey')">Copy Pro key</button>
       </div>
     </div>
-    <form v-if="canAdmin && data?.eligible" class="rounded-xl border border-base-300 bg-base-100 p-5" @submit.prevent="emit('register', origin, deploymentName)">
-      <h2 class="text-sm font-semibold">Register a self-hosted deployment</h2>
-      <div class="mt-3 grid gap-3 sm:grid-cols-2">
-        <label class="fieldset"><span class="fieldset-legend">Deployment label</span><input v-model="deploymentName" class="input w-full text-xs" type="text" placeholder="Production VPC" maxlength="120" /></label>
-        <label class="fieldset"><span class="fieldset-legend">Deployment HTTPS origin</span><input v-model="origin" class="input w-full font-mono text-xs" type="url" placeholder="https://queues.example.com" required maxlength="500" /></label>
-      </div>
-      <p class="console-muted mt-2 text-xs">Returns a self-contained Smart License Key (`jq_lic_...`) that you can bake into your custom Docker image or pass via `JOOBQUI_LICENSE`.</p>
-      <button class="btn btn-primary btn-sm mt-4" :disabled="pending">Register deployment & mint Smart License Key</button>
-    </form>
-    <div v-if="credential" class="rounded-xl border border-warning/30 bg-base-100 p-5 space-y-4">
-      <h2 class="text-sm font-semibold">Your Smart License Key (`jq_lic_...`) · shown once</h2>
-      <label class="fieldset"><span class="fieldset-legend">Self-contained Smart License Key (embed in `/app/config/license.key` or `JOOBQUI_LICENSE`)</span><input class="input w-full font-mono text-xs" type="text" :value="smartToken" readonly autocomplete="off" /></label>
-      <div class="flex flex-wrap gap-2">
-        <button class="btn btn-primary btn-sm" type="button" @click="emit('copy')">Copy Smart License Key</button>
-        <button class="btn btn-outline btn-sm" type="button" @click="copyDockerfile">Copy custom Dockerfile snippet</button>
-        <button class="btn btn-outline btn-sm" type="button" @click="copyDocker">Copy docker run override command</button>
-      </div>
-      <div class="grid gap-3 md:grid-cols-2">
-        <div class="rounded-lg border border-base-300 bg-base-200/60 p-3">
-          <p class="text-[11px] font-medium">Option 1: Bake into custom self-hosted Docker image</p>
-          <pre class="mt-2 overflow-x-auto font-mono text-[11px] leading-relaxed">{{ dockerfileSnippet }}</pre>
-        </div>
-        <div class="rounded-lg border border-base-300 bg-base-200/60 p-3">
-          <p class="text-[11px] font-medium">Option 2: Runtime `JOOBQUI_LICENSE` env override (zero-rebuild renewal)</p>
-          <pre class="mt-2 overflow-x-auto font-mono text-[11px] leading-relaxed">{{ dockerSnippet }}</pre>
-        </div>
-      </div>
+    <div v-if="data?.eligible" class="rounded-xl border border-base-300 bg-base-100 p-5" data-testid="connect-howto">
+      <h2 class="text-sm font-semibold">Connect a self-hosted server</h2>
+      <p class="console-muted mt-2 text-xs">Start the self-hosted image, open it in a browser and choose <strong>Sign in with JoobQ</strong> (an organization admin). The server registers itself here and fetches its licence: there is no key to copy. Signing in again from a server at the same address reconnects it.</p>
     </div>
     <div class="overflow-auto rounded-xl border border-base-300 bg-base-100">
       <table class="table table-sm">
-        <caption class="p-4 text-left text-sm font-semibold">Registered self-hosted deployments</caption>
+        <caption class="p-4 text-left text-sm font-semibold">Connected self-hosted servers</caption>
         <thead><tr><th>Name / Origin</th><th>Status</th><th>Active Users</th><th>Version</th><th>Last Heartbeat</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
           <tr v-for="deployment in data?.deployments ?? []" :key="deployment.id">
@@ -167,11 +112,10 @@ async function copyDockerfile() {
             <td class="font-mono text-xs">{{ deployment.last_heartbeat_at ? new Date(deployment.last_heartbeat_at).toLocaleString() : 'Awaiting heartbeat' }}</td>
             <td class="flex items-center justify-end gap-2">
               <a v-if="!deployment.disabled" :href="`${deployment.origin.replace(/\/$/, '')}/ui/`" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs">Open console ↗</a>
-              <button v-if="canAdmin && !deployment.disabled" class="btn btn-ghost btn-xs" :disabled="pending" @click="emit('rotate', deployment.id)">Rotate key</button>
               <button v-if="canAdmin && !deployment.disabled" class="btn btn-ghost btn-xs text-error" :disabled="pending" @click="emit('disable', deployment.id)">Disable</button>
             </td>
           </tr>
-          <tr v-if="!data?.deployments.length"><td colspan="6" class="h-24 text-center text-xs console-muted">No deployments registered yet.</td></tr>
+          <tr v-if="!data?.deployments.length"><td colspan="6" class="h-24 text-center text-xs console-muted">No servers connected yet.</td></tr>
         </tbody>
       </table>
     </div>

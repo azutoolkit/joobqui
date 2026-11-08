@@ -19,12 +19,15 @@ const router = useRouter()
 const route = useRoute()
 const canSignUp = ref(false)
 const sharedSaaS = ref(false), checkingLicense = ref(true)
+// The server is connected to JoobQ: members of its organization sign in with their JoobQ account (local accounts still work).
+const joobqSignIn = ref(false)
+const joobqStart = () => `${String(useRuntimeConfig().public.apiBase ?? '')}/api/v1/saas/start`
 const sso = ref<{ name: string; only: boolean } | null>(null)
 // Where single sign-on sent the browser back to after a refusal (coarse on purpose; the audit log has the reason).
 const licensedErrors: Record<string, string> = {
   paid_license_required: 'Your organization needs an active paid self-hosted license.',
   invalid_login_state: 'This sign-in attempt expired or belongs to another browser. Start again.',
-  license_service_unavailable: 'JoobQUI SaaS could not be reached. Please retry.',
+  license_service_unavailable: 'JoobQ could not be reached. Please retry.',
   untrusted_license_signer: 'Update this installation to trust the current JoobQUI licensing key. Contact your administrator.',
   invalid_license_proof: 'The deployment could not verify its license. Start again or contact your administrator.',
   invalid_license_response: 'The deployment could not verify its SaaS authorization. Contact your administrator.',
@@ -43,6 +46,7 @@ onMounted(async () => {
       if (response.ok) {
         const info = await response.json()
         sharedSaaS.value = info.shared_login === true
+        joobqSignIn.value = info.joobq_sign_in === true
       }
     }
   } catch {
@@ -150,6 +154,8 @@ function startOver() {
         </form>
 
         <form v-else class="grid gap-4" @submit.prevent="submit">
+          <a v-if="joobqSignIn" class="inline-flex h-9 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" :href="joobqStart()">Sign in with JoobQ</a>
+          <p v-if="joobqSignIn" class="text-center text-xs text-muted-foreground">or with an account on this server</p>
           <Button v-if="sso" type="button" variant="outline" @click="startSso">Sign in with {{ sso.name }}</Button>
           <p v-if="sso" class="text-center text-xs text-muted-foreground">{{ sso.only ? 'Passwords work for admins only.' : 'or with a password' }}</p>
           <div class="grid gap-1.5"><Label for="user">Username</Label><Input id="user" v-model="user" autocomplete="username" required :autofocus="!sso" /></div>

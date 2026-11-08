@@ -99,9 +99,9 @@ module JoobQUI::Licensing
       install(choose(settings, delivered))
     end
 
-    # The licence this process runs under (`JOOBQUI_LICENSE` / `_FILE`, or the baked key file), or nil.
+    # The licence this process runs under (the key saved when the server signed in with JoobQ), or nil.
     def self.current_settings : Settings?
-      Settings.from_env
+      Settings.from_store
     rescue
       nil
     end
@@ -124,7 +124,7 @@ module JoobQUI::Licensing
         loop do
           sleep refresh_interval(!JoobQPro::Licensing.key.to_s.empty?)
           begin
-            settings = Settings.from_env
+            settings = current_settings
             install(choose(settings, delivered(settings)))
           rescue ex
             Log.warn { "Could not refresh the JoobQ Pro key (#{ex.class.name}); keeping the current one." }

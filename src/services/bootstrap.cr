@@ -72,12 +72,16 @@ module JoobQUI::Bootstrap
   end
 
   # Whether this process must run the setup wizard instead of the server: the web process of the self-hosted binary,
-  # with no saved setup and nothing in the environment that configures it (no PostgreSQL, no Redis address), unless
-  # `JOOBQUI_SETUP=off`. A `--worker`, a command-line task and an environment-configured deployment never do.
-  def self.setup_required?(document : Document?, argv : Array(String), env : Hash(String, String) | ENV.class = ENV) : Bool
+  # unless `JOOBQUI_SETUP=off`, when nothing configures it (no saved settings, no PostgreSQL or Redis address in the
+  # environment) or, where a licence is required, when it has none yet (never connected, or disconnected): the wizard
+  # then asks only for what is missing. A `--worker`, a command-line task and a development build never do the latter.
+  def self.setup_required?(document : Document?, argv : Array(String), env : Hash(String, String) | ENV.class = ENV,
+                           license_required : Bool = true) : Bool
     return false unless argv.empty?
-    return false if document
     return false if wizard_disabled?(env)
-    CONFIGURED_BY.none? { |name| set?(env, name) }
+    return true if license_required && (document.nil? || document.license.nil?)
+    # Nothing says where PostgreSQL or Redis is: not the environment, not what the wizard saved (a licence can be
+    # saved before the connections are).
+    CONFIGURED_BY.none? { |name| set?(env, name) || document.try(&.values.has_key?(name)) }
   end
 end

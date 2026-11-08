@@ -166,10 +166,10 @@ def main():
         PORT="4444",
         SESSION_SECRET=session_secret,
         JOOBQUI_SECRETS_KEY=Path(secrets_key_file).read_text().strip(),
-        JOOBQUI_LICENSE=deployment["license_token"],
-        JOOBQUI_LICENSE_ISSUER=ISSUER,
+        # The licence is saved in the data directory (as Sign in with JoobQ would): see setup:import-license below.
+        JOOBQUI_DATA_DIR=str(STATE / "selfhosted-data"),
+        JOOBQUI_PORTAL_URL=ISSUER,
         JOOBQUI_LICENSE_PUBLIC_KEYS_FILE=str(PRIVATE / "authly_public_keys.json"),
-        JOOBQUI_PUBLIC_ORIGIN=SELFHOST,
         JOOBQUI_UI_DIR=str(STATE / "selfhosted-ui"),
         REDIS_HOST="127.0.0.1",
         REDIS_PORT="6392",
@@ -195,11 +195,13 @@ def main():
     processes = []
     logs = []
 
-    def start(name, command, process_env=env, cwd=ROOT):
+    optional = []
+
+    def start(name, command, process_env=env, cwd=ROOT, required=True):
         log = (STATE / f"{name}.log").open("w")
         logs.append(log)
         process = subprocess.Popen([str(arg) for arg in command], cwd=cwd, env=process_env, stdout=log, stderr=subprocess.STDOUT)
-        processes.append((name, process))
+        (processes if required else optional).append((name, process))
 
     def wait_for(url, headers=None):
         context = ssl.create_default_context(cafile=str(PRIVATE / "ca.pem"))
@@ -229,7 +231,10 @@ def main():
         start("console", [STATE / "console", "serve"], issuer_env)
         wait_for(ISSUER + "/health/ready")
 
-        # Run Self-Hosted migrations and ensure the local admin account exists
+        # Save the deployment's licence where Sign in with JoobQ would have put it (development builds only), then run
+        # the Self-Hosted migrations and ensure the local admin account exists
+        subprocess.run([str(STATE / "selfhosted"), "setup:import-license"], cwd=ROOT, env=selfhost_env,
+                       input=deployment["license_token"], text=True, check=True, stdout=subprocess.DEVNULL)
         run([STATE / "selfhosted", "migrate"], env=selfhost_env)
         subprocess.run(
             [str(STATE / "selfhosted"), "accounts:create", "developer@example.test", "developer", "--role", "admin"],
@@ -242,7 +247,9 @@ def main():
 
         worker_env = dict(selfhost_env)
         del worker_env["JOOBQ_CONFIG_FILE"]
-        start("workflow-worker", [STATE / "selfhosted", "--demo-worker"], worker_env)
+        # Needs a JoobQ Pro key (the deployment's paid key from its check-in, or a trial key in JOOBQ_PRO_LICENSE): without
+        # one it stops at once, which does not stop the stack.
+        start("workflow-worker", [STATE / "selfhosted", "--demo-worker"], worker_env, required=False)
         start("queue-worker", [STATE / "selfhosted", "--worker"], selfhost_env)
         start("selfhosted", [STATE / "selfhosted"], selfhost_env)
         wait_for(SELFHOST + "/api/v1/capabilities")
@@ -255,6 +262,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        processes.extend(optional)
         for _, process in reversed(processes):
             if process.poll() is None:
                 process.terminate()
