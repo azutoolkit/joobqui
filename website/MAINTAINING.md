@@ -60,7 +60,7 @@ no longer read by the website.
 | Feature grid and the three pillars | `src/data/features.ts` (icons: add a lucide name to `IconName` and to `ICONS` in `FeatureGrid.astro`) |
 | Hero code tabs | `src/data/code-examples.ts`: regions of the conformance workers (`examples/conformance/<lang>/`) and the docs site's Quickstart commands, copied unchanged (dedented), never written for the page |
 | SDK install tabs, language tiles and data-flow diagram | `src/data/sdks.ts`: only install methods that work today (path dependencies for the 8 SDKs, none is on a registry); the diagram follows `docs/site/evaluate/architecture.md` |
-| Console mock-up (#console) | `src/data/console-preview.ts` |
+| Console replica (#console) | `src/data/console-preview.ts` (sample data; the pages copy `frontend/pages`), styles in `src/styles/console-replica.css` |
 | Saga / signal simulator, the #workflows contrast card | `src/data/workflow-sim.ts` |
 | Licence terms and the sovereignty strip under pricing | `src/data/pricing.ts` (`licenceTerms`, `sovereignty`) |
 | FAQ | `src/data/faq.ts` |

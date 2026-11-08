@@ -1,35 +1,194 @@
 ---
-import { Play, RotateCcw, Send, RefreshCw, ArrowRight, Undo2 } from '@lucide/astro';
+import {
+  Play,
+  RotateCcw,
+  Send,
+  RefreshCw,
+  ArrowRight,
+  ArrowDown,
+  ArrowLeft,
+  Undo2,
+  Activity,
+  Radio,
+  Search,
+  Ban,
+  Square,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  CirclePause,
+  CircleX,
+  LoaderCircle,
+  FlaskConical,
+  Plus,
+  Minus,
+  Maximize,
+  Lock,
+} from '@lucide/astro';
 import { sim } from '../data/workflow-sim';
+import { consolePreview as cp } from '../data/console-preview';
 import { inlineCode } from '../lib/text';
 
 // The saga / signal simulator: deterministic, client-side, timers only (data and sources in src/data/workflow-sim.ts).
 // Used twice on the landing page (#workflows and the console's workflow view), so every id is prefixed with `id`.
+// The console variant is a replica of the console's run page (frontend/pages/workflows/[id].vue: header, actions, the
+// Graph and History tabs, StepNode.vue's nodes) driven by the same script; its scenario and start buttons sit on a
+// dashed strip in the site's own style, since the console has no such controls.
 interface Props {
   id: string;
-  /** "console": compact, inside the console frame. "section": the standalone card of #workflows. */
+  /** "console": the run page inside the console replica. "section": the standalone card of #workflows. */
   variant?: 'console' | 'section';
 }
 const { id, variant = 'section' } = Astro.props;
 const first = sim.scenarios[0];
+/** Activity names of the conformance workers' steps (examples/conformance/python/worker.py). */
+const activity: Record<string, string> = { before: 'before', after: 'approved', reserve: 'reserve', charge: 'charge', release: 'release' };
 ---
 
-<div
-  id={id}
-  class:list={['sim', variant === 'console' ? 'sim-console' : 'sim-section card']}
-  data-sim
-  data-timeout={sim.timeoutSeconds}
-  data-actor={sim.operator.actor}
-  data-role={sim.operator.role}
->
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <p class="eyebrow eyebrow-pro">{sim.eyebrow}</p>
-    <div class="seg-control" role="group" aria-label="Scenario">
+{variant === 'section' ? (
+  <div
+    id={id}
+    class="sim sim-section card"
+    data-sim
+    data-timeout={sim.timeoutSeconds}
+    data-actor={sim.operator.actor}
+    data-role={sim.operator.role}
+  >
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="eyebrow eyebrow-pro">{sim.eyebrow}</p>
+      <div class="seg-control" role="group" aria-label="Scenario">
+        {
+          sim.scenarios.map((s, i) => (
+            <button
+              type="button"
+              class="seg-btn"
+              aria-pressed={i === 0 ? 'true' : 'false'}
+              data-sim-scenario={s.id}
+              data-workflow={s.workflow}
+              data-run={s.run}
+              data-summary={s.summary}
+            >
+              {s.label}
+            </button>
+          ))
+        }
+      </div>
+    </div>
+
+    <div class="sim-runbar mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 font-mono text-[0.7rem]">
+      <span class="text-faint">run</span>
+      <span class="text-ink" data-sim-run>{first.run}</span>
+      <span class="text-faint" aria-hidden="true">·</span>
+      <span class="text-muted" data-sim-workflow>{first.workflow}</span>
+      <span class="pill pill-dot pill-neutral ml-auto" data-sim-status>pending</span>
+    </div>
+
+    {
+      sim.scenarios.map((s, i) => (
+        <ol
+          class:list={['sim-graph mt-4', `graph-${s.id}`]}
+          data-sim-graph={s.id}
+          hidden={i !== 0}
+          aria-label={`${s.workflow}: steps`}
+        >
+          {s.steps.map((step, n) => (
+            <li class="node" data-step={step.id} data-kind={step.kind} data-state="pending">
+              <div class="flex items-center justify-between gap-2">
+                <span class="node-label font-mono">
+                  {step.kind === 'signal' ? 'wait_for ' : step.kind === 'compensation' ? 'compensate ' : 'step '}
+                  <b>{step.label}</b>
+                </span>
+                <span class="node-dot" aria-hidden="true" />
+              </div>
+              <span class="node-detail font-mono">{step.detail}</span>
+              <span class="node-foot flex items-center justify-between gap-2 font-mono">
+                <span data-node-state>pending</span>
+                {step.kind === 'signal' && (
+                  <span class="node-timer" data-sim-countdown hidden>
+                    {sim.timeoutSeconds}s
+                  </span>
+                )}
+              </span>
+              {n < s.steps.length - 1 && step.kind !== 'compensation' && s.steps[n + 1].kind !== 'compensation' && (
+                <ArrowRight size={14} class="node-arrow" aria-hidden="true" />
+              )}
+              {step.kind === 'compensation' && (
+                <span class="comp-link font-mono" aria-hidden="true">
+                  <Undo2 size={11} /> undoes reserve
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      ))
+    }
+
+    <p class="copy mt-3 text-[0.78rem] leading-relaxed text-muted" data-sim-summary set:html={inlineCode(first.summary)} />
+
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      <button type="button" class="btn btn-primary !py-1.5 text-[0.8rem]" data-sim-start>
+        <Play size={14} aria-hidden="true" /> Simulate execution
+      </button>
+      <button type="button" class="btn signal-btn !py-1.5 text-[0.8rem]" data-sim-signal hidden>
+        <Send size={14} aria-hidden="true" /> Send Approve Signal
+      </button>
+      <button type="button" class="btn btn-secondary !py-1.5 text-[0.8rem]" data-sim-redrive hidden>
+        <RefreshCw size={14} aria-hidden="true" /> Re-drive run
+      </button>
+      <button type="button" class="btn btn-ghost !py-1.5 text-[0.8rem]" data-sim-reset>
+        <RotateCcw size={14} aria-hidden="true" /> Reset
+      </button>
+    </div>
+
+    <div class:list={['mt-4 grid gap-3', variant === 'section' && 'md:grid-cols-2']}>
+      <div class="sim-box min-w-0">
+        <p class="label">Event history</p>
+        <ol class="sim-history mt-2 font-mono text-[0.68rem]" data-sim-history aria-label="Event history">
+          <li class="text-faint" data-history-empty>No events yet. Press Simulate execution.</li>
+        </ol>
+      </div>
+      <div class="sim-box min-w-0">
+        <div class="flex items-center justify-between gap-2">
+          <p class="label">Audit log preview</p>
+          <span class="font-mono text-[0.6rem] text-faint">append-only</span>
+        </div>
+        <div class="mt-2 overflow-x-auto">
+          <table class="audit-mini w-full text-[0.68rem]">
+            <caption class="sr-only">Audit rows written by the simulated calls, newest first</caption>
+            <tbody data-audit-feed="compact">
+              <tr data-audit-empty>
+                <td class="text-faint">Rows appear when an operator calls the API: the signal, a re-drive.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-2 text-[0.68rem] leading-snug text-warn" data-sim-auditnote hidden>
+          Compensation is the engine's own work: it is in the run's event history, not the audit log, because nobody called the
+          API. A re-drive is an operator call, and is audited.
+        </p>
+      </div>
+    </div>
+    <p class="sr-only" aria-live="polite" data-sim-live></p>
+    {variant === 'section' && <p class="mt-3 text-[0.68rem] text-faint">{sim.note}</p>}
+  </div>
+) : (
+  <div
+    id={id}
+    class="sim sim-console flex flex-col gap-6"
+    data-sim
+    data-variant="console"
+    data-run-status="pending"
+    data-timeout={sim.timeoutSeconds}
+    data-actor={sim.operator.actor}
+    data-role={sim.operator.role}
+  >
+    <div class="jq-demo" role="group" aria-label="Simulation controls (not part of the console)">
+      <span class="jq-demo-label"><FlaskConical size={13} aria-hidden="true" /> Simulation</span>
       {
         sim.scenarios.map((s, i) => (
           <button
             type="button"
-            class="seg-btn"
+            class="jq-demo-btn"
             aria-pressed={i === 0 ? 'true' : 'false'}
             data-sim-scenario={s.id}
             data-workflow={s.workflow}
@@ -40,105 +199,135 @@ const first = sim.scenarios[0];
           </button>
         ))
       }
+      <span class="flex flex-wrap gap-2 sm:ml-auto">
+        <button type="button" class="jq-demo-btn jq-demo-btn-solid" data-sim-start>
+          <Play aria-hidden="true" /> Simulate execution
+        </button>
+        <button type="button" class="jq-demo-btn" data-sim-reset>
+          <RotateCcw aria-hidden="true" /> Reset
+        </button>
+      </span>
+      <p class="w-full text-[12.5px] leading-snug text-[#94a3b8]" data-sim-summary set:html={inlineCode(first.summary)} />
     </div>
-  </div>
 
-  <div class="sim-runbar mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 font-mono text-[0.7rem]">
-    <span class="text-faint">run</span>
-    <span class="text-ink" data-sim-run>{first.run}</span>
-    <span class="text-faint" aria-hidden="true">·</span>
-    <span class="text-muted" data-sim-workflow>{first.workflow}</span>
-    <span class="pill pill-dot pill-neutral ml-auto" data-sim-status>pending</span>
-  </div>
+    <span class="-mb-2 inline-flex items-center gap-1 text-sm muted"><ArrowLeft class="size-4" aria-hidden="true" /> Workflows</span>
 
-  {
-    sim.scenarios.map((s, i) => (
-      <ol
-        class:list={['sim-graph mt-4', `graph-${s.id}`]}
-        data-sim-graph={s.id}
-        hidden={i !== 0}
-        aria-label={`${s.workflow}: steps`}
-      >
-        {s.steps.map((step, n) => (
-          <li class="node" data-step={step.id} data-kind={step.kind} data-state="pending">
-            <div class="flex items-center justify-between gap-2">
-              <span class="node-label font-mono">
-                {step.kind === 'signal' ? 'wait_for ' : step.kind === 'compensation' ? 'compensate ' : 'step '}
-                <b>{step.label}</b>
-              </span>
-              <span class="node-dot" aria-hidden="true" />
-            </div>
-            <span class="node-detail font-mono">{step.detail}</span>
-            <span class="node-foot flex items-center justify-between gap-2 font-mono">
-              <span data-node-state>pending</span>
-              {step.kind === 'signal' && (
-                <span class="node-timer" data-sim-countdown hidden>
-                  {sim.timeoutSeconds}s
-                </span>
-              )}
-            </span>
-            {n < s.steps.length - 1 && step.kind !== 'compensation' && s.steps[n + 1].kind !== 'compensation' && (
-              <ArrowRight size={14} class="node-arrow" aria-hidden="true" />
-            )}
-            {step.kind === 'compensation' && (
-              <span class="comp-link font-mono" aria-hidden="true">
-                <Undo2 size={11} /> undoes reserve
-              </span>
-            )}
-          </li>
-        ))}
-      </ol>
-    ))
-  }
-
-  <p class="copy mt-3 text-[0.78rem] leading-relaxed text-muted" data-sim-summary set:html={inlineCode(first.summary)} />
-
-  <div class="mt-4 flex flex-wrap items-center gap-2">
-    <button type="button" class="btn btn-primary !py-1.5 text-[0.8rem]" data-sim-start>
-      <Play size={14} aria-hidden="true" /> Simulate execution
-    </button>
-    <button type="button" class="btn signal-btn !py-1.5 text-[0.8rem]" data-sim-signal hidden>
-      <Send size={14} aria-hidden="true" /> Send Approve Signal
-    </button>
-    <button type="button" class="btn btn-secondary !py-1.5 text-[0.8rem]" data-sim-redrive hidden>
-      <RefreshCw size={14} aria-hidden="true" /> Re-drive run
-    </button>
-    <button type="button" class="btn btn-ghost !py-1.5 text-[0.8rem]" data-sim-reset>
-      <RotateCcw size={14} aria-hidden="true" /> Reset
-    </button>
-  </div>
-
-  <div class:list={['mt-4 grid gap-3', variant === 'section' && 'md:grid-cols-2']}>
-    <div class="sim-box min-w-0">
-      <p class="label">Event history</p>
-      <ol class="sim-history mt-2 font-mono text-[0.68rem]" data-sim-history aria-label="Event history">
-        <li class="text-faint" data-history-empty>No events yet. Press Simulate execution.</li>
-      </ol>
+    <div class="jq-page-head">
+      <h3 class="jq-title font-sans" data-sim-workflow>{first.workflow}</h3>
+      <span class="jq-status" data-sim-status data-status="pending">
+        <span class="jq-badge jq-b-muted" data-s="pending"><Circle aria-hidden="true" /> Pending</span>
+        <span class="jq-badge jq-b-active" data-s="running"><LoaderCircle class="jq-spin" aria-hidden="true" /> Running</span>
+        <span class="jq-badge jq-b-warning" data-s="waiting"><CirclePause aria-hidden="true" /> Waiting</span>
+        <span class="jq-badge jq-b-success" data-s="completed"><CircleCheck aria-hidden="true" /> Completed</span>
+        <span class="jq-badge jq-b-danger" data-s="failed"><CircleX aria-hidden="true" /> Failed</span>
+      </span>
     </div>
-    <div class="sim-box min-w-0">
-      <div class="flex items-center justify-between gap-2">
-        <p class="label">Audit log preview</p>
-        <span class="font-mono text-[0.6rem] text-faint">append-only</span>
+    <dl class="-mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
+      <div class="min-w-0"><dt class="muted">Execution ID</dt><dd class="m-0 truncate font-mono" data-sim-run>{first.run}</dd></div>
+      <div class="min-w-0"><dt class="muted">Definition</dt><dd class="m-0 truncate font-mono">{cp.run.definition}</dd></div>
+      <div><dt class="muted">Started</dt><dd class="m-0">{cp.run.started}</dd></div>
+      <div><dt class="muted">Duration</dt><dd class="m-0 tabular-nums">{cp.run.duration}</dd></div>
+    </dl>
+
+    <div class="jq-alert" role="alert" data-sim-failure hidden><span class="font-medium t-danger" data-sim-failure-type></span>: <span data-sim-failure-message></span></div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="jq-btn jq-btn-outline jq-btn-sm" data-sim-signal data-sim-keep disabled title="Sends the approve signal while the run waits for it">
+          <Radio aria-hidden="true" /> Signal
+        </button>
+        <span class="jq-btn jq-btn-outline jq-btn-sm" aria-hidden="true"><Search /> Query</span>
+        <span class="jq-btn jq-btn-outline jq-btn-sm" aria-hidden="true" data-open-only><Ban /> Cancel</span>
+        <span class="jq-btn jq-btn-destructive jq-btn-sm" aria-hidden="true" data-open-only><Square /> Terminate</span>
+        <button type="button" class="jq-btn jq-btn-primary jq-btn-sm" data-sim-redrive hidden>
+          <RotateCcw aria-hidden="true" /> Re-drive
+        </button>
       </div>
-      <div class="mt-2 overflow-x-auto">
-        <table class="audit-mini w-full text-[0.68rem]">
-          <caption class="sr-only">Audit rows written by the simulated calls, newest first</caption>
-          <tbody data-audit-feed="compact">
-            <tr data-audit-empty>
-              <td class="text-faint">Rows appear when an operator calls the API: the signal, a re-drive.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="mt-2 text-[0.68rem] leading-snug text-warn" data-sim-auditnote hidden>
-        Compensation is the engine's own work: it is in the run's event history, not the audit log, because nobody called the
-        API. A re-drive is an operator call, and is audited.
-      </p>
+      <p class="m-0 hidden text-xs muted lg:block" aria-hidden="true"><kbd class="jq-kbd">R</kbd> refresh · <kbd class="jq-kbd">S</kbd> signal · <kbd class="jq-kbd">⇧R</kbd> retry step · <kbd class="jq-kbd">Esc</kbd> close</p>
     </div>
+
+    <div data-tabs>
+      <div class="max-w-full overflow-x-auto pb-1">
+        <div class="jq-tabs" role="tablist" aria-label="Run views">
+          <button type="button" role="tab" class="jq-tab" id={`${id}-tab-graph`} aria-controls={`${id}-graph`} aria-selected="true" tabindex="0">Graph</button>
+          <span class="jq-tab" aria-hidden="true">Steps</span>
+          <span class="jq-tab" aria-hidden="true">Timeline</span>
+          <button type="button" role="tab" class="jq-tab" id={`${id}-tab-history`} aria-controls={`${id}-history`} aria-selected="false" tabindex="-1">
+            History <span class="jq-badge jq-b-muted ml-1.5" data-sim-count>0</span>
+          </button>
+          <span class="jq-tab" aria-hidden="true">Payloads</span>
+          <span class="jq-tab" aria-hidden="true">Updates <span class="jq-badge jq-b-muted ml-1.5">0</span></span>
+          <span class="jq-tab" aria-hidden="true">Versions <span class="jq-badge jq-b-muted ml-1.5">0</span></span>
+        </div>
+      </div>
+
+      <div role="tabpanel" id={`${id}-graph`} aria-labelledby={`${id}-tab-graph`} class="mt-4">
+        <div class="jq-graph">
+          {
+            sim.scenarios.map((s, i) => {
+              const main = s.steps.filter((step) => step.kind !== 'compensation');
+              return (
+                <ol class="jq-graph-canvas m-0 list-none" data-sim-graph={s.id} hidden={i !== 0} aria-label={`${s.workflow}: steps`}>
+                  {s.steps.map((step) => {
+                    const comp = step.kind === 'compensation';
+                    const Icon = step.kind === 'signal' ? Radio : comp ? Undo2 : Activity;
+                    const nodeId = comp ? `compensate:${s.steps[0].id}` : step.id;
+                    const last = !comp && main.indexOf(step) === main.length - 1;
+                    return (
+                      <li class:list={['jq-node', comp && 'jq-node-row2']} data-step={step.id} data-kind={step.kind} data-state="pending">
+                        {!comp && !last && <span class="jq-edge" aria-hidden="true" />}
+                        <div class="flex items-center gap-2">
+                          <Icon class="size-4 muted" aria-hidden="true" />
+                          <span class="truncate font-medium fg">{nodeId}</span>
+                        </div>
+                        <div class="mt-1.5 flex items-center justify-between gap-2">
+                          <span class="jq-sbadge">
+                            <span class="jq-badge jq-b-muted" data-s="pending"><Circle aria-hidden="true" /> Pending</span>
+                            <span class="jq-badge jq-b-warning" data-s="running"><LoaderCircle class="jq-spin" aria-hidden="true" /> Running</span>
+                            <span class="jq-badge jq-b-warning" data-s="waiting"><CirclePause aria-hidden="true" /> Waiting</span>
+                            <span class="jq-badge jq-b-success" data-s="completed"><CircleCheck aria-hidden="true" /> Completed</span>
+                            <span class="jq-badge jq-b-danger" data-s="failed"><CircleX aria-hidden="true" /> Failed</span>
+                            <span class="jq-badge jq-b-danger" data-s="timed_out"><CircleAlert aria-hidden="true" /> Timed Out</span>
+                            <span class="jq-badge jq-b-danger" data-s="compensated"><Undo2 aria-hidden="true" /> Compensated</span>
+                          </span>
+                          {step.kind === 'signal' && (
+                            <span class="text-xs tabular-nums t-warning" data-sim-countdown hidden>
+                              {sim.timeoutSeconds}s
+                            </span>
+                          )}
+                        </div>
+                        <p class:list={['m-0 mt-1 truncate text-[11px] muted', step.kind !== 'signal' && 'font-mono']}>{step.kind === "signal" ? "Signal" : (activity[step.id] ?? step.label)}</p>
+                      </li>
+                    );
+                  })}
+                </ol>
+              );
+            })
+          }
+          <span class="jq-graph-tools right-3 top-3" aria-hidden="true"><span><ArrowDown /></span><span><ArrowRight /></span></span>
+          <span class="jq-graph-tools bottom-3 left-3 flex-col" aria-hidden="true"><span><Plus /></span><span><Minus /></span><span><Maximize /></span><span><Lock /></span></span>
+        </div>
+      </div>
+
+      <div role="tabpanel" id={`${id}-history`} aria-labelledby={`${id}-tab-history`} class="mt-4" hidden>
+        <div class="jq-card jq-card-flat">
+          <div class="jq-table-wrap">
+            <table class="jq-table">
+              <caption class="sr-only">Event history of the run, oldest first</caption>
+              <thead>
+                <tr><th scope="col" class="w-16">#</th><th scope="col">Event</th><th scope="col">Step</th><th scope="col">Time</th></tr>
+              </thead>
+              <tbody data-sim-history>
+                <tr data-history-empty><td colspan="4" class="muted">No events yet. Press Simulate execution.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="sr-only" aria-live="polite" data-sim-live></p>
   </div>
-  <p class="sr-only" aria-live="polite" data-sim-live></p>
-  {variant === 'section' && <p class="mt-3 text-[0.68rem] text-faint">{sim.note}</p>}
-</div>
+)}
 
 <style>
   .sim-section {
@@ -398,6 +587,7 @@ const first = sim.scenarios[0];
 
 <script>
   import { appendAudit, listenForAudit } from '../lib/audit-feed';
+  import { consoleToast, consoleTime } from '../lib/console-toast';
 
   listenForAudit();
 
@@ -410,6 +600,9 @@ const first = sim.scenarios[0];
     completed: 'ok',
     failed: 'err',
   };
+  /** History events that belong to a step: their detail starts with the step id (the console's Step column). */
+  const stepEvents = /^(step_|compensation_)/;
+  const titleCase = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
   function inline(text: string): string {
     const escaped = text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -418,15 +611,19 @@ const first = sim.scenarios[0];
 
   class Simulator {
     root: HTMLElement;
+    console: boolean;
     scenario = 'happy';
     timers: number[] = [];
     countdown: number | undefined;
     seq = 0;
     reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     $ = <T extends HTMLElement>(sel: string) => this.root.querySelector<T>(sel)!;
+    /** An element only one variant has. */
+    maybe = <T extends HTMLElement>(sel: string) => this.root.querySelector<T>(sel);
 
     constructor(root: HTMLElement) {
       this.root = root;
+      this.console = root.dataset.variant === 'console';
       root.querySelectorAll<HTMLButtonElement>('[data-sim-scenario]').forEach((b) =>
         b.addEventListener('click', () => this.choose(b)),
       );
@@ -448,6 +645,12 @@ const first = sim.scenarios[0];
     }
     get graph() {
       return this.$(`[data-sim-graph="${this.scenario}"]`);
+    }
+
+    /** Shows or hides a control; in the console the Signal button stays and is disabled instead, like the console's. */
+    show(el: HTMLButtonElement, on: boolean) {
+      if (el.hasAttribute('data-sim-keep')) el.disabled = !on;
+      else el.hidden = !on;
     }
 
     choose(button: HTMLButtonElement) {
@@ -483,19 +686,30 @@ const first = sim.scenarios[0];
       this.countdown = undefined;
     }
 
+    emptyHistory() {
+      const history = this.$('[data-sim-history]');
+      if (this.console) {
+        history.innerHTML = '<tr data-history-empty><td colspan="4" class="muted">No events yet. Press Simulate execution.</td></tr>';
+        this.$('[data-sim-count]').textContent = '0';
+      } else {
+        history.innerHTML = '<li class="text-faint" data-history-empty>No events yet. Press Simulate execution.</li>';
+      }
+    }
+
     reset() {
       this.clear();
       this.seq = 0;
-      this.root.querySelectorAll<HTMLElement>('.node').forEach((n) => this.set(n.dataset.step!, 'pending', n));
+      this.root.querySelectorAll<HTMLElement>('[data-step]').forEach((n) => this.set(n.dataset.step!, 'pending', n));
       this.root.querySelectorAll<HTMLElement>('[data-sim-countdown]').forEach((c) => (c.hidden = true));
-      const history = this.$('[data-sim-history]');
-      history.innerHTML = '<li class="text-faint" data-history-empty>No events yet. Press Simulate execution.</li>';
+      this.emptyHistory();
       this.status('pending');
+      this.failure(null);
       this.$<HTMLButtonElement>('[data-sim-start]').disabled = false;
-      this.$('[data-sim-signal]').hidden = true;
-      this.$('[data-sim-redrive]').hidden = true;
+      this.show(this.$('[data-sim-signal]'), false);
+      this.show(this.$('[data-sim-redrive]'), false);
       this.$<HTMLButtonElement>('[data-sim-redrive]').disabled = false;
-      this.$('[data-sim-auditnote]').hidden = true;
+      const note = this.maybe('[data-sim-auditnote]');
+      if (note) note.hidden = true;
     }
 
     set(step: string, state: State, el?: HTMLElement) {
@@ -508,15 +722,58 @@ const first = sim.scenarios[0];
 
     status(text: string) {
       const pill = this.$('[data-sim-status]');
+      if (this.console) {
+        pill.dataset.status = text;
+        this.root.dataset.runStatus = text;
+        return;
+      }
       pill.textContent = text;
       pill.className = `pill pill-dot pill-${statusTone[text] ?? 'neutral'} ml-auto`;
+    }
+
+    /** The run's failure, as the console's red banner shows it (`type: message`). */
+    failure(error: { type: string; message: string } | null) {
+      const banner = this.maybe('[data-sim-failure]');
+      if (!banner) return;
+      banner.hidden = !error;
+      if (!error) return;
+      this.$('[data-sim-failure-type]').textContent = error.type;
+      this.$('[data-sim-failure-message]').textContent = error.message;
     }
 
     event(name: string, detail: string, tone: Tone = '') {
       const history = this.$('[data-sim-history]');
       history.querySelector('[data-history-empty]')?.remove();
-      const li = document.createElement('li');
       this.seq += 1;
+      if (this.console) {
+        // The console's History tab (EventHistoryTable.vue): #, event, step, time.
+        const [first, ...rest] = detail.split(' · ');
+        const step = stepEvents.test(name) ? first.split(/[ /]/)[0] : '';
+        const note = stepEvents.test(name) ? [first.slice(step.length).replace(/^[\s/]+/, ''), ...rest].filter(Boolean).join(' · ') : detail;
+        const tr = document.createElement('tr');
+        const td = (text: string, className: string) => {
+          const cell = document.createElement('td');
+          cell.className = className;
+          cell.textContent = text;
+          return cell;
+        };
+        const ev = td('', '');
+        const label = document.createElement('span');
+        label.className = 'font-medium';
+        label.textContent = titleCase(name);
+        ev.append(label);
+        if (note) {
+          const sub = document.createElement('div');
+          sub.className = 'text-xs muted';
+          sub.textContent = note;
+          ev.append(sub);
+        }
+        tr.append(td(String(this.seq), 'font-mono text-xs muted tabular-nums'), ev, td(step || '—', 'font-mono text-xs'), td(consoleTime(new Date()), 'font-mono text-xs muted whitespace-nowrap'));
+        history.append(tr);
+        this.$('[data-sim-count]').textContent = String(this.seq);
+        return;
+      }
+      const li = document.createElement('li');
       const seq = document.createElement('span');
       seq.className = 'seq';
       seq.textContent = String(this.seq).padStart(2, '0');
@@ -557,7 +814,7 @@ const first = sim.scenarios[0];
       this.status('waiting');
       this.event('step_scheduled', 'approval · waiting for signal "approve"', 'warn');
       const signal = this.$<HTMLButtonElement>('[data-sim-signal]');
-      signal.hidden = false;
+      this.show(signal, true);
       signal.focus({ preventScroll: true });
       this.announce('Paused at wait_for approval: no worker is held. Send the approve signal before the 60 second timeout.');
       const timer = this.graph.querySelector<HTMLElement>('[data-sim-countdown]')!;
@@ -573,10 +830,11 @@ const first = sim.scenarios[0];
 
     timeout() {
       this.clear();
-      this.$('[data-sim-signal]').hidden = true;
+      this.show(this.$('[data-sim-signal]'), false);
       this.set('approval', 'timed_out');
       this.event('step_timed_out', 'approval · signal_wait', 'err');
       this.status('failed');
+      this.failure({ type: 'timeout', message: 'approval: no "approve" signal within 60s' });
       this.announce('No signal within 60 seconds: the engine timed the wait out.');
     }
 
@@ -584,7 +842,7 @@ const first = sim.scenarios[0];
       window.clearInterval(this.countdown);
       this.countdown = undefined;
       const button = this.$<HTMLButtonElement>('[data-sim-signal]');
-      button.hidden = true;
+      this.show(button, false);
       this.graph.querySelector<HTMLElement>('[data-sim-countdown]')!.hidden = true;
       appendAudit({
         actor: this.root.dataset.actor!,
@@ -593,6 +851,7 @@ const first = sim.scenarios[0];
         target: `/workflows/${this.run}/signal`,
         outcome: 'success',
       });
+      if (this.console) consoleToast(this.root, 'Signal sent');
       this.event('signal_received', 'approve · by lin@example.com', 'pro');
       this.set('approval', 'completed');
       this.status('running');
@@ -621,10 +880,12 @@ const first = sim.scenarios[0];
       this.$<HTMLButtonElement>('[data-sim-start]').disabled = false;
       this.event(`workflow_${status}`, status === 'failed' ? 'compensated' : '', status === 'failed' ? 'err' : 'ok');
       this.status(status);
+      if (status === 'failed') this.failure({ type: 'NonRetryableError', message: 'card declined' });
       this.announce(message);
       if (this.scenario === 'saga') {
-        this.$('[data-sim-redrive]').hidden = false;
-        this.$('[data-sim-auditnote]').hidden = false;
+        this.show(this.$('[data-sim-redrive]'), true);
+        const note = this.maybe('[data-sim-auditnote]');
+        if (note) note.hidden = false;
       }
     }
 
@@ -638,6 +899,7 @@ const first = sim.scenarios[0];
         target: `/workflows/${this.run}/redrive`,
         outcome: 'success',
       });
+      if (this.console) consoleToast(this.root, 'Re-driven');
       this.announce('Re-drive requested and audited: a new run starts from the failed one.');
     }
   }
