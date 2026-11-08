@@ -1,11 +1,33 @@
 module JoobQUI
   class EmailService < BaseService
-    class_getter smtp_host : String { ENV.fetch("SMTP_HOST", "smtp.example.com") }
-    class_getter smtp_port : Int32 { ENV.fetch("SMTP_PORT", "587").to_i }
-    class_getter smtp_username : String { ENV.fetch("SMTP_USERNAME", "") }
-    class_getter smtp_password : String { ENV.fetch("SMTP_PASSWORD", "") }
-    class_getter from_email : String { ENV.fetch("SMTP_FROM", "noreply@joobq.io") }
-    class_getter from_name : String { ENV.fetch("SMTP_FROM_NAME", "JoobQ") }
+    # Read for every message (`Settings::Live`: a change saved in the console applies without a restart).
+    def self.smtp_host : String
+      setting("SMTP_HOST") || "smtp.example.com"
+    end
+
+    def self.smtp_port : Int32
+      setting("SMTP_PORT").try(&.to_i?) || 587
+    end
+
+    def self.smtp_username : String
+      setting("SMTP_USERNAME") || ""
+    end
+
+    def self.smtp_password : String
+      setting("SMTP_PASSWORD") || ""
+    end
+
+    def self.from_email : String
+      setting("SMTP_FROM") || "noreply@joobq.io"
+    end
+
+    def self.from_name : String
+      setting("SMTP_FROM_NAME") || "JoobQ"
+    end
+
+    private def self.setting(name : String) : String?
+      Settings::Live.value(name).try(&.strip.presence)
+    end
 
     # Whether mail can be sent: a real host (not the placeholder) and a user name (an anonymous relay is not supported).
     # One definition for the sender and for the start-up check.

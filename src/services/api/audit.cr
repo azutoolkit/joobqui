@@ -29,7 +29,7 @@ module JoobQUI::Api
   # `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true` says that is wanted (the default is off).
   def self.refuse_env_token_admin(principal : Principal) : Nil
     return unless principal.env
-    return if principal.role.admin? && ENV["JOOBQUI_ALLOW_ENV_TOKEN_ADMIN"]?.try(&.strip.downcase) == "true"
+    return if principal.role.admin? && ::JoobQUI::Settings::Live.value("JOOBQUI_ALLOW_ENV_TOKEN_ADMIN").try(&.strip.downcase) == "true"
 
     raise Forbidden.new("Tokens from JOOBQUI_API_TOKENS cannot create tokens or change users. Sign in as an admin, or set JOOBQUI_ALLOW_ENV_TOKEN_ADMIN=true for an admin environment token.", "env_token_admin")
   end

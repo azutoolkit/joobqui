@@ -18,6 +18,9 @@ end
 # The self-hosted configuration supports Docker secret files (*_FILE).
 require "./initializers/secret_files"
 JoobQUI::SecretFiles.load(%w[DATABASE_URL SESSION_SECRET REDIS_URL JOOBQUI_SDK_TOKEN JOOBQUI_ENROLLMENT_TOKEN]).try { |problem| abort problem }
+# What the operator set, before anything below fills the rest in: the console's Settings page shows these as locked.
+require "./services/bootstrap"
+JoobQUI::Bootstrap.remember_environment(ENV)
 
 # What the setup wizard saved on the data volume (the connections, the public URL, the generated secrets) fills
 # every setting the environment leaves unset. Without it, and without DATABASE_URL, the web process runs the setup
@@ -116,12 +119,35 @@ if JoobQUI::Bootstrap.setup_required?(wizard_document, ARGV, license_required: l
     license_required: license_required, enrollment_problem: enrollment_problem).run
   exit 0
 end
-# The file's key is read; nothing this process starts needs it. Code that opens the store again later in this process
-# (none today) must keep its own copy of the key before this line.
+# The file's key is read; nothing this process starts needs it in its environment. The Settings page writes the file
+# again (connections, the public address, a reconnected licence), so it keeps its own copy of the key.
+JoobQUI::Settings::Boot.bootstrap_store = JoobQUI::Bootstrap::Store.new(bootstrap_store.dir,
+  ENV[JoobQUI::Bootstrap::Store::KEY_ENV]?.try { |key| {JoobQUI::Bootstrap::Store::KEY_ENV => key} } || {} of String => String)
 ENV.delete(JoobQUI::Bootstrap::Store::KEY_ENV)
 
 if ARGV.first?.try(&.starts_with?("sdk:")) || ARGV.includes?("--demo-worker")
   ENV["SESSION_SECRET"] ||= "sdk-cli-ephemeral-session-secret-0123456789abcdef"
+end
+
+# The settings saved in the console (PostgreSQL) fill what the environment and the bootstrap file leave unset, before
+# anything reads them. Before the first migration there is no table yet, and nothing to read.
+require "./services/settings/boot"
+if JoobQUI.database_configured?
+  begin
+    if rows = JoobQUI::Settings::Boot.rows(ENV["DATABASE_URL"].strip, JoobQUI::Boot.wait)
+      sealer = (JoobQUI::Settings::BoxSealer.new rescue JoobQUI::Settings::NoSealer.new)
+      unreadable = [] of String
+      saved = JoobQUI::Settings::Store.open(rows, sealer, unreadable)
+      STDERR.puts "WARNING: these saved settings cannot be opened with the current JOOBQUI_SECRETS_KEY and are ignored: #{unreadable.join(", ")}" unless unreadable.empty?
+      JoobQUI::Settings::Boot.apply(saved)
+    else
+      JoobQUI::Settings::Boot.remember
+    end
+  rescue ex : DB::Error | IO::Error | Socket::Error
+    abort "ERROR: the settings saved in the console could not be read from PostgreSQL (#{ex.class.name}). Is PostgreSQL (DATABASE_URL) reachable?"
+  end
+else
+  JoobQUI::Settings::Boot.remember
 end
 
 # Every process of this binary runs only on a JoobQ Pro key issued to its own licence (`ProKeyBinding`); set before

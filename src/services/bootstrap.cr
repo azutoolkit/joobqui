@@ -43,11 +43,39 @@ module JoobQUI::Bootstrap
 
   @@from_environment = Set(String).new
   @@document : Document?
+  @@operator = Set(String).new
+
+  # Remembers every name the operator's environment sets (with a value), before the bootstrap file or the saved
+  # settings fill anything in: the console shows those as locked ("set by the environment").
+  def self.remember_environment(env : Hash(String, String) | ENV.class = ENV) : Nil
+    @@operator = env.to_h.compact_map { |name, value| value.strip.empty? ? nil : name }.to_set
+    # Without the enrollment token: it is used once and removed from the environment on purpose.
+    @@original = env.to_h.reject { |name, _| name.starts_with?("JOOBQUI_ENROLLMENT_TOKEN") }
+  end
+
+  @@original = {} of String => String
+
+  # The environment the operator started this process with (before the file and the saved settings filled it in): a
+  # restart from the console starts again from it, so the saved values are read afresh and none of them passes for the
+  # operator's own (which would lock it).
+  def self.original_environment : Hash(String, String)
+    @@original
+  end
+
+  def self.operator_environment : Set(String)
+    @@operator
+  end
 
   # The names the operator set in the process environment: they win over what the wizard saved, and the console
   # shows them as locked.
   def self.from_environment : Set(String)
     @@from_environment
+  end
+
+  # The licence this process started with (nil when it has none).
+  def self.started_license : String?
+    document = @@document
+    document ? document.license : nil
   end
 
   # The document this process started with (nil without a bootstrap file).

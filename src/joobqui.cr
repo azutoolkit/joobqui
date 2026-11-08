@@ -74,6 +74,9 @@ require "./models/audit_event_record"
 require "./models/mfa_recovery_code_record"
 require "./models/notification_channel_record"
 require "./models/token_record"
+require "./models/setting_record"
+require "./services/settings/pg_store"
+require "./services/settings/server"
 require "./models/identity/authly_request_replay_record"
 
 # 5. Utilities & Domain Services

@@ -76,6 +76,14 @@ JOOBQ_DB = CQL::Schema.define(
     column :created_at, Time, sql_type: :timestamptz
     column :updated_at, Time, sql_type: :timestamptz
   end
+
+  # Settings saved in the console (see db/migrations/20261108100001_create_settings.cr).
+  table :settings do
+    primary :name, String, auto_increment: false, sql_type: :text
+    text :value, sql_type: :text
+    column :updated_at, Time, sql_type: :timestamptz
+    varchar :updated_by, size: 255
+  end
 end
 
 JoobQUI::Identity.replay_table(JOOBQ_DB)

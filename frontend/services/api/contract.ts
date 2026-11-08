@@ -9,6 +9,7 @@ import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkflowRequest, WorkflowDefinitionPage, WorkflowDefinitionQuery, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { SetupConnections, SetupInput, SetupStatus, SetupTestResult } from '~/types/setup'
+import type { Licence, Reconnect, SettingTest, SettingTestKind, SettingsChange, SettingsList } from '~/types/settings'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
   ArchiveItem, ArchivedRun, AttributeCatalog, AttributeDef, AttributeType, AttributeQuery, BackfillRequest, BackfillResult, BuildSets, MigrateRequest, MigrateResult, PinnedSet,
@@ -183,6 +184,23 @@ export interface AdminApi {
   }
 }
 
+/** The self-hosted server's settings and licence (admins in a console session; capability `server_settings`). Never returns a secret. */
+export interface ServerSettingsApi {
+  list(): Promise<SettingsList>
+  /** A partial change. 422 `invalid_settings` names each field in `details.fields`, and nothing is saved; connections are tested first. */
+  update(change: SettingsChange): Promise<SettingsList>
+  /** Tries a connection with unsaved values over the saved ones (5 s); a failure is `ok: false`. `smtp` sends a test message to `to`. */
+  test(kind: SettingTestKind, values: SettingsChange, to?: string): Promise<SettingTest>
+  /** Restarts the instance that answers (202), gracefully, to apply what waits for a restart. */
+  restart(): Promise<void>
+  licence(): Promise<Licence>
+  /** Disables the server on the portal and removes its licence here. 409 with `details.force_available` when the portal no longer knows it: call again with `force`. */
+  disconnect(force?: boolean): Promise<Licence>
+  /** Starts a device-code connect; approve `user_code` on the portal, then poll `reconnectStatus` until it is no longer `pending`. */
+  reconnect(): Promise<Reconnect>
+  reconnectStatus(): Promise<Reconnect>
+}
+
 export interface JobsApi {
   list(query: JobListQuery): Promise<JobPage>
   /** Looks a job up by jid wherever it is; rejects with `not_found` (details say whether the whole search finished). */
@@ -271,6 +289,7 @@ export interface JoobqApi {
   alerts: AlertsApi
   notificationChannels: NotificationChannelsApi
   admin: AdminApi
+  settings: ServerSettingsApi
   schedules: SchedulesApi
   telemetry: { summary(window: RangeKey, queue?: string): Promise<TelemetrySummary> }
   stream(): RealtimeTransport

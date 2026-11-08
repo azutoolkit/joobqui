@@ -1,0 +1,69 @@
+# Configuring the server in the console
+
+Once the server is set up, an admin changes its settings on the console's **Settings** page, under **Server**: the
+connections, sign-up and sessions, single sign-on and two-factor rules, mail, security switches, retention, workflow and
+alert options. Every variable is still described in [Configuration](/reference/configuration); the page shows the same
+names.
+
+The page is for admins signed in to the console. An API token, even an admin's, cannot read or change settings, and
+other roles see "Admins only".
+
+## Where a value comes from
+
+Each setting shows where its value comes from now, in this order:
+
+1. **The environment** of the process (a variable, or a `NAME_FILE` secret). Such a setting is shown as
+   **set by environment** and cannot be changed in the console: change it where the server is started. This is how a
+   deployment keeps a setting under its own control (in Compose, Kubernetes or a secret manager).
+2. **A saved value.** The connections (PostgreSQL, Redis) and the public address are saved in the encrypted file on the
+   data volume (`/data/joobqui.conf`), next to what the setup page saved. Everything else is saved in PostgreSQL (the
+   `settings` table), shared by every instance.
+3. **The default**, shown as the placeholder.
+
+Secrets (database and Redis URLs and passwords, the SMTP password, the single sign-on client secret, the SDK token) are
+never shown or sent back, only whether one is **set**. **Replace** enters a new one; **Use default** clears it. Saved
+secrets are sealed with the server's secrets key (`JOOBQUI_SECRETS_KEY`, generated at setup); if that key changes, the
+page lists the saved secrets it can no longer open, and they must be entered again.
+
+Read-only values (listen address and port, `CRYSTAL_ENV`, `JOOBQ_ENV`, `LOG_LEVEL`) are shown for reference.
+
+## Saving, live settings and restarts
+
+Each group has its own **Save**. Nothing in a group is saved unless every value in it is valid: a value outside its
+rules is named under its field. Connections are tested before they are saved (Redis answers `PING`, PostgreSQL a query),
+so a typo cannot lock the server out of its own data. **Test Redis**, **Test PostgreSQL** and **Send a test message** try
+the values in the form without saving them, and give up after 5 seconds; their messages never contain a password.
+
+Settings marked **live** take effect within seconds on every web instance, without a restart: mail (SMTP), the client
+address header, the SDK gateway token and whether environment admin tokens may manage access. They are read for every
+message or request. `--worker` processes use them from their next start.
+
+Every other setting is applied when the server starts. After saving one, a **Restart to apply** banner lists what waits
+for a restart. **Restart** restarts the instance that answers: it stops taking requests, lets the ones in flight finish,
+stops the workflow workers and queues the usual way (running jobs are handed back), and starts again with the saved
+settings. The console reconnects on its own after a few seconds. With several instances, each one shows the banner until
+it has restarted: restart them one at a time (or roll the deployment).
+
+The public address cannot change while the server is connected, because the licence is issued for it: disconnect on
+the Licence card first, change the address, restart, and connect again.
+
+Every change is in the [audit log](./auditing.md) by setting name, never by value (`settings.update`, `settings.test`,
+`settings.restart`). Changes to connections, access, sign-in and security settings are critical: the audit row is
+written first, and the change is refused if it cannot be.
+
+## The Licence card
+
+The **Licence** card shows the organization and deployment the server is connected to, its tier and status, its last
+successful check-in, and whether its check-ins are signed with its installation key. It never shows the licence key.
+
+- **Reconnect** shows a short code and a link to app.joobq.io, as the setup page does. An admin of the organization
+  approves it there; the server saves its new licence on the data volume and restarts by itself to use it (the portal
+  replaced its credentials, so the old ones stop working). Other instances sharing the volume show "restart to apply"
+  for the licence: restart them too. People signed in with JoobQ sign in again after the restart (their sign-in was
+  made with the old credentials); local accounts stay signed in. Reconnect from the instance you started it on: the code is shown there.
+- **Disconnect** (with a confirmation) disables the server on the portal and removes its licence, exactly like
+  `./joobqui disconnect --yes`. The console then stops being licensed; **Connect** gets a new licence, and a restart
+  without one opens the setup page. If the portal no longer knows the server's credentials, the card offers
+  **Remove the licence anyway** (the `--force` of the command line).
+
+Both are critical audit events (`licence.disconnect`, `licence.reconnect`). See [Licence and Pro key](./licence.md).

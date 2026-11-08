@@ -18,7 +18,7 @@ module JoobQUI::Licensing
     LOCAL_SESSION_COOKIE = "joobqui.session"
     LOCAL_IDENTITY       = %r{\A/api/v1/(accounts|password|email|mfa|users|tokens|auth/oidc|sso)(/|$)}
     SSO_ROUTES           = %r{\A/api/v1/(auth/oidc|sso)(/|$)}
-    EXEMPT_ROUTES        = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens)(/|$)}
+    EXEMPT_ROUTES        = %r{\A/api/v1/(capabilities|openapi\.json|license|session|accounts|password|email|mfa|users|tokens|settings)(/|$)}
 
     @verifier : DeploymentVerifier?
     @identity : RemoteIdentity?
@@ -178,7 +178,7 @@ module JoobQUI::Licensing
     end
 
     private def authenticate_sdk_token!(context : HTTP::Server::Context) : Nil
-      expected = ENV["JOOBQUI_SDK_TOKEN"]?.try(&.strip.presence) || raise Failure.new(503, "sdk_token_not_configured")
+      expected = ::JoobQUI::Settings::Live.value("JOOBQUI_SDK_TOKEN").try(&.strip.presence) || raise Failure.new(503, "sdk_token_not_configured")
       header = context.request.headers["Authorization"]?
       provided = header.try(&.lchop?("Bearer ")).try(&.strip)
       unless provided && provided.bytesize == expected.bytesize && Crypto::Subtle.constant_time_compare(provided.to_slice, expected.to_slice)

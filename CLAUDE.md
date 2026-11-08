@@ -277,7 +277,7 @@ The console is in `frontend/` (see `frontend/README.md`).
 
 ## Environment Variables
 
-`.env.example` and the table in `README.md` list every variable with its effect; this is the short version. Every `ENV[...]` read in `src/` and `config/` is in them: when you add one, add it to `.env.example`, `README.md` and here.
+`.env.example` and the table in `README.md` list every variable with its effect; this is the short version. On the self-hosted server an admin also edits most of them on the console's Settings page (`src/services/settings/`: `catalog.cr` is the one list, with group, type, `store` file/database, `apply` live/restart): precedence is process environment (locked) > bootstrap file (connections, public URL) or the `settings` table > default. A new `ENV[...]` read must be catalogued or added to `Catalog::EXEMPT` (`spec/settings/catalog_spec.cr` fails otherwise); a setting is `Apply::Live` only if the code reads it through `Settings::Live.value` per request or message. Every `ENV[...]` read in `src/` and `config/` is in them: when you add one, add it to `.env.example`, `README.md` and here.
 
 ### Required
 

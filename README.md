@@ -465,6 +465,14 @@ DATABASE_URL=postgresql://user:pass@host:5432/dbname
 SESSION_SECRET=your-long-random-secret       # production: at least 32 characters, not one repeated
 ```
 
+**Precedence and the Settings page.** On the self-hosted server an admin can change most of these in the console
+(Settings, Server section): the connections and the public address are saved in the encrypted bootstrap file on the data
+volume, the rest in PostgreSQL (the `settings` table, secrets sealed with `JOOBQUI_SECRETS_KEY`). A variable set in the
+process environment always wins and is shown there as "set by environment" (locked); then the saved value; then the
+default. Mail (`SMTP_*`), `JOOBQUI_CLIENT_IP_HEADER`, `JOOBQUI_SDK_TOKEN` and `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN` apply
+within seconds on every web instance; every other saved setting applies after a restart, which the page offers. The
+catalogue of what the page edits is `src/services/settings/catalog.cr`.
+
 Optional ones (every variable the code reads; `.env.example` has the same list with comments):
 
 | Variable | Default | Description |

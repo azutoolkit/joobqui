@@ -74,7 +74,8 @@ module JoobQUI::Api
                    mfa : Mfa::Service? = nil, sso : Sso::Flow? = nil, identity_info : Sso::Info? = nil,
                    governance : Api::Governance? = nil, retention : Retention::Settings? = nil,
                    @workflow_attributes : Array(DeclaredAttributes::Declared) = [] of DeclaredAttributes::Declared,
-                   workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil)
+                   workflow_scheduler : Bool = false, archive : WorkflowArchive? = nil,
+                   settings : ::JoobQUI::Settings::Admin? = nil)
       @store = store
       redis = store.redis
       workflows ||= JoobQPro::Workflows::Store.new(redis)
@@ -107,7 +108,7 @@ module JoobQUI::Api
       # Whether this deployment has a valid JoobQ Pro licence. The console reads `pro` and the Pro-family feature flags
       # to hide (or explain) Pro features instead of calling a route that answers 402.
       pro = Pro.available?
-      features = Server.features(pro, archive, retention_settings)
+      features = Server.features(pro, archive, retention_settings, settings: !settings.nil?)
       Resources::Capabilities.new(features, versions, sign_up, identity_info || sso.try(&.config.info) || Sso::Info.off).routes(router)
       Resources::Session.new(credentials, mfa: mfa).routes(router)
       sso.try { |flow| Resources::SingleSignOn.new(flow, credentials, @audit).routes(router) }
@@ -158,6 +159,8 @@ module JoobQUI::Api
       tokens.try { |known| Resources::Tokens.new(known).routes(router) }
       directory.try { |known| Resources::Users.new(known).routes(router) }
       governance.try { |known| Resources::Governance.new(known, @audit).routes(router) }
+      # The Settings page and the Licence card: the self-hosted server only.
+      settings.try { |admin| Resources::ServerSettings.new(admin).routes(router) }
       @retention = retention.try do |settings|
         # Workflow pruning/archiving needs the engine client; the retention of audit and dead letters does not, so
         # retention still runs with no Pro licence, just without the workflow lambdas (nil is accepted).
@@ -198,9 +201,12 @@ module JoobQUI::Api
 
     # The console capability flags. The workflow-engine and Pro-metrics features are reported on only when this
     # deployment has a valid Pro licence, so the console hides them rather than calling a route that answers 402.
-    # `workflow_retention`/`workflow_archive` also depend on their settings being on.
-    def self.features(pro : Bool, archive : WorkflowArchive?, retention_settings : Retention::Settings) : Hash(String, Bool)
+    # `workflow_retention`/`workflow_archive` also depend on their settings being on; `server_settings` on the server
+    # being the self-hosted one.
+    def self.features(pro : Bool, archive : WorkflowArchive?, retention_settings : Retention::Settings, settings : Bool = false) : Hash(String, Bool)
       FEATURES.dup.tap do |map|
+        # The Settings page and the Licence card (`/settings`): the self-hosted server only.
+        map["server_settings"] = settings
         map["workflow_retention"] = pro && !retention_settings.workflows_after.nil?
         map["workflow_archive"] = pro && !archive.nil?
         map["pro"] = pro
@@ -222,9 +228,20 @@ module JoobQUI::Api
         sign_up: SignUp::Open,
         audit: MemoryAuditLog.new,
         tokens: MemoryTokenStore.new,
-        directory: MemoryDirectory.new
+        directory: MemoryDirectory.new,
+        settings: Server.described_settings
       )
       Resources::ApiDescription.document(server.app, version)
+    end
+
+    # The self-hosted server's Settings routes, for the document only: nothing behind them is ever called.
+    def self.described_settings : ::JoobQUI::Settings::Admin
+      untested = ::JoobQUI::Bootstrap::ConnectionCheck::Result.new(false, "Not tested.")
+      ::JoobQUI::Settings::Admin.new(::JoobQUI::Bootstrap::Store.new(File.tempname("joobqui-openapi"), {} of String => String),
+        ::JoobQUI::Settings::MemoryStore.new, ::JoobQUI::Settings::NoSealer.new, env: {} of String => String,
+        operator: Set(String).new, started: {} of String => String?, started_license: nil,
+        redis_check: ->(_values : Hash(String, String)) { untested }, postgres_check: ->(_url : String) { untested },
+        smtp_check: ->(_values : Hash(String, String), _to : String) { untested })
     end
 
     # `JOOBQUI_ALERT_NOTIFICATIONS=off` (also false, 0, no, disabled) keeps this instance from sending alert notifications.

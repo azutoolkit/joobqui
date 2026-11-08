@@ -28,6 +28,7 @@ Deploying a licensed self-hosted server from scratch (secrets, Compose, connecti
 | `tokens` | API tokens an admin created: only the SHA-256 hash, name, role, who made them, expiry, revocation |
 | `audit_events` | the audit trail (append-only; only retention removes rows) |
 | `notification_channels` | alert channels; webhook URLs and keys are sealed (AES-256-GCM) with `JOOBQUI_SECRETS_KEY` |
+| `settings` | settings an admin saved on the console's Settings page (name, value, who and when); secret values are sealed with `JOOBQUI_SECRETS_KEY` (binding `setting:<name>`). Read at every start before anything else (a variable in the environment wins); the connections and the public address are in the bootstrap file instead |
 | `cql_schema_migrations` | CQL migration history (version, name, timestamps) |
 
 The pool to PostgreSQL is bounded: `DATABASE_URL` gets `max_pool_size=20`, `max_idle_pool_size=10` (or the pool size when smaller), `initial_pool_size=0` (the first query connects, so the start waits for PostgreSQL) and `checkout_timeout=5` seconds unless its query string already sets them (a value in the URL wins). `JOOBQUI_DB_POOL_SIZE` (minimum 2, maximum 500), `JOOBQUI_DB_IDLE_POOL_SIZE` and `JOOBQUI_DB_CHECKOUT_TIMEOUT` (seconds) change the defaults. Size it for the instances you run: each holds up to that many connections, and the server's `max_connections` must cover all of them.
@@ -94,6 +95,24 @@ Steps: bring Redis back, restart the application instances and the workers (so t
 ## Losing Postgres
 
 Restore the last dump (above). Everything after the dump is gone: accounts created since, token revocations since, audit rows since. Redis state is unaffected. Do not run the application against an empty database in the meantime unless you mean to create the first account again (`accounts:create` makes an admin if the table is empty).
+
+## Settings saved in the console
+
+Every self-hosted process reads the `settings` table at start (after the bootstrap file, with a plain connection to
+`DATABASE_URL`; skipped until the first migration made the table) and fills each variable the environment leaves unset.
+The environment always wins: a value there shows as locked in the console. A save increments the Redis key
+`joobqui:settings:version`; every web instance polls it every 2 seconds and reloads the live settings (`SMTP_*`,
+`JOOBQUI_CLIENT_IP_HEADER`, `JOOBQUI_SDK_TOKEN`, `JOOBQUI_ALLOW_ENV_TOKEN_ADMIN`). Everything else waits for a restart:
+each instance compares what is saved with what it started with and shows "Restart to apply" until it restarts.
+`POST /api/v1/settings/restart` restarts only the instance that answers (graceful stop in the shutdown order, then the
+process executes itself again); restart the others one at a time, or roll the deployment. To undo a bad saved value
+without the console, delete its row (`DELETE FROM settings WHERE name = '...'`) or set the variable in the environment,
+then restart. Connection changes are written to the bootstrap file under its lock, after a successful test.
+
+The Licence card's **Disconnect** is `joobqui-selfhosted disconnect --yes` (and **Remove the licence anyway** its
+`--force`); **Reconnect** runs the device-code connect from the console, saves the new licence in the bootstrap file and
+restarts that instance (the portal replaced the deployment's credentials, so the old ones stop working at once); restart
+the other instances too. Both are critical audit events.
 
 ## Rotating secrets
 

@@ -1,0 +1,67 @@
+require "spec"
+require "../../src/services/settings/catalog"
+
+private alias Catalog = JoobQUI::Settings::Catalog
+
+# Every environment name the code reads, as `ENV["NAME"]`, `env["NAME"]`, `fetch("NAME"` or a JoobQUI/JoobQ/Redis/SMTP
+# string literal (the names read through helpers), outside the catalogue itself.
+private def names_read_in_src : Set(String)
+  names = Set(String).new
+  root = File.expand_path("../../src", __DIR__)
+  Dir.glob(File.join(root, "**", "*.cr")).each do |file|
+    next if file.ends_with?("services/settings/catalog.cr")
+    text = File.read(file)
+    text.scan(/(?:ENV|env|@env)(?:\[|\.fetch\(|\.has_key\?\()"([A-Z][A-Z0-9_]+)"/) { |m| names << m[1] }
+    text.scan(/"((?:JOOBQUI|JOOBQ|REDIS|SMTP)_[A-Z0-9_]+)"/) { |m| names << m[1] }
+  end
+  names
+end
+
+private def entry(name : String) : JoobQUI::Settings::Entry
+  Catalog[name]? || raise "#{name} is not catalogued"
+end
+
+describe JoobQUI::Settings::Catalog do
+  it "knows every name read in src/: catalogued, or exempt with a reason" do
+    missing = names_read_in_src.reject { |name| Catalog[name]? || Catalog.exempt?(name) }
+    missing.sort.should eq([] of String)
+  end
+
+  it "lists each name once, never both catalogued and exempt" do
+    Catalog::ENTRIES.map(&.name).uniq.size.should eq(Catalog::ENTRIES.size)
+    Catalog::ENTRIES.select { |e| Catalog.exempt?(e.name) }.map(&.name).should be_empty
+    exempt = Catalog::EXEMPT.values.flatten
+    exempt.uniq.size.should eq(exempt.size)
+  end
+
+  it "keeps what the server needs before PostgreSQL in the bootstrap file, the rest in the database" do
+    Catalog.names(JoobQUI::Settings::Storage::File).sort.should eq(%w[DATABASE_URL JOOBQUI_PUBLIC_URL REDIS_CA_FILE REDIS_HOST REDIS_PASS REDIS_PORT REDIS_TLS REDIS_TLS_VERIFY REDIS_URL REDIS_USER])
+    Catalog.names(JoobQUI::Settings::Storage::None).sort.should eq(%w[CRYSTAL_ENV HOST JOOBQ_ENV LOG_LEVEL PORT])
+    # The settings read for every request or message are the only live ones.
+    Catalog.live_names.sort.should eq(%w[JOOBQUI_ALLOW_ENV_TOKEN_ADMIN JOOBQUI_CLIENT_IP_HEADER JOOBQUI_SDK_TOKEN SMTP_FROM SMTP_FROM_NAME SMTP_HOST SMTP_PASSWORD SMTP_PORT SMTP_USERNAME])
+    %w[JOOBQUI_SECRETS_KEY SESSION_SECRET JOOBQUI_PAYLOAD_KEYS JOOBQUI_OIDC_ALLOW_PRIVATE_HOSTS JOOBQUI_ALLOW_PRIVATE_WEBHOOKS].each { |name| Catalog[name]?.should be_nil }
+    %w[DATABASE_URL REDIS_URL REDIS_PASS SMTP_PASSWORD JOOBQUI_OIDC_CLIENT_SECRET JOOBQUI_SDK_TOKEN].each { |name| entry(name).secret?.should be_true }
+  end
+
+  it "normalizes values to one canonical form and names the rule a bad value breaks" do
+    Catalog.normalize(entry("REDIS_TLS"), " Yes ").should eq("true")
+    Catalog.normalize(entry("SMTP_PORT"), "2525").should eq("2525")
+    Catalog.normalize(entry("JOOBQUI_SIGNUP"), "OPEN").should eq("open")
+    Catalog.normalize(entry("JOOBQUI_MFA_REQUIRED_ROLES"), "Admin, operator,admin").should eq("admin,operator")
+    Catalog.normalize(entry("JOOBQUI_PUBLIC_URL"), "https://q.example:8443/").should eq("https://q.example:8443")
+    Catalog.normalize(entry("DATABASE_URL"), "postgresql://u:p@h/db").should eq("postgresql://u:p@h/db")
+    {
+      {"SMTP_PORT", "0", "must be from 1 to 65535"}, {"SMTP_PORT", "x", "must be a whole number"},
+      {"REDIS_TLS", "maybe", "must be true or false"}, {"JOOBQUI_SIGNUP", "sometimes", "must be one of closed, invite, open"},
+      {"JOOBQUI_MFA_REQUIRED_ROLES", "root", "items must be among viewer, operator, admin"},
+      {"JOOBQUI_PUBLIC_URL", "http://q.example", "must be a https:// address"},
+      {"JOOBQUI_PUBLIC_URL", "https://q.example/console", "must be only the scheme and host (and port), without a path"},
+      {"DATABASE_URL", "mysql://u:secret-pw@h/db", "must be a postgres:// or postgresql:// address"},
+      {"SMTP_HOST", "a\nb", "must be one line, without control characters"}, {"SMTP_HOST", "  ", "must not be empty (clear it to use the default)"},
+    }.each do |name, value, message|
+      error = expect_raises(JoobQUI::Settings::Invalid) { Catalog.normalize(entry(name), value) }
+      error.message.should eq(message)
+      error.message.to_s.should_not contain("secret-pw")
+    end
+  end
+end

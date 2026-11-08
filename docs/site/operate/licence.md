@@ -33,6 +33,11 @@ after 10 minutes; **Get a new code** starts again.
 disables it on the licensing page). If the portal no longer accepts the server's credentials (it was disabled or
 replaced already), `--force` removes the licence from the server anyway.
 
+**From the console**, once the server runs: the **Licence** card on the **Settings** page shows the organization, tier
+and last check-in, and has **Reconnect** (the same short code, for a server whose licence was disconnected or must be
+renewed; the server restarts by itself to use the new licence) and **Disconnect** (the same as `disconnect --yes`). See
+[Settings in the console](./configuration.md#the-licence-card).
+
 **From a terminal**, when no browser can open the server: `./joobqui connect --url https://jobs.example.com` (in the container: `docker compose ... exec app ./joobqui connect --url ...`)
 prints the code and the link, waits until an admin approved it and saves the licence. `--reconnect` connects a server
 that already has a licence again.

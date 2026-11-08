@@ -41,7 +41,10 @@ checked_in = license_verifier.first_check_in!
 license_verifier.start_background_heartbeat!(first_after: checked_in ? 15.minutes : Time::Span.zero)
 JoobQUI::Pro.start_metrics # the alert evaluator and collector, when the first check-in brought the key
 
-api = JoobQUI.api_server.start
+# The Settings page and the Licence card (admins, console sessions): saved settings, connection tests, the restart.
+settings_admin = JoobQUI::Settings.self_hosted(license_verifier, JoobQUI::Bootstrap::JoobQConnect.new)
+api = JoobQUI.api_server(settings: settings_admin).start
+settings_watch = JoobQUI::Settings.watch_live(settings_admin)
 # Fire the configured schedules from the web process too, so the shipped deploy/selfhosted.compose.yml (app plus an
 # SDK worker, no `--worker`) still runs `schedulers:` and `sdk_schedules:` entries. The Redis tick claim means running
 # a runner here as well as in any `--worker` process never doubles a job.
@@ -54,4 +57,7 @@ JoobQUI.start licensed_stack
 # The server has stopped (SIGINT or SIGTERM): stop the API's background work, the workflow workers, JoobQ's schedulers and
 # queues, then give the leases back so another instance takes over (see JoobQUI::Shutdown). Exit 3 when a step failed or
 # ran out of time, like a `--worker` process that had to abandon jobs.
-exit 3 unless JoobQUI::Shutdown.run(JoobQUI::Shutdown.steps(-> { license_verifier.stop_background_heartbeat!; schedule_runner.stop; api.stop }))
+stopped = JoobQUI::Shutdown.run(JoobQUI::Shutdown.steps(-> { settings_watch.set(true); license_verifier.stop_background_heartbeat!; schedule_runner.stop; api.stop }))
+# A restart asked for on the Settings page: the same binary starts again, with the saved settings.
+JoobQUI::Settings::Restart.exec! if JoobQUI::Settings::Restart.requested?
+exit 3 unless stopped

@@ -15,6 +15,7 @@ import { MockWorkflowFeatures } from '~/mock/workflowFeatures'
 import { MockWorkflowSchedules } from '~/mock/workflowSchedules'
 import { MockBuilds } from '~/mock/workflowBuilds'
 import { MockArchive } from '~/mock/workflowArchive'
+import { MockSettings } from '~/mock/settings'
 import type { JoobqApi } from './contract'
 
 export interface MockOptions {
@@ -57,6 +58,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
   )
   const builds = new MockBuilds(features, now)
   const archive = new MockArchive(now)
+  const settings = new MockSettings(now)
   const jitter = () => new Promise<void>((resolve) => setTimeout(resolve, latencyMs[0] + Math.random() * (latencyMs[1] - latencyMs[0])))
 
   const second = createMockMfa(() => jitter(), () => false)
@@ -69,6 +71,11 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
   /** What the server's role check answers a viewer (403 before the action). */
   function operator(): void {
     if (role === 'viewer') throw new ApiError('forbidden_role', 'This needs the operator role.', 403)
+  }
+
+  /** What the server answers anyone but an admin on the Settings routes. */
+  function adminOnly(): void {
+    if (role !== 'admin') throw new ApiError('forbidden_role', 'This needs the admin role.', 403)
   }
 
   async function command<T>(fn: () => T): Promise<T> {
@@ -204,6 +211,16 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       test: (id) => command(() => alerts.testChannel(id)),
     },
     admin: createMockAdmin(now, jitter),
+    settings: {
+      list: () => read(() => (adminOnly(), settings.list())),
+      update: (change) => read(() => (adminOnly(), settings.update(change))),
+      test: (kind, values, to) => read(() => (adminOnly(), settings.test(kind, values, to))),
+      restart: () => read(() => (adminOnly(), settings.restart())),
+      licence: () => read(() => (adminOnly(), settings.licence())),
+      disconnect: () => read(() => (adminOnly(), settings.disconnect())),
+      reconnect: () => read(() => (adminOnly(), settings.reconnect())),
+      reconnectStatus: () => read(() => (adminOnly(), settings.reconnectStatus())),
+    },
     schedules: {
       list: () => read(() => schedules.list()),
       pause: (id) => command(() => schedules.pause(id)),

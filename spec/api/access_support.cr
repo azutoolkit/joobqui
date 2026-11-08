@@ -9,7 +9,19 @@ module AccessSpec
   class_getter tokens = MemoryTokenStore.new
   class_getter directory = MemoryDirectory.new
 
-  def self.server(archive : WorkflowArchive? = nil) : Server
+  # The Settings page of a self-hosted server, on a throwaway data directory (the golden contract and the access specs
+  # see its routes; spec/api/server_settings_spec.cr builds its own).
+  CHECKED = JoobQUI::Bootstrap::ConnectionCheck::Result.new(false, "Not tested in specs.")
+
+  def self.settings_admin : JoobQUI::Settings::Admin
+    dir = File.tempname("joobqui-access-settings")
+    JoobQUI::Settings::Admin.new(JoobQUI::Bootstrap::Store.new(dir, {} of String => String), JoobQUI::Settings::MemoryStore.new,
+      JoobQUI::Settings::NoSealer.new, env: {} of String => String, operator: Set(String).new, started: {} of String => String?,
+      started_license: nil, redis_check: ->(_values : Hash(String, String)) { CHECKED },
+      postgres_check: ->(_url : String) { CHECKED }, smtp_check: ->(_values : Hash(String, String), _to : String) { CHECKED })
+  end
+
+  def self.server(archive : WorkflowArchive? = nil, settings : JoobQUI::Settings::Admin? = settings_admin) : Server
     authenticator = Authenticators.new([
       BearerTokens.new([BearerTokens.hash(ApiSpec::TOKEN)]),
       BearerTokens.parse("#{BearerTokens.hash(ENV_ADMIN)}:admin"),
@@ -17,7 +29,7 @@ module AccessSpec
       SessionCookie.new(-> { ApiSpec.browser.user.try { |name| Principal.new(name, cookie: true, role: ApiSpec.browser.role, account_id: account_id) } }),
     ] of Authenticator)
     Server.new(authenticator, {"joobqui" => "spec"}, ApiSpec.credentials, StaticQueues.new({"default" => 4}), ApiSpec.store,
-      sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory, archive: archive)
+      sign_up: SignUp::Open, audit: audit, tokens: tokens, directory: directory, archive: archive, settings: settings)
   end
 
   # Replaces the server with one whose workflow archive is the given one (the in-memory audit log stays).

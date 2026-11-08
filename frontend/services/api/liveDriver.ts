@@ -9,6 +9,7 @@ import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { BulkWorkflowResult, HistoryEvent, WorkflowDefinitionPage, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
 import type { SetupStatus, SetupTestResult } from '~/types/setup'
+import type { Licence, Reconnect, SettingTest, SettingsList } from '~/types/settings'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
   ArchiveItem, ArchivedRun, AttributeCatalog, AttributeDef, BackfillResult, BuildSets, MigrateResult, PinnedSet, PromoteResult, RepinResult, ReplayResult, RunChain, RunRepinResult,
@@ -169,6 +170,16 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
         create: (token) => post<CreatedToken>('/tokens', token),
         revoke: (id) => http<ApiToken>('DELETE', v1(`/tokens/${id}`)),
       },
+    },
+    settings: {
+      list: () => http<SettingsList>('GET', v1('/settings')),
+      update: (change) => http<SettingsList>('PUT', v1('/settings'), { body: { values: change } }),
+      test: (kind, values, to) => post<SettingTest>(`/settings/test/${kind}`, { values, ...(to ? { to } : {}) }),
+      restart: () => post('/settings/restart'),
+      licence: () => http<Licence>('GET', v1('/settings/licence')),
+      disconnect: (force) => post<Licence>('/settings/licence/disconnect', force ? { force: true } : {}),
+      reconnect: () => post<Reconnect>('/settings/licence/reconnect'),
+      reconnectStatus: () => http<Reconnect>('GET', v1('/settings/licence/reconnect')),
     },
     schedules: {
       list: () => http<{ items: Schedule[] }>('GET', v1('/schedules')).then((r) => r.items),

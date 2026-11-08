@@ -2,14 +2,14 @@
 useHead({ title: 'Settings · JoobQ Console' })
 const ui = useUiStore()
 const colorMode = useColorMode()
-const { capabilities } = useCapabilities()
+const { capabilities, supports } = useCapabilities()
 const { license } = useSharedIdentity()
 const config = useRuntimeConfig().public
 const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('consoleTheme', null)
 </script>
 
 <template>
-  <PageHeader title="Settings" description="Appearance, license entitlements, and what the connected server supports." />
+  <PageHeader title="Settings" description="Appearance, the server's configuration and licence, and what the connected server supports." />
   <Card>
     <CardHeader><CardTitle>Appearance</CardTitle></CardHeader>
     <CardContent class="flex items-center justify-between">
@@ -36,6 +36,10 @@ const consoleTheme = inject<{ dark: Ref<boolean>; toggle: () => void } | null>('
       </p>
     </CardContent>
   </Card>
+  <section v-if="!config.controlPlane && capabilities && supports('server_settings')" aria-labelledby="server-h" class="space-y-4">
+    <h2 id="server-h" class="text-base font-semibold">Server</h2>
+    <ServerSettings />
+  </section>
   <Card>
     <CardHeader><CardTitle>Connection</CardTitle></CardHeader>
     <CardContent class="space-y-1 text-sm">

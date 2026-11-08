@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import { Lock, PlugZap, RefreshCw, Send } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
+import type { SettingTest, SettingTestKind, SettingsList } from '~/types/settings'
+import { changeFor, fieldErrors, groupSettings, shownValue, testValues, testsFor, type SettingsDraft } from '~/utils/settings'
+
+/** The self-hosted server's settings, grouped as the server's catalogue groups them, with the Licence card (admins only). */
+const { isAdmin } = useRole()
+const api = () => useJoobqApi()
+const now = useClock()
+
+const list = ref<SettingsList | null>(null)
+const failed = ref<string | null>(null)
+const draft = reactive<SettingsDraft>({})
+const errors = ref<Record<string, string>>({})
+const saving = ref<string | null>(null)
+const tests = reactive<Record<string, SettingTest | 'running'>>({})
+const mailTo = ref('')
+const restarting = ref(false)
+
+const groups = computed(() => (list.value ? groupSettings(list.value) : []))
+
+async function load() {
+  try {
+    list.value = await api().settings.list()
+    failed.value = null
+  } catch (e) {
+    failed.value = e instanceof Error ? e.message : 'Could not load the settings.'
+  }
+}
+onMounted(() => isAdmin.value && load())
+watch(isAdmin, (admin) => admin && !list.value && load())
+
+function set(name: string, value: string) {
+  draft[name] = value
+  delete errors.value[name]
+}
+function reset(name: string) {
+  if (name in draft) delete draft[name]
+  else draft[name] = null
+  delete errors.value[name]
+}
+
+const changeOf = (group: string) => changeFor(groups.value.find((g) => g.id === group)?.items ?? [], draft)
+
+async function save(group: string) {
+  const change = changeOf(group)
+  if (Object.keys(change).length === 0) return
+  saving.value = group
+  try {
+    list.value = await api().settings.update(change)
+    for (const name of Object.keys(change)) delete draft[name]
+    const live = list.value.items.filter((i) => i.name in change && i.apply === 'live').length
+    toast.success(live === Object.keys(change).length ? 'Saved; it applies within seconds.' : 'Saved. Restart to apply the changes marked "restart to apply".')
+  } catch (e) {
+    errors.value = { ...errors.value, ...fieldErrors(e) }
+    if (Object.keys(fieldErrors(e)).length === 0) toastFailure('Could not save the settings', e)
+  } finally {
+    saving.value = null
+  }
+}
+
+async function test(group: string, kind: SettingTestKind) {
+  tests[kind] = 'running'
+  try {
+    const items = groups.value.find((g) => g.id === group)?.items ?? []
+    tests[kind] = await api().settings.test(kind, testValues(kind, items, draft), kind === 'smtp' ? mailTo.value.trim() : undefined)
+  } catch (e) {
+    const fields = fieldErrors(e)
+    tests[kind] = { ok: false, message: fields.to ? `The address ${fields.to}` : e instanceof Error ? e.message : 'The test failed.' }
+  }
+}
+
+const TEST_LABEL: Record<SettingTestKind, string> = { redis: 'Test Redis', postgres: 'Test PostgreSQL', smtp: 'Send a test message' }
+
+async function restart() {
+  restarting.value = true
+  try {
+    await api().settings.restart()
+    toast.info('Restarting this instance…')
+    // The server stops, then starts again with the saved settings: wait until it answers.
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 1000))
+      try {
+        await api().capabilities()
+        await load()
+        if (list.value) break
+      } catch {
+        // still restarting
+      }
+    }
+    toast.success('Restarted with the saved settings.')
+  } catch (e) {
+    toastFailure('Could not restart', e)
+  } finally {
+    restarting.value = false
+  }
+}
+</script>
+
+<template>
+  <EmptyState v-if="!isAdmin" :icon="Lock" title="Admins only" description="Server settings and the licence need the admin role." />
+  <template v-else>
+    <p v-if="failed" class="rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm" role="alert">{{ failed }} <Button size="sm" variant="outline" class="ml-2" @click="load">Retry</Button></p>
+
+    <div v-if="list && list.pending_restart.length" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4" role="status" data-testid="restart-banner">
+      <div class="space-y-1 text-sm">
+        <p class="font-medium">Restart to apply</p>
+        <p class="text-muted-foreground">Saved, but this instance still runs with the earlier values of: {{ list.pending_restart.map((p) => p.label).join(', ') }}. Other instances show this too until they restart.</p>
+      </div>
+      <AlertDialog>
+        <AlertDialogTrigger as-child><Button :disabled="restarting"><RefreshCw :class="restarting ? 'animate-spin' : ''" /> {{ restarting ? 'Restarting…' : 'Restart' }}</Button></AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Restart this instance?</AlertDialogTitle>
+            <AlertDialogDescription>It stops taking requests, lets the ones in flight finish, hands running jobs back, and starts again with the saved settings. The console reconnects on its own in a few seconds.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel>Not now</AlertDialogCancel><AlertDialogAction @click="restart">Restart</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+    <p v-if="list && list.unreadable.length" class="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm" role="alert">
+      These saved secrets cannot be opened with the current secrets key and read as not set: {{ list.unreadable.join(', ') }}. Enter them again.
+    </p>
+
+    <LicenceCard @changed="load" />
+
+    <template v-if="list">
+      <Card v-for="g in groups" :key="g.id" :data-testid="`settings-group-${g.id}`">
+        <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{{ g.label }}</CardTitle>
+          <span v-if="g.critical" class="text-xs text-muted-foreground">Changes here are recorded in the audit log before they are made.</span>
+        </CardHeader>
+        <CardContent>
+          <form novalidate @submit.prevent="save(g.id)">
+            <SettingField v-for="item in g.items" :key="item.name" :item="item" :model-value="shownValue(item, draft)" :touched="item.name in draft"
+              :error="errors[item.name]" :now="now" @update:model-value="(v) => set(item.name, v)" @reset="reset(item.name)" />
+            <div class="flex flex-wrap items-center gap-2 pt-4">
+              <Button type="submit" :disabled="saving === g.id || Object.keys(changeOf(g.id)).length === 0">{{ saving === g.id ? 'Saving…' : 'Save' }}</Button>
+              <template v-for="kind in testsFor(g.id)" :key="kind">
+                <Input v-if="kind === 'smtp'" v-model="mailTo" class="w-60" type="email" placeholder="send it to you@example.com" aria-label="Test message address" />
+                <Button type="button" variant="outline" :disabled="tests[kind] === 'running'" @click="test(g.id, kind)">
+                  <Send v-if="kind === 'smtp'" /><PlugZap v-else /> {{ TEST_LABEL[kind] }}
+                </Button>
+              </template>
+            </div>
+            <p v-for="kind in testsFor(g.id)" v-show="tests[kind] && tests[kind] !== 'running'" :key="`r-${kind}`" class="pt-2 text-sm" role="status"
+              :class="tests[kind] && tests[kind] !== 'running' && (tests[kind] as SettingTest).ok ? 'text-success' : 'text-danger'" :data-testid="`test-${kind}`">
+              {{ TEST_LABEL[kind] }}: {{ tests[kind] && tests[kind] !== 'running' ? (tests[kind] as SettingTest).message : '' }}
+            </p>
+          </form>
+        </CardContent>
+      </Card>
+    </template>
+    <Skeleton v-else-if="!failed" class="h-48 w-full" />
+  </template>
+</template>

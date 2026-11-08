@@ -130,3 +130,38 @@ test('graph chrome follows the theme (minimap is not white)', async ({ page }) =
   const bg = await minimap.evaluate((el) => getComputedStyle(el).backgroundColor)
   expect(bg).not.toBe('rgb(255, 255, 255)')
 })
+
+test('server settings: locked values, a live save, a restart for the rest, and the licence card', async ({ page }) => {
+  await visit(page, '/settings')
+  await expect(page.getByTestId('setting-REDIS_HOST').getByText('set by environment')).toBeVisible()
+  await expect(page.getByTestId('setting-DATABASE_URL').getByText('set', { exact: true })).toBeVisible()
+
+  const mail = page.getByTestId('settings-group-mail')
+  await mail.getByLabel('SMTP port').fill('2525')
+  await mail.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved; it applies within seconds.')).toBeVisible()
+  await expect(page.getByTestId('restart-banner')).toBeHidden()
+
+  const access = page.getByTestId('settings-group-access')
+  await access.getByLabel('Session lifetime (minutes)').fill('2')
+  await access.getByRole('button', { name: 'Save' }).click()
+  await expect(access.getByText('JOOBQUI_SESSION_TTL_MINUTES must be from 5 to 1440')).toBeVisible()
+  await access.getByLabel('Session lifetime (minutes)').fill('120')
+  await access.getByRole('button', { name: 'Save' }).click()
+  const banner = page.getByTestId('restart-banner')
+  await expect(banner).toContainText('Session lifetime (minutes)')
+  await banner.getByRole('button', { name: 'Restart' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Restart' }).click()
+  await expect(banner).toBeHidden({ timeout: 10_000 })
+
+  await page.getByTestId('settings-group-connections').getByRole('button', { name: 'Test PostgreSQL' }).click()
+  await expect(page.getByTestId('test-postgres')).toContainText('Connected to PostgreSQL')
+
+  const licence = page.getByTestId('licence-card')
+  await licence.getByRole('button', { name: 'Disconnect' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect' }).click()
+  await expect(licence.getByText('not connected')).toBeVisible()
+  await licence.getByRole('button', { name: 'Connect' }).click()
+  await expect(page.getByTestId('reconnect-code')).toContainText('WDJB-MJHT')
+  await expect(licence.getByText('Acme')).toBeVisible({ timeout: 10_000 })
+})

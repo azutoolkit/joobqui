@@ -45,7 +45,9 @@ docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-self
    `/data/joobqui.conf` (with its key `joobqui.key` beside it, or `JOOBQUI_BOOTSTRAP_KEY`), generates `SESSION_SECRET`,
    `JOOBQUI_SECRETS_KEY` and `JOOBQUI_PAYLOAD_KEYS` itself, and restarts into the console.
 
-Environment variables still work and always win over saved values. A server configured entirely by its environment (as
+Afterwards an admin changes the settings on the console's **Settings** page (see
+[Settings in the console](./configuration.md)). Environment variables still work and always win over saved values: the
+page shows them as set by the environment. A server configured entirely by its environment (as
 the Compose deployment is) still opens the setup page once, only to connect; with `JOOBQUI_ENROLLMENT_TOKEN` it connects
 itself and shows no setup page at all (see [Licence and Pro key](./licence.md)). `JOOBQUI_SETUP=off` skips the setup page;
 a server without a licence then refuses to start and says how to connect it.

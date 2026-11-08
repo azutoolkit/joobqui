@@ -86,6 +86,8 @@ export interface Capabilities {
     workflow_scopes?: boolean
     /** True only while the server has a history archive (`JOOBQUI_WORKFLOW_ARCHIVE_DIR`). */
     workflow_archive?: boolean
+    /** The self-hosted server's settings page and licence card (`/settings`); absent means the server has none. */
+    server_settings?: boolean
   }
   limits: { max_page: number; max_payload_bytes: number }
 }
@@ -125,10 +127,11 @@ export const ALL_FEATURES_ON: Capabilities['features'] = {
   workflow_build_ids: true,
   workflow_scopes: true,
   workflow_archive: true,
+  server_settings: true,
 }
 
 /** Flags a server that predates them does not send: absent means unsupported, unlike the older flags (absent means supported). */
-export const OPT_IN_FEATURES: readonly string[] = ['search_attributes', 'workflow_schedules', 'workflow_versioning', 'continue_as_new', 'workflow_updates', 'workflow_replay', 'workflow_retention', 'workflow_build_ids', 'workflow_scopes', 'workflow_archive']
+export const OPT_IN_FEATURES: readonly string[] = ['search_attributes', 'workflow_schedules', 'workflow_versioning', 'continue_as_new', 'workflow_updates', 'workflow_replay', 'workflow_retention', 'workflow_build_ids', 'workflow_scopes', 'workflow_archive', 'server_settings']
 
 /**
  * Whether a feature is on. Before the capabilities have loaded everything is on (no flash of "not available"); afterwards a flag the

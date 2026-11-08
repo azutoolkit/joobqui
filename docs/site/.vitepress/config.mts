@@ -97,6 +97,7 @@ export default defineConfig({
         text: 'Operate',
         items: [
           { text: 'Self-hosted server', link: '/operate/' },
+          { text: 'Settings in the console', link: '/operate/configuration' },
           { text: 'Licence and Pro key', link: '/operate/licence' },
           { text: 'Accounts, SSO, 2FA, roles', link: '/operate/access' },
           { text: 'Workers and instances', link: '/operate/workers' },

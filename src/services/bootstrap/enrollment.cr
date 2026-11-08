@@ -60,10 +60,7 @@ module JoobQUI::Bootstrap
       session = DeviceSession.new(connector, authorization, url, seed, pause)
       connected = nil.as(Connector::Connected?)
       session.run do |result|
-        locked(store) do
-          current = store.load
-          store.save(current.try(&.values) || {} of String => String, result.license_key, Base64.strict_encode(seed))
-        end
+        keep_license(store, result.license_key, seed)
         connected = result
       end
       if result = connected
@@ -90,9 +87,7 @@ module JoobQUI::Bootstrap
     # connect again. With `--force` the licence is forgotten even when the portal answers 401 or 404 (already disabled,
     # credentials replaced, unknown deployment).
     def self.disconnect_command(args : Array(String), store : Store, connector : Connector, stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
-      document = store.load
-      license = document.try(&.license)
-      unless document && license
+      unless store.load.try(&.license)
         stderr.puts "This server is not connected to JoobQ."
         return 1
       end
@@ -100,21 +95,66 @@ module JoobQUI::Bootstrap
         stderr.puts "Disconnecting disables this server on the JoobQ portal and removes its licence here: the console stops being licensed. Run it again with --yes to go ahead."
         return 2
       end
-      connector.disconnect(license, document.installation_seed)
-      locked(store) { store.save(document.values, nil) }
-      stdout.puts "Disconnected from JoobQ. Connect again with: joobqui-selfhosted connect"
+      case disconnect(store, connector, force: args.includes?("--force"))
+      in Disconnected::Disabled
+        stdout.puts "Disconnected from JoobQ. Connect again with: joobqui-selfhosted connect"
+      in Disconnected::Forced
+        stdout.puts "The portal did not accept the disconnect; the licence was removed from this server anyway (--force). If the server is still listed on the licensing page, disable it there."
+      in Disconnected::NotConnected
+        stderr.puts "This server is not connected to JoobQ."
+        return 1
+      end
       0
     rescue ex : Connector::Refused
-      if args.includes?("--force") && ex.http_status.in?(401, 404) && (document = store.load)
-        locked(store) { store.save(document.values, nil) }
-        stdout.puts "The portal did not accept the disconnect (#{ex.code}); the licence was removed from this server anyway (--force). If the server is still listed on the licensing page, disable it there."
-        return 0
-      end
       stderr.puts "ERROR: disconnecting failed: #{ex.message} (#{ex.code}). The licence is kept#{ex.http_status.in?(401, 404) ? "; --force removes it anyway" : ""}."
       1
     rescue ex : Invalid
       stderr.puts "ERROR: #{ex.message}"
       1
+    end
+
+    enum Disconnected
+      # The portal disabled the deployment and the licence was removed here.
+      Disabled
+      # The portal answered 401 or 404 (already disabled, credentials replaced, unknown) and *force* removed it anyway.
+      Forced
+      NotConnected
+    end
+
+    # Disables this server's deployment on the portal (with its own credentials, signed when it has an installation key)
+    # and forgets the saved licence. The command line (`disconnect --yes`) and the console's Licence card both come here.
+    # Raises `Connector::Refused` (the licence is kept) unless *force* and the portal answered 401 or 404.
+    def self.disconnect(store : Store, connector : Connector, force : Bool = false) : Disconnected
+      document = store.load
+      license = document.try(&.license)
+      return Disconnected::NotConnected unless document && license
+      begin
+        connector.disconnect(license, document.installation_seed)
+      rescue ex : Connector::Refused
+        raise ex unless force && ex.http_status.in?(401, 404)
+        forget_license(store, license)
+        return Disconnected::Forced
+      end
+      forget_license(store, license)
+      Disconnected::Disabled
+    end
+
+    # Saves *license_key* and the installation key of *seed* beside what was saved before, under the store's lock (the
+    # portal has registered the deployment already: its secret exists nowhere else).
+    def self.keep_license(store : Store, license_key : String, seed : Bytes) : Document
+      locked(store) do
+        current = store.load
+        store.save(current.try(&.values) || {} of String => String, license_key, Base64.strict_encode(seed))
+      end
+    end
+
+    # Removes the saved licence, unless another process sharing the volume saved a different one meanwhile.
+    private def self.forget_license(store : Store, license : String) : Nil
+      locked(store) do
+        current = store.load || next Document.new({} of String => String)
+        next current unless current.license == license
+        store.save(current.values, nil)
+      end
     end
 
     private def self.option(args : Array(String), name : String) : String?

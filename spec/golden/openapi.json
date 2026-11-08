@@ -1711,6 +1711,53 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.Licence": {
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "deployment_id": {
+            "type": "string"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "last_check_in": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "reconnect": {
+            "$ref": "#/components/schemas/JoobQUI.Api.Views.Reconnect"
+          },
+          "restart_pending": {
+            "type": "boolean"
+          },
+          "signed_check_ins": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connected",
+          "signed_check_ins",
+          "restart_pending"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.MigrationView": {
         "properties": {
           "from": {
@@ -1898,6 +1945,21 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.PendingSetting": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.PinnedBuild": {
         "properties": {
           "pinned": {
@@ -1996,6 +2058,37 @@
         ],
         "type": "object"
       },
+      "JoobQUI.Api.Views.Reconnect": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "expires_in": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "user_code": {
+            "type": "string"
+          },
+          "verification_uri": {
+            "type": "string"
+          },
+          "verification_uri_complete": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "user_code",
+          "verification_uri",
+          "verification_uri_complete",
+          "expires_in"
+        ],
+        "type": "object"
+      },
       "JoobQUI.Api.Views.ReplayDivergence": {
         "properties": {
           "expected": {
@@ -2047,6 +2140,17 @@
           "ok",
           "events",
           "status"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.Restarting": {
+        "properties": {
+          "restarting": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restarting"
         ],
         "type": "object"
       },
@@ -2743,6 +2847,162 @@
         "required": [
           "user",
           "role"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.Setting": {
+        "properties": {
+          "apply": {
+            "type": "string"
+          },
+          "default": {
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "group": {
+            "type": "string"
+          },
+          "help": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "max": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "min": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pending_restart": {
+            "type": "boolean"
+          },
+          "secret": {
+            "type": "boolean"
+          },
+          "set": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "store": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "label",
+          "type",
+          "help",
+          "store",
+          "apply",
+          "editable",
+          "locked",
+          "secret",
+          "set",
+          "source",
+          "options",
+          "pending_restart"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SettingGroup": {
+        "properties": {
+          "critical": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "critical"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SettingTest": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "type": "object"
+      },
+      "JoobQUI.Api.Views.SettingsList": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.SettingGroup"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.Setting"
+            },
+            "type": "array"
+          },
+          "pending_restart": {
+            "items": {
+              "$ref": "#/components/schemas/JoobQUI.Api.Views.PendingSetting"
+            },
+            "type": "array"
+          },
+          "unreadable": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "items",
+          "pending_restart",
+          "unreadable"
         ],
         "type": "object"
       },
@@ -7946,6 +8206,425 @@
         "tags": [
           "Session"
         ]
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "description": "Secret values are never returned, only whether they are set. A setting the environment sets is locked.",
+        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.ListEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SettingsList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "List the server's settings: where each value comes from, and what waits for a restart",
+        "tags": [
+          "ServerSettings"
+        ],
+        "x-required-role": "admin"
+      },
+      "put": {
+        "description": "422 invalid_settings names each field that cannot be saved in details.fields; nothing is saved then.",
+        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.UpdateEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "values": {}
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SettingsList"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "Change settings (a partial update; connections are tested before they are saved)",
+        "tags": [
+          "ServerSettings"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/v1/settings/licence": {
+      "get": {
+        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.LicenceEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Licence"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "Show the licence this server is connected with (never the key)",
+        "tags": [
+          "ServerSettings"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/v1/settings/licence/disconnect": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.DisconnectEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "force": {}
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Licence"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "Disconnect this server from JoobQ: disable it on the portal and remove its licence here",
+        "tags": [
+          "ServerSettings"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/v1/settings/licence/reconnect": {
+      "get": {
+        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.ReconnectStatusEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Reconnect"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "Show how the reconnect started on this instance is going",
+        "tags": [
+          "ServerSettings"
+        ],
+        "x-required-role": "admin"
+      },
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.ReconnectEndpoint",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Reconnect"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "Connect this server to JoobQ again: answers a code to approve on the portal",
+        "tags": [
+          "ServerSettings"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/v1/settings/restart": {
+      "post": {
+        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.RestartEndpoint",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.Restarting"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "Restart this instance to apply the saved settings (a graceful stop, then a fresh start)",
+        "tags": [
+          "ServerSettings"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/v1/settings/test/{kind}": {
+      "post": {
+        "description": "Gives up after 5 seconds. A failed test is ok: false, not an error; the message never holds a password.",
+        "operationId": "JoobQUI.Api.Endpoints.ServerSettings.TestEndpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "to": {},
+                  "values": {}
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoobQUI.Api.Views.SettingTest"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [
+              "role:admin"
+            ]
+          }
+        ],
+        "summary": "Test the Redis, PostgreSQL or SMTP connection with the given values, without saving them",
+        "tags": [
+          "ServerSettings"
+        ],
+        "x-required-role": "admin"
       }
     },
     "/api/v1/telemetry/summary": {
