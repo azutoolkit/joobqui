@@ -9,7 +9,10 @@ export interface NavLink {
 
 export interface Announcement {
   enabled: boolean;
-  /** Short text; keep it under ~90 characters so it fits on one line on a laptop. */
+  /**
+   * Short text; keep it under ~90 characters so it fits on one line on a laptop. `{core}`, `{pro}` and `{crystal}`
+   * are replaced by the matching entry of `versions`, drawn as a mono version tag.
+   */
   text: string;
   linkLabel?: string;
   href?: string;
@@ -35,8 +38,20 @@ export interface Product {
 
 /** A short fact the product backs, shown in the hero and the footer. */
 export interface TrustCue {
+  /** Which hand-drawn icon the hero's bento grid shows (Hero.astro). */
+  icon: 'server' | 'scale' | 'key' | 'log';
   label: string;
   detail: string;
+}
+
+/** A card of the "Engineering guarantees" bar under the hero: a fact with the code or file that backs it. */
+export interface Guarantee {
+  label: string;
+  title: string;
+  detail: string;
+  /** Mono tokens shown under the detail: names of the real constructs. */
+  specs: string[];
+  tone: 'accent' | 'pro' | 'ok' | 'warn';
 }
 
 export interface SiteConfig {
@@ -56,6 +71,8 @@ export interface SiteConfig {
   hero: HeroCopy;
   /** Only claims the source backs: no certifications, SLAs, customer logos or tamper-proof audit. */
   trust: TrustCue[];
+  guaranteesHeading: { eyebrow: string; title: string };
+  guarantees: Guarantee[];
   /** The console-style mono line in the footer. */
   footerTagline: string;
   footer: { heading: string; links: NavLink[] }[];
@@ -103,7 +120,7 @@ export const site: SiteConfig = {
     enabled: true,
     // joobq-pro v0.4.1 (shard.yml, joobqui shard.lock); its README still calls the typed Crystal DSL "an additive authoring
     // preview" (available since v0.2.2).
-    text: 'JoobQ Pro 0.4.1 runs on JoobQ 0.5.6. Typed Crystal workflow DSL: authoring preview.',
+    text: 'JoobQ Pro {pro} runs on JoobQ {core}. Typed Crystal workflow DSL: authoring preview.',
     linkLabel: 'Build your first workflow',
     href: '/docs/develop/workflows/',
   },
@@ -121,13 +138,50 @@ export const site: SiteConfig = {
   },
   trust: [
     // joobqui runs next to your workers and reads the same Redis (self-hosted and agent products).
-    { label: 'Self-hosted', detail: 'Workers and Redis stay in your infrastructure.' },
+    // Only the licence check-in leaves the network (docs/site/evaluate/architecture.md): say so, never "no telemetry".
+    { icon: 'server', label: 'Self-hosted', detail: 'Jobs, workers and data stay in your network; only a licence check-in leaves it.' },
     // shard.yml: license: MIT.
-    { label: 'MIT core', detail: 'The JoobQ queue is open source.' },
+    { icon: 'scale', label: 'MIT core', detail: 'The JoobQ queue is open source.' },
     // joobqui: viewer/operator/admin roles, OpenID Connect sign-on, TOTP two-factor.
-    { label: 'RBAC · SSO · TOTP', detail: 'Three roles, OpenID Connect, two-factor.' },
+    { icon: 'key', label: 'RBAC · SSO · TOTP', detail: 'Three roles, OpenID Connect, two-factor.' },
     // joobqui: an audit row for every state change, exportable to CSV / JSON.
-    { label: 'Audit log', detail: 'A row for every state change.' },
+    { icon: 'log', label: 'Audit log', detail: 'A row for every state change.' },
+  ],
+  guaranteesHeading: { eyebrow: 'Engineering guarantees', title: 'Architecture specs, not adjectives' },
+  guarantees: [
+    {
+      // docs/site/develop/encryption.md: AES-256-GCM, `encrypted_property` (Crystal), `encrypted_fields` (SDKs), keys in
+      // JOOBQUI_PAYLOAD_KEYS (first seals, all open). Core.
+      label: 'Encryption',
+      title: 'AES-256-GCM field-level sealing',
+      detail: 'Chosen job fields are sealed before they are stored: at rest in Redis, backups, dead letters and the console. Key rotation built in.',
+      specs: ['encrypted_property', 'encrypted_fields', 'JOOBQUI_PAYLOAD_KEYS'],
+      tone: 'accent',
+    },
+    {
+      // Crystal on the joobq / joobq_pro shards; sdks/<lang> for the 8 others, through /api/v1/sdk.
+      label: 'Worker ecosystem',
+      title: 'Crystal native + 8 SDK languages',
+      detail: 'Python, TypeScript, Go, Rust, Ruby, Java, PHP and .NET workers long-poll the SDK gateway; they never hold Redis credentials.',
+      specs: ['joobq', 'joobq_pro', '/api/v1/sdk'],
+      tone: 'pro',
+    },
+    {
+      // Api::Role viewer/operator/admin, Api::Sso (OIDC, PKCE), Api::Mfa (TOTP), the audit recorder (every non-GET call).
+      label: 'Auth & governance',
+      title: '3-role RBAC · OIDC SSO · TOTP',
+      detail: 'viewer, operator and admin enforced on every route; OpenID Connect single sign-on, TOTP two-factor and an audit row for every state change.',
+      specs: ['viewer', 'operator', 'admin', 'audit log'],
+      tone: 'ok',
+    },
+    {
+      // deploy/selfhosted.compose.yml: app, migrate, postgres; redis under the `redis` profile, caddy under `https`.
+      label: 'Deployment',
+      title: 'One docker compose stack',
+      detail: 'The server and PostgreSQL, with Redis (bundled or your own) and Caddy for HTTPS as optional profiles. Settings and licence persist in a /data volume.',
+      specs: ['selfhosted.compose.yml', '--profile redis', '--profile https'],
+      tone: 'warn',
+    },
   ],
   footerTagline: 'Open source core · Self-hosted console',
   footer: [

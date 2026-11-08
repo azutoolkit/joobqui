@@ -22,11 +22,11 @@ export const faq: FaqItem[] = [
     ],
   },
   {
-    // joobqui README, OPERATIONS.md "What lives where", licensing/client.cr heartbeat payload.
+    // joobqui README, OPERATIONS.md "What lives where", licensing/client.cr heartbeat! (origin, active_users, version, instance_id, worker_count, pro_features).
     question: 'Where does my data live with the self-hosted console?',
     answer: [
       'In your infrastructure. Jobs, workflow histories and live events stay in your Redis; accounts, API token hashes, the audit log and notification channels go to your PostgreSQL.',
-      'The license heartbeat sends the console’s origin, the number of active accounts and its version to the license service. Payload values whose keys look secret are masked in every view and export, and fields sealed with `encrypted_property` are shown as `[encrypted]`: the console holds no key to open them.',
+      'The only traffic to us is the licence check-in, every 15 minutes: the server’s address, its version, the number of active accounts, the number of workers, which Pro features are in use and an instance id. Payload values whose keys look secret are masked in every view and export, and fields sealed with `encrypted_property` are shown as `[encrypted]`: the console holds no key to open them.',
     ],
   },
   {

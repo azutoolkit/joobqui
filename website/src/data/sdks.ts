@@ -249,3 +249,47 @@ var client = new JoobQClient(
     ],
   },
 ];
+
+/** The language tiles of #sdks: plain monograms drawn for the page (no logos). `id` is the install tab's id. */
+export const sdkGlyphs: { id: string; label: string; mark: string; native?: boolean }[] = [
+  { id: 'crystal', label: 'Crystal', mark: 'Cr', native: true },
+  { id: 'python', label: 'Python', mark: 'Py' },
+  { id: 'typescript', label: 'TypeScript', mark: 'TS' },
+  { id: 'ruby', label: 'Ruby', mark: 'Rb' },
+  { id: 'go', label: 'Go', mark: 'Go' },
+  { id: 'rust', label: 'Rust', mark: 'Rs' },
+  { id: 'java', label: 'Java', mark: 'Jv' },
+  { id: 'php', label: 'PHP', mark: 'Php' },
+  { id: 'dotnet', label: '.NET', mark: '.N' },
+];
+
+// The data flow under the tabs, as docs/site/evaluate/architecture.md draws it: SDK workers reach only the gateway
+// (HTTPS, SDK token, long-poll), Crystal workers use Redis directly, the console API keeps accounts, tokens and the
+// audit trail in PostgreSQL, and the only call out of the network is the licence check-in every 15 minutes.
+export const sdkFlow = {
+  eyebrow: 'Data flow',
+  title: 'SDK workers talk to the gateway, never to Redis',
+  network: 'Your network',
+  sdk: { kicker: 'Your SDK workers', title: 'Python · TypeScript · Ruby · Go · Rust · Java · PHP · .NET' },
+  ops: { kicker: 'Operators', title: 'Browser · console at /ui/' },
+  crystal: { kicker: 'Your Crystal workers', title: 'joobq + joobq_pro shards' },
+  server: {
+    kicker: 'joobqui-selfhosted · one or more instances',
+    title: 'JoobQUI server',
+    parts: [
+      { name: 'SDK gateway', path: '/api/v1/sdk', tone: 'accent' },
+      { name: 'Console API', path: '/api/v1', tone: 'ok' },
+      { name: 'Workflow engine', path: 'conducts SDK runs · Pro', tone: 'pro' },
+    ],
+    checkin: 'Only outbound call: licence check-in every 15 min → app.joobq.io',
+  },
+  redis: { title: 'Redis 6.2+', detail: 'queues · leases · workflow histories' },
+  postgres: { title: 'PostgreSQL', detail: 'accounts · token hashes · audit' },
+  links: {
+    sdk: 'HTTPS · SDK token · long-poll',
+    ops: 'HTTPS · session cookie',
+    crystal: 'the same Redis, directly: no gateway in between',
+  },
+  caption:
+    'The gateway holds the one implementation of retries, dead letters, leases and delays, so every language gets the same rules, and enqueues and starts are audited. More throughput comes from more server instances.',
+};

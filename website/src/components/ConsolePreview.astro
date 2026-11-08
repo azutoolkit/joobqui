@@ -1,368 +1,897 @@
 ---
-import { Check, Minus, Activity, Gauge, FlaskConical, ShieldCheck } from '@lucide/astro';
+import {
+  LayoutDashboard,
+  Layers,
+  Briefcase,
+  Inbox,
+  Cpu,
+  Workflow,
+  CalendarClock,
+  Bell,
+  Users,
+  ScrollText,
+  Lock,
+  ShieldCheck,
+  KeyRound,
+  Download,
+  RotateCcw,
+  Trash,
+  Zap,
+  Timer,
+  FlaskConical,
+  Activity,
+  Search,
+  CircleCheck,
+} from '@lucide/astro';
+import SagaSimulator from './SagaSimulator.astro';
 import { consolePreview as cp, type Tone } from '../data/console-preview';
-import { site } from '../data/site.config';
-import { withPeriod } from '../lib/text';
+import { inlineCode, withPeriod } from '../lib/text';
+import { sparkPaths } from '../lib/chart';
 
-// One accent: teal for the console's own state, status colours for outcomes, no violet here.
-const toneText: Record<Tone, string> = {
-  cyan: 'text-accent',
-  emerald: 'text-ok',
-  amber: 'text-warn',
-  violet: 'text-accent',
-  rose: 'text-err',
-  slate: 'text-muted',
-};
-const nodePill = {
-  completed: 'pill-ok',
-  retrying: 'pill-warn',
-  waiting: 'pill-accent',
-  pending: 'pill-neutral',
-} as const;
-const nodeDot = {
-  completed: 'border-ok bg-ok',
-  retrying: 'border-warn bg-warn',
-  waiting: 'border-accent bg-surface',
-  pending: 'border-line-strong bg-surface',
-} as const;
-
-// Throughput chart as an SVG path, 0..100 values over a 240 x 64 box.
-const w = 240;
-const h = 64;
-const step = w / (cp.series.length - 1);
-const points = cp.series.map((v, i) => `${(i * step).toFixed(1)},${(h - (v / 100) * h).toFixed(1)}`);
-const line = `M${points.join(' L')}`;
-const area = `${line} L${w},${h} L0,${h} Z`;
+// The #console centrepiece: an interactive mock-up of the JoobQUI console in a dark glass app frame. Four views
+// (an accessible tablist, the shared [data-tabs] script) switch the viewport, the address bar, the sidebar and the
+// callouts beside the frame (data-tabs-sync="console"). Sample numbers; names, actions and roles are the console's.
 const heading = withPeriod(cp.heading);
-const selfHosted = site.trust[0];
-const consoleName = site.products.find((p) => p.id === 'console')?.name;
+const viewIcon = { queues: LayoutDashboard, workflows: Workflow, dlq: Inbox, audit: ScrollText } as const;
+const tabId = (view: string) => `console-tab-${view}`;
+const toneVar: Record<Tone, string> = {
+  accent: 'var(--accent)',
+  ok: 'var(--ok)',
+  warn: 'var(--warn)',
+  pro: 'var(--pro)',
+  err: 'var(--err)',
+  muted: 'var(--muted)',
+};
+// The console's sidebar (frontend/layouts): the entries a view imitates are highlighted and switch the view.
+const sidebar = [
+  { label: 'Overview', icon: LayoutDashboard, view: 'queues' },
+  { label: 'Queues', icon: Layers, view: 'queues' },
+  { label: 'Jobs', icon: Briefcase },
+  { label: 'Dead letters', icon: Inbox, view: 'dlq' },
+  { label: 'Workers', icon: Cpu },
+  { label: 'Workflows', icon: Workflow, view: 'workflows' },
+  { label: 'Schedules', icon: CalendarClock },
+  { label: 'Alerts', icon: Bell },
+  { label: 'Access', icon: Users, view: 'audit' },
+  { label: 'Audit', icon: ScrollText, view: 'audit' },
+] as { label: string; icon: typeof Layers; view?: string }[];
+
+const kpiIcon = [Zap, Timer, Timer, Cpu];
+const kpiSeries = [cp.series.slice(-14), [40, 44, 39, 42, 38, 36, 41, 37, 35, 38, 34, 36, 33, 35], [52, 58, 55, 61, 57, 54, 60, 63, 58, 56, 61, 59, 57, 60], [70, 70, 72, 72, 74, 74, 76, 76, 76, 78, 78, 80, 80, 80]];
+const chart = sparkPaths(cp.series, 600, 120, 6);
+const langTone: Record<string, string> = {
+  Crystal: 'var(--accent)',
+  Python: 'var(--warn)',
+  TypeScript: 'var(--pro)',
+  Go: 'var(--ok)',
+};
+const runTone = { running: 'pill-warn', failed: 'pill-err', completed: 'pill-ok' } as Record<string, string>;
+const roleTone = { admin: 'pill-pro', operator: 'pill-accent', viewer: 'pill-neutral' } as const;
 ---
 
-<section id="console" class="scroll-mt-20 border-y border-line bg-surface-2 py-20" aria-labelledby="console-title">
+<section id="console" class="section relative isolate overflow-hidden border-y border-line bg-surface-2/50" aria-labelledby="console-title">
+  <div class="grid-bg grid-console absolute inset-0 -z-10" aria-hidden="true"></div>
   <div class="container-x">
-    <p class="eyebrow">{cp.eyebrow}</p>
-    <h2 id="console-title" class="mt-3 max-w-3xl text-3xl font-semibold tracking-tight text-balance">
-      {heading.text}<span class="text-accent">{heading.period}</span>
-    </h2>
-    <p class="mt-4 max-w-2xl text-muted">{cp.intro}</p>
+    <div class="max-w-3xl">
+      <p class="eyebrow eyebrow-ok">{cp.eyebrow}</p>
+      <h2 id="console-title" class="h2 mt-4">
+        {heading.text}<span class="text-accent">{heading.period}</span>
+      </h2>
+      <p class="lede mt-4" set:html={inlineCode(cp.intro)} />
+    </div>
 
-    <div data-tabs class="mt-10">
-      <div role="tablist" aria-label="Console views" class="flex gap-2 overflow-x-auto pb-1">
+    <div data-tabs data-tabs-sync="console" class="mt-10">
+      <div role="tablist" aria-label="Console views" class="view-switcher">
         {
-          cp.tabs.map((tab, i) => (
-            <button
-              type="button"
-              role="tab"
-              id={`console-tab-${tab.id}`}
-              aria-controls={`console-panel-${tab.id}`}
-              aria-selected={i === 0 ? 'true' : 'false'}
-              tabindex={i === 0 ? 0 : -1}
-              class="shrink-0 whitespace-nowrap rounded-[0.4rem] border border-line bg-surface px-3.5 py-2 text-sm text-muted hover:text-ink"
-            >
-              {tab.label}
-            </button>
-          ))
+          cp.views.map((view, i) => {
+            const Icon = viewIcon[view.id];
+            return (
+              <button
+                type="button"
+                role="tab"
+                id={tabId(view.id)}
+                aria-controls={`console-panel-${view.id}`}
+                aria-selected={i === 0 ? 'true' : 'false'}
+                tabindex={i === 0 ? 0 : -1}
+                class="view-tab"
+              >
+                <Icon size={15} aria-hidden="true" />
+                <span class="hidden sm:inline">{view.label}</span>
+                <span class="sm:hidden">{view.short}</span>
+              </button>
+            );
+          })
         }
       </div>
 
-      {
-        cp.tabs.map((tab, i) => (
-          <div
-            role="tabpanel"
-            id={`console-panel-${tab.id}`}
-            aria-labelledby={`console-tab-${tab.id}`}
-            hidden={i !== 0}
-            class="mt-6 grid gap-8 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]"
-          >
-            <div class="min-w-0">
-              <h3 class="text-xl font-semibold">{tab.title}</h3>
-              <p class="mt-3 text-sm leading-relaxed text-muted">{tab.description}</p>
-              <ul class="mt-5 space-y-2 text-sm">
-                {tab.bullets.map((b) => (
-                  <li class="flex gap-2">
-                    <Check size={16} class="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
-                    {b}
-                  </li>
-                ))}
-              </ul>
+      <div class="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_17.5rem]">
+        <div class="force-dark relative min-w-0">
+          <div class="orb orb-cyan -left-24 top-10 h-80 w-80" aria-hidden="true"></div>
+          <div class="orb orb-indigo -right-20 -bottom-24 h-80 w-96" aria-hidden="true"></div>
+          <div class="frame-back" aria-hidden="true"></div>
+          <figure class="frame card relative overflow-hidden" aria-label="JoobQUI console mock-up with sample data">
+            <div class="flex items-center gap-3 border-b border-line bg-surface-2/90 px-3.5 py-2.5">
+              <span class="hidden gap-1.5 sm:flex" aria-hidden="true">
+                <span class="size-2.5 rounded-full bg-[#ff5f57]/85"></span>
+                <span class="size-2.5 rounded-full bg-[#febc2e]/85"></span>
+                <span class="size-2.5 rounded-full bg-[#28c840]/85"></span>
+              </span>
+              <div class="url-bar mx-auto flex min-w-0 max-w-md flex-1 items-center gap-1.5 rounded-md border border-line bg-bg/70 px-2.5 py-1 font-mono text-[0.68rem]">
+                <Lock size={11} class="shrink-0 text-ok" aria-hidden="true" />
+                <span class="truncate text-muted">https://{cp.host}{cp.views.map((view, i) => (<span class="route text-ink" data-tab-sync="console" data-for={tabId(view.id)} data-active={i === 0 ? '' : undefined}>{view.route}</span>))}</span>
+              </div>
+              <span class="pill pill-warn shrink-0 !text-[0.6rem]">
+                <FlaskConical size={11} aria-hidden="true" />
+                <span class="hidden min-[420px]:inline">{cp.sampleNote}</span>
+                <span class="min-[420px]:hidden">Sample data</span>
+              </span>
             </div>
 
-            <figure class="panel min-w-0 overflow-hidden" aria-label={`${tab.label} mock-up`}>
-              <div class="flex items-center justify-center gap-2 border-b border-line bg-surface-2 px-3 py-1.5 text-[0.7rem] text-warn">
-                <FlaskConical size={12} class="shrink-0" aria-hidden="true" />
-                <span class="font-semibold uppercase tracking-wider">{cp.sampleNote}</span>
-              </div>
-              <div class="flex min-w-0">
-                <div class="hidden w-44 shrink-0 flex-col border-r border-line bg-surface-2 p-3 md:flex" aria-hidden="true">
-                  <div class="flex items-center gap-2 text-sm font-semibold">
-                    <span class="kpi-icon text-accent"><Activity size={14} /></span>
-                    {consoleName}
-                  </div>
-                  <ul class="mt-5 space-y-1 text-xs">
-                    {cp.tabs.map((t, n) => (
-                      <li
-                        class:list={[
-                          'flex items-center justify-between rounded-[0.4rem] border px-2 py-1.5',
-                          t.id === tab.id ? 'border-accent/30 bg-accent-tint text-accent' : 'border-transparent text-muted',
-                        ]}
-                      >
-                        <span class="truncate">{t.label}</span>
-                        <span class="font-mono text-[0.6rem] text-faint">0{n + 1}</span>
+            <div class="flex min-w-0">
+              <nav class="sidebar hidden w-48 shrink-0 flex-col border-r border-line bg-surface-2/70 p-3 md:flex" aria-hidden="true">
+                <div class="flex items-center gap-2 px-1.5 text-sm font-semibold text-ink">
+                  <span class="kpi-icon text-ok"><Activity size={14} /></span>
+                  JoobQUI
+                </div>
+                <div class="mt-4 flex items-center gap-2 rounded-md border border-line bg-bg/50 px-2 py-1.5 text-[0.7rem] text-faint">
+                  <Search size={12} /> Search <kbd class="ml-auto rounded border border-line px-1 font-mono text-[0.58rem]">⌘K</kbd>
+                </div>
+                <ul class="mt-3 space-y-0.5 text-[0.75rem]">
+                  {
+                    sidebar.map((item) => (
+                      <li>
+                        {item.view ? (
+                          <button
+                            type="button"
+                            tabindex="-1"
+                            data-select-tab={tabId(item.view)}
+                            data-tab-sync="console"
+                            data-for={tabId(item.view)}
+                            data-active={item.view === 'queues' ? '' : undefined}
+                            class="side-item"
+                          >
+                            <item.icon size={14} />
+                            {item.label}
+                          </button>
+                        ) : (
+                          <span class="side-item side-static">
+                            <item.icon size={14} />
+                            {item.label}
+                          </span>
+                        )}
                       </li>
-                    ))}
-                  </ul>
-                  <div class="mt-auto rounded-[0.4rem] border border-line bg-surface p-2.5 text-[0.68rem] leading-snug">
-                    <div class="flex items-center gap-1.5 font-semibold text-ink">
-                      <ShieldCheck size={12} class="text-accent" />
-                      {selfHosted.label}
+                    ))
+                  }
+                </ul>
+                <div class="mt-auto rounded-lg border border-line bg-bg/50 p-2.5 text-[0.65rem] leading-snug text-muted">
+                  <div class="flex items-center gap-1.5 font-semibold text-ink">
+                    <span class="pulse-dot" />
+                    Stream connected
+                  </div>
+                  <p class="mt-1">ada@example.com · admin</p>
+                </div>
+              </nav>
+
+              <div class="viewport min-w-0 flex-1 bg-bg/60">
+                <!-- Queues & throughput -->
+                <div role="tabpanel" id="console-panel-queues" aria-labelledby={tabId('queues')} class="p-3.5 sm:p-5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-[0.95rem] font-semibold text-ink">Overview</h3>
+                      <p class="text-[0.7rem] text-faint">All queues · live</p>
                     </div>
-                    <p class="mt-1 text-muted">{selfHosted.detail}</p>
+                    <div class="flex gap-1 font-mono text-[0.62rem]" aria-label="Time window">
+                      {['1m', '1h', '24h', '7d'].map((w) => (
+                        <span class:list={['window-chip', w === '1h' && 'window-on']}>{w}</span>
+                      ))}
+                    </div>
+                  </div>
+                  <ul class="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                    {cp.kpis.map((k, i) => {
+                      const Icon = kpiIcon[i];
+                      const s = sparkPaths(kpiSeries[i], 100, 26);
+                      return (
+                        <li class="kpi relative overflow-hidden" style={`--tone:${toneVar[k.tone]}`}>
+                          <div class="flex items-center justify-between gap-2 text-[0.65rem] text-faint">
+                            <span class="font-mono uppercase tracking-wider">{k.label}</span>
+                            <span class="kpi-icon" style={`color:${toneVar[k.tone]}`}>
+                              <Icon size={13} aria-hidden="true" />
+                            </span>
+                          </div>
+                          <p class="mt-1.5 flex items-baseline gap-1 font-mono">
+                            <span class="text-lg font-semibold text-ink">{k.value}</span>
+                            <span class="text-[0.65rem] text-faint">{k.unit}</span>
+                            {k.delta && <span class="ml-auto text-[0.62rem] text-ok">{k.delta}</span>}
+                          </p>
+                          <svg class="mt-1 h-6 w-full" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">
+                            <path d={s.area} fill="var(--tone)" opacity="0.12" />
+                            <path d={s.line} fill="none" stroke="var(--tone)" stroke-width="1.4" vector-effect="non-scaling-stroke" />
+                          </svg>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  <div class="mt-3 rounded-[0.625rem] border border-line bg-card p-3.5">
+                    <div class="flex items-center justify-between text-[0.7rem]">
+                      <span class="font-medium text-ink">Throughput</span>
+                      <span class="font-mono text-faint">completed jobs / s</span>
+                    </div>
+                    <svg class="mt-2 h-24 w-full sm:h-28" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="tp-fill" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0" stop-color="var(--accent)" stop-opacity="0.32" />
+                          <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
+                        </linearGradient>
+                      </defs>
+                      {[30, 60, 90].map((y) => (
+                        <line x1="0" x2="600" y1={y} y2={y} stroke="var(--line)" stroke-dasharray="3 5" />
+                      ))}
+                      <path d={chart.area} fill="url(#tp-fill)" />
+                      <path d={chart.line} fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" />
+                    </svg>
+                  </div>
+
+                  <div class="scroll-x scroll-x-dark mt-3 rounded-[0.625rem] border border-line">
+                    <table class="table-hairline queue-table min-w-[40rem] text-[0.72rem]">
+                      <caption class="sr-only">Queues with depth, throughput, latency and the languages of their workers (sample data)</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Queue</th>
+                          <th scope="col">State</th>
+                          <th scope="col" class="text-right">Depth</th>
+                          <th scope="col">Jobs/s</th>
+                          <th scope="col">Latency</th>
+                          <th scope="col">Workers</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cp.queues.map((q) => {
+                          const s = sparkPaths(q.spark, 64, 18);
+                          const live = q.state === 'running';
+                          return (
+                            <tr>
+                              <td>
+                                <span class="flex items-center gap-1.5 whitespace-nowrap font-mono text-ink">
+                                  {q.sealed && <Lock size={12} class="shrink-0 text-warn" aria-label="Sealed fields" />}
+                                  {q.name}
+                                </span>
+                              </td>
+                              <td>
+                                <span class:list={['pill pill-dot', live ? 'pill-ok' : 'pill-warn']}>{q.state}</span>
+                              </td>
+                              <td class="text-right font-mono text-ink">{q.depth.toLocaleString('en-US')}</td>
+                              <td>
+                                <span class="flex items-center gap-2 font-mono text-ink">
+                                  <svg class="h-[18px] w-16 shrink-0" viewBox="0 0 64 18" aria-hidden="true">
+                                    <path d={s.line} fill="none" stroke={live ? 'var(--accent)' : 'var(--faint)'} stroke-width="1.4" />
+                                  </svg>
+                                  {q.rate}
+                                </span>
+                              </td>
+                              <td>
+                                {live ? (
+                                  <span class="flex gap-1">
+                                    <span class="lat lat-95">p95 {q.p95}ms</span>
+                                    <span class="lat lat-99">p99 {q.p99}ms</span>
+                                  </span>
+                                ) : (
+                                  <span class="text-faint">-</span>
+                                )}
+                              </td>
+                              <td>
+                                <span class="flex flex-wrap gap-1">
+                                  {q.workers.map((w) => (
+                                    <span class="lang" style={`--tone:${langTone[w] ?? 'var(--muted)'}`}>
+                                      {w}
+                                    </span>
+                                  ))}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="mt-3 rounded-[0.625rem] border border-line bg-card p-3.5 font-mono text-[0.68rem]">
+                    <div class="flex flex-wrap items-center gap-2 text-faint">
+                      <Lock size={12} class="text-warn" aria-hidden="true" />
+                      <span class="text-ink">{cp.sealedJob.job}</span>
+                      <span>· {cp.sealedJob.queue}</span>
+                      <span class="pill pill-warn ml-auto font-sans">AES-256-GCM · sealed</span>
+                    </div>
+                    <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                      {cp.sealedJob.fields.map((f) => (
+                        <>
+                          <dt class="text-faint">{f.key}</dt>
+                          <dd class:list={[f.sealed ? 'text-warn' : 'text-ink', 'min-w-0 truncate']}>{f.value}</dd>
+                        </>
+                      ))}
+                    </dl>
                   </div>
                 </div>
 
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-3 border-b border-line px-4 py-2.5">
-                    <span class="min-w-0 flex-1 truncate font-mono text-[0.7rem] text-faint">
-                      {cp.labels.host}<span class="text-ink">{tab.route}</span>
+                <!-- Workflow & saga inspector -->
+                <div role="tabpanel" id="console-panel-workflows" aria-labelledby={tabId('workflows')} hidden class="p-3.5 sm:p-5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-[0.95rem] font-semibold text-ink">Workflows</h3>
+                      <p class="text-[0.7rem] text-faint">Runs · JoobQ Pro key on the server</p>
+                    </div>
+                    <span class="pill pill-pro pill-dot">JoobQ Pro</span>
+                  </div>
+                  <div class="mt-4 grid gap-3 lg:grid-cols-[13rem_minmax(0,1fr)]">
+                    <ul class="space-y-1.5" aria-label="Runs">
+                      {cp.runs.map((r, i) => {
+                        const scenario = r.id.startsWith('conf-signal-python') ? 'happy' : r.id.startsWith('conf-saga-python') ? 'saga' : null;
+                        const body = (
+                          <>
+                            <span class="block truncate font-mono text-[0.68rem] text-ink">{r.id}</span>
+                            <span class="mt-1 flex items-center justify-between gap-2 text-[0.62rem] text-faint">
+                              <span class={`pill pill-dot ${runTone[r.status]}`}>{r.status}</span>
+                              {r.note}
+                            </span>
+                          </>
+                        );
+                        return (
+                          <li>
+                            {scenario ? (
+                              <button type="button" class:list={['run-row w-full text-left', i === 0 && 'run-on']} data-run-pick={scenario} aria-pressed={i === 0 ? 'true' : 'false'}>
+                                {body}
+                              </button>
+                            ) : (
+                              <div class="run-row">{body}</div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <SagaSimulator id="console-sim" variant="console" />
+                  </div>
+                </div>
+
+                <!-- Dead letters & re-drive -->
+                <div role="tabpanel" id="console-panel-dlq" aria-labelledby={tabId('dlq')} hidden class="p-3.5 sm:p-5" data-dlq>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-[0.95rem] font-semibold text-ink">Dead letters</h3>
+                      <p class="text-[0.7rem] text-faint">{cp.deadLetters.length} jobs · all queues</p>
+                    </div>
+                    <span class="flex gap-1.5">
+                      <span class="btn btn-ghost !px-2 !py-1 text-[0.68rem]">
+                        <Download size={12} aria-hidden="true" /> Export
+                      </span>
                     </span>
                   </div>
 
-                  <div class="p-4 sm:p-5">
-                    {tab.id === 'kpis' && (
-                      <div>
-                        <div class="flex items-center gap-2 text-[0.7rem] text-ok">
-                          <span class="size-1.5 rounded-full bg-ok" /> <span class="font-mono">{cp.labels.live}</span>
-                        </div>
-                        <div class="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
-                          {cp.kpis.map((kpi, n) => (
-                            <div class="kpi">
-                              <div class="flex items-start justify-between gap-2">
-                                <span class="text-xs text-muted">{kpi.label}</span>
-                                <span class={`kpi-icon ${toneText[kpi.tone]}`} aria-hidden="true">
-                                  {n === 0 ? <Activity size={14} /> : <Gauge size={14} />}
-                                </span>
-                              </div>
-                              <div class="mt-2 flex items-baseline gap-1">
-                                <span class="font-mono text-2xl font-semibold tracking-tight text-ink">{kpi.value}</span>
-                                <span class="text-xs text-faint">{kpi.unit}</span>
-                              </div>
-                              {kpi.delta && <div class="mt-1 font-mono text-[0.68rem] text-ok">{kpi.delta}</div>}
-                            </div>
-                          ))}
-                        </div>
-                        <div class="kpi mt-3">
-                          <div class="flex justify-between text-[0.7rem]">
-                            <span class="text-muted">{cp.labels.sparkline}</span>
-                            <span class="font-mono text-faint">jobs/s</span>
-                          </div>
-                          <svg
-                            viewBox={`0 0 ${w} ${h}`}
-                            class="mt-3 h-24 w-full border-y border-line text-accent"
-                            preserveAspectRatio="none"
-                            aria-hidden="true"
-                          >
-                            {[16, 32, 48].map((y) => (
-                              <line x1="0" x2={w} y1={y} y2={y} stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke" />
-                            ))}
-                            <path d={area} fill="currentColor" fill-opacity="0.1" />
-                            <path d={line} fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke" />
-                          </svg>
-                        </div>
-                        <div class="mt-3 overflow-x-auto">
-                          <table class="table-hairline text-xs">
-                            <thead>
-                              <tr>
-                                <th>queue</th>
-                                <th class="text-right">depth</th>
-                                <th class="text-right">workers</th>
-                                <th class="text-right">state</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {cp.queues.map((q) => (
-                                <tr>
-                                  <td class="py-2 font-medium text-ink">{q.name}</td>
-                                  <td class="py-2 text-right font-mono text-muted">{q.depth}</td>
-                                  <td class="py-2 text-right font-mono text-muted">{q.workers}</td>
-                                  <td class="py-2 text-right">
-                                    <span class={`pill pill-dot ${q.state === 'paused' ? 'pill-warn' : 'pill-ok'}`}>{q.state}</span>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    )}
+                  <div class="retry-strip mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 font-mono text-[0.66rem]">
+                    <span class="pill pill-warn pill-dot font-sans">retrying</span>
+                    <span class="text-ink">{cp.retrying.job}</span>
+                    <span class="text-faint">{cp.retrying.queue}</span>
+                    <span class="text-warn">attempt {cp.retrying.attempt} of {cp.retrying.of}</span>
+                    <span class="min-w-0 truncate text-muted">{cp.retrying.error}</span>
+                  </div>
 
-                    {tab.id === 'workflow' && (
-                      <div class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-                        <div class="min-w-0">
-                          <div class="flex flex-wrap items-center gap-2 font-mono text-[0.7rem] text-faint">
-                            {cp.workflow.name} · <span class="text-ink">{cp.workflow.runId}</span>
-                            <span class="pill pill-accent pill-dot font-sans">{cp.workflow.status}</span>
-                          </div>
-                          <ol class="mt-3">
-                            {cp.workflow.nodes.map((node, n) => (
-                              <li class="relative pb-2.5 pl-6 last:pb-0">
-                                {n < cp.workflow.nodes.length - 1 && (
-                                  <span class="absolute left-[0.4rem] top-4 h-full w-px bg-line-strong" aria-hidden="true" />
-                                )}
-                                <span
-                                  class={`absolute left-0 top-2 size-3.5 rounded-full border-2 ${nodeDot[node.status]}`}
-                                  aria-hidden="true"
-                                />
-                                <div class="rounded-[0.4rem] border border-line bg-surface px-2.5 py-1.5 font-mono text-[0.72rem]">
-                                  <div class="flex items-center justify-between gap-2">
-                                    <span class="truncate text-ink">{node.id}</span>
-                                    <span class={`pill font-sans ${nodePill[node.status]}`}>{node.status}</span>
-                                  </div>
-                                  {node.note && <div class="mt-0.5 text-faint">{node.kind} · {node.note}</div>}
-                                </div>
-                              </li>
-                            ))}
-                          </ol>
-                        </div>
-                        <div class="min-w-0">
-                          <div class="flex items-center justify-between text-[0.7rem]">
-                            <span class="label">{cp.labels.history}</span>
-                            <span class="font-mono text-faint">seq {cp.workflow.history.at(-1)?.seq} / {cp.workflow.history.at(-1)?.seq}</span>
-                          </div>
-                          <input
-                            type="range"
-                            min="1"
-                            max="10"
-                            value="10"
-                            disabled
-                            aria-label={cp.labels.scrubber}
-                            class="mt-2 w-full accent-accent"
-                          />
-                          <ol class="mt-2 divide-y divide-line rounded-[0.4rem] border border-line">
-                            {cp.workflow.history.map((row) => (
-                              <li class="grid grid-cols-[2rem_minmax(0,1fr)] gap-2 px-2.5 py-1.5 font-mono text-[0.7rem]">
-                                <span class="text-faint">#{row.seq}</span>
-                                <span class="min-w-0">
-                                  <span class={toneText[row.tone]}>{row.type}</span>
-                                  {row.step && <span class="text-muted"> · {row.step}</span>}
-                                  <span class="block truncate text-faint">{row.detail}</span>
-                                </span>
-                              </li>
-                            ))}
-                          </ol>
-                        </div>
-                      </div>
-                    )}
+                  <div class="bulk-bar mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-card px-3 py-2 text-[0.7rem]" role="region" aria-label="Bulk actions">
+                    <span class="text-ink"><span data-dlq-count>3</span> selected</span>
+                    <button type="button" class="btn btn-primary !px-2.5 !py-1 text-[0.68rem]" data-dlq-redrive>
+                      <RotateCcw size={12} aria-hidden="true" /> Re-drive selected
+                    </button>
+                    <span class="btn btn-secondary !px-2.5 !py-1 text-[0.68rem] opacity-60" title="Purge is not part of this demo">
+                      <Trash size={12} aria-hidden="true" /> Purge
+                    </span>
+                    <button type="button" class="ml-auto text-[0.66rem] text-faint underline-offset-2 hover:text-ink hover:underline" data-dlq-reset hidden>Reset demo</button>
+                  </div>
+                  <p class="outcome mt-2 hidden rounded-lg px-3 py-2 text-[0.7rem]" role="status" data-dlq-outcome></p>
 
-                    {tab.id === 'dlq' && (
-                      <div>
-                        <div class="flex flex-wrap items-center justify-between gap-3 rounded-[0.4rem] border border-accent/30 bg-accent-tint px-3 py-2">
-                          <span class="font-mono text-xs text-accent">{cp.deadLetters.length} {cp.labels.selected}</span>
-                          <span class="flex flex-wrap gap-2">
-                            <span class="rounded-[0.4rem] border border-line-strong bg-surface px-2.5 py-1 text-xs text-ink">{cp.labels.actions[0]}</span>
-                            <span class="rounded-[0.4rem] border border-err/40 bg-surface px-2.5 py-1 text-xs text-err">{cp.labels.actions[1]}</span>
-                            <span class="rounded-[0.4rem] bg-accent px-2.5 py-1 text-xs font-semibold text-accent-ink">{cp.labels.actions[2]}</span>
+                  <div class="scroll-x scroll-x-dark mt-2 rounded-[0.625rem] border border-line">
+                    <table class="table-hairline dlq-table min-w-[36rem] text-[0.72rem]">
+                      <caption class="sr-only">Dead letters (sample data)</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col" class="w-8"><span class="sr-only">Select</span></th>
+                          <th scope="col">Job</th>
+                          <th scope="col">Queue</th>
+                          <th scope="col">Error</th>
+                          <th scope="col" class="text-right">Attempts</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cp.deadLetters.map((d, i) => (
+                          <tr data-dlq-row data-jid={d.jid} class:list={[i === 0 && 'row-inspected']}>
+                            <td>
+                              <input type="checkbox" class="check" checked={d.selected} aria-label={`Select ${d.jid}`} data-dlq-check />
+                            </td>
+                            <td>
+                              <span class="block font-mono text-ink">{d.jid}</span>
+                              <span class="block text-[0.64rem] text-faint">{d.job}</span>
+                            </td>
+                            <td class="font-mono text-muted">{d.queue}</td>
+                            <td>
+                              <span class:list={['pill pill-dot font-mono', d.error === 'NonRetryableError' ? 'pill-err' : d.error === 'decryption_error' ? 'pill-warn' : 'pill-err']}>
+                                {d.error}
+                              </span>
+                              <span class="redriven pill pill-ok pill-dot ml-1" hidden data-dlq-done>re-driven</span>
+                            </td>
+                            <td class="text-right font-mono text-muted">{d.attempts}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="inspector mt-3 rounded-[0.625rem] border border-line bg-card">
+                    <div class="flex flex-wrap items-center gap-2 border-b border-line px-3.5 py-2 text-[0.7rem]">
+                      <span class="label">Inspector</span>
+                      <span class="font-mono text-ink">{cp.inspector.jid}</span>
+                      <span class="text-faint">{cp.inspector.job}</span>
+                      <span class="pill pill-err pill-dot ml-auto font-mono">{cp.inspector.error}</span>
+                    </div>
+                    <div class="grid gap-3 p-3.5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                      <div class="min-w-0">
+                        <p class="text-[0.64rem] text-faint">Stack trace</p>
+                        <pre class="trace mt-1.5" tabindex="0" aria-label="Stack trace">{cp.inspector.trace.join('\n')}</pre>
+                      </div>
+                      <div class="min-w-0">
+                        <p class="text-[0.64rem] text-faint">Stored job (secret-looking values masked)</p>
+                        <pre class="trace mt-1.5 !text-ink">{cp.inspector.payload}</pre>
+                        <button type="button" class="btn btn-secondary mt-2.5 !px-2.5 !py-1 text-[0.68rem]" data-dlq-redrive-one data-jid={cp.inspector.jid}>
+                          <RotateCcw size={12} aria-hidden="true" /> Re-drive
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Security & audit -->
+                <div role="tabpanel" id="console-panel-audit" aria-labelledby={tabId('audit')} hidden class="p-3.5 sm:p-5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-[0.95rem] font-semibold text-ink">Access &amp; audit</h3>
+                      <p class="text-[0.7rem] text-faint">RBAC · OIDC · TOTP</p>
+                    </div>
+                    <span class="flex gap-1.5">
+                      <span class="pill pill-ok pill-dot">2FA verified</span>
+                      <span class="pill pill-pro pill-dot">SSO</span>
+                    </span>
+                  </div>
+                  <ul class="mt-4 grid gap-2.5 sm:grid-cols-3">
+                    {cp.security.map((s, i) => {
+                      const Icon = [KeyRound, ShieldCheck, Timer][i];
+                      return (
+                        <li class="kpi">
+                          <span class="flex items-center gap-1.5 text-[0.65rem] text-faint">
+                            <Icon size={12} class="text-ok" aria-hidden="true" />
+                            {s.label}
                           </span>
-                        </div>
-                        <div class="mt-3 overflow-x-auto">
-                          <table class="table-hairline min-w-[30rem] text-xs">
-                            <thead>
-                              <tr>
-                                <th class="w-6" />
-                                <th>jid</th>
-                                <th>job</th>
-                                <th>queue</th>
-                                <th>error</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {cp.deadLetters.map((d) => (
-                                <tr>
-                                  <td class="py-2">
-                                    <span class="grid size-3.5 place-items-center rounded-sm bg-accent text-accent-ink">
-                                      <Check size={10} stroke-width={3} aria-hidden="true" />
-                                    </span>
-                                  </td>
-                                  <td class="py-2 font-mono text-muted">{d.jid}</td>
-                                  <td class="py-2 font-medium text-ink">{d.job}</td>
-                                  <td class="py-2 text-muted">{d.queue}</td>
-                                  <td class="py-2">
-                                    <span class={`pill pill-dot ${d.error === 'decryption_error' ? 'pill-warn' : 'pill-err'}`}>{d.error}</span>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                        <div class="mt-4 flex flex-wrap items-center gap-2 text-[0.7rem]">
-                          <span class="font-mono text-faint">{cp.labels.redriveCall}</span>
-                          <span class="pill pill-ok pill-dot">succeeded {cp.bulkResult.succeeded}</span>
-                          <span class="pill pill-neutral">missing {cp.bulkResult.missing}</span>
-                          <span class="pill pill-warn pill-dot">unredrivable {cp.bulkResult.unredrivable}</span>
-                          <span class="pill pill-neutral">conflicted {cp.bulkResult.conflicted}</span>
-                        </div>
-                      </div>
-                    )}
+                          <span class="mt-1 block font-mono text-[0.7rem] text-ink">{s.value}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
 
-                    {tab.id === 'access' && (
-                      <div class="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-                        <div class="min-w-0 overflow-x-auto">
-                          <table class="table-hairline min-w-[22rem] text-xs">
-                            <thead>
-                              <tr>
-                                <th>capability</th>
-                                <th class="text-center">viewer</th>
-                                <th class="text-center">operator</th>
-                                <th class="text-center">admin</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {cp.roles.map((r) => (
-                                <tr>
-                                  <td class="py-2 pr-2 text-muted">{r.capability}</td>
-                                  {[r.viewer, r.operator, r.admin].map((on) => (
-                                    <td class="py-2 text-center">
-                                      {on ? (
-                                        <Check size={14} class="inline text-ok" aria-label="yes" />
-                                      ) : (
-                                        <Minus size={14} class="inline text-faint" aria-label="no" />
-                                      )}
-                                    </td>
-                                  ))}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                        <div class="min-w-0 space-y-4">
-                          <div class="divide-y divide-line rounded-[0.4rem] border border-line">
-                            {cp.security.map((s) => (
-                              <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
-                                <span class="text-muted">{s.label}</span>
-                                <span class="truncate font-mono text-ink">{s.value}</span>
-                              </div>
-                            ))}
-                          </div>
-                          <div>
-                            <div class="label">{cp.labels.audit}</div>
-                            <ul class="mt-1.5 divide-y divide-line rounded-[0.4rem] border border-line">
-                              {cp.audit.map((a) => (
-                                <li class="flex items-center justify-between gap-2 px-2.5 py-1.5 font-mono text-[0.68rem]">
-                                  <span class="truncate text-accent">{a.action}</span>
-                                  <span class="truncate text-muted">{a.actor}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                  <div class="scroll-x scroll-x-dark mt-3 rounded-[0.625rem] border border-line">
+                    <table class="table-hairline min-w-[30rem] text-[0.72rem]">
+                      <caption class="sr-only">Members with role, two-factor and single sign-on (sample data)</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Member</th>
+                          <th scope="col">Role</th>
+                          <th scope="col">Two-factor</th>
+                          <th scope="col">Sign-in</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cp.members.map((m) => (
+                          <tr>
+                            <td class="text-ink">{m.name}</td>
+                            <td>
+                              <span class={`pill pill-dot ${roleTone[m.role as keyof typeof roleTone]}`}>{m.role}</span>
+                            </td>
+                            <td>
+                              {m.mfa ? (
+                                <span class="pill pill-ok">
+                                  <CircleCheck size={11} aria-hidden="true" /> verified
+                                </span>
+                              ) : (
+                                <span class="pill pill-neutral">not enrolled</span>
+                              )}
+                            </td>
+                            <td>{m.sso ? <span class="pill pill-pro">SSO · OIDC</span> : <span class="pill pill-neutral">password</span>}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="mt-3 flex items-center justify-between text-[0.7rem]">
+                    <span class="font-medium text-ink">Audit log</span>
+                    <span class="font-mono text-faint">newest first · CSV / JSON export</span>
+                  </div>
+                  <div class="scroll-x scroll-x-dark mt-2 rounded-[0.625rem] border border-line">
+                    <table class="table-hairline audit-table min-w-[34rem] text-[0.72rem]">
+                      <caption class="sr-only">Audit log, newest first (sample data; rows the demos add appear at the top)</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Actor · time</th>
+                          <th scope="col">Action</th>
+                          <th scope="col">Target</th>
+                          <th scope="col">Outcome</th>
+                        </tr>
+                      </thead>
+                      <tbody data-audit-feed="full">
+                        {cp.audit.map((row) => (
+                          <tr>
+                            <td class="whitespace-nowrap">
+                              <span class="block text-ink">{row.actor}</span>
+                              <span class="mt-1 flex items-center gap-1.5">
+                                <span class="font-mono text-[0.64rem] text-faint">{row.time}</span>
+                                <span class={`pill pill-dot ${roleTone[row.role]}`}>{row.role}</span>
+                              </span>
+                            </td>
+                            <td class="font-mono text-ink">{row.action}</td>
+                            <td class="target font-mono text-muted" title={row.target}>{row.target}</td>
+                            <td>
+                              <span class="pill pill-dot pill-ok">{row.outcome}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </div>
-            </figure>
-          </div>
-        ))
-      }
+            </div>
+          </figure>
+        </div>
+
+        <aside class="min-w-0" aria-label="About this view">
+          {
+            cp.views.map((view, i) => (
+              <div class="callouts" data-tab-sync="console" data-for={tabId(view.id)} data-active={i === 0 ? '' : undefined}>
+                <p class="label">{view.route}</p>
+                <h3 class="mt-2 text-lg font-semibold tracking-tight text-ink">{view.title}</h3>
+                <p class="copy mt-2 text-sm leading-relaxed text-muted" set:html={inlineCode(view.description)} />
+                <ul class="mt-4 grid gap-2.5 sm:grid-cols-3 xl:grid-cols-1">
+                  {view.callouts.map((c) => (
+                    <li class="callout card" style={`--tone:${toneVar[c.tone]}`}>
+                      <span class="font-mono text-[0.68rem] font-semibold uppercase tracking-wider" style={`color:${toneVar[c.tone]}`}>
+                        {c.title}
+                      </span>
+                      <p class="copy mt-1 text-[0.8rem] leading-snug text-muted" set:html={inlineCode(c.body)} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          }
+        </aside>
+      </div>
     </div>
   </div>
 </section>
+
+<style>
+  .grid-console {
+    -webkit-mask-image: radial-gradient(ellipse 80% 55% at 50% 55%, #000 25%, transparent 75%);
+    mask-image: radial-gradient(ellipse 80% 55% at 50% 55%, #000 25%, transparent 75%);
+  }
+  .view-switcher {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    max-width: 100%;
+    width: max-content;
+    padding: 0.25rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--line);
+    background: var(--card-glass);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    scrollbar-width: none;
+  }
+  .view-tab {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.45rem;
+    border: 1px solid transparent;
+    border-radius: 0.55rem;
+    padding: 0.45rem 0.8rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--muted);
+    white-space: nowrap;
+    transition:
+      color 0.15s,
+      background-color 0.15s;
+  }
+  @media (max-width: 639px) {
+    .view-switcher {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      width: 100%;
+    }
+    .view-tab {
+      flex-direction: column;
+      gap: 0.2rem;
+      padding: 0.45rem 0.2rem;
+      font-size: 0.68rem;
+    }
+    .frame-back {
+      display: none;
+    }
+  }
+  .view-tab:hover {
+    color: var(--ink);
+  }
+  .view-tab[aria-selected='true'] {
+    color: var(--ink);
+    background: var(--surface);
+    border-color: var(--line-strong);
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 6px 18px -10px rgb(0 0 0 / 0.6);
+  }
+  .view-tab[aria-selected='true'] :global(svg) {
+    color: var(--accent);
+  }
+
+  .frame {
+    background: rgb(13 17 23 / 0.88);
+    box-shadow: var(--shadow-frame);
+    border-radius: 1rem;
+  }
+  .frame-back {
+    position: absolute;
+    inset: 1.25rem -0.75rem -0.75rem 0.75rem;
+    border-radius: 1rem;
+    border: 1px solid var(--line);
+    background: rgb(19 25 36 / 0.45);
+  }
+  .route:not([data-active]) {
+    display: none;
+  }
+  .side-item {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.55rem;
+    border-radius: 0.45rem;
+    padding: 0.35rem 0.5rem;
+    color: var(--muted);
+    text-align: left;
+  }
+  button.side-item:hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
+  .side-static {
+    color: var(--faint);
+  }
+  .side-item[data-active] {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .window-chip {
+    border: 1px solid var(--line);
+    border-radius: 0.35rem;
+    padding: 0.1rem 0.4rem;
+    color: var(--faint);
+  }
+  .window-on {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    background: var(--accent-tint);
+  }
+  .queue-table th,
+  .queue-table td,
+  .dlq-table th,
+  .dlq-table td,
+  .audit-table th,
+  .audit-table td,
+  .viewport table th,
+  .viewport table td {
+    padding: 0.55rem 0.75rem;
+  }
+  .viewport tbody td {
+    vertical-align: middle;
+  }
+  .lat {
+    border-radius: 0.3rem;
+    padding: 0 0.35rem;
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    line-height: 1.15rem;
+    white-space: nowrap;
+  }
+  .lat-95 {
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 12%, transparent);
+  }
+  .lat-99 {
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 12%, transparent);
+  }
+  .lang {
+    border-radius: 0.3rem;
+    padding: 0 0.4rem;
+    font-size: 0.62rem;
+    line-height: 1.15rem;
+    color: var(--tone);
+    border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
+    background: color-mix(in srgb, var(--tone) 10%, transparent);
+  }
+  .scroll-x-dark {
+    background:
+      linear-gradient(90deg, var(--card) 30%, transparent) left / 2.5rem 100% no-repeat local,
+      linear-gradient(270deg, var(--card) 30%, transparent) right / 2.5rem 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.6), transparent) left / 0.9rem 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.6), transparent) right / 0.9rem 100% no-repeat scroll,
+      var(--card);
+  }
+  .run-row {
+    border-radius: 0.6rem;
+    border: 1px solid var(--line);
+    background: var(--card);
+    padding: 0.55rem 0.65rem;
+  }
+  button.run-row:hover {
+    border-color: var(--line-strong);
+  }
+  .run-on {
+    border-color: color-mix(in srgb, var(--pro) 45%, transparent);
+    box-shadow: inset 2px 0 0 var(--pro);
+  }
+  .retry-strip {
+    border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+    background: color-mix(in srgb, var(--warn) 7%, transparent);
+  }
+  .check {
+    width: 0.85rem;
+    height: 0.85rem;
+    accent-color: var(--accent);
+  }
+  .row-inspected {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
+  tr[data-done] {
+    opacity: 0.55;
+  }
+  .outcome {
+    border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+    background: color-mix(in srgb, var(--ok) 9%, transparent);
+    color: var(--ok);
+  }
+  .trace {
+    margin: 0;
+    max-height: 9rem;
+    overflow: auto;
+    border-radius: 0.45rem;
+    border: 1px solid var(--line);
+    background: var(--code-bg);
+    padding: 0.6rem 0.7rem;
+    font-size: 0.64rem;
+    line-height: 1.55;
+    color: var(--err);
+    white-space: pre;
+  }
+  .viewport .audit-table :global(th),
+  .viewport .audit-table :global(td) {
+    padding-inline: 0.6rem;
+  }
+  .audit-table :global(.target) {
+    max-width: 9.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .audit-table :global(td) {
+    vertical-align: middle;
+  }
+  .callouts:not([data-active]) {
+    display: none;
+  }
+  .callout {
+    padding: 0.8rem 0.9rem 0.85rem;
+    border-left: 2px solid var(--tone);
+  }
+  :global(.audit-new) {
+    animation: audit-in 2.4s ease-out;
+  }
+  @keyframes audit-in {
+    from {
+      background: color-mix(in srgb, var(--ok) 22%, transparent);
+    }
+    to {
+      background: transparent;
+    }
+  }
+</style>
+
+<script>
+  import { appendAudit, listenForAudit } from '../lib/audit-feed';
+
+  listenForAudit();
+
+  // The run list picks the simulator's scenario (the two conformance runs it replays).
+  document.querySelectorAll<HTMLButtonElement>('[data-run-pick]').forEach((button, _, all) => {
+    button.addEventListener('click', () => {
+      all.forEach((b) => {
+        b.classList.toggle('run-on', b === button);
+        b.setAttribute('aria-pressed', String(b === button));
+      });
+      document.querySelector<HTMLButtonElement>(`#console-sim [data-sim-scenario="${button.dataset.runPick}"]`)?.click();
+    });
+  });
+  // ...and the simulator's own scenario buttons keep the run list in step.
+  document.querySelectorAll<HTMLButtonElement>('#console-sim [data-sim-scenario]').forEach((b) =>
+    b.addEventListener('click', () => {
+      document.querySelectorAll<HTMLButtonElement>('[data-run-pick]').forEach((r) => {
+        const on = r.dataset.runPick === b.dataset.simScenario;
+        r.classList.toggle('run-on', on);
+        r.setAttribute('aria-pressed', String(on));
+      });
+    }),
+  );
+
+  // Dead letters: selection, bulk re-drive and the inspector's re-drive. Each re-drive appends a `dlq.redrive` row
+  // (target `dlq`, detail "<n> jid(s)", as src/services/api/resources/dead_letters.cr writes it).
+  document.querySelectorAll<HTMLElement>('[data-dlq]').forEach((root) => {
+    const checks = Array.from(root.querySelectorAll<HTMLInputElement>('[data-dlq-check]'));
+    const count = root.querySelector<HTMLElement>('[data-dlq-count]')!;
+    const bulk = root.querySelector<HTMLButtonElement>('[data-dlq-redrive]')!;
+    const one = root.querySelector<HTMLButtonElement>('[data-dlq-redrive-one]')!;
+    const outcome = root.querySelector<HTMLElement>('[data-dlq-outcome]')!;
+    const reset = root.querySelector<HTMLButtonElement>('[data-dlq-reset]')!;
+    const initial = checks.map((c) => c.checked);
+
+    const refresh = () => {
+      const n = checks.filter((c) => c.checked && !c.disabled).length;
+      count.textContent = String(n);
+      bulk.disabled = n === 0;
+    };
+    const redrive = (rows: HTMLElement[]) => {
+      rows.forEach((row) => {
+        row.setAttribute('data-done', '');
+        row.querySelector<HTMLElement>('[data-dlq-done]')!.hidden = false;
+        const check = row.querySelector<HTMLInputElement>('[data-dlq-check]')!;
+        check.checked = false;
+        check.disabled = true;
+      });
+      const n = rows.length;
+      outcome.textContent = `${n} job${n === 1 ? '' : 's'} re-driven · succeeded ${n} · missing 0 · unredrivable 0. Audited as dlq.redrive.`;
+      outcome.classList.remove('hidden');
+      appendAudit({ actor: 'ada@example.com', role: 'admin', action: 'dlq.redrive', target: 'dlq', detail: `${n} jid${n === 1 ? '' : 's'}`, outcome: 'success' });
+      reset.hidden = false;
+      refresh();
+      if (root.querySelector('[data-dlq-row][data-jid="' + one.dataset.jid + '"][data-done]')) one.disabled = true;
+    };
+
+    checks.forEach((c) => c.addEventListener('change', refresh));
+    bulk.addEventListener('click', () => {
+      const rows = checks.filter((c) => c.checked && !c.disabled).map((c) => c.closest<HTMLElement>('[data-dlq-row]')!);
+      if (rows.length) redrive(rows);
+    });
+    one.addEventListener('click', () => {
+      const row = root.querySelector<HTMLElement>(`[data-dlq-row][data-jid="${one.dataset.jid}"]`);
+      if (row && !row.hasAttribute('data-done')) redrive([row]);
+    });
+    reset.addEventListener('click', () => {
+      root.querySelectorAll<HTMLElement>('[data-dlq-row]').forEach((row, i) => {
+        row.removeAttribute('data-done');
+        row.querySelector<HTMLElement>('[data-dlq-done]')!.hidden = true;
+        const check = row.querySelector<HTMLInputElement>('[data-dlq-check]')!;
+        check.disabled = false;
+        check.checked = initial[i];
+      });
+      outcome.classList.add('hidden');
+      one.disabled = false;
+      reset.hidden = true;
+      refresh();
+      bulk.focus();
+    });
+    refresh();
+  });
+</script>

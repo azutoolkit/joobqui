@@ -4,6 +4,10 @@ import Navbar from '../components/Navbar.astro';
 import Footer from '../components/Footer.astro';
 import { site } from '../data/site.config';
 import { url } from '../lib/url';
+// The two critical font files (latin, the variable weights): preloaded so the hero's text and code do not swap late.
+// Same files the @fontsource imports in global.css reference, so Vite emits each once.
+import interLatin from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
+import monoLatin from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url';
 
 interface Props {
   title?: string;
@@ -22,15 +26,13 @@ const canonical = new URL(Astro.url.pathname, Astro.site).toString();
   <head>
     <meta charset="utf-8" />
     <script is:inline>
-      // Before first paint: the saved theme, else the system setting, else dark.
+      // Before first paint: the saved theme, else dark (the site is designed dark first; the navbar toggles it).
       (function () {
         var theme = null;
         try {
           theme = localStorage.getItem('joobq-theme');
         } catch (e) {}
-        if (theme !== 'light' && theme !== 'dark') {
-          theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-        }
+        if (theme !== 'light' && theme !== 'dark') theme = 'dark';
         document.documentElement.setAttribute('data-theme', theme);
       })();
     </script>
@@ -38,8 +40,10 @@ const canonical = new URL(Astro.url.pathname, Astro.site).toString();
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    <link rel="preload" href={interLatin} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={monoLatin} as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href={url('/favicon.svg')} />
-    <meta name="theme-color" content="#0f151d" />
+    <meta name="theme-color" content="#07090e" />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
@@ -59,7 +63,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site).toString();
 
     <script>
       // Theme toggle ([data-theme-toggle] in the Navbar). Hidden without JavaScript.
-      const themeColor = { dark: '#0f151d', light: '#f6f7f9' } as const;
+      const themeColor = { dark: '#07090e', light: '#f7f8fa' } as const;
       function applyTheme(theme: 'dark' | 'light') {
         document.documentElement.setAttribute('data-theme', theme);
         document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor[theme]);
@@ -83,10 +87,12 @@ const canonical = new URL(Astro.url.pathname, Astro.site).toString();
         });
       });
 
-      // Accessible tabs for every [data-tabs] group (CodeTabs, ConsolePreview).
-      // Markup: [role=tablist] > [role=tab][aria-controls=<panel id>], and [role=tabpanel] panels.
-      function select(group: Element, tab: HTMLElement) {
-        group.querySelectorAll<HTMLElement>(':scope [role="tab"]').forEach((t) => {
+      // Accessible tabs for every [data-tabs] group (hero workbench, SDK switcher, console views).
+      // Markup: [role=tablist] > [role=tab][aria-controls=<panel id>], and [role=tabpanel] panels. Arrow keys move
+      // and select (automatic activation), Home and End jump to the ends. A group may set data-tabs-sync="<name>":
+      // elements with [data-tab-sync="<name>"][data-for="<tab id>"] get data-active on the matching tab.
+      function select(group: HTMLElement, tab: HTMLElement) {
+        group.querySelectorAll<HTMLElement>('[role="tab"]').forEach((t) => {
           if (t.closest('[data-tabs]') !== group) return;
           const on = t === tab;
           t.setAttribute('aria-selected', String(on));
@@ -94,15 +100,23 @@ const canonical = new URL(Astro.url.pathname, Astro.site).toString();
           const panel = document.getElementById(t.getAttribute('aria-controls') ?? '');
           if (panel) panel.hidden = !on;
         });
+        const sync = group.dataset.tabsSync;
+        if (sync) {
+          document.querySelectorAll<HTMLElement>(`[data-tab-sync="${sync}"]`).forEach((el) => {
+            el.toggleAttribute('data-active', el.dataset.for === tab.id);
+          });
+        }
+        group.dispatchEvent(new CustomEvent('tabchange', { detail: { id: tab.id } }));
       }
-      document.querySelectorAll('[data-tabs]').forEach((group) => {
+      document.querySelectorAll<HTMLElement>('[data-tabs]').forEach((group) => {
         const tabs = Array.from(group.querySelectorAll<HTMLElement>('[role="tab"]')).filter(
           (t) => t.closest('[data-tabs]') === group,
         );
         tabs.forEach((tab, i) => {
           tab.addEventListener('click', () => select(group, tab));
           tab.addEventListener('keydown', (event) => {
-            const keys: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1 };
+            const vertical = tab.closest('[role="tablist"]')?.getAttribute('aria-orientation') === 'vertical';
+            const keys: Record<string, number> = vertical ? { ArrowDown: 1, ArrowUp: -1 } : { ArrowRight: 1, ArrowLeft: -1 };
             let next: HTMLElement | undefined;
             if (event.key in keys) next = tabs[(i + keys[event.key] + tabs.length) % tabs.length];
             if (event.key === 'Home') next = tabs[0];
@@ -114,7 +128,71 @@ const canonical = new URL(Astro.url.pathname, Astro.site).toString();
             }
           });
         });
+        // Elements outside the tablist that switch a tab ([data-select-tab="<tab id>"], e.g. the console sidebar).
+        group.querySelectorAll<HTMLElement>('[data-select-tab]').forEach((el) => {
+          el.addEventListener('click', () => {
+            const tab = document.getElementById(el.dataset.selectTab ?? '');
+            if (tab) select(group, tab);
+          });
+        });
       });
+
+      // Copy buttons: [data-copy] copies the text of the visible <pre> blocks inside its [data-copy-scope].
+      document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((button) => {
+        const label = button.querySelector<HTMLElement>('[data-copy-label]');
+        const idle = label?.textContent ?? '';
+        let timer: number | undefined;
+        button.hidden = false;
+        button.addEventListener('click', async () => {
+          const scope = button.closest('[data-copy-scope]');
+          const panel = scope?.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])') ?? scope;
+          const text = Array.from(panel?.querySelectorAll('pre') ?? [])
+            .map((pre) => pre.textContent ?? '')
+            .join('\n\n');
+          let ok = true;
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {
+            ok = false;
+          }
+          button.dataset.state = ok ? 'copied' : 'failed';
+          if (label) label.textContent = ok ? 'Copied' : 'Copy failed';
+          window.clearTimeout(timer);
+          timer = window.setTimeout(() => {
+            delete button.dataset.state;
+            if (label) label.textContent = idle;
+          }, 2000);
+        });
+      });
+
+      // Scroll-spy: the nav link of the section in view gets aria-current="true".
+      const spyLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-spy]'));
+      const spyTargets = Array.from(new Set(spyLinks.map((a) => a.dataset.spy!)))
+        .map((id) => document.getElementById(id))
+        .filter((el): el is HTMLElement => el !== null);
+      if (spyTargets.length && 'IntersectionObserver' in window) {
+        const visible = new Map<string, number>();
+        const observer = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((e) => visible.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0));
+            let current = '';
+            let best = 0;
+            spyTargets.forEach((t) => {
+              const r = visible.get(t.id) ?? 0;
+              if (r > best) {
+                best = r;
+                current = t.id;
+              }
+            });
+            spyLinks.forEach((a) => {
+              if (a.dataset.spy === current) a.setAttribute('aria-current', 'true');
+              else a.removeAttribute('aria-current');
+            });
+          },
+          { rootMargin: '-35% 0px -55% 0px', threshold: [0, 0.01, 0.25, 0.5, 1] },
+        );
+        spyTargets.forEach((t) => observer.observe(t));
+      }
     </script>
   </body>
 </html>

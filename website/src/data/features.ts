@@ -82,8 +82,8 @@ export const pillars: Pillar[] = [
   {
     edition: 'pro',
     name: 'JoobQ Pro',
-    tag: 'Commercial shard · licence key',
-    summary: 'A durable workflow engine and production extensions on top of the same queues. Every Pro feature checks a licence key.',
+    tag: 'Commercial shard · Pro key',
+    summary: 'A durable workflow engine and production extensions on top of the same queues. Every Pro feature checks a Pro key.',
     points: [
       'Workflows whose state is a fold of an append-only Redis history',
       'Sagas: compensations run newest first on failure or cancel',
@@ -97,7 +97,7 @@ export const pillars: Pillar[] = [
     edition: 'console',
     name: 'JoobQUI',
     tag: 'Self-hosted console · licensed',
-    summary: 'An operator console and SDK gateway you run next to your workers, with your data in your database. It needs a licence key from the portal.',
+    summary: 'An operator console and SDK gateway you run next to your workers, with your data in your database. Licensed through the portal: Sign in with JoobQ once, no key to paste.',
     points: [
       'Live KPIs, queues, jobs and dead letters over a WebSocket stream',
       'Workflow graph, event history with time travel, bulk actions',

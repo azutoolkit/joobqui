@@ -1,0 +1,215 @@
+---
+import { Code } from 'astro:components';
+import { Copy, Check, GitBranch, CircleCheck } from '@lucide/astro';
+import type { CodeExample, CodeLang } from '../data/code-examples';
+import { editionLabels } from '../data/features';
+import { inlineCode } from '../lib/text';
+
+// The hero's code workbench: an editor window whose tabs are the files of each sample, a tier badge per tab, a copy
+// button and a status bar saying what the sample shows. Tabs use the shared [data-tabs] script (BaseLayout).
+interface Props {
+  examples: CodeExample[];
+  id: string;
+}
+const { examples, id } = Astro.props;
+const tier = { oss: 'tier-oss', pro: 'tier-pro', console: 'tier-ui' } as const;
+// Small file-type glyphs drawn for the page (a coloured square with a letter, like an editor's file icon).
+const fileIcon: Partial<Record<CodeLang, { mark: string; tone: string }>> = {
+  crystal: { mark: 'cr', tone: 'var(--accent)' },
+  python: { mark: 'py', tone: '#facc15' },
+  bash: { mark: '$_', tone: 'var(--ok)' },
+  text: { mark: 'env', tone: 'var(--warn)' },
+};
+const iconFor = (lang: CodeLang) => fileIcon[lang] ?? { mark: '•', tone: 'var(--muted)' };
+---
+
+<div class="force-dark relative">
+  <div class="orb orb-cyan -left-16 -top-10 h-72 w-72" aria-hidden="true"></div>
+  <div class="orb orb-indigo -bottom-16 -right-10 h-72 w-80" aria-hidden="true"></div>
+  <div data-tabs data-copy-scope class="ide card relative overflow-hidden">
+    <div class="flex items-center gap-3 border-b border-line bg-surface-2/90 px-3.5 py-2.5">
+      <span class="flex gap-1.5" aria-hidden="true">
+        <span class="size-2.5 rounded-full bg-[#ff5f57]/85"></span>
+        <span class="size-2.5 rounded-full bg-[#febc2e]/85"></span>
+        <span class="size-2.5 rounded-full bg-[#28c840]/85"></span>
+      </span>
+      <span class="min-w-0 flex-1 truncate text-center font-mono text-[0.6875rem] text-faint">~/billing — joobq workbench</span>
+      <button
+        type="button"
+        data-copy
+        hidden
+        class="copy-btn inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2 py-1 font-mono text-[0.6875rem] text-muted hover:border-line-strong hover:text-ink"
+      >
+        <Copy size={13} class="i-copy" aria-hidden="true" />
+        <Check size={13} class="i-done" aria-hidden="true" />
+        <span data-copy-label aria-live="polite">Copy snippet</span>
+      </button>
+    </div>
+
+    <div role="tablist" aria-label="Code samples" class="tabbar flex overflow-x-auto border-b border-line bg-surface-2/60">
+      {
+        examples.map((example, i) => {
+          const first = example.files[0];
+          const icon = iconFor(first.lang);
+          return (
+            <button
+              type="button"
+              role="tab"
+              id={`${id}-tab-${example.id}`}
+              aria-controls={`${id}-panel-${example.id}`}
+              aria-selected={i === 0 ? 'true' : 'false'}
+              tabindex={i === 0 ? 0 : -1}
+              title={example.label}
+              class="ide-tab flex shrink-0 items-center gap-1.5 whitespace-nowrap border-r border-line px-2 py-2.5 font-mono text-[0.68rem] text-muted"
+            >
+              <span class="file-icon" style={`--tone:${icon.tone}`} aria-hidden="true">
+                {icon.mark}
+              </span>
+              <span>{example.files.map((f) => f.filename).join(' · ')}</span>
+              {example.product && <span class={`tier-dot ${tier[example.product]}`} aria-hidden="true" />}
+              <span class="sr-only">: {example.label}{example.product ? ` (${editionLabels[example.product]})` : ''}</span>
+            </button>
+          );
+        })
+      }
+    </div>
+
+    {
+      examples.map((example, i) => (
+        <div role="tabpanel" id={`${id}-panel-${example.id}`} aria-labelledby={`${id}-tab-${example.id}`} hidden={i !== 0}>
+          <div class="crumb flex items-center gap-2 border-b border-line bg-[var(--code-bg)] px-4 py-1.5 font-mono text-[0.66rem]">
+            <span class="min-w-0 truncate text-muted">{example.label}</span>
+            {example.product && <span class={`tier ml-auto shrink-0 ${tier[example.product]}`}>{editionLabels[example.product]}</span>}
+          </div>
+          <div class="ide-body max-h-[26rem] overflow-y-auto bg-[var(--code-bg)]" tabindex="0" aria-label={`${example.label}: code`}>
+            {example.files.map((file) => (
+              <div>
+                {example.files.length > 1 && (
+                  <div class="sticky top-0 z-[1] flex items-center gap-2 border-b border-line bg-surface-2/95 px-4 py-1.5 font-mono text-[0.65rem] text-faint">
+                    <span class="file-icon" style={`--tone:${iconFor(file.lang).tone}`} aria-hidden="true">
+                      {iconFor(file.lang).mark}
+                    </span>
+                    {file.filename}
+                  </div>
+                )}
+                <div class="code-block">
+                  <Code code={file.code} lang={file.lang} themes={{ light: 'github-light', dark: 'github-dark-default' }} defaultColor={false} />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p class="copy border-t border-line bg-surface px-4 py-2.5 text-[0.78rem] leading-relaxed text-muted" set:html={inlineCode(example.caption)} />
+          <div class="statusbar flex items-center gap-3 overflow-x-auto px-3 py-1.5 font-mono text-[0.65rem]">
+            <span class="flex shrink-0 items-center gap-1 text-ink/90">
+              <GitBranch size={11} aria-hidden="true" />
+              main
+            </span>
+            {example.status?.map((s) => (
+              <span class="flex shrink-0 items-center gap-1">
+                <CircleCheck size={11} class="text-ok" aria-hidden="true" />
+                {s}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  .ide {
+    background: rgb(13 17 23 / 0.86);
+    box-shadow: var(--shadow-frame);
+  }
+  .tabbar {
+    scrollbar-width: none;
+  }
+  .tabbar::-webkit-scrollbar {
+    display: none;
+  }
+  .ide-tab {
+    position: relative;
+    transition:
+      color 0.15s,
+      background-color 0.15s;
+  }
+  .ide-tab:hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
+  .ide-tab[aria-selected='true'] {
+    color: var(--ink);
+    background: var(--code-bg);
+    border-color: var(--line);
+  }
+  .ide-tab[aria-selected='true']::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: linear-gradient(90deg, var(--accent), var(--pro-solid));
+  }
+  .file-icon {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.15rem;
+    height: 1.05rem;
+    padding: 0 0.2rem;
+    border-radius: 0.25rem;
+    font-size: 0.55rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
+  }
+  .tier {
+    border-radius: 9999px;
+    padding: 0 0.45rem;
+    font-size: 0.6rem;
+    line-height: 1.1rem;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  .tier-dot {
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 9999px;
+    background: currentColor;
+    box-shadow: 0 0 8px currentColor;
+  }
+  .tier-oss {
+    color: var(--accent);
+  }
+  .tier-pro {
+    color: var(--pro);
+  }
+  .tier-ui {
+    color: var(--ok);
+  }
+  .statusbar {
+    color: var(--muted);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, var(--surface-2)), var(--surface-2));
+    border-top: 1px solid var(--line);
+  }
+  .ide-body :global(.code-block pre) {
+    font-size: 0.78rem;
+  }
+  .copy-btn .i-done {
+    display: none;
+  }
+  .copy-btn[data-state='copied'] {
+    color: var(--ok);
+    border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  }
+  .copy-btn[data-state='copied'] .i-done {
+    display: block;
+  }
+  .copy-btn[data-state='copied'] .i-copy {
+    display: none;
+  }
+  .copy-btn[data-state='failed'] {
+    color: var(--err);
+  }
+</style>

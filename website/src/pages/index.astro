@@ -1,21 +1,31 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Hero from '../components/Hero.astro';
+import TrustBar from '../components/TrustBar.astro';
 import EcosystemPillars from '../components/EcosystemPillars.astro';
 import FeatureGrid from '../components/FeatureGrid.astro';
+import WorkflowsVisual from '../components/WorkflowsVisual.astro';
 import ConsolePreview from '../components/ConsolePreview.astro';
 import EditionComparison from '../components/EditionComparison.astro';
 import PricingCards from '../components/PricingCards.astro';
 import FAQ from '../components/FAQ.astro';
 import SdkInstall from '../components/SdkInstall.astro';
 import { featureSections } from '../data/features';
+
+// Sections in the order of the navigation: #features, #sdks, #workflows, #console, #comparison, #pricing.
+const queues = featureSections.find((s) => s.id === 'features')!;
+const workflows = featureSections.find((s) => s.id === 'workflows')!;
 ---
 
 <BaseLayout landing>
   <Hero />
+  <TrustBar />
   <EcosystemPillars />
+  <FeatureGrid section={queues} />
   <SdkInstall />
-  {featureSections.map((section) => <FeatureGrid section={section} />)}
+  <FeatureGrid section={workflows}>
+    <WorkflowsVisual />
+  </FeatureGrid>
   <ConsolePreview />
   <EditionComparison />
   <PricingCards />

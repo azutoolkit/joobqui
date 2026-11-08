@@ -56,11 +56,13 @@ no longer read by the website.
 | What | File |
 | --- | --- |
 | Pricing tiers, prices, card bullets | `src/data/pricing.ts` (set `placeholder: false` once a price is real) |
-| Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false` or a short string |
+| Comparison table rows | `src/data/comparison.ts`: append `{ feature, oss, pro, console }` to a group; a cell is `true`, `false`, a short string or `{ text, partial?, note? }` (footnotes in `comparisonNotes`). The first group is the summary shown folded |
 | Feature grid and the three pillars | `src/data/features.ts` (icons: add a lucide name to `IconName` and to `ICONS` in `FeatureGrid.astro`) |
 | Hero code tabs | `src/data/code-examples.ts`: regions of the conformance workers (`examples/conformance/<lang>/`) and the docs site's Quickstart commands, copied unchanged (dedented), never written for the page |
-| SDK install tabs (landing page) | `src/data/sdks.ts`: only install methods that work today (path dependencies for the 8 SDKs, none is on a registry) |
-| Console mock-ups | `src/data/console-preview.ts` |
+| SDK install tabs, language tiles and data-flow diagram | `src/data/sdks.ts`: only install methods that work today (path dependencies for the 8 SDKs, none is on a registry); the diagram follows `docs/site/evaluate/architecture.md` |
+| Console mock-up (#console) | `src/data/console-preview.ts` |
+| Saga / signal simulator, the #workflows contrast card | `src/data/workflow-sim.ts` |
+| Licence terms and the sovereignty strip under pricing | `src/data/pricing.ts` (`licenceTerms`, `sovereignty`) |
 | FAQ | `src/data/faq.ts` |
 | Hero copy, nav, footer, links, versions, the Control Plane Login URL (`controlPlaneUrl`) | `src/data/site.config.ts` |
 
@@ -99,30 +101,49 @@ The output is plain files in `dist/`. Two environment variables control URLs at 
 
 In components use `url()` from `src/lib/url.ts`, which adds `BASE_PATH`; the docs site gets it through `DOCS_BASE`.
 
-## 5. Theme tokens
+## 5. Theme tokens ("Precision Infrastructure")
 
-The look follows the JoobQUI control-plane console. Every colour is a CSS variable in `src/styles/global.css`:
-dark values on `:root`, light values on `:root[data-theme='light']`, mapped to Tailwind names in `@theme inline`
-(`bg-surface`, `text-muted`, `text-accent`, `border-line`, ...). Components never use raw colours.
+Dark first. Every colour is a CSS variable in `src/styles/global.css`: dark values on `:root` (and `.force-dark`),
+light values on `:root[data-theme='light']`, mapped to Tailwind names in `@theme inline` (`bg-surface`, `bg-card`,
+`text-muted`, `text-accent`, `border-line`, ...). Components never use raw colours. `.force-dark` re-declares the dark
+values on an element: the hero workbench, the console frame and the simulator are dark glass in either theme.
 
-| Token | Dark | Light | Use |
-| --- | --- | --- | --- |
-| `bg` / `surface` / `surface-2` | `#0f151d` / `#11161f` / `#0c1118` | `#f6f7f9` / `#ffffff` / `#eef0f3` | Page, cards, banded sections |
-| `line` | `#202731` | `#dfe3e8` | 1px borders |
-| `ink` / `muted` / `faint` | `#e8ebf1` / `#a0a6b0` / `#8a919c` | `#171717` / `#4c505a` / `#5d626c` | Text |
-| `accent` | `#19cec6` | `#006d6d` | The only accent: links, eyebrows, primary button |
-| `ok` / `warn` / `err` | `#8fc990` / `#c7b77c` / `#fb9890` | `#064b34` / `#7d6700` / `#c01d27` | Status pills only |
-| `pro` | `#a78bfa` | `#7c3aed` | Small marker for JoobQ Pro, nothing else |
+| Token | Dark | Use |
+| --- | --- | --- |
+| `bg` / `surface` / `card` | `#07090e` / `#0d1117` / `#131924` | Canvas, elevated surfaces, interactive cards (`.card`: glass, blur 16px) |
+| `line` / `line-strong` | white 8% / 18% | 1px borders, and the hover border; `.card::before` draws the specular top edge |
+| `ink` / `muted` / `faint` | `#e8ecf3` / `#a6aebd` / `#8b94a5` | Text |
+| `accent`, `accent-2` | `#22d3ee` → `#06b6d4` | JoobQ core, Crystal, the primary action |
+| `pro`, `pro-solid`, `pro-2` | `#a5b4fc`, `#818cf8` → `#6366f1` | JoobQ Pro, workflows |
+| `ok` / `warn` / `err` | `#34d399` / `#fbbf24` / `#fb7185` (solids `#10b981` / `#f59e0b` / `#f43f5e`) | JoobQUI and healthy / wait_for and compensation / NonRetryableError and dead letters |
 
-- To change the accent, set `--accent`, `--accent-hover`, `--accent-ink` (text on the accent) and `--accent-tint`
-  in both blocks. Keep text tokens at 4.5:1 or more against `bg`, `surface` and `surface-2` (WCAG AA); the light
-  accent is darker than the console's `#007c7c` for that reason.
-- Building blocks: `.panel`, `.eyebrow`, `.label`, `.pill` + `.pill-{ok,warn,err,accent,pro,neutral}` (`.pill-dot`
-  adds the dot), `.kpi`, `.icon-tile`, `.btn-primary`, `.btn-secondary`, `.table-hairline`. No glows, gradient text
-  or shadows beyond the panel hairline.
+- Keep text tokens at 4.5:1 or more against `bg`, `surface` and `card` in both themes (WCAG AA); the light values are
+  darker for that reason. Change a colour in both blocks.
+- The docs site copies the accent (`--vp-c-brand-*` in `docs/site/.vitepress/theme/style.css`): keep it in step.
+- Type: Inter (body, and tight display headings via `.display` / `.h2`), JetBrains Mono for code, versions and metrics.
+  Both come from the pinned `@fontsource-variable/*` packages; `BaseLayout.astro` preloads their two latin files.
+- Building blocks: `.card` (+ `.card-hover`), `.panel`, `.eyebrow` (+ `-pro`, `-ok`), `.label`, `.pill` +
+  `.pill-{ok,warn,err,accent,pro,neutral}` (`.pill-dot` adds the dot), `.kpi`, `.btn-primary`, `.btn-secondary`,
+  `.btn-ghost`, `.table-hairline`, `.scroll-x` (horizontal scroller with edge shadows), `.pulse-dot`.
+- Atmosphere, decorative only: `.grid-bg` (32px grid faded by a radial mask) behind the hero and `#console`, `.orb`
+  (blurred glow, about 15% opacity) behind the workbench, the console frame and the simulator, `.gradient-text` on the
+  hero's key nouns. Every animation stops under `prefers-reduced-motion`.
 - The theme: an inline script in `BaseLayout.astro` sets `data-theme` before first paint (saved choice in
-  `localStorage` key `joobq-theme`, else the system setting, else dark); the navbar button toggles it.
-- Code blocks use Shiki's dual themes (`github-light` / `github-dark-dimmed`, set in `CodeTabs.astro`)
-  and follow `data-theme` through the `--shiki-*` variables.
-- Trust cues (hero, console mock-up) are `trust` in `src/data/site.config.ts`. Only claims the source backs: no
-  certifications, SLAs, customer logos or "tamper-proof" audit.
+  `localStorage` key `joobq-theme`, else dark); the navbar button toggles it.
+- Code blocks use Shiki's dual themes (`github-light` / `github-dark-default` in the workbench, `github-dark-dimmed` in
+  `CodeTabs.astro`) and follow `data-theme` through the `--shiki-*` variables.
+- Trust cues (hero bento, guarantees bar) are `trust` and `guarantees` in `src/data/site.config.ts`. Only claims the
+  source backs: no certifications, SLAs, customer logos, benchmarks or "tamper-proof" audit, and never "no
+  telemetry" (the server checks in with the licence portal every 15 minutes).
+
+## 6. Interactive parts
+
+All vanilla scripts in the components, no framework:
+
+- Tabs: every `[data-tabs]` group (hero workbench, SDK install, console views) uses the script in `BaseLayout.astro`
+  (arrow keys, Home, End, `aria-selected`, `hidden`; `data-tabs-sync` moves `data-active` on elements outside the
+  tablist, such as the console's callouts, address bar and sidebar).
+- `SagaSimulator.astro` (data in `src/data/workflow-sim.ts`) replays the conformance workflows on timers (no
+  randomness); it appears in `#workflows` and in the console's workflow view. Calls an operator makes (the signal, a
+  re-drive, the console's dead-letter re-drive) go through `src/lib/audit-feed.ts`, which appends the row to every
+  `<tbody data-audit-feed>` on the page, with the real action names (`dlq.redrive`, `METHOD /path`).

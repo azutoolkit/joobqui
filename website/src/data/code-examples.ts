@@ -35,6 +35,8 @@ export interface CodeExample {
   product?: 'oss' | 'pro' | 'console';
   /** Plain label shown instead of the edition pill. */
   badge?: string;
+  /** The hero workbench's status bar: what the sample shows, only claims the code on screen backs. */
+  status?: string[];
   files: CodeFile[];
 }
 
@@ -44,6 +46,7 @@ export const heroExamples: CodeExample[] = [
     label: 'Define a Job',
     caption: 'A typed Crystal job with an AES-256-GCM sealed field, and a delayed enqueue of it. MIT licensed; tested against a real server.',
     product: 'oss',
+    status: ['AES-256-GCM sealed field', 'retries: 3', 'delayed enqueue 1.5 s'],
     files: [
       {
         filename: 'worker.cr',
@@ -85,6 +88,7 @@ when "conf.produce"
     label: 'Jobs in 8 More Languages',
     caption: 'The same kind of jobs in Python, through the SDK gateway of a self-hosted JoobQUI: retries, a non-retryable failure and a delayed enqueue.',
     product: 'console',
+    status: ['SDK gateway', 'retry until attempt 3', 'NonRetryableError → dead letter', 'delay_ms=1500'],
     files: [
       {
         filename: 'worker.py',
@@ -117,6 +121,7 @@ def produce_job(payload, ctx):
     caption:
       'A saga whose failed charge releases the reservation, and a run that waits for an approve signal: in Crystal on the engine, and in Python as a blueprint the engine conducts.',
     product: 'pro',
+    status: ['event-sourced saga', 'compensate: release', 'wait_for signal "approve" · 60 s timeout'],
     files: [
       {
         filename: 'worker.cr',
@@ -150,26 +155,32 @@ wf("signal").step("before", before).wait_for("approval", signal="approve", timeo
     id: 'console',
     label: 'Run Self-Hosted Console',
     caption:
-      'The Quickstart: Docker Compose runs the licensed server (the image of your release, with a licence key in secrets/) beside PostgreSQL, Redis and Caddy, then you create the first admin.',
+      'The Quickstart: Docker Compose runs the licensed server beside PostgreSQL, Redis and Caddy. There is no licence key: you open the server, enter the setup code from its log and Sign in with JoobQ, then create the first admin.',
     product: 'console',
+    status: ['self-hosted', 'Docker Compose', 'settings and licence in /data', 'Sign in with JoobQ'],
     files: [
       {
         filename: 'deploy/.env',
         lang: 'text',
         code: `JOOBQUI_SELF_HOSTED_IMAGE=ghcr.io/azutoolkit/joobqui-selfhosted:<your release tag>
-JOOBQUI_SELF_HOSTED_PUBLIC_ORIGIN=https://queues.example.com
 JOOBQUI_SELF_HOSTED_DOMAIN=queues.example.com`,
       },
       {
         filename: 'terminal',
         lang: 'bash',
-        code: `# From the Quickstart: run it from a joobqui checkout, after writing secrets/ and deploy/.env
+        code: `# From the Quickstart: run it from the folder that holds deploy/, after writing secrets/ and deploy/.env
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile redis run --rm migrate
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env --profile redis --profile https up -d
+
+# Until it has a licence the server serves its setup page: open it, enter this code, Sign in with JoobQ
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app | grep -A4 "not set up yet"
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
 
 # Sign-up is closed by default: the first account made on the command line is an admin
-docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui accounts:create admin@example.com admin`,
+docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui accounts:create admin@example.com admin
+
+# Just trying it? One container, nothing configured: the setup page asks for everything
+docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-selfhosted:latest`,
       },
     ],
   },
