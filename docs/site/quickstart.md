@@ -56,15 +56,20 @@ Until it has a licence the server serves only its setup page. Find the one-time 
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app | grep -A4 "not set up yet"
 ```
 
-Open `https://queues.example.com/`, enter the code and the public address, and choose **Sign in with JoobQ**. Sign in at
-app.joobq.io as an organization admin and confirm **Connect this server**. The server saves its licence in `/data` and
-restarts into the console. Then check it:
+Open `https://queues.example.com/`, enter the code and the public address, and choose **Sign in with JoobQ**. The page
+shows a short code (also in the log). Choose **Open JoobQ**, sign in at app.joobq.io as an organization admin, check
+that the address is your server's and choose **Approve**. Only approve a code your own server shows you. The server
+saves its licence in `/data` and the page moves on; save and it restarts into the console. Then check it:
 
 ```sh
 docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env exec app ./joobqui doctor
 ```
 
 `doctor` checks the database, Redis, the session secret and the licence.
+
+No browser near the server? `./joobqui connect --url https://queues.example.com` prints the code instead. For
+unattended installs, create an enrollment token on the portal's licensing page and start the server with
+`JOOBQUI_ENROLLMENT_TOKEN` set (see [Licence and Pro key](/operate/licence)).
 
 ## 4. Create the first admin
 

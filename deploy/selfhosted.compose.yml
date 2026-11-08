@@ -17,7 +17,8 @@ x-selfhosted: &selfhosted
     DATABASE_URL_FILE: /run/secrets/database_url
     SESSION_SECRET_FILE: /run/secrets/session_secret
     REDIS_URL_FILE: /run/secrets/redis_url
-    # No licence key: on first start open the console and Sign in with JoobQ; the licence is saved in the data volume.
+    # No licence key: on first start open the console, choose Sign in with JoobQ and approve the code it shows on the portal
+    # (or set JOOBQUI_ENROLLMENT_TOKEN for an unattended start); the licence is saved in the data volume.
     # The bearer token every SDK worker and producer sends (at least 32 random characters).
     JOOBQUI_SDK_TOKEN_FILE: /run/secrets/sdk_token
     # Only if your jobs have sealed fields: id:key entries, the same on every process that seals or opens them.

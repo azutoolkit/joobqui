@@ -38,16 +38,17 @@ docker run -d -p 4000:4000 -v joobqui-data:/data ghcr.io/azutoolkit/joobqui-self
    on every restart until setup is finished.
 2. Open the server at its HTTPS address and enter the code. The setup page itself is plain HTTP: put a TLS proxy in
    front, or open it only from a trusted network.
-3. Enter the public address (`https://...`) and choose **Sign in with JoobQ**: sign in at app.joobq.io as an admin of an
-   organization with a paid self-hosted licence and confirm **Connect this server**. The server fetches its licence
-   itself; no key is copied or pasted.
+3. Enter the public address (`https://...`) and choose **Sign in with JoobQ**: the page shows a short code. An admin of
+   an organization with a paid self-hosted licence approves it at app.joobq.io (**Open JoobQ**). The server fetches its
+   licence itself; no key is copied or pasted. Only approve a code your own server shows you.
 4. Enter Redis and PostgreSQL (**Test** checks them), then **Save and start**. The server saves everything encrypted in
    `/data/joobqui.conf` (with its key `joobqui.key` beside it, or `JOOBQUI_BOOTSTRAP_KEY`), generates `SESSION_SECRET`,
    `JOOBQUI_SECRETS_KEY` and `JOOBQUI_PAYLOAD_KEYS` itself, and restarts into the console.
 
 Environment variables still work and always win over saved values. A server configured entirely by its environment (as
-the Compose deployment is) still opens the setup page once, only to **Sign in with JoobQ**. `JOOBQUI_SETUP=off` skips
-the setup page; a server without a licence then refuses to start and says to sign in with JoobQ.
+the Compose deployment is) still opens the setup page once, only to connect; with `JOOBQUI_ENROLLMENT_TOKEN` it connects
+itself and shows no setup page at all (see [Licence and Pro key](./licence.md)). `JOOBQUI_SETUP=off` skips the setup page;
+a server without a licence then refuses to start and says how to connect it.
 
 ## What it needs
 

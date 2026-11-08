@@ -42,8 +42,32 @@ tier does not include single sign-on.
 **Why.** The server has no licence: it was never connected, its `/data` volume is new or was lost, or another server
 was connected at the same address and replaced it.
 
-**What to do.** Start it without `JOOBQUI_SETUP=off`, enter the setup code from the log and choose **Sign in with
-JoobQ** as an admin of your organization. Check that `/data` is a mounted volume that outlives the container.
+**What to do.** Start it without `JOOBQUI_SETUP=off`, enter the setup code from the log, choose **Sign in with JoobQ**
+and have an admin of your organization approve the code on the portal (or run `./joobqui connect --url https://...`).
+Check that `/data` is a mounted volume that outlives the container.
+
+## Connecting the server does not finish
+
+**What you see.** The setup page (or `./joobqui connect`) says the code was denied, expired, or could not reach the portal;
+or the server stopped with "Connecting with JOOBQUI_ENROLLMENT_TOKEN failed".
+
+**What to do.**
+
+- **Denied**: an admin chose Deny. Get a new code and approve it yourself. If nobody in your organization denied it,
+  tell your admins.
+- **Expired**: a code lasts 10 minutes. Choose **Get a new code**.
+- **The portal could not be reached**: the server, not your browser, must reach app.joobq.io over HTTPS. Check its
+  outbound network and proxy.
+- **Your organization has connected as many servers as its licence allows**: disable an old server on the licensing page.
+- **The enrollment token is not valid**: it expired, was revoked, was used up, or is limited to another address. Create a
+  new one on the licensing page; check that `JOOBQUI_PUBLIC_URL` is the address the token allows.
+
+## The licensing page says a licence is used by more instances than expected
+
+More instances of one server checked in within the last hour than its tier expects, or they came from more than one
+network. Replicas and blue/green deploys explain it; so does a copy of the server's `/data` volume running somewhere
+else. If you do not recognise the instances, disable the server on the licensing page and connect it again: the copy
+stops being licensed. If you need more instances, ask us to raise the limit.
 
 ## 503 sdk_token_not_configured, 401 sdk_token_required
 

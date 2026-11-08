@@ -136,11 +136,12 @@ JoobQUI reads server configuration from environment variables and JoobQ queue/sc
 | `JOOBQUI_BOOTSTRAP_KEY` | a generated `joobqui.key` beside the file | The key of the saved settings file (32 bytes, base64). |
 | `JOOBQUI_SETUP` | on | `off` skips the setup page. The page opens when nothing configures the server, or whenever it has no licence yet (then only to **Sign in with JoobQ**); with `off`, a server without a licence refuses to start and says to sign in with JoobQ. |
 | `JOOBQUI_DEPLOYMENT_NAME` | *none* | The name the server proposes to the portal when it connects (shown in the portal's list of servers). |
-| `JOOBQUI_PORTAL_URL` | `https://app.joobq.io` | Development and CI builds only (a release build ignores it): the portal **Sign in with JoobQ** uses. |
+| `JOOBQUI_ENROLLMENT_TOKEN`, `JOOBQUI_ENROLLMENT_TOKEN_FILE` | none | Unattended installs: an enrollment token from the portal's licensing page. A web process with no licence connects itself with it before starting (needs `JOOBQUI_PUBLIC_URL`); with the connections in the environment too there is no setup page. A secret: single use and 24 hours by default; removed from the process environment once tried. |
+| `JOOBQUI_PORTAL_URL` | `https://app.joobq.io` | Development and CI builds only (a release build ignores it): the portal the server connects to and checks in with. |
 | `JOOBQUI_LICENSE_PUBLIC_KEYS`, `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE` | the compiled-in keys | Development and CI builds only: the keys a licence is verified against. |
 | `JOOBQUI_LICENSE_DEV_BYPASS` | off | With a `-Ddev_bypass` build, `1`, `true`, `yes` or `on` skips licensing for local development; with `CRYSTAL_ENV=production` the server refuses to start. |
 
-There is no licence key variable: the server gets its licence when an organization admin chooses **Sign in with JoobQ** on its setup page (see [Get a licence and connect your deployment](../how-to/get-a-licence-and-connect.md)). It checks in with the portal every 15 minutes; if the portal cannot be reached, a paid period is not ended for up to 7 days after the last successful check-in.
+There is no licence key variable: the server gets its licence when an organization admin approves the code its setup page shows after **Sign in with JoobQ** (or `joobqui-selfhosted connect`), or with an enrollment token (see [Get a licence and connect your deployment](../how-to/get-a-licence-and-connect.md)). It checks in with the portal every 15 minutes; if the portal cannot be reached, a paid period is not ended for up to 7 days after the last successful check-in.
 
 ---
 

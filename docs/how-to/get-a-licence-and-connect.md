@@ -22,8 +22,10 @@ The JoobQ portal at **https://app.joobq.io/ui/** is where you buy a self-hosted 
 1. Sign in to the portal and open **Deployments & licensing**. Choose a tier and click **Purchase _tier_ license**. Payment is a Stripe-hosted checkout; the page shows **Paid license active** once it is confirmed.
 2. Start the server. Until it has a licence it prints a one-time setup code in its log (`JoobQ is not set up yet ...`) and serves a setup page; the code changes on every restart until setup is finished.
 3. Open the server at its HTTPS address and enter the code. (The setup page itself is plain HTTP: open it through your TLS proxy or from a trusted network.)
-4. Enter the public address and choose **Sign in with JoobQ**. Sign in at app.joobq.io as an organization admin and confirm **Connect this server**.
-5. The portal registers the server as a deployment and sends the browser back; the server fetches its licence over its own connection to the portal and keeps it in its encrypted settings file in `/data`. If the organization already has an active server at that address, the portal says so and the button reads **Reconnect this server**: reconnecting gives this server new credentials and the old one stops being licensed.
+4. Enter the public address and choose **Sign in with JoobQ**. The page shows a short code (also printed in the server's log) and an **Open JoobQ** button.
+5. On app.joobq.io's **Connect a server** page, as an organization admin, check the server's name, address and the address the request came from, and choose **Approve** (only approve a code your own server shows you). The server, polling the portal, then fetches its licence and keeps it, with a key of its own that signs its check-ins, in its encrypted settings file in `/data`; only then does the portal register it. If the organization already has an active server at that address, the page says so and the button reads **Approve and reconnect**: reconnecting gives this server new credentials and the old one stops being licensed. Every connect is mailed to the organization's admins.
+
+Without a browser near the server, `./joobqui-selfhosted connect --url https://queues.example.com` prints the code and waits. For unattended installs, create an **Enrollment token** on the licensing page and start the server with `JOOBQUI_ENROLLMENT_TOKEN` and `JOOBQUI_PUBLIC_URL`: it connects itself with no setup page (with the connections in its environment too). The token is a secret, single use and 24 hours by default.
 6. If the server is not configured by its environment, the setup page then asks for Redis and PostgreSQL (**Test** checks them). **Save and start** restarts it into the console.
 
 The server appears under **Connected self-hosted servers** on the portal's **Deployments & licensing** page.
@@ -37,7 +39,7 @@ The server appears under **Connected self-hosted servers** on the portal's **Dep
 It prints the active tier, the seat usage and the expiry. The server then checks in with the portal every 15 minutes (renewals, revocation, the Pro key); if the portal cannot be reached, a paid period is not ended for up to 7 days after the last successful check-in.
 
 {% hint style="warning" %}
-Back up `/data` with the database. It holds the licence and the secrets the server generated (two-factor secrets, notification-channel secrets, payload sealing keys). If it is lost, sign in with JoobQ again on the setup page to get a new licence; the generated secrets cannot be recovered.
+Back up `/data` with the database. It holds the licence and the secrets the server generated (two-factor secrets, notification-channel secrets, payload sealing keys). If it is lost, connect the server again to get a new licence; the generated secrets cannot be recovered.
 {% endhint %}
 
 ## Disconnect a server

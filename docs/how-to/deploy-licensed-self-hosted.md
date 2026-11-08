@@ -108,7 +108,7 @@ docker compose -f deploy/selfhosted.compose.yml --env-file deploy/.env logs app 
 ```
 {% endcode %}
 
-Open **https://queues.example.com/**, enter the code and the public address (`https://queues.example.com`), and choose **Sign in with JoobQ**. Sign in at app.joobq.io as an organization admin and confirm **Connect this server**. The server fetches its licence, saves it encrypted in `/data` and restarts into the console. The Compose file sets the database, Redis and session secret in the environment, so the setup page asks for nothing else. See [Get a licence and connect your deployment](get-a-licence-and-connect.md) for what the portal does.
+Open **https://queues.example.com/**, enter the code and the public address (`https://queues.example.com`), and choose **Sign in with JoobQ**. The page shows a short code; approve it at app.joobq.io as an organization admin (**Open JoobQ**, then **Approve**). The server fetches its licence, saves it encrypted in `/data` and restarts into the console. (Unattended: start the server with `JOOBQUI_ENROLLMENT_TOKEN` from the portal's licensing page instead.) The Compose file sets the database, Redis and session secret in the environment, so the setup page asks for nothing else. See [Get a licence and connect your deployment](get-a-licence-and-connect.md) for what the portal does.
 
 Check the server:
 

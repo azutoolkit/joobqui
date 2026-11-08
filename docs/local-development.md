@@ -70,7 +70,7 @@ script/dev
 Useful flags:
 - `script/dev --build` rebuilds the Crystal binaries and both Nuxt UI bundles after source changes.
 - `script/dev --setup-only` prepares builds, databases, and the local `jq_lic_...` token without starting services.
-- To try the real **Sign in with JoobQ** flow, start a second non-release self-hosted build with an empty `JOOBQUI_DATA_DIR`, `JOOBQUI_PORTAL_URL=https://localhost:4443`, `SSL_CERT_FILE=secrets/local-development/ca.pem`, another `PORT` and the same `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE`: it prints a setup code and its setup page sends you to the local portal's `/ui/connect`.
+- To try the real **Sign in with JoobQ** flow, start a second non-release self-hosted build with an empty `JOOBQUI_DATA_DIR`, `JOOBQUI_PORTAL_URL=https://localhost:4443`, `SSL_CERT_FILE=secrets/local-development/ca.pem`, another `PORT` and the same `JOOBQUI_LICENSE_PUBLIC_KEYS_FILE`: it prints a setup code; its setup page shows a device code to approve on the local portal's `/ui/connect` (or start it with `JOOBQUI_ENROLLMENT_TOKEN` from the local portal's licensing page).
 - `Ctrl-C` stops all stack processes cleanly.
 
 ---
@@ -79,7 +79,7 @@ Useful flags:
 
 | Service | Address | Purpose |
 | :--- | :--- | :--- |
-| **Control Plane License Portal** | `https://localhost:4443` | License tiers, Sign in with JoobQ enrollment (`/ui/connect`, `/v1/licensing/enrollment*`), `/v1/licensing/heartbeat`, `/ui/platform` |
+| **Control Plane License Portal** | `https://localhost:4443` | License tiers, connecting servers by device code (`/ui/connect`, `/v1/licensing/device*`) and enrollment token (`/v1/licensing/enroll`), `/v1/licensing/heartbeat`, `/ui/platform` |
 | **Licensed Self-Hosted Console** | `https://localhost:4444` | Full `/api/v1/*` operator console, local accounts/seats, queue & workflow management |
 | **Redis** | `127.0.0.1:6392` | Self-hosted queues, workflows, and the current Pro key the `--worker` processes read |
 | **PostgreSQL** | `localhost:5432` | `joobqui_local_issuer` (Control Plane) and `joobqui_local_selfhost` (Self-Hosted) |

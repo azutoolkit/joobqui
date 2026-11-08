@@ -117,34 +117,59 @@ docker compose run --rm \
    a one-time setup code and serves its setup page (plain HTTP: a TLS proxy goes
    in front).
 3. On the setup page the admin enters the code and the server's public HTTPS
-   origin and chooses **Sign in with JoobQ**. The server sends the browser to the
-   portal's `/ui/connect` page with a PKCE challenge (S256) and a state value.
-4. `/ui/connect` previews the enrollment with
-   `GET /v1/licensing/enrollment?origin=` (admin; answers `eligible` and
-   `reconnect`). Confirming calls `POST /v1/licensing/enrollments`
-   `{origin, name, challenge, state}` (admin, audited as a critical action): the
-   portal registers the origin as a deployment or, when the organization already
-   has an active deployment at that origin, prepares a reconnect (new deployment
-   credentials, applied only when the code is redeemed in step 5: a connect page
-   that is never finished leaves the running server licensed; the code row keeps
-   the pending secret's hash and the admin, and the rotation is audited as
-   `license.deployment.rotate_secret` under that admin). It answers a
-   `redirect_uri` of `<origin>/api/v1/license/connect/callback?code&state`. The
-   server accepts that callback only from the browser that started the connect
-   (a SameSite=Lax cookie set by `/api/v1/setup/connect`, matched with the state),
-   so a state copied to a browser signed in to another organization is refused.
-5. The server's callback exchanges the code over the back channel:
-   `POST /v1/licensing/enrollments/token` `{code, code_verifier}` (public,
-   rate-limited per client, single use, valid 60 seconds) answers
-   `{license_key}`. The table `licensed_enrollment_codes` stores only the code's
-   hash, and the licence is sealed under a key derived from the code, so a
-   database read alone yields no licence.
+   origin and chooses **Sign in with JoobQ** (or runs `joobqui-selfhosted
+   connect --url ...`). The server generates its installation key (Ed25519; the
+   seed stays in its bootstrap file) and calls
+   `POST /v1/licensing/device/authorize` `{origin, name, software_version,
+   public_key}` (public; 10 a minute and 20 pending per client address). The
+   portal records the declared origin, name, version, the requesting address and
+   the public key, and answers a device code (32 random bytes, kept by the server
+   only) and a user code (8 characters of `BCDFGHJKMNPQRSTVWXZ2`), both stored as
+   SHA-256, for 10 minutes. The server shows the user code and
+   `https://<portal>/ui/connect?user_code=…`, and prints them in its log.
+4. On `/ui/connect` an organization admin, signed in themselves (an
+   environment-scoped token or a machine client gets `403`), looks the code up
+   (`GET /v1/licensing/device?user_code=`: declared name and address, requesting
+   address, version, whether it reconnects the organization's active deployment
+   at that address, eligibility) and approves or denies it
+   (`POST /v1/licensing/device/approve|deny`, audited critical). Lookups and
+   decisions are throttled per account and per address; an unknown, expired or
+   already-decided code is the same `404 invalid_user_code`. A decision binds the
+   request to the admin's organization and account and cannot be changed.
+5. The server polls `POST /v1/licensing/device/token` `{device_code}` every
+   `interval` seconds: `400 authorization_pending`, `slow_down` (polled too
+   soon; the interval grows by 5 s), `access_denied`, `expired_token`,
+   `invalid_grant` (unknown or already redeemed). After approval the first poll
+   registers the deployment, or reconnects the active one at that origin (new
+   secret, old sign-ins end), records the installation key and answers the
+   licence once (`{license_key, organization_name}`). An approval that is never
+   redeemed takes no deployment slot and rotates nothing. At that moment the
+   approver must still be an admin, the organization still eligible, the
+   deployment limit not reached, and the address not disabled by the platform.
+   The licence is minted then and stored nowhere. Every connect and reconnect is
+   mailed to the organization's admins (`LicenceNotices`).
+
+   Unattended installs use an enrollment token instead
+   (`POST /v1/licensing/enrollment-tokens`, org admin, audited critical; shown
+   once, `jq_enroll_…`, hash-only, 1-168 hours, 1-10 uses, optional allowed
+   origin, revocable). A server started with `JOOBQUI_ENROLLMENT_TOKEN` calls
+   `POST /v1/licensing/enroll` `{token, origin, name, software_version,
+   public_key}`; the portal checks the token under a row lock and connects the
+   deployment in the same transaction that counts the use (a refusal spends
+   nothing). A token only registers or reconnects a deployment of its
+   organization.
 6. The server keeps the licence in its encrypted settings file
    (`/data/joobqui.conf`), asks for Redis and PostgreSQL if the environment does
    not set them, and restarts into the console. It then checks in every 15
    minutes (`POST /v1/licensing/heartbeat`, rate-limited per deployment and
    client address, so calls with a wrong secret from elsewhere cannot use up the
-   deployment's own check-ins).
+   deployment's own check-ins). A deployment that registered an installation key
+   must sign its check-ins (`X-JoobQ-Timestamp`, `X-JoobQ-Nonce`,
+   `X-JoobQ-Signature` over deployment, route, time, nonce and body hash; 5
+   minutes either way, nonces kept per deployment): a deployment secret that
+   leaked on its own no longer checks in. A full copy of `/data` copies the key
+   too; copies are what the instance signals below are for. Deployments connected
+   by an older version have no key and check in with Basic until they reconnect.
 
 `POST /v1/licensing/deployments` and `POST /v1/licensing/deployments/:id/rotate`
 are still in the API, but the portal UI no longer uses them. A deployment can
@@ -214,10 +239,17 @@ What cannot be prevented for software the customer runs: a copy of `/data` (or
 the settings file and its key) starts on another host with the same credentials.
 The portal detects it: each check-in records an instance id (host and pid) and
 the source address in `pro_usage_reports`, and `GET /v1/platform/pro-usage` flags
-`instances_exceed_servers` and `multiple_networks` from the instances that
-checked in within the last hour (an instance that restarted is not counted
-again). Revoke by disabling the deployment, or have the customer reconnect it
-(new credentials: every copy then gets 401 and stops being licensed).
+`instances_exceed_servers`, `instance_limit_exceeded` and `multiple_networks`
+from the instances that checked in within the last hour (an instance that
+restarted is not counted again). Each check-in also evaluates its own deployment:
+above the licence's soft instance limit (starter 2, team 5, enterprise unlimited;
+`billing_accounts.max_instances`, `platform:instance-limit ORG N|default`) or from
+more than one network it is flagged on the organization's licensing page and the
+org and platform admins are mailed, at most once a day per deployment. Nothing is
+refused unless `JOOBQUI_INSTANCE_LIMIT_ENFORCE=true`, which withholds the Pro key
+from instances above the limit (the licence still renews). Revoke by disabling the
+deployment, or have the customer reconnect it (new credentials and a new
+installation key: every copy then gets 401 and stops being licensed).
 
 The gate covers operational APIs, exports, metrics and WebSockets. Local user,
 token, password-reset and MFA mutation endpoints are closed, including to local
