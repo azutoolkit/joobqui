@@ -14,9 +14,11 @@ deployment or organization does not count: the server ignores it and logs a line
 2. Give the server a key: connected to the portal it arrives with the licence heartbeat (`./joobqui license:refresh` runs
    one). A key set by hand in `JOOBQ_PRO_LICENSE` or `JOOBQ_PRO_LICENSE_FILE` is used only if it was issued to this
    deployment's organization, in practice its 14-day trial key.
-3. Restart the server: it turns its Pro features on when it starts.
+3. Restart the web process if it started before it had the key: it turns its Pro features on when it starts (a first
+   start checks in for the key first).
 4. `joobqui-selfhosted --worker` processes get the Pro key from the web process through Redis, and only when they run
-   with the same licence key (`JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`); they re-read it every 15 minutes.
+   with the same licence key (`JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`); they look for it every minute until they have
+   one, then every 15 minutes, with no restart.
 
 See [Licensing: Core and Pro](/evaluate/licensing).
 

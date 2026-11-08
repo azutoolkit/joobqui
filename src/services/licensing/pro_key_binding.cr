@@ -106,19 +106,33 @@ module JoobQUI::Licensing
       nil
     end
 
-    # Re-applies every `every` (a `--worker` process: it follows the renewals and revocations the web process's
-    # check-in stores, and its own key's expiry). A Pro object built at start (the metrics middleware) is not rebuilt
-    # when a first key arrives: restart the worker then.
-    def self.refresh(every : Time::Span = 15.minutes) : Nil
+    # How long a `--worker` process waits before it looks for its key again: soon while it has none (the web process
+    # may not have checked in yet), rarely once it has one.
+    WAITING_FOR_KEY = 1.minute
+    HOLDING_KEY     = 15.minutes
+
+    def self.refresh_interval(has_key : Bool) : Time::Span
+      has_key ? HOLDING_KEY : WAITING_FOR_KEY
+    end
+
+    # Re-applies in the background (a `--worker` process): it picks up its first key within a minute of the web
+    # process's first check-in, follows renewals and revocations, and its own key's expiry. The worker's Pro features
+    # read the key per job (`Pro::LicensedMetrics`, joobq-pro's call-time checks), so no restart is needed.
+    def self.refresh : Nil
       return unless enforced?
       spawn(name: "joobqui-pro-key-refresh") do
         loop do
-          sleep every
+          sleep refresh_interval(!JoobQPro::Licensing.key.to_s.empty?)
           begin
             settings = Settings.from_env
             install(choose(settings, delivered(settings)))
           rescue ex
             Log.warn { "Could not refresh the JoobQ Pro key (#{ex.class.name}); keeping the current one." }
+          end
+          begin
+            JoobQUI::Pro.start_metrics # a first key: start the metrics collector and alert evaluator now
+          rescue ex
+            Log.warn { "Could not start the JoobQ Pro metrics (#{ex.class.name})." }
           end
         end
       end

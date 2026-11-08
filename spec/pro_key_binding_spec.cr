@@ -104,6 +104,11 @@ describe JoobQUI::Licensing::ProKeyBinding do
     end
   end
 
+  it "looks for a first key every minute, and every 15 minutes once it has one" do
+    PKB::L::ProKeyBinding.refresh_interval(false).should eq(1.minute)
+    PKB::L::ProKeyBinding.refresh_interval(true).should eq(15.minutes)
+  end
+
   it "gives no Pro to a process without a licence, whatever key it is handed" do
     fx = PKB::Fixture.new
     paid = fx.pro

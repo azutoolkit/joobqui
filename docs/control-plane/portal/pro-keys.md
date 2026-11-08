@@ -40,7 +40,9 @@ therefore needs the same licence key as the web process.
 1. Click **Start 14-day trial**. The key is shown once, with its expiry: **Copy Pro key**.
 2. Set it as `JOOBQ_PRO_LICENSE` (or put it in a file named by `JOOBQ_PRO_LICENSE_FILE`) on a self-hosted deployment of
    the same organization, in the web process and the `--worker` processes. Each needs the deployment's licence key too.
-3. Restart those processes: Pro objects are built at start, from the key there is then.
+3. Restart those processes: a key set by hand is read from the environment a process starts with. (The paid key a
+   deployment's check-in delivers needs no restart for `--worker` processes: they take it from Redis within a minute,
+   `ProKeyBinding.refresh`, and start metrics and alert evaluation then.)
 
 A licensed self-hosted deployment with a paid Pro entitlement does not need this: its server gets the paid key with its
 licence. See [Licence and Pro key](../../site/operate/licence.md) and

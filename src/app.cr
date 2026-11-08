@@ -36,7 +36,10 @@ exit JoobQUI::Cli.run(ARGV) if JoobQUI::Cli.task?(ARGV)
 license_settings = license_settings.not_nil!
 license_verifier = JoobQUI::Licensing::DeploymentVerifier.current || JoobQUI::Licensing::DeploymentVerifier.new(license_settings)
 JoobQUI::Licensing::DeploymentVerifier.current = license_verifier
-license_verifier.start_background_heartbeat!
+# A deployment with no stored Pro key checks in before the server builds its Pro objects, so its first start has Pro.
+checked_in = license_verifier.first_check_in!
+license_verifier.start_background_heartbeat!(first_after: checked_in ? 15.minutes : Time::Span.zero)
+JoobQUI::Pro.start_metrics # the alert evaluator and collector, when the first check-in brought the key
 
 api = JoobQUI.api_server.start
 # Fire the configured schedules from the web process too, so the shipped deploy/selfhosted.compose.yml (app plus an

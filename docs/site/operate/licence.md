@@ -28,16 +28,18 @@ only for the deployment and organization it was issued to**: a key from another 
 paid key, is ignored and the server logs a line.
 
 - **`joobqui-selfhosted --worker` processes** get the key from the web process, which keeps the current one in Redis;
-  they re-read it every 15 minutes. Give each worker the same licence key as the web process (`JOOBQUI_LICENSE` or
-  `JOOBQUI_LICENSE_FILE`): without it a worker runs Core only.
+  they look for it every minute until they have one, then every 15 minutes. Give each worker the same licence key as
+  the web process (`JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`): without it a worker runs Core only.
 - **Pro needs a licence key** (`JOOBQUI_LICENSE`, `JOOBQUI_LICENSE_FILE` or the key file in the image); a deployment
   still configured with the older `JOOBQUI_SAAS_*` settings runs Core only.
 - **A key set by hand** in `JOOBQ_PRO_LICENSE` (or `JOOBQ_PRO_LICENSE_FILE`) is used only if it belongs to the licence,
   which in practice means your organization's trial key. You rarely need it: the paid key arrives by itself.
 
-**Restart the server after the first Pro key arrives** (for example after the first check-in of a new deployment): until
-then the Pro routes answer `402 pro_required` or are not served. `GET /api/v1/capabilities` shows `features.pro: true`
-once they are on.
+**A new deployment has Pro from its first start**: when the server has no Pro key yet, it checks in with the portal
+before it starts its Pro features (it waits up to 10 seconds; when the portal answers later the web process starts
+without Pro until it is restarted, while workers pick the key up by themselves). If Pro is bought after the server started, restart the
+web process once; `--worker` processes pick the paid key up by themselves within a minute. A trial key set by hand is
+read when a process starts, so restart the processes you set it on. `GET /api/v1/capabilities` shows `features.pro: true` once Pro is on.
 
 <Screenshot name="settings" alt="The console's Settings page: the appearance setting, the connection, and the server versions and the capabilities the console read from GET /api/v1/capabilities." caption="Settings shows the capabilities the console read from GET /api/v1/capabilities; the Pro pages appear only when they are on (mock data)." />
 

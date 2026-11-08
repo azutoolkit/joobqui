@@ -20,9 +20,10 @@ JoobQUI::ConfiguredRedisStore.install_from_env(JoobQUI::RedisConfig.current)
 JoobQ.config.delayed_job_scheduler = JoobQ::DelayedJobScheduler.new(JoobQ::RedisStore.instance)
 # The JoobQ Pro key this process runs on: only one issued to this deployment's licence (self-hosted binary only).
 JoobQUI::Licensing::ProKeyBinding.apply!
-# The Pro metrics middleware records per-queue latency percentiles; it needs a Pro licence. Without one, Core keeps
-# running with no metrics middleware (the dashboard's Pro panels degrade; see JoobQUI::Pro).
-JoobQUI::Pro.try { JoobQ.config.middlewares << JoobQPro::Middleware::Metrics.instance }
+# The Pro metrics middleware records per-queue latency percentiles while a Pro licence is present; without one (yet),
+# jobs pass straight through and Core keeps running (see JoobQUI::Pro::LicensedMetrics).
+JoobQ.config.middlewares << JoobQUI::Pro::LicensedMetrics.new
+JoobQUI::Pro.start_metrics
 # Keys for the jobs' `encrypted_property` arguments (JOOBQUI_PAYLOAD_KEYS). After the configuration is loaded, which resets
 # it, and before the workers start, so a missing or malformed key stops here with a clear line instead of in JoobQ.
 JoobQUI::PayloadKeys.check!(worker: ARGV.includes?("--worker"))

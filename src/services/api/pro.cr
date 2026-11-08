@@ -28,6 +28,43 @@ module JoobQUI
       nil
     end
 
+    # Whether this licence covers the metrics feature (percentiles, the metrics collector, alert evaluation).
+    def self.metrics? : Bool
+      JoobQPro::Licensing.feature_available?("metrics")
+    end
+
+    # Starts the joobq-pro metrics singleton (its collector, percentile snapshots and alert evaluator) when the licence
+    # covers it, and returns it. Idempotent. Called at start, after the first check-in, and when a worker's key
+    # arrives, so a process that gets Pro later evaluates alerts and records metrics from then on. Its loops keep
+    # running if the key later lapses (joobq-pro checks the licence when they are built); the Pro routes and new jobs'
+    # metrics stop at once.
+    def self.start_metrics : JoobQPro::Middleware::Metrics?
+      return nil unless metrics?
+      Pro.try { JoobQPro::Middleware::Metrics.instance }
+    end
+
+    # The JoobQ Pro metrics middleware, always in the job pipeline and active only while the licence covers metrics.
+    # JoobQ builds its pipeline once, when the workers start, so a middleware added later would never run: this one is
+    # added at start in every process, so a worker that receives its Pro key after it started records metrics from
+    # then on (and stops when the key goes).
+    class LicensedMetrics
+      include ::JoobQ::Middleware
+
+      @metrics : JoobQPro::Middleware::Metrics?
+
+      def matches?(job : ::JoobQ::Job, queue : ::JoobQ::BaseQueue) : Bool
+        true
+      end
+
+      def call(job : ::JoobQ::Job, queue : ::JoobQ::BaseQueue, worker_id : String, next_middleware : ->) : Nil
+        if Pro.metrics? && (metrics = (@metrics ||= Pro.start_metrics))
+          metrics.call(job, queue, worker_id, next_middleware)
+        else
+          next_middleware.call
+        end
+      end
+    end
+
     # Raises `Api::ProRequired` (402) unless a valid Pro licence is present. Called at the Pro-backed gateway routes
     # and blueprint kinds so a Pro call against an unlicensed deployment fails closed instead of 500ing.
     def self.require! : Nil

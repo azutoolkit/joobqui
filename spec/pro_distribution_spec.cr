@@ -71,6 +71,18 @@ module ProDistributionSpec
   end
 end
 
+module ProDistributionSpec
+  # A heartbeat endpoint that answers only once the spec releases it.
+  class SlowHTTP < HeartbeatHTTP
+    getter release = ::Channel(Nil).new(1)
+
+    def post_json(path : String, body : String) : JSON::Any
+      @release.receive
+      super
+    end
+  end
+end
+
 alias PD = ProDistributionSpec
 
 # Adoption hands joobq-pro its key; give the rest of the suite back its own licence afterwards.
@@ -169,6 +181,50 @@ describe "Self-hosted Pro token distribution" do
       verifier.heartbeat!(active_users: 0, version: "spec")
       verifier.active_pro_token.should be_nil
       JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should be_nil
+    end
+  ensure
+    restore_pro_key
+  end
+
+  it "checks in once at start when it has no Pro key, so a first start has Pro before the server builds its Pro objects" do
+    fx = PD::Fixture.new
+    pro = fx.pro_token
+    http = PD::HeartbeatHTTP.new(fx.licence_token, pro)
+    verifier = fx.verifier(http)
+    JoobQ::RedisStore.instance.redis.del(verifier.pro_redis_key)
+    verifier.active_pro_token.should be_nil
+    ProLicense.without do
+      verifier.first_check_in!.should be_true
+      verifier.active_pro_token.not_nil!.deployment.should eq(fx.dep.to_s)
+      JoobQPro::Licensing.key.should eq(pro)
+      # With a key already stored there is nothing to wait for.
+      fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, pro)).first_check_in!.should be_false
+    end
+    # A process that already runs Pro (a hand-set key of its licence) does not wait either.
+    JoobQPro::Licensing.licensed?.should be_true
+    fresh = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, pro))
+    JoobQ::RedisStore.instance.redis.del(fresh.pro_redis_key)
+    fresh.first_check_in!.should be_false
+  ensure
+    restore_pro_key
+  end
+
+  it "does not hold the start for longer than the wait when the portal is slow, and adopts the key when it answers" do
+    fx = PD::Fixture.new
+    pro = fx.pro_token
+    http = PD::SlowHTTP.new(fx.licence_token, pro)
+    verifier = fx.verifier(http)
+    JoobQ::RedisStore.instance.redis.del(verifier.pro_redis_key)
+    ProLicense.without do
+      started = Time.instant
+      verifier.first_check_in!(wait: 200.milliseconds).should be_true
+      waited = Time.instant - started
+      waited.should be >= 150.milliseconds
+      waited.should be < 2.seconds
+      verifier.active_pro_token.should be_nil # still in flight
+      http.release.send(nil)
+      10.times { break if verifier.active_pro_token; sleep 50.milliseconds }
+      verifier.active_pro_token.not_nil!.deployment.should eq(fx.dep.to_s)
     end
   ensure
     restore_pro_key

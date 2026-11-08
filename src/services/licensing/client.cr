@@ -725,10 +725,38 @@ module JoobQUI::Licensing
       raise failure
     end
 
-    def start_background_heartbeat!(interval : Time::Span = 15.minutes) : Nil
+    # When this process starts without a stored Pro key (its first start, or after a revocation), checks in once
+    # before the server builds its Pro objects (workflow client, conductor, alerts), waiting at most `wait`, so a
+    # first-time deployment runs Pro without a restart. True when a check-in was started here: the background loop
+    # then waits a full interval before its own. Errors are left to the background loop, as there.
+    def first_check_in!(wait : Time::Span = 10.seconds) : Bool
+      return false if Settings.dev_bypass? || @settings.source == "dev_bypass"
+      return false unless active_pro_token.nil?
+      return false if JoobQPro::Licensing.licensed? # already has Pro (a hand-set trial key of this licence)
+      done = ::Channel(Nil).new(1)
+      spawn(name: "joobqui-license-first-check-in") do
+        begin
+          heartbeat!
+        rescue ex : Failure
+          ::Log.for("joobqui.license").warn { "The first licence check-in was refused (#{ex.code})." }
+        rescue ex
+          ::Log.for("joobqui.license").warn { "The first licence check-in failed (#{ex.class.name}); retrying later." }
+        end
+        done.send(nil)
+      end
+      select
+      when done.receive
+      when timeout(wait)
+        ::Log.for("joobqui.license").info { "The first licence check-in is taking longer than #{wait.total_seconds.to_i} s; starting without waiting." }
+      end
+      true
+    end
+
+    def start_background_heartbeat!(interval : Time::Span = 15.minutes, first_after : Time::Span = Time::Span.zero) : Nil
       return if Settings.dev_bypass? || @settings.source == "dev_bypass"
       return unless @running.compare_and_set(false, true)
       spawn do
+        sleep first_after if first_after > Time::Span.zero
         while @running.get
           begin
             heartbeat!
