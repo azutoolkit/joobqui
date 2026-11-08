@@ -30,7 +30,8 @@ The browser does not need to reach the server for this, only the server needs to
 after 10 minutes; **Get a new code** starts again.
 
 **To disconnect** a server: `./joobqui disconnect --yes` disables it on the portal and removes its licence (or an admin
-disables it on the licensing page).
+disables it on the licensing page). If the portal no longer accepts the server's credentials (it was disabled or
+replaced already), `--force` removes the licence from the server anyway.
 
 **From a terminal**, when no browser can open the server: `./joobqui connect --url https://jobs.example.com` (in the container: `docker compose ... exec app ./joobqui connect --url ...`)
 prints the code and the link, waits until an admin approved it and saves the licence. `--reconnect` connects a server

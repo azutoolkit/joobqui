@@ -175,6 +175,46 @@ describe JoobQUI::Bootstrap::JoobQConnect do
     JoobQUI::Licensing::InstallationKey.refusal(JoobQUI::Licensing::InstallationKey.public_key(seed), token.claims.deployment_id.to_s, "/v1/licensing/self/disable", signature).should be_nil
   end
 
+  it "explains a refused reconnect instead of saying the portal could not be reached" do
+    {"deployment_already_connected" => "enrollment token for this exact address", "installation_key_required" => "original data volume"}.each do |code, hint|
+      JC.portal({"/v1/licensing/enroll" => JC.error(code == "deployment_already_connected" ? 409 : 422, code)}) do |url, _|
+        ex = expect_raises(JoobQUI::Bootstrap::Connector::Refused) { JoobQUI::Bootstrap::JoobQConnect.new(url, JC::KEYS).enroll("jq_enroll_x", "https://q.example", "", "k") }
+        ex.code.should eq(code)
+        ex.message.to_s.should contain(hint)
+      end
+    end
+  end
+
+  it "follows the portal's clock once when it refuses a disconnect for the host's clock" do
+    seed = JoobQUI::Licensing::InstallationKey.generate_seed
+    key = JC.licence("https://q.example")
+    token = JoobQUI::Licensing::SmartToken.parse?(key, nil, verify: false).not_nil!
+    portal_time = Time.utc + 20.minutes
+    attempts = 0
+    server = HTTP::Server.new do |context|
+      attempts += 1
+      h = context.request.headers
+      signature = JoobQUI::Licensing::CheckinSignature.new(h["X-JoobQ-Timestamp"]? || "", h["X-JoobQ-Nonce"]? || "", h["X-JoobQ-Signature"]? || "", "/v1/licensing/self/disable", "")
+      reason = JoobQUI::Licensing::InstallationKey.refusal(JoobQUI::Licensing::InstallationKey.public_key(seed), token.claims.deployment_id.to_s, "/v1/licensing/self/disable", signature, now: portal_time)
+      context.response.headers["Date"] = HTTP.format_time(portal_time)
+      context.response.content_type = "application/json"
+      if reason
+        context.response.status_code = 401
+        context.response.print({error: {code: reason}}.to_json)
+      else
+        context.response.print("{}")
+      end
+    end
+    address = server.bind_tcp("127.0.0.1", 0)
+    spawn { server.listen rescue nil }
+    begin
+      JoobQUI::Bootstrap::JoobQConnect.new("http://127.0.0.1:#{address.port}", JC::KEYS).disconnect(key, seed)
+      attempts.should eq(2)
+    ensure
+      server.close
+    end
+  end
+
   it "describes a saved licence only when it can verify it" do
     connector = JoobQUI::Bootstrap::JoobQConnect.new("https://portal.example", JC::KEYS)
     connector.describe(JC.licence("https://q.example")).not_nil!.origin.should eq("https://q.example")

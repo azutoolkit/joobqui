@@ -1,7 +1,7 @@
 module JoobQUI::Identity
-  # Rate limits of the OAuth back channel (`/oauth/token`, `/oauth/introspect`): per client id and caller address, and
-  # per address alone. Behind a proxy that does not pass the caller's address (`JOOBQUI_CLIENT_IP_HEADER`) every caller
-  # shares one address, so the client id keeps one deployment's calls from spending another's.
+  # Rate limits of the OAuth back channel (`/oauth/token`, `/oauth/introspect`): a call that authenticated counts against
+  # its client id only, a failed authentication against the caller's address only. Behind a proxy that does not pass the
+  # caller's address (`JOOBQUI_CLIENT_IP_HEADER`) every caller shares one address, which then limits only failures.
   module OAuthLimits
     # Set by the portal (`ControlPlane.register_licensing`): whether a call of this flow may go ahead, given the client id
     # that authenticated (nil when authentication failed). Unset (specs, self-hosted builds that link these endpoints)

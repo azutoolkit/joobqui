@@ -554,6 +554,43 @@ describe JoobQUI::Bootstrap::Enrollment do
     end
   end
 
+  it "forgets the licence with --force when the portal no longer knows the credentials, and says so" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      store.save({"A" => "1"}, "jq_lic_fake")
+      connector = FakeConnector.new([:approve])
+      connector.refuse_disconnect = "unauthorized"
+      connector.refuse_status = 401
+      printed, err = IO::Memory.new, IO::Memory.new
+      B::Enrollment.disconnect_command(["--yes"], store, connector, printed, err).should eq(1)
+      err.to_s.should contain("--force")
+      store.load.not_nil!.license.should eq("jq_lic_fake")
+      B::Enrollment.disconnect_command(["--yes", "--force"], store, connector, printed, err).should eq(0)
+      printed.to_s.should contain("removed from this server anyway")
+      store.load.not_nil!.license.should be_nil
+      # A portal that cannot be reached is not a reason to forget the licence, even with --force.
+      store.save({"A" => "1"}, "jq_lic_fake")
+      connector.refuse_disconnect = "license_service_unavailable"
+      connector.refuse_status = nil
+      B::Enrollment.disconnect_command(["--yes", "--force"], store, connector, printed, err).should eq(1)
+      store.load.not_nil!.license.should eq("jq_lic_fake")
+    end
+  end
+
+  it "makes the instance id under the data directory's lock, so replicas starting together agree" do
+    with_dir do |dir|
+      store = B::Store.new(dir, {} of String => String)
+      store.save({"A" => "1"}, "jq_lic_x")
+      File.write(store.path, store.seal(B::Document.new({"A" => "1"}, 2_i64, "jq_lic_x"), store.read_key.not_nil!))
+      holder = Process.new("flock", [File.join(dir, B::Store::LOCK_FILE), "sleep", "1.5"])
+      sleep 0.3.seconds
+      started = Time.instant
+      store.ensure_instance_id.not_nil!.instance_id.should_not be_nil
+      (Time.instant - started).should be > 0.8.seconds
+      holder.wait
+    end
+  end
+
   it "gives the installation one stable id, kept by every later save, and gives an older file one" do
     with_dir do |dir|
       store = B::Store.new(dir, {} of String => String)
@@ -650,10 +687,11 @@ class FakeConnector < JoobQUI::Bootstrap::Connector
 
   getter disconnected = [] of {String, Bytes?}
   property refuse_disconnect : String? = nil
+  property refuse_status : Int32? = nil
 
   def disconnect(license_key : String, seed : Bytes?) : Nil
     if refusal = @refuse_disconnect
-      raise Refused.new(refusal, "refused")
+      raise Refused.new(refusal, "refused", @refuse_status)
     end
     @disconnected << {license_key, seed}
   end

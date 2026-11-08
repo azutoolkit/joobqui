@@ -506,11 +506,29 @@ module JoobQUI::ControlPlane
       actor
     end
 
-    # Guessing user codes is throttled per account and per address, and a wrong code costs the same as a right one.
+    # Guessing user codes is throttled per account and, when the address is really the caller's, per address; a wrong
+    # code costs the same as a right one.
     private def code_attempt!(limiter : RateLimiter?, actor : JoobQUI::Licensing::Actor) : Nil
       throttle!(limiter, "license:device:code:account:#{actor.account_id}", 10)
-      throttle!(limiter, "license:device:code:address:#{ClientAddress.of(context)}", 30)
+      throttle!(limiter, "license:device:code:address:#{ClientAddress.of(context)}", 30) if ClientAddress.trusted?(context)
     end
+
+    # Runs a public connect call; a call that fails validation (an unknown token or device code, a malformed body) is
+    # charged to the caller's address when that address is trusted, and to a global failure bucket, and is answered 429
+    # once either is spent. Calls that pass are never charged there, so garbage from one proxy address cannot lock out
+    # everyone behind it.
+    private def failures_limited(limiter : RateLimiter?, name : String, per_address : Int32, global : Int32, codes : Array(String), & : -> T) : T forall T
+      yield
+    rescue ex : ApiFailure
+      raise ex unless ex.code.in?(codes)
+      limiter = limiter || raise ex
+      within = limiter.allow?("license:#{name}:failed:global", global)
+      within = limiter.allow?("license:#{name}:failed:#{ClientAddress.of(context)}", per_address) && within if ClientAddress.trusted?(context)
+      raise ApiFailure.new(429, "rate_limited") unless within
+      raise ex
+    end
+
+    BAD_INPUT = %w[invalid_connect_request https_origin_required invalid_installation_key]
 
     private def device_view(request : JoobQUI::Licensing::Ledger::DeviceRequest) : Views::LicensingDeviceRequest
       Views::LicensingDeviceRequest.new(request.user_code, request.origin, request.name, request.software_version, request.client_ip,
@@ -527,8 +545,8 @@ module JoobQUI::ControlPlane
     private def refresh_billing(billing : JoobQUI::Licensing::Billing?, org : UUID?) : Nil
       return unless billing && org
       billing.refresh(org)
-    rescue
-      nil
+    rescue ex
+      ::Log.for("joobqui.licensing").warn { "billing_refresh_failed before a connect redemption (#{ex.class.name})" }
     end
 
     private def licensing_failure(& : -> T) : T forall T
@@ -554,12 +572,19 @@ module JoobQUI::ControlPlane
       ledger = connect_ledger(@ledger)
       address = ClientAddress.of(context)
       trusted = ClientAddress.trusted?(context)
-      # Per caller only when the address is really the caller's (else everyone behind a proxy shares one bucket), and a
-      # global ceiling always.
-      throttle!(@limiter, "license:device:authorize:#{address}", 10) if trusted
-      throttle!(@limiter, "license:device:authorize:global", 600)
-      req = LicensingDeviceAuthorizeRequest.from_context(context, pre_read: @params.try(&.json))
-      grant = licensing_failure { ledger.device_authorize(req.origin, req.name, req.software_version, req.public_key, address, trusted) }
+      grant = failures_limited(@limiter, "device:authorize", 30, 600, BAD_INPUT) do
+        req = LicensingDeviceAuthorizeRequest.from_context(context, pre_read: @params.try(&.json))
+        licensing_failure do
+          JoobQUI::Licensing.origin(req.origin)
+          if (key = req.public_key.presence) && JoobQUI::Licensing::InstallationKey.normalize_public_key(key).nil?
+            raise JoobQUI::Licensing::Failure.new(422, "invalid_installation_key")
+          end
+        end
+        # A valid request: per caller only when the address is really the caller's, and a global ceiling always.
+        throttle!(@limiter, "license:device:authorize:#{address}", 10) if trusted
+        throttle!(@limiter, "license:device:authorize:global", 600)
+        licensing_failure { ledger.device_authorize(req.origin, req.name, req.software_version, req.public_key, address, trusted) }
+      end
       uri = "#{ledger.identity_runtime.settings.issuer}/ui/connect"
       complete = "#{uri}?#{URI::Params{"user_code" => grant.user_code}}"
       Json(Views::LicensingDeviceAuthorization).new(Views::LicensingDeviceAuthorization.new(grant.device_code, grant.user_code, uri, complete, grant.expires_in, grant.interval))
@@ -580,10 +605,12 @@ module JoobQUI::ControlPlane
 
     def call : Json(Views::LicensingConnected)
       ledger = connect_ledger(@ledger)
-      throttle!(@limiter, "license:device:token:#{ClientAddress.of(context)}", 120)
-      req = LicensingDeviceTokenRequest.from_context(context, pre_read: @params.try(&.json))
-      refresh_billing(@billing, ledger.device_organization(req.device_code))
-      connection, organization = licensing_failure { ledger.device_token(req.device_code) }
+      throttle!(@limiter, "license:device:token:global", 12000)
+      connection, organization = failures_limited(@limiter, "device:token", 120, 3000, BAD_INPUT + ["invalid_grant"]) do
+        req = LicensingDeviceTokenRequest.from_context(context, pre_read: @params.try(&.json))
+        refresh_billing(@billing, ledger.device_organization(req.device_code))
+        licensing_failure { ledger.device_token(req.device_code) }
+      end
       Json(Views::LicensingConnected).new(Views::LicensingConnected.new(connection.license_key, organization))
     end
   end
@@ -736,10 +763,13 @@ module JoobQUI::ControlPlane
     def call : Json(Views::LicensingConnected)
       ledger = connect_ledger(@ledger)
       address = ClientAddress.of(context)
-      throttle!(@limiter, "license:enroll:#{address}", 10)
-      req = LicensingTokenEnrollRequest.from_context(context, pre_read: @params.try(&.json))
-      refresh_billing(@billing, ledger.token_organization(req.token))
-      connection, organization = licensing_failure { ledger.enroll_with_token(req.token, req.origin, req.name, req.public_key, address) }
+      trusted = ClientAddress.trusted?(context)
+      throttle!(@limiter, "license:enroll:global", 1200)
+      connection, organization = failures_limited(@limiter, "enroll", 10, 300, BAD_INPUT + ["invalid_enrollment_token"]) do
+        req = LicensingTokenEnrollRequest.from_context(context, pre_read: @params.try(&.json))
+        refresh_billing(@billing, ledger.token_organization(req.token))
+        licensing_failure { ledger.enroll_with_token(req.token, req.origin, req.name, req.public_key, trusted ? address : nil) }
+      end
       Json(Views::LicensingConnected).new(Views::LicensingConnected.new(connection.license_key, organization))
     end
   end

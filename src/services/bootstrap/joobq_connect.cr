@@ -78,21 +78,31 @@ module JoobQUI::Bootstrap
       token = Licensing::SmartToken.parse?(license_key.strip, nil, verify: false) || raise Refused.new("invalid_license_configuration", "The saved licence cannot be read.")
       deployment = token.claims.deployment_id.to_s
       path = "/v1/licensing/self/disable"
-      headers = HTTP::Headers{"Authorization" => "Basic #{Base64.strict_encode("#{deployment}:#{token.secret}")}"}
-      if key = seed
-        Licensing::InstallationKey.headers(key, deployment, path, "").each { |name, value| headers[name] = value }
+      offset = Time::Span.zero
+      2.times do |attempt|
+        headers = HTTP::Headers{"Authorization" => "Basic #{Base64.strict_encode("#{deployment}:#{token.secret}")}"}
+        if key = seed
+          Licensing::InstallationKey.headers(key, deployment, path, "", Time.utc + offset).each { |name, value| headers[name] = value }
+        end
+        client = HTTP::Client.new(URI.parse(@portal))
+        client.connect_timeout = 5.seconds
+        client.read_timeout = 10.seconds
+        begin
+          response = client.post(path, headers, "")
+          return if response.status_code.in?(200..299)
+          code = (JSON.parse(response.body)["error"]["code"].as_s rescue "license_service_unavailable")
+          # A host clock the portal finds off: follow the portal's clock once, as the heartbeat does.
+          if code == "signature_clock_skew" && attempt == 0 && (date = response.headers["Date"]?.try { |value| HTTP.parse_time(value) })
+            offset = date - Time.utc
+            next
+          end
+          message = response.status_code == 401 ? "The portal did not accept this server's credentials (it may be disconnected already)." : (MESSAGES[code]? || "The JoobQ portal refused (#{code}).")
+          raise Refused.new(code, message, response.status_code)
+        ensure
+          client.close
+        end
       end
-      client = HTTP::Client.new(URI.parse(@portal))
-      client.connect_timeout = 5.seconds
-      client.read_timeout = 10.seconds
-      begin
-        response = client.post(path, headers, "")
-        return if response.status_code.in?(200..299)
-        code = (JSON.parse(response.body)["error"]["code"].as_s rescue "license_service_unavailable")
-        raise Refused.new(code, response.status_code == 401 ? "The portal did not accept this server's credentials (it may be disconnected already)." : "The JoobQ portal refused (#{code}).")
-      ensure
-        client.close
-      end
+      raise Refused.new("signature_clock_skew", MESSAGES["signature_clock_skew"], 401)
     rescue ex : Refused
       raise ex
     rescue ex : IO::Error | Socket::Error | OpenSSL::Error | URI::Error
@@ -124,19 +134,22 @@ module JoobQUI::Bootstrap
     end
 
     MESSAGES = {
-      "authorization_pending"     => "Waiting for an admin to approve the code.",
-      "slow_down"                 => "Asking too often; waiting longer.",
-      "access_denied"             => "The code was denied on the portal.",
-      "expired_token"             => "The code expired. Get a new one.",
-      "invalid_grant"             => "The code was already used or is unknown. Get a new one.",
-      "invalid_enrollment_token"  => "The enrollment token is not valid: it is unknown, expired, revoked, used up, or not for this address.",
-      "paid_license_required"     => "Your organization needs an active paid self-hosted licence.",
-      "deployment_disabled"       => "The JoobQ team disabled this organization's server at this address. Contact support.",
-      "deployment_limit_reached"  => "Your organization has connected as many servers as its licence allows. Disable one on the licensing page.",
-      "https_origin_required"     => "The public address must be an https address without a path.",
-      "invalid_installation_key"  => "The portal refused this server's installation key.",
-      "too_many_pending_requests" => "Too many connect requests from this network. Wait ten minutes.",
-      "rate_limited"              => "The portal asked to slow down. Try again in a minute.",
+      "authorization_pending"        => "Waiting for an admin to approve the code.",
+      "slow_down"                    => "Asking too often; waiting longer.",
+      "access_denied"                => "The code was denied on the portal.",
+      "expired_token"                => "The code expired. Get a new one.",
+      "invalid_grant"                => "The code was already used or is unknown. Get a new one.",
+      "invalid_enrollment_token"     => "The enrollment token is not valid: it is unknown, expired, revoked, used up, or not for this address.",
+      "paid_license_required"        => "Your organization needs an active paid self-hosted licence.",
+      "deployment_disabled"          => "The JoobQ team disabled this organization's server at this address. Contact support.",
+      "deployment_limit_reached"     => "Your organization has connected as many servers as its licence allows. Disable one on the licensing page.",
+      "https_origin_required"        => "The public address must be an https address without a path.",
+      "invalid_installation_key"     => "The portal refused this server's installation key.",
+      "deployment_already_connected" => "A server is already connected at this address. To replace it with this one, create an enrollment token for this exact address on the licensing page (or connect with a code from the setup page).",
+      "installation_key_required"    => "The server at this address signs its check-ins with a key this server does not have. Reconnect from the server that keeps the original data volume, or disable the old server on the licensing page first.",
+      "signature_clock_skew"         => "This server's clock is too far from the portal's. Fix its time (NTP), then try again.",
+      "too_many_pending_requests"    => "Too many connect requests from this network. Wait ten minutes.",
+      "rate_limited"                 => "The portal asked to slow down. Try again in a minute.",
     }
 
     # POSTs JSON to the portal; the parsed answer on 2xx, else `Refused` with the portal's error code.

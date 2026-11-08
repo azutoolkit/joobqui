@@ -29,8 +29,10 @@ module JoobQUI::Bootstrap
     # A refusal with a code the wizard shows (never a secret). `slow_down` is one too: the caller waits longer.
     class Refused < Exception
       getter code : String
+      # The portal's HTTP status, when it answered.
+      getter http_status : Int32?
 
-      def initialize(@code : String, message : String)
+      def initialize(@code : String, message : String, @http_status : Int32? = nil)
         super(message)
       end
     end

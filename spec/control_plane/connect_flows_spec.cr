@@ -401,14 +401,19 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
         issuer = CF::L::ProIssuer.new(CF::L::ProSigningKey::Key.new(seed, "spec"))
         ledger = CF::L::Ledger.new(db, pro_issuer: issuer)
         deployment, secret, _ = ledger.register(actor, CF.origin("enforce"), "prod")
-        2.times { |i| ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-#{i}").pro_license_key.should_not be_nil }
-        ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-2").pro_license_key.should_not be_nil
         ledger.enforce_instance_limit = true
-        third = ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-3")
+        2.times { |i| ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-#{i}").pro_license_key.should_not be_nil }
+        # A third installation's first check-in (a restart, a blue/green switch) keeps Pro: enforcement, like the signal,
+        # needs the limit exceeded on two check-ins in a row.
+        ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-2").pro_license_key.should_not be_nil
+        third = ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-2")
         third.status.should eq("active")
         third.pro_license_key.should be_nil
-        # Instances already running keep theirs.
+        # Installations already running keep theirs.
         ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-0").pro_license_key.should_not be_nil
+        # Off (the default), nothing is withheld.
+        ledger.enforce_instance_limit = false
+        ledger.heartbeat(deployment.id, secret, deployment.origin, 1, "1", instance_id: "i-2").pro_license_key.should_not be_nil
         CF::L::Ledger.new(db, env: {"JOOBQUI_INSTANCE_LIMIT_ENFORCE" => "true"}).enforce_instance_limit.should be_true
         CF::L::Ledger.new(db, env: {} of String => String).enforce_instance_limit.should be_false
         org.should_not be_nil
@@ -480,9 +485,16 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
 
       it "caps pending requests per address only when the address is really the caller's" do
         ledger = CF::L::Ledger.new(db)
-        db.exec("DELETE FROM licensed_device_requests WHERE client_ip='unknown'")
-        (CF::L::Ledger::PENDING_PER_HOST + 2).times { ledger.device_authorize(CF.origin("proxy"), "", "1", nil, "unknown", trusted_ip: false) }
-        db.exec("DELETE FROM licensed_device_requests WHERE client_ip='unknown'")
+        db.exec("DELETE FROM licensed_device_requests WHERE client_ip IN ('unknown', '203.0.113.200')")
+        (CF::L::Ledger::PENDING_PER_HOST + 2).times { ledger.device_authorize(CF.origin("proxy"), "", "1", nil, "203.0.113.200", trusted_ip: false) }
+        # The untrusted address is not shown to the approving admin, and one source cannot fill one server's requests
+        # for ever: at most a few pending per server address, and requests nobody polls expire after two minutes.
+        db.query_one("SELECT count(*) FROM licensed_device_requests WHERE client_ip='203.0.113.200'", as: Int64).should eq(0)
+        origin = CF.origin("one-origin")
+        CF::L::Ledger::PENDING_PER_ORIGIN.times { ledger.device_authorize(origin, "", "1", nil, "203.0.113.200", trusted_ip: false) }
+        expect_raises(CF::L::Failure, "too_many_pending_requests") { ledger.device_authorize(origin, "", "1", nil, "203.0.113.200", trusted_ip: false) }
+        db.exec("UPDATE licensed_device_requests SET created_at=now() - interval '3 minutes' WHERE origin=$1", origin)
+        ledger.device_authorize(origin, "", "1", nil, "203.0.113.200", trusted_ip: false).user_code.size.should eq(9)
       end
     end
 
@@ -547,9 +559,31 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
           client.post("/v1/licensing/device/authorize", headers: from, body: {origin: CF.origin("t")}.to_json).status_code.should eq(429)
           10.times { client.post("/v1/licensing/enroll", headers: from, body: {token: "jq_enroll_#{"x" * 43}", origin: CF.origin("t"), public_key: CF::KEY}.to_json).status_code.should eq(401) }
           client.post("/v1/licensing/enroll", headers: from, body: {token: "jq_enroll_#{"x" * 43}", origin: CF.origin("t"), public_key: CF::KEY}.to_json).status_code.should eq(429)
+          # Only failures are charged: a valid token from the same address still connects.
+          _, valid = ledger.create_enrollment_token(actor, "", nil, 24, 1)
+          client.post("/v1/licensing/enroll", headers: from, body: {token: valid, origin: CF.origin("t"), public_key: CF::KEY}.to_json).status_code.should eq(200)
           headers = ControlPlaneSpec.headers(auth.issue(org, actor.account_id))
           10.times { client.post("/v1/licensing/device/lookup", headers: headers, body: {user_code: "BBBB-CCCC"}.to_json).status_code.should eq(404) }
           client.post("/v1/licensing/device/lookup", headers: headers, body: {user_code: "BBBB-CCCC"}.to_json).status_code.should eq(429)
+        ensure
+          CF::CP::ClientAddress.header = previous
+        end
+      end
+
+      it "does not let garbage from one untrusted address lock out everyone behind it" do
+        org, actor, _ = paid.call("http-untrusted")
+        previous = CF::CP::ClientAddress.header
+        CF::CP::ClientAddress.header = nil
+        begin
+          15.times { client.post("/v1/licensing/enroll", headers: json, body: {token: "jq_enroll_#{"y" * 43}", origin: CF.origin("u"), public_key: CF::KEY}.to_json).status_code.should eq(401) }
+          130.times { client.post("/v1/licensing/device/token", headers: json, body: {device_code: "z" * 43}.to_json).status_code.should eq(400) }
+          _, valid = ledger.create_enrollment_token(actor, "", nil, 24, 1)
+          client.post("/v1/licensing/enroll", headers: json, body: {token: valid, origin: CF.origin("u"), public_key: CF::KEY}.to_json).status_code.should eq(200)
+          # The approving admin is not shown a proxy's address as the requester's.
+          body = JSON.parse(client.post("/v1/licensing/device/authorize", headers: json, body: {origin: CF.origin("u")}.to_json).body)
+          headers = ControlPlaneSpec.headers(auth.issue(org, actor.account_id))
+          looked = client.post("/v1/licensing/device/lookup", headers: headers, body: {user_code: body["user_code"]}.to_json)
+          JSON.parse(looked.body)["client_ip"]?.try(&.raw).should be_nil
         ensure
           CF::CP::ClientAddress.header = previous
         end

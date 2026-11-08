@@ -9,8 +9,8 @@ module JoobQUI::Bootstrap
   # bootstrap file, as the wizard does. Standard library only, like the wizard.
   module Enrollment
     TOKEN_ENV = "JOOBQUI_ENROLLMENT_TOKEN"
-    # Replicas sharing one data volume connect once: the first takes this lock, the others find its licence.
-    LOCK_FILE = "joobqui.connect.lock"
+    # Replicas sharing one data volume connect once: the first takes the store's lock, the others find its licence.
+    LOCK_FILE = Store::LOCK_FILE
 
     # The address the licence is issued for: `JOOBQUI_PUBLIC_URL` from the environment or what the wizard saved.
     def self.public_url(env : Hash(String, String) | ENV.class, document : Document?) : String?
@@ -85,8 +85,10 @@ module JoobQUI::Bootstrap
       1
     end
 
-    # `joobqui-selfhosted disconnect --yes`: disables this server's deployment on the portal (with its own credentials,
-    # signed when it has an installation key) and forgets the saved licence; the server then needs to connect again.
+    # `joobqui-selfhosted disconnect --yes [--force]`: disables this server's deployment on the portal (with its own
+    # credentials, signed when it has an installation key) and forgets the saved licence; the server then needs to
+    # connect again. With `--force` the licence is forgotten even when the portal answers 401 or 404 (already disabled,
+    # credentials replaced, unknown deployment).
     def self.disconnect_command(args : Array(String), store : Store, connector : Connector, stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
       document = store.load
       license = document.try(&.license)
@@ -103,7 +105,12 @@ module JoobQUI::Bootstrap
       stdout.puts "Disconnected from JoobQ. Connect again with: joobqui-selfhosted connect"
       0
     rescue ex : Connector::Refused
-      stderr.puts "ERROR: disconnecting failed: #{ex.message} (#{ex.code}). The licence is kept."
+      if args.includes?("--force") && ex.http_status.in?(401, 404) && (document = store.load)
+        locked(store) { store.save(document.values, nil) }
+        stdout.puts "The portal did not accept the disconnect (#{ex.code}); the licence was removed from this server anyway (--force). If the server is still listed on the licensing page, disable it there."
+        return 0
+      end
+      stderr.puts "ERROR: disconnecting failed: #{ex.message} (#{ex.code}). The licence is kept#{ex.http_status.in?(401, 404) ? "; --force removes it anyway" : ""}."
       1
     rescue ex : Invalid
       stderr.puts "ERROR: #{ex.message}"
@@ -118,12 +125,7 @@ module JoobQUI::Bootstrap
     end
 
     private def self.locked(store : Store, & : -> Document) : Document
-      Dir.mkdir_p(store.dir, 0o700) unless Dir.exists?(store.dir)
-      File.open(File.join(store.dir, LOCK_FILE), "w", perm: 0o600) do |file|
-        file.flock_exclusive { yield }
-      end
-    rescue ex : File::Error
-      raise Invalid.new("#{store.dir} is not writable (set #{Store::DIR_ENV} to a writable directory, such as a mounted volume)")
+      store.locked { yield }
     end
   end
 end

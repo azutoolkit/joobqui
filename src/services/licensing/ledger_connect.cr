@@ -41,6 +41,9 @@ module JoobQUI::Licensing
     MAX_INTERVAL     =   60
     PENDING_PER_HOST =   20
     PENDING_TOTAL    = 5000
+    # Pending requests for one server address when the caller's own address cannot be trusted.
+    PENDING_PER_ORIGIN =   5
+    UNPOLLED_LIFETIME  = 120
     # No vowels (no words), no 0/O, 1/I/L confusion: 20^8 ≈ 2.6·10^10 codes.
     USER_CODE_ALPHABET = "BCDFGHJKMNPQRSTVWXZ2"
     TOKEN_PREFIX       = "jq_enroll_"
@@ -68,11 +71,20 @@ module JoobQUI::Licensing
     def device_authorize(origin : String, name : String, software_version : String, public_key : String?, client_ip : String?, trusted_ip : Bool = true) : DeviceAuthorization
       normalized = Licensing.origin(origin)
       key = public_key.try(&.presence).try { |raw| InstallationKey.normalize_public_key(raw) || raise Failure.new(422, "invalid_installation_key") }
-      ip = client_ip.try { |value| value.bytesize <= 64 ? value : nil }
+      # Shown to the approving admin only when it is really the caller's address (else it is a proxy's).
+      ip = trusted_ip ? client_ip.try { |value| value.bytesize <= 64 ? value : nil } : nil
+      trusted_ip = false if ip.nil?
       @db.exec("DELETE FROM licensed_device_requests WHERE expires_at < now() - interval '1 hour'")
+      # A request its server never polled within two minutes is abandoned (a real server polls every few seconds): it
+      # expires then, so a flood of requests nobody polls does not hold the caps for ten minutes.
+      @db.exec("UPDATE licensed_device_requests SET expires_at=now() WHERE status='pending' AND last_polled_at IS NULL AND created_at < now() - make_interval(secs => $1)", UNPOLLED_LIFETIME)
       if trusted_ip
         pending = @db.query_one("SELECT count(*) FROM licensed_device_requests WHERE client_ip IS NOT DISTINCT FROM $1 AND status='pending' AND expires_at > now()", ip, as: Int64)
         raise Failure.new(429, "too_many_pending_requests") if pending >= PENDING_PER_HOST
+      else
+        # Without a trusted address one source could fill the global cap: cap the requests for one address instead.
+        pending = @db.query_one("SELECT count(*) FROM licensed_device_requests WHERE origin=$1 AND status='pending' AND expires_at > now()", normalized, as: Int64)
+        raise Failure.new(429, "too_many_pending_requests") if pending >= PENDING_PER_ORIGIN
       end
       total = @db.query_one("SELECT count(*) FROM licensed_device_requests WHERE status='pending' AND expires_at > now()", as: Int64)
       raise Failure.new(429, "too_many_pending_requests") if total >= PENDING_TOTAL
@@ -337,7 +349,7 @@ module JoobQUI::Licensing
       notices.try &.notify(LicenceNotices::Notice.new(kind, deployment.organization_id, [
         {"Server", deployment.name.presence || "(no name)"},
         {"Address", deployment.origin},
-        {"Requested from", client_ip || "unknown"},
+        {"Requested from", client_ip || "not available (no trusted client address)"},
         {"Time", Time.utc.to_s("%Y-%m-%d %H:%M UTC")},
         {"Approved by", approved_by},
       ]))

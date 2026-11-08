@@ -101,11 +101,27 @@ module JoobQUI::Bootstrap
     # The saved document with an instance id, saving one first when an older version saved none; nil without a document.
     # A data volume that cannot be written keeps the document as it is (the caller then falls back to a process id).
     def ensure_instance_id : Document?
-      document = load || return nil
-      return document if document.instance_id
-      save(document.values, document.license)
+      return nil unless exists?
+      # Under the lock, re-read: replicas starting together agree on the id the first one saved.
+      locked do
+        document = load || return nil
+        document.instance_id ? document : save(document.values, document.license)
+      end
     rescue Invalid
       load
+    end
+
+    LOCK_FILE = "joobqui.connect.lock"
+
+    # Runs the block holding an exclusive lock on this data directory (`joobqui.connect.lock`), so processes sharing the
+    # volume change the file one at a time. Raises `Invalid` when the directory cannot be written.
+    def locked(& : -> T) : T forall T
+      Dir.mkdir_p(@dir, 0o700) unless Dir.exists?(@dir)
+      File.open(File.join(@dir, LOCK_FILE), "w", perm: 0o600) do |file|
+        file.flock_exclusive { yield }
+      end
+    rescue ex : File::Error
+      raise Invalid.new("#{@dir} is not writable (set #{DIR_ENV} to a writable directory, such as a mounted volume)")
     end
 
     # Whether the directory can take the file (the wizard says so before the admin fills it in).

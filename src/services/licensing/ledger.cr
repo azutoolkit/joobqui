@@ -389,9 +389,9 @@ module JoobQUI::Licensing
       signature : CheckinSignature? = nil,
     ) : Entitlement
       dep_row = @db.query_one?(
-        "SELECT organization_id, origin, secret_hash, disabled_at, name, pro_revoked_at, installation_key FROM licensed_deployments WHERE id=$1",
+        "SELECT organization_id, origin, secret_hash, disabled_at, name, pro_revoked_at, installation_key, limit_exceeded_checkins FROM licensed_deployments WHERE id=$1",
         deployment_id,
-        as: {UUID, String, String, Time?, String, Time?, String?}
+        as: {UUID, String, String, Time?, String, Time?, String?, Int32}
       )
       raise Failure.new(401, "unauthorized") if dep_row.nil?
 
@@ -452,7 +452,8 @@ module JoobQUI::Licensing
       # Mint the Pro token for an eligible, non-revoked deployment. `servers` is the licensed deployment count;
       # `exp` follows the org's TTL, capped at paid_until + grace. A revoked deployment, or a portal with no
       # signing key, gets no Pro token (Core keeps working).
-      over_limit = instance_over_limit?(deployment_id, instance_id, instance_limit)
+      # Like the signal, enforcement needs the limit exceeded at the previous check-in too: a restart never trips it.
+      over_limit = dep_row[7] >= 1 && instance_over_limit?(deployment_id, instance_id, instance_limit)
       pro_token = nil.as(String?)
       # Hard enforcement (a platform setting, off by default): an instance above the limit keeps its licence but gets no
       # Pro key. Off, it is only flagged and notified (replicas and blue/green deploys must keep working).

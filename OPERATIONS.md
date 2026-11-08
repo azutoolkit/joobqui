@@ -353,8 +353,10 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
 
 ## Connecting servers, copy signals and limits (portal)
 
-- **Device code.** `POST /v1/licensing/device/authorize` (public; 600 a minute and 5000 pending in all; per caller only when
-  `JOOBQUI_CLIENT_IP_HEADER` names the caller: 10 a minute and 20 pending per address, never a proxy's shared address)
+- **Device code.** `POST /v1/licensing/device/authorize` (public; 600 valid requests a minute and 5000 pending in all; per
+  caller only when `JOOBQUI_CLIENT_IP_HEADER` names the caller: 10 a minute and 20 pending per address, never a proxy's
+  shared address; without it at most 5 pending per server address, and a request its server never polls expires after
+  2 minutes)
   hands a server a device code (it keeps it) and a user code (`XXXX-XXXX`, 10 minutes, single use); an org admin, signed
   in themselves (no environment-scoped token, no machine client), looks it up (`POST /v1/licensing/device/lookup`, so the
   code is never in a URL) and approves or denies it on `/ui/connect` (lookups and decisions: 10 a minute per account, 30
@@ -384,7 +386,8 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
   that leaked on its own (logs, Redis or its backups, environment dumps) from being used for check-ins; a full copy of
   `/data` copies the key too. Only the heartbeat and self-disable are signed: the deployment secret alone still
   authenticates the server at `/oauth/token` and `/oauth/introspect` (sign-in of its users), so a leaked secret must still
-  be replaced by reconnecting the server. A server can disconnect itself with `joobqui-selfhosted disconnect --yes`.
+  be replaced by reconnecting the server. A server can disconnect itself with `joobqui-selfhosted disconnect --yes` (`--force` also removes the local licence
+  when the portal answers 401 or 404, and says so).
   A server with a key is never moved back to the secret alone (a reconnect without a key answers
   `422 installation_key_required`).
 - **Copy signals.** Each check-in counts the deployment's distinct installations of the last hour (the instance id is a
@@ -395,7 +398,14 @@ Pushes to the Blueprint branch redeploy each service only when its `buildFilter`
   organization's licensing page and the org and platform admins are mailed, at most once a day per deployment. More
   than one network is shown as a weak signal and never mailed (one installation can use IPv4 and IPv6). The
   check-in is never refused. `JOOBQUI_INSTANCE_LIMIT_ENFORCE=true` (off by default) withholds the Pro key from instances
-  above the limit (the licence still renews): raise the limit of customers with many replicas before turning it on.
+  above the limit, from the second check-in in a row that sees it, so a restart never trips it (the licence still renews): raise the limit of customers with many replicas before turning it on.
+- **Rate limits on the public connect routes** charge only requests that fail (an unknown token or device code, a
+  malformed body): to the caller's address when `JOOBQUI_CLIENT_IP_HEADER` names it, and to a global failure bucket
+  (device token 3000, enroll 300 a minute); valid calls pass under generous global ceilings. **Set
+  `JOOBQUI_CLIENT_IP_HEADER` in production.** Without it the portal cannot tell callers apart, so the remaining tradeoff
+  is: a flood of garbage can spend the global failure bucket (failing requests then get 429, valid ones still pass), and
+  one source can hold the 5 pending requests of one server address (that server then waits up to 2 minutes for them to
+  expire); the approval page shows "not available" instead of the requester's address.
 - **Rate limits** are per client address (`JOOBQUI_CLIENT_IP_HEADER`). `/oauth/token` (300 a minute) and
   `/oauth/introspect` (6000 a minute) count an authenticated call against its client id only, and a failed
   authentication against the caller's address (60 a minute): a flood, or everyone behind one proxy address, cannot

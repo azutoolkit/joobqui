@@ -56,7 +56,7 @@ useHead({ title: 'Connect a self-hosted server · JoobQUI', meta: [{ name: 'refe
       <dl class="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-xs">
         <dt class="console-muted">Server name</dt><dd class="break-all">{{ target.name || '(no name given)' }}</dd>
         <dt class="console-muted">Declared address</dt><dd class="break-all font-mono">{{ target.origin }}</dd>
-        <dt class="console-muted">Requested from</dt><dd class="font-mono">{{ target.client_ip || 'unknown' }}</dd>
+        <dt class="console-muted">Requested from</dt><dd class="font-mono">{{ target.client_ip || 'not available' }}</dd>
         <dt class="console-muted">Software version</dt><dd class="font-mono">{{ target.software_version || 'unknown' }}</dd>
         <dt class="console-muted">Organization</dt><dd><strong>{{ organizationName || 'this organization' }}</strong> <span class="console-muted">(switch it in the sidebar if this is not the right one)</span></dd>
         <dt class="console-muted">Code expires</dt><dd>{{ new Date(target.expires_at).toLocaleTimeString() }}</dd>

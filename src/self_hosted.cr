@@ -32,7 +32,7 @@ rescue ex : JoobQUI::Bootstrap::Invalid
 end
 # Every check-in names this installation by the id saved with it (made once; older files get one now), so restarts and
 # replicas sharing the volume count as one installation.
-if bootstrap_document && bootstrap_document.instance_id.nil? && ARGV.empty?
+if bootstrap_document && bootstrap_document.instance_id.nil?
   bootstrap_document = bootstrap_store.ensure_instance_id || bootstrap_document
 end
 bootstrap_document.try { |document| JoobQUI::Bootstrap.apply(document) }
