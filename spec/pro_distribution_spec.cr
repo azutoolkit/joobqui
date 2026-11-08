@@ -1,9 +1,9 @@
 require "spec"
 require "../src/services/api"
 
-# Self-hosted Pro token distribution and grace: the DeploymentVerifier adopts a verified Pro token from a heartbeat,
-# writes it to Redis and sets JOOBQ_PRO_LICENSE; never writes an unverifiable one; keeps the 7-day grace window; and
-# keeps Core working when Pro is absent.
+# Self-hosted Pro token distribution and grace: the DeploymentVerifier adopts a verified Pro token issued to its own
+# licence from a heartbeat, writes it to Redis and makes it joobq-pro's key; never adopts an unverifiable one or one
+# issued to another organization or deployment; keeps the 7-day grace window; and keeps Core working when Pro is absent.
 module ProDistributionSpec
   alias L = JoobQUI::Licensing
 
@@ -36,9 +36,10 @@ module ProDistributionSpec
       L::SmartToken.mint(claims, @secret, @rsa.to_pem)
     end
 
-    def pro_token(type : L::ProToken::Type = L::ProToken::Type::Paid, exp : Time = Time.utc + 30.days) : String
-      L::ProToken.mint(subject: @org.to_s, type: type, tier: "team", servers: 3,
-        issued_at: Time.utc, expires_at: exp, signing_key: @pro_seed, kid: @pro_kid)
+    def pro_token(type : L::ProToken::Type = L::ProToken::Type::Paid, exp : Time = Time.utc + 30.days,
+                  org : String = @org.to_s, dep : String? = @dep.to_s) : String
+      L::ProToken.mint(subject: org, type: type, tier: "team", servers: 3,
+        issued_at: Time.utc, expires_at: exp, signing_key: @pro_seed, kid: @pro_kid, deployment: type.paid? ? dep : nil)
     end
 
     def settings : L::Settings
@@ -72,24 +73,33 @@ end
 
 alias PD = ProDistributionSpec
 
+# Adoption hands joobq-pro its key; give the rest of the suite back its own licence afterwards.
+private def restore_pro_key : Nil
+  {% if @top_level.has_constant?("ProLicense") %}
+    ProLicense.install
+  {% else %}
+    JoobQPro::Licensing.key = nil
+  {% end %}
+end
+
 describe "Self-hosted Pro token distribution" do
   it "keeps the grace window at 7 days" do
     JoobQUI::Licensing::DeploymentVerifier::GRACE_WINDOW.should eq(7.days)
   end
 
-  it "adopts a verified Pro token on heartbeat: writes it to Redis and sets JOOBQ_PRO_LICENSE" do
+  it "adopts a verified Pro token on heartbeat: writes it to Redis and makes it joobq-pro's key" do
     fx = PD::Fixture.new
     pro = fx.pro_token
     http = PD::HeartbeatHTTP.new(fx.licence_token, pro)
     verifier = fx.verifier(http)
-    ENV.delete("JOOBQ_PRO_LICENSE")
     verifier.heartbeat!(active_users: 1, version: "spec")
     claims = verifier.active_pro_token.not_nil!
     claims.type.paid?.should be_true
+    claims.deployment.should eq(fx.dep.to_s)
     JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should eq(pro)
-    ENV["JOOBQ_PRO_LICENSE"]?.should eq(pro)
+    JoobQPro::Licensing.key.should eq(pro)
   ensure
-    ENV.delete("JOOBQ_PRO_LICENSE")
+    restore_pro_key
   end
 
   it "never writes an unverifiable (forged) Pro token" do
@@ -143,27 +153,25 @@ describe "Self-hosted Pro token distribution" do
     verifier.heartbeat!(active_users: 0, version: "spec")
     verifier.active_pro_token.should be_nil
     JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should be_nil
-    ENV["JOOBQ_PRO_LICENSE"]?.should be_nil
+    JoobQPro::Licensing.key.should eq("") # an explicit empty key: joobq-pro reads it as no key
   ensure
-    ENV.delete("JOOBQ_PRO_LICENSE")
+    restore_pro_key
   end
 
-  it "refuses to distribute a developer token in production" do
+  it "refuses a Pro token issued to another organization or another deployment" do
     fx = PD::Fixture.new
-    dev = fx.pro_token(JoobQUI::Licensing::ProToken::Type::Developer, exp: Time.utc + 10.days)
-    http = PD::HeartbeatHTTP.new(fx.licence_token, dev)
-    verifier = fx.verifier(http)
-    JoobQ::RedisStore.instance.redis.del(verifier.pro_redis_key)
-    prior = ENV["CRYSTAL_ENV"]?
-    begin
-      ENV["CRYSTAL_ENV"] = "production"
+    {
+      fx.pro_token(org: UUID.random.to_s),
+      fx.pro_token(dep: UUID.random.to_s),
+    }.each do |foreign|
+      verifier = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, foreign))
+      JoobQ::RedisStore.instance.redis.del(verifier.pro_redis_key)
       verifier.heartbeat!(active_users: 0, version: "spec")
       verifier.active_pro_token.should be_nil
       JoobQ::RedisStore.instance.redis.get(verifier.pro_redis_key).should be_nil
-    ensure
-      prior ? (ENV["CRYSTAL_ENV"] = prior) : ENV.delete("CRYSTAL_ENV")
-      ENV.delete("JOOBQ_PRO_LICENSE")
     end
+  ensure
+    restore_pro_key
   end
 
   it "adopts a Pro token persisted in Redis on boot (after verifying it)" do
@@ -175,6 +183,6 @@ describe "Self-hosted Pro token distribution" do
     reborn = fx.verifier(PD::HeartbeatHTTP.new(fx.licence_token, nil))
     reborn.active_pro_token.not_nil!.subject.should eq(fx.org.to_s)
   ensure
-    ENV.delete("JOOBQ_PRO_LICENSE")
+    restore_pro_key
   end
 end

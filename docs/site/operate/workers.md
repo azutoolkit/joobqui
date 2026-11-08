@@ -21,6 +21,13 @@ A Crystal application runs JoobQ's queue workers (`JoobQ.forge`) and JoobQ Pro's
 `joobqui-selfhosted --worker` runs the queues of the Crystal job classes the server itself defines and the schedule runner;
 it serves no HTTP. The first worker to claim a schedule's tick in Redis enqueues it, so more workers never double a job.
 
+**For JoobQ Pro a `--worker` process needs the same licence key as the web process** (`JOOBQUI_LICENSE` or
+`JOOBQUI_LICENSE_FILE`). The web process keeps the deployment's current Pro key in Redis and each worker reads it from
+there, again every 15 minutes, so renewals and revocations reach running workers. A worker started before the web
+process had its first Pro key runs Core until it is restarted. A worker without the licence key,
+or with another deployment's, runs Core only; a Pro key set by hand in `JOOBQ_PRO_LICENSE` is used only if it belongs to
+the licence (see [Licence and Pro key](/operate/licence#the-joobq-pro-key)).
+
 **Every process that conducts joobq-pro workflows on the same Redis must run joobq-pro 0.4.1 or later**, Crystal workers
 included: an older engine ignores the task queue and would send SDK steps to Crystal workers.
 

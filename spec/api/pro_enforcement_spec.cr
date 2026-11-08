@@ -128,8 +128,8 @@ describe "Pro enforcement (workstream D2)" do
     ProLicense.without do
       JoobQPro::Licensing.licensed?.should be_false
       token = JoobQUI::Licensing::ProToken.mint(subject: "org_x",
-        type: JoobQUI::Licensing::ProToken::Type::Developer, tier: "developer", servers: 1,
-        issued_at: Time.utc, expires_at: Time.utc + 30.days, signing_key: ProLicense::SEED, kid: ProLicense::KID)
+        type: JoobQUI::Licensing::ProToken::Type::Trial, tier: "trial", servers: 1,
+        issued_at: Time.utc, expires_at: Time.utc + 13.days, signing_key: ProLicense::SEED, kid: ProLicense::KID)
       token.split('.').size.should eq(3)
     end
   end

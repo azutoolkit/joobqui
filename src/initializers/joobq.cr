@@ -18,6 +18,8 @@ JoobQUI::ConfiguredRedisStore.install_from_env(JoobQUI::RedisConfig.current)
 # JoobQ built its delayed-job scheduler (retries, scheduled jobs) at the start with the store it had then; hand it the
 # installed one, or in a worker it would keep talking to Redis without TLS or the ACL user.
 JoobQ.config.delayed_job_scheduler = JoobQ::DelayedJobScheduler.new(JoobQ::RedisStore.instance)
+# The JoobQ Pro key this process runs on: only one issued to this deployment's licence (self-hosted binary only).
+JoobQUI::Licensing::ProKeyBinding.apply!
 # The Pro metrics middleware records per-queue latency percentiles; it needs a Pro licence. Without one, Core keeps
 # running with no metrics middleware (the dashboard's Pro panels degrade; see JoobQUI::Pro).
 JoobQUI::Pro.try { JoobQ.config.middlewares << JoobQPro::Middleware::Metrics.instance }
@@ -27,6 +29,7 @@ JoobQUI::PayloadKeys.check!(worker: ARGV.includes?("--worker"))
 
 if ARGV.includes?("--worker")
   JoobQ.config.rest_api_enabled = false
-  JoobQUI::Schedules::Runner.default.start # fires the configured schedules, skipping paused ones
+  JoobQUI::Schedules::Runner.default.start  # fires the configured schedules, skipping paused ones
+  JoobQUI::Licensing::ProKeyBinding.refresh # follows the key renewals the web process's licence check-in stores
   JoobQ.forge
 end

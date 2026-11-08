@@ -33,7 +33,7 @@ jobs:
           fi
       # The unit specs inject a spec-only Pro licence (spec/support/pro_license.cr), so they need NO Pro key. The
       # real-stack and SDK-conformance jobs boot a server that runs Pro workflow scenarios, which joobq-pro 0.3.0
-      # enforces: they need a real JOOBQ_PRO_LICENSE (a developer key is fine — those servers do not run as
+      # enforces: they need a real JOOBQ_PRO_LICENSE (a developer key is fine — those servers are -Ddev_bypass builds, which read JOOBQ_PRO_LICENSE themselves, and do not run as
       # production). Without the secret, those jobs' Core scenarios still pass but their workflow scenarios answer
       # 402 pro_required and the job is red; this warns rather than hiding it.
       - id: pro_license
@@ -195,7 +195,7 @@ jobs:
           E2E_REDIS_PORT: 6379
           E2E_FLUSH: 1
           # The booted server runs Pro workflow scenarios; joobq-pro 0.3.0 enforces the licence. A developer key is
-          # accepted because the e2e server does not run as production. Absent → workflow scenarios 402 (see access job).
+          # accepted: the e2e workers are -Ddev_bypass builds (they read the key themselves) and do not run as production. Absent → workflow scenarios 402 (see access job).
           JOOBQ_PRO_LICENSE: ${{ secrets.JOOBQ_PRO_LICENSE }}
 
   sdk-conformance:
@@ -280,8 +280,8 @@ jobs:
           REDIS_HOST: localhost
           REDIS_PORT: 6379
           # JOOBQUI_LICENSE_DEV_BYPASS opens the JoobQUI licence gate; it does NOT bypass JoobQ Pro. The conformance
-          # server runs workflow scenarios, so it needs a Pro key. A developer key is accepted (the server is not
-          # production). Absent → the wf_* scenarios answer 402 pro_required (see the access job's warning).
+          # server runs workflow scenarios, so it needs a Pro key. A developer key is accepted (a -Ddev_bypass
+          # build reads the key itself, and the server is not production). Absent → the wf_* scenarios answer 402 pro_required (see the access job's warning).
           JOOBQ_PRO_LICENSE: ${{ secrets.JOOBQ_PRO_LICENSE }}
       - if: always()
         uses: actions/upload-artifact@v4

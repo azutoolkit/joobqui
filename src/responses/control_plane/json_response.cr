@@ -155,7 +155,7 @@ module JoobQUI::ControlPlane
       getter billing_portal : Bool
       # Per-customer Pro key lifetime in days (null ⇒ platform default). Platform-admin only to change.
       getter pro_key_ttl_days : Int32?
-      # The Pro entitlement the next renewal would issue: "paid", "trial", "developer" or "none".
+      # The Pro entitlement the next renewal would issue: "paid", "trial" or "none".
       getter pro_key_type : String
       # Preview of the Pro key's expiry (never stored; recomputed each renewal). Null when Pro is off.
       getter pro_key_expires_at : Time?
@@ -198,7 +198,7 @@ module JoobQUI::ControlPlane
       end
     end
 
-    # A freshly minted free Pro key (trial or developer), shown once for the operator to set as JOOBQ_PRO_LICENSE.
+    # A freshly minted trial Pro key, shown once for the operator to set as JOOBQ_PRO_LICENSE.
     struct LicensingProToken
       include JSON::Serializable
 

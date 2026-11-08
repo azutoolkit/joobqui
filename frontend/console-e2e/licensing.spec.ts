@@ -33,3 +33,18 @@ test('unpaid organizations cannot authorize a self-hosted deployment', async ({ 
   await expect(page.getByText('This organization needs an active paid self-hosted license.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue to self-hosted console', exact: true })).toBeDisabled()
 })
+test('the Pro key card offers only the 14-day trial and asks the portal for a trial key', async ({ page }) => {
+  await page.route('**/v1/console/session', route => route.fulfill({ json: identity }))
+  await page.route('**/v1/licensing', route => route.fulfill({ json: { eligible: true, status: 'active', deployments: [], pro_key_type: 'paid' } }))
+  let requested: unknown
+  await page.route('**/v1/licensing/pro-token', async route => { requested = route.request().postDataJSON(); await route.fulfill({ status: 201, json: { token: 'trial-token-test-only', type: 'trial', tier: 'starter', expires_at: new Date(Date.now() + 14 * 86400 * 1000).toISOString() } }) })
+  await page.goto(`${base}licensing`)
+  const card = page.getByTestId('pro-key-card')
+  await expect(card.getByRole('button', { name: 'Start 14-day trial', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /developer/i })).toHaveCount(0)
+  await expect(card).not.toContainText(/developer/i)
+  await card.getByRole('button', { name: 'Start 14-day trial', exact: true }).click()
+  await expect(page.getByTestId('pro-key-minted').getByRole('textbox')).toHaveValue('trial-token-test-only')
+  expect(requested).toEqual({ type: 'trial' })
+  await expect(page.getByText('A 14-day trial Pro key was issued.')).toBeVisible()
+})

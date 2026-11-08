@@ -402,6 +402,7 @@ module JoobQUI::Licensing
       if !pro_revoked && (issuer = @pro_issuer)
         pro_token = issuer.mint_paid(
           subject: org_id.to_s,
+          deployment: deployment_id.to_s,
           tier: tier,
           servers: max_deployments,
           paid_until: effective_paid_until,
@@ -695,18 +696,12 @@ module JoobQUI::Licensing
       end
     end
 
-    # Issues a trial or developer Pro token for a signed-in account's organization, to set as `JOOBQ_PRO_LICENSE` in
-    # a deployment or dev environment. A trial is 14 days and allowed once per organisation (`pro_trial_issued_at`);
-    # a developer key is free and issued any time (joobq-pro and self-hosted refuse it in production). Audited.
-    # Raises when the portal has no signing key, or when the trial was already used.
+    # Issues the trial Pro token for a signed-in account's organization, to set as `JOOBQ_PRO_LICENSE`: 14 days, once
+    # per organisation (`pro_trial_issued_at`), bound to the organization (`sub`). There is no free developer key.
+    # Audited. Raises when the portal has no signing key, or when the trial was already used.
     def issue_account_pro_token(org_id : UUID, kind : String, actor : String, now : Time = Time.utc) : NamedTuple(token: String, type: String, tier: String, expires_at: Time)
       issuer = @pro_issuer || raise Failure.new(503, "pro_signing_unavailable")
       case kind
-      when "developer"
-        token = issuer.mint_developer(org_id.to_s, ttl_days: @pro_ttl_default, now: now)
-        expires = now + @pro_ttl_default.clamp(ProIssuer::MIN_TTL_DAYS, ProIssuer::MAX_TTL_DAYS).days
-        audit_actor(actor, org_id, "pro.key.developer")
-        {token: token, type: "developer", tier: "developer", expires_at: expires}
       when "trial"
         token = nil.as(String?)
         @db.transaction do |tx|
@@ -724,10 +719,6 @@ module JoobQUI::Licensing
       else
         raise Failure.new(422, "invalid_pro_key_type")
       end
-    end
-
-    private def audit_actor(actor : String, org_id : UUID, action : String)
-      @db.exec("INSERT INTO control_audit(organization_id, actor, action, outcome) VALUES ($1, $2, $3, 'success')", org_id, actor, action)
     end
 
     # Recent Pro usage reports across all deployments, with anomaly flags computed on read (advisory only).

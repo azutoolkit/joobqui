@@ -32,7 +32,7 @@ Render static sites serve no extensionless `page.html`, so `/docs/page` is a stu
 | Start | Introduction (`index.md`), Quickstart (Docker Compose of `deploy/selfhosted.compose.yml`) |
 | Evaluate | Understanding JoobQ, Architecture and deployment, Security model, Licensing: Core and Pro, Feature matrix |
 | Operate | Self-hosted server, Licence and Pro key, Accounts/SSO/2FA/roles, Workers and instances, Monitoring, Backups and retention, Auditing, Upgrading |
-| Control plane | The portal, Account and organization, Licences and deployments, Trial and developer Pro keys, Admins/settings/audit, Portal security |
+| Control plane | The portal, Account and organization, Licences and deployments, Trial and paid Pro keys, Admins/settings/audit, Portal security |
 | Develop | SDKs (install, connect, worker loop), Jobs, Unique jobs, Queue throttling and controls, Rate limiting, Batch enqueue and batches, Dead letters, Payload encryption, Middleware and app context, Schedules, Alerts, Comparisons |
 | Workflows (Pro) | Durable workflows, Parallel/sequence/after, Retries/timeouts/heartbeats, Sagas, Signals and timers, Queries and client reads, Operating runs, Coming next |
 | Guides | How-to guides, Best practices, Troubleshooting |

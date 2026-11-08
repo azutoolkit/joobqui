@@ -57,6 +57,7 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       claims = PI::L::ProToken.verify?(ent.pro_license_key, ring).not_nil!
       claims.type.paid?.should be_true
       claims.subject.should eq(org.to_s)
+      claims.deployment.should eq(dep.to_s) # bound to the deployment that checked in
       claims.servers.should eq(3)
     end
 
@@ -115,12 +116,11 @@ if url = ENV["CONTROL_TEST_DATABASE_URL"]?
       expect_raises(PI::L::Failure) { ledger_any = PI.issuing_ledger(db)[0]; ledger_any.platform_set_pro_key_ttl(UUID.random, 10) }
     end
 
-    it "issues a developer Pro key with typ developer" do
+    it "issues no developer Pro key: only the trial exists" do
       org = state.organizations.create("pro-dev-#{UUID.random}", "Dev org")
-      ledger, ring = PI.issuing_ledger(db)
-      result = ledger.issue_account_pro_token(org.id, "developer", "account:1")
-      result[:type].should eq("developer")
-      PI::L::ProToken.verify?(result[:token], ring).not_nil!.type.developer?.should be_true
+      ledger, _ring = PI.issuing_ledger(db)
+      error = expect_raises(PI::L::Failure) { ledger.issue_account_pro_token(org.id, "developer", "account:1") }
+      error.code.should eq("invalid_pro_key_type")
     end
 
     it "issues a 14-day trial once per organization, refusing a second trial" do

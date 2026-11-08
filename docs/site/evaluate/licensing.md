@@ -2,10 +2,13 @@
 
 A self-hosted deployment deals with two keys. The server checks them itself: no request waits on the portal.
 
+The free offering is the open-source JoobQ Core library. The self-hosted console needs a paid deployment licence, and
+JoobQ Pro can be tried with one 14-day trial key per organization.
+
 | Key | Where it comes from | What it unlocks | Without it |
 |---|---|---|---|
 | **Deployment licence** (`jq_lic_...`, `JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`) | app.joobq.io, Self-Hosted License & Deployments | The console and `/api/v1` of a self-hosted server; single sign-on when the tier includes it | The console's operations routes and `/metrics` answer `402 paid_license_required`; single sign-on answers `402 sso_upgrade_required`. The SDK gateway keeps serving |
-| **JoobQ Pro key** (`JOOBQ_PRO_LICENSE`, or handed out by the portal) | The portal: paid, trial (at most 14 days) or developer (free, for development only) | Every Pro feature | Core keeps working; the Pro routes of the SDK gateway answer `402 pro_required`, the console's Pro routes are not served |
+| **JoobQ Pro key** (arrives with the licence check-in, or `JOOBQ_PRO_LICENSE`) | The portal: paid (with the deployment's licence) or trial (14 days, once per organization). A Pro key works only for the deployment and organization it was issued to | Every Pro feature | Core keeps working; the Pro routes of the SDK gateway answer `402 pro_required`, the console's Pro routes are not served |
 
 ## Which answer a request gets
 
@@ -89,7 +92,7 @@ check-in. See [Licence and Pro key](/operate/licence).
 JoobQ Core needs no key. Every JoobQ Pro entry point checks the key itself and raises `JoobQPro::LicenseError` without
 one: `Workflows::Client.new`, `Workflows::Worker.new`, `Workflows::Schedules.new`, `RateLimiter.reserve`, the unique-job
 and batch services, `JoobQ::Timeout.run`, the metrics and the alert manager. Pro reads the key from
-`JoobQPro::Licensing.key=`, else `JOOBQ_PRO_LICENSE`, else the file named by `JOOBQ_PRO_LICENSE_FILE`. A developer key is
-for development only and is not licensed for production.
+`JoobQPro::Licensing.key=`, else `JOOBQ_PRO_LICENSE`, else the file named by `JOOBQ_PRO_LICENSE_FILE`. The key is a paid
+key of a licensed deployment or your organization's 14-day trial key.
 
 [Troubleshooting: 402 pro_required](/troubleshooting/#_402-pro-required)

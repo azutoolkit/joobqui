@@ -28,11 +28,12 @@ module JoobQUI::Licensing
       raw.clamp(MIN_TTL_DAYS, MAX_TTL_DAYS)
     end
 
-    # A paid token. `exp` = `now + ttl_days`, never later than `paid_until + grace_days` (so shortening the TTL
+    # A paid token, bound to the deployment whose check-in asked for it (`dep`). `exp` = `now + ttl_days`, never later than `paid_until + grace_days` (so shortening the TTL
     # makes a cancellation take effect sooner, and a long TTL can never outlive the paid period plus grace).
     # Returns nil when the cap has already passed (no usable paid token).
     def mint_paid(
       subject : String,
+      deployment : String,
       tier : String,
       servers : Int32,
       paid_until : Time,
@@ -53,6 +54,7 @@ module JoobQUI::Licensing
         expires_at: exp,
         signing_key: @key.seed,
         kid: @key.kid,
+        deployment: deployment,
       )
     end
 
@@ -66,21 +68,6 @@ module JoobQUI::Licensing
         servers: servers,
         issued_at: now,
         expires_at: now + ProToken::TRIAL_LIFETIME,
-        signing_key: @key.seed,
-        kid: @key.kid,
-      )
-    end
-
-    # A developer token: free, refused in production by the verifier. Fixed lifetime (the platform default TTL).
-    def mint_developer(subject : String, ttl_days : Int32, servers : Int32 = 1, now : Time = Time.utc) : String
-      ttl = ttl_days.clamp(MIN_TTL_DAYS, MAX_TTL_DAYS)
-      ProToken.mint(
-        subject: subject,
-        type: ProToken::Type::Developer,
-        tier: "developer",
-        servers: servers,
-        issued_at: now,
-        expires_at: now + ttl.days,
         signing_key: @key.seed,
         kid: @key.kid,
       )

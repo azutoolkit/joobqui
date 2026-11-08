@@ -91,7 +91,7 @@ module JoobQUI::DemoWorker
     end
 
     unless worker
-      Log.for("demo-worker").warn { "No JoobQ Pro licence (set JOOBQ_PRO_LICENSE); the demo workflow worker needs Pro and will not start." }
+      Log.for("demo-worker").warn { "No JoobQ Pro licence for this deployment's licence key; the demo workflow worker needs Pro and will not start." }
       return
     end
 

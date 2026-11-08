@@ -29,10 +29,11 @@ module JoobQUI::Licensing
       end
     end
 
+    # There is no free developer type: a token whose `typ` is anything else (joobq-pro's `developer` included) is not
+    # a Pro token this server accepts.
     enum Type
       Paid
       Trial
-      Developer
 
       def wire : String
         to_s.downcase
@@ -40,10 +41,9 @@ module JoobQUI::Licensing
 
       def self.from_wire?(value : String?) : Type?
         case value
-        when "paid"      then Paid
-        when "trial"     then Trial
-        when "developer" then Developer
-        else                  nil
+        when "paid"  then Paid
+        when "trial" then Trial
+        else              nil
         end
       end
     end
@@ -58,8 +58,10 @@ module JoobQUI::Licensing
       getter servers : Int32
       getter issued_at : Time
       getter expires_at : Time
+      # The deployment a paid token was issued to (`dep`); a trial token names only its organization (`sub`).
+      getter deployment : String?
 
-      def initialize(@kid, @subject, @type, @tier, @features, @servers, @issued_at, @expires_at)
+      def initialize(@kid, @subject, @type, @tier, @features, @servers, @issued_at, @expires_at, @deployment = nil)
       end
 
       def expired?(now : Time = Time.utc) : Bool
@@ -80,12 +82,14 @@ module JoobQUI::Licensing
       signing_key : Bytes,
       kid : String,
       features : Array(String) = ["*"],
+      deployment : String? = nil,
     ) : String
       raise Error.new("invalid_pro_subject", 422) unless (1..256).includes?(subject.bytesize)
       raise Error.new("invalid_pro_tier", 422) unless (1..64).includes?(tier.bytesize)
       raise Error.new("invalid_pro_servers", 422) unless (1..Int32::MAX).includes?(servers)
       raise Error.new("invalid_pro_kid", 422) unless kid.matches?(KID_FORMAT)
       raise Error.new("invalid_pro_lifetime", 422) unless expires_at > issued_at
+      raise Error.new("invalid_pro_deployment", 422) if type.paid? && !deployment.try { |d| (1..64).includes?(d.bytesize) }
       if type.trial? && expires_at - issued_at > TRIAL_LIFETIME
         raise Error.new("trial_lifetime_exceeded", 422)
       end
@@ -100,7 +104,8 @@ module JoobQUI::Licensing
         "servers"  => servers,
         "iat"      => issued_at.to_unix,
         "exp"      => expires_at.to_unix,
-      }
+      } of String => String | Int64 | Int32 | Array(String)
+      deployment.try { |d| claims["dep"] = d }
       header_b64 = b64url(header.to_json.to_slice)
       claims_b64 = b64url(claims.to_json.to_slice)
       signing_input = "#{header_b64}.#{claims_b64}"
@@ -151,7 +156,9 @@ module JoobQUI::Licensing
       exp = time(claims, "exp") || return nil
       return nil unless exp > iat
       return nil if type.trial? && exp - iat > TRIAL_LIFETIME
-      Claims.new(kid: kid, subject: subject, type: type, tier: tier, features: features, servers: servers.to_i32, issued_at: iat, expires_at: exp)
+      deployment = claims.has_key?("dep") ? (string(claims, "dep", 64) || return nil) : nil
+      Claims.new(kid: kid, subject: subject, type: type, tier: tier, features: features, servers: servers.to_i32, issued_at: iat, expires_at: exp,
+        deployment: deployment)
     end
 
     private def self.string(claims : Hash(String, JSON::Any), name : String, max : Int32) : String?

@@ -8,7 +8,7 @@ module JoobQUI
   module Pro
     Log = ::Log.for("joobqui.pro")
 
-    # True when a valid Pro licence is present (paid, trial, or a developer key outside production).
+    # True when a valid Pro licence is present (a paid or trial key issued to this licence).
     def self.available? : Bool
       JoobQPro::Licensing.licensed?
     end

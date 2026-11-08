@@ -22,7 +22,7 @@ describe JoobQUI::Licensing::ProToken do
     now = Time.utc
     token = JoobQUI::Licensing::ProToken.mint(
       subject: "org-123", type: JoobQUI::Licensing::ProToken::Type::Paid, tier: "team", servers: 3,
-      issued_at: now, expires_at: now + 30.days, signing_key: key.seed, kid: key.kid)
+      issued_at: now, expires_at: now + 30.days, signing_key: key.seed, kid: key.kid, deployment: "dep-123")
     claims = JoobQUI::Licensing::ProToken.verify?(token, ring)
     claims.should_not be_nil
     claims = claims.not_nil!
@@ -36,7 +36,7 @@ describe JoobQUI::Licensing::ProToken do
   it "rejects a token whose signature was tampered with (forged)" do
     now = Time.utc
     token = JoobQUI::Licensing::ProToken.mint(
-      subject: "org-123", type: JoobQUI::Licensing::ProToken::Type::Developer, tier: "developer", servers: 1,
+      subject: "org-123", type: JoobQUI::Licensing::ProToken::Type::Trial, tier: "trial", servers: 1,
       issued_at: now, expires_at: now + 1.day, signing_key: key.seed, kid: key.kid)
     header, claims, sig = token.split('.')
     # Flip one byte of the signature.
@@ -50,18 +50,29 @@ describe JoobQUI::Licensing::ProToken do
     now = Time.utc
     token = JoobQUI::Licensing::ProToken.mint(
       subject: "org-123", type: JoobQUI::Licensing::ProToken::Type::Paid, tier: "team", servers: 1,
-      issued_at: now, expires_at: now + 1.day, signing_key: other_key.seed, kid: other_key.kid)
+      issued_at: now, expires_at: now + 1.day, signing_key: other_key.seed, kid: other_key.kid, deployment: "dep-123")
     # `ring` only trusts `key.kid`, so a token signed by `other_key` is not trusted.
     JoobQUI::Licensing::ProToken.verify?(token, ring).should be_nil
   end
 
-  it "mints a developer token with typ developer" do
+  it "does not verify a developer-typed token, which joobq-pro would accept outside production" do
     now = Time.utc
-    issuer = JoobQUI::Licensing::ProIssuer.new(key)
-    token = issuer.mint_developer("org-dev", ttl_days: 30, now: now)
-    claims = JoobQUI::Licensing::ProToken.verify?(token, ring).not_nil!
-    claims.type.developer?.should be_true
-    claims.tier.should eq("developer")
+    header = Base64.urlsafe_encode({"alg" => "EdDSA", "typ" => "JWT", "kid" => key.kid}.to_json, padding: false)
+    body = Base64.urlsafe_encode({"iss" => "app.joobq.io", "sub" => "org-dev", "typ" => "developer", "tier" => "developer",
+                                  "features" => ["*"], "servers" => 1, "iat" => now.to_unix, "exp" => (now + 30.days).to_unix}.to_json, padding: false)
+    signature = Base64.urlsafe_encode(JoobQUI::Licensing::Ed25519.sign(key.seed, "#{header}.#{body}".to_slice), padding: false)
+    JoobQUI::Licensing::ProToken.verify?("#{header}.#{body}.#{signature}", ring).should be_nil
+  end
+
+  it "binds a paid token to its deployment (dep) and refuses to mint one without it" do
+    now = Time.utc
+    token = JoobQUI::Licensing::ProIssuer.new(key).mint_paid(subject: "org-p", deployment: "dep-p", tier: "team", servers: 1,
+      paid_until: now + 30.days, ttl_days: 30, grace_days: 7, now: now).not_nil!
+    JoobQUI::Licensing::ProToken.verify?(token, ring).not_nil!.deployment.should eq("dep-p")
+    expect_raises(JoobQUI::Licensing::ProToken::Error, "invalid_pro_deployment") do
+      JoobQUI::Licensing::ProToken.mint(subject: "org-p", type: JoobQUI::Licensing::ProToken::Type::Paid, tier: "team",
+        servers: 1, issued_at: now, expires_at: now + 1.day, signing_key: key.seed, kid: key.kid)
+    end
   end
 
   it "refuses to mint a trial longer than 14 days" do
@@ -77,7 +88,7 @@ describe JoobQUI::Licensing::ProToken do
     now = Time.utc
     issuer = JoobQUI::Licensing::ProIssuer.new(key)
     paid_until = now + 2.days
-    token = issuer.mint_paid(subject: "org-cap", tier: "team", servers: 3, paid_until: paid_until, ttl_days: 30, grace_days: 7, now: now).not_nil!
+    token = issuer.mint_paid(subject: "org-cap", deployment: "dep-cap", tier: "team", servers: 3, paid_until: paid_until, ttl_days: 30, grace_days: 7, now: now).not_nil!
     claims = JoobQUI::Licensing::ProToken.verify?(token, ring).not_nil!
     cap = paid_until + 7.days
     claims.expires_at.should be_close(cap, 2.seconds)
@@ -86,7 +97,7 @@ describe JoobQUI::Licensing::ProToken do
   it "uses the TTL when it is shorter than paid_until + grace" do
     now = Time.utc
     issuer = JoobQUI::Licensing::ProIssuer.new(key)
-    token = issuer.mint_paid(subject: "org-s", tier: "team", servers: 3, paid_until: now + 365.days, ttl_days: 5, grace_days: 7, now: now).not_nil!
+    token = issuer.mint_paid(subject: "org-s", deployment: "dep-s", tier: "team", servers: 3, paid_until: now + 365.days, ttl_days: 5, grace_days: 7, now: now).not_nil!
     claims = JoobQUI::Licensing::ProToken.verify?(token, ring).not_nil!
     ((claims.expires_at - now).total_days).round.should eq(5)
   end
@@ -94,7 +105,7 @@ describe JoobQUI::Licensing::ProToken do
   it "mints nothing once paid_until + grace is already in the past" do
     now = Time.utc
     issuer = JoobQUI::Licensing::ProIssuer.new(key)
-    issuer.mint_paid(subject: "org-old", tier: "team", servers: 1, paid_until: now - 30.days, ttl_days: 30, grace_days: 7, now: now).should be_nil
+    issuer.mint_paid(subject: "org-old", deployment: "dep-old", tier: "team", servers: 1, paid_until: now - 30.days, ttl_days: 30, grace_days: 7, now: now).should be_nil
   end
 
   it "exposes the embedded joobq-pro verification key by kid" do

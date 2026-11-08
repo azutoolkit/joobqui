@@ -1,0 +1,135 @@
+require "log"
+require "./pro_token"
+
+module JoobQUI::Licensing
+  # Decides which JoobQ Pro key a self-hosted process runs on. A Pro key is honoured only for the licence it belongs
+  # to: issued to the licence's organization (`sub`), and a paid key to the licence's own deployment (`dep`). One key
+  # pair signs every customer's keys, so without this check any valid key (another customer's) would unlock Pro.
+  #
+  # Candidates, in order: the paid key the deployment's check-in delivered (kept in Redis under
+  # `DeploymentVerifier::PRO_REDIS_PREFIX`), then `JOOBQ_PRO_LICENSE`, then `JOOBQ_PRO_LICENSE_FILE`. The chosen one is
+  # handed to joobq-pro as its explicit key (`JoobQPro::Licensing.key=`), which takes precedence over the environment
+  # and the file; when none is acceptable the explicit key is empty, which joobq-pro reads as "no key". So joobq-pro
+  # never picks up a key by itself in a self-hosted process.
+  module ProKeyBinding
+    Log = ::Log.for("joobqui.pro_key")
+
+    ENV_KEY  = "JOOBQ_PRO_LICENSE"
+    ENV_FILE = "JOOBQ_PRO_LICENSE_FILE"
+    # The most a key file is read (a key is far smaller).
+    MAX_FILE_BYTES = ProToken::MAX_TOKEN_BYTES
+
+    # Every process of the self-hosted binary (web and `--worker`) enforces the binding; set at its start, before
+    # anything builds a Pro object. Other binaries (the control plane, specs) leave joobq-pro as it is.
+    @@enforced = false
+
+    def self.enforce! : Nil
+      @@enforced = true
+    end
+
+    def self.enforced? : Bool
+      @@enforced
+    end
+
+    # Specs only: turn enforcement off again after exercising it.
+    def self.enforced=(value : Bool) : Nil
+      @@enforced = value
+    end
+
+    # Why a verified token is not honoured for this licence, or nil when it is. Only a licence key whose signature
+    # was checked names the organization and deployment to compare with: ids from the environment could be copied out
+    # of any Pro key (its claims are readable), so they bind nothing.
+    def self.refusal(claims : ProToken::Claims, settings : Settings?, now : Time = Time.utc) : String?
+      return "this process has no verified licence key" unless settings && settings.verified?
+      return "it has expired" if claims.expired?(now)
+      return "it was issued to another organization" unless claims.subject == settings.organization_id.to_s
+      if claims.type.paid?
+        deployment = claims.deployment || return "it names no deployment"
+        return "it was issued to another deployment" unless deployment == settings.client_id.to_s
+      end
+      nil
+    end
+
+    # The first acceptable key among the candidates, or nil. Logs one line for each key it skips (never the key).
+    def self.choose(settings : Settings?, delivered : String?, env = ENV, keys : Hash(String, Bytes) = trusted_keys,
+                    now : Time = Time.utc) : String?
+      {
+        {"the deployment's licence check-in", delivered},
+        {ENV_KEY, env[ENV_KEY]?},
+        {ENV_FILE, read_file(env[ENV_FILE]?)},
+      }.each do |source, raw|
+        token = raw.try(&.strip.presence) || next
+        claims = ProToken.verify?(token, keys)
+        reason = claims ? refusal(claims, settings, now) : "it is not a valid JoobQ Pro key"
+        return token unless reason
+        Log.warn { "Ignoring the JoobQ Pro key from #{source}: #{reason}." }
+      end
+      nil
+    end
+
+    # The Pro verification keys, or none when an override (non-release builds only) cannot be read.
+    def self.trusted_keys : Hash(String, Bytes)
+      ProTrustedKeys.resolve
+    rescue
+      Log.warn { "JOOBQ_PRO_PUBLIC_KEYS cannot be read; no Pro key can be verified." }
+      {} of String => Bytes
+    end
+
+    # Hands joobq-pro the key to run on (an empty explicit key when there is none).
+    def self.install(token : String?) : Nil
+      JoobQPro::Licensing.key = token || ""
+    end
+
+    # The paid key the web process stored for this deployment, or nil. Raises when Redis cannot be read, so a refresh
+    # keeps the key it has rather than switching Pro off for a moment's outage.
+    def self.delivered(settings : Settings?) : String?
+      return nil unless settings && settings.verified?
+      JoobQ::RedisStore.instance.redis.get("#{DeploymentVerifier::PRO_REDIS_PREFIX}#{settings.client_id}")
+    end
+
+    # Chooses and installs this process's Pro key. A no-op unless enforced. At start (`apply!`) a licence or Redis
+    # that cannot be read means no Pro; `refresh` keeps the current key on such errors instead.
+    def self.apply!(settings : Settings? = current_settings) : Nil
+      return unless enforced?
+      delivered = begin
+        delivered(settings)
+      rescue
+        nil
+      end
+      install(choose(settings, delivered))
+    end
+
+    # The licence this process runs under (`JOOBQUI_LICENSE` / `_FILE`, or the baked key file), or nil.
+    def self.current_settings : Settings?
+      Settings.from_env
+    rescue
+      nil
+    end
+
+    # Re-applies every `every` (a `--worker` process: it follows the renewals and revocations the web process's
+    # check-in stores, and its own key's expiry). A Pro object built at start (the metrics middleware) is not rebuilt
+    # when a first key arrives: restart the worker then.
+    def self.refresh(every : Time::Span = 15.minutes) : Nil
+      return unless enforced?
+      spawn(name: "joobqui-pro-key-refresh") do
+        loop do
+          sleep every
+          begin
+            settings = Settings.from_env
+            install(choose(settings, delivered(settings)))
+          rescue ex
+            Log.warn { "Could not refresh the JoobQ Pro key (#{ex.class.name}); keeping the current one." }
+          end
+        end
+      end
+    end
+
+    private def self.read_file(path : String?) : String?
+      path = path.try(&.strip.presence) || return nil
+      File.open(path) { |file| String.build { |io| IO.copy(file, io, MAX_FILE_BYTES + 1) } }
+    rescue File::Error | IO::Error
+      Log.warn { "#{ENV_FILE} cannot be read." }
+      nil
+    end
+  end
+end

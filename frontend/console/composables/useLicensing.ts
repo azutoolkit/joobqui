@@ -26,7 +26,7 @@ export interface LicenseStatus {
   billing_portal?: boolean
   /** Per-customer Pro key lifetime in days (null ⇒ platform default). Set by the platform team only. */
   pro_key_ttl_days?: number | null
-  /** The Pro entitlement the next renewal would issue: "paid", "trial", "developer" or "none". */
+  /** The Pro entitlement the next renewal would issue: "paid", "trial" or "none". */
   pro_key_type?: string
   /** Preview of the Pro key's expiry; recomputed each renewal, never stored. */
   pro_key_expires_at?: string | null
@@ -41,6 +41,7 @@ export interface InstanceCredential {
   callback_uri: string
   license_key?: string
 }
+/** A Pro key minted on request: always the organization's one 14-day trial key (paid keys arrive through the licence check-in). */
 export interface ProKey {
   token: string
   type: string
@@ -83,8 +84,8 @@ export function useLicensing() {
     if (action === 'pro-key') {
       const generation = scope.generation(); pending.value = true; error.value = ''; notice.value = ''
       try {
-        const result = await scope.api<ProKey>('/v1/licensing/pro-token', { method: 'POST', body: JSON.stringify({ type: value || 'developer' }) })
-        if (generation === scope.generation()) { proKey.value = result; notice.value = `A ${result.type} Pro key was issued. Copy it now and set it as JOOBQ_PRO_LICENSE on your deployment or in development.` }
+        const result = await scope.api<ProKey>('/v1/licensing/pro-token', { method: 'POST', body: JSON.stringify({ type: 'trial' }) })
+        if (generation === scope.generation()) { proKey.value = result; notice.value = 'A 14-day trial Pro key was issued. Copy it now and set it as JOOBQ_PRO_LICENSE on this organization\'s deployments: it works only there.' }
       } catch (e) { if (generation === scope.generation() && (e as Error).name !== 'AbortError') error.value = consoleError(e) }
       finally { if (generation === scope.generation()) pending.value = false }
       return
@@ -121,7 +122,7 @@ export function useLicensing() {
   async function copyProKey() {
     if (proKey.value) {
       await navigator.clipboard.writeText(proKey.value.token)
-      notice.value = 'Pro key copied. Set it as JOOBQ_PRO_LICENSE on your deployment or in development.'
+      notice.value = 'Pro key copied. Set it as JOOBQ_PRO_LICENSE on this organization\'s deployments.'
     }
   }
   // Stripe sends the customer back before its webhook may have arrived: re-read the status every 2 seconds for up to

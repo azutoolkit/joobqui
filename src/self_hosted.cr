@@ -23,4 +23,12 @@ if ARGV.first?.try(&.starts_with?("sdk:")) || ARGV.includes?("--demo-worker")
   ENV["SESSION_SECRET"] ||= "sdk-cli-ephemeral-session-secret-0123456789abcdef"
 end
 
+# Every process of this binary runs only on a JoobQ Pro key issued to its own licence (`ProKeyBinding`); set before
+# the initializers build any Pro object. A `-Ddev_bypass` build (local and CI only, never shipped, licensing skipped)
+# leaves joobq-pro to read its key itself.
+require "./services/licensing/pro_key_binding"
+{% unless flag?(:dev_bypass) %}
+  JoobQUI::Licensing::ProKeyBinding.enforce!
+{% end %}
+
 require "./app"

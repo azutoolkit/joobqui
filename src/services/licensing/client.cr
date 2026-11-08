@@ -9,6 +9,9 @@ module JoobQUI::Licensing
     getter secret : String
     getter smart_token : SmartToken?
     getter source : String
+    # True only for a licence key whose signature was checked against the trusted keys: its organization and deployment
+    # ids are the portal's. The older `JOOBQUI_SAAS_*` mode and an unverifiable key name ids anyone could type.
+    getter? verified : Bool
 
     def initialize(
       issuer : String,
@@ -18,6 +21,7 @@ module JoobQUI::Licensing
       @secret : String,
       @smart_token : SmartToken? = nil,
       @source : String = "env",
+      @verified : Bool = false,
     )
       @issuer = Licensing.origin(issuer)
       @origin = Licensing.origin(origin)
@@ -45,7 +49,8 @@ module JoobQUI::Licensing
         token.claims.deployment_id,
         token.secret.downcase,
         smart_token: token,
-        source: source
+        source: source,
+        verified: !public_keys.nil?
       )
     rescue ex : Failure
       raise ex
@@ -456,21 +461,15 @@ module JoobQUI::Licensing
       "pid:#{Process.pid}"
     end
 
-    def self.production?(env = ENV) : Bool
-      {env["CRYSTAL_ENV"]?, env["JOOBQ_ENV"]?}.any? { |v| v.try(&.strip.downcase) == "production" }
-    end
-
-    # Verifies a raw Pro token against the embedded Ed25519 keys and, when valid, publishes it to Redis and sets
-    # `JOOBQ_PRO_LICENSE` in-process so the local joobq-pro engine and Crystal workers can read it. A token that does
-    # not verify, is expired, or is a developer key in production is NOT trusted — and when the portal returns no
-    # usable Pro token (ineligible/revoked) the previously distributed token is CLEARED from Redis and the
-    # environment, so a revocation takes effect at the next renewal. Returns the verified claims, or nil.
+    # Verifies a raw Pro token against the embedded Ed25519 keys and, when it is valid and issued to this licence
+    # (`ProKeyBinding.refusal`), stores it in Redis for this deployment's `--worker` processes and makes it this
+    # process's joobq-pro key. A token that does not verify, has expired or belongs to another organization or
+    # deployment is NOT trusted — and when the portal returns no usable Pro token (ineligible/revoked) the previously
+    # distributed token is CLEARED, so a revocation takes effect at the next renewal. Returns the verified claims, or nil.
     private def adopt_pro_token(raw : String?) : ProToken::Claims?
       claims = ProToken.verify?(raw, @pro_public_keys)
-      # A developer key must never grant Pro in production; joobq-pro's own verifier refuses it, and so do we before
-      # distributing it (defence in depth, matching `JoobQPro::LicenseValidator.check`).
-      claims = nil if claims && claims.type.developer? && DeploymentVerifier.production?
-      if claims.nil? || claims.expired?(Time.utc)
+      claims = nil if claims && ProKeyBinding.refusal(claims, @settings)
+      if claims.nil?
         clear_pro_token!
         return nil
       end
@@ -480,21 +479,21 @@ module JoobQUI::Licensing
       rescue
         # Non-fatal: Redis may be briefly unavailable.
       end
-      # In-process: joobq-pro reads JOOBQ_PRO_LICENSE (lazily, re-checked). Harmless on older joobq-pro.
-      ENV["JOOBQ_PRO_LICENSE"] = token
+      ProKeyBinding.install(token)
       @lock.synchronize { @active_pro_token = claims }
       claims
     end
 
-    # Forgets the distributed Pro token: removes it from Redis and the environment and clears the cached claims, so
-    # Pro switches off locally once any in-process joobq-pro re-check lapses. Core keeps working.
+    # Forgets the distributed Pro token: removes it from Redis and clears the cached claims, and this process falls back
+    # to a hand-set key issued to this licence (a trial), if any, else to no key: Pro switches off once joobq-pro's
+    # re-check lapses. Core keeps working.
     private def clear_pro_token! : Nil
       begin
         JoobQ::RedisStore.instance.redis.del(pro_redis_key)
       rescue
         # Non-fatal.
       end
-      ENV.delete("JOOBQ_PRO_LICENSE")
+      ProKeyBinding.install(ProKeyBinding.choose(@settings, nil, keys: @pro_public_keys))
       @lock.synchronize { @active_pro_token = nil }
     end
 

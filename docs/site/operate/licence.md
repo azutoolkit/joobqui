@@ -23,9 +23,17 @@ run `license:refresh` or wait for the next check-in.
 
 ## The JoobQ Pro key
 
-A deployment connected to the portal gets its Pro key when it checks in, and the server uses it for the engine. Without
-the portal, set `JOOBQ_PRO_LICENSE` (or `JOOBQ_PRO_LICENSE_FILE`) yourself. Crystal workers that use JoobQ Pro need the
-key in their own environment too.
+A licensed deployment gets its paid Pro key when it checks in, and the server uses it for the engine. **A Pro key works
+only for the deployment and organization it was issued to**: a key from another organization, or another deployment's
+paid key, is ignored and the server logs a line.
+
+- **`joobqui-selfhosted --worker` processes** get the key from the web process, which keeps the current one in Redis;
+  they re-read it every 15 minutes. Give each worker the same licence key as the web process (`JOOBQUI_LICENSE` or
+  `JOOBQUI_LICENSE_FILE`): without it a worker runs Core only.
+- **Pro needs a licence key** (`JOOBQUI_LICENSE`, `JOOBQUI_LICENSE_FILE` or the key file in the image); a deployment
+  still configured with the older `JOOBQUI_SAAS_*` settings runs Core only.
+- **A key set by hand** in `JOOBQ_PRO_LICENSE` (or `JOOBQ_PRO_LICENSE_FILE`) is used only if it belongs to the licence,
+  which in practice means your organization's trial key. You rarely need it: the paid key arrives by itself.
 
 **Restart the server after the first Pro key arrives** (for example after the first check-in of a new deployment): until
 then the Pro routes answer `402 pro_required` or are not served. `GET /api/v1/capabilities` shows `features.pro: true`
@@ -35,10 +43,10 @@ once they are on.
 
 | Kind of Pro key | Where it runs | How long |
 |---|---|---|
-| Paid | anywhere | until its expiry, set by the portal |
-| Trial | anywhere | 14 days, once per organization |
-| Developer (free) | development only: not licensed for production | until its expiry |
+| Paid | the licensed deployment it was issued to | until its expiry, set by the portal; renewed with each check-in |
+| Trial | the deployments of the organization it was issued to | 14 days, once per organization |
 
-Trial and developer keys come from the portal's **Deployments & licensing** page. When the deployment is unpaid or its
+The trial key comes from **Start 14-day trial** on the portal's **Deployments & licensing** page. There are no free or
+developer Pro keys: the free offering is the open-source JoobQ Core library. When the deployment is unpaid or its
 Pro entitlement is revoked, the server drops its Pro key and the next start comes up without Pro. Core keeps working
 throughout.

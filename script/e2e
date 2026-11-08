@@ -55,6 +55,9 @@ fi
 log "Building joobqui, the demo worker and the console"
 shards install --frozen >/dev/null
 shards build
+# The demo worker reads JOOBQ_PRO_LICENSE itself only in a -Ddev_bypass build: the shipped binary takes a Pro key only
+# from its own verified licence.
+crystal build -Ddev_bypass src/self_hosted.cr -o bin/joobqui-selfhosted
 crystal build spec/support/licensed_stack_app.cr -De2e_fixture -o bin/joobqui-e2e
 (cd frontend && pnpm install --frozen-lockfile >/dev/null && NUXT_CONTROL_PLANE=false NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm exec nuxt generate >/dev/null)
 

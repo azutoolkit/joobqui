@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { LicenseStatus, InstanceCredential, ProKey } from '../composables/useLicensing'
 const props = withDefaults(defineProps<{ data: LicenseStatus | null; credential: InstanceCredential | null; proKey?: ProKey | null; error: string; pending: boolean; notice: string; canAdmin: boolean; demo: boolean; confirming?: boolean; preferredPlan?: string | null; salesUrl?: string }>(), { confirming: false, preferredPlan: null, salesUrl: 'mailto:sales@joobq.io', proKey: null })
-const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; register: [origin: string, name: string]; rotate: [id: string]; disable: [id: string]; copy: []; mintProKey: [type: string]; copyProKey: [] }>()
+const emit = defineEmits<{ refresh: []; checkout: [tier: string]; portal: []; register: [origin: string, name: string]; rotate: [id: string]; disable: [id: string]; copy: []; mintProKey: []; copyProKey: [] }>()
 const origin = ref(''), deploymentName = ref(''), selectedTier = ref('starter')
 const tierOptions = [
   { id: 'starter', name: 'Starter', seats: '5 active users · 1 deployment', sso: 'Local auth + 2FA' },
@@ -110,7 +110,7 @@ async function copyDockerfile() {
         <h2 class="text-sm font-semibold">Pro entitlement key</h2>
         <span class="badge badge-sm" :class="proActive ? 'badge-success' : 'badge-ghost'">{{ proActive ? 'Active' : 'Off' }}</span>
       </div>
-      <p class="console-muted text-xs">Each connected deployment is issued a signed Pro entitlement token (EdDSA / Ed25519) on every licence renewal. It is verified offline inside your deployment and never leaves it — the portal never stores it.</p>
+      <p class="console-muted text-xs">Each connected deployment is issued a signed Pro entitlement token (EdDSA / Ed25519) on every licence renewal. It is verified offline inside your deployment and never leaves it — the portal never stores it. A Pro key works only for the deployment and organization it was issued to; workers get it from the web process when they run with the same licence key.</p>
       <dl class="grid gap-3 text-xs sm:grid-cols-3">
         <div><dt class="console-muted">Type</dt><dd class="font-mono">{{ proKeyType }}</dd></div>
         <div><dt class="console-muted">Tier</dt><dd class="font-mono uppercase">{{ data.tier ?? 'starter' }}</dd></div>
@@ -118,8 +118,7 @@ async function copyDockerfile() {
       </dl>
       <p class="console-muted text-[11px]">Key lifetime: {{ proKeyTtl }}. Use “Rotate key” on a deployment below to force a fresh Pro token on its next renewal.</p>
       <div v-if="canAdmin" class="flex flex-wrap gap-2 pt-1">
-        <button class="btn btn-outline btn-xs" type="button" :disabled="pending" @click="emit('mintProKey', 'trial')">Start 14-day trial</button>
-        <button class="btn btn-ghost btn-xs" type="button" :disabled="pending" @click="emit('mintProKey', 'developer')">Get developer key</button>
+        <button class="btn btn-outline btn-xs" type="button" :disabled="pending" @click="emit('mintProKey')">Start 14-day trial</button>
       </div>
       <div v-if="proKey" class="rounded-lg border border-warning/30 bg-base-200/60 p-3 space-y-2" data-testid="pro-key-minted">
         <p class="text-[11px] font-medium">Your {{ proKey.type }} Pro key (`JOOBQ_PRO_LICENSE`) · shown once · expires {{ new Date(proKey.expires_at).toLocaleString() }}</p>

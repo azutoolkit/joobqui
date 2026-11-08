@@ -6,14 +6,17 @@
 schedule, an enqueue with `unique_mode` `until_executing` or `until_executed`) answers `402` with the code `pro_required`.
 The console has no workflow or alert pages.
 
-**Why.** The deployment has no valid JoobQ Pro key, or it had none when the server started. Core is unaffected.
+**Why.** The deployment has no valid JoobQ Pro key, or it had none when the server started. A key issued to another
+deployment or organization does not count: the server ignores it and logs a line. Core is unaffected.
 
 **What to do.**
 1. `GET /api/v1/capabilities` (no sign-in needed): `features.pro` says whether this server has Pro on.
 2. Give the server a key: connected to the portal it arrives with the licence heartbeat (`./joobqui license:refresh` runs
-   one); otherwise set `JOOBQ_PRO_LICENSE` or `JOOBQ_PRO_LICENSE_FILE`. A developer key is for development only and is
-   not licensed for production.
+   one). A key set by hand in `JOOBQ_PRO_LICENSE` or `JOOBQ_PRO_LICENSE_FILE` is used only if it was issued to this
+   deployment's organization, in practice its 14-day trial key.
 3. Restart the server: it turns its Pro features on when it starts.
+4. `joobqui-selfhosted --worker` processes get the Pro key from the web process through Redis, and only when they run
+   with the same licence key (`JOOBQUI_LICENSE` or `JOOBQUI_LICENSE_FILE`); they re-read it every 15 minutes.
 
 See [Licensing: Core and Pro](/evaluate/licensing).
 

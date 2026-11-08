@@ -55,6 +55,6 @@ check-in, not a table.</p>
 |---|---|
 | [Account and organization](./account.md) | Sign up, verify your email, sign in, choose an organization |
 | [Licences and deployments](./deployments.md) | Buy a licence, register a deployment's origin, copy, rotate or disable its key |
-| [Trial and developer Pro keys](./pro-keys.md) | Where a JoobQ Pro key comes from, and how to use one without a licensed deployment |
+| [Trial and paid Pro keys](./pro-keys.md) | Where a JoobQ Pro key comes from, how it is bound to a licence, and how to use the trial key |
 | [Admins, settings and audit](./organization.md) | The organization's admins, its name, its audit trail |
 | [Portal security](./security.md) | Two-factor authentication for your portal account, automation clients |

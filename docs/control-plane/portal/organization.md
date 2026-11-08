@@ -32,5 +32,5 @@ someone else saved a change since you opened the page, saving answers `409 setti
 
 **Audit** lists what was done in the organization, newest first, 25 at a time: the actor (`account:<id>`), the action
 and its outcome. It records sign-up, changes to members and roles, the settings and the access tokens, two-factor changes,
-deployment registrations, key rotations and disables, and trial and developer Pro keys. Reading it needs the operator role
+deployment registrations, key rotations and disables, and trial Pro keys. Reading it needs the operator role
 or higher.

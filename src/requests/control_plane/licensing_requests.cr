@@ -198,20 +198,20 @@ module JoobQUI::ControlPlane
     end
   end
 
-  # `POST /v1/licensing/pro-token` body: which free Pro key to mint (`trial` once per org, or `developer`).
+  # `POST /v1/licensing/pro-token` body: the Pro key to mint; only `trial` (once per organization) exists.
   struct LicensingProTokenRequest
     include Azu::Request
     include JSON::Serializable::Strict
 
-    getter type : String = "developer"
+    getter type : String = ""
 
-    def initialize(@type : String = "developer")
+    def initialize(@type : String = "")
     end
 
     def self.from_context(context : HTTP::Server::Context, pre_read : String? = nil) : self
       raw = RequestBoundedBody.read(context, "application/json", 1024, pre_read)
       req = from_json(raw.presence || "{}")
-      raise ApiFailure.new(422, "invalid_pro_key_type") unless %w[trial developer].includes?(req.type)
+      raise ApiFailure.new(422, "invalid_pro_key_type") unless req.type == "trial"
       req
     rescue JSON::ParseException | TypeCastError | KeyError
       raise ApiFailure.new(422, "invalid_pro_key_type")

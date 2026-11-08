@@ -1,0 +1,153 @@
+require "spec"
+require "../src/services/api"
+
+# A self-hosted process runs only on a JoobQ Pro key issued to its own verified licence: its organization, and for a
+# paid key its deployment. Before the binding, any valid key reached joobq-pro.
+module ProKeyBindingSpec
+  alias L = JoobQUI::Licensing
+
+  class Fixture
+    getter rsa : OpenSSL::PKey::RSA = OpenSSL::PKey::RSA.new(2048)
+    getter pro_seed : Bytes = Random::Secure.random_bytes(32)
+    getter org : UUID = UUID.random
+    getter dep : UUID = UUID.random
+
+    def ring : Hash(String, Bytes)
+      {"bind" => L::Ed25519.public_key_for(@pro_seed)}
+    end
+
+    def settings : L::Settings
+      claims = L::EntitlementClaims.new(iss: "https://issuer.example", org: @org.to_s, cid: @dep.to_s,
+        origin: "https://q.example", tier: "team", max_users: 5, max_deployments: 1, sso_allowed: false,
+        iat: Time.utc.to_unix, exp: (Time.utc + 30.days).to_unix)
+      token = L::SmartToken.mint(claims, "a" * 64, @rsa.to_pem)
+      L::Settings.from_env({"JOOBQUI_LICENSE" => token}, public_keys: {"test" => @rsa.public_key.to_pem})
+    end
+
+    def pro(type = L::ProToken::Type::Paid, org : String = @org.to_s, dep : String = @dep.to_s, exp : Time = Time.utc + 10.days) : String
+      L::ProToken.mint(subject: org, type: type, tier: "team", servers: 1, issued_at: exp - 11.days, expires_at: exp,
+        signing_key: @pro_seed, kid: "bind", deployment: type.paid? ? dep : nil)
+    end
+  end
+end
+
+alias PKB = ProKeyBindingSpec
+
+private def choose(fx, delivered = nil, env = {} of String => String)
+  PKB::L::ProKeyBinding.choose(fx.settings, delivered, env, keys: fx.ring)
+end
+
+describe JoobQUI::Licensing::ProKeyBinding do
+  it "accepts the deployment's own paid key and the organization's trial key" do
+    fx = PKB::Fixture.new
+    paid = fx.pro
+    choose(fx, paid).should eq(paid)
+    trial = fx.pro(PKB::L::ProToken::Type::Trial)
+    choose(fx, nil, {"JOOBQ_PRO_LICENSE" => trial}).should eq(trial)
+  end
+
+  it "refuses a key issued to another organization or another deployment, or expired" do
+    fx = PKB::Fixture.new
+    {
+      fx.pro(org: UUID.random.to_s),
+      fx.pro(dep: UUID.random.to_s),
+      fx.pro(PKB::L::ProToken::Type::Trial, org: UUID.random.to_s),
+      fx.pro(exp: Time.utc - 1.minute),
+    }.each do |foreign|
+      choose(fx, foreign).should be_nil
+      choose(fx, nil, {"JOOBQ_PRO_LICENSE" => foreign}).should be_nil
+    end
+  end
+
+  it "refuses a paid key that names no deployment" do
+    fx = PKB::Fixture.new
+    claims = PKB::L::ProToken::Claims.new(kid: "bind", subject: fx.org.to_s, type: PKB::L::ProToken::Type::Paid, tier: "team",
+      features: ["*"], servers: 1, issued_at: Time.utc, expires_at: Time.utc + 1.day)
+    PKB::L::ProKeyBinding.refusal(claims, fx.settings).should eq("it names no deployment")
+  end
+
+  it "binds nothing to a licence whose ids are not signed (the older SAAS_* mode, an unverifiable licence key)" do
+    fx = PKB::Fixture.new
+    paid = fx.pro
+    legacy = PKB::L::Settings.new("https://issuer.example", "https://q.example", fx.org, fx.dep, "a" * 64)
+    legacy.verified?.should be_false
+    PKB::L::ProKeyBinding.choose(legacy, paid, keys: fx.ring).should be_nil
+    fx.settings.verified?.should be_true
+    unverified = PKB::L::Settings.from_smart_token(fx.settings.smart_token.not_nil!.raw, public_keys: nil)
+    unverified.verified?.should be_false
+    PKB::L::ProKeyBinding.choose(unverified, paid, keys: fx.ring).should be_nil
+  end
+
+  it "when enforced, installs the key the check-in delivered through Redis, and none for a foreign one" do
+    fx = PKB::Fixture.new
+    settings = fx.settings
+    key = "#{PKB::L::DeploymentVerifier::PRO_REDIS_PREFIX}#{settings.client_id}"
+    previous = JoobQPro::Licensing.key
+    redis = JoobQ::RedisStore.instance.redis
+    begin
+      PKB::L::ProKeyBinding.enforced = true
+      own = fx.pro
+      redis.set(key, own)
+      PKB::L::ProKeyBinding.delivered(settings).should eq(own)
+      # apply! verifies against the process's trusted keys; the spec's ring stands in through choose.
+      PKB::L::ProKeyBinding.install(PKB::L::ProKeyBinding.choose(settings, PKB::L::ProKeyBinding.delivered(settings), keys: fx.ring))
+      JoobQPro::Licensing.key.should eq(own)
+      redis.set(key, fx.pro(dep: UUID.random.to_s))
+      PKB::L::ProKeyBinding.install(PKB::L::ProKeyBinding.choose(settings, PKB::L::ProKeyBinding.delivered(settings), keys: fx.ring))
+      JoobQPro::Licensing.key.should eq("")
+      PKB::L::ProKeyBinding.apply!(nil) # no licence: no Pro
+      JoobQPro::Licensing.key.should eq("")
+    ensure
+      PKB::L::ProKeyBinding.enforced = false
+      redis.del(key)
+      JoobQPro::Licensing.key = previous
+    end
+  end
+
+  it "gives no Pro to a process without a licence, whatever key it is handed" do
+    fx = PKB::Fixture.new
+    paid = fx.pro
+    PKB::L::ProKeyBinding.choose(nil, paid, {"JOOBQ_PRO_LICENSE" => paid}, keys: fx.ring).should be_nil
+  end
+
+  it "prefers the key the check-in delivered, then JOOBQ_PRO_LICENSE, then JOOBQ_PRO_LICENSE_FILE, skipping refused ones" do
+    fx = PKB::Fixture.new
+    paid = fx.pro
+    trial = fx.pro(PKB::L::ProToken::Type::Trial)
+    foreign = fx.pro(org: UUID.random.to_s)
+    file = File.tempfile("pro", ".key")
+    begin
+      File.write(file.path, trial)
+      choose(fx, paid, {"JOOBQ_PRO_LICENSE" => trial}).should eq(paid)
+      choose(fx, foreign, {"JOOBQ_PRO_LICENSE" => foreign, "JOOBQ_PRO_LICENSE_FILE" => file.path}).should eq(trial)
+      choose(fx, nil, {"JOOBQ_PRO_LICENSE" => "not-a-key"}).should be_nil
+    ensure
+      file.delete
+    end
+  end
+
+  it "installs the chosen key as joobq-pro's explicit key, and an empty key when none is acceptable" do
+    fx = PKB::Fixture.new
+    previous = JoobQPro::Licensing.key
+    begin
+      PKB::L::ProKeyBinding.install(nil)
+      JoobQPro::Licensing.key.should eq("")
+      # An empty explicit key wins over JOOBQ_PRO_LICENSE: a hand-set key never reaches joobq-pro by itself.
+      ENV["JOOBQ_PRO_LICENSE"] = fx.pro(org: UUID.random.to_s)
+      JoobQPro::Licensing.licensed?.should be_false
+      own = fx.pro
+      PKB::L::ProKeyBinding.install(own)
+      JoobQPro::Licensing.key.should eq(own)
+    ensure
+      ENV.delete("JOOBQ_PRO_LICENSE")
+      JoobQPro::Licensing.key = previous
+    end
+  end
+
+  it "does nothing outside the self-hosted binary (apply! is a no-op unless enforced)" do
+    previous = JoobQPro::Licensing.key
+    PKB::L::ProKeyBinding.enforced?.should be_false
+    PKB::L::ProKeyBinding.apply!(nil)
+    JoobQPro::Licensing.key.should eq(previous)
+  end
+end

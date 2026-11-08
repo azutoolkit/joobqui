@@ -524,7 +524,7 @@ module JoobQUI::ControlPlane
     require_role :admin
     require_scopes "console:write"
     audit! critical: true
-    summary "Mint a free Pro key (trial, once per organization, or developer) to set as JOOBQ_PRO_LICENSE"
+    summary "Mint the 14-day trial Pro key (once per organization) to set as JOOBQ_PRO_LICENSE"
 
     def initialize(@ledger : JoobQUI::Licensing::Ledger?)
     end

@@ -106,7 +106,10 @@ def main():
             shutil.copy2(prebuilt, binary)
         if args.build or not binary.exists():
             print(f"Building {name}…", flush=True)
-            run(["crystal", "build", source, "-o", binary], env=env)
+            # The local self-hosted server runs Pro on the dev key in JOOBQ_PRO_LICENSE, which only a -Ddev_bypass
+            # build reads by itself (the shipped binary binds Pro keys to its verified licence).
+            flags = ["-Ddev_bypass"] if name == "selfhosted" else []
+            run(["crystal", "build", *flags, source, "-o", binary], env=env)
     for name, control in (("console-ui", "true"), ("selfhosted-ui", "false")):
         target = STATE / name
         if args.build or not target.exists():
