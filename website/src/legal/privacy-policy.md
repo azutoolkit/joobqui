@@ -1,9 +1,6 @@
-# JoobQ Privacy Policy
-
 **Effective date:** [EFFECTIVE DATE]
-**Last updated:** [LAST UPDATED DATE]
 
-> **DRAFT. Not legal advice. Have a licensed attorney review before publishing.** Square-bracketed text marks facts you must supply or confirm.
+**Last updated:** [LAST UPDATED DATE]
 
 ---
 

@@ -1,9 +1,6 @@
-# JoobQ Terms of Service
-
 **Effective date:** [EFFECTIVE DATE]
-**Last updated:** [LAST UPDATED DATE]
 
-> **DRAFT. Not legal advice. Have a licensed attorney review before publishing.** Square-bracketed text marks facts you must supply or decisions you must make.
+**Last updated:** [LAST UPDATED DATE]
 
 ---
 
@@ -36,7 +33,7 @@ The Paid Services are for businesses and professional developers. You must be at
 
 ### 1.5 Order of precedence
 
-If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the pricing page in effect when you purchase, and our [Privacy Policy](https://joobq.io/privacy) together make up the entire agreement about the Paid Services.
+If you and we sign a separate written agreement or order form (typically for Enterprise), that document controls over these Terms where they conflict. Otherwise, these Terms, the pricing page in effect when you purchase, and our [Privacy Policy](/privacy) together make up the entire agreement about the Paid Services.
 
 ---
 
@@ -73,7 +70,7 @@ The features, seat limits and deployment limits of each tier are those shown on 
 Paid Services verify their license by connecting to our license server at `app.joobq.io` over HTTPS. You acknowledge and agree that:
 
 1. **Frequency.** JoobQUI checks in with the license server automatically at start-up and then about every 15 minutes while it runs.
-2. **What is sent.** Each check-in sends only license and usage metadata: the deployment's public origin (the address you configured for it), the JoobQUI version, an instance identifier, the number of active console users, the number of registered workers, and the JoobQ Pro features in use. Our servers also receive the network (IP) address from which the request arrives, as any server does. Section 1.2(c) of the [Privacy Policy](https://joobq.io/privacy) describes this data in full.
+2. **What is sent.** Each check-in sends only license and usage metadata: the deployment's public origin (the address you configured for it), the JoobQUI version, an instance identifier, the number of active console users, the number of registered workers, and the JoobQ Pro features in use. Our servers also receive the network (IP) address from which the request arrives, as any server does. Section 1.2(c) of the [Privacy Policy](/privacy) describes this data in full.
 3. **What is not sent.** Check-ins do not include your jobs, workflow histories, job arguments or payloads, database or Redis connection strings, API tokens, or encryption keys. See the Privacy Policy.
 4. **What comes back.** The license server returns a signed entitlement describing your tier, seats, deployment limit and paid-through date, and may renew the JoobQ Pro entitlement token for your deployment.
 5. **Why.** We use the check-in to verify that your subscription is paid, that you are within your tier's limits, and to deliver license-related notices.
