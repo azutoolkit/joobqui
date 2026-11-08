@@ -8,6 +8,7 @@ import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { BulkWorkflowResult, HistoryEvent, WorkflowDefinitionPage, WorkflowDetail, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
+import type { SetupStatus, SetupTestResult } from '~/types/setup'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
   ArchiveItem, ArchivedRun, AttributeCatalog, AttributeDef, BackfillResult, BuildSets, MigrateResult, PinnedSet, PromoteResult, RepinResult, ReplayResult, RunChain, RunRepinResult,
@@ -54,6 +55,12 @@ export function createLiveDriver(http: Http, stream: () => RealtimeTransport): J
       resetPassword: (token, password) => post('/password/reset', { token, password }),
       verifyEmail: (token) => post('/email/verify', { token }),
       resendVerification: (email) => post('/email/resend', { email }),
+    },
+    setup: {
+      status: () => http<SetupStatus>('GET', v1('/setup')),
+      verifyCode: (code) => post<SetupStatus>('/setup/code', { code }),
+      test: (connections) => post<SetupTestResult>('/setup/test', connections),
+      complete: (input) => post('/setup/complete', input),
     },
     workflows: {
       list: (q = {}) => http<WorkflowPage>('GET', v1('/workflows'), { query: { ...q } }),

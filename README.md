@@ -489,6 +489,9 @@ Optional ones (every variable the code reads; `.env.example` has the same list w
 | `JOOBQUI_REQUIRE_EMAIL_VERIFICATION` | `false` | `true`: open sign-ups stay inactive until the mailed link is followed; production refuses to start with it on unless mail is ready (`SMTP_HOST`, `SMTP_USERNAME`) and `JOOBQUI_PUBLIC_URL` is set |
 | `JOOBQUI_SESSION_TTL_MINUTES` | `60` | Session lifetime from sign-in, 5 to 1440 (clamped); not a number: 60 |
 | `JOOBQUI_UI_DIR` | `public/ui` | Where the built console is served from, under `/ui/` |
+| `JOOBQUI_DATA_DIR` | `/data` | Where the setup wizard saves its encrypted settings (`joobqui.conf`) and, without `JOOBQUI_BOOTSTRAP_KEY`, their key (`joobqui.key`). Without that file and without `DATABASE_URL` the self-hosted server starts the setup wizard |
+| `JOOBQUI_BOOTSTRAP_KEY` | generated | Key of the saved settings (base64, 32 bytes); keeps it off the data volume |
+| `JOOBQUI_SETUP` | on | `off` starts from the environment alone: the wizard otherwise starts when nothing is saved and neither `DATABASE_URL`, `REDIS_URL` nor `REDIS_HOST` is set (a Redis-only deployment on the default localhost Redis needs it) |
 | `JOOBQUI_API_TOKENS` | none | Comma-separated SHA-256 hashes of bearer tokens for scripts, each optionally `:viewer`, `:operator` (the default) or `:admin` |
 | `JOOBQUI_SDK_TOKEN` | none | Bearer token of the SDK gateway (`/api/v1/sdk/*`) that every SDK worker and producer sends; unset, the gateway answers `503 sdk_token_not_configured` (also `JOOBQUI_SDK_TOKEN_FILE`) |
 | `JOOBQUI_LICENSE`, `JOOBQUI_LICENSE_FILE` | none | Self-hosted: the licence key (`jq_lic_...`) from the portal, as a value or a file (not both); without either the server reads `/app/config/license.key` (`JOOBQUI_LICENSE_PATH`). See [Self-Hosted Setup](docs/how-to/deploy-licensed-self-hosted.md) |

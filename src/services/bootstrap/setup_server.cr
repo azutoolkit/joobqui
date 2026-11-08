@@ -1,0 +1,334 @@
+require "http/server"
+require "json"
+require "log"
+require "sync/mutex"
+require "uri"
+require "../bootstrap"
+require "./setup_code"
+require "./connection_check"
+require "../../handlers/static_ui_handler"
+
+module JoobQUI::Bootstrap
+  # The server a self-hosted web process runs while it has no configuration: no Redis, no PostgreSQL, no Azu stack.
+  # It serves the console (whose /setup page is the wizard), the health check (as `setup_required`) and
+  # `/api/v1/setup*`; every other API call answers 503 `setup_required` and every other path redirects to the wizard.
+  # Finishing saves the bootstrap file and restarts the process into the real server (`Process.exec`).
+  class SetupServer
+    Log = ::Log.for("joobqui.setup")
+
+    PREFIX = "/api/v1/setup"
+    # The names the wizard writes; a name the operator already set in the environment is shown locked and not saved.
+    WIZARD_NAMES = %w[JOOBQUI_PUBLIC_URL DATABASE_URL] + ConnectionCheck::REDIS_NAMES
+
+    # The console's policy (the Nuxt build needs inline scripts), without framing.
+    CONSOLE_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
+
+    getter code : SetupCode
+
+    def initialize(@store : Store, @env : Hash(String, String) | ENV.class = ENV, @code : SetupCode = SetupCode.new,
+                   @restart : Proc(Nil) = -> { SetupServer.restart }, ui_dir : String = SetupServer.ui_dir,
+                   @dev_origins : Bool = {{ flag?(:dev_bypass) }})
+      @ui_dir = ui_dir
+      @ui = Api::StaticUi.new(ui_dir)
+      @lock = Sync::Mutex.new
+      @completed = false
+    end
+
+    # Prints the code and serves until the wizard finishes (the process is then replaced) or it is stopped.
+    def run(host : String = @env["HOST"]? || "0.0.0.0", port : Int32 = (@env["PORT"]? || "4000").to_i) : Nil
+      server = HTTP::Server.new([self.handler])
+      server.bind_tcp(host, port)
+      announce(host, port)
+      server.listen
+    end
+
+    def announce(host : String, port : Int32, io : IO = STDOUT) : Nil
+      line = "=" * 64
+      io.puts line
+      io.puts "  JoobQ is not set up yet. Open http://#{host == "0.0.0.0" ? "<this host>" : host}:#{port}/ in a browser"
+      io.puts "  and enter this setup code:"
+      io.puts
+      io.puts "      #{@code.code}"
+      io.puts
+      io.puts "  The code changes every time the server starts until setup is finished."
+      io.puts "  Settings are saved in #{@store.path}."
+      io.puts "  This page is plain HTTP: put a TLS proxy in front, or open it only from a trusted network,"
+      io.puts "  since the code and the database passwords cross the network."
+      unless persistent?
+        io.puts "  WARNING: #{@store.dir} is not a mounted volume. Mount one there, or the settings (and the"
+        io.puts "  secrets the server generates) are lost when the container is recreated."
+      end
+      unless File.file?(File.join(@ui_dir, "index.html"))
+        io.puts "  WARNING: the console was not found in #{@ui_dir} (set JOOBQUI_UI_DIR): the setup page cannot be shown."
+      end
+      io.puts line
+      io.flush
+    end
+
+    # Where the built console is, looked for as the server does (`JoobQUI.default_ui_dir`).
+    def self.ui_dir(env = ENV) : String
+      if configured = env["JOOBQUI_UI_DIR"]?.try(&.strip.presence)
+        configured
+      elsif !File.file?("public/ui/index.html") && File.file?("frontend/.output/public/index.html")
+        "frontend/.output/public"
+      else
+        "public/ui"
+      end
+    end
+
+    def handler : HTTP::Handler
+      Handler.new(self)
+    end
+
+    class Handler
+      include HTTP::Handler
+
+      def initialize(@server : SetupServer)
+      end
+
+      def call(context : HTTP::Server::Context) : Nil
+        @server.call(context)
+      end
+    end
+
+    def call(context : HTTP::Server::Context) : Nil
+      request = context.request
+      response = context.response
+      response.headers["Cache-Control"] = "no-store"
+      response.headers["X-Content-Type-Options"] = "nosniff"
+      response.headers["X-Frame-Options"] = "DENY"
+      path = request.path
+
+      if path == "/joobq/health/check" && {"GET", "HEAD"}.includes?(request.method)
+        return json(response, 200, {status: "setup_required"})
+      end
+      if path == PREFIX || path.starts_with?("#{PREFIX}/")
+        return api(context, path[PREFIX.size..])
+      end
+      if path.starts_with?("/api/")
+        return error(response, 503, "setup_required", "This server is not set up yet: open it in a browser and follow the setup.")
+      end
+      if path == "/ui" || path.starts_with?("/ui/")
+        context.response.headers["Content-Security-Policy"] = CONSOLE_POLICY
+        return @ui.call(context)
+      end
+      response.status_code = 302
+      response.headers["Location"] = "/ui/setup"
+    end
+
+    private def api(context : HTTP::Server::Context, rest : String) : Nil
+      request = context.request
+      response = context.response
+      verified = @code.valid_session?(request.cookies[SetupCode::COOKIE]?.try(&.value))
+
+      if request.method == "GET" && rest.empty?
+        return json(response, 200, status(verified))
+      end
+      return error(response, 405, "method_not_allowed", "Use POST.") unless request.method == "POST"
+      return error(response, 403, "csrf_header_missing", "Send the X-Requested-With: joobqui header.") unless request.headers["X-Requested-With"]? == "joobqui"
+      body = read_json(request) || return error(response, 422, "invalid_json", "The body must be a JSON object.")
+
+      case rest
+      when "/code"
+        case @code.check(body["code"]?.try(&.as_s?) || "")
+        when :ok
+          cookie = HTTP::Cookie.new(SetupCode::COOKIE, @code.session_token, path: "/", http_only: true,
+            secure: secure?(request), samesite: HTTP::Cookie::SameSite::Strict, max_age: SetupCode::SESSION_TTL)
+          response.cookies << cookie
+          json(response, 200, status(true))
+        when :throttled
+          error(response, 429, "too_many_attempts", "Too many tries. Wait a minute, then enter the code from the server's log.")
+        else
+          error(response, 422, "invalid_setup_code", "That is not the setup code. It is printed in the server's log, and changes on every restart.")
+        end
+      when "/test"
+        return error(response, 401, "setup_code_required", "Enter the setup code first.") unless verified
+        values = connection_values(body)
+        json(response, 200, {redis: ConnectionCheck.redis(values), database: postgres_check(values)})
+      when "/complete"
+        return error(response, 401, "setup_code_required", "Enter the setup code first.") unless verified
+        complete(response, body)
+      else
+        error(response, 404, "not_found", "No such setup step.")
+      end
+    end
+
+    # One save at a time: two browsers (or a double click) must not each write a file and a key.
+    private def complete(response : HTTP::Server::Response, body : JSON::Any) : Nil
+      @lock.synchronize { complete_once(response, body) }
+    end
+
+    private def complete_once(response : HTTP::Server::Response, body : JSON::Any) : Nil
+      if @completed || @store.exists?
+        # Already saved (a repeated call, or another replica on the same volume): restart into it.
+        json(response, 202, {restarting: true})
+        schedule_restart(response) unless @completed
+        @completed = true
+        return
+      end
+      problems = {} of String => String
+      public_url = public_url(body["public_url"]?.try(&.as_s?), problems)
+      values = connection_values(body)
+      redis = ConnectionCheck.redis(values)
+      database = postgres_check(values)
+      problems["redis"] = redis.message unless redis.ok
+      problems["database_url"] = database.message unless database.ok
+      unless problems.empty?
+        return json(response, 422, {error: {code: "setup_invalid", message: "Some settings need attention.", details: problems}})
+      end
+      unless @store.writable?
+        return error(response, 422, "data_dir_not_writable", "#{@store.dir} is not writable: mount a volume there, or set #{Store::DIR_ENV} to a writable directory.")
+      end
+
+      saved = {} of String => String
+      saved["JOOBQUI_PUBLIC_URL"] = public_url.not_nil! unless Bootstrap.set?(@env, "JOOBQUI_PUBLIC_URL")
+      values.each { |name, value| saved[name] = value unless Bootstrap.set?(@env, name) }
+      Bootstrap.secrets_to_generate(@env).each { |name, value| saved[name] = value }
+      begin
+        @store.save(saved)
+      rescue ex : Invalid
+        return error(response, 422, "data_dir_not_writable", ex.message.to_s)
+      end
+      @completed = true
+      Log.info { "Setup saved to #{@store.path}; restarting into the server." }
+      json(response, 202, {restarting: true})
+      schedule_restart(response)
+    end
+
+    # Answers first, then replaces the process. When that fails the process exits, so its supervisor starts it again
+    # and the new start finds the saved settings.
+    private def schedule_restart(response : HTTP::Server::Response) : Nil
+      response.close
+      spawn do
+        sleep 300.milliseconds
+        begin
+          @restart.call
+        rescue ex
+          Log.error { "Could not restart into the server (#{ex.class.name}); exiting so it is started again." }
+          exit 1
+        end
+      end
+    end
+
+    # The connection settings as environment names: what the wizard sent, with what the environment already sets
+    # winning (it would win at start anyway).
+    def connection_values(body : JSON::Any) : Hash(String, String)
+      values = {} of String => String
+      redis = body["redis"]?
+      if redis && redis.as_h?
+        if url = text(redis["url"]?)
+          values["REDIS_URL"] = url
+        else
+          text(redis["host"]?).try { |host| values["REDIS_HOST"] = host }
+          redis["port"]?.try { |port| (port.as_i? || port.as_s?.try(&.to_i?)).try { |p| values["REDIS_PORT"] = p.to_s } }
+          text(redis["user"]?).try { |user| values["REDIS_USER"] = user }
+          redis["password"]?.try(&.as_s?).presence.try { |password| values["REDIS_PASS"] = password }
+          values["REDIS_TLS"] = "true" if redis["tls"]?.try(&.as_bool?)
+        end
+        values["REDIS_TLS_VERIFY"] = "false" if redis["tls_verify"]?.try(&.as_bool?) == false
+      end
+      text(body["database_url"]?).try { |url| values["DATABASE_URL"] = url }
+      merged = {} of String => String
+      (ConnectionCheck::REDIS_NAMES + ["DATABASE_URL"]).each do |name|
+        if Bootstrap.set?(@env, name)
+          merged[name] = @env[name]
+        elsif value = values[name]?
+          merged[name] = value
+        end
+      end
+      merged
+    end
+
+    private def postgres_check(values : Hash(String, String)) : ConnectionCheck::Result
+      url = values["DATABASE_URL"]? || return ConnectionCheck::Result.new(false, "Enter the PostgreSQL URL.")
+      ConnectionCheck.postgres(url)
+    end
+
+    # An https origin (http only for localhost in development builds), without a path.
+    private def public_url(raw : String?, problems : Hash(String, String)) : String?
+      return @env["JOOBQUI_PUBLIC_URL"] if Bootstrap.set?(@env, "JOOBQUI_PUBLIC_URL")
+      uri = raw.try(&.strip.presence).try { |text| URI.parse(text) rescue nil }
+      host = uri.try(&.host).presence
+      local = host.in?("localhost", "127.0.0.1", "::1", "[::1]")
+      unless uri && host && (uri.scheme == "https" || (@dev_origins && local && uri.scheme == "http"))
+        problems["public_url"] = "Enter the https address people will open the console at, such as https://jobs.example.com."
+        return nil
+      end
+      unless uri.path.in?("", "/") && uri.query.nil? && uri.user.nil?
+        problems["public_url"] = "Enter only the scheme and host (and port), without a path."
+        return nil
+      end
+      host = "[#{host}]" if host.includes?(':') && !host.starts_with?('[')
+      "#{uri.scheme}://#{host}#{uri.port ? ":#{uri.port}" : ""}"
+    end
+
+    def status(verified : Bool) : NamedTuple
+      locked = WIZARD_NAMES.select { |name| Bootstrap.set?(@env, name) }
+      {
+        setup_required:      true,
+        code_verified:       verified,
+        data_dir:            verified ? @store.dir : "",
+        data_dir_writable:   @store.writable?,
+        data_dir_persistent: persistent?,
+        locked:              verified ? locked : [] of String,
+      }
+    end
+
+    # False in a container whose data directory is not on a lasting mount of its own: in the container's writable
+    # layer, on a tmpfs, or on an anonymous volume (what `VOLUME /data` gives a container started without `-v`, and a
+    # recreated container gets a new one). Outside a container, or when it cannot tell, true.
+    def persistent?(mountinfo : String = "/proc/self/mountinfo", container : Bool = SetupServer.container?) : Bool
+      return true unless container && File.exists?(mountinfo)
+      dir = File.expand_path(@store.dir)
+      covering = File.read_lines(mountinfo).compact_map do |line|
+        fields = line.split(' ')
+        point = fields[4]? || next
+        next unless point != "/" && (dir == point || dir.starts_with?("#{point}/"))
+        fstype = (dash = fields.index("-")) ? fields[dash + 1]? : nil
+        {point, fields[3]? || "", fstype || ""}
+      end
+      mount = covering.max_by? { |point, _, _| point.size } || return false
+      _, root, fstype = mount
+      fstype != "tmpfs" && !ANONYMOUS_VOLUME.matches?(root)
+    rescue IO::Error
+      true
+    end
+
+    ANONYMOUS_VOLUME = %r{/volumes/[0-9a-f]{64}/_data\z}
+
+    def self.container? : Bool
+      File.exists?("/.dockerenv") || File.exists?("/run/.containerenv") || !ENV["container"]?.nil?
+    end
+
+    private def secure?(request : HTTP::Request) : Bool
+      request.headers["X-Forwarded-Proto"]?.try(&.downcase) == "https"
+    end
+
+    private def read_json(request : HTTP::Request) : JSON::Any?
+      body = request.body.try { |io| String.build { |text| IO.copy(io, text, 64 * 1024) } } rescue nil
+      parsed = body.try { |text| JSON.parse(text) rescue nil }
+      parsed && parsed.as_h? ? parsed : nil
+    end
+
+    private def text(value : JSON::Any?) : String?
+      value.try(&.as_s?).try(&.strip.presence)
+    end
+
+    private def json(response : HTTP::Server::Response, status : Int32, body) : Nil
+      response.status_code = status
+      response.content_type = "application/json"
+      response.print(body.to_json)
+    end
+
+    private def error(response : HTTP::Server::Response, status : Int32, code : String, message : String) : Nil
+      json(response, status, {error: {code: code, message: message}})
+    end
+
+    # Replaces this process with a fresh start of the same binary, which now finds the bootstrap file.
+    def self.restart : Nil
+      STDOUT.flush
+      STDERR.flush
+      Process.exec(Process.executable_path || PROGRAM_NAME, ARGV)
+    end
+  end
+end

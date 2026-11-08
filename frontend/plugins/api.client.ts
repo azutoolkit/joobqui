@@ -36,6 +36,8 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     try {
       return await http(method, path, options)
     } catch (e) {
+      // A server that is not set up yet answers every call with 503 `setup_required`: the wizard is the only page.
+      if (e instanceof ApiError && e.code === 'setup_required') void router.replace('/setup')
       if (e instanceof ApiError && e.unauthenticated && !isPublicPath(router.currentRoute.value.path)) void router.replace('/login')
       // The role needs two-factor authentication and the account has none yet: the server allows only the security page.
       if (e instanceof ApiError && e.code === 'mfa_enrolment_required') {

@@ -34,6 +34,8 @@ x-selfhosted: &selfhosted
     # JOOBQUI_SAAS_CLIENT_SECRET_FILE: /run/secrets/saas_client_secret
   secrets: [database_url, session_secret, redis_url, joobqui_license, sdk_token]
   read_only: true
+  # The setup wizard's saved settings (unused while the environment above configures everything).
+  volumes: ['selfhosted_data:/data']
   # Quoted: in a flow sequence the commas would split the options into separate mounts.
   tmpfs: ['/tmp:size=16m,noexec,nosuid']
   cap_drop: [ALL]
@@ -113,6 +115,7 @@ secrets:
   joobqui_license: {file: ../secrets/joobqui_license}
   sdk_token: {file: ../secrets/selfhosted_sdk_token}
 volumes:
+  selfhosted_data:
   selfhosted_postgres:
   selfhosted_redis:
   selfhosted_caddy_data:

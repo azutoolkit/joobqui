@@ -77,6 +77,7 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
     return fn()
   }
 
+  let setupVerified = false
   return {
     mode: 'mock',
     world,
@@ -96,6 +97,20 @@ export function createMockDriver(options: MockOptions = {}): JoobqApi & { world:
       resetPassword: () => read(() => undefined),
       verifyEmail: () => read(() => undefined),
       resendVerification: () => read(() => undefined),
+    },
+    // The mock server is always set up; the wizard can still be tried at /setup (any 12-character code is right).
+    setup: {
+      status: () => read(() => ({ setup_required: true as const, code_verified: setupVerified, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [] })),
+      verifyCode: (code) => read(() => {
+        if (code.replace(/[^A-Za-z0-9]/g, '').length !== 12) throw new ApiError('invalid_setup_code', 'That is not the setup code. It is printed in the server\'s log, and changes on every restart.', 422)
+        setupVerified = true
+        return { setup_required: true as const, code_verified: true, data_dir: '/data', data_dir_writable: true, data_dir_persistent: true, locked: [] }
+      }),
+      test: (connections) => read(() => ({
+        redis: connections.redis.url || connections.redis.host ? { ok: true, message: 'Connected to Redis 7.4.1.' } : { ok: false, message: 'Enter the Redis host or URL.' },
+        database: /^postgres(ql)?:\/\//.test(connections.database_url) ? { ok: true, message: 'Connected to PostgreSQL 16.4.' } : { ok: false, message: 'The PostgreSQL URL must start with postgres:// or postgresql://.' },
+      })),
+      complete: () => read(() => undefined),
     },
     workflows: {
       list: (query) => read(() => features.list(query)),

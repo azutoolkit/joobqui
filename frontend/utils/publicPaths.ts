@@ -1,5 +1,5 @@
 /** Pages anyone may open without a session. A 401 on these must not send the visitor to the sign-in page. */
-const PUBLIC_PATHS = ['/login', '/signup', '/forgot', '/reset', '/verify']
+const PUBLIC_PATHS = ['/login', '/signup', '/forgot', '/reset', '/verify', '/setup']
 
 export function isPublicPath(path: string): boolean {
   const clean = path.replace(/\/+$/, '') || '/'

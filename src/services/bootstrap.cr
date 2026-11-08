@@ -1,0 +1,83 @@
+require "./bootstrap/store"
+
+module JoobQUI::Bootstrap
+  # Secrets the server makes for itself when setup completes, so an operator never has to: the session key, the key
+  # that seals stored secrets (second factors, notification channels) and the job payload key.
+  def self.generated_secrets : Hash(String, String)
+    {
+      "SESSION_SECRET"       => Random::Secure.hex(32),
+      "JOOBQUI_SECRETS_KEY"  => Random::Secure.hex(32),
+      "JOOBQUI_PAYLOAD_KEYS" => "k1:#{Base64.strict_encode(Random::Secure.random_bytes(32))}",
+    }
+  end
+
+  # Names that are always written by the server itself, never typed in the wizard.
+  GENERATED = %w[SESSION_SECRET JOOBQUI_SECRETS_KEY JOOBQUI_PAYLOAD_KEYS]
+  # Every name a payload key is read from (JoobQUI's, its earlier name, JoobQ's own): when one is set, a generated key
+  # would become the sealing key and stop opening what the existing one sealed.
+  PAYLOAD_KEY_NAMES = %w[JOOBQUI_PAYLOAD_KEYS JOOBQUI_PAYLOAD_KEY JOOBQ_PAYLOAD_KEYS JOOBQ_PAYLOAD_KEY]
+
+  # The generated secrets that do not clash with what *env* already provides: no payload key when any payload key
+  # name is set, and no secrets key when a SESSION_SECRET is (an existing deployment's secrets key defaults to it).
+  def self.secrets_to_generate(env : Hash(String, String) | ENV.class) : Hash(String, String)
+    generated_secrets.reject do |name, _|
+      set?(env, name) ||
+        (name == "JOOBQUI_PAYLOAD_KEYS" && PAYLOAD_KEY_NAMES.any? { |other| set?(env, other) }) ||
+        (name == "JOOBQUI_SECRETS_KEY" && set?(env, "SESSION_SECRET"))
+    end
+  end
+
+  # A variable counts as set only with a value: `NAME=` (compose's `${NAME:-}`) is unset.
+  def self.set?(env : Hash(String, String) | ENV.class, name : String) : Bool
+    !env[name]?.try(&.strip.presence).nil?
+  end
+
+  # Opting out of the wizard: `JOOBQUI_SETUP=off` starts the server from the environment alone (a Redis-only
+  # deployment with default settings sets nothing else).
+  def self.wizard_disabled?(env : Hash(String, String) | ENV.class) : Bool
+    %w[off false 0 no].includes?(env["JOOBQUI_SETUP"]?.try(&.strip.downcase))
+  end
+
+  # Settings that show the environment configures the server already, so the wizard is not needed.
+  CONFIGURED_BY = %w[DATABASE_URL REDIS_URL REDIS_HOST]
+
+  @@from_environment = Set(String).new
+  @@document : Document?
+
+  # The names the operator set in the process environment: they win over what the wizard saved, and the console
+  # shows them as locked.
+  def self.from_environment : Set(String)
+    @@from_environment
+  end
+
+  # The document this process started with (nil without a bootstrap file).
+  def self.document : Document?
+    @@document
+  end
+
+  # Fills every name of *document* that *env* does not already have, and records which names *env* had. Returns the
+  # names it filled.
+  def self.apply(document : Document, env : Hash(String, String) | ENV.class = ENV) : Array(String)
+    filled = [] of String
+    document.values.each do |name, value|
+      if set?(env, name)
+        @@from_environment << name
+      else
+        env[name] = value
+        filled << name
+      end
+    end
+    @@document = document
+    filled
+  end
+
+  # Whether this process must run the setup wizard instead of the server: the web process of the self-hosted binary,
+  # with no saved setup and nothing in the environment that configures it (no PostgreSQL, no Redis address), unless
+  # `JOOBQUI_SETUP=off`. A `--worker`, a command-line task and an environment-configured deployment never do.
+  def self.setup_required?(document : Document?, argv : Array(String), env : Hash(String, String) | ENV.class = ENV) : Bool
+    return false unless argv.empty?
+    return false if document
+    return false if wizard_disabled?(env)
+    CONFIGURED_BY.none? { |name| set?(env, name) }
+  end
+end

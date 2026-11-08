@@ -36,6 +36,10 @@ COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifi
 COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
 ENV CRYSTAL_ENV=production TZ=America/New_York
 RUN addgroup -S -g 10001 joobqui && adduser -S -u 10001 -G joobqui -h /app joobqui
+# The setup wizard saves its encrypted settings here: mount a volume, or they go with the container.
+RUN mkdir -p /data && chown 10001:10001 /data && chmod 0700 /data
+ENV JOOBQUI_DATA_DIR=/data
+VOLUME /data
 WORKDIR /app
 COPY --from=builder --chown=joobqui:joobqui /app/joobqui-selfhosted ./joobqui-selfhosted
 RUN ln -s /app/joobqui-selfhosted /app/joobqui

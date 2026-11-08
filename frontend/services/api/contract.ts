@@ -8,6 +8,7 @@ import type { BulkOutcome, DlqEntry, QueueInfo } from '~/types/queue'
 import type { RangeKey, TelemetrySummary } from '~/types/telemetry'
 import type { BulkWorkflowRequest, BulkWorkflowResult, HistoryEvent, StartWorkflowRequest, WorkflowDefinitionPage, WorkflowDefinitionQuery, WorkflowDetail, WorkflowStatus, WorkflowSummary } from '~/types/workflow'
 import type { WorkerNode } from '~/types/worker'
+import type { SetupConnections, SetupInput, SetupStatus, SetupTestResult } from '~/types/setup'
 import type { Schedule, ScheduleRunResult } from '~/types/schedule'
 import type {
   ArchiveItem, ArchivedRun, AttributeCatalog, AttributeDef, AttributeType, AttributeQuery, BackfillRequest, BackfillResult, BuildSets, MigrateRequest, MigrateResult, PinnedSet,
@@ -244,6 +245,16 @@ export interface JoobqApi {
     verifyEmail(token: string): Promise<void>
     /** Mails a new confirmation link to an account that still waits for one; answers the same whether or not one does. */
     resendVerification(email: string): Promise<void>
+  }
+  /** The first-run wizard of a server that has no configuration yet (setup mode only; elsewhere the calls answer 404). */
+  setup: {
+    status(): Promise<SetupStatus>
+    /** The one-time code from the server's log; a right one is remembered by this browser for 30 minutes. 422 `invalid_setup_code`, 429 after five tries a minute. */
+    verifyCode(code: string): Promise<SetupStatus>
+    /** Tries the connections without saving anything. */
+    test(connections: SetupConnections): Promise<SetupTestResult>
+    /** Tests again, saves, and restarts the server into normal mode (202). 422 `setup_invalid` names the fields to fix in `details`. */
+    complete(input: SetupInput): Promise<void>
   }
   workflows: WorkflowsApi
   workflowAttributes: WorkflowAttributesApi

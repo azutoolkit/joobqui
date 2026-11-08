@@ -1,0 +1,83 @@
+require "cql" # registers the postgres:// driver
+require "db"
+require "json"
+require "redis"
+require "uri"
+require "../../initializers/redis/config"
+
+module JoobQUI::Bootstrap
+  # Tries the connections the wizard was given, with a deadline, and says what went wrong in words that never hold
+  # the password or the URL.
+  module ConnectionCheck
+    TIMEOUT = 5.seconds
+
+    record Result, ok : Bool, message : String do
+      include JSON::Serializable
+    end
+
+    REDIS_NAMES = %w[REDIS_URL REDIS_HOST REDIS_PORT REDIS_USER REDIS_PASS REDIS_TLS REDIS_TLS_VERIFY REDIS_CA_FILE]
+
+    def self.redis(values : Hash(String, String)) : Result
+      config = RedisConfig.from_env(values.select(REDIS_NAMES))
+      secrets = [values["REDIS_PASS"]?, values["REDIS_URL"]?].compact
+      within("Redis", secrets) do
+        client = config.client(connect_timeout: TIMEOUT, command_timeout: TIMEOUT)
+        begin
+          client.ping
+          version = client.info("server")["redis_version"]?.to_s
+          if too_old?(version)
+            Result.new(false, "Redis #{version} is too old: JoobQ needs Redis 6.2 or newer.")
+          else
+            Result.new(true, version.empty? ? "Connected." : "Connected to Redis #{version}.")
+          end
+        ensure
+          client.close
+        end
+      end
+    rescue ex : RedisConfig::Invalid
+      Result.new(false, ex.message.to_s)
+    end
+
+    def self.postgres(url : String) : Result
+      uri = URI.parse(url) rescue nil
+      return Result.new(false, "The PostgreSQL URL must start with postgres:// or postgresql://.") unless uri && {"postgres", "postgresql"}.includes?(uri.scheme)
+      within("PostgreSQL", secrets: [url, uri.password.to_s]) do
+        DB.open(url) do |db|
+          version = db.scalar("SHOW server_version").to_s
+          Result.new(true, "Connected to PostgreSQL #{version}.")
+        end
+      end
+    end
+
+    # Runs *block* in a fiber and gives up after TIMEOUT. An error's text is kept (it names the cause, such as a refused
+    # password or an unknown database) with every secret it might echo removed.
+    def self.within(what : String, secrets : Array(String) = [] of String, &block : -> Result) : Result
+      done = ::Channel(Result).new(1)
+      spawn do
+        done.send(begin
+          block.call
+        rescue ex
+          Result.new(false, "#{what}: #{scrub(ex.message || ex.class.name, secrets)}")
+        end)
+      end
+      select
+      when result = done.receive
+        result
+      when timeout(TIMEOUT + 1.second)
+        Result.new(false, "#{what} did not answer within #{TIMEOUT.total_seconds.to_i} seconds.")
+      end
+    end
+
+    def self.too_old?(version : String) : Bool
+      major, minor = version.split('.').first(2).map(&.to_i?) + [nil, nil]
+      return false unless major && minor
+      {major, minor} < {6, 2}
+    end
+
+    def self.scrub(text : String, secrets : Array(String)) : String
+      secrets.reject(&.empty?).sort_by(&.size).reverse.each { |secret| text = text.gsub(secret, "[hidden]") }
+      text = text.gsub(/[a-z]+:\/\/[^\s]+/i, "[url]")
+      text.size > 300 ? "#{text[0, 300]}…" : text
+    end
+  end
+end
