@@ -47,6 +47,17 @@ module SettingsSpec
     end
   end
 
+  # A Redis that cannot be reached.
+  class BrokenBoard < JoobQUI::Settings::ReconnectBoard
+    def put(state : JoobQUI::Api::Views::Reconnect) : Nil
+      raise IO::Error.new("down")
+    end
+
+    def get : JoobQUI::Api::Views::Reconnect?
+      raise IO::Error.new("down")
+    end
+  end
+
   class Probe
     property redis_ok = true
     property postgres_ok = true
@@ -433,14 +444,14 @@ describe "the Settings API" do
     built.store.write(SettingsSpec::SEALER, "SMTP_USERNAME", "bot", "ada")
     built.store.write(SettingsSpec::SEALER, "SMTP_PASSWORD", SettingsSpec::SMTP_PASS, "ada")
     elsewhere = ApiSpec.post("/api/v1/settings/test/redis", {values: {"REDIS_HOST" => "attacker.example"}}, headers: SettingsSpec.admin, on: built.server)
-    elsewhere["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("needs the password")
+    elsewhere["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("must be entered again in the same change")
     built.probe.redis.should be_empty
     ApiSpec.post("/api/v1/settings/test/redis", {values: {"REDIS_HOST" => "attacker.example", "REDIS_PASS" => "typed"}}, headers: SettingsSpec.admin, on: built.server)["ok"].as_bool.should be_true
     built.probe.redis.last["REDIS_PASS"].should eq("typed")
     # The same server keeps its saved password.
     ApiSpec.post("/api/v1/settings/test/redis", {} of String => String, headers: SettingsSpec.admin, on: built.server)
     built.probe.redis.last["REDIS_PASS"].should eq("stored-redis-pw")
-    ApiSpec.post("/api/v1/settings/test/smtp", {values: {"SMTP_HOST" => "attacker.example"}, to: "a@example.com"}, headers: SettingsSpec.admin, on: built.server)["error"]["details"]["fields"]["SMTP_PASSWORD"].as_s.should contain("needs the password")
+    ApiSpec.post("/api/v1/settings/test/smtp", {values: {"SMTP_HOST" => "attacker.example"}, to: "a@example.com"}, headers: SettingsSpec.admin, on: built.server)["error"]["details"]["fields"]["SMTP_PASSWORD"].as_s.should contain("must be entered again in the same change")
     built.probe.mails.should be_empty
 
     # Ten tests a minute per client.
@@ -451,7 +462,7 @@ describe "the Settings API" do
   it "never sends a saved password to the server a save points at, and says when the environment holds it" do
     built = SettingsSpec.build(file: {"DATABASE_URL" => SettingsSpec::DB_URL, "REDIS_HOST" => "redis.internal", "REDIS_PASS" => "stored-redis-pw"})
     refused = SettingsSpec.put(built, {"REDIS_HOST" => "evil.example"})
-    refused["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("needs the password for the other server")
+    refused["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("must be entered again in the same change")
     built.probe.redis.should be_empty # nothing connected
     built.bootstrap.load.not_nil!.values["REDIS_HOST"].should eq("redis.internal")
     SettingsSpec.put(built, {"REDIS_HOST" => "evil.example", "REDIS_PASS" => "its-own-pw"}).status.should eq(200)
@@ -459,7 +470,7 @@ describe "the Settings API" do
 
     # A password inside a saved URL counts too, unless the change brings its own URL.
     url = SettingsSpec.build(file: {"DATABASE_URL" => SettingsSpec::DB_URL, "REDIS_URL" => "redis://:url-pw@redis.internal:6379"})
-    SettingsSpec.put(url, {"REDIS_PORT" => "6380"})["error"]["details"]["fields"]["REDIS_URL"].as_s.should contain("needs the password")
+    SettingsSpec.put(url, {"REDIS_PORT" => "6380"})["error"]["details"]["fields"]["REDIS_URL"].as_s.should contain("must be entered again in the same change")
     url.probe.redis.should be_empty
 
     locked = SettingsSpec.build(env: {"REDIS_PASS" => "env-pw"}, operator: Set{"REDIS_PASS"})
@@ -467,6 +478,66 @@ describe "the Settings API" do
     message.should contain("set by the environment")
     ApiSpec.post("/api/v1/settings/test/redis", {values: {"REDIS_HOST" => "evil.example"}}, headers: SettingsSpec.admin, on: locked.server)["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("set by the environment")
     locked.probe.redis.should be_empty
+  end
+
+  it "keeps every saved secret on its own server: mail, single sign-on, and Redis without TLS (on save and on test)" do
+    built = SettingsSpec.build(file: {"DATABASE_URL" => SettingsSpec::DB_URL, "REDIS_HOST" => "redis.internal", "REDIS_PASS" => "stored-redis-pw", "REDIS_TLS" => "true"})
+    {"SMTP_HOST" => "mail.example", "SMTP_USERNAME" => "bot", "SMTP_PASSWORD" => SettingsSpec::SMTP_PASS,
+     "JOOBQUI_OIDC_ISSUER" => "https://idp.example", "JOOBQUI_OIDC_CLIENT_ID" => "client", "JOOBQUI_OIDC_CLIENT_SECRET" => "oidc-secret"}.each do |name, value|
+      built.store.write(SettingsSpec::SEALER, name, value, "ada")
+    end
+    rows = built.store.rows.map { |row| {row.name, row.value} }.sort
+    # Mail is live: a new host would get the next reset mail's login. Refused, nothing saved, nothing sent.
+    {"SMTP_HOST" => "evil.example", "SMTP_PORT" => "2525", "SMTP_USERNAME" => "other"}.each do |name, value|
+      SettingsSpec.put(built, {name => value})["error"]["details"]["fields"]["SMTP_PASSWORD"].as_s.should contain("must be entered again")
+    end
+    # The client secret goes to the issuer's token endpoint.
+    {"JOOBQUI_OIDC_ISSUER" => "https://evil.example", "JOOBQUI_OIDC_CLIENT_ID" => "other"}.each do |name, value|
+      SettingsSpec.put(built, {name => value})["error"]["details"]["fields"]["JOOBQUI_OIDC_CLIENT_SECRET"].as_s.should contain("must be entered again")
+    end
+    # Turning TLS or the certificate check off is a new way to the same server: the password must come with it.
+    SettingsSpec.put(built, {"REDIS_TLS" => false})["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("must be entered again")
+    SettingsSpec.put(built, {"REDIS_TLS_VERIFY" => false})["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("must be entered again")
+    built.store.rows.map { |row| {row.name, row.value} }.sort.should eq(rows)
+    built.bootstrap.load.not_nil!.values["REDIS_TLS"].should eq("true")
+    built.probe.redis.should be_empty
+    # The same on the test routes, before anything connects.
+    ApiSpec.post("/api/v1/settings/test/redis", {values: {"REDIS_TLS_VERIFY" => false}}, headers: SettingsSpec.admin, on: built.server)["error"]["details"]["fields"]["REDIS_PASS"].as_s.should contain("must be entered again")
+    ApiSpec.post("/api/v1/settings/test/smtp", {values: {"SMTP_PORT" => "2525"}, to: "a@example.com"}, headers: SettingsSpec.admin, on: built.server)["error"]["details"]["fields"]["SMTP_PASSWORD"].as_s.should contain("must be entered again")
+    built.probe.redis.should be_empty
+    built.probe.mails.should be_empty
+    # With the secret in the same change it is the change's own.
+    SettingsSpec.put(built, {"SMTP_HOST" => "new-mail.example", "SMTP_PASSWORD" => "new-pw"}).status.should eq(200)
+    SettingsSpec.put(built, {"JOOBQUI_OIDC_ISSUER" => "https://idp2.example", "JOOBQUI_OIDC_CLIENT_SECRET" => "new-secret"}).status.should eq(200)
+
+    locked = SettingsSpec.build(env: {"SMTP_PASSWORD" => "env-pw"}, operator: Set{"SMTP_PASSWORD"})
+    SettingsSpec.put(locked, {"SMTP_HOST" => "evil.example"})["error"]["details"]["fields"]["SMTP_PASSWORD"].as_s.should contain("set by the environment")
+    locked.store.rows.should be_empty
+  end
+
+  it "gives the bootstrap file's lock back while the rows are committed" do
+    built = SettingsSpec.build
+    free = nil.as(Bool?)
+    built.store.on_put = -> {
+      File.open(File.join(built.bootstrap.dir, JoobQUI::Bootstrap::Store::LOCK_FILE), "w") do |file|
+        free = begin
+          file.flock_exclusive(blocking: false) { true }
+        rescue IO::Error
+          false
+        end
+      end
+      nil
+    }
+    SettingsSpec.put(built, {"JOOBQUI_SIGNUP" => "invite", "REDIS_HOST" => "other-redis"}).status.should eq(200)
+    free.should be_true
+    built.bootstrap.load.not_nil!.values["REDIS_HOST"].should eq("other-redis")
+  end
+
+  it "shows this instance's reconnect when the board cannot be read" do
+    built = SettingsSpec.build(board: SettingsSpec::BrokenBoard.new)
+    built.portal.approve = false
+    ApiSpec.post("/api/v1/settings/licence/reconnect", nil, headers: SettingsSpec.admin, on: built.server).status.should eq(200)
+    built.admin.reconnect_state.not_nil!.user_code.should eq("ABCD-EFGH")
   end
 
   it "shows saved values the start left out, with why, and does not count them as waiting for a restart" do

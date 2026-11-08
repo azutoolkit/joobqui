@@ -107,7 +107,13 @@ jobs:
           crystal spec --no-debug --threads 2 spec/api/[a-l]*_spec.cr
           crystal spec --no-debug --threads 2 spec/api/[m-z]*_spec.cr spec/golden
           crystal spec --no-debug --threads 2 spec/control_plane spec/identity spec/db
-          crystal spec --no-debug --threads 2 spec/*_spec.cr spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/workflows
+          crystal spec --no-debug --threads 2 spec/*_spec.cr spec/crypto spec/e2e spec/handlers spec/schedules spec/services spec/settings spec/workflows
+      - name: Settings start-order smoke (Settings::Boot before the app is loaded)
+        env:
+          CONTROL_TEST_DATABASE_URL: postgres://postgres@postgres:5432/control_ci
+          SETTINGS_BOOT_SMOKE: "1"
+        # Its own step: it compiles a second whole program, which beside a running suite exhausts the runner's memory.
+        run: crystal spec --no-debug spec/settings/boot_smoke_spec.cr
 
   console:
     name: console (types, unit tests, build, browser)

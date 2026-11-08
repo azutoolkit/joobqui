@@ -25,7 +25,7 @@ function entry(name: string, group: string, label: string, type: Setting['type']
 /** A representative part of the server's catalogue (src/services/settings/catalog.cr). */
 const CATALOG: Entry[] = [
   entry('DATABASE_URL', 'connections', 'PostgreSQL URL', 'secret', 'file', 'restart', 'postgres://user:password@host:5432/database. Tested before it is saved.'),
-  entry('REDIS_URL', 'connections', 'Redis URL', 'secret', 'file', 'restart', 'redis://[user:password@]host[:port][/db]; wins over the host and port below. Tested before it is saved.'),
+  entry('REDIS_URL', 'connections', 'Redis URL', 'secret', 'file', 'restart', 'redis://[user:password@]host[:port][/db]; the host, port, user and password below override its parts. Tested before it is saved.'),
   entry('REDIS_HOST', 'connections', 'Redis host', 'string', 'file', 'restart', 'Host name or address of Redis.', { default: 'localhost' }),
   entry('REDIS_PORT', 'connections', 'Redis port', 'int', 'file', 'restart', 'TCP port of Redis.', { default: '6379', min: 1, max: 65535 }),
   entry('REDIS_PASS', 'connections', 'Redis password', 'secret', 'file', 'restart', 'Password of Redis (or of the ACL user).'),

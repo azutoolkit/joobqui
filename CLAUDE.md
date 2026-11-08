@@ -52,6 +52,9 @@ crystal tool format
 JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 \
   DATABASE_URL=postgres://postgres@localhost:5432/joobqui_test SESSION_SECRET=spec-only-secret-0123456789abcdef0123456789abcdef \
   crystal spec
+# The settings start-order smoke spec compiles a second program, so it runs on its own (CI has a step for it):
+SETTINGS_BOOT_SMOKE=1 JOOBQ_ENV=test REDIS_HOST=localhost REDIS_PORT=6391 DATABASE_URL=... SESSION_SECRET=... \
+  crystal spec spec/settings/boot_smoke_spec.cr
 
 # Build the console (served by the app from JOOBQUI_UI_DIR, default public/ui)
 (cd frontend && pnpm install && NUXT_APP_BASE_URL=/ui/ NUXT_PUBLIC_MOCK_MODE=false pnpm generate)

@@ -41,6 +41,8 @@ describe JoobQUI::Settings::Boot do
     filled = JoobQUI::Settings::Boot.apply(saved(sso), env, ->(_text : String) { nil })
     filled.sort.should eq(%w[JOOBQUI_OIDC_CLIENT_ID JOOBQUI_OIDC_CLIENT_SECRET JOOBQUI_OIDC_ISSUER])
     env.has_key?("JOOBQUI_OIDC_ROLE_MAP").should be_false
+    # Its own effect, not "single sign-on is OFF": the provider stays.
+    JoobQUI::Settings::Boot.not_applied.map(&.effect).should eq(["single sign-on refuses every sign-in until a role map is saved"])
   end
 
   it "fails closed: sign-up closes when email verification is left out, and single sign-on only is said loudly" do

@@ -83,7 +83,11 @@ module JoobQUI::Settings
     # Specs: the next `put_all` raises this, having written nothing.
     property fail_next : Exception? = nil
 
+    # Specs: called inside `put_all`, before the rows are written.
+    property on_put : Proc(Nil)? = nil
+
     def put_all(rows : Array({String, String?}), by : String) : Nil
+      @on_put.try(&.call)
       if failure = @fail_next
         @fail_next = nil
         raise failure

@@ -7,6 +7,7 @@ require "./live"
 require "./store"
 require "./box_sealer"
 require "./boot"
+require "./destinations"
 require "../bootstrap/connection_check"
 require "../bootstrap/enrollment"
 require "../base_service"
@@ -213,22 +214,29 @@ module JoobQUI::Settings
         if file.has_key?("DATABASE_URL") && !confirm
           errors["DATABASE_URL"] = "needs confirm: true: another database has other accounts and other saved settings (an empty one has none, so nobody could sign in)"
         end
-        errors.merge!(Checks.introduced(effective(document, saved), effective(document, saved, wanted), wanted.keys)) { |_, first, _| first }
+        before, after = effective(document, saved), effective(document, saved, wanted)
+        errors.merge!(Destinations.problems(before, after, wanted, ->locked?(String))) { |_, first, _| first }
+        errors.merge!(Checks.introduced(before, after, wanted.keys)) { |_, first, _| first }
         raise Rejected.new(errors) unless errors.empty?
         test_connections(file, document) unless file.empty?
         rows = database.map { |name, value| {name, value.try { |plain| stored(name, plain) }} }
         if file.empty?
           commit(rows, by)
         else
-          # The file's lock is taken, and the file read and its directory checked, before the rows are committed: a
-          # data volume that cannot take the change fails it before anything is saved.
+          # Before the rows are committed, the file's lock is taken and the file read and its directory checked (a data
+          # volume that cannot take the change fails it with nothing saved), then the lock is given back: other processes
+          # on the volume (a connect, a replica starting) do not wait on this database transaction. The write takes the
+          # lock again and merges into the file as it is then.
           committed = false
           begin
             @bootstrap.locked do
-              current = @bootstrap.load
+              @bootstrap.load
               raise Bootstrap::Invalid.new("#{@bootstrap.dir} is not writable") unless @bootstrap.writable?
-              commit(rows, by)
-              committed = true
+            end
+            commit(rows, by)
+            committed = true
+            @bootstrap.locked do
+              current = @bootstrap.load
               values = current.try(&.values.dup) || Values.new
               file.each { |name, value| value ? (values[name] = value) : values.delete(name) }
               @bootstrap.save(values, current.try(&.license))
@@ -329,8 +337,6 @@ module JoobQUI::Settings
       end
       candidate = connections(document, file)
       if changed = REDIS_NAMES.find { |name| file.has_key?(name) }
-        # Before anything connects: a saved password is never sent to a server the change points at.
-        guard_redis!(connections(document, {} of String => String?), candidate, file)
         result = Admin.coarse("Redis", guarded { @redis_check.call(candidate) })
         errors[changed] = "was not saved: #{result.message}" unless result.ok
       end
@@ -383,10 +389,13 @@ module JoobQUI::Settings
                  end
       wanted = checked(changes.select { |name, _| relevant.includes?(name) && !locked?(name) })
       document = load_document
+      saved = @store.read(@sealer)
+      # Before anything connects: a saved secret only goes to its own server (`Destinations`).
+      problems = Destinations.problems(effective(document, saved), effective(document, saved, wanted), wanted, ->locked?(String))
+      raise Rejected.new(problems) unless problems.empty?
       case kind
       when "redis"
-        current, candidate = connections(document, {} of String => String?), connections(document, wanted)
-        guard_redis!(current, candidate, wanted)
+        candidate = connections(document, wanted)
         Admin.coarse("Redis", guarded { @redis_check.call(candidate) })
       when "postgres"
         url = connections(document, wanted)["DATABASE_URL"]? || return Result.new(false, "Enter the PostgreSQL URL.")
@@ -394,39 +403,7 @@ module JoobQUI::Settings
       else
         address = to.try(&.strip).presence
         raise Rejected.new({"to" => "must be an email address to send the test message to"}) unless address && EMAIL.matches?(address)
-        current, candidate = mail({} of String => String?), mail(wanted)
-        destination = ->(v : Values) { {v["SMTP_HOST"]?, v["SMTP_PORT"]?, v["SMTP_USERNAME"]?} }
-        if destination.call(candidate) != destination.call(current) && !wanted.has_key?("SMTP_PASSWORD") && current.has_key?("SMTP_PASSWORD")
-          raise Rejected.new({"SMTP_PASSWORD" => password_needed("SMTP_PASSWORD")})
-        end
-        Admin.coarse("Mail", guarded { @smtp_check.call(candidate, address) })
-      end
-    end
-
-    # Where a Redis connection goes: the URL's host, port and user (the separate settings override them), or the settings.
-    private def redis_destination(values : Values) : {String, String, String}
-      uri = values["REDIS_URL"]?.try { |url| URI.parse(url) rescue nil }
-      {values["REDIS_HOST"]? || uri.try(&.host) || "localhost", values["REDIS_PORT"]? || uri.try(&.port.try(&.to_s)) || "6379",
-       values["REDIS_USER"]? || uri.try(&.user) || ""}
-    end
-
-    # A saved or environment Redis secret that would go to another server than its own is refused (`Rejected`) before
-    # anything connects: the password in `REDIS_PASS` (which also overrides a URL's) and the one inside `REDIS_URL`,
-    # unless the change itself replaces it.
-    private def guard_redis!(current : Values, candidate : Values, change : Hash(String, String?)) : Nil
-      return if redis_destination(candidate) == redis_destination(current)
-      leaking = [] of String
-      leaking << "REDIS_PASS" if current.has_key?("REDIS_PASS") && !change.has_key?("REDIS_PASS")
-      leaking << "REDIS_URL" if !change.has_key?("REDIS_URL") && !(current["REDIS_URL"]?.try { |url| URI.parse(url).password rescue nil }).nil?
-      return if leaking.empty?
-      raise Rejected.new(leaking.to_h { |name| {name, password_needed(name)} })
-    end
-
-    private def password_needed(name : String) : String
-      if locked?(name)
-        "holds a password set by the environment, which is only sent to its own server: to use another server, change it in the environment"
-      else
-        "needs the password for the other server: the saved one is only sent to its own server"
+        Admin.coarse("Mail", guarded { @smtp_check.call(mail(wanted), address) })
       end
     end
 
@@ -542,10 +519,12 @@ module JoobQUI::Settings
       session = @lock.synchronize { @session }
       local = session.try { |s| state_of(s) }
       return local if local && local.status == "pending"
-      @board.get || local
-    rescue ex
-      ::Log.for("joobqui.settings").warn { "The reconnect status could not be read (#{ex.class.name})." }
-      nil
+      begin
+        @board.get || local
+      rescue ex
+        ::Log.for("joobqui.settings").warn { "The reconnect status could not be read (#{ex.class.name})." }
+        local
+      end
     end
 
     private def state_of(session : Bootstrap::DeviceSession) : Api::Views::Reconnect

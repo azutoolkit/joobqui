@@ -41,12 +41,15 @@ server leaves out as little as it can (a bad role map, not the whole provider), 
 in its log, shows it in a red banner on this page ("saved but not applied"), and starts. Two cases fail closed: if email
 verification is left out while sign-up is open, sign-up is closed until the next start; if single sign-on is left out
 while "single sign-on only" is on, passwords keep working for everyone (otherwise nobody could sign in) and the banner
-says so. Pointing Redis at another server needs that server's password in the same change: a saved password is never
-sent anywhere else (one set by the environment must be changed there).
+says so.
+
+**A saved secret stays with its server.** Changing where a password goes needs the password in the same change: Redis
+(host, port, user, URL, or turning TLS or the certificate check off) with its password, mail (host, port, user) with the
+SMTP password, single sign-on (issuer, client id) with the client secret. A secret set by the environment must be
+changed there.
 
 **Test Redis**, **Test PostgreSQL** and **Send a test message** try the values in the form without saving them, give up
-after 5 seconds and answer in plain words (unreachable, timed out, authentication failed, TLS failed). A saved password
-is only sent to its own server: to test another host, port or user, type its password too. Ten tests a minute are
+after 5 seconds and answer in plain words (unreachable, timed out, authentication failed, TLS failed). The same rule applies: to test another server, type its password too. Ten tests a minute are
 allowed.
 
 Settings marked **live** take effect within seconds on every web instance, without a restart: mail (SMTP), the client

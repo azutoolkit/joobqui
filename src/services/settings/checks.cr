@@ -91,6 +91,21 @@ module JoobQUI::Settings
       problems
     end
 
+    # What leaving out one name alone means, where that is not the whole check's effect.
+    EFFECTS = {
+      "JOOBQUI_OIDC_ROLE_MAP"      => "single sign-on refuses every sign-in until a role map is saved",
+      "JOOBQUI_OIDC_SCOPES"        => "single sign-on asks for the default scopes",
+      "JOOBQUI_OIDC_GROUPS_CLAIM"  => "single sign-on reads the default groups claim",
+      "JOOBQUI_OIDC_NAME"          => "the sign-in button shows the default name",
+      "JOOBQUI_OIDC_LINK_BY_EMAIL" => "single sign-on does not link accounts by email",
+      "JOOBQUI_DB_POOL_SIZE"       => "the default PostgreSQL pool size applies",
+      "JOOBQUI_DB_IDLE_POOL_SIZE"  => "the default number of idle PostgreSQL connections applies",
+    }
+
+    # Names never left out alone, because their default lets more in (any email domain, accounts made on first sign-in,
+    # passwords for everyone): when one of them breaks a check, the check's whole set is left out (single sign-on off).
+    NOT_ALONE = %w[JOOBQUI_OIDC_ALLOWED_DOMAINS JOOBQUI_OIDC_AUTO_CREATE JOOBQUI_OIDC_ONLY]
+
     # Removes from *env* the fewest names of *saved* that make a check fail: for each failing check, each of its saved
     # names alone first (the first whose removal makes it pass is the culprit), then all of them together; when even that
     # does not help, nothing is removed (the environment itself is at fault, and the start says so). Returns what it left
@@ -101,11 +116,11 @@ module JoobQUI::Settings
         reason = check.run.call(env.to_h.dup) || next
         candidates = check.names.select { |name| saved.includes?(name) && env[name]? && skipped.none? { |s| s.name == name } }
         next if candidates.empty?
-        culprits = candidates.find { |name| passes_without?(check, env, [name]) }.try { |name| [name] }
+        culprits = candidates.find { |name| !NOT_ALONE.includes?(name) && passes_without?(check, env, [name]) }.try { |name| [name] }
         culprits ||= candidates if candidates.size > 1 && passes_without?(check, env, candidates)
         (culprits || next).each do |name|
           env.delete(name)
-          skipped << Skipped.new(name, reason, check.effect)
+          skipped << Skipped.new(name, reason, culprits.size == 1 ? EFFECTS[name]? || check.effect : check.effect)
         end
       end
       skipped

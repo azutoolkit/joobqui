@@ -92,7 +92,7 @@ module JoobQUI::Settings
         "postgres://user:password@host:5432/database. Accounts, tokens, the audit log, channels and these settings live there. Tested before it is saved.",
         schemes: %w[postgres postgresql]),
       Entry.new("REDIS_URL", Group::Connections, "Redis URL", Kind::Secret, Storage::File, Apply::Restart,
-        "redis://[user:password@]host[:port][/db], rediss:// for TLS, or unix:///path.sock. When set it wins over the host and port below. Tested before it is saved.",
+        "redis://[user:password@]host[:port][/db], rediss:// for TLS, or unix:///path.sock. REDIS_HOST, REDIS_PORT, REDIS_USER and REDIS_PASS below override its parts. Tested before it is saved.",
         schemes: %w[redis rediss unix]),
       Entry.new("REDIS_HOST", Group::Connections, "Redis host", Kind::String, Storage::File, Apply::Restart,
         "Host name or address of Redis (JoobQ's data, the live stream, throttles, leases).", default: "localhost"),
